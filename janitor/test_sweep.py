@@ -8417,6 +8417,35 @@ class AgentEndOtherWorktreeTests(_AgentEndFixture):
         with self.subTest(case="workflow tree, idle 29 min"):
             self.assertKept(wf_recent)
 
+    @unittest.skipIf(sys.platform.startswith("win"), "the watcher is a POSIX sh with a python child")
+    def test_a_watcher_inside_an_ended_wf_tree_is_not_stopped_at_agent_end(self):
+        """A CI-wake watcher (a child of the app) stands in the ending helper's own `wf_` tree and in an
+        ended sibling's. The run stops neither watcher, and keeps both trees."""
+        agent_id, run = "a0123456789abcdef", "wf_0ae5db7a-84e"
+        own, sibling = self.add_other_lane(run + "-3"), self.add_other_lane(run + "-4")
+        watchers = [("own", spawn_watcher(self, own)), ("sibling", spawn_watcher(self, sibling))]
+        folder = os.path.join(os.path.dirname(self.agent_transcript(agent_id)), "workflows", run)
+        os.makedirs(folder)
+        transcript = os.path.join(folder, "agent-%s.jsonl" % agent_id)
+        write(transcript, '{"type": "assistant"}\n')
+        write(os.path.join(folder, "agent-%s.meta.json" % agent_id), json.dumps({"worktreePath": own}))
+        control = self.control_tree("watchctl")
+        _age_admin_files(sibling, 31 * 60)
+        self.age_control(control)
+        extra = dict(self.payload_extra(MISSING), agent_transcript_path=transcript)
+        self.fire_under_host(agent_id, own, extra=extra)
+        with self.subTest(control="another agent's clean pushed tree idle 31 min is removed"):
+            self.assertRemoved(control)
+        for where, (shell, child) in watchers:
+            with self.subTest(watcher_in=where):
+                self.assertFalse(self.exited(shell, timeout=1), "the watcher's shell was stopped")
+                self.assertTrue(sweep.pid_alive(child), "the watcher's python child was stopped")
+        with self.subTest(tree="own"):
+            self.assert_own_left(own)
+        with self.subTest(tree="sibling"):
+            self.assertKept(sibling)
+            self.assertIn("process-inside", self.reason_for(sibling))
+
 
 class _StageClock(_VirtualClock):
     """_VirtualClock with the payload log's `at` stamps on the same clock, so a row's time moves only with the
@@ -10216,6 +10245,20 @@ def _norm_path(path):
     return os.path.normcase(os.path.realpath(path))
 
 
+def spawn_watcher(case, cwd):
+    """A CI-wake watcher as the app starts it: an `sh` child of this process (the host) with a python
+    child, both with their cwd in CWD. Returns (the shell, the child's pid). CASE's cleanup stops both."""
+    pidfile = os.path.join(tempfile.mkdtemp(prefix="watcher-", dir=_test_temp.run_folder()), "pid")
+    shell = subprocess.Popen(["sh", "-c", '"$0" -c "import time; time.sleep(120)" & echo "$!" > "$1.part" '
+                              '&& mv "$1.part" "$1"; wait', sys.executable, pidfile], cwd=cwd,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    case.addCleanup(shell.wait, 10)
+    case.addCleanup(shell.kill)
+    child = int(_read_when_ready(pidfile))
+    case.addCleanup(sweep.send_signal, child)  # cleanups run last-first: the child goes before the shell
+    return shell, child
+
+
 def _age_admin_files(path, seconds, at=None):
     """Make a worktree's own git admin files `seconds` old, so the strict idle rule reads it quiet.
     AT is the epoch the age counts back from. None counts from the real clock now."""
@@ -10812,6 +10855,8 @@ class AgentWorktreeReapTests(unittest.TestCase):
         folder = os.path.join(self.repo, ".claude", "worktrees", WF_RUN)
         idle = self.agent("wfidle", path=folder + "-1")
         busy = self.agent("wfbusy", path=folder + "-2")
+        # A person's worktree: the name starts `wf_` and is not a Workflow helper's.
+        notes = self.agent("wfnotes", path=os.path.join(os.path.dirname(folder), "wf_notes"))
         inside = os.path.join(busy, "sub")
         os.makedirs(inside)
         rows = {424242: inside}
@@ -10819,8 +10864,23 @@ class AgentWorktreeReapTests(unittest.TestCase):
         self.assertKept(idle, out)
         out = self.run_sweep(5, rows=rows)
         self.assertRemoved(idle, out)
+        self.assertKept(notes, out)
         self.assertKept(busy, out)
         self.assertIn("process-inside: pid 424242", self.lines_about(out, os.path.basename(busy)))
+
+    @unittest.skipIf(sys.platform.startswith("win"), "the watcher is a POSIX sh with a python child")
+    def test_a_watcher_inside_an_ended_wf_tree_keeps_it_and_runs_on(self):
+        """A CI-wake watcher stands in the tree. The sweep keeps the tree and stops neither process."""
+        folder = os.path.join(self.repo, ".claude", "worktrees", WF_RUN)
+        watched = self.agent("wfwatched", path=folder + "-3")
+        ctl = self.agent("ctl")
+        shell, child = spawn_watcher(self, watched)
+        out = self.run_sweep(5, rows={shell.pid: watched, child: watched})
+        self.assertKept(watched, out)
+        self.assertIn("process-inside", self.lines_about(out, os.path.basename(watched)))
+        self.assertIsNone(shell.poll(), "the sweep stopped the watcher's shell")
+        self.assertTrue(sweep.pid_alive(child), "the sweep stopped the watcher's python child")
+        self.assertRemoved(ctl, out)
 
     # ---- (f) outside the agent folder, and the main checkout
 

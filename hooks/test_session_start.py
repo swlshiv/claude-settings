@@ -32,6 +32,8 @@ RUN_FOLDER = _test_temp.run_folder()
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the repo's lint folder into the pointer clone (testing/tracked_tree.py)
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
+sys.path.insert(0, os.path.join(HERE, "..", "janitor"))
+import sweep  # noqa: E402  the home of the agent worktree name test (janitor/sweep.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
 import lease  # noqa: E402  the hat lease records and the hats they name (hooks/lease.py)
@@ -304,6 +306,26 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             os.killpg(proc.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass  # macOS answers EPERM, not ESRCH, for a group with no live members
+
+class SessionStartAgentTreeNameTests(unittest.TestCase):
+    """session_start.sh holds a copy of the agent worktree name test (decision `copied-lists-fail`)."""
+
+    def test_the_hook_counts_the_names_the_janitor_takes_as_agent_trees(self):
+        with open(HOOK, encoding="utf-8") as handle:
+            found = re.findall(r"""grep -E -c '([^']*)' "\$wl_out\"""", handle.read())
+        self.assertEqual(len(found), 1, "expected one worktree count pattern in the hook, found %r" % found)
+        primary = os.path.join(RUN_FOLDER, "name-test")
+        for name, is_agent in (("wf_0ae5db7a-84e-2", True), ("agent-a1b2c3", True), ("agent-", True),
+                               ("wf_notes", False), ("wf_", False), ("xwf_1-2", False),
+                               ("xwf_0ae5db7a-84e-2", False), ("wf_0ae5db7a-84e-2x", False)):
+            with self.subTest(name=name):
+                path = "%s/.claude/worktrees/%s" % (primary, name)
+                answer = subprocess.run(["grep", "-E", "-c", found[0]], input="worktree %s\n" % path,
+                                        capture_output=True, text=True, timeout=60)
+                self.assertIn(answer.returncode, (0, 1), "grep could not run: %s" % answer.stderr)
+                self.assertEqual((answer.returncode == 0, sweep._is_agent_worktree(primary, path)),
+                                 (is_agent, is_agent), "(hook, janitor) disagree with the expected answer")
+
 
 class SessionStartCautionTests(SessionStartAgentWorktreeNoticeTests):
     """The repo's caution level prints once at session start (decision repo-kind-and-caution)."""
