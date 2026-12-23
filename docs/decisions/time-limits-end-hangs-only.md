@@ -153,7 +153,7 @@ These are gaps between a ruling and the code. They are not owner questions.
 - **Pushed-head wait.** The merge tool refuses a merge when the pushed-head wait ends (row in the table). Roadmap ruling R3, part 2, says a stop is never a merge refusal.
 - **Local bounds.** Roadmap ruling R3's 14:24 CST answer says local tools use the hang stop only, and its supersedes entry names the Retire, Python floor and mutation-run bounds as replaced. The Retire bound is deleted (row "Debt retire bound"). The Python floor bound is removed (lane `drop-75-job-caps`). The mutation-run bounds are removed: each suite run ends on the hang stop (`hooks/mutate_shared.py` `run_in_group`), and on a time cap only when a caller passes one.
 - **Mutation runs.** TIMED_OUT was 0 in 84,000 verdicts across merge-queue runs 49199677393 to 49957588023, and the longest silent stretch was 278 s (run ids not re-read). The tool's hang stop ends a silent suite before the step's does, because its silence sample keeps the step's stop from firing first (`hooks/test_mutate_shared.py` `HangShellTimeoutTests`, measured on macOS).
-- **Hook budgets.** Owner ruling of 2026-12-23 (decision `hang-stop`, its Ruling) removes 13 shared time budgets in hooks. The code still has them. Not built.
+- **Hook budgets.** Owner ruling of 2026-12-23 (decision `hang-stop`, its Ruling) removes shared time budgets in hooks, 13 by the lane's reading. The code still has them. Not built.
 
 ## Unknown in this record
 
