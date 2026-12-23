@@ -1196,10 +1196,10 @@ class QueueProofJobs(unittest.TestCase):
         with open(CHECKS, encoding="utf-8") as f:
             return rules_home.queue_proof_jobs(f.read())
 
-    # Named failure: the list is not the 38 heavy jobs the daily skips on a queue proof, so the daily judges too few or too many jobs.
-    def test_it_returns_the_38_heavy_jobs_the_daily_skips_on_a_queue_proof(self):
+    # Named failure: the list is not the 39 heavy jobs the daily skips on a queue proof, so the daily judges too few or too many jobs.
+    def test_it_returns_the_39_heavy_jobs_the_daily_skips_on_a_queue_proof(self):
         names = self.proof_jobs()
-        self.assertEqual(len(names), 38, f"queue_proof_jobs must name the 38 heavy jobs the daily skips on a queue proof, got {len(names)}: {names}")
+        self.assertEqual(len(names), 39, f"queue_proof_jobs must name the 39 heavy jobs the daily skips on a queue proof, got {len(names)}: {names}")
         self.assertIn("checks-hooks", names, "checks-hooks is a heavy job the daily skips on a queue proof, but queue_proof_jobs omits it")
 
     # Named failure: mutation-report or a lint job is judged, so a queue run that never ran its steps (or ran only lint's) is no proof for
@@ -1246,7 +1246,7 @@ class QueueDeferredJob(unittest.TestCase):
 
 
 class InstallCheckoutJobs(unittest.TestCase):
-    """The three install.sh checkout-detection jobs (INSTALL_JOBS, checks-install-checkout, -2 and -3) on checks.yml. Each starts on a ready
+    """The four install.sh checkout-detection jobs (INSTALL_JOBS, checks-install-checkout, -2, -3 and -4) on checks.yml. Each starts on a ready
     pull_request whose scope install_pr is true (a ready run that sets the `code` flag), and on any run that pr_full leaves on. Each skips on a
     draft, and on a ready run of a queued base that sets no `code` flag, which the queue's run covers. Each job's job-level if ends in
     PR_FULL_INSTALL_CLAUSE (all_jobs_passed_rules.py). The cases read the real checks.yml and the outputs of a real run of ci-scope.sh
@@ -1256,6 +1256,7 @@ class InstallCheckoutJobs(unittest.TestCase):
         with open(CHECKS, encoding="utf-8") as f:
             self.text = f.read()
         self.jobs = all_jobs(self.text)
+        self.assertEqual([name for name in INSTALL_JOBS if name not in self.jobs], [], "an install shard job is not a job of checks.yml")
 
     def starts(self, flags, draft=False):
         """{job: whether its job-level if starts on a pull_request run with these scope outputs}."""
@@ -1270,7 +1271,7 @@ class InstallCheckoutJobs(unittest.TestCase):
         self.assertEqual(got, {name: True for name in INSTALL_JOBS},
                          f"a ready pull request that touches install.sh on a queued base: the install jobs start as {got}")
 
-    # Control, green on the old rules: a draft that sets `code`, and a ready run that sets no `code`, both skip the three jobs on a queued
+    # Control, green on the old rules: a draft that sets `code`, and a ready run that sets no `code`, both skip the four jobs on a queued
     # base. Named failure: a job starts on a draft, so an unreviewed draft runs the suite.
     def test_the_install_checkout_jobs_skip_on_a_draft_and_on_an_untouched_ready_run_of_a_queued_base(self):
         for label, paths, draft in (("a draft that touches install.sh", ["install.sh"], True),
@@ -1281,7 +1282,7 @@ class InstallCheckoutJobs(unittest.TestCase):
                 got = self.starts(flags, draft=draft)
                 self.assertEqual(got, {name: False for name in INSTALL_JOBS}, f"{label} on a queued base starts the install jobs: {got}")
 
-    # Control, green on the old rules: on a base with no queue, and on a push, the three jobs start as they always did.
+    # Control, green on the old rules: on a base with no queue, and on a push, the four jobs start as they always did.
     def test_the_install_checkout_jobs_start_on_a_base_with_no_queue_and_on_a_push(self):
         for label, flags in (("a ready pull request on a base with no queue", scope_run(["README.md"], rules=PLAIN_RULES)),
                              ("a push that touches install.sh", scope_run(["install.sh"], event="push", proven=True))):

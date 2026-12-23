@@ -178,6 +178,8 @@ HEAVY = {
     "merge/test_merge_audit_prs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
     "merge/test_merge_queue.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
     "merge/test_merge_ready_pass.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
+    "merge/test_merge_records.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
+    "merge/test_merge_head_runs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge jobs",
     "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep and checks-windows-sweep-2 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
@@ -185,7 +187,7 @@ HEAVY = {
 # imported bases belongs here, not in CLASS_UNIT_SUITE: the class narrowing cannot see those classes.
 PLAIN_HEAVY = ("janitor/test_sweep.py", "merge/test_merge_prose_judge.py", "merge/test_merge_audit_prs.py",
                "merge/test_merge_main_run.py", "merge/test_merge_queue.py",
-               "merge/test_merge_ready_pass.py")
+               "merge/test_merge_ready_pass.py", "merge/test_merge_records.py", "merge/test_merge_head_runs.py")
 # The legs that run only edited tests: (OS word, the runner of its matrix entries).
 EDITED_LEGS = (("windows", "windows-latest"), ("linux", "ubuntu-latest"))
 # A shard word a checks.yml line may lead with. A draft leg narrows a HEAVY suite by class or section file, so it runs without the word.

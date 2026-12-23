@@ -43,7 +43,7 @@
   "skills/waiting-page/test_store_write.py": {"s": 63, "leg": "macos", "n": 1, "src": "local", "draft": true},
   "lint/test_check_silent_undo.py": {"s": 62, "leg": "linux", "n": 5, "src": "draft", "draft": true}
  },
- "windows_units_how": "Seconds one class of merge/test_merge.py (`path::Class`) or one whole file (`path`) takes on the Windows leg of a draft run, and in `parts` how many shards of it that leg runs. Read by the selector's Windows split alone (.github/scripts/touched-tests.py `windows_items`), which takes a `files` row's Linux or macOS `s` for a file with no row here and `windows_unlisted_s` for an entry neither names. Each `s` is the median of the runs that printed a PASS or FAIL time for it, in draft run jobs 156008727489 and 156059306988 and the Windows jobs of the 60 newest draft runs on 2026-12-20; the rows are those of 90 s or more, a cut the session picked. RedMainBrake is the one older measure (about 27 min, PR 4830). merge/test_merge_ready_pass.py is no measure of that file: it is the sum of the rows its classes DraftReady (314) and CloseReplaced (191) had in merge/test_merge.py. The `merge/test_merge_review_read.py` row is a floor, not a measure of the file: it is the time of its class `LintCleanMainMergeCarry` alone, from before the class moved there.",
+ "windows_units_how": "Seconds one class of merge/test_merge.py (`path::Class`) or one whole file (`path`) takes on the Windows leg of a draft run, and in `parts` how many shards of it that leg runs. Read by the selector's Windows split alone (.github/scripts/touched-tests.py `windows_items`), which takes a `files` row's Linux or macOS `s` for a file with no row here and `windows_unlisted_s` for an entry neither names. Each `s` is the median of the runs that printed a PASS or FAIL time for it, in draft run jobs 156008727489 and 156059306988 and the Windows jobs of the 60 newest draft runs on 2026-12-20; the rows are those of 90 s or more, a cut the session picked. RedMainBrake is the one older measure (about 27 min, PR 4830). merge/test_merge_ready_pass.py is no measure of that file: it is the sum of the rows its classes DraftReady (314) and CloseReplaced (191) had in merge/test_merge.py. The `merge/test_merge_review_read.py` row is a floor, not a measure of the file: it is the time of its class `LintCleanMainMergeCarry` alone, from before the class moved there. The rows of `merge/test_merge_records.py`, `merge/test_merge_claim.py`, `merge/test_merge_host.py` and `merge/test_merge_head_runs.py` are floors too: each is the time, or the sum of the times, that its classes with a row had in merge/test_merge.py (RecordsRebuild; PageOnlyRecordCarry; RestRoutes; CancelledProofReadsLiveHead, SupersededRuns and NoneRequiredChecks).",
  "windows_unlisted_s": 60,
  "windows_units": {
   "merge/test_merge_main_run.py": {"s": 1932},
@@ -51,20 +51,18 @@
   "merge/test_merge.py::GhHalf": {"s": 1061, "parts": 2},
   "lint/test_report_guard.py": {"s": 1031},
   "merge/test_merge_prose_judge.py": {"s": 738},
-  "merge/test_merge.py::RecordsRebuild": {"s": 668},
+  "merge/test_merge_records.py": {"s": 668},
   "merge/test_merge_ready_pass.py": {"s": 505},
+  "merge/test_merge_head_runs.py": {"s": 370},
   "hooks/test_feedback_inbox.py": {"s": 352},
   "merge/test_merge_audit_prs.py": {"s": 244},
   "hooks/test_handoff_wave2.py": {"s": 201},
-  "merge/test_merge.py::CancelledProofReadsLiveHead": {"s": 157},
   "merge/test_merge.py::LocalConfirmNeedsProof": {"s": 155},
-  "merge/test_merge.py::PageOnlyRecordCarry": {"s": 142},
-  "merge/test_merge.py::RestRoutes": {"s": 138},
+  "merge/test_merge_claim.py": {"s": 142},
+  "merge/test_merge_host.py": {"s": 138},
   "hooks/test_reply_judge.py": {"s": 127},
-  "merge/test_merge.py::SupersededRuns": {"s": 115},
   "merge/test_merge_review_read.py": {"s": 111},
   "merge/test_merge_pr_ledger.py": {"s": 110},
-  "merge/test_merge.py::NoneRequiredChecks": {"s": 98},
   "hooks/test_call_judge.py": {"s": 96}
  }
 }

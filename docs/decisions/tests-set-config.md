@@ -35,7 +35,7 @@ Limits:
 - `os.putenv` counts as a set, but it leaves `os.environ` unchanged. A `pop` then a `putenv` is clean, yet `os.environ.get` still returns None.
 - A set made by a function imported from another module. The file stays flagged, though the set runs at import.
 - A bare `isolated_config(...)` call that nothing enters does not count. The file stays flagged.
-- CI runs the check and both suites in job `checks`, after the stand-in signature suite, on a code change: steps `Test temp helper fixture suite`, `Tests set config fixture suite`, `Tests set config check`. `merge/test_merge.py` sets the variable at import (line 68), so the repo run is clean. In `lint/test_tests_set_config.py`, `test_incident_shape_is_named_at_its_path` names the incident's shape on a fixture path, and `test_repo_has_no_problems_now` asserts the clean repo run.
+- CI runs the check and both suites in job `checks-3`, after the stand-in signature suite, on a code change: steps `Test temp helper fixture suite`, `Tests set config fixture suite`, `Tests set config check`. `merge/test_merge.py` sets the variable at import (line 68), so the repo run is clean. In `lint/test_tests_set_config.py`, `test_incident_shape_is_named_at_its_path` names the incident's shape on a fixture path, and `test_repo_has_no_problems_now` asserts the clean repo run.
 
 Kind: process
 Home: lint/check_tests_set_config.py
