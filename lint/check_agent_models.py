@@ -863,8 +863,7 @@ NO_POINTER_EXCEPTIONS = (
   + _words("hooks/shared_names.py", "MODEL_FAMILIES is the one list of the family words, which every reader above compares with",
            ("MODEL_FAMILIES", "haiku", "sonnet", "opus", "fable")) \
   + _words("hooks/start_session_audit.py", "it flags a lane start on Opus, by the family word", ("lane_opus_without_grant", "opus")) \
-  + _words("lint/check_agent_models.py", "this check's floor test reads the family word", ("haiku_model", "haiku")) \
-  + _words("merge/merge.py", "REVIEW_GRANTED_FLOOR is the lowest family a granted round may name", ("REVIEW_GRANTED_FLOOR", "haiku"))
+  + _words("lint/check_agent_models.py", "this check's floor test reads the family word", ("haiku_model", "haiku"))
 
 
 def row_model(rows, key):
