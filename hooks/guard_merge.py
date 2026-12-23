@@ -540,12 +540,13 @@ def ready_budget_left() -> float:
 
 
 def ready_head_reserve() -> float:
-    """Seconds the agent scan keeps back for the mark rule's head read: limits row ready-mark-head-read. A row that cannot be read
+    """Seconds the agent scan keeps back for the mark rule's head read: the read's own time (limits row ready-mark-head-read)
+    on top of what the start rule asks for before each of its reads (ready_start_needs). A reserve that cannot be worked out
     is the whole budget, so the scan opens no agent file and an agent-only pass is refused (it fails closed)."""
     try:
         import limits  # lazy: the one home of the fixed limits, read only by a ready mark's scan
-        return float(limits.limit("ready-mark-head-read"))
-    except Exception:  # a missing or malformed row, or a malformed file
+        return float(limits.limit("ready-mark-head-read")) + ready_start_needs()
+    except Exception:  # a missing or malformed row or file, or a bin/verdict that will not load
         return ready_hook_budget() or 0.0
 
 
@@ -558,6 +559,17 @@ def ready_start_needs() -> float:
         return 0.0
     verdict = nowindow.load_verdict()
     return window + verdict.hang_tick(window) + verdict.TERM_GRACE
+
+
+def ready_cause_read_fits() -> bool:
+    """True when the reads that name a stale merge tool may run after a failed read: what is left of the budget covers one full
+    hang stop. An unreadable budget spent nothing, so they run."""
+    if ready_hook_budget() is None:
+        return True
+    try:
+        return ready_budget_left() >= max(1, ready_start_needs())
+    except Exception:  # the plain unknown reason then stands
+        return False
 
 
 def start_rule(module, needs):
@@ -678,8 +690,7 @@ def ready_page_hit(tool: str, tool_input: dict, command: str, where: str, unjudg
             remedy = merge_module().stale_page_remedy(int(detail))
             return READY_PAGE_STALE_REASON % (detail, remedy), "ready on a stale page #" + detail
         if state == "unknown":
-            spent = ready_hook_budget() is not None and ready_budget_left() <= 0  # an unreadable budget spent nothing: no read ran
-            behind = "" if spent else merge_tool_behind_followed_ref()  # its git reads would run past a spent budget
+            behind = merge_tool_behind_followed_ref() if ready_cause_read_fits() else ""
             cause = cap_safe(detail, 200)
             reason = READY_PAGE_BEHIND_REASON % (cause, behind) if behind else READY_PAGE_UNKNOWN_REASON % cause
             return reason, "ready, page read unknown"
@@ -697,8 +708,8 @@ def ready_page_hit(tool: str, tool_input: dict, command: str, where: str, unjudg
 # Cost: only a call that holds a `git push` reads GitHub, and only in a repo that uses the merge tool. Per such
 # push: one open-pull-request list read (a draft, no pull request or another branch ends there), and, when a ready pull request
 # holds the branch, one read of its head's check runs. Each read pages by 100 (host.pages: one gh call per 100 items), so a
-# repo with 100 open pull requests or fewer, and a head with 100 check runs or fewer, costs two gh calls; one deadline each
-# read. No other tool call reads anything.
+# repo with 100 open pull requests or fewer, and a head with 100 check runs or fewer, costs two gh calls. The reads share no
+# deadline: each gh call stops only on the hook's silence window (decision hang-stop). No other tool call reads anything.
 READY_PUSH_RED = ("failure", "timed_out", "startup_failure")  # a check run conclusion that is a red job; cancelled and skipped are not
 READY_PUSH_REASON = (
     "Rule (Git, one CI run per pull request): this push goes to the branch of #%s, a ready pull request whose CI run is %s. "
@@ -3352,7 +3363,7 @@ def lane_mcp_ready_hit(tool: str, tool_input, transcript: str, folder: str = "")
 # pass's sha to it, or, in a repo with no ready checks, when a line of the step names it. `--fast-checks` prints the pass line but builds no records page: it stands for nothing.
 # Cost: a call that marks nothing ready reads nothing: a shell text holding `ready` is only parsed (ready_page_calls). A ready mark costs one transcript read, the merge
 # tool's load, the agent scan, and, once a pass stood, one read of the pull request's head per selector, made after the scan, so a head that moved during it is judged as it is.
-# The scan keeps the budget the head read needs: it stops at ready_head_reserve(), the measured read time (limits row ready-mark-head-read). A head read that raises, or finds
+# The scan keeps the budget the head read needs: it stops at ready_head_reserve(), the measured read time plus what the start rule asks for. A head read that raises, or finds
 # under 1 s of the budget left, refuses as unknown (decision guard-hooks-fail-closed).
 # A call with no transcript, or one that cannot be read, is not judged here: it is handed to rule records-page-ready, which reads the page live (ready_mark_hit's `unjudged` out-list).
 READY_RUN_FLAGS = ("--ready", "--confirm")
@@ -3573,7 +3584,7 @@ def _ready_bg_note(unread: dict, number: str) -> str:
 
 def _ready_mark_unknown(number: str, cause: str):
     """(reason, matched) of a head read that could not run: the one refusal of an unread head, with the stale-install remedy when it fits."""
-    behind = merge_tool_behind_followed_ref()
+    behind = merge_tool_behind_followed_ref() if ready_cause_read_fits() else ""
     remedy = READY_MARK_BEHIND_REMEDY % behind if behind else READY_MARK_UNKNOWN_REMEDY
     return READY_MARK_UNKNOWN_REASON % {"n": number, "cause": cap_safe(cause, 200), "remedy": remedy}, "ready mark, head read unknown #" + number
 

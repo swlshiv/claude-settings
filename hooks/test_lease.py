@@ -136,6 +136,18 @@ case " $* " in
 esac
 exec "$REAL_GIT" "$@"
 '''
+# FETCH_FAILS_SHIM fails the fetch that writes a hat's tracking ref, with two stderr lines. Every other git call runs.
+FETCH_FAILS_SHIM = r'''#!/bin/sh
+case " $* " in
+  *" fetch "*refs/remotes/origin/lease/*)
+    : > "$MOVE_MARK"
+    echo "fixture: the tracking fetch failed" >&2
+    echo "fixture: second line of the failure" >&2
+    exit 128
+    ;;
+esac
+exec "$REAL_GIT" "$@"
+'''
 
 
 def tearDownModule():
@@ -854,8 +866,8 @@ class LeaseTipsTest(LeaseCase):
 
 
 class LeaseRefsWrittenTest(LeaseCase):
-    """Which refs the lease calls write in a clone: a read writes its local ref and no remote-tracking ref, and a take's push
-    writes no remote-tracking ref in the taker's clone."""
+    """Which refs the lease library calls write in a clone: a read writes its local ref and no remote-tracking ref, and a take's
+    push writes no remote-tracking ref in the taker's clone. The command's own fetch is LeaseHatTrackingRefTest's."""
 
     def test_a_read_leaves_no_read_ref_no_remote_tracking_ref_and_no_fetch_head(self):
         """The read is a dry-run fetch (debt lease-read-shared-ref): it leaves no refs/lease-read/ ref, no remote-tracking ref for the
@@ -964,6 +976,145 @@ COUNT_STARTS = "\n".join([
     "sys.argv = sys.argv[1:]",
     "runpy.run_path(sys.argv[0], run_name='__main__')",
 ])
+
+
+class LeaseHatTrackingRefTest(LeaseCase):
+    """After take, give back or lift, the command fetches the hat's ref into refs/remotes/origin/lease/<hat>, which local readers
+    of a hat read. The library calls do not (LeaseRefsWrittenTest)."""
+
+    TRACKING = "refs/remotes/origin/lease/" + NAME
+
+    def tracked(self):
+        """The sha the clone's tracking ref of the hat holds, or '' when it has none."""
+        return git(self.repo, "rev-parse", "-q", "--verify", self.TRACKING, check=False).stdout.strip()
+
+    def seed(self):
+        """Fetch the hat's ref by hand, as a session start does, so the clone holds what origin holds now."""
+        git(self.repo, "fetch", "-q", "origin", "+refs/heads/lease/%s:%s" % (NAME, self.TRACKING))
+        self.assertEqual(self.tracked(), self.ref_sha(), "scope: the seeded tracking ref is not the remote's record")
+
+    def lease_refs(self):
+        return [name for name in git(self.repo, "for-each-ref", "--format=%(refname)", "refs/remotes/").stdout.split()
+                if "/lease/" in name]
+
+    def ran(self, code, *args, **kwargs):
+        run = self.command(*args, **kwargs)
+        self.assertEqual(run.returncode, code, "control: lease %s did not exit %d: %s" % (args[0], code, run.stdout + run.stderr))
+        return run
+
+    def assert_current(self, cause):
+        self.assertTrue(self.ref_sha(), "scope: the remote has no lease ref")
+        self.assertEqual(self.tracked(), self.ref_sha(), cause)
+
+    def drop(self):
+        git(self.repo, "update-ref", "-d", self.TRACKING)
+
+    def test_a_retake_of_ones_own_hat_restores_a_missing_tracking_ref(self):
+        self.need()
+        self.ran(0, "take", NAME, "--holder", ALPHA)
+        self.drop()
+        run = self.ran(0, "take", NAME, "--holder", ALPHA)
+        self.assertIn("own by", run.stdout, "scope: the second take did not read own")
+        self.assert_current("a retake that read own left the hat's tracking ref missing")
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "FETCH_HEAD")), "the ref fetch wrote FETCH_HEAD")
+
+    def test_an_other_topic_take_restores_a_missing_tracking_ref(self):
+        self.need()
+        self.need_topic_flag()
+        self.ran(0, "take", NAME, "--holder", ALPHA, "--topic", "one")
+        self.drop()
+        run = self.ran(1, "take", NAME, "--holder", ALPHA, "--topic", "two")
+        self.assertIn("already held by you", run.stderr, "scope: the second take did not read other-topic")
+        self.assert_current("a take that read other-topic left the holder's own hat with no tracking ref")
+
+    def test_a_take_that_reads_held_writes_the_holders_tracking_ref(self):
+        self.need()
+        lease.take(self.clone("other"), "origin", NAME, ALPHA)
+        run = self.ran(1, "take", NAME, "--holder", BETA)
+        self.assertIn("is held by", run.stderr, "scope: the take did not read held")
+        self.assert_current("a take that read held did not fetch the holder's record")
+
+    def test_a_give_back_that_reads_free_after_a_lift_elsewhere_clears_the_old_holder(self):
+        self.need()
+        self.ran(0, "take", NAME, "--holder", ALPHA)
+        self.seed()
+        self.assertEqual(lease.lift(self.clone("other"), "origin", NAME), "lifted", "scope: the lift from another clone did not land")
+        self.assertNotEqual(self.tracked(), self.ref_sha(), "scope: the tracking ref is not stale before the give back")
+        run = self.ran(0, "give", "back", NAME, "--holder", ALPHA)
+        self.assertIn("free", run.stdout, "scope: the give back did not read free")
+        self.assert_current("a give back that read free left the old holder in the tracking ref")
+
+    def test_a_lift_clears_the_holder_from_the_tracking_ref(self):
+        self.need()
+        self.ran(0, "take", NAME, "--holder", ALPHA)
+        self.seed()
+        self.ran(0, "lift", NAME)
+        self.assert_current("a lift left the lifted holder in the tracking ref")
+
+    @unittest.skipIf(os.name == "nt", "the lost reply is a POSIX shell shim on PATH")
+    def test_a_give_back_whose_reply_was_lost_still_updates_the_tracking_ref(self):
+        self.need()
+        self.ran(0, "take", NAME, "--holder", ALPHA)
+        self.seed()
+        with mock.patch.dict(os.environ, self.shim_env(LOST_REPLY_SHIM)):
+            run = self.ran(0, "give", NAME, "--holder", ALPHA)
+        self.assertIn("reply lost after the push landed", run.stderr, "scope: the reply was not lost")
+        self.assert_current("a give back whose reply was lost left the old holder in the tracking ref")
+
+    def test_a_take_or_give_back_that_reads_unknown_still_refreshes_the_tracking_ref(self):
+        self.need()
+        self.put_record("lease %s\nholder: %s\nrepo: fixture\ntaken: 2026-11-24T00:00:00Z\npid: 1\nhost: other-host.example" % (NAME, ALPHA))
+        for verb in ("take", "give"):
+            with self.subTest(verb=verb):
+                self.drop()
+                run = self.ran(2, verb, NAME, "--holder", ALPHA)
+                self.assertIn("UNKNOWN", run.stderr, "scope: the %s did not read UNKNOWN" % verb)
+                self.assert_current("a %s that read UNKNOWN left the hat's tracking ref missing" % verb)
+
+    def test_the_ref_fetch_starts_no_auto_maintenance(self):
+        """Git's auto maintenance detaches, so it would outlive the command. The env turns it on last, over a CI job that turns it off."""
+        self.need()
+        lease.take(self.repo, "origin", NAME, ALPHA)
+        trace = os.path.join(self.base, "fetch.trace")
+        n = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+        env = {"GIT_TRACE": trace, "GIT_CONFIG_COUNT": str(n + 1), "GIT_CONFIG_KEY_%d" % n: "maintenance.auto", "GIT_CONFIG_VALUE_%d" % n: "true"}
+        with mock.patch.dict(os.environ, env):
+            lease._refresh_hat_ref(self.repo, "origin", NAME)
+        self.assert_current("scope: the refresh wrote no tracking ref")
+        with open(trace, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+        self.assertIn(self.TRACKING, text, "control: the trace does not hold the ref fetch")
+        self.assertNotIn("maintenance run", text, "the ref fetch started git's auto maintenance")
+
+    def test_a_name_that_is_no_hat_writes_no_tracking_ref(self):
+        self.need()
+        self.ran(0, "take", "merge", "--holder", ALPHA)
+        self.ran(0, "give", "merge", "--holder", ALPHA)
+        self.ran(0, "lift", "merge")
+        self.assertEqual(self.lease_refs(), [], "a lease that is no hat wrote a tracking ref")
+
+    def test_a_remote_other_than_origin_writes_no_tracking_ref(self):
+        self.need()
+        git(self.repo, "remote", "add", "mirror", self.remote)
+        self.ran(0, "take", NAME, "--holder", ALPHA, remote="mirror")
+        self.ran(0, "give", NAME, "--holder", ALPHA, remote="mirror")
+        self.ran(0, "lift", NAME, remote="mirror")
+        self.assertEqual(self.lease_refs(), [], "a lease call on a remote other than origin wrote a tracking ref")
+
+    @unittest.skipIf(os.name == "nt", "the failing fetch is a POSIX shell shim on PATH")
+    def test_a_failed_ref_fetch_keeps_the_exit_code_and_prints_one_line(self):
+        self.need()
+        for verb, said in (("take", "taken by"), ("give", "given"), ("lift", "lifted")):
+            with self.subTest(verb=verb):
+                if verb == "lift":
+                    self.ran(0, "take", NAME, "--holder", ALPHA)
+                env = self.shim_env(FETCH_FAILS_SHIM)
+                with mock.patch.dict(os.environ, env):
+                    run = self.ran(0, verb, NAME, "--holder", ALPHA)
+                self.assertIn(said, run.stdout, "a failed ref fetch changed the %s result" % verb)
+                self.assertTrue(os.path.exists(env["MOVE_MARK"]), "%s ran no fetch into the hat's tracking ref" % verb)
+                self.assertEqual(len(run.stderr.strip().splitlines()), 1,
+                                 "a failed ref fetch after %s did not print exactly one stderr line: %r" % (verb, run.stderr))
 
 
 class LeaseCommandTest(LeaseCase):
@@ -1146,6 +1297,7 @@ class LeaseCommandTest(LeaseCase):
                 self.assert_no_bullet(run, cause)
 
     def test_the_printed_bullet_adds_no_process_start_to_a_take(self):
+        """The bullet starts no process. The one extra start of a take of a hat is the fetch of its tracking ref."""
         self.need()
         log = os.path.join(self.base, "starts.log")
 
@@ -1162,7 +1314,7 @@ class LeaseCommandTest(LeaseCase):
         self.assertGreater(plain, 0, "control: the audit hook counted no process start")
         run, hat = starts(NAME)
         self.assert_bullet(run, NAME, "scope: the counted take prints the bullet")
-        self.assertEqual(hat, plain, "a take of a hat starts more processes than a take of a name that is no hat")
+        self.assertEqual(hat, plain + 1, "a take of a hat does not start exactly one process more (the ref fetch) than a take of no hat")
 
     def test_give_back_exits_0_for_the_holder_and_1_for_another(self):
         self.need()

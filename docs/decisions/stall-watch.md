@@ -68,7 +68,7 @@ The session stall watch reports and never stops; a stop on a hang in CI and lane
   `test_cost_one_thread_and_one_append_per_beat` (one thread, one append per line) and
   `test_the_beat_interval_defaults_to_120_seconds` (the 120 s wait when the variable is unset, empty, not a number or not positive). Limit: the thread beats while the main thread waits, so a
   merge run hung in a `gh` or `git` call shows life and draws no STALL. Those calls have no timeout in a real run
-  (`SH_TIMEOUT` is set only by the guard's preview reads), so nothing bounds it (note `merge-beat-masks-hung-call`;
+  (`merge/merge.py` `sh` sets no time limit outside a hook unless its caller passes `hang`), so nothing bounds it (note `merge-beat-masks-hung-call`;
   how often it happens is unmeasured). The merge tool's own 60 s scan line goes to stdout, the beat to
   the beat file, so a redirect of stdout hides only the first. The merge
   tool also prints `merge: waiting on ...` while it waits on checks, and while GitHub still shows the head before

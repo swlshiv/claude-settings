@@ -335,7 +335,7 @@ def hang_stop(proc, f, start, sample, full=False):  # print the child's tree and
     reached = []
     try:
         reached = _nowindow.kill_tree(proc, signal.SIGTERM)
-        proc.wait(timeout=TERM_GRACE)
+        proc.wait(timeout=TERM_GRACE)  # time-pinned-ok: the grace after TERM, for a child already told to stop; it cuts no run
     except subprocess.TimeoutExpired: pass
     finally: _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM), alive(proc, reached)); proc.kill(); proc.wait()
     return True
