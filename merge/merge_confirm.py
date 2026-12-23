@@ -387,8 +387,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 _m.say(f"merge: the claim is pushed to {branch} at {claim_sha[:9]}. Nothing was merged. Run --confirm again when the new head is green. {CLAIM_STEP_CITE}")
                 return 0
             if queue:  # the one lock span of a queue run: the queue-entry read, the merge-trees, the guard section number reads and the enqueue call, so no other enqueue slips in between them. The claim, its push, prove and every wait ran unlocked above, and the fetch of the branch heads runs before the take
-                if _m.os.environ.get("CLAUDE_CODE_REMOTE") != "true":  # a cloud session has no GraphQL: it reads no queue
-                    _m.fetch_branch_heads(wt)  # a head it fails to bring in reads as unknown in queue_clash, which refuses
+                _m.fetch_branch_heads(wt)  # a head it fails to bring in reads as unknown in queue_clash, which refuses
                 with _m.timed_phase("enqueue-lock"):  # the lock take, the clash check and the enqueue call, so their owner calls file under it
                     try:
                         token = _m.take_merge_lock(lock, base, patient=True)
@@ -404,13 +403,10 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                             lock.release(base, token)
                             token = host.before_wait = None
 
-                    if _m.os.environ.get("CLAUDE_CODE_REMOTE") != "true":
-                        clash = _m.queue_clash(host, wt, n, sha, base_ref)
-                        if clash:
-                            fail(clash)
-                    code = _m.enqueue_step(host, n, sha, info, lifts, fail, unlock)
-                    unlock()  # the cloud path of enqueue_step returns before it unlocks
-                    return code
+                    clash = _m.queue_clash(host, wt, n, sha, base_ref)
+                    if clash:
+                        fail(clash)
+                    return _m.enqueue_step(host, n, sha, info, lifts, fail, unlock)
             try:  # the PR's own paths. --no-renames: a moved file names both paths. -z: git does not quote a non-ASCII name. Any failure of this read leaves the list unknown and never holds the merge
                 c, names = _m.git(wt, "diff", "--name-only", "--no-renames", "-z", f"{base_ref}...{sha}")
             except (_m.subprocess.TimeoutExpired, OSError):
