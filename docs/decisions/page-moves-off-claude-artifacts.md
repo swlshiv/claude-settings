@@ -124,7 +124,7 @@ Due before cutover:
   - `ask`: the view holds the ask.
   - `read`: the view's record shows the mark or a later value, or the view dropped the item.
   - `undo` of an answer: the view dropped the item. Or, for `unwithdraw`, the view's answer or `lastAnswer` is at least as new as the restored record. Or, for an Undo or a Withdraw, the view's answer is newer than the one taken back. A view that only lacks the record does not let it go.
-  - `undo` of an ask: never.
+  - `undo` of an ask: the view never lets it go. Only a `gone` mail does (below).
 - A kept send whose mail is `gone` is also let go: another device took it back, or this device did and was reloaded before the reply. `/state` lists open mail only, so after each good `/state` read, a 304 too, the page asks `GET /mail` about each kept send that is off that list and not settled by the view. `taken`, `open`, a failed reply or a lost one keeps the send. A failed `/state` read asks nothing, and stops the asks still to come, because lost GitHub access also reads `gone`. A send confirmed after the read began waits for the next read. Cite: `askGone`.
 - The page also keeps each receipt an Undo deleted, which no mail kind carries, until the view has another. Cite: `settled` and `prune`.
 - The comment calls are a stand-in: the mail wakes the session, and the page says a wake was sent. Cite: `comments` in `hostDb`.
