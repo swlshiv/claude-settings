@@ -1256,7 +1256,6 @@ HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a h
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
 # The stores a --prior-work run adds to the repo's own: the concept pages, the glossary and the child list, each read when it exists.
 PRIOR_STORES = ("docs/concepts", "GLOSSARY.md", "docs/children.txt")
-PRIOR_TIMEOUT = 60  # seconds for one gh or git read of a --prior-work run; a read that runs longer prints `unknown`  # time-pinned-ok: a hang guard on one read; no outside system sets it, and a miss prints `unknown`, never a pass
 PR_LIMIT = 1000  # GitHub search returns at most this many results, whatever --limit says (measured Dec 11, 2026: `gh pr list --state all --search a --limit 5000` printed 1000 of 4657); a search that returns this many is capped, so the source is unknown  # time-pinned-ok: GitHub's own search cap, measured on that date; a run that hits it prints `unknown`, never a pass
 INDEX_FILE = "prior-work-index.json.gz"  # the saved prior-work index, one per repo, in its git folder (never tracked, so never pushed)
 INDEX_VERSION = 1
@@ -1398,27 +1397,29 @@ def search_stores(words, stores, repo, unreadable=None):
 
 def _child(args, cwd, stdin=None):
     """The CompletedProcess of one child read in `cwd`, or the reason it could not run, as a string. A git read goes through
-    the one runner of hooks/git_reads.py; gh starts through the same no-window start. `stdin` is text fed to a git read."""
+    the one runner of hooks/git_reads.py; gh starts through the same no-window start. Each read stops on a hang, at the hook's
+    silence window, since a --prior-work run starts from a hook. `stdin` is text fed to a git read."""
     if HOOKS_DIR not in sys.path:
         sys.path.insert(0, HOOKS_DIR)
     import git_reads
     if args[0] == "git":
         why = []
-        done = git_reads._git(cwd, *args[1:], stdin=stdin, timeout=PRIOR_TIMEOUT, why=why)
-        if done is None:  # a timeout and a failed start are two causes: the one text hid the 32,767-character start failure
+        done = git_reads._git(cwd, *args[1:], stdin=stdin, why=why)
+        if done is None:  # a hang and a failed start are two causes: the one text hid the 32,767-character start failure
             error = why[0] if why else None
-            if isinstance(error, subprocess.TimeoutExpired):
-                return "git did not finish in %d seconds" % PRIOR_TIMEOUT
+            if isinstance(error, (subprocess.TimeoutExpired, git_reads.Hung)):
+                return "git did not finish (%s)" % type(error).__name__
             return "git could not start (%s)" % (("%s: %s" % (type(error).__name__, " ".join(str(error).split())[:80])) if error else "unknown cause")
     else:
         resolve = getattr(git_reads._nowindow, "resolve_program", None)  # absent only when the no-window helper failed to land
         program = resolve(args[0]) if resolve else args[0]
         try:
+            bound = {} if git_reads._nowindow is subprocess else {"hang": git_reads.silence_window()}
             done = git_reads._nowindow.run([program, *args[1:]], cwd=cwd, capture_output=True, encoding="utf-8", errors="replace",
-                                           timeout=PRIOR_TIMEOUT, **git_reads._TREE)
+                                           **bound, **git_reads._TREE)
         except FileNotFoundError:
             return "%s is not installed" % args[0]
-        except Exception as error:  # a timeout or a start failure: the source is unknown, not empty
+        except Exception as error:  # a hang or a start failure: the source is unknown, not empty
             return "%s did not finish (%s)" % (args[0], type(error).__name__)
     if done.returncode:
         lines = [line for line in (done.stderr or "").strip().splitlines() if line.strip()]
@@ -1674,7 +1675,7 @@ def prior_sources(words, repo):
     (gh), the branches and the commit messages (git), the roadmap ref: the record branch the repo's layout names, searched
     when the checkout holds it, and printed `unknown` when that name cannot be read. The commit messages and the
     roadmap lines come from the saved index (_load_index) and the part that changed since. Cost: a run whose refs have not
-    moved starts two processes (gh, git for-each-ref) and writes no file; a run with new commits adds a `git log` and a
+    moved starts two processes (gh, git for-each-ref) and writes only the hang stop's temp files; a run with new commits adds a `git log` and a
     `git rev-list --count`, a moved roadmap ref adds a `git grep`, and either writes the index once; a first run starts
     every read and writes it. No network git verb."""
     patterns = [_word_pattern(w) for w in words]

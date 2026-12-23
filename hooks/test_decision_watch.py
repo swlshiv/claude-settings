@@ -32,6 +32,7 @@ import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come f
 import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 MODULE_PATH = os.environ.get("DECISION_WATCH_UNDER_TEST") or os.path.join(HERE, "decision_watch.py")
 
 _spec = importlib.util.spec_from_file_location("decision_watch_under_test", MODULE_PATH)
@@ -579,6 +580,17 @@ def case_unknown_is_never_cached():
         dw.run(hook, model_call=allow)
         check("unknown_not_cached: first Stop reads UNKNOWN", first.startswith(dw.UNKNOWN_PREFIX), first)
         check("unknown_not_cached: the next Stop still asks the model", allow.calls == 1, allow.calls)
+        # A diff read that goes silent is stopped on a hang and reads UNKNOWN. The first one ends the watch.
+        write(rule, "# R\n\nAlways Z.\n")
+        write(os.path.join(repo, "decisions", "s.md"), "# S\n\nAlways W.\n")
+        _git(repo, "add", "decisions/s.md")
+        silent = stub({"verdict": "ALLOW"})
+        with mock.patch.object(stand_in, "SILENT_S", 3 * stand_in.WINDOW), \
+                stand_in.silent_child(dw._nowindow, lambda argv: "diff" in argv) as reached:
+            hung = dw.run(dict(hook, session_id="hung-session"), model_call=silent)
+        check("hung_diff: a silent git diff is stopped on a hang and reads UNKNOWN",
+              hung.startswith(dw.UNKNOWN_PREFIX) and "git diff" in hung and silent.calls == 0, hung)
+        check("hung_diff: the first hung read ends the watch, with no diff of the next file", len(reached) == 1, len(reached))
     finally:
         if prior_cfg is None:
             os.environ.pop("CLAUDE_CONFIG_DIR", None)

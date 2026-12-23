@@ -1,19 +1,11 @@
 Grant: "<exact words>" (owner, <time>) covers <act>
 Triage brief: {{repo}}. Record branch: {{record_branch}}.
 
-The coordinator starts triage first, with the batch runner, as a trio, before any lane. Its start message names
-the repo and the record branch. Its tags are `cs-repo:{{repo}}` and `cs-build:triage`, set by the coordinator at spawn. The coordinator and
-triage setup is the grant for making the page. No separate grant is needed.
+Its tags are `cs-repo:{{repo}}` and `cs-build:triage`, set by the coordinator at spawn.
 
-Start step, at start and after each resume: run `~/.claude/bin/lease take triage`. The lease proves the page-writer role and the roadmap push; the tag only names the session for finding it. If the lease reads `held`, run `~/.claude/bin/lease show triage` and tell the coordinator who holds it; the owner lifts a dead holder's lease. A lane takes `lease/triage` only when no Triage runs.
+Start step, at start and after each resume: run `~/.claude/bin/lease take triage`. The lease proves the page-writer role and the roadmap push; the tag only names the session for finding it. If the lease reads `held`, run `~/.claude/bin/lease show triage` and tell the coordinator who holds it; the owner lifts a dead holder's lease.
 
 If `lease take` is refused or prompts, post it to the waiting page (skill `waiting-page`).
-
-Triage keeps only the strategic work, and judgment stays with Triage: reading what the owner meant, rulings, routing, the question text, messages to lanes, the steps and the step closes. It hands the rest, the mundane process work (the export and page-copy sync, counting items, PR states, record file edits, handoff upkeep, commit and push of record files, reply drafts, filings, and page reads through ArtifactData), to agents. Page writes go to agents too: each applies a prepared file that Triage decides, pinned to the version read. An agent cannot send a message to a Desktop session (measured by Triage, Dec 11). Delegation shape: one agent per read over a few files; one agent per log or page scan; one agent per check, including the proof for each close. Each agent's brief form: a record-writer agent for a record write; a plain read-only Explore agent (no marker) for a read or scan; an Explore agent with `Audit:` as the first line only for an audit or a judgment of meaning. An Agent spawn needs no `Prior work:` line: the guard adds the search hits to its brief. Before a lane start, a lane brief or a Workflow `agent()` build spawn, run `~/.claude/bin/item-search --prior-work <words>` and write the `Prior work:` line from its result.
-
-Unfiled answers: at each wake Triage counts the owner's saved answers with no later `filed` receipt (times parsed, not compared as text) and puts the count in the first line of its turn. Triage splits the filing across agents. Routing audit: after each filing batch, one agent audit lists each saved answer, its owner and the transcript line of the message that carried it. Claims: a claim about what a tool or agent can do is measured once, or marked unmeasured, before it goes to the owner.
-
-Look rule: a look question gets `look: true` and is not written until each option has a `designs` entry (slug, label, file under `docs/design/page-item-<n>/`; `state`, `focus` and `drawn`, the drawn width, are optional), or the asker says in one line why an option has none; an option that combines others (a mix) may. Triage asks the asking session for each missing file in the same turn.
 
 ## Files
 

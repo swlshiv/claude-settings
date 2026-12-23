@@ -23,6 +23,10 @@ Each group reads only: tracked files (`git ls-files`), and the files it names. O
 then one verdict line. Exit 0: in shape, not rolled out, or n/a. Exit 1: a gap. Exit 2: the probe
 cannot run, so the group is unknown.
 
+`<group> <child root> --report-only` prints the same lines, then turns a gap or an unknown into one
+`::warning::` line of a CI run and exits 0. A usage error still exits 2. The claude-md-cites action
+runs `slugs` and `hookpaths` this way.
+
 layout: lint/layout.json through lint/layout.py, plus the child's extras file. It names each
   folder that is neither a layout kind nor an extra, and each core kind the child lacks. A child
   with no extras file, or none marked "rolled-out": true, is "not rolled out": it exits 0, and
@@ -168,8 +172,10 @@ scorecard: not a probe. It reads the group lines from stdin and rewrites the lay
   for the STE lint's gap on UI files, a known gap.
 """
 import bisect
+import contextlib
 import difflib
 import http.client
+import io
 import itertools
 import json
 import os
@@ -2519,6 +2525,27 @@ GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanec
           "hookpaths": probe_hookpaths, "ci": probe_ci, "scorecard": scorecard}
 
 
+def report_only(group, root):
+    """Run `group` and never fail the caller: a gap or an unknown is one GitHub warning that says which, and exit 0."""
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            code = GROUPS[group](root)
+    except CannotRun as err:
+        out.write("%s: unknown - %s\n" % (group, err))
+        code = 2
+    except Exception as err:  # a crash exits 1, which would fail the caller's run
+        out.write("%s: unknown - the probe crashed: %r\n" % (group, err))
+        code = 2
+    text = out.getvalue()
+    sys.stdout.write(text)
+    if code:
+        # A workflow command is one line: GitHub reads these three escapes back.
+        data = text.rstrip("\n").replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print("::warning title=%s (report only)::%s" % (group, data))
+    return 0
+
+
 def main_lines(argv):
     """The lines mode: `lines <root> [--base <ref>]`. An unreadable base exits 2 and names it."""
     base = LINES_BASE
@@ -2542,11 +2569,16 @@ def main(argv):
     utf8_streams.force_utf8_streams()
     if argv and argv[0] == "lines":
         return main_lines(argv[1:])
+    warn_only = len(argv) == 3 and argv[2] == "--report-only"
+    if warn_only:
+        argv = argv[:2]
     # A root that is an option or no folder is refused: scorecard would write under the cwd.
     if len(argv) != 2 or argv[0] not in GROUPS or argv[1].startswith("-") or not os.path.isdir(argv[1]):
-        print("usage: compliance_probes.py {%s} <child root>" % ",".join(GROUPS), file=sys.stderr)
+        print("usage: compliance_probes.py {%s} <child root> [--report-only]" % ",".join(GROUPS), file=sys.stderr)
         return 2
     root = os.path.abspath(argv[1])
+    if warn_only:
+        return report_only(argv[0], root)
     try:
         return GROUPS[argv[0]](root)
     except CannotRun as err:
