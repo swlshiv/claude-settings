@@ -7177,16 +7177,13 @@ def CI239_stop_prefilter_constants_equal_the_settings_rows_of_the_watcher():
 
 
 # ---- Stop gaps (CI240 to CI246): a ready call on a shell variable, a push no record ties to a PR, a verdict that releases
-# the ready hold, the merge tool's page push, a ready call that failed or ran in the background, and the print strings
+# the ready hold, a ready call that failed or ran in the background, and the print strings
 # the TOOL_* patterns read ----
 REPO = os.path.join(HERE, "..")  # the checkout whose merge tool source files the print scan reads
 OTHER_BRANCH = "feat-other"  # the head branch of CI_OTHER_PR, a PR this session opened as a non-draft (CI242)
 UNTIED_BRANCH = "feat-untied"  # a branch no call shows as a PR's head, the one a push of an untied ready PR names (CI241)
-PAGE_PUSHED_READY = ("merge: the records page pushed to %s at %s.\n" % (OWN_HEAD, OWN_SHA[:9])  # merge/merge_ready_pass.py, draft_step
-                     + "merge: #%s stays a draft: this run pushed a page commit, so it did not mark the pull request ready. "
-                       "After the draft run of the new head shows, run this again. No pull request was merged.\n" % CI_PR)
 FORMAT_SLOT = "1234567"  # what a format slot of a print string reads as: a number every TOOL_* pattern matches
-PRINT_PATTERNS = ("TOOL_PUSHED_PAGE", "TOOL_CURRENT_PAGE", "TOOL_MARKED_READY", "TOOL_KEPT_DRAFT")  # read merge prints (CI246)
+PRINT_PATTERNS = ("TOOL_READY_HEAD", "TOOL_MARKED_READY", "TOOL_KEPT_DRAFT")  # read merge prints (CI246)
 
 
 def ready_forms():
@@ -7285,23 +7282,11 @@ def CI243_green_on_the_old_head_after_a_later_push_releases_the_hold_for_a_secon
 
 
 @case
-def CI244_page_push_line_of_a_merge_tool_ready_blocks_locally():
-    """CI244. `merge N --ready` for a draft this session opened, whose result is the page push line and the stays-a-draft
-    line the tool prints after it (PAGE_PUSHED_READY). The page commit moves the head with no watch, so a local Stop
-    blocks and names CI_PR. Local session (remote False). Control: the same draft with the ready line of a merge that
-    marks the PR (READY_NOW) is silent, since its watch covers the PR"""
-    flow = opened("gh", head=OWN_HEAD, check_in=False)
-    problems = expect_block(flow + merge_ready(PAGE_PUSHED_READY), remote=False)
-    return problems + ["control, ready line: " + p
-                       for p in expect_silent(flow + merge_ready(READY_NOW), remote=False)]
-
-
-@case
 def CI245_merge_tool_ready_that_failed_after_its_mark_or_ran_in_the_background_blocks_locally():
     """CI245. Two merge-tool ready calls whose watch the Stop does not see. (a) `merge N --ready && false`: the tool
     printed its ready line, then the call failed, and no PostToolUse hook runs for a failed call. (b) `merge N --ready`
-    run in the background: `hooks/ci_wake.py` watches the PR once it reads ready, but the launch result shows no mark
-    and no page push, so the Stop reads the run as not covered. A local Stop blocks and names CI_PR in each.
+    run in the background: `hooks/ci_wake.py` watches the PR once it reads ready, but the launch result shows no mark,
+    so the Stop reads the run as not covered. A local Stop blocks and names CI_PR in each.
     Local session (remote False). Controls: (a) the same failure without the ready line, so no mark, is silent; (b) the
     foreground call with its ready line is silent"""
     failed = failed_ready("merge %s --ready && false" % CI_PR, READY_NOW + "Exit code 1")
@@ -7319,7 +7304,7 @@ def CI245_merge_tool_ready_that_failed_after_its_mark_or_ran_in_the_background_b
 @case
 def CI246_each_tool_pattern_matches_a_print_string_of_the_merge_tool():
     """CI246. Each TOOL_* pattern of hooks/stall_watch.py matches a print string of the merge tool (merge/merge.py and the family
-    files it loads), so the Stop still reads the merge tool's own lines: the page push, the page that is current, the ready mark and
+    files it loads), so the Stop still reads the merge tool's own lines: the PR's head and branch, the ready mark and
     the kept draft. A pattern that no print matches reads a line the tool no longer prints. Scope: the scan finds TOOL_* names and a
     ready line, so it searches a real list. Reads the source as text; no merge run."""
     mod = load_module("stall_watch_tool_patterns")
