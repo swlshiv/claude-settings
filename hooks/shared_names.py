@@ -206,7 +206,8 @@ TEMPLATE_DIR = "skills/waiting-page"
 
 # The sentence a merge refusal ends on, for a session that may not merge the pull request itself. It names no role to claim
 # (ruling own-eliminate-batch-runner).
-LEAVE_THE_MERGE = "Leave the merge to the session that started you, or to a local session."
+LEAVE_THE_MERGE = ("Leave the merge to the session that started you, or to a local session. "
+                   "Send that session the pull request number and head commit.")
 
 # The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
 # the guard's rule lane-repo-tag checks them on a lane `create_session`, so both name the same strings.

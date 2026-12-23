@@ -9,7 +9,7 @@ decides a backlog has one home here. A hint is no merge verdict. It never runs `
 Its writes are git objects (`git merge-tree`, `git commit-tree`) in the checkout DIR and one temporary worktree per batch, removed at the end.
 --build also writes one local branch ref, and the fetches it needs (below).
 
---build (roadmap step combine-train-build; the front PR stays alone). No count of members gates the build: whoever asks for --build --own gets one, and the hints alone
+--build (roadmap step combine-train-build). No count of members gates the build: whoever asks for --build --own gets one, and the hints alone
   are gated by the minutes verdict (batch_verdict, below; decision session-tiers, item 2):
   --build takes its members from --own (below) and refuses without it. A member that is not free (not_free) is no member: it prints `not a member #N`, it is no
   `Dropped:` line (no clash put it out, so it must not feed the clash rate), and a failed read of read_measures prints unknown, builds nothing and exits 2. A member whose queued head has a failed job, or whose runs cannot be read
@@ -675,11 +675,6 @@ def live_heads(root, members):
     return live, None
 
 
-def cloud_session():
-    """True in a cloud session (the one test merge.py reads)."""
-    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
-
-
 def own_rows(root, numbers):
     """The members of --build --own. -> ([the listed numbers, sorted], {number: head sha}, {number: {"act", "base", "ready"}}), "ready" being whether merge.ready_batch_numbers
     takes it. Raises ReadError, naming every cause, when this session has no id, when the read fails, or when a listed PR is no open PR or its body lacks this session's link
@@ -709,7 +704,7 @@ def own_rows(root, numbers):
 
 def own_refusal(number, state, holds):
     """-> why listed PR `number` is no member of an --own batch, or None. It must be reviewed with no proof yet on a main base (the ready set), or a queued PR (its row reads act
-    `batch`, and it sits in the merge queue; not_free then judges its place against the window (decision session-tiers, "free game")."""
+    `batch`, and it sits in the merge queue); not_free then judges its place against the window (decision session-tiers, "free game")."""
     if state["base"] != "main":
         return f"its base is {state['base']}, not main"
     if state["ready"]:
@@ -781,7 +776,8 @@ def build(args, heads, members, own):
     if why:
         print(f"unknown: {why}, so no integration branch is built")
         return 2
-    if cloud_session() and holds.get("queue", ABSENT) is not ABSENT:
+    import guard_core  # here, not at the top: it loads part of the guard set, and only a build needs it (is_cloud, the one cloud check)
+    if guard_core.is_cloud() and holds.get("queue", ABSENT) is not ABSENT:
         print("unknown: a cloud session cannot build where main has a merge queue; run --own from a session on the computer")
         return 2
     held = {m: not_free(m, holds) for m in members}

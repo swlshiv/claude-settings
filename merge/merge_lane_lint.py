@@ -264,7 +264,6 @@ def saved_pass_write(root, head, merged, base, job, skipped, notes, pr_body, too
 
 MUTATE_JOB, MUTATE_STEP = "checks-mutate-guard", "Guard mutation test"  # the old one-job head: its job and step, whose run: line the lint reads. A sharded head names each step MUTATE_STEP + ", shard i/M", one job each
 MUTATE_TEST_FILE = _m.re.compile(r"hooks/mutate_[^/]*\.(?:py|mjs)")
-MUTATE_SKIPPED = "mutation test run skipped here: it runs at the lane's hand-off lint"  # printed wherever the lint skips the run: a pre-join lint whose hand-off PASS names the head
 
 def mutate_report_counts(out):
     """-> (killed, survived, unknown, unread, tally, wrong) of a mutation test run's stdout, or None when it holds no report. Two forms: the per-file
@@ -506,7 +505,7 @@ def mergeable_into_branch(info):
     head_repo = info.get("head_repo")
     return info["state"] == "OPEN" and head_repo is not None and head_repo == info.get("base_repo")
 
-def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False, mutate_run=True):
+def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False):
     """The lint a lane passes before its head goes on to merge (decision lanes-run-no-full-ci-job): `ci-job checks --lint --base origin/<base>`
     in a temporary detached worktree, removed on every exit. Takes no lock. Pushes nothing. -> 0 on a pass, else raises Stop.
     A repo whose .github/stamp.json lists merge.lintJobs has that one command lint every job of the list, not LINT_JOB alone (bin/ci-job reads the list, and the config check requires LINT_JOB in it).
@@ -528,7 +527,6 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     (ci_job_import_paths), also runs the head's own bin/ci-job after the tool's copy passes, and passes only when both pass. The head copy's saved PASS
     keys under HEAD_COPY_JOB. A lane that deletes bin/ci-job runs the tool's copy alone and says so.
     A head whose diff touches a mutation test file runs the mutation test.
-    `mutate_run` False skips the run. A skip prints MUTATE_SKIPPED.
     `touched_tests` (--touched-tests): after a lint pass only, run_touched_tests runs the tests the head's diff touches in the same tree. A failing test refuses always;
     an unknown (timeout, unloadable selector, unreadable diff) refuses unless `unknown_ok` gives a reason. The PASS line then also names the run and skipped counts.
     A hand-in of a pull request that is not an integration PR is refused while its body names an open replaced pull request (open_named); no override lifts it.
@@ -671,24 +669,19 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
                     lines = [f"(the head's own {CI_JOB_REL} ran too, because this lane changes the tool)", *h_lines]
         if state == "pass" and touched_tests:
             touched = run_touched_tests(wt, base, head)
-        mutate, mutate_fails, skipped = "", [], False
+        mutate, mutate_fails = "", []
         if state == "pass" or (liftable and unknown_ok.strip()):  # a lint that fails or stays unknown stops without the run's minutes
             c, changed = _m.git(root, "diff", "--no-renames", "--name-only", f"origin/{base}...{head}")  # no renames: a moved file lists its old path too, as CI's scope reads it
             if c:  # no merge base to list from (the clash check above reads an unrelated history as unknown, so this is a rare read failure): unknown, never a guess
                 raise _m.Stop(f"cannot list the files the head changes against {base}: {changed} {_m.LANE_LINT_REMEDY}")
             if any(MUTATE_TEST_FILE.fullmatch(f) for f in changed.splitlines()):
-                if mutate_run:
-                    mutate, mutate_fails = mutate_run_check(wt)
-                else:
-                    skipped = True
+                mutate, mutate_fails = mutate_run_check(wt)
     finally:
         _m.drop_worktree(root, tmp, wt)
     short = head[:9]
     if mutate_fails:
         raise _m.Stop("\n".join([f"the lint of {short} against {base} FAILs: the diff touches a mutation test file, and its {mutate}:", *mutate_fails, _m.LANE_LINT_REMEDY]))
     report_lines = ["merge: clashes with other PRs that this lint does not count (report only):", *reports] if reports else []
-    if skipped and (state == "pass" or (liftable and unknown_ok.strip())):
-        _m.say(MUTATE_SKIPPED)
     if touched is not None:
         ran, skips, fails, unknowns = touched
         if skips:

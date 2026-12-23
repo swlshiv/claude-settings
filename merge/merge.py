@@ -34,7 +34,7 @@
   merge <pr> --confirm, after a merge that changes skills/waiting-page/page.html: one report-only line says that each repo's page writer republishes its own page (UNKNOWN when the changed paths could not be read). The exit code is unchanged.
   merge <pr> --confirm, on a ready pull request (a draft's confirm, --ready and a batch integration PR print none): before the lock, one hint line from one read of the
                           CI queue (`GET actions/runs`, status queued, per_page 1, total_count). An empty queue says the PR goes alone and reads no ready list. A queue that is not empty
-                          reads the ready, reviewed PRs (reviewed_read) and names the set `combine_train.py --build` takes (the ready rows but the front PR, the lowest number), with the queue depth. When the minutes verdict (combine_train.batch_verdict) folds them, the line prints
+                          reads the ready, reviewed PRs (reviewed_read) and names the ready set (the ready rows but the front PR, the lowest number), with the queue depth. When the minutes verdict (combine_train.batch_verdict) folds them, the line prints
                           the `combine_train.py --build --own` command, which batches only the session's own pull requests; otherwise they merge alone. Each line gives the verdict's reason. A member whose head
                           clashes with this one (`git merge-tree`) is named. A failed read, a failed fetch of heads for the clash read, or a merge-tree answer of unknown prints one line saying so. A hint only: no verdict and no exit code changes. Cost: one GET, and on a non-empty queue one ready-list read, up to four reads for the verdict's measures plus the base's rules and, under a merge_queue rule, one GraphQL queue read (combine_train.read_measures; the open pull list is the ready-list read's) and, on a fold, the member runs.
   merge --unlock [branch] remove the merge lock on the branch (default: the default branch). Never checks the holder. A cloud run reads the lock first and skips one already released.
@@ -1209,7 +1209,7 @@ def ready_batch_numbers(rows, pulls):
     absent: a lint FAIL is no member, and an unreadable lint is unknown, so it goes alone). A reviewed draft whose row shows a lint PASS (lint `pass`, with the head that PASS names, `lintHead`):
     reviewed_read gives a draft that row only for a PASS that holds for its current head, read by lint_state or carried to it by lint_carried, so a draft with no PASS, a FAIL,
     an unreadable lint or a PASS on an older head that does not carry is no member. A ready head with a proof, act `batch` (a lane-lint PASS or a green rollup), merges alone (stamp first-proof, decision
-    merge-needs-current-base), so it is no member. A draft that an open integration PR carries (integration_carriers) is no member either, as a ready head it carries reads `in #N`. The lowest number is the front PR, which merges alone: the caller drops it. The one home: combine_hint and combine_train.own_rows read it."""
+    merge-needs-current-base), so it is no member. A draft that an open integration PR carries (integration_carriers) is no member either, as a ready head it carries reads `in #N`. The lowest number is the front PR, which merges alone: combine_hint drops it, and combine_train.own_rows does not. The one home: both read it."""
     stacked = {d["number"] for d in pulls if d["base"]["ref"] != "main"}
     drafts = {d["number"] for d in pulls if d.get("draft")}
     carried = integration_carriers(pulls)
@@ -3590,7 +3590,6 @@ saved_pass_write = _ll.saved_pass_write
 MUTATE_JOB = _ll.MUTATE_JOB
 MUTATE_STEP = _ll.MUTATE_STEP
 MUTATE_TEST_FILE = _ll.MUTATE_TEST_FILE
-MUTATE_SKIPPED = _ll.MUTATE_SKIPPED
 mutate_report_counts = _ll.mutate_report_counts
 MUTATE_VERDICT_DIR_ENV = _ll.MUTATE_VERDICT_DIR_ENV
 mutate_verdict_dir = _ll.mutate_verdict_dir
