@@ -4,6 +4,6 @@
 
 **Where.** `hooks/compile_queue.py`, the `waiting:` print in `acquire`. The CPU wait it calls first, `wait_for_cpu` in `hooks/guard_load_brake.py`, adds the offer through `CPU_PUSH_OFFER`.
 
-**Decision.** `machine-load-brake` (the wait line and its offer; the owner's 2026-12-23 01:52 CST ruling that a busy Mac sends local lints and tests to CI).
+**Decision.** `machine-load-brake` (the wait line and its offer; the owner's 2026-12-23 01:52 CST ruling that sessions offload local lints to CI when the Mac is busy).
 
 **Retire.** The slot wait's `waiting:` line also gives the push-and-let-CI offer when the Mac is busy. The case that shows it is in `hooks/test_compile_queue_cpu.py`.
