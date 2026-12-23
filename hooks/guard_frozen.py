@@ -1172,6 +1172,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
         if linked:
             return linked
         data = set() if closed else _copy_reads(raw, predicate, cwd)
+        searches = False   # a plain grep that writes no file and feeds only printers: its words are no program names
         found = None if closed or not script_data else _inline_script_at([_unquoted(word) for word in raw])
         if found:
             data.add(found[1])
@@ -1184,6 +1185,8 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
             chain = range(number, last + 1)
             runs_nowhere = all(kinds[k] == "printer" for k in chain[1:])
             to_file = any(_writes_a_file(parsed[k]) for k in chain)
+            searches = raw[0] == "grep" and not to_file and all(
+                kinds[k] == "printer" or parsed[k][:1] in (["head"], ["tail"]) for k in chain[1:])
             if runs_nowhere and (quiet or not to_file):
                 data = data | _data_words(kinds[number], raw, cwd, parsed[:number])
         words, shown, script = [], [], []
@@ -1213,6 +1216,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
         text = " ".join(shown)
         at = (dir_before_segment(segments, number, cwd, ends) or cwd) if follow_cd else cwd
         verb = _segment_command(words)[0] if predicate_command else ""
+        position = ("grep", ()) if searches else _segment_command(script) if command_position else ()
         for nested in _powershell_scripts_of(segments[number]):
             # a script pwsh, `cmd /c` or iex runs is PowerShell text: judge it by PowerShell's rules too
             hit = _shell_write_hit(nested, at, predicate, holds, follow_cd, command_position, predicate_command,
@@ -1224,7 +1228,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
                 continue
             if not word or word in (">", ">>"):
                 continue
-            if (predicate(word, at, verb) if predicate_command else predicate(word, at)) and writes_to(word, text, *(_segment_command(script) if command_position else ()), protected=protected):
+            if (predicate(word, at, verb) if predicate_command else predicate(word, at)) and writes_to(word, text, *position, protected=protected):
                 return word
     for text in inner:
         hit = _shell_write_hit(text, cwd, predicate, holds, follow_cd, command_position, protected=protected)

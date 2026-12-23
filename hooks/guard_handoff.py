@@ -1201,7 +1201,8 @@ AUDIT_SPAWN_PASSED: list = []
 
 def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     """Two acts once judge() returned, or main() failed open on a crash in it, so no rule refused the call (a refusal,
-    an ask or an override lift all end judge() in sys.exit). When the call was the Audit: spawn, mark the audit flag
+    an ask or an override lift that skips the later rules all end judge() in sys.exit; a lifted load brake does not, so
+    its call reaches here and its lift notice prints here). When the call was the Audit: spawn, mark the audit flag
     sent: the hold keeps the session until the audit agent ends (audit_hold_judge). A bare `git show` of a
     pointed plan counts as its read here, so a refused one counts for nothing (reread_check.note_plan_show). Then
     print the write's warnings (HANDOFF_WARNINGS) as one systemMessage, with the rules' context lines
@@ -1226,8 +1227,10 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
         out["systemMessage"] = "Handoff: " + " ".join(HANDOFF_WARNINGS)
         del HANDOFF_WARNINGS[:]
     block = {}
-    if guard_core.CALL_CONTEXT:
-        block["additionalContext"] = " ".join(guard_core.CALL_CONTEXT)
+    notice = guard_core.lift_notice()
+    lines = ([notice] if notice else []) + guard_core.CALL_CONTEXT
+    if lines:
+        block["additionalContext"] = " ".join(lines)
         del guard_core.CALL_CONTEXT[:]
     if guard_core.CALL_REWRITE:
         block["updatedInput"] = guard_core.CALL_REWRITE.pop()
