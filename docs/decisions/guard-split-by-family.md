@@ -16,10 +16,11 @@
 - **A check enforces the family rule.** Owner, 2026-12-21 23:38 CST, chat: a check, not habit, enforces that each guard rule goes in its family's module. Owner, 2026-12-22 15:15 CST (roadmap ruling `own-wrong-family-rule-fails`): a written list names each rule's family, and a check fails a rule placed against it.
 
 - **The ask widens past guards.** Owner, 2026-12-22 15:15 CST, chat: "it probs needs to be an overarching concept more than just guards maybe even think from first principles and work ur way down into shared helpers /plans. a workflow is permitted if that helps speed"
+- **The refuter checks where a plan puts new shared code.** Owner, 2026-12-23 13:29 CST: "approved", to the option "Yes (my pick)" for the question "should the agent that already challenges each plan check it too?" ("it" is where a plan says new shared code will go). It approved one line in `agents/refuter.md`.
 
 ## What it means
 
-The lane reads the rulings this way; the owner's words are quoted above, except for the 2026-12-21 ruling and the 2026-12-22 15:15 CST roadmap ruling, which are paraphrased.
+The lane reads the rulings this way. A ruling above with no quoted words is paraphrased.
 
 - A new rule goes in its family's module, `hooks/guard_<family>.py`. A rule with no family gets a new module and a `FAMILIES` row.
 - `hooks/guard.py` is the dispatcher: the loader, `judge`, `judge_shell`, `never_lifted`, `main`, and the index lines of the rules it already lists. It takes no new rule body.
@@ -41,10 +42,10 @@ Cost: one CI run per pull request, two `git` starts, no file written (`lint/test
 - Accepted gap: the check does not catch a new refusal under an id that `guard.py`, or the same family module, already holds.
 - Accepted limit: the check fails a revert of a family move, and a rename of a rule id in `guard.py`, because each gives `guard.py` an id that the merge base's `guard.py` lacks.
 - Two rules that refuse the same act are merged into one. The lane reports each pair to the owner before it merges them.
-- The answer to the widened ask. A refuter judged it on 2026-12-23 and returned revise. No part of this answer beyond the family ruling above is the owner's ruling.
+- The answer to the widened ask. A refuter judged it on 2026-12-23 and returned revise. In this answer, only the family ruling and the plan-check ruling are the owner's rulings; the helper part is not.
   - Rules go to their family file. A check enforces it (the family ruling above).
   - Shared helpers follow rule `building-one-home-per-capability`. The reviewer checks their placement (`agents/reviewer.md`).
-  - Plans: open. The owner has not said whether plans get a check. Where plan files live is written in decision `one-layout-every-repo`. Where a plan puts new code is not written anywhere. The refuter called "/plans" unclear.
+  - Plans: the refuter checks where a plan puts new shared code (`agents/refuter.md`). Where plan files live is written in decision `one-layout-every-repo`.
 
 ## The mistake and its harm
 
