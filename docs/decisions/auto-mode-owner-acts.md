@@ -230,7 +230,7 @@ Other classifier refusals that day: unknown. The coordinator's transcript could 
 
 ### Notes
 
-- Sender check: for a peer, the auto-mode classifier sees neither a tag nor a lease. The docs say tool results are stripped from its view (`docs/plans/grant-reaches-lanes.md`; unmeasured on today's version). No code checks a sender clause. The merge tool reads the merger's lease (`local_batch_runner_record`, `merge/merge.py`). It does not refuse a local confirm that holds no lease.
+- Sender check: for a peer, the auto-mode classifier sees neither a tag nor a lease. The docs say tool results are stripped from its view (`docs/plans/grant-reaches-lanes.md`; unmeasured on today's version). No code checks a sender clause. The merge tool reads no lease for a local session (`hat_lease_record`). It does not refuse a local confirm that holds no lease.
 - Widens: a local session that holds a hat lease now meets these texts. Local sessions had no tags (`session-tiers.md`, Local sessions). Any session that takes a free hat lease qualifies, lanes included (ruling own-994-anyone-grabs-leases).
 - Narrows: one holder per hat at a time. A lease that is given back stops counting.
 - Not covered: the server's `elevated_session_untrusted_device` refusal is not the classifier. No entry can lift it. It also refused one of this lane's `send_message` calls to its coordinator.
