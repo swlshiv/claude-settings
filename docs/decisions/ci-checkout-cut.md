@@ -16,11 +16,13 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 
 - `scope`: `ci-scope.sh` runs `git merge-base --is-ancestor` and `git diff` over the push base, the PR head and the last green head (lines 44-45 and 293 of the script). `green-head.sh` only calls `gh api` and reads no history.
 - `checks`: the base..HEAD range, and the roadmap and stable refs.
-- `checks-2`: `lint/test_ruled_store.py` `tree_sources` reads old commits of the checkout with `git archive`, and `assertReplayFlags` skips a case when a commit is missing.
-- `checks-3`: `find_time_pinned.py` reads `origin/$BASE_REF`, and `lint/test_scope_differential.py` exports the base commit and reads the commit messages since it.
-- `checks-5`: `lint/test_compliance_probes.py` `test_this_repo_is_in_shape` reads the record branch of the checkout through `compliance_probes.waiting_copy`. With the branch absent, as at the default depth, the case passes without judging the waiting copy.
+- `checks-3`: `lint/test_scope_differential.py` exports the base commit and reads the commit messages since it.
 - `checks-6`: `lint/test_stale_cites.py` `known_commit` looks up evidence commits with `git cat-file -e`, and the rev rows read them with `git show`. A row whose commit is missing skips when the clone is shallow.
-- `checks-8`: `lint/test_touched_tests.py` `git_blob` reads old commits' blobs with `git show` (line 2391), and skips a case when the commit is missing.
+- `checks-10`: `lint/test_ruled_store.py` `tree_sources` reads old commits of the checkout with `git archive`, and `assertReplayFlags` skips a case when a commit is missing.
+- `checks-11`: `find_time_pinned.py` reads `origin/$BASE_REF`.
+- `checks-13`: `lint/test_touched_tests.py` `git_blob` reads old commits' blobs with `git show` (line 2391), and skips a case when the commit is missing.
+- `checks-14`: `lint/test_compliance_probes.py` `test_this_repo_is_in_shape` reads the record branch of the checkout through `compliance_probes.waiting_copy`. With the branch absent, as at the default depth, the case passes without judging the waiting copy.
+- `checks-2` and `checks-8` keep `fetch-depth: 0` though no reader is known in either half left behind, because the split test wants both halves set up alike; this is a known departure from this rule.
 - `checks-debt-retire`: `git archive` and `check_debt_retire.py` read `origin/$BASE_REF` and the PR head.
 - `mutation-report`: the action diffs the PR base.
 - `stable.yml` move job: `actions/stable-mover/run.sh` tests ancestry between the head, stable and main.
