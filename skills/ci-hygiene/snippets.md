@@ -495,8 +495,9 @@ no guard of yours. Shards count from 1.
 Of these, only pytest-split balances by seconds. `pytest --store-durations` writes the times, and the repo
 keeps that file. The others split by file or by case count.
 
-`pr_full` and `tests` below are outputs of your own `scope` job (section 19). Use its names. Both tests
-read `!= 'false'`, so an output that is missing runs the suite and never skips it in silence.
+`pr_full` and `tests` below are outputs of your own `scope` job (section 19). Use its names. The job's
+`if:` reads `pr_full`, and the suite step's `if:` reads `tests`. Neither skips unless its output is `'false'`,
+so a missing output runs the suite.
 
 ```yaml
   suite:
@@ -509,7 +510,7 @@ read `!= 'false'`, so an output that is missing runs the suite and never skips i
     steps:
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
-      - uses: actions/setup-node@<full-sha>  # your runner's setup and install
+      - uses: actions/setup-node@<full-sha>  # v4.x.x
         with: {node-version-file: .nvmrc, cache: npm}
       - run: npm ci
       - name: Suite
