@@ -157,8 +157,8 @@ because every needed job is skipped there.
 
 ### Child form on a merge queue
 
-The stages follow claude-settings' own (`.github/workflows/checks.yml`), but `mutation-report` differs: here it runs on
-the draft. A draft runs the lint jobs and `mutation-report`, ready runs the heavy jobs, or on a queued base leaves them to the queue's run. `actions/queue-scope` gives the answers.
+The stages follow claude-settings' own (`.github/workflows/checks.yml`).
+A draft runs the lint jobs. Ready runs the heavy jobs, or on a queued base leaves them to the queue's run. `actions/queue-scope` gives the answers.
 The workflow file is `checks.yml`, and the job names `scope` and `all-jobs-passed` are fixed: `draft_proven` reads them.
 
 ```yaml
@@ -179,17 +179,21 @@ jobs:
     steps:
       - id: stage
         uses: swlshiv/claude-settings/actions/queue-scope@stable
-  static:   # a lint job; mutation-report takes this same if
+  # A lint job.
+  static:
     needs: [scope]
     if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
     steps: []
-  shards:   # a heavy job: a failed scope runs it
+  # A heavy job: a failed scope runs it. `mutation-report` is heavy too: the same `if:`, and a place in `needs` and `scope-skips` below.
+  shards:
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
     steps: []
-  queue-deferred:   # says this head had no full run; all-jobs-passed does not need it
+  # Says this head had no full run. The merge tool reads this job by name, and refuses a direct merge of such a head when the base has no queue.
+  # Keep the name. all-jobs-passed does not need it.
+  queue-deferred:
     needs: [scope]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.draft_unqueued == 'false' }}
     runs-on: ubuntu-latest
@@ -207,7 +211,6 @@ jobs:
 ```
 
 - `scope-skips` names exactly the jobs whose `if:` has the `pr_full` clause.
-- `mutation-report` never has the `pr_full` clause: the queue's run starts none, so a draft or ready run is its one run.
 - `scope-skips` also lets the rollup pass the lint jobs that `draft_proven` skips.
 
 ## 5b. Prove the head after `gh pr ready`
