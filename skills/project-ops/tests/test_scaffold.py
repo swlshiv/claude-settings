@@ -930,10 +930,16 @@ class Protect(unittest.TestCase):
         ruleset["name"] = "main-merge-queue"
         return ruleset
 
-    def plain_run(self, held, *argv):
-        """A run without --queue on a repo holding the rulesets `held`, listed in that order -> (code, output, calls)."""
+    def plain_run(self, held, *argv, default="main"):
+        """A run without --queue on a repo holding the rulesets `held`, listed in that order -> (code, output, calls).
+        The repo serves `default` as its default branch, and any route it does not serve lands in self.unserved."""
         return self.run_protect("--repo", "acme/widgets", "--check", self.required(), *argv,
-                                rulesets=[summary(r["id"]) for r in held], details={r["id"]: r for r in held})
+                                rulesets=[summary(r["id"]) for r in held], details={r["id"]: r for r in held}, files={}, default=default)
+
+    def covering(self, include, ruleset):
+        """`ruleset` under the queue's name, covering its branch through `include`."""
+        ruleset["conditions"]["ref_name"]["include"] = [include]
+        return self.held_queue(ruleset)
 
     def stale_shared(self):
         stale = ruled_ruleset(9)
@@ -944,11 +950,29 @@ class Protect(unittest.TestCase):
         self.assertRegex(out, r"main-merge-queue\b.*\bleft alone\b", "the output does not name the queue ruleset as left alone")
 
     def test_a_queue_only_ruleset_is_left_alone_and_the_shared_one_is_created(self):
-        code, out, calls = self.plain_run([self.held_queue()], "--confirm")
-        self.assertEqual(code, 0, out)
-        body = self.ruleset_post(calls, "the queue ruleset was taken as the shared one and main gets none")
-        self.assertEqual([(m, r) for m, r, _ in self.writes(calls)], [("POST", REPO_RULESETS)], "the queue ruleset is not written")
-        self.assertEqual(sorted(self.rule_types(body)), ["deletion", "non_fast_forward", "required_status_checks"], "the POST is the shared form")
+        for include in ("refs/heads/main", "~DEFAULT_BRANCH", "~ALL"):
+            with self.subTest(include=include):
+                code, out, calls = self.plain_run([self.covering(include, queue_only_ruleset(7))], "--confirm")
+                self.assertEqual(code, 0, out)
+                body = self.ruleset_post(calls, "the queue ruleset was taken as the shared one and main gets none")
+                self.assertEqual([(m, r) for m, r, _ in self.writes(calls)], [("POST", REPO_RULESETS)], "the queue ruleset is not written")
+                self.assertEqual(sorted(self.rule_types(body)), ["deletion", "non_fast_forward", "required_status_checks"], "the POST is the shared form")
+                self.assert_named_left_alone(out)
+                self.assertEqual(self.unserved, [], "the run asked for a route the repo does not serve")
+
+    def test_a_queue_ruleset_that_covers_main_by_a_token_and_holds_the_shared_rules_leaves_nothing_to_create(self):
+        for include, default in (("~DEFAULT_BRANCH", "main"), ("~ALL", "main"), ("~ALL", "trunk")):
+            with self.subTest(include=include, default=default):
+                code, out, calls = self.plain_run([self.covering(include, queued_ruleset(7))], "--confirm", default=default)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.writes(calls), [], "main already has every shared rule from the queue ruleset")
+                self.assert_named_left_alone(out)
+                self.assertEqual(self.unserved, [], "the run asked for a route the repo does not serve")
+        with self.subTest(include="~DEFAULT_BRANCH", default="trunk"):  # control: green on the old code; main is not the default here
+            code, out, calls = self.plain_run([self.covering("~DEFAULT_BRANCH", queued_ruleset(7))], "--confirm", default="trunk")
+            self.assertEqual(code, 0, out)
+            self.ruleset_post(calls, "a ruleset on the default branch trunk was counted as one on main")
+            self.assertNotIn("left alone", out, "a ruleset on the default branch trunk was named as one on main")
 
     def test_the_preview_names_the_queue_ruleset_as_left_alone(self):
         code, out, calls = self.plain_run([self.held_queue()])
@@ -979,6 +1003,9 @@ class Protect(unittest.TestCase):
                                  "a PUT over the queue ruleset drops the app pin")
                 if held is stale:  # the ruled form is missing from main: it goes in a ruleset beside this one
                     self.ruleset_post(calls, "main keeps no deletion block")
+                else:
+                    self.assertEqual(self.writes(calls), [], "main already has every shared rule, so nothing is written")
+                    self.assertRegex(out, r"shared rules are already on\b.*main-merge-queue\b", "the output does not say the shared rules are on")
 
     def test_a_put_keeps_the_strict_setting_of_the_held_required_checks(self):
         stale = ruled_ruleset(9)
