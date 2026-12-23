@@ -415,6 +415,7 @@ Other tools, in `judge` order:
                        (scratchpad-owner)
   agent-tree-scratch  deny. Text: hooks/guard_agent_tree_scratch.py
   waiting-raw-commit  deny. Text: hooks/guard_waiting_raw.py
+  zsh-var-modifier     deny. Text: hooks/guard_zsh_var.py
   spawn-searches-existing-builds
                        deny. A Workflow `agent()` spawn of any role but a reviewer, Explore, refuter, design-reviewer,
                        claude-code-guide, web-fetch or record-writer, a `create_session` tagged cs-build:lane and a lane
@@ -630,7 +631,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
@@ -1197,6 +1198,8 @@ while True:
         )
         _loading = "guard_waiting_raw"
         import guard_waiting_raw  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
+        _loading = "guard_zsh_var"
+        import guard_zsh_var  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_pages"
         import guard_pages  # noqa: F401  its name comes in by the from-import below
         from guard_pages import (
@@ -1556,6 +1559,12 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         INLINE_CRASHES.clear()
     stripped = strip_heredoc_bodies(raw)
     cmd = norm(stripped)
+
+    # 0a. A word zsh changes before it runs. First, so no later rule judges text that is not what runs. The typed
+    # call only: `bash -c`, `eval` and inline code run in another shell or are not read.
+    if typed and tool != "PowerShell":
+        guard_core.run_family_hits(("guard_zsh_var",), "first_shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
+                                   cwd, session_id, role, transcript, raw, stripped, cmd)
 
     # 0b. A builder, test-author or record-writer's `git commit` or `git push` is judged on the diff it would send.
     if role:
