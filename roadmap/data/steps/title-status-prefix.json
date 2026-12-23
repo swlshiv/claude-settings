@@ -1,12 +1,12 @@
 {
-  "id": "title-status-prefix",
-  "title": "A session title opens with a short status code, one code meaning the owner must act",
-  "status": "todo",
-  "phase": "later",
-  "blockedBy": [],
-  "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-16T21:51:01-06:00",
-  "why": "The owner scans the sidebar for the sessions that wait on him; a code at the start of the title shows it at a glance.",
-  "note": "Filed 21:5x CST Dec 16 from session Relabel sessions as their work changes (relayed, queued, not doing). Its chat holds his Dec 13 18:48 CST rulings, as the session paraphrases them: a prefix, not a suffix; tight codes; one code that means the owner must act; nothing in CLAUDE.md. He has not picked the code set. Nothing is built. The session's plan: /Users/shivinate/Library/Application Support/Claude-Three/side-session-notes/local_4d0f1382-d02e-4d1a-a7f9-f735ce855bb1/relabel-sessions-plan.md (unread by triage). Related: step lane-title-slug and draft PRs 4824 and 4825.",
-  "source": "message from session Relabel sessions as their work changes, 21:44 CST Dec 16 2026 (relayed)"
+ "id": "title-status-prefix",
+ "title": "A session title opens with a short status code, one code meaning the owner must act",
+ "status": "doing",
+ "phase": "later",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-23T06:39:09-06:00",
+ "why": "The owner scans the sidebar for the sessions that wait on him; a code at the start of the title shows it at a glance.",
+ "note": "Filed 21:5x CST Dec 16 from session Relabel sessions as their work changes (relayed, queued, not doing). Its chat holds his Dec 13 18:48 CST rulings, as the session paraphrases them: a prefix, not a suffix; tight codes; one code that means the owner must act; nothing in CLAUDE.md. He has not picked the code set. Nothing is built. The session's plan: /Users/shivinate/Library/Application Support/Claude-Three/side-session-notes/local_4d0f1382-d02e-4d1a-a7f9-f735ce855bb1/relabel-sessions-plan.md (unread by triage). Related: step lane-title-slug and draft PRs 4824 and 4825. 06:38 CST Dec 23: PR 5410 merged (ef07180ac). Unproven: whether the desktop session list shows a title a hook set; the lane checks it on his next typed message there, then this closes.",
+ "source": "message from session Relabel sessions as their work changes, 21:44 CST Dec 16 2026 (relayed)"
 }
