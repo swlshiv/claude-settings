@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "todo",
- "updatedAt": "2026-12-23T02:05:45-06:00",
+ "status": "done",
+ "updatedAt": "2026-12-23T04:26:13-06:00",
  "id": "merge-parent-drops-main-check",
  "title": "A merge commit on a PR branch can silently drop main's work",
  "why": "A commit-tree merge named a newer main parent than the tree it held, which reverted other sessions' merged work on the branch (intercom, session-board, mutate tools). A diff against main caught it.",
- "note": "Check: a merge commit on a PR branch must not drop changes its main parent holds in files the branch never touched. Fixed by hand in 8b4cc81d595 (PR 5463). The merge tool's silent-undo check may already cover part of this; read it first.",
+ "note": "Withdrawn 04:25 CST Dec 23 by the lane that asked: lint/check_silent_undo.py (on main) already runs in CI and caught that merge commit (lane report). Nothing built.",
  "source": "Message from the batch-runner removal lane (local_197ccf93), 02:05 CST Dec 23; its own mistake, lane report, not rechecked."
 }
