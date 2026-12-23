@@ -1462,16 +1462,14 @@ jobs:
 
   # The `checks` job split by test family, for wall time: it took 35.1 min over 161 serial steps in run 43234925158 (batch 103),
   # and no one suite dominated. The lint steps stay in the lint family, `checks` to `checks-8` (merge.lintJobs in .github/stamp.json;
-  # merge.py's lane lint runs `bin/ci-job checks --lint`, which plans the family). This job holds the hooks/ suites. checks-rest holds the other suites.
-  # lint/test_windows_split.py proves each old step still runs in exactly one of the three, with its `if:`, `shell:` and env.
+  # merge.py's lane lint runs `bin/ci-job checks --lint`, which plans the family). checks-hooks to checks-hooks-4 hold the hooks/ suites. checks-rest holds the other suites.
+  # lint/test_windows_split.py proves each old step still runs in exactly one of them, with its `if:`, `shell:` and env.
   checks-hooks:
-    name: "Linux: hook suites (1 of 2)"
+    name: "Linux: hook suites (1 of 4)"
 
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
-    #
-    # These steps summed 542 s (9.0 min) inside the old `checks` job in run 43234925158; about 9.6 min with setup. Unmeasured as a job of its own.
     permissions:
       contents: read
       pull-requests: write
@@ -1495,10 +1493,6 @@ jobs:
       - name: Config watch fast-exit suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_config_watch_fast_exit.py ')) }}
         run: python3 hooks/test_config_watch_fast_exit.py
-
-      - name: Stale install suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_reinstall_stale.py ')) }}
-        run: python3 hooks/test_reinstall_stale.py
 
       - name: Shared names suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_shared_names.py ')) }}
@@ -1640,6 +1634,80 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_mail.py ')) }}
         run: python3 hooks/test_mail.py
 
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the watching session (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-hooks
+
+  # More hooks/ suites, split off checks-hooks for wall time.
+  checks-hooks-2:
+    name: "Linux: hook suites (2 of 4)"
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Cloud whole refresh suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_refresh_whole.py ')) }}
+        run: python3 hooks/test_refresh_whole.py
+
+      - name: Feedback inbox fixture suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_feedback_inbox.py ')) }}
+        run: python3 hooks/test_feedback_inbox.py
+
+      # Windows is not covered: the stall watch is posix only (see the stall-watch decision).
+      - name: Stall watch fixture suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_stall_watch.py ')) }}
+        run: python3 hooks/test_stall_watch.py
+
+      - name: Stale install suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_reinstall_stale.py ')) }}
+        run: python3 hooks/test_reinstall_stale.py
+
+      - name: Guard wrappers fixture suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_wrappers.py ')) }}
+        run: python3 hooks/test_wrappers.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the watching session (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-hooks-2
+
+  # More hooks/ suites, split off checks-hooks for wall time.
+  checks-hooks-3:
+    name: "Linux: hook suites (3 of 4)"
+
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
       - name: Git mailbox wait suite
         if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_mail_wait.py '))) || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_mail_wait.py
@@ -1696,10 +1764,6 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_sim_boot_record.py ')) }}
         run: python3 hooks/test_sim_boot_record.py
 
-      - name: Guard wrappers fixture suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_wrappers.py ')) }}
-        run: python3 hooks/test_wrappers.py
-
       - name: Session start notice suite
         if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_start.py '))) || needs.scope.outputs.doc_decisions == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_session_start.py
@@ -1741,11 +1805,11 @@ jobs:
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
-          job: checks-hooks
+          job: checks-hooks-3
 
-  # The four longest hooks/ suites, split off checks-hooks for wall time.
-  checks-hooks-2:
-    name: "Linux: hook suites (2 of 2)"
+  # The longest hooks/ suite and its reach suite, split off checks-hooks-2 for wall time.
+  checks-hooks-4:
+    name: "Linux: hook suites (4 of 4)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -1762,19 +1826,6 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Cloud whole refresh suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_refresh_whole.py ')) }}
-        run: python3 hooks/test_refresh_whole.py
-
-      - name: Feedback inbox fixture suite
-        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_feedback_inbox.py ')) }}
-        run: python3 hooks/test_feedback_inbox.py
-
-      # Windows is not covered: the stall watch is posix only (see the stall-watch decision).
-      - name: Stall watch fixture suite
-        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_stall_watch.py ')) }}
-        run: python3 hooks/test_stall_watch.py
-
       # Fuzzes every deny check that judge_shell and judge reach, with each tool judge branches on. Linux only, like the other guard-module suites here.
       - name: Deny checks never raise suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_checks_never_raise.py ')) }}
@@ -1789,7 +1840,7 @@ jobs:
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
-          job: checks-hooks-2
+          job: checks-hooks-4
 
   # The janitor, mutation, skills, actions-script, PowerShell and mod suites of the old `checks` job. See checks-hooks for why it split.
   checks-rest:
@@ -5515,6 +5566,8 @@ jobs:
       - checks-8
       - checks-hooks
       - checks-hooks-2
+      - checks-hooks-3
+      - checks-hooks-4
       - checks-rest
       - checks-rest-2
       - checks-merge-install
@@ -5570,7 +5623,7 @@ jobs:
           # The fast-PR form: every suite job (the lint family and the debt retire job keep running) skips on a pull request whose base has a merge queue (scope's pr_full is false), and the
           # queue's merge_group run runs them, with the flags of its own diff. check.sh passes a named skip only when pr_full is exactly "false". The map also opts in to its records-only and draft_proven reads
           # (draft_proven: a queued base's ready run, where the lint family and the debt retire job skip too).
-          scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-install-checkout-4":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-guard-6":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-rest-6":["pr_full"],"checks-windows-rest-7":["pr_full"],"checks-windows-rest-8":["pr_full"],"checks-windows-rest-9":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"]}'
+          scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-hooks-3":["pr_full"],"checks-hooks-4":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-install-checkout-4":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-guard-6":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-rest-6":["pr_full"],"checks-windows-rest-7":["pr_full"],"checks-windows-rest-8":["pr_full"],"checks-windows-rest-9":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"]}'
 
   # Marks a pull request run that started the fast form (scope's pr_full is false): the merge tool reads this job's check row as
   # "this head had no full run" (merge/merge.py QUEUE_DEFERRED_JOB). A docs-only scope also skips suite jobs, but with pr_full true, so it never runs this job.
@@ -5618,6 +5671,8 @@ jobs:
       - checks-8
       - checks-hooks
       - checks-hooks-2
+      - checks-hooks-3
+      - checks-hooks-4
       - checks-rest
       - checks-rest-2
       - checks-merge-install

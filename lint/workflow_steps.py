@@ -33,7 +33,7 @@ def lint_family(path):
 # merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 4 shard jobs), the merge tool git-half suite (checks-merge-git, in 2 shard jobs),
 # the guard progress beat suite (checks-guard-progress) and the debt retire job (checks-debt-retire).
 # lint/test_windows_split.py checks that each suite runs in one of them.
-LINUX_HOOK_JOBS = ("checks-hooks", "checks-hooks-2")
+LINUX_HOOK_JOBS = ("checks-hooks", "checks-hooks-2", "checks-hooks-3", "checks-hooks-4")
 CHECKS_SUITE_JOBS = (*lint_family(MERGE_CONFIG), *LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-install-checkout-4", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
 
 def job_re(name):
