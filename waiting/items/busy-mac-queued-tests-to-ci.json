@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T11:33:42-06:00",
+  "closed": "2026-12-23T11:47:59-06:00",
   "context": "Goal: a busy Mac sends work to CI by the tool itself, as you said to build.\nProblem (goal): the hand-off as planned would rarely happen, so which form should be built needs your word.\nBased on (ruling): own-offload-lint-to-ci-when-mac-busy (2026-12-23), may be stale: you said to offload to CI, not how a queued test run does it.\nBased on (notes): the lane counted 1,035 long waits in 20.6 hours; red runs and builds must stay on the Mac, and one-test-file runs were at most 42 of 172 waited hours.\nBased on (notes): a long wait averaged about 10 minutes and the last two draft CI runs took 28 and 32 minutes, the lane says.\nDeparts from: main \u2014 a queued run waits for its turn with no time limit; a busy test-file run would be refused and sent to CI instead.\nWaiting on: the build of this step; the lane acts next.",
   "home": "step compile-queue-wait-says-push",
   "id": "busy-mac-queued-tests-to-ci",
@@ -36,6 +37,8 @@
   "rank": 111,
   "rankWhy": "A lane asks it now; its build waits.",
   "recommended": "a",
+  "replied": "2026-12-23T11:47:59-06:00",
+  "reply": "You answered in the lane chat at 11:45: \"A\". It is filed, and that lane builds it: a busy Mac refuses a whole test-file run and says push.",
   "repo": "swlshiv/claude-settings",
   "short": "Busy Mac tests to CI",
   "shown": [
@@ -55,7 +58,7 @@
       "label": "Stop here"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "When the Mac is busy, how should a waiting test run go to CI?",
   "why": "It is the only form that moves enough work off the Mac to matter."
 }
