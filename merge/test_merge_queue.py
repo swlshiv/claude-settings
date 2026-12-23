@@ -395,6 +395,7 @@ class CloudQueueHost(unittest.TestCase):
         self.put, self.delete = (0, '{"enabled":true,"merge_method":"merge"}'), (0, "{}")
         self.arms, self.joins, self.moves, self.fail_reads = True, False, False, ()  # what the PUT does; fail_reads: route parts whose GET fails
         self.fail_after_put, self.build_window = False, tm.QUEUE_RULE["parameters"]["max_entries_to_build"]
+        self.disarms = True  # False: the DELETE answers success and auto-merge stays armed
 
     def gh(self, args, cwd=None, **kw):
         self.sent.append(list(args))
@@ -413,8 +414,8 @@ class CloudQueueHost(unittest.TestCase):
                 raise self.put
             return self.put
         if "DELETE" in args:
-            if not self.delete[0]:
-                self.armed = False
+            if not self.delete[0] and self.disarms:
+                self.armed = False  # a queue branch stays: that the DELETE removes a queue entry is unmeasured
             return self.delete
         if any(part in route for part in self.fail_reads):
             return 1, "HTTP 502: read-marker"
@@ -481,10 +482,17 @@ class CloudQueueHost(unittest.TestCase):
         self.assertIn(self.MOVED[:9], why, "the stop does not name the head the pull request moved to: %r" % why)
 
     def test_a_disarm_that_fails_is_unknown(self):
-        self.moves, self.delete = True, (1, "HTTP 500: delete-marker")
-        ok, why = self.enqueue()
-        self.assertIs(ok, False, "an unproven head is reported queued")
-        self.assertIn("UNKNOWN", why, "a failed disarm is not reported as unknown: %r" % why)
+        # A disarm is proven only by the DELETE's success and a read-back with nothing armed and no queue branch.
+        for state, script in (("the DELETE fails", {"delete": (1, "HTTP 500: delete-marker")}),
+                              ("auto-merge stays armed after the DELETE", {"disarms": False}),
+                              ("the queue branch stays after the DELETE", {"joins": True})):
+            with self.subTest(state):
+                self.setUp()
+                vars(self).update(script, moves=True)
+                ok, why = self.enqueue()
+                self.assertEqual(self.writes(), [("PUT", self.ROUTE), ("DELETE", self.ROUTE)], "the unproven head was not disarmed: %r" % self.sent)
+                self.assertIs(ok, False, "an unproven head is reported queued")
+                self.assertIn("UNKNOWN", why, "a disarm that is not proven is not reported as unknown: %r" % why)
 
     def test_a_read_back_with_nothing_armed_is_no_success(self):
         self.arms = False
