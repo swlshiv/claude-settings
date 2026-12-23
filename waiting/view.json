@@ -960,6 +960,115 @@
       "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
       "why": "The lane's plan: the line already exists at start, so a once-per-head repeat is cheap and moves nothing."
     },
+    "brake-hold-agent-starts": {
+      "added": "2026-12-23T15:13:46-06:00",
+      "context": "Goal: a new agent never starts just to be stopped.\nProblem (rule): agent starts pass at CPU Full and the brake then stops the agent, and changing that changes your Dec 11 pick, so should new agents wait?\nBased on (notes): the lane reports 53 of 137 agents stopped since Dec 22 were stopped on their first call.\nBased on (ruling): own-1140-c-leave-starts-measure-first (2026-12-11), you left starts as they are until the load was measured.\nDeparts from: main \u2014 an agent start passes at CPU Full; a and b refuse it and say to start it after a wait.\nWaiting on: nothing stopped; that lane builds your pick.",
+      "home": "step load-brake-agent-starts-and-last-commit",
+      "id": "brake-hold-agent-starts",
+      "kind": "decision",
+      "n": 1315,
+      "options": [
+        {
+          "gain": "No agent starts only to be stopped.",
+          "how": "A start is refused only at CPU Full.",
+          "id": "full",
+          "key": "a",
+          "label": "At Full only",
+          "lose": "A session's new agents start later on a full Mac."
+        },
+        {
+          "gain": "Load is held back earlier.",
+          "how": "A start is refused from half of the Full limit, your Dec 10 pick.",
+          "id": "busy",
+          "key": "b",
+          "label": "From Busy",
+          "lose": "Starts wait often."
+        },
+        {
+          "gain": "Nothing to build.",
+          "how": "Nothing is built and both rulings close.",
+          "id": "drop",
+          "key": "c",
+          "label": "Drop the queue",
+          "lose": "About four in ten stopped agents stay wasted starts."
+        }
+      ],
+      "owner": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
+      "port": false,
+      "rank": 102,
+      "rankWhy": "Your Mac is overloaded now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Hold agent starts",
+      "shown": [
+        {
+          "id": "full",
+          "key": "a",
+          "label": "At Full only"
+        },
+        {
+          "id": "busy",
+          "key": "b",
+          "label": "From Busy"
+        },
+        {
+          "id": "drop",
+          "key": "c",
+          "label": "Drop the queue"
+        }
+      ],
+      "status": "open",
+      "title": "Should new agents wait when the Mac's CPU is at the Full limit?",
+      "why": "It stops the wasted starts and leaves everything else alone."
+    },
+    "brake-stopped-agent-may-commit": {
+      "added": "2026-12-23T15:13:46-06:00",
+      "context": "Goal: a brake stop never loses work.\nProblem (rule): at Full every shell call of an agent is refused, git included, and allowing one commit loosens your Full stop, so may it commit first?\nBased on (notes): the lane reports 8 agents had a git command refused at Full since Dec 22, and 2 committed later.\nBased on (ruling): decisions/machine-load-brake (2026-10-21), may be stale: it lists the uncommitted last pass as a known gap.\nDeparts from: main \u2014 Full refuses all shell calls; yes lets a git add and commit pass at CPU or memory Full.\nWaiting on: nothing stopped; that lane builds it on a yes.",
+      "home": "step load-brake-agent-starts-and-last-commit",
+      "id": "brake-stopped-agent-may-commit",
+      "kind": "decision",
+      "n": 1316,
+      "options": [
+        {
+          "gain": "Stopped work is kept as a commit.",
+          "how": "A call made only of git add and git commit passes, and the refusal says commit, then stop; a full disk still refuses.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "Each stopped agent runs one more short command on a full Mac."
+        },
+        {
+          "gain": "The stop stays absolute.",
+          "how": "Full keeps refusing every shell call.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "Unfinished edits stay only in the agent's own copy."
+        }
+      ],
+      "owner": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
+      "port": false,
+      "rank": 102,
+      "rankWhy": "Your Mac is overloaded now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Commit before stop",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should an agent stopped by the brake be allowed to commit first?",
+      "why": "Losing work costs more than one short command."
+    },
     "chat-view-read-only-build": {
       "added": "2026-12-23T03:47:52-06:00",
       "context": "Goal: you see your sessions' messages from your phone or computer.\nProblem (goal): may the read-only half of the chat view be built, since the plan says each half needs your grant?\nBased on (read): docs/decisions/page-moves-off-claude-artifacts.md:238 says each half needs its own build grant and deploy grant.\nDeparts from: main \u2014 has no chat view; yes adds a read-only one, built and not deployed.\nWaiting on: the chat view build; the messaging lane acts next.",
@@ -3506,6 +3615,54 @@
       "status": "open",
       "title": "Should two agents start for the faster tests while the Mac is over its load limit?",
       "why": "The Mac is already far over its limit."
+    },
+    "stall-watch-reads-less": {
+      "added": "2026-12-23T15:22:19-06:00",
+      "context": "Goal: a Mac that stays usable while many sessions run.\nProblem (goal): each background command's watcher lists every process about once a second, so should a lighter check be built that can miss a little more short-lived work?\nBased on (notes): the lane reports a full list costs 0.098 CPU seconds and the command's own group 0.010, with 22 watchers running.\nBased on (notes): the lane reports 94 of 106 watched processes were in their command's own group, and two refuters backed the idea with changes.\nDeparts from: main \u2014 a full list about once a second; yes reads the group every 3 seconds and the full list every 30.\nWaiting on: nothing stopped; that lane builds it on a yes.",
+      "home": "step stall-watch-starts-many-processes",
+      "id": "stall-watch-reads-less",
+      "kind": "decision",
+      "n": 1317,
+      "options": [
+        {
+          "gain": "The watchers use about 0.15 of a core instead of about 0.5, by arithmetic.",
+          "how": "The watcher reads only the command's own group every 3 seconds, and the whole list every 30 seconds and before any stall report.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A healthy command that runs only brief tasks outside its group could be called stuck a little more often."
+        },
+        {
+          "gain": "Nothing changes and there is no new risk.",
+          "how": "The watcher reads the whole list about once a second, as today.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "The watchers keep using about half a core on a busy Mac."
+        }
+      ],
+      "owner": "local_23febb26-0698-41ad-9934-bca0f9b0b11a",
+      "port": false,
+      "rank": 101,
+      "rankWhy": "Your Mac is overloaded now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Lighter watcher",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Shall the background command watcher read less, at a small risk of calling a healthy command stuck?",
+      "why": "It cuts most of the watcher's load for a small risk."
     },
     "start-fast-forward-or-drop": {
       "added": "2026-12-09T15:58:16-06:00",

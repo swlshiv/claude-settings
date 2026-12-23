@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T15:13:46-06:00",
+  "context": "Goal: a brake stop never loses work.\nProblem (rule): at Full every shell call of an agent is refused, git included, and allowing one commit loosens your Full stop, so may it commit first?\nBased on (notes): the lane reports 8 agents had a git command refused at Full since Dec 22, and 2 committed later.\nBased on (ruling): decisions/machine-load-brake (2026-10-21), may be stale: it lists the uncommitted last pass as a known gap.\nDeparts from: main \u2014 Full refuses all shell calls; yes lets a git add and commit pass at CPU or memory Full.\nWaiting on: nothing stopped; that lane builds it on a yes.",
+  "home": "step load-brake-agent-starts-and-last-commit",
+  "id": "brake-stopped-agent-may-commit",
+  "kind": "decision",
+  "n": 1316,
+  "options": [
+    {
+      "gain": "Stopped work is kept as a commit.",
+      "how": "A call made only of git add and git commit passes, and the refusal says commit, then stop; a full disk still refuses.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Each stopped agent runs one more short command on a full Mac."
+    },
+    {
+      "gain": "The stop stays absolute.",
+      "how": "Full keeps refusing every shell call.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "Unfinished edits stay only in the agent's own copy."
+    }
+  ],
+  "owner": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
+  "port": false,
+  "rank": 102,
+  "rankWhy": "Your Mac is overloaded now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Commit before stop",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should an agent stopped by the brake be allowed to commit first?",
+  "why": "Losing work costs more than one short command."
+}

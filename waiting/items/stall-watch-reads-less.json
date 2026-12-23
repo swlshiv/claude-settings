@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T15:22:19-06:00",
+  "context": "Goal: a Mac that stays usable while many sessions run.\nProblem (goal): each background command's watcher lists every process about once a second, so should a lighter check be built that can miss a little more short-lived work?\nBased on (notes): the lane reports a full list costs 0.098 CPU seconds and the command's own group 0.010, with 22 watchers running.\nBased on (notes): the lane reports 94 of 106 watched processes were in their command's own group, and two refuters backed the idea with changes.\nDeparts from: main \u2014 a full list about once a second; yes reads the group every 3 seconds and the full list every 30.\nWaiting on: nothing stopped; that lane builds it on a yes.",
+  "home": "step stall-watch-starts-many-processes",
+  "id": "stall-watch-reads-less",
+  "kind": "decision",
+  "n": 1317,
+  "options": [
+    {
+      "gain": "The watchers use about 0.15 of a core instead of about 0.5, by arithmetic.",
+      "how": "The watcher reads only the command's own group every 3 seconds, and the whole list every 30 seconds and before any stall report.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A healthy command that runs only brief tasks outside its group could be called stuck a little more often."
+    },
+    {
+      "gain": "Nothing changes and there is no new risk.",
+      "how": "The watcher reads the whole list about once a second, as today.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "The watchers keep using about half a core on a busy Mac."
+    }
+  ],
+  "owner": "local_23febb26-0698-41ad-9934-bca0f9b0b11a",
+  "port": false,
+  "rank": 101,
+  "rankWhy": "Your Mac is overloaded now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Lighter watcher",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Shall the background command watcher read less, at a small risk of calling a healthy command stuck?",
+  "why": "It cuts most of the watcher's load for a small risk."
+}
