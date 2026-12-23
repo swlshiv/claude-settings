@@ -1,10 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ModelUsage, ProcessRunResult, Register } from 'claude-code'
 
-import type { GitRead, Limit, Snapshot } from '../types'
+import type { GitRead, Snapshot } from '../types'
 
 const snapshot = atom({ plugin: 'desktop-statusline', key: 'snap' } as const, null)
-const warned = atom({ plugin: 'desktop-statusline', key: 'warned' } as const, [])
 const lastTurn = atom({ plugin: 'desktop-statusline', key: 'lastTurn' } as const, null)
 const compactions = atom({ plugin: 'desktop-statusline', key: 'compactions' } as const, null)
 
@@ -13,7 +12,6 @@ const gitTry = atom({ plugin: 'desktop-statusline', key: 'gitTry' } as const, nu
 
 const REFRESH_MS = 60_000 // the band's own snapshot (idle time, limit countdowns); it reads no git
 const GIT_IDLE_MS = 300_000 // an idle session reads git this often at most; a turn end and an attach read too
-const WARN_AT = [95, 80]
 const LABELS: Record<string, string> = { five_hour: '5-hour', seven_day: 'Weekly' }
 const LABEL_CELLS = 8
 const PERCENT_CELLS = 5
@@ -86,23 +84,6 @@ const output = async (run: Promise<ProcessRunResult>) => {
   }
 }
 
-const warn = async ($: EngineInterface, limits: Limit[], now: number) => {
-  const seen = await read($, warned)
-  const fresh: string[] = []
-
-  for (const limit of limits) {
-    const threshold = WARN_AT.find(t => limit.percent >= t)
-    const key = `${limit.kind}@${threshold}@${limit.resetsAt}`
-    if (threshold === undefined || seen.includes(key)) continue
-
-    fresh.push(key)
-    const resets = limit.resetsAt ? ` · resets in ${until(limit.resetsAt, now)}` : ''
-    $.ui.toast(`${label(limit.kind)} usage limit at ${limit.percent}%${resets}`, { timeoutMs: 8000 })
-  }
-
-  if (fresh.length > 0) await update($, warned, s => [...s, ...fresh].slice(-50))
-}
-
 // Reads git when asked to, on the first try, once more on the next tick after a first failure, or when the last
 // try is GIT_IDLE_MS old; otherwise the last good read stands. So repeated failures (a folder that is not a repo)
 // back off to the idle interval. A failed read is never stored: the band keeps the last good values.
@@ -164,7 +145,6 @@ const refresh = async ($: EngineInterface, isGitDue = false) => {
   }
 
   await update($, snapshot, () => snap)
-  await warn($, limits, now)
 }
 
 export const register: Register = (on, options) => {
