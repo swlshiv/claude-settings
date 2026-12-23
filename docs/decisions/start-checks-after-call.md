@@ -7,7 +7,7 @@ Every started session runs two checks on itself. Both are in `hooks/start_check.
 1. The load check flags. It does not stop. `start_check.py` `main` prints one line: SessionStart `additionalContext`. It has no `continue` and no `stopReason`. The check is the full-machine load brake (decision `machine-load-brake`, the machine-load brake). The stop is the session-board mod's, before the start (decision `machine-load-brake`, a session start; ruling `own-overloaded-start-is-stopped`). This flag is its fallback.
 2. The model check blocks a started session's first prompt above Sonnet, and holds the block on later prompts. Rule `roles-sonnet-is-the-ceiling` (Sonnet is the ceiling) and decision `agent-model-cap` (the model per role) set the line. Owner ask, 2026-12-04 22:27-22:29 CST: lanes run Sonnet unless a model was named, with no after-the-call switch. The block's details are session picks (see "The first-prompt block").
 
-The flag text tells the session what to do. It addresses a session tagged `cs-build:lane`, read with `get_session` and passing no session_id. That session does no work and tells its parent it started in this state. A session that is not a lane (the owner's own) goes on.
+The flag text tells the session what to do. It addresses a lane: a session whose first message holds a line that opens with `Lane brief:` (`LANE_AND_OWNER` in `hooks/start_check.py`; `test_the_brief_line_it_names_opens_every_lane_brief` in `hooks/test_start_check.py`). That session does no work and tells its parent it started in this state. A session that is not a lane (the owner's own) goes on.
 
 Decision `start-session-not-pretooluse` (start_session is not judged at PreToolUse) left the load brake lost from the caller's side. This record puts a flag in the started session. The stop before the start is the session-board mod's (decision `machine-load-brake`). This record does not move the handoff check.
 
@@ -53,7 +53,7 @@ Owner, about 12:27 CST Dec 20, 2026, in the messaging lane's chat, relayed by th
 
 The session-board mod refuses a `start_session` or `start_lane` call at full (decision `machine-load-brake`). This hook still flags every local startup at full load, for a start the mod did not judge. It blocks a started session's first prompt above Sonnet.
 
-This hook flags rather than stops, because the hook cannot tell a lane from an owner session. `flag_text` reads only the source and the load, so it reads no lane tag. The flag text tells the session to read its own tags with `get_session`. The lane check is that session's own read. `machine-load-brake`, lane sessions, says: "A `parent_session_id` alone makes no lane: triage carries one."
+This hook flags rather than stops, because the hook cannot tell a lane from an owner session. `flag_text` reads only the source and the load, so it reads no brief. The flag text tells the session to look for the brief line in its own first message. The lane check is that session's own read. No session tag decides (decision `lease`). `machine-load-brake`, lane sessions, says: "A `parent_session_id` alone makes no lane: triage carries one."
 
 ## Why no check flags a Haiku start
 
@@ -85,7 +85,7 @@ All nine are unmeasured. No command settles them here.
 1. Whether the desktop app delivers SessionStart `additionalContext` to a `start_session` session. If not, the flag never reaches the model.
 2. Whether a `start_session` session runs its startup SessionStart hook at all. If not, the load brake does not run there, no state file is written there, and its first prompt passes.
 3. Cloud delivery. The generated cloud settings step of `install.sh` drops startup entries from the cloud `settings.json`. The startup loop in the refresh hook's child runs them instead. There the JSON line shares stdout with plain-text startup hooks such as daily_note and session_start.sh. Whether a cloud session receives the flag is unmeasured. The cloud tests run the hook directly, not through `install.sh`.
-4. Lane tag at first read. `session-tiers` sets the lane tag on `create_session` calls. Whether a `start_session` session already carries `cs-build:lane` at its first `get_session` is unmeasured. If the tag is set after the start, the session reads no tag and goes on.
+4. How many started lanes carry the brief line. A `start_session` prompt written by hand may leave out the `Lane brief:` line. That session reads no line and goes on.
 5. Whether a started session's transcript has line 1 at SessionStart. If not, no caller is found, no state file is written, and the first prompt passes. Fails open.
 6. Whether the caller's `start_session` result is written before the started session's first prompt. If not, `find_start_call` takes the latest call with the same prompt text.
 7. Whether a startup SessionStart payload carries `model`. If not, `record_model` logs one unknown line and writes no file, and the first prompt passes.
