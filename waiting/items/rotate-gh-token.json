@@ -20,6 +20,8 @@
   "port": false,
   "rank": 1,
   "rankWhy": "A live token is in local files.",
+  "replied": "2026-12-23T07:34:40-06:00",
+  "reply": "New fact (07:34 CST): the token also shows in the command line of every shell the sessions start, because the login hook writes its value there. That hook has to be fixed first; replace the token after the fix is on stable, or the new one shows the same way.",
   "repo": "swlshiv/claude-settings",
   "short": "Rotate gh token",
   "status": "open",
