@@ -83,7 +83,7 @@
 # in CI. The action prints one line: FAIL when a step fails (under --lint a probe's exit 1 and exit 2 both read FAIL, since CI is red on both; under --step exit 2 reads unknown, and the step's output prints under the line), else
 # unknown when a step is unknown, else PASS. A step whose env needs the PR body (github.event.pull_request.body) is unknown, since this
 # runner has no PR body: an action with such a step reads unknown after its other steps ran, and a FAIL of those still wins. The real
-# actions/claude-md-cites runs its four steps here (restates, aligned, facts, supersede), each a probe command; its aligned step reads the PR body from
+# actions/claude-md-cites runs its six steps here (restates, aligned, facts, supersede, slugs, hookpaths), each a probe command; its aligned step reads the PR body from
 # the PR_BODY env, which the caller sets. Cost: one bin/verdict and one shell per step, in order on the main thread, never in the worker pool; one
 # `git rev-parse` of the base per run with a base.
 # A remote `uses: <owner>/claude-settings/actions/<name>@<ref>` that is no ste-lint, code-check or zizmor (claude-md-cites and silent-undo are such) runs under --lint by the same read,

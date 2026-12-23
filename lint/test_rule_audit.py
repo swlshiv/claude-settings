@@ -4098,23 +4098,42 @@ def main(call):
 """
 AUTHOR_ROW = '{AUTHOR: ("test-author-scope", AUTHOR_REASON)'
 
+A, B = "hooks/guard_a.py", "hooks/guard_b.py"
+
+
+def family(index=(), ids=(), before="", after=""):
+    """A family module: its header's `Rule index:` section lists `index`, one entry each (none: no section), and hit() refuses
+    under each of `ids`. `before` and `after` are header text on each side of the section."""
+    head = "The guard's x family: x.\n" + before
+    if index:
+        head += "\nRule index:\n\n" + "".join("  %s  deny. x.\n" % entry for entry in index) + "\nMistake: none.\n"
+    body = "".join('    refuse(call, "deny", "%s", REASON, "")\n' % rule for rule in ids)
+    return '"""' + head + after + '"""\n\n\ndef hit(call):\n    pass\n' + body
+
+
+# Family A lists and emits r-a; family B holds no rule.
+FAMILIES_AT_BASE = {A: family(["r-a"], ["r-a"]), B: family()}
+
 
 class DispatcherRuleTests(unittest.TestCase):
-    """`rule_audit.py --base REF` (decision guard-split-by-family): hooks/guard.py gains no rule id over the merge base with REF, and every
-    rule id in it is a string literal, the `code, why` table excepted. Each case runs the CLI on a git repo of its own, one change per case."""
+    """`rule_audit.py --base REF` (decision guard-split-by-family): hooks/guard.py gains no rule id over the merge base with REF, every
+    rule id in it is a string literal (the `code, why` table excepted), and a rule id a family module gains is listed in that module's
+    `Rule index:` and in no other family's, unless that family emits it too. Each case runs the CLI on a git repo of its own."""
 
-    def repo(self, lane=None, main=None):
-        """(root, fork sha): DISPATCHER committed on main, then `lane` on a branch off it. `main`, when given, moves main past the fork."""
+    def repo(self, lane=None, main=None, base=None):
+        """(root, fork sha): DISPATCHER and the files of `base` committed on main, then `lane` on a branch off it: a text for
+        hooks/guard.py, or {path: text}. `main`, when given, moves main past the fork."""
         root = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "repo")
         self.addCleanup(shutil.rmtree, os.path.dirname(root), True)
-        _, fork = git_fixture.make_repo(root, {"hooks/guard.py": DISPATCHER})
+        _, fork = git_fixture.make_repo(root, dict({"hooks/guard.py": DISPATCHER}, **(base or {})))
         git_fixture.git(root, "checkout", "-q", "-b", "lane")
         for branch, text in (("lane", lane), ("main", main)):
             if text is None:
                 continue
             git_fixture.git(root, "checkout", "-q", branch)
-            git_fixture.put(root, {"hooks/guard.py": text})
-            git_fixture.git(root, "commit", "-q", "-am", branch)
+            git_fixture.put(root, {"hooks/guard.py": text} if isinstance(text, str) else text)
+            git_fixture.git(root, "add", "-A")
+            git_fixture.git(root, "commit", "-q", "-m", branch)
         git_fixture.git(root, "checkout", "-q", "lane")
         return root, fork
 
@@ -4134,14 +4153,14 @@ class DispatcherRuleTests(unittest.TestCase):
         return self.lane("    refuse(tool, \"deny\", code, why, matched)\n",
                          "    refuse(tool, \"deny\", code, why, matched)\n    %s\n" % body)
 
-    def assert_refused(self, lane, want):
+    def assert_refused(self, lane, want, base=None):
         """Exit 1 with one problem line, which holds `want`."""
-        code, lines, err = self.check(self.repo(lane)[0])
+        code, lines, err = self.check(self.repo(lane, base=base)[0])
         self.assertEqual((code, lines[:1], len(lines)), (1, ["rule_audit: FAIL"], 2), "not one refusal: %r %r" % (lines, err))
         self.assertIn(want, lines[1], "the refusal does not name the defect")
 
-    def assert_passes(self, lane, main=None):
-        root, fork = self.repo(lane, main)
+    def assert_passes(self, lane, main=None, base=None):
+        root, fork = self.repo(lane, main, base)
         code, lines, err = self.check(root)
         self.assertEqual((code, lines), (0, ["rule_audit: OK. hooks/guard.py gains no rule id since %s." % fork[:12]]),
                          "the change was not passed: %r" % err)
@@ -4205,7 +4224,7 @@ class DispatcherRuleTests(unittest.TestCase):
         self.assert_passes(self.added("return None"), main=main)
 
     def test_one_run_starts_git_twice_and_writes_no_file(self):
-        root, _ = self.repo(self.added("return None"))
+        root, _ = self.repo(self.added("return None"), base=FAMILIES_AT_BASE)
         outside = tempfile.mkdtemp(dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, outside, True)
         trace, temp = os.path.join(outside, "trace"), os.path.join(outside, "temp")
@@ -4227,6 +4246,51 @@ class DispatcherRuleTests(unittest.TestCase):
         self.assertEqual(len(os.listdir(trace)), 2, "the check does not start git exactly twice")
         self.assertEqual(snapshot(), before, "the check wrote into the repo")
         self.assertEqual(os.listdir(temp), [], "the check wrote a temp file")
+
+    def test_a_family_id_that_another_index_lists_fails(self):
+        want = "hooks/guard_b.py gains the rule id `%s`, but the `Rule index:` of hooks/guard_a.py lists it"
+        for name, base, lane, rule in (
+                ("this module has no line", {A: family(["moved"]), B: family()}, {B: family(ids=["moved"])}, "moved"),
+                ("a move that leaves the old line", FAMILIES_AT_BASE, {A: family(["r-a"]), B: family(["r-a"], ["r-a"])}, "r-a")):
+            with self.subTest(name):
+                self.assert_refused(lane, want % rule, base)
+
+    def test_a_family_id_with_no_index_line_fails(self):
+        stray = "\n  fresh  is named here.\n"
+        want = "hooks/%s gains the rule id `fresh`, but its `Rule index:` header section has no line"
+        for name, module, text in (
+                ("no line anywhere", "guard_b.py", family(ids=["fresh"])),
+                ("header text before the section", "guard_b.py", family(["other"], ["fresh"], before=stray)),
+                ("header text after the section", "guard_b.py", family(["other"], ["fresh"], after=stray)),
+                ("a string that is not the header", "guard_b.py", family(ids=["fresh"]) + 'T = """\nRule index:\n\n  fresh  x.\n"""\n'),
+                ("a new module with no index", "guard_c.py", family(ids=["fresh"]))):
+            with self.subTest(name):
+                self.assert_refused({"hooks/" + module: text}, want % module, FAMILIES_AT_BASE)
+
+    def test_a_rule_moved_out_of_guard_py_with_no_line_fails(self):
+        lane = {"hooks/guard.py": self.lane('    refuse(tool, "deny", "shared-tree", REASON, matched)\n', ""),
+                B: family(ids=["shared-tree"])}
+        self.assert_refused(lane, "hooks/guard_b.py gains the rule id `shared-tree`, but its `Rule index:`", FAMILIES_AT_BASE)
+
+    def test_an_f_string_rule_id_in_a_family_module_fails(self):
+        lane = {B: family() + '    refuse(call, "deny", f"rule-{call}", REASON, "")\n'}
+        self.assert_refused(lane, "hooks/guard_b.py:7: refuse() takes an f-string rule id", FAMILIES_AT_BASE)
+
+    def test_a_family_id_placed_right_passes(self):
+        moved_out = self.lane('    refuse(tool, "deny", "shared-tree", REASON, matched)\n', "")
+        legacy = {B: family(ids=["legacy"])}
+        for name, base, lane in (
+                ("a listed new id, beside quotes and comment openers", FAMILIES_AT_BASE,
+                 {B: family(["other  don't # // /*", "fresh"], ["fresh"])}),
+                ("a move that carries its line", FAMILIES_AT_BASE, {A: family(), B: family(["r-a"], ["r-a"])}),
+                ("a move out of guard.py with a line", FAMILIES_AT_BASE,
+                 {"hooks/guard.py": moved_out, B: family(["shared-tree"], ["shared-tree"])}),
+                ("an old unlisted id in an edited module", legacy, {B: legacy[B] + "# edit\n"}),
+                ("a shared id that both list and emit", FAMILIES_AT_BASE, {B: family(["r-a"], ["r-a"])}),
+                ("one entry that names two ids", FAMILIES_AT_BASE, {B: family(["one-id, two-id"], ["one-id", "two-id"])}),
+                ("a new module with an index", FAMILIES_AT_BASE, {"hooks/guard_c.py": family(["fresh"], ["fresh"])})):
+            with self.subTest(name):
+                self.assert_passes(lane, base=base)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
-"""The one stand-in for a silent, idle child that a caller must stop on a hang (decision hang-stop).
+"""A silent, idle child that can answer late, for a caller that must stop it on a hang (decision hang-stop).
 
-Inside `silent_child(nowindow, picks, answer)` a start through hooks/_nowindow.py whose argv `picks` accepts runs a child that prints
+It replaces the picked child at whichever start the caller uses: run, run_until_hang or Popen. To read how a `run` call ended, with its
+window cut to 1 s, use silent_starts (hooks/test_nowindow.py). Inside `silent_child(nowindow, picks, answer)` a start through hooks/_nowindow.py whose argv `picks` accepts runs a child that prints
 nothing and uses no CPU for SILENT_S seconds, and then prints `answer`, the good answer, with exit 0. The hang stop's window is WINDOW
 seconds. A caller under a hang stop stops the child and never reads `answer`. A caller under a total limit above SILENT_S waits it out
 and reads `answer`. Every other start runs as it was. It yields the list of picked starts, so a case can show the call was reached.

@@ -146,6 +146,7 @@ REQUIRED = [
     "python merge/test_merge_audit_prs.py",
     "python merge/test_merge_pr_ledger.py",
     "python merge/test_merge_queue.py",
+    "python merge/test_merge_ready_pass.py",
     "python merge/test_merge_lock.py",
     "python merge/test_merge_review_log.py",
     "python merge/test_merge_review_read.py",
@@ -250,7 +251,7 @@ LINUX_SUITES = {
     "python3 hooks/test_scratchpad_owner.py": (None, None),
     "python3 hooks/test_checks_never_raise.py": (None, None),
     "python3 hooks/test_session_start.py": (SCOPE_DOC_DECISIONS, None),  # its test class reads the session roles decision record
-    "python3 hooks/test_lease.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 hooks/test_lease.py": (SCOPE_DOC_SKILLS, None),  # its role-line cases read the operating-model template
     "python3 lint/test_guard_merge_imports.py": (None, None),
     "python3 lint/test_refusal_route.py": (None, None),
     "python3 lint/test_report_guard.py": (SCOPE_DOC_ANY, None),
@@ -345,6 +346,7 @@ LINUX_SUITES = {
     "python3 merge/test_merge_audit_prs.py": (LINUX_CODE, None),
     "python3 merge/test_merge_pr_ledger.py": (LINUX_CODE, None),
     "python3 merge/test_merge_queue.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_ready_pass.py": (LINUX_CODE, None),
     "python3 merge/test_merge_lock.py": (LINUX_CODE, None),
     "python3 merge/test_merge_review_log.py": (LINUX_CODE, None),
     "python3 merge/test_merge_review_read.py": (LINUX_CODE, None),
@@ -658,7 +660,8 @@ GUARD_JOB = "checks-windows-guard"
 SHARD_VAR = {"checks-windows-guard": "GUARD_SHARD", "checks-windows-merge": "MERGE_SHARD"}
 SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windows-merge": "python merge/test_merge.py"}
 # A suite step of a base job that is a whole-file step, not a shard: the audit cases (merge/test_merge_audit_prs.py), the PR list and
-# release cases (merge/test_merge_pr_ledger.py), the queue cases (merge/test_merge_queue.py), the lock cases
+# release cases (merge/test_merge_pr_ledger.py), the queue cases (merge/test_merge_queue.py), the ready
+# pass cases (merge/test_merge_ready_pass.py), the lock cases
 # (merge/test_merge_lock.py), the review log parser cases (merge/test_merge_review_log.py), the review state cases
 # (merge/test_merge_review_read.py) and the cloud allow rules cases (merge/test_cloud_allow.py) carry no windows-slice mark, so the
 # ready-PR slice never ran them, and their steps are off on a ready pull_request like the base job's full step. Each value is the
@@ -666,6 +669,7 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 # copy-of: .github/workflows/checks.yml: REQUIRED holds each name too, so WindowsSplit.test_each_suite_runs_exactly_once fails when one leaves
 FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py",
                                           "python merge/test_merge_queue.py", "python merge/test_merge_lock.py",
+                                          "python merge/test_merge_ready_pass.py",
                                           "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py",
                                           "python merge/test_cloud_allow.py")}
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"

@@ -4,7 +4,8 @@ guard.py is the only entry point, and it calls these checks in its fixed order. 
 scanner, the step-up check (rule roles-third-round-steps-up), the readers of the role rows and round rows in the model
 record, the fill of a call's model and effort, the role model check (rules agent-role-model and agent-role-model-unread), the Opus ceiling and the cap lift
 past its deadline (rule agent-model-cap), and the spawn reader the checks share.
-Other files reach these names through `guard`. The rule index stays in guard.py's header.
+Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 

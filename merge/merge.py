@@ -503,16 +503,17 @@ def outside_hook_reads(fn):
     return bounded
 
 
-def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False, hang=None):
+def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False, hang=None, stderr=None):
     """-> (code, output): stdout and stderr joined. `stdout_only`: a call that exits 0 gives stdout alone, so a caller that parses the output never reads a
     stderr hint (gh 2.105 prints one with exit 0 in an agent session). A failed call keeps both streams, so a refusal shows the tool's own text.
     `tree`: on Windows a timeout ends the child's whole process tree (_nowindow.run).
-    `hang`: N seconds; the run has no time limit and ends early only on a hang (sh_until_hang), and -> (code, stdout)."""
+    `hang`: N seconds; the run has no time limit and ends early only on a hang (sh_until_hang), and -> (code, stdout). With it,
+    `stderr=subprocess.STDOUT` puts stderr in that text."""
     if os.path.splitext(os.path.basename(args[0]))[0].lower() == "git":
         env = unattended_git_env(env)
     args = [resolve_program(args[0], env), *args[1:]]
     if hang:
-        return sh_until_hang(args, cwd, env, hang)
+        return sh_until_hang(args, cwd, env, hang, stderr)
     kw = {"tree": True} if tree else {}
     limits = [t for t in (SH_TIMEOUT, timeout) if t is not None]
     timeout = max(0.05, _READ_DEADLINE - time.monotonic()) if _READ_DEADLINE is not None else min(limits) if limits else None
@@ -527,10 +528,11 @@ def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, ra
         return 0, r.stdout.strip()
     return r.returncode, (r.stdout + r.stderr).strip()
 
-def sh_until_hang(args, cwd, env, hang):
+def sh_until_hang(args, cwd, env, hang, stderr=None):
     """A run with no time limit, stopped only on a hang: no new stdout and no CPU in its tree for `hang` seconds, or stdout lines that keep arriving for `hang`
-    seconds with none new (_nowindow.run_until_hang, over bin/verdict's check, the one home). stdout is read back from a temp file, and stderr goes straight to ours. -> (code, stdout); HANG_EXIT when the stop ended the run."""
-    code, text, _ = _nowindow.run_until_hang(args, hang, cwd=cwd, env=env)
+    seconds with none new (_nowindow.run_until_hang, over bin/verdict's check, the one home). stdout is read back from a temp file, and stderr goes straight to ours,
+    or into that text when `stderr` is subprocess.STDOUT. -> (code, stdout); HANG_EXIT when the stop ended the run."""
+    code, text, _ = _nowindow.run_until_hang(args, hang, cwd=cwd, env=env, **({} if stderr is None else {"stderr": stderr}))
     return code, text.strip()
 
 def git(cwd, *a, input=None):
@@ -2767,7 +2769,7 @@ def express_refusal(root, wt, base_ref, info):
             f.write(script + "\n")
         env = {**{k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")},
                "EVENT": "pull_request", "BASE_SHA": base_tip, "HEAD_REF": info["branch"], "GITHUB_OUTPUT": out_file}
-        c, said = sh(["bash", copy], cwd=wt, env=env, timeout=120)
+        c, said = sh(["bash", copy], cwd=wt, env=env, hang=_nowindow.hang_seconds_default(), stderr=subprocess.STDOUT)
         with open(out_file, encoding="utf-8") as f:
             flags = dict(l.strip().split("=", 1) for l in f if "=" in l)
     except (subprocess.TimeoutExpired, OSError, ValueError) as e:

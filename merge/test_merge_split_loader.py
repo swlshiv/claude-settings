@@ -88,18 +88,18 @@ QUEUE_MOVED = ("queue_hint", "take_out_refusal", "take_out", "queue_section_clas
                "QUEUED_LINE", "AUTO_MERGE_LINE", "AUTO_MERGE_CALL")  # the names that family takes from merge.py: the move set is the claim kept here
 READY_PASS_FAMILY = "merge/merge_ready_pass.py"  # the seventh family: the ready pass, `merge N --ready` and the code only it calls (decision merge-split-by-family)
 READY_PASS_HANDLE = "_rp"  # the handle merge.py binds that family to: `_rp = load_family("merge_ready_pass.py")`
-READY_PASS_MOVE_SET = (  # the 58 names the ready pass cut moves out of merge.py (decision merge-split-by-family), in merge.py's rebind order
+READY_PASS_MOVE_SET = (  # the 55 names the ready pass cut moves out of merge.py (decision merge-split-by-family), in merge.py's rebind order
     "DRAFT_CITE", "PRE_READY_CLASH_SCOPE", "PRE_READY_REPORT_LINES", "READY_CHECKS_CITE", "READY_PASS_FMT",
     "READY_PASS_SKIPPED_FMT", "READY_NO_CHECKS_LINE", "READY_DRY_FMT", "READY_UNCHECKED_FMT", "READY_RECORDS_CURRENT_FMT",
-    "READY_RECORDS_PUSHED_FMT", "READY_PAGE_FIRST_FMT", "READY_MERGED_FMT", "READY_CLAIM_STOP_FMT", "READY_LINE_FIELDS",
+    "READY_RECORDS_PUSHED_FMT", "READY_MERGED_FMT", "READY_CLAIM_STOP_FMT", "READY_LINE_FIELDS",
     "ready_line_pattern", "RECORDS_STEP", "READY_JOB_PREFIX", "ACTION_NOT_RUN_DETAIL", "SCOPE_SKIP_DETAIL", "READY_CHEAP_FLAGS",
     "READY_CHEAPER_FAILED_DETAIL", "READY_HELD_DETAIL", "CHEAP_UNSTARTED_LINE", "step_skip", "STEP_LINE", "step_verdicts",
     "debt_verdict", "CLASH_ROW_NAME", "clash_verdict", "ready_job_groups", "ready_diff_rows", "ready_list_at_head",
     "base_read_phrases", "pre_ready_rows", "run_ready_checks", "close_replaced", "open_merge_worktree", "fast_checks",
     "draft_run_verdict", "DRAFT_READY_NOT_READ", "bare_row", "ReadyLoad", "ready_load_word", "ready_busy_text",
-    "records_body_covered", "draft_ready_read", "draft_ready_covered", "head_has_draft_workflow", "closes_a_debt",
+    "records_body_covered", "draft_ready_read", "draft_ready_covered", "head_has_draft_workflow",
     "READY_WAITING_REMEDY", "READY_WAITING_PASS_FMT", "READY_BUSY_WAITING_FMT", "READY_BUSY_UNFINISHED_FMT",
-    "ready_checks_while_waiting", "draft_step", "READY_PAGE_CLEANUP_SECONDS",
+    "ready_checks_while_waiting", "draft_step",
 )
 
 
@@ -541,7 +541,7 @@ class MainRunFamilyBinds(unittest.TestCase):
 
 
 class ReadyPassFamilyMoveSet(unittest.TestCase):
-    # The 58 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    # The 55 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
     def test_merge_py_loads_the_ready_pass_family_as_rp(self):
         bound = family_handles(parse(MERGE_PY)).get(READY_PASS_HANDLE)
         self.assertEqual(bound, READY_PASS_FAMILY,
