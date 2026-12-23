@@ -6,4 +6,4 @@
 
 **Decision.** `lanes-run-no-full-ci-job` (a lane runs no full CI job, and the lint runs the mutation test shards on a touched head).
 
-**Retire.** `merge/test_lane_lint.py::LaneLint.test_mutation_test_touched_lane_on_a_normal_clone_starts_one_run` shows that a touched head starts the run.
+**Retire.** `merge/test_merge_lane_mutate.py::LaneLintMutation.test_mutation_test_touched_lane_on_a_normal_clone_starts_one_run` shows that a touched head starts the run.
