@@ -24,7 +24,7 @@
 # On a run that picks suites (the comment above the `suites=all` line), a picked suite that no step of checks.yml would run on the table's
 # flags also gets the flags that start one such step. A failed or hung picker turns every flag on. A diff whose every path is under docs/
 # gets no added flag.
-# mutation_report is set apart (the end of this file): true on a pull request whose HEAD_REF starts with `batch-`, and on any other event but a merge_group; false on a records-only skip.
+# mutation_report is set apart (the end of this file): true on a pull request whose HEAD_REF starts with `batch-`, and on any other event; false on a records-only skip.
 # Everything is true on schedule and dispatch, on a push or merge_group with no proven base, on an unreadable diff, on a change to
 # green-head.sh, queue-scope.sh or .gitattributes, on a pull request or SCOPE_FILES run that changes this script or the workflow, and on any path the
 # table below does not name. A push or merge_group with a proven base narrows those two files. This
@@ -619,11 +619,10 @@ for n in $ALL windows_guard; do
   # checks-windows-rest-2, -3 and -5 read the rest suites' second flag (R62). Its output repeats the rest flag.
   [ "$n" = checks_windows_rest ] && echo "checks_windows_rest_2=$v" >> "$GITHUB_OUTPUT"
 done
-# mutation_report: the mutation-report job runs on a pull request from a `batch-` branch (HEAD_REF), and on any other event except a merge_group
-# (the merge queue starts no mutation report), where the action skips a push or a schedule itself. It is outside ALL: a change to this script or the workflow must not start it on any other PR.
+# mutation_report: the mutation-report job runs on a pull request whose HEAD_REF starts with `batch-`, and on any other event, where the action skips a push or a schedule
+# itself and a merge queue run only replays the known defects. It is outside ALL: a change to this script or the workflow must not start it on any other PR.
 case "${EVENT:-}" in
   pull_request) case "${HEAD_REF:-}" in batch-*) v=true ;; *) v=false ;; esac ;;
-  merge_group) v=false ;;
   *) v=true ;;
 esac
 [ "$skip" = true ] && v=false

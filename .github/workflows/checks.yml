@@ -4201,12 +4201,13 @@ jobs:
           job: checks-mutate-guard-h
 
   # The mutation report of a batch (decision mutation-report-scores-suites, owner item mutation-ci-job, 2026-11-05). It runs on
-  # a pull request from a `batch-` branch (the scope flag mutation_report, set from the head ref) and on workflow_dispatch.
+  # a pull request whose head ref starts with `batch-` (the scope flag mutation_report, set from the head ref), on workflow_dispatch and in every
+  # merge queue run, where it only replays the known defects against the queue's base commit and no catch share is reported.
   # A pull request from any other branch skips its steps, so the job reads passed. A push starts no job at all (job-level
   # `github.event_name != 'push'`, owner page item 880, 11:53 CST Nov 15), so the report is never built for a merge to main. The daily
   # schedule reaches the action, which skips there itself: there is no batch to report on a schedule. What it writes, on a batch
   # pull request and a dispatch: the catch share and the untested lines in the job summary, and both JSON logs as the `mutation-report`
-  # artifact. Its readers are the batch's reviewer and the lane that reads a red run; nothing reads it on a push or a schedule.
+  # artifact. A queue run writes the replay and its log. Its readers are the batch's reviewer and the lane that reads a red run; nothing reads it on a push or a schedule.
   # It reports the catch share of the changed lines and never fails on it. It fails only when a known defect (.github/known-defects.json)
   # is MISS or UNKNOWN, or a base entry is MISSING from the head list or CHANGED on it.
   # The action passes no budget and no suite timeout: its steps have no time limit, and only the hang stop of their shell ends them
@@ -5551,7 +5552,7 @@ jobs:
   # other): on a push or a schedule it would read green over a red shard job it does not need.
   # Accepted gaps of the one-day merge queue trial (owner, 23:48 CST Dec 11): these run on a pull_request only, or skip on a merge_group, so
   # the rollup reads green without them there: the eight lint steps of checks, checks-9 and checks-11, the Windows guard slice
-  # step, the Code check base checks, the aligned probe of claude-md-cites, mutation-report (off), and ci-done with the red-job wake.
+  # step, the Code check base checks, the aligned probe of claude-md-cites, and ci-done with the red-job wake.
   all-jobs-passed:
     runs-on: ubuntu-latest
     needs:

@@ -93,8 +93,8 @@ qreadback=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import a
   || no "fixture: the queue caller's scope-skips map reads back as $qreadback, wanted ['checks-hooks']"
 
 # The scope-skips proof, on a literal map: the mapped caller is CHILD_GOOD with a scope-skips input that names lint, one of its own suite
-# jobs. No macOS job is named, so these cases do not depend on the macOS jobs. The step is spelled $/actions/all-jobs-passed, the spelling
-# the rules reader matches (ALL_JOBS_PASSED_USES in lint/all_jobs_passed_rules.py); a child's pinned spelling reads as no map.
+# jobs. No macOS job is named, so these cases do not depend on the macOS jobs. The step keeps a child's pinned spelling, which the
+# rules reader reads (scope_skips_raw in lint/all_jobs_passed_rules.py).
 mapped="$work/mapped_caller"
 mkdir -p "$mapped/.github/workflows"
 cat > "$work/mapped.py" <<'PY'
@@ -104,7 +104,7 @@ import test_all_jobs_passed as t
 anchor = "          needs: ${{ toJSON(needs) }} # every job above\n"
 pinned_uses = "swlshiv/claude-settings/actions/all-jobs-passed@" + t.CHILD_PIN
 assert t.CHILD_GOOD.count(anchor) == 1 and t.CHILD_GOOD.count(pinned_uses) == 1, "the all-jobs-passed step changed: the map must follow it"
-text = t.CHILD_GOOD.replace(pinned_uses, "$/actions/all-jobs-passed").replace(anchor, anchor + "          scope-skips: '{\"lint\": [\"code\"]}'\n", 1)
+text = t.CHILD_GOOD.replace(anchor, anchor + "          scope-skips: '{\"lint\": [\"code\"]}'\n", 1)
 sys.stdout.write(text)
 PY
 python3 -I "$work/mapped.py" "$root/lint" > "$mapped/.github/workflows/checks.yml" \
