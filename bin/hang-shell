@@ -57,7 +57,7 @@ def main(args):
         root, name = os.environ["GITHUB_WORKSPACE"], "%s/out/%d" % (traced, time.time_ns())
         with open(script, "rb") as src, open(name + ".sh", "wb") as dst:
             dst.write(src.read())
-        argv = ["/usr/bin/strace", "-f", "--seccomp-bpf", "-qq", "-y", "-s", "200", "-e", "trace=%file,getdents64", "-e", "signal=none", "-o",
+        argv = ["/usr/bin/strace", "-f", "--seccomp-bpf", "-qq", "-y", "-s", "200", "-e", "trace=%file,getdents64,sendfile,copy_file_range", "-e", "signal=none", "-o",
                 "|exec python3 -I %s/.github/trace/filter.py %s %s/tracked %s.json %s.sh" % (root, root, traced, name, name), *argv]
     hang = verdict.hang_seconds() if "VERDICT_HANG_SECONDS" in os.environ else _nowindow.HANG_SECONDS_DEFAULT
     if hang:

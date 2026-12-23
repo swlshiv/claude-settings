@@ -3,13 +3,13 @@ name: trace-probe
 
 on:
   push:
-    branches: [probe-trace-test-reads]
+    branches: [probe-trace-used-files]
 
 permissions:
   contents: read
 
 concurrency:
-  group: trace-probe
+  group: trace-probe-used
   cancel-in-progress: true
 
 env:
