@@ -45,9 +45,9 @@ stdin, scans the session transcript for background shells, and prints ONE JSON l
   with a good result, clears it. A notice that says the agent is waiting on its own background work keeps
   it open: it gets no quiet row and no close.
 - When guard_stream cannot be imported, --stop still lists each stale job, with no note.
-- The busy check (a job whose process tree burns CPU is not listed) shares one deadline, BUSY_BUDGET:
-  a stalled lsof or ps cannot hold the Stop past the hook timeout, and a busy holder that lsof names
-  in time still spares its job.
+- The busy check (a job whose process tree burns CPU is not listed) has no total time: each ps call keeps its
+  own cap (TOOL_TIMEOUT), lsof stops on the hook's silence window, the first ps that gives no answer ends the check, and reads that each finish
+  spare a busy job however long they took together.
 - Any error prints nothing and exits 0.
 
 Seams: STALL_WATCH_NOW (epoch seconds, the clock), STALL_WATCH_OUTPUT_BASE (a folder that
@@ -3877,24 +3877,15 @@ def stub_calls(log):
         return []
 
 
-BUDGET_SLACK = 1.5  # seconds a Stop may run past BUSY_BUDGET: a python start and the transcript scan
-
-
-def stop_in_budget(elapsed, mod):
-    """Problems when a Stop run took elapsed seconds: over the Stop row's timeout in settings.json, or over the app's
-    command-hook limit when the row sets none (decision hang-stop), or, when mod has a BUSY_BUDGET, over BUSY_BUDGET
-    plus BUDGET_SLACK. The budget is read from the module under test. The cases time each run with time.monotonic:
+def stop_under_hook_timeout(elapsed):
+    """Problems when a Stop run took elapsed seconds, over the Stop row's timeout in settings.json, or over the app's
+    command-hook limit when the row sets none (decision hang-stop). The cases time each run with time.monotonic:
     a time bound is the property under test."""
     rows = stop_watch_rows()
     if len(rows) != 1:
         return [f"{len(rows)} Stop rows run stall_watch.py --stop, want 1"]
     hook = float(rows[0]["timeout"]) if "timeout" in rows[0] else float(limits.limit(limits.COMMAND_HOOK_ROW))
-    problems = expect(elapsed < hook, f"Stop took {elapsed:.1f} s, over the {hook:g} s hook timeout")
-    budget = getattr(mod, "BUSY_BUDGET", None)
-    if budget is not None:
-        problems += expect(elapsed < budget + BUDGET_SLACK,
-                           f"Stop took {elapsed:.1f} s, over BUSY_BUDGET {budget:g} s plus {BUDGET_SLACK:g} s")
-    return problems
+    return expect(elapsed < hook, f"Stop took {elapsed:.1f} s, over the {hook:g} s hook timeout")
 
 
 @case
@@ -3980,7 +3971,7 @@ def CI48_check_reads_only_the_transcript():
 @case
 def stalled_lsof_does_not_hang_stop():
     """S21c. a lsof that never answers (a stub that sleeps 30 s) does not hang Stop: a quiet job is still listed
-    once, the stub was reached, and the Stop ends inside BUSY_BUDGET plus slack and inside the hook timeout"""
+    once, the stub was reached, and the Stop ends inside the hook timeout"""
     if os.name != "posix" or not shutil.which("sh"):
         raise Skip("needs sh for the lsof stub, which this host lacks")
     base, bindir = new_dir(), new_dir()
@@ -3997,7 +3988,7 @@ def stalled_lsof_does_not_hang_stop():
     if "lsof" not in calls:  # the scope first: a stub that PATH never reached proves nothing
         return problems + [f"the lsof stub was not reached (stubs that ran: {calls})"]
     problems += listed_once(msg, "bstalllsof600")
-    problems += stop_in_budget(elapsed, load_module())
+    problems += stop_under_hook_timeout(elapsed)
     return problems
 
 
@@ -4038,17 +4029,16 @@ def CI52_gh_pr_merge_in_quotes_closes_nothing():
 
 
 @case
-def stalled_ps_after_slow_lsof_keeps_stop_in_budget():
-    """S21d. lsof names a quiet job's output file after 3 s, then ps never answers: the busy check shares one
-    deadline, so the Stop ends inside BUSY_BUDGET plus slack and the job is still listed once. A module with no
-    BUSY_BUDGET fails here, and so does a Stop that runs past the hook timeout"""
+def stalled_ps_ends_the_busy_check():
+    """S21d. lsof names a quiet job's output file, then ps never answers: that ps call is cut by its own cap, the
+    first one ends the busy check (no second ps), and the job is still listed once"""
     if os.name != "posix" or not shutil.which("sh"):
         raise Skip("needs sh for the lsof and ps stubs, which this host lacks")
     base, bindir = new_dir(), new_dir()
     log = os.path.join(bindir, "calls.log")
     path = output_file(base, "bdeadline600", 600)
     holder = "printf 'p4242424\\nf1\\nn%s\\n' " + shlex.quote(os.path.realpath(path))
-    stub_tool(bindir, "lsof", "sleep 3\n" + holder, log)
+    stub_tool(bindir, "lsof", holder, log)
     stub_tool(bindir, "ps", "exec sleep 30", log)
     recs = moved("bdeadline600")
     start = time.monotonic()
@@ -4059,11 +4049,9 @@ def stalled_ps_after_slow_lsof_keeps_stop_in_budget():
     calls = stub_calls(log)
     if "lsof" not in calls or "ps" not in calls:  # the scope first: both stubs must be reached
         return problems + [f"the lsof or ps stub was not reached (stubs that ran: {calls})"]
-    mod = load_module()
-    problems += expect(hasattr(mod, "BUSY_BUDGET"),
-                       "stall_watch.py has no BUSY_BUDGET: the busy check has no shared deadline")
+    problems += expect(calls.count("ps") == 1, f"a ps that gave no answer was run {calls.count('ps')} times, want 1")
+    problems += expect(elapsed < 30, f"Stop took {elapsed:.1f} s: it waited out the hung ps")
     problems += listed_once(msg, "bdeadline600")
-    problems += stop_in_budget(elapsed, mod)
     return problems
 
 
@@ -4477,7 +4465,7 @@ def CI93_match_head_commit_value_is_not_read_as_the_pr():
 
 @case
 def fast_lsof_busy_holder_still_spares_job():
-    """S21e. the control for S21d: a fast lsof that names a process as the holder of a job's output file, and a ps
+    """S21e. also: reads that each finish are never cut by their sum (slow_busy_reads). And the control for S21d: a fast lsof that names a process as the holder of a job's output file, and a ps
     whose child of that process gains CPU time between the two reads, spares the job, through the same stubs. A
     quiet job that no holder names is still listed. The CPU time is the stub's: a real spin's whole-second tick
     depends on the machine's load, so S21a holds the real spin"""
@@ -4506,6 +4494,45 @@ def fast_lsof_busy_holder_still_spares_job():
     problems += expect("bfastbusy600" not in msg,
                        f"a job whose holder's child gains CPU time is listed: {msg!r}")
     problems += listed_once(msg, "bfastquiet600")
+    return problems + slow_busy_reads()
+
+
+def slow_busy_reads():
+    """S21e, slow reads: lsof and each ps take 4 s of a fake clock, each under the ps cap and together over any small
+    total. The busy job is still spared. lsof stops on the hook's silence window and has no time cap of its own; each
+    ps gets its whole cap, since the hang stop itself reads ps. No process starts and no time passes."""
+    base = new_dir()
+    busy_path = output_file(base, "bslowbusy600", 600)
+    quiet_path = output_file(base, "bslowquiet600", 600)
+    now, lsofs, ps_reads = [0.0], [], []
+
+    class Clock:
+        monotonic = staticmethod(lambda: now[0])
+
+        @staticmethod
+        def sleep(seconds):
+            now[0] += seconds
+
+    def run(args, **kwargs):
+        now[0] += 4.0
+        if args[0] == "lsof":
+            lsofs.append(kwargs.get("hang"))
+            out = "p4000\nf1\nn%s\n" % os.path.realpath(busy_path)
+        else:
+            ps_reads.append((kwargs.get("timeout"), kwargs.get("hang")))
+            out = "4000 1 S 00:00\n4001 4000 S 00:0%d\n" % (len(ps_reads) - 1)
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    mod = load_module("stall_watch_slow_busy")
+    mod.time, mod.reaped_seconds = Clock, lambda pid: 0.0
+    with mock.patch.object(mod._nowindow, "run", run), mock.patch.object(shutil, "which", lambda name, *a, **k: name):
+        busy = mod.busy_outputs([busy_path, quiet_path])
+    if not lsofs or not ps_reads:
+        return [f"scope: lsof ran {len(lsofs)} times and ps {len(ps_reads)} under the fake clock, want both"]
+    problems = expect(busy == {busy_path}, f"slow reads that each finished did not spare the busy job: busy {busy!r}")
+    want = float(limits.limit("hook-read-silence-seconds"))
+    problems += expect(lsofs == [want], f"lsof must stop on the {want:g} s silence window: hang= was {lsofs!r}")
+    problems += expect(ps_reads == [(mod.TOOL_TIMEOUT, None)] * 2, f"each ps keeps its own cap: (timeout, hang) {ps_reads!r}")
     return problems
 
 
