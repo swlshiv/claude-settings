@@ -4852,7 +4852,7 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(self.refs(), refs_before, "the ready run pushed a ref although the diff that judges the config could not be read: " + out)
         assert_unknown_config_line(self, out, head)
 
-    def test_declared_steps_that_pass_run_ci_job_once_on_the_tree_pushed_and_do_not_mark_ready(self):
+    def test_declared_steps_that_pass_run_ci_job_once_on_the_pr_head_and_mark_ready(self):  # red on the old code: the step pushed a page
         names = ["check invariants", "records page"]  # two steps, one run
         self.declare(names)
         self.stale_feat()
@@ -4861,17 +4861,16 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         rc, out = self.draft_confirm()
         runs = self.lint_calls()
         self.assertEqual(len(runs), 1, "the ready check ran ci-job %d times, want once: %s" % (len(runs), out))
-        self.assertNotEqual(runs[0]["head"], before, "the check ran on the old head, not on the page commit it would push")
+        self.assertEqual(runs[0]["head"], before, "the check ran on a tree other than the pull request's head")
         argv = runs[0]["argv"]
         self.assertEqual(argv[:1], ["checks"], out)
         self.assertNotIn("--lint", argv, out)
         self.assertEqual([argv[i + 1] for i, arg in enumerate(argv) if arg == "--step"], names, out)
         self.assertIn("--base", argv, out)
         self.assertEqual(argv[argv.index("--base") + 1], "origin/main", out)
-        self.assertEqual(runs[0]["head"], self.head(), "the ready check ran on a tree other than the one pushed")
+        self.assertEqual(self.head(), before, "the draft step pushed a commit: " + out)
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready: " + out)
-        self.assertEqual(self.show("feat", merge.RECORDS_PAGE), tm.page("gap-one").strip())
+        self.assertEqual(self.host.readies, [7], "the draft step did not mark the draft ready: " + out)
 
     def test_a_declared_step_that_passes_on_a_current_page_runs_ci_job_on_the_pr_head(self):
         self.declare(["check invariants"])  # the setUp page is current: nothing to rebuild or push
@@ -5005,12 +5004,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertTrue(verdict_line(out, "fail", "debt retire"), "the pre-ready run printed no `fail debt retire` line for a closed debt with a red Retire check: " + out)
         self.assertEqual(rc, 1, "a closed debt with a red Retire check did not refuse the pre-ready run: " + out)
         self.assertEqual(self.host.readies, [], "a draft that closes a red-retire debt was marked ready: " + out)
-        feat_after = self.head("feat")  # the page goes first, even when the retire check refuses: the refusal names that push, at feat's new head
-        self.assertIn("only the rebuilt records page was pushed, to feat at %s, before the debt retire row ran" % feat_after[:9], out, "the refusal does not name the records page push to feat at its new head, before the debt retire row: " + out)
-        self.assertNotEqual(feat_after, feat_before, "the pre-ready run did not push the rebuilt records page to feat beside a red Retire check: " + out)
-        self.assertEqual(self.refs_but(self.refs(), "feat"), self.refs_but(refs_before, "feat"), "the pre-ready run moved a ref other than feat beside a red Retire check: " + out)
-        self.assertEqual(self.log1("%P", feat_after).split(), [feat_before], "feat's new commit does not have the old feat as its only parent: " + out)
-        self.assertEqual(tm.sh(self.co, "git", "diff", "--name-only", feat_before, feat_after).split(), [merge.RECORDS_PAGE], "feat's new commit does not touch only the records page: " + out)
+        self.assertEqual(self.head("feat"), feat_before, "the pre-ready run pushed to feat beside a red Retire check: " + out)
+        self.assertEqual(self.refs(), refs_before, "the pre-ready run moved a ref beside a red Retire check: " + out)
 
     def test_pre_ready_runs_the_checks_on_the_merge_of_a_behind_head(self):  # on a non-default base: the default base refuses a behind head before any check
         self.base_stamp("integ", DECLARED_READY)  # the PR's base declares the steps; host.base is integ

@@ -12118,14 +12118,14 @@ class RecordsRebuildReal(RecordsEnv):
             sh(self.co, "git", "worktree", "remove", "--force", wt)
 
     def test_a_conflict_on_another_file_still_refuses_and_reverts(self):
-        # A conflict outside the generated page must still stop the merge. This blocks a blanket
+        # A conflict on a file must stop the merge. This blocks a blanket
         # -X ours or -X theirs that would silence every conflict.
         self.claim_head({"debts/gap-one.md": DEBT_TEXT, "notes.txt": "head side\n"})
         before = self.head()
         self.in_wait(lambda: self.on("main", {"notes.txt": "main side\n"}, "a note on main"))
         rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 1, out)
-        self.assertIn("does not merge cleanly", out)
+        self.assertIn("conflicts in notes.txt", out)
         self.assertIn("reverted", out)
         self.assertFalse(getattr(self.host, "merged", False), out)
         self.assertEqual(sh(self.co, "git", "diff", "--stat", before, "origin/feat"), "")

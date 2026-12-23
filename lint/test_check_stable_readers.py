@@ -382,6 +382,14 @@ class ReaderOnlyPullRequest(unittest.TestCase):
         self.assertIn("ready_job_groups", out, out)
 
 
+IGNORED_RUN = {"name": "pages", "reason": "the pages site is written by its own workflow"}  # merge.ignoreChecks: one run name
+
+
+def named_workflow(run_name):
+    """A workflow file whose runs are named `run_name`: WORKFLOW with its name line changed."""
+    return WORKFLOW.replace("name: checks", "name: " + run_name, 1)
+
+
 class IgnoredRunNames(unittest.TestCase):
     def test_10_two_workflow_files_that_name_an_ignored_run_give_a_finding(self):
         d = case_dir()
