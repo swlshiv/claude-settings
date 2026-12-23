@@ -31,8 +31,9 @@
    - POST /undo takes the device key as POST /send does, and JSON {addr, id}. It reads the open file
      mail/<addr>/<id>.md on branch mail, then deletes it with that read's blob sha. A file the page wrote is one whose
      first line says it is from page/<label>. A mail already taken (only done/<addr>/<id>.md is there) gets 409.
-   - GET / takes no key. It serves skills/waiting-page/page.html of swlshiv/claude-settings, branch stable, read from the
-     Contents API with the installation token. `?addr=` picks the address, else the first of ALLOWED_ADDRS; one not listed
+   - GET / takes no key. It serves skills/waiting-page/page.html of swlshiv/claude-settings, branch stable, read from
+     raw.githubusercontent.com with no token and no App config, so a keyless load spends none of the App's API quota. The
+     upstream's cache headers hold for that read. `?addr=` picks the address, else the first of ALLOWED_ADDRS; one not listed
      is 400 as on the other routes. The served page is a doctype, the file, and the hostConfig block before its first
      script. A failed read, or a file with no script tag, is 502. The bare send form is at GET /form.
 
@@ -118,7 +119,7 @@ function treeReply(state) {
 }
 
 // The page GET / serves: another repo and branch than the mail's or the store's.
-const PAGE_URL = "https://api.github.com/repos/swlshiv/claude-settings/contents/skills/waiting-page/page.html";
+const PAGE_URL = "https://raw.githubusercontent.com/swlshiv/claude-settings/stable/skills/waiting-page/page.html";
 /* A small page with what a tag scanner can trip on: a script tag in a comment, a style, a string and on its own line
    inside a multi-line template literal; comment openers inside strings; a lone quote in text. */
 const PAGE_FIXTURE = `<meta charset="utf-8">
@@ -179,7 +180,7 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   const fetch = async (url, init = {}) => {
     const u = String(url);
     const method = (init.method || "GET").toUpperCase();
-    calls.push({ url: u, method, headers: new Headers(init.headers || {}), body: init.body ?? null, cache: init.cache });
+    calls.push({ url: u, method, headers: new Headers(init.headers || {}), body: init.body ?? null, cache: init.cache, cf: init.cf });
     if (method === "POST" && /\/app\/installations\/\d+\/access_tokens$/.test(u)) {
       const token = `ghs_test_${tokens.length + 1}`;
       tokens.push(token);
@@ -191,12 +192,10 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
       if (state.mailStatus !== 200) return json({ message: "API rate limit exceeded" }, state.mailStatus);
       return answer(json(treeReply(state), 200));
     }
-    if (method === "GET" && u.startsWith(`${PAGE_URL}?`)) {
+    if (method === "GET" && u === PAGE_URL) {
       if (state.pageFails === "throw") throw new TypeError("fetch failed");
-      if (state.pageFails) return json({ message: "refused" }, state.pageFails);
-      if (new URL(u).searchParams.get("ref") !== "stable") return json({ message: "Not Found" }, 404);
-      if (new Headers(init.headers).get("accept") === RAW_TYPE) return new Response(state.page, { status: 200 });
-      return json({ type: "file", encoding: "base64", content: wrap64(state.page) }, 200);
+      if (state.pageFails) return new Response("upstream says no", { status: state.pageFails });
+      return new Response(state.page, { status: 200, headers: { "cache-control": "max-age=300" } });
     }
     const stored = new RegExp(`^https://api\\.github\\.com/repos/${STORE_REPO}/contents/waiting/(view|status)\\.json\\b`).exec(u);
     if (method === "GET" && stored) {
@@ -828,6 +827,11 @@ const withNonce = (file, nonce) => file.replace(/^<script>$/gm, () => `<script n
 test("GET / serves page.html of branch stable, with a doctype and the address's config block before its first script", async () => {
   const w = world();
   const { res, text } = await getPage(w);
+  assert.deepEqual(w.calls.map((c) => c.url), [PAGE_URL], "GET /: the upstream calls are not the one raw read of page.html");
+  const [read] = w.calls;
+  assert.equal(read.headers.get("authorization"), null, "GET /: the raw read carries an authorization header");
+  assert.notEqual(read.cache, "no-store", "GET /: the raw read overrides the upstream's cache headers");
+  assert.deepEqual([read.cf?.cacheTtl, read.cf?.cacheTtlByStatus], [undefined, undefined], "GET /: the raw read sets its own cache time");
   assert.ok(text.includes("<p>between</p>"), "GET /: the reply does not hold the page file");
   assert.equal(res.status, 200, "GET /: status");
   assert.match(res.headers.get("content-type") || "", /text\/html;\s*charset=utf-8/i, "GET /: content-type");
@@ -839,8 +843,6 @@ test("GET / serves page.html of branch stable, with a doctype and the address's 
   assert.ok(block, "GET /: no hostConfig block");
   assert.deepEqual(JSON.parse(block[1]), { addr: ADDR }, "GET /: the config block's content");
   assert.ok(block.index < text.indexOf('id="designData"'), "GET /: the config block is not before the page's scripts");
-  const read = w.calls.find((c) => c.url.startsWith(PAGE_URL));
-  assert.equal(read.headers.get("authorization"), "Bearer ghs_test_1", "GET /: the page read does not carry the installation token");
   w.state.page = PAGE_FIXTURE.replace("between", "edited");
   w.clock.t += DAY;
   assert.ok((await getPage(w)).text.includes("<p>edited</p>"), "GET /: a page edit on stable is not served a day later");
@@ -923,7 +925,9 @@ for (const [what, addr] of [["an address outside ALLOWED_ADDRS", "repo/other"], 
 
 for (const [what, set] of [
   ["answered 404", { pageFails: 404 }],
+  ["answered 429", { pageFails: 429 }],
   ["answered 500", { pageFails: 500 }],
+  ["answered 503", { pageFails: 503 }],
   ["that throws", { pageFails: "throw" }],
   ["of an empty file", { page: "" }],
   ["of a file with no script tag to put the config block before", { page: '<meta charset="utf-8">\n<p>half a page</p>\n' }],
@@ -932,10 +936,26 @@ for (const [what, set] of [
     const w = world();
     Object.assign(w.state, set);
     const { res, text } = await getPage(w);
+    assert.ok(w.calls.some((c) => c.url === PAGE_URL), `GET / on a page read ${what}: the raw host was not asked`);
     assert.equal(res.status, 502, `GET / on a page read ${what}: status`);
     assert.ok(text.trim(), `GET / on a page read ${what}: a blank reply`);
     assert.match(text, /page/i, `GET / on a page read ${what}: the message does not name the page`);
-    for (const secret of ["ghs_test_1", "half a page"]) assert.ok(!text.includes(secret), `GET / on a page read ${what}: the reply holds ${secret}`);
+    for (const secret of ["ghs_test_1", "half a page", "upstream says no"]) assert.ok(!text.includes(secret), `GET / on a page read ${what}: the reply holds ${secret}`);
+    assert.equal((await run(w, req())).status, 200, `POST /send after a page read ${what}: status`);
+    assert.equal((await run(w, req({ method: "GET", body: null, path: `/state?addr=${encodeURIComponent(ADDR)}` }))).status, 200, `GET /state after a page read ${what}: status`);
+  });
+}
+
+for (const [what, app] of [
+  ["no App config", { APP_ID: undefined, INSTALLATION_ID: undefined, APP_PRIVATE_KEY: undefined }],
+  ["an App key that cannot be read", { APP_PRIVATE_KEY: "not a key" }],
+]) {
+  test(`GET / on a Worker with ${what} still serves the page and tells a keyless caller nothing of the config`, async () => {
+    const w = world();
+    const { res, text } = await getPage(w, "/", { ...w.env, ...app });
+    assert.doesNotMatch(text, /APP_PRIVATE_KEY|PKCS/, `GET / with ${what}: the reply holds the config's error text`);
+    assert.equal(res.status, 200, `GET / with ${what}: status`);
+    assert.ok(text.includes("<p>between</p>"), `GET / with ${what}: the reply does not hold the page file`);
   });
 }
 
