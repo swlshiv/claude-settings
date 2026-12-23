@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T11:45:42-06:00",
+ "id": "lease-fetch-cut-off-under-load",
+ "title": "A loaded Mac cuts off the lease read, so the record writer cannot push",
+ "why": "Triage pushes and page writes are refused while the Mac is busy, though the lease is held.",
+ "note": "Measured 11:5x CST Dec 23, load 91 on 15 cores: git ls-remote of lease/triage took 0.8 s, git fetch of it 10 s; lease take cuts the fetch at 9 to 10 s and reads UNKNOWN, so roadmap-one-writer and page-writer-only refuse. Seen all morning. A time limit that ends working work, not a hang, goes against the hang-stop rule.",
+ "source": "Triage, own measurement."
+}
