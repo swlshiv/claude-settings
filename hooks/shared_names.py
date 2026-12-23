@@ -204,11 +204,15 @@ WIDENING_DEFINITION = (
 )
 TEMPLATE_DIR = "skills/waiting-page"
 
+# The sentence a merge refusal ends on, for a session that may not merge the pull request itself. It names no role to claim
+# (ruling own-eliminate-batch-runner).
+LEAVE_THE_MERGE = "Leave the merge to the session that started you, or to a local session."
+
 # The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
 # the guard's rule lane-repo-tag checks them on a lane `create_session`, so both name the same strings.
 REPO_TAG = "cs-repo:"
 STEP_TAG = "cs-step:"
-# A topic lane carries TOPIC_TAG; a tier session (batch-runner, triage) carries BUILD_TAG plus its tier; a lane
+# A topic lane carries TOPIC_TAG; a standing session (coordinator, triage) carries BUILD_TAG plus its role word; a lane
 # session carries LANE_TAG.
 TOPIC_TAG = "cs-topic:"
 BUILD_TAG = "cs-build:"
