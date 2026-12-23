@@ -1,0 +1,1193 @@
+# Throwaway: times the hook and merge test jobs with their suites side by side. Never merged.
+name: probe-background-own
+
+on:
+  push:
+    branches: [probe-background-own]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GIT_CONFIG_COUNT: "2"
+  GIT_CONFIG_KEY_0: gc.auto
+  GIT_CONFIG_VALUE_0: "0"
+  GIT_CONFIG_KEY_1: maintenance.auto
+  GIT_CONFIG_VALUE_1: "false"
+
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
+jobs:
+  main-hooks-one-wait:
+    runs-on: ubuntu-latest
+    name: "Linux: hook suites (1 of 2) | main | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+      - name: Config watch fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_config_watch.py ')) }}
+        run: python3 hooks/test_config_watch.py
+      - name: Config watch fast-exit suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_config_watch_fast_exit.py ')) }}
+        run: python3 hooks/test_config_watch_fast_exit.py
+      - name: Stale install suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_reinstall_stale.py ')) }}
+        run: python3 hooks/test_reinstall_stale.py
+      - name: Shared names suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_shared_names.py ')) }}
+        run: python3 hooks/test_shared_names.py
+      - name: Precompact handoff fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_precompact_handoff.py ')) }}
+        run: python3 hooks/test_precompact_handoff.py
+      - name: Claude Code compaction check fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_cc_version_check.py ')) }}
+        run: python3 hooks/test_cc_version_check.py
+      - name: CI-wait cap fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_ci_wait_cap.py ')) }}
+        run: python3 hooks/test_ci_wait_cap.py
+      - name: Outsider fixed limits reader suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_limits.py ')) }}
+        run: python3 hooks/test_limits.py
+      - name: Command-line chunk cut suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_cmdline_chunks.py ')) }}
+        run: python3 hooks/test_cmdline_chunks.py
+      - name: Answered-claim fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_answered_claims.py ')) }}
+        run: python3 hooks/test_answered_claims.py
+      - name: Send-text reader fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_send_text.py ')) }}
+        run: python3 hooks/test_send_text.py
+      - name: Handoff wave-2 fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_handoff_wave2.py ')) }}
+        run: python3 hooks/test_handoff_wave2.py
+      - name: Decision watch fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_decision_watch.py ')) }}
+        run: python3 hooks/test_decision_watch.py
+      - name: Judge failure alert contract suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_judge_fail_alert.py ')) }}
+        run: python3 hooks/test_judge_fail_alert.py
+      - name: Reply judge fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_reply_judge.py ')) }}
+        run: python3 hooks/test_reply_judge.py
+      - name: Prose judge fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_prose_judge.py ')) }}
+        run: python3 hooks/test_prose_judge.py
+      - name: SendMessage state fixture suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_sendmessage_state.py '))) || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_sendmessage_state.py
+      - name: Send fill fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_send_fill.py ')) }}
+        run: python3 hooks/test_send_fill.py
+      - name: Refusal note fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_refusal_note.py ')) }}
+        run: python3 hooks/test_refusal_note.py
+      - name: Refusal note agent row suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_refusal_note_agent.py ')) }}
+        run: python3 hooks/test_refusal_note_agent.py
+      - name: Refusal note route row suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_refusal_note_route.py ')) }}
+        run: python3 hooks/test_refusal_note_route.py
+      - name: Call judge fixture suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_call_judge.py '))) || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_call_judge.py
+      - name: Question form fixture suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_question_form.py '))) || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_question_form.py
+      - name: Question form option-key gap suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_question_form_option_gap.py ')) }}
+        run: python3 hooks/test_question_form_option_gap.py
+      - name: Question form option-label suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_question_form_option_labels.py ')) }}
+        run: python3 hooks/test_question_form_option_labels.py
+      - name: Question form letters-frozen suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_question_form_letters_frozen.py ')) }}
+        run: python3 hooks/test_question_form_letters_frozen.py
+      - name: Question form placeholder suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_question_form_placeholder.py ')) }}
+        run: python3 hooks/test_question_form_placeholder.py
+      - name: Remove-prompt answer fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_rm_prompt_answer.py ')) }}
+        run: python3 hooks/test_rm_prompt_answer.py
+      - name: Agent brief fixture suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_agent_brief.py '))) || 'true' == 'true' || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_agent_brief.py
+      - name: Blind brief fixture suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_blind_brief.py '))) || 'true' == 'true' || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_blind_brief.py
+      - name: Local time line fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_local_time.py ')) }}
+        run: python3 hooks/test_local_time.py
+      - name: Session title status fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_title_status.py ')) }}
+        run: python3 hooks/test_title_status.py
+      - name: Guard probe helper fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_probe.py ')) }}
+        run: python3 hooks/test_probe.py
+      - name: CI wake-up fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_ci_wake.py ')) }}
+        run: python3 hooks/test_ci_wake.py
+      - name: Waiting export check suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_waiting_export.py ')) }}
+        run: python3 hooks/test_waiting_export.py
+      - name: Page link check suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_page_link_check.py ')) }}
+        run: python3 hooks/test_page_link_check.py
+      - name: Daily note fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_daily_note.py ')) }}
+        run: python3 hooks/test_daily_note.py
+      - name: Git mailbox suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_mail.py ')) }}
+        run: python3 hooks/test_mail.py
+      - name: Git mailbox wait suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_mail_wait.py '))) || 'true' == 'true' || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_mail_wait.py
+      - name: Compile queue CPU log suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_compile_queue_cpu.py ')) }}
+        run: python3 hooks/test_compile_queue_cpu.py
+      - name: Session gh login hook suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_session_gh_login.py ')) }}
+        run: python3 hooks/test_session_gh_login.py
+      - name: Session gh login plain-line suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_session_gh_login_plain.py ')) }}
+        run: python3 hooks/test_session_gh_login_plain.py
+      - name: No-window helper fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_nowindow.py ')) }}
+        run: python3 hooks/test_nowindow.py
+      - name: Tree export symlink fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_tree_export.py ')) }}
+        run: python3 hooks/test_tree_export.py
+      - name: Auto-mode allow entry suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_auto_mode_allow.py ')) }}
+        run: python3 hooks/test_auto_mode_allow.py
+      - name: Stall watch stop suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_stall_watch_stop.py ')) }}
+        run: python3 hooks/test_stall_watch_stop.py
+      - name: Proc env read suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_proc_env.py ')) }}
+        run: python3 hooks/test_proc_env.py
+      - name: Git reads env suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_git_reads.py ')) }}
+        run: python3 hooks/test_git_reads.py
+      - name: Push-delete many-heads suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_push_delete_many_heads.py ')) }}
+        run: python3 hooks/test_push_delete_many_heads.py
+      - name: Kill guard unknown suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_guard_kill.py ')) }}
+        run: python3 hooks/test_guard_kill.py
+      - name: Prior-work inject suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_guard_inject.py ')) }}
+        run: python3 hooks/test_guard_inject.py
+      - name: Simulator boot-record fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_sim_boot_record.py ')) }}
+        run: python3 hooks/test_sim_boot_record.py
+      - name: Guard wrappers fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_wrappers.py ')) }}
+        run: python3 hooks/test_wrappers.py
+      - name: Session start notice suite
+        background: true
+        if: ${{ ('true' == 'true' || 'true' == 'true') && ('all' == 'all' || contains('all', ' hooks/test_session_start.py ')) && 'false' != 'true' }}
+        run: python3 hooks/test_session_start.py
+      - name: Start check suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_start_check.py ')) }}
+        run: python3 hooks/test_start_check.py
+      - name: Quiet child report suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_start_check_quiet.py ')) }}
+        run: python3 hooks/test_start_check_quiet.py
+      - name: Lease file suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_lease.py '))) || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_lease.py
+      - name: Session setup suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_session_setup.py ')) }}
+        run: python3 hooks/test_session_setup.py
+      - name: Directory before a segment suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_dir_before_segment.py ')) }}
+        run: python3 hooks/test_dir_before_segment.py
+      - name: Push closing paren suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_push_closing_paren.py ')) }}
+        run: python3 hooks/test_push_closing_paren.py
+      - name: Ruling home fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_ruling_home.py ')) }}
+        run: python3 hooks/test_ruling_home.py
+      - name: Scratchpad owner fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_scratchpad_owner.py ')) }}
+        run: python3 hooks/test_scratchpad_owner.py
+      - name: Wait for every suite
+        wait-all:
+
+  main-hooks-2-one-wait:
+    runs-on: ubuntu-latest
+    name: "Linux: hook suites (2 of 2) | main | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+      - name: Cloud whole refresh suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_refresh_whole.py ')) }}
+        run: python3 hooks/test_refresh_whole.py
+      - name: Feedback inbox fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_feedback_inbox.py ')) }}
+        run: python3 hooks/test_feedback_inbox.py
+      - name: Stall watch fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_stall_watch.py ')) }}
+        run: python3 hooks/test_stall_watch.py
+      - name: Deny checks never raise suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_checks_never_raise.py ')) }}
+        run: python3 hooks/test_checks_never_raise.py
+      - name: Deny checks never raise reach suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_checks_never_raise_reach.py ')) }}
+        run: python3 hooks/test_checks_never_raise_reach.py
+      - name: Wait for every suite
+        wait-all:
+
+  main-windows-merge-one-wait:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    name: "Windows: merge tool git half (1 of 10) | main | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+      - name: Merge launcher fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_launch.py
+      - name: Merge tool git-half fixture suite (shard 1 of 10)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        env:
+          MERGE_SHARD: 1/10
+        run: python merge/test_merge.py
+      - name: Merge audit and status-label cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_audit_prs.py
+      - name: Merge PR list and release cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_pr_ledger.py
+      - name: Merge queue cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_queue.py
+      - name: Merge ready pass cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_ready_pass.py
+      - name: Merge lock cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_lock.py
+      - name: Merge records cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_records.py
+      - name: Merge claim cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_claim.py
+      - name: Merge transport cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_net.py
+      - name: Merge config cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_config.py
+      - name: Merge host read cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_host.py
+      - name: Merge head-run cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_head_runs.py
+      - name: Merge review log parser cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_review_log.py
+      - name: Merge review state cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_review_read.py
+      - name: Merge prose judge cases suite (shard 1 of 10)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        env:
+          MERGE_SHARD: 1/10
+        run: python merge/test_merge_prose_judge.py
+      - name: Merge main-run cases suite (shard 1 of 10)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        env:
+          MERGE_SHARD: 1/10
+        run: python merge/test_merge_main_run.py
+      - name: Merge tool git-half fixture suite (Windows slice)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' == 'pull_request' || 'merge_group' == 'merge_group') &&('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        env:
+          MERGE_TESTS: windows-slice
+        run: python merge/test_merge.py
+      - name: Merge launcher fixture suite (merge.cmd)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_cmd.py
+      - name: Merge cloud allow rules cases suite (Windows)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_cloud_allow.py
+      - name: Wait for every suite
+        wait-all:
+
+  main-windows-merge-row:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    name: "Windows: merge tool git half (1 of 10) | main | row, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+      - name: Merge launcher fixture suite
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_launch.py
+      - name: Merge tool git-half fixture suite (shard 1 of 10)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        env:
+          MERGE_SHARD: 1/10
+        run: python merge/test_merge.py
+      - name: Merge audit and status-label cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_audit_prs.py
+      - name: Merge PR list and release cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_pr_ledger.py
+      - name: Merge queue cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_queue.py
+      - name: Merge ready pass cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_ready_pass.py
+      - name: Merge lock cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_lock.py
+      - name: Merge records cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_records.py
+      - name: Merge claim cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_claim.py
+      - name: Merge transport cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_net.py
+      - name: Merge config cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_config.py
+      - name: Merge host read cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_host.py
+      - name: Merge head-run cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_head_runs.py
+      - name: Merge review log parser cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_review_log.py
+      - name: Merge review state cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_merge_review_read.py
+      - name: Merge prose judge cases suite (shard 1 of 10)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        env:
+          MERGE_SHARD: 1/10
+        run: python merge/test_merge_prose_judge.py
+      - name: Merge main-run cases suite (shard 1 of 10)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        env:
+          MERGE_SHARD: 1/10
+        run: python merge/test_merge_main_run.py
+      - name: Merge tool git-half fixture suite (Windows slice)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' == 'pull_request' || 'merge_group' == 'merge_group') &&('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        env:
+          MERGE_TESTS: windows-slice
+        run: python merge/test_merge.py
+      - name: Merge launcher fixture suite (merge.cmd)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_cmd.py
+      - name: Merge cloud allow rules cases suite (Windows)
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python merge/test_cloud_allow.py
+
+  cut-hooks-one-wait:
+    runs-on: ubuntu-latest
+    name: "Linux: hook suites (1 of 4) | cut | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+      - name: Config watch fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_config_watch.py ')) }}
+        run: python3 hooks/test_config_watch.py
+      - name: Config watch fast-exit suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_config_watch_fast_exit.py ')) }}
+        run: python3 hooks/test_config_watch_fast_exit.py
+      - name: Shared names suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_shared_names.py ')) }}
+        run: python3 hooks/test_shared_names.py
+      - name: Precompact handoff fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_precompact_handoff.py ')) }}
+        run: python3 hooks/test_precompact_handoff.py
+      - name: Claude Code compaction check fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_cc_version_check.py ')) }}
+        run: python3 hooks/test_cc_version_check.py
+      - name: CI-wait cap fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_ci_wait_cap.py ')) }}
+        run: python3 hooks/test_ci_wait_cap.py
+      - name: Outsider fixed limits reader suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_limits.py ')) }}
+        run: python3 hooks/test_limits.py
+      - name: Command-line chunk cut suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_cmdline_chunks.py ')) }}
+        run: python3 hooks/test_cmdline_chunks.py
+      - name: Answered-claim fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_answered_claims.py ')) }}
+        run: python3 hooks/test_answered_claims.py
+      - name: Send-text reader fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_send_text.py ')) }}
+        run: python3 hooks/test_send_text.py
+      - name: Handoff wave-2 fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_handoff_wave2.py ')) }}
+        run: python3 hooks/test_handoff_wave2.py
+      - name: Decision watch fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_decision_watch.py ')) }}
+        run: python3 hooks/test_decision_watch.py
+      - name: Judge failure alert contract suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_judge_fail_alert.py ')) }}
+        run: python3 hooks/test_judge_fail_alert.py
+      - name: Reply judge fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_reply_judge.py ')) }}
+        run: python3 hooks/test_reply_judge.py
+      - name: Prose judge fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_prose_judge.py ')) }}
+        run: python3 hooks/test_prose_judge.py
+      - name: SendMessage state fixture suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_sendmessage_state.py '))) || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_sendmessage_state.py
+      - name: Send fill fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_send_fill.py ')) }}
+        run: python3 hooks/test_send_fill.py
+      - name: Refusal note fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_refusal_note.py ')) }}
+        run: python3 hooks/test_refusal_note.py
+      - name: Refusal note agent row suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_refusal_note_agent.py ')) }}
+        run: python3 hooks/test_refusal_note_agent.py
+      - name: Refusal note route row suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_refusal_note_route.py ')) }}
+        run: python3 hooks/test_refusal_note_route.py
+      - name: Call judge fixture suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_call_judge.py '))) || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_call_judge.py
+      - name: Question form fixture suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_question_form.py '))) || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_question_form.py
+      - name: Question form option-key gap suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_question_form_option_gap.py ')) }}
+        run: python3 hooks/test_question_form_option_gap.py
+      - name: Question form option-label suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_question_form_option_labels.py ')) }}
+        run: python3 hooks/test_question_form_option_labels.py
+      - name: Question form letters-frozen suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_question_form_letters_frozen.py ')) }}
+        run: python3 hooks/test_question_form_letters_frozen.py
+      - name: Question form placeholder suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_question_form_placeholder.py ')) }}
+        run: python3 hooks/test_question_form_placeholder.py
+      - name: Remove-prompt answer fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_rm_prompt_answer.py ')) }}
+        run: python3 hooks/test_rm_prompt_answer.py
+      - name: Agent brief fixture suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_agent_brief.py '))) || 'true' == 'true' || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_agent_brief.py
+      - name: Blind brief fixture suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_blind_brief.py '))) || 'true' == 'true' || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_blind_brief.py
+      - name: Local time line fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_local_time.py ')) }}
+        run: python3 hooks/test_local_time.py
+      - name: Session title status fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_title_status.py ')) }}
+        run: python3 hooks/test_title_status.py
+      - name: Guard probe helper fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_probe.py ')) }}
+        run: python3 hooks/test_probe.py
+      - name: CI wake-up fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_ci_wake.py ')) }}
+        run: python3 hooks/test_ci_wake.py
+      - name: Waiting export check suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_waiting_export.py ')) }}
+        run: python3 hooks/test_waiting_export.py
+      - name: Page link check suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_page_link_check.py ')) }}
+        run: python3 hooks/test_page_link_check.py
+      - name: Daily note fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_daily_note.py ')) }}
+        run: python3 hooks/test_daily_note.py
+      - name: Git mailbox suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_mail.py ')) }}
+        run: python3 hooks/test_mail.py
+      - name: Wait for every suite
+        wait-all:
+
+  cut-hooks-2-one-wait:
+    runs-on: ubuntu-latest
+    name: "Linux: hook suites (2 of 4) | cut | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+      - name: Cloud whole refresh suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_refresh_whole.py ')) }}
+        run: python3 hooks/test_refresh_whole.py
+      - name: Feedback inbox fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_feedback_inbox.py ')) }}
+        run: python3 hooks/test_feedback_inbox.py
+      - name: Stall watch fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_stall_watch.py ')) }}
+        run: python3 hooks/test_stall_watch.py
+      - name: Stale install suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_reinstall_stale.py ')) }}
+        run: python3 hooks/test_reinstall_stale.py
+      - name: Guard wrappers fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_wrappers.py ')) }}
+        run: python3 hooks/test_wrappers.py
+      - name: Wait for every suite
+        wait-all:
+
+  cut-hooks-3-one-wait:
+    runs-on: ubuntu-latest
+    name: "Linux: hook suites (3 of 4) | cut | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+      - name: Git mailbox wait suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_mail_wait.py '))) || 'true' == 'true' || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_mail_wait.py
+      - name: Compile queue CPU log suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_compile_queue_cpu.py ')) }}
+        run: python3 hooks/test_compile_queue_cpu.py
+      - name: Session gh login hook suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_session_gh_login.py ')) }}
+        run: python3 hooks/test_session_gh_login.py
+      - name: Session gh login plain-line suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_session_gh_login_plain.py ')) }}
+        run: python3 hooks/test_session_gh_login_plain.py
+      - name: No-window helper fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_nowindow.py ')) }}
+        run: python3 hooks/test_nowindow.py
+      - name: Tree export symlink fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_tree_export.py ')) }}
+        run: python3 hooks/test_tree_export.py
+      - name: Auto-mode allow entry suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_auto_mode_allow.py ')) }}
+        run: python3 hooks/test_auto_mode_allow.py
+      - name: Stall watch stop suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_stall_watch_stop.py ')) }}
+        run: python3 hooks/test_stall_watch_stop.py
+      - name: Proc env read suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_proc_env.py ')) }}
+        run: python3 hooks/test_proc_env.py
+      - name: Git reads env suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_git_reads.py ')) }}
+        run: python3 hooks/test_git_reads.py
+      - name: Push-delete many-heads suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_push_delete_many_heads.py ')) }}
+        run: python3 hooks/test_push_delete_many_heads.py
+      - name: Kill guard unknown suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_guard_kill.py ')) }}
+        run: python3 hooks/test_guard_kill.py
+      - name: Prior-work inject suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_guard_inject.py ')) }}
+        run: python3 hooks/test_guard_inject.py
+      - name: Simulator boot-record fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_sim_boot_record.py ')) }}
+        run: python3 hooks/test_sim_boot_record.py
+      - name: Session start notice suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_session_start.py '))) || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_session_start.py
+      - name: Start check suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_start_check.py ')) }}
+        run: python3 hooks/test_start_check.py
+      - name: Quiet child report suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_start_check_quiet.py ')) }}
+        run: python3 hooks/test_start_check_quiet.py
+      - name: Lease file suite
+        background: true
+        if: ${{ (('true' == 'true' && ('all' == 'all' || contains('all', ' hooks/test_lease.py '))) || 'true' == 'true') && 'false' != 'true' }}
+        run: python3 hooks/test_lease.py
+      - name: Session setup suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_session_setup.py ')) }}
+        run: python3 hooks/test_session_setup.py
+      - name: Directory before a segment suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_dir_before_segment.py ')) }}
+        run: python3 hooks/test_dir_before_segment.py
+      - name: Push closing paren suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_push_closing_paren.py ')) }}
+        run: python3 hooks/test_push_closing_paren.py
+      - name: Ruling home fixture suite
+        background: true
+        if: ${{ ('true' == 'true') && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_ruling_home.py ')) }}
+        run: python3 hooks/test_ruling_home.py
+      - name: Scratchpad owner fixture suite
+        background: true
+        if: ${{ !cancelled() && 'false' != 'true' && ('all' == 'all' || contains('all', ' hooks/test_scratchpad_owner.py ')) }}
+        run: python3 hooks/test_scratchpad_owner.py
+      - name: Wait for every suite
+        wait-all:
+
+  cut-windows-rest-one-wait:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    name: "Windows: hook and judge suites | cut | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+      - name: Config watch fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_config_watch.py
+      - name: Config watch fast-exit suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_config_watch_fast_exit.py
+      - name: Shared names suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_shared_names.py
+      - name: Precompact handoff fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_precompact_handoff.py
+      - name: Claude Code compaction check fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_cc_version_check.py
+      - name: Decision watch fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_decision_watch.py
+      - name: Reply judge fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_reply_judge.py
+      - name: Prose judge fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_prose_judge.py
+      - name: SendMessage state fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_sendmessage_state.py
+      - name: Send fill fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_send_fill.py
+      - name: Refusal note fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_refusal_note.py
+      - name: Refusal note agent row suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_refusal_note_agent.py
+      - name: Refusal note route row suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_refusal_note_route.py
+      - name: Call judge fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_call_judge.py
+      - name: Question form fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_question_form.py
+      - name: Question form option-key gap suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_question_form_option_gap.py
+      - name: Wait for every suite
+        wait-all:
+
+  cut-windows-rest-2-one-wait:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    name: "Windows: verdict/janitor/stamp suites | cut | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+      - name: Start check suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_start_check.py
+      - name: Ruling home fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_ruling_home.py
+      - name: Ruling census fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_ruling_census.py
+      - name: Verdict runner fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_verdict.py
+      - name: Hook platform exit fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_hook_platform_exit.py
+      - name: Unknown-read contract (guard + session_start)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/check_unknown_reads_contract.py
+      - name: Janitor triggers fixture suite (SessionEnd hook)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python janitor/test_session_end_sweep.py
+      - name: Janitor triggers fixture suite (launchd installer)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python janitor/test_install_launchd.py
+      - name: Janitor triggers fixture suite (schtasks installer)
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || 'merge_group' == 'pull_request') && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python janitor/test_install_schtasks.py
+      - name: Record stamp engine fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: node actions/stamp/test_stamp.mjs
+      - name: Record stamp action fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
+        run: bash actions/stamp/test_action.sh
+      - name: Wait for every suite
+        wait-all:
+
+  cut-windows-rest-3-one-wait:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    name: "Windows: Stop-hook and shell-job suites | cut | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+      - name: Refusal settle fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_report_guard_refusal.py
+      - name: Stop-hook question route suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_report_guard_route.py
+      - name: Stop-hook stamped copy suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_report_guard_stamped.py
+      - name: Stop-hook route row falsifier suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_report_guard_falsifier.py
+      - name: Stop-hook hand-off cite suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_report_guard_handoff.py
+      - name: Clause parser suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_clause.py
+      - name: Stop-hook cannot-claim suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_report_guard_cannot.py
+      - name: Stop-hook landing fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_report_guard_landing.py
+      - name: Stop-hook owner-safe reason suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_report_guard_remedy.py
+      - name: Shell-job keeper suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_nowindow.py
+      - name: Wait for every suite
+        wait-all:
+
+  cut-windows-rest-4-one-wait:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    name: "Windows: CI wake/lease/session setup suites | cut | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+      - name: CI wake-up fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_ci_wake.py
+      - name: Lease suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_lease.py
+      - name: Session setup suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_session_setup.py
+      - name: Wait for every suite
+        wait-all:
+
+  cut-windows-rest-8-one-wait:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    name: "Windows: brief/time/mail suites | cut | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+      - name: Remove-prompt answer fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_rm_prompt_answer.py
+      - name: Agent brief fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_agent_brief.py
+      - name: Blind brief fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_blind_brief.py
+      - name: Local time line fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_local_time.py
+      - name: Session title status fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_title_status.py
+      - name: Now-central helper fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python lint/test_now_central.py
+      - name: Guard probe helper fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_probe.py
+      - name: Stall watch stop suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_stall_watch_stop.py
+      - name: Waiting export check suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_waiting_export.py
+      - name: Page link check suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_page_link_check.py
+      - name: Daily note fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_daily_note.py
+      - name: Git mailbox suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_mail.py
+      - name: Git mailbox wait suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_mail_wait.py
+      - name: Compile queue CPU log suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_compile_queue_cpu.py
+      - name: Wait for every suite
+        wait-all:
+
+  cut-windows-rest-9-one-wait:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    name: "Windows: handoff and feedback inbox suites | cut | one wait, try ${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+      - name: Handoff wave-2 fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_handoff_wave2.py
+      - name: Feedback inbox fixture suite
+        background: true
+        if: ${{ (('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && ('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group'))) && 'false' != 'true' }}
+        run: python hooks/test_feedback_inbox.py
+      - name: Wait for every suite
+        wait-all:
