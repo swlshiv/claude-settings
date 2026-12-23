@@ -166,13 +166,16 @@ test("a 390x56 full-width focus at 390 is not a miss: scaled near 1, not below o
   assert.equal(answer("band", pageWith(MOCKS), item({ focus: "#band", slug: "m4" }), 0), null);
 });
 
-// On a two-screen device a part across the fold is not drawn alone: the card draws the whole shot and says "open to read"
-// (owner, 23:59 CST Dec 22). So a thin bar across the fold is no strip there. With no device it is drawn as that bar alone, far
-// below MIN_PIC high, and is refused. The tall box across the fold is the green control: it fits.
-test("a two-screen picture whose focus is a thin bar across the fold passes: the card draws the whole shot", async (t) => {
+// A thin bar across the fold: on a phone a two-screen card draws the whole shot, on a wider screen the bar alone, far below
+// MIN_PIC high, so the check refuses it. The tall box across the fold, below, is the green control: it fits.
+test("a two-screen picture whose focus is a thin bar across the fold is a miss, naming option A and the height", async (t) => {
   if ((await needEnv(t, "chromium", chromium)) === null) return;
   assert.ok(BAR.left < DUO_WIDTH / 2 && BAR.left + BAR.width > DUO_WIDTH / 2, "scope: the bar crosses the fold at half the drawn width");
-  assert.equal(answer("duo-bar", pageWith(MOCKS), item({ focus: "#bar", slug: "m5", drawn: DUO_WIDTH, device: "Duo, open" }), 0), null);
+  const problem = answer("duo-bar", pageWith(MOCKS), item({ focus: "#bar", slug: "m5", drawn: DUO_WIDTH, device: "Duo, open" }), 1);
+  assert.equal(typeof problem, "string");
+  assert.match(problem, /option A/);
+  const heights = (problem.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+  assert.ok(heights.some((h) => h < MIN_PIC), `the problem names no height below MIN_PIC (${MIN_PIC}): ${problem}`);
 });
 
 test("the same thin bar on a wide picture with no device is a miss, naming option A and the height", async (t) => {
