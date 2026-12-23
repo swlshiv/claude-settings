@@ -288,7 +288,8 @@ class RestRoutes(tm.Env):
                  ({"mergeable_state": "unstable"}, {"merge_state": "UNSTABLE"}), ({"mergeable_state": "has_hooks"}, {"merge_state": "HAS_HOOKS"}),
                  ({"mergeable_state": "draft"}, {"merge_state": "DRAFT"}),
                  ({"draft": True}, {"draft": True}), ({"draft": False}, {"draft": False}),
-                 ({"body": None}, {"body": ""}), ({"body": "Drops-lines: a -- b"}, {"body": "Drops-lines: a -- b"})]
+                 ({"body": None}, {"body": ""}), ({"body": "Drops-lines: a -- b"}, {"body": "Drops-lines: a -- b"}),
+                 ({"merged_at": None}, {"merged_at": None}), ({"merged_at": tm.LANDED_AT}, {"merged_at": tm.LANDED_AT})]
 
     def test_pull_request_fields_map_to_the_values_the_tool_reads(self):
         head = self.head()
@@ -297,6 +298,7 @@ class RestRoutes(tm.Env):
                 self.set(pr_raw=raw)
                 info = self.gh_host().pr(7)
                 for key, value in want.items():
+                    self.assertIn(key, info)
                     self.assertEqual(info[key], value, info)
                 self.assertEqual((info["head"], info["branch"], info["base"]), (head, "feat", "main"))
 

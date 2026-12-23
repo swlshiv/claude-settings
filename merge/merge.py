@@ -2388,7 +2388,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             drop_worktree(root, tmp, wt)
         if token is not None:  # None: the late-draft path released it before the draft step
             lock.release(base, token)
-    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base))
+    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base, getattr(host, "merged_at", None)))
 
 def confirm_merged(root, cfg, n, host, info):
     """`merge N --confirm` on a pull request the merge queue already merged (merge_commit is the queue's commit): the after-merge steps and nothing else, through after_landed and
@@ -2420,7 +2420,7 @@ def confirm_merged(root, cfg, n, host, info):
     finally:
         if wt:
             drop_worktree(root, tmp, wt)
-    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base))
+    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base, info.get("merged_at")))
 
 def default_lock(root):
     """A Claude Code cloud session (CLAUDE_CODE_REMOTE=true) gets GitLock: its proxy refuses the REST writes GhLock makes (HTTP 403 on

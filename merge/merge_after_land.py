@@ -234,7 +234,7 @@ def save_judge_flags(host, n, report):
 
 def after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=None):
     """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the judges' model calls, the four pace lines, the safe sweep. -> the exit code.
-    confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way. `pace` is (the head that merged, the base tip before the merge or None)."""
+    confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way. `pace` is (the head that merged, the base tip before the merge or None, the pull request's merged_at or None)."""
     if _m.is_integration_pr(info):  # lock released; the merge has landed, so a refused comment or close prints and exits non-zero, and never undoes it
         code = _m.close_members_landed(host, n, info, commit) or code
     report = _m.prose_judge_run(judge, n) + _m.where_else_run(where_else, n)  # the prose judge's calls run at once, each up to PROSE_JUDGE_TIMEOUT; the where-else call then waits up to MODEL_TIMEOUT; both run with the lock released
@@ -242,6 +242,6 @@ def after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=N
         _m.say(*report)
         save_judge_flags(host, n, report)
     if pace is not None:  # report-only: the session copies these lines into its after-merge report (decision pace-numbers-reader). Never moves the exit code
-        _m.say(*_m.pace_lines(root, commit, pace[0], pace[1]))
+        _m.say(*_m.pace_lines(root, *pace))
     _m.run_safe_sweep(root)  # last: the lint worktree and the lock are gone, so the sweep cannot take a tree this merge still reads. A failed sweep never changes the exit code
     return code
