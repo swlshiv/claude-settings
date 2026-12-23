@@ -8,10 +8,13 @@
    - DEVICE_KEY_HASHES is comma-joined `label:sha256hex` entries. The label is the device the matched key belongs to,
      and the message's from line carries it as page/<label>.
    - The device key rides in `Authorization: Bearer <key>`, as mailaudit's does.
-   - The POST /send body is JSON {addr, id, re, body, kind}. kind is "answer" (the default), "ask" or "read"; any other
-     value is refused. A comment and a park travel as kind answer. body is opaque text to the Worker for answer and ask.
+   - The POST /send body is JSON {addr, id, re, body, kind}. kind is "answer" (the default), "ask", "read" or "undo"; any
+     other value is refused. A comment and a park travel as kind answer. body is opaque text to the Worker for answer and ask.
    - A read mark is kind "read". Its body is the JSON text of {coll, id, dismissed, at}: coll is "items" or "asks",
      dismissed is a time or null (mark unread), and at orders it against a later mark. The re line is not pinned.
+   - An undo is kind "undo". Its body is the JSON text of {coll, id, of, prior, at, act?}. store_write.py `undo_body` and
+     `capture` (the id, `DOC_ID`) say which bodies capture takes. The Worker refuses the rest, and an `at` that is no
+     time, which undo_body does not read. The re line is not pinned.
    - The re-read after a 409 is any GET to api.github.com. The test pins the call order, not the re-read's URL.
    - GET /state?addr= and GET /status?addr= take the device key as POST /send does, and a refused address is 400 as
      POST /send's is. The view and status files are waiting/view.json and waiting/status.json on the repo and branch
@@ -33,6 +36,7 @@
      node --test --test-reporter=./skills/waiting-page/tests/fail-line-reporter.mjs skills/waiting-page/host/core.test.mjs */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
@@ -443,6 +447,57 @@ for (const [what, body] of Object.entries(BAD_MARKS)) {
   });
 }
 
+/* The undo bodies both checks run: this file, and test_store_write.py for capture's. */
+const CASES = JSON.parse(readFileSync(new URL("../tests/undo_cases.json", import.meta.url), "utf8"));
+const UNDOS = Object.fromEntries(CASES.good.map(({ what, body }) => [what, body]));
+const sendUndo = (w, body) => run(w, req({ body: { addr: ADDR, id: "undo-1", kind: "undo", body } }));
+
+for (const [what, record] of Object.entries(UNDOS)) {
+  test(`${what} is written as kind undo, and mail.open_messages lists it as one`, async () => {
+    const w = world();
+    const res = await sendUndo(w, JSON.stringify(record));
+    assert.equal(res.status, 200, "undo mail: status");
+    assert.equal(puts(w).length, 1, "undo mail: PUT count");
+    const { url, text } = fileOf(puts(w)[0]);
+    assert.equal(url, `https://api.github.com/repos/${MAILBOX}/contents/mail/${ADDR}/undo-1.md`, "undo mail: PUT path");
+    const listed = openMessages("undo-1", text).map((m) => ({ id: m.id, addr: m.addr, from: m.from, kind: m.kind }));
+    assert.deepEqual(listed, [{ id: "undo-1", addr: ADDR, from: "page/phone", kind: "undo" }], "open_messages listing");
+    assert.deepEqual(JSON.parse(text.slice(text.indexOf("\n\n") + 2)), record, "undo mail: message body");
+  });
+}
+
+const UNDO_OK = CASES.good[0].body;
+const BAD_UNDOS = {
+  ...Object.fromEntries(CASES.bad.map(({ what, body }) => [what, JSON.stringify(body)])),
+  // Not objects, so they never reach undo_body: these two stay here.
+  "a body that is not JSON": "undo q-1",
+  "a body of JSON null": "null",
+};
+
+test("the shared undo case file holds rows of all three kinds", () => {
+  for (const kind of ["good", "bad", "differ"]) assert.ok(CASES[kind].length > 0, `no ${kind} rows`);
+});
+
+/* The named exceptions: the Worker's verdict here, capture's in test_store_write.py. */
+for (const { what, takes, body } of CASES.differ) {
+  const status = takes === "worker" ? 200 : 400;
+  test(`where the Worker and capture differ, an undo with ${what} gets ${status} from the Worker`, async () => {
+    const res = await sendUndo(world(), JSON.stringify(body));
+    assert.equal(res.status, status, "named exception: status");
+  });
+}
+
+for (const [what, body] of Object.entries(BAD_UNDOS)) {
+  test(`an undo mail with ${what} gets 400 and makes no upstream call`, async () => {
+    const control = world();
+    assert.equal((await sendUndo(control, JSON.stringify(UNDO_OK))).status, 200, "control, a good undo body: status");
+    const w = world();
+    const res = await sendUndo(w, body);
+    assert.equal(res.status, 400, "refused undo mail: status");
+    assert.equal(w.calls.length, 0, "refused undo mail: upstream call count");
+  });
+}
+
 test("a kind of answer is sent as kind answer (control)", async () => {
   const w = world();
   const res = await run(w, req({ body: { ...GOOD, kind: "answer" } }));
@@ -452,7 +507,7 @@ test("a kind of answer is sent as kind answer (control)", async () => {
 
 /* A session mailbox kind, a page record that is no mail kind, and the empty string: a phone key must not write any of them. */
 for (const kind of ["request", "park", ""]) {
-  test(`a kind other than answer, ask or read gets 400 and makes no upstream call: ${JSON.stringify(kind)}`, async () => {
+  test(`a kind other than answer, ask, read or undo gets 400 and makes no upstream call: ${JSON.stringify(kind)}`, async () => {
     const w = world();
     const res = await run(w, req({ body: { ...GOOD, kind } }));
     assert.equal(res.status, 400, "refused kind: status");
