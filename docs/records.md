@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 350540fcb3adffe5b517616446267164f8af8f70
+Built from commit 44dd15a45180ff047e72e8b626561d70b9612e5a
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -199,6 +199,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ci-wait-cap-guard` | The guard refuses a `send_later` call that waits on CI for longer than the cap (rule `ci-wait-cap`, in `hooks/guard.py`). | [`docs/decisions/ci-wait-cap-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/ci-wait-cap-guard.md) |
 | `cite-by-id-refuses-unread-file` | Owner, 2026-10-17 11:40 CDT (guard audit, finding 7): the guard refuses `git commit -F <file>` when it cannot read the file at hook time. | [`docs/decisions/cite-by-id-refuses-unread-file.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/cite-by-id-refuses-unread-file.md) |
 | `claude-md-shrink` | Owner, 2026-10-16 23:53 CDT and 2026-10-17 00:40 CDT: | [`docs/decisions/claude-md-shrink.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/claude-md-shrink.md) |
+| `cloud-lint-goes-to-ci` | Owner, 01:04 CST Dec 23, 2026 (ruling `own-cloud-lint-goes-to-ci`), typed "1000% agreed" to "So the fix is for cloud sessions to always send the lint to CI." | [`docs/decisions/cloud-lint-goes-to-ci.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/cloud-lint-goes-to-ci.md) |
 | `commit-hook-bypass-refused` | The guard refuses a `git commit`, `git merge` or `git push` that skips git hooks (rule `hook-bypass`). | [`docs/decisions/commit-hook-bypass-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/commit-hook-bypass-refused.md) |
 | `commit-refuses-conflict-markers` | Rule `conflict-markers` in `hooks/guard.py` refuses a commit or a push that would carry git conflict markers. | [`docs/decisions/commit-refuses-conflict-markers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/commit-refuses-conflict-markers.md) |
 | `compliance-scope` | Not built. | [`docs/decisions/compliance-scope.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/compliance-scope.md) |
