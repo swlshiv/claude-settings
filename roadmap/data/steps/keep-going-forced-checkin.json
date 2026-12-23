@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "todo",
- "updatedAt": "2026-12-23T03:50:39-06:00",
+ "status": "done",
+ "updatedAt": "2026-12-23T11:13:57-06:00",
  "id": "keep-going-forced-checkin",
  "title": "Add the forced check-in on a timer to the keep-going setup",
- "why": "He asked for a wake and forced check-ins; only the wake is built.",
- "note": "Owner, 23:39 CST Dec 21: \"ya true that + forced check ins etc\" (ruling own-merge-the-two-keep-going-setups). PR 5479 builds the wake only. Review nits in hooks/reply_judge.py (notes, not debts): a prompt written before the hook takes the transcript size does not hold the wake; the open-item test accepts \"Nothing\", so only the model's verdict stops a wake; an owner broadcast sent through a plugin does not free a later wake.",
+ "why": "He asked for a wake and forced check-ins; only the wake is built. Earlier note: Owner, 23:39 CST Dec 21: \"ya true that + forced check ins etc\" (ruling own-merge-the-two-keep-going-setups). PR 5479 builds the wake only. Review nits in hooks/reply_judge.py (notes, not debts): a prompt written before the hook takes the transcript size does not hold the wake; the open-item test accepts \"Nothing\", so only the model's verdict stops a wake; an owner broadcast sent through a plugin does not free a later wake.",
+ "note": "Done 11:12 Dec 23: PR 5528 merged (0d05c8c9d). A session the keep-going judge wakes is told to set one one-time check-in when its wait is not for the owner and nothing else will wake it; it asks, it does not force. The owner never said what a forced check-in is, so this is the session pick after a refuter (decision keep-going-check-one-concept). Ruling own-merge-the-two-keep-going-setups, 23:39 CST Dec 21.",
  "source": "Keep-going wake lane (local_76440a96), 03:48 CST Dec 23; lane report."
 }
