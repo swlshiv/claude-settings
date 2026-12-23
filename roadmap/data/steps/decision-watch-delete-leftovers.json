@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T02:21:51-06:00",
+ "id": "decision-watch-delete-leftovers",
+ "title": "Stale lines left after decision-watch is deleted",
+ "why": "The review of PR 5444 found lines that still speak of decision-watch.",
+ "note": "After PR 5444 merges: docs/plans/restart-plan.md:794; builtin-hook-survey.md:25; align-watchers.md:120 and :165; hooks/guard_frozen.py:31 (\"allow and report\"); decisions/stop-guardrail-became-a-command-hook.md (two callers); lint/rule_mechanisms.json:442 and two unused scanners; DECISION_WATCH_MOD_ROW split mode in hooks/decision_watch.py has no caller. Step decision-watch-finds-transcript loses its subject at the same merge: close it then.",
+ "source": "Lane mods-work (local_0d731ff2), 02:21 CST Dec 23; its review read, not rechecked."
+}
