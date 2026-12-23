@@ -971,7 +971,8 @@ EMPTY_COMMIT_ROUTE = ("run CI on a new branch, never on the PR's branch: one emp
                       "`gh workflow run checks.yml --ref <new-branch>`); when the run ends, archive the branch on origin, then delete it, "
                       "with the two pushes joined by && or the guard refuses the delete: "
                       "`git push origin \"origin/<new-branch>:refs/heads/archive/<new-branch>\" && git push origin --delete <new-branch>`")  # the wording of skill ci-hygiene, step 5b
-READY_ROUTES = ("Mark ready in cloud by MCP update_pull_request draft=false, which the guard refuses to a lane (a lane hands the mark to a session on the owner's computer); on a computer by `gh pr ready`, "
+READY_ROUTES = ("Mark ready in cloud by MCP update_pull_request draft=false, which the guard refuses to a lane (a lane marks by `merge <pr> --ready`, which sends the mark by REST, route pr-ready-gh-api-cloud; "
+                "where that run stops before its mark, a lane hands the mark to a session on the owner's computer); on a computer by `gh pr ready`, "
                 "a GraphQL call a cloud session gets 403 on (route pr-ready-mcp-cloud, route pr-ready-gh-cli-cloud, route pr-ready-gh-cli-local)")
 DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true; on a computer by `gh pr ready --undo` "
                 "(route pr-draft-mcp-cloud, route pr-draft-gh-cli-local)")

@@ -1268,7 +1268,7 @@ class Host:
 
     def cloud_ready(self, n):
         """POST pulls/<n>/ccr/ready_for_review, then read the pull request back. -> (True, "") only when it reads as no draft at the head the ready pass checked.
-        GitHub's answer to this route is unmeasured (route pr-ready-gh-api-cloud). A moved head is read before the POST too, since a cloud session cannot
+        A cloud session has marked a pull request ready this way (route pr-ready-gh-api-cloud). A moved head is read before the POST too, since a cloud session cannot
         return a pull request to draft. A tried POST may have landed whatever its reply said, so the read-back judges every one; a moved head that is no draft,
         or a failed read-back, is a Stop: the caller's "stays a draft" would be false. No answer here names the MCP ready mark: the guard refuses it to a lane."""
         passed = self.passed_head
