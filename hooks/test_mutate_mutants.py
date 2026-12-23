@@ -171,6 +171,8 @@ class FolderFailsLoudly(unittest.TestCase):
     def test_rows_assigned_twice_fail_the_run_and_name_the_file(self):
         text = rows_text(["first: row"]) + rows_text(["second: row"])
         self.assert_fails_naming("twice", [("aa-twice.py", text)], "aa-twice.py")
+        added = rows_text(["first: row"]) + rows_text(["second: row"]).replace("ROWS =", "ROWS +=")
+        self.assert_fails_naming("added", [("aa-added.py", added)], "aa-added.py")
 
 
 class FolderAddsNothingElse(unittest.TestCase):
