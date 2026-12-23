@@ -2129,6 +2129,34 @@ class GuardShardFanOutByDefault(unittest.TestCase):
                 self.assertEqual(self.parts(**knobs), one, "the run started parts")
 
 
+class OneCaseRunLeavesTheArmCheckOut(unittest.TestCase):
+    """macos_arm_problems() walks the syntax tree of every guard module, and a run of one named case (MUTATE_ONLY) does
+    not need it. A child loads test_guard.py, puts a problem in place of the arm check, and runs it on FAMILY: a run
+    that does the check prints the problem and stops."""
+
+    DRIVER = ("import sys; sys.path.insert(0, %r); import test_guard\n"
+              "test_guard.macos_arm_problems = lambda: ['stand-in arm problem']\n"
+              "sys.exit(test_guard.main())\n" % HERE)
+    ONE_NAME = "branch: a plain branch call only lists, no delete flag"  # a case of FAMILY
+
+    def run_driver(self, only=None):
+        env = suite_env()
+        if only:
+            env["MUTATE_ONLY"] = only
+        return subprocess.run([sys.executable, "-c", self.DRIVER], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", env=env, timeout=TIMEOUT)
+
+    def test_a_family_run_does_the_arm_check(self):
+        """Control: with no case filter the check runs."""
+        done = self.run_driver()
+        self.assertIn("macos arm check FAIL: stand-in arm problem", done.stdout, done.stderr[-500:])
+
+    def test_a_one_case_run_leaves_the_arm_check_out(self):
+        done = self.run_driver(self.ONE_NAME)
+        self.assertNotIn("macos arm check FAIL", done.stdout, "a run of one named case still ran the arm check")
+        self.assertEqual(done.returncode, 0, done.stdout[-800:] + done.stderr[-800:])
+
+
 if __name__ == "__main__":
     try:
         result = unittest.main(exit=False, verbosity=2).result
