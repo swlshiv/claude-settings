@@ -5243,7 +5243,7 @@ class GhHalf(Env):
 
     def test_the_stale_page_remedy_runs_ready_twice_and_names_the_stays_a_draft_line(self):
         # The first `merge <pr> --ready` pushes the rebuilt page and leaves the pull request a draft. The second runs after the new head's draft run. In cloud,
-        # the second run's "stays a draft (" line is the signal to mark the pull request ready by MCP, so the remedy names that line.
+        # the second run marks the pull request itself (in cloud by REST, unmeasured). Its "stays a draft (" line says why it did not, so the remedy names that line.
         for claim in ("", "c1"):
             text = merge.stale_page_remedy(7, claim)
             self.assertEqual(text.count("merge 7 --ready"), 2, "the stale-page remedy does not run `merge 7 --ready` twice: " + text)
@@ -12754,8 +12754,8 @@ def flow_row(test, out, n=7):
 class MergeFlow(CloudSession):
     """The merge flow end to end on the gh shim: the tool posts a lane's review record with --post, the lane marks its draft ready,
     the batch reads the record with --reviewed, and --confirm merges the pull request at the head the record names. The fixture is GhHalf's,
-    but its helpers are called unbound, so GhHalf's own cases do not run a second time. One stand-in: merge.Host.ready sends no REST route
-    (route pr-ready-gh-api-cloud is unmeasured), so the host's mark is answered here and kept in self.marked."""
+    but its helpers are called unbound, so GhHalf's own cases do not run a second time. One stand-in: the REST route of merge.Host.ready
+    (route pr-ready-gh-api-cloud) is unmeasured, so the host's mark is answered here and kept in self.marked."""
 
     def setUp(self):
         super().setUp()
@@ -17252,7 +17252,8 @@ class ReviewTallySinceForm(unittest.TestCase):
         self.assertEqual([rel for rel, _fields in host.list_calls], ["issues/comments"], "the tally did not read the comments once")
 
 class ReadyMarkHost(unittest.TestCase):
-    """The real merge.Host.ready. On a computer it marks a draft ready with `gh pr ready <n>` (the repo's -R, no --undo) and returns (True, ""); a refused call returns its output. A cloud session has no GraphQL, so it sends nothing and returns the routes (READY_ROUTES)."""
+    """The real merge.Host.ready. On a computer it marks a draft ready with `gh pr ready <n>` (the repo's -R, no --undo) and returns (True, ""); a refused call returns its output. A cloud session has no GraphQL: it posts pulls/<n>/ccr/ready_for_review and reads the pull request back (GitHub's answer to that route is unmeasured, so these cases answer it)."""
+    PASSED, MOVED = "a" * 40, "b" * 40
 
     def host(self, sent, answer=(0, "")):
         h = merge.Host(repo=FAKE_REPO, cwd=os.getcwd())
@@ -17273,13 +17274,107 @@ class ReadyMarkHost(unittest.TestCase):
         self.assertFalse(ok, "a refused ready mark reads as marked")
         self.assertIn("HTTP 422", why, "the refusal's output did not reach the caller: %r" % why)
 
-    def test_a_cloud_session_sends_no_ready_mark_and_names_the_routes(self):
-        sent = []
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}):
-            ok, why = self.host(sent).ready(7)
-        self.assertEqual(sent, [], "a cloud session sent a gh call for the ready mark: %r" % sent)
-        self.assertFalse(ok)
-        self.assertIn(merge.READY_ROUTES, why, "the cloud ready refusal does not name the routes")
+    def cloud_ready(self, post=(0, '{"note": "ccr-answer-marker"}'), draft_after=False, moved=False, passed=PASSED, moved_after=False, ready_before=False):
+        """The caller's read of the pull request at the head that passed, then ready(7) in cloud, over a fake REST that answers the POST with `post`.
+        `draft_after`: the draft field of every read after the POST. `moved`, `moved_after`: the head moves after the caller's read, or with the POST.
+        `ready_before`: the pull request is no draft before ready. `passed`: the head the ready pass checked, None for no pass. A `post` that is an
+        exception is raised, as Host.gh does on a network error. -> (ok, why, the gh calls of ready alone); ok is merge.Stop when ready stops."""
+        sent, state = [], {"head": self.PASSED, "draft": True}
+
+        def gh(args, cwd=None, **kw):
+            sent.append(list(args))
+            if "POST" in args:
+                state["draft"] = draft_after
+                if moved_after:
+                    state["head"] = self.MOVED
+                if isinstance(post, Exception):
+                    raise post
+                return post
+            row = REST.pull(7, state["head"], "feat", "main")
+            row["draft"] = state["draft"]
+            return 0, json.dumps(row)
+
+        host = merge.Host(repo=FAKE_REPO, cwd=os.getcwd())
+        host.gh = gh
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}), unittest.mock.patch.object(merge, "APP_READS", False):
+            self.assertEqual(host.pr(7)["head"], self.PASSED, "fixture: the caller's read is not at the passed head")
+            if moved:
+                state["head"] = self.MOVED
+            if ready_before:
+                state["draft"] = False
+            host.passed_head = passed
+            del sent[:]
+            try:
+                ok, why = host.ready(7)
+            except merge.Stop as e:
+                ok, why = merge.Stop, str(e)
+        return ok, why, sent
+
+    def posted(self, sent):
+        """Assert that the one write is the ready mark by REST. -> the index of that call in `sent`."""
+        route = "repos/%s/pulls/7/ccr/ready_for_review" % FAKE_REPO
+        writes = [i for i, args in enumerate(sent) if "GET" not in args]
+        self.assertEqual([sent[i][:4] for i in writes], [["api", route, "-X", "POST"]], "a cloud session did not POST the ready mark once: %r" % sent)
+        return writes[0]
+
+    def assert_handed_over(self, why):
+        self.assertIn("owner's computer", why, "the refusal does not hand the mark to a session on the owner's computer: %r" % why)
+        for name in ("MCP", "mcp__", "update_pull_request"):  # the guard refuses that call to a lane
+            self.assertNotIn(name, why, "the refusal names the MCP call, which the guard refuses to a lane: %r" % why)
+
+    def test_a_cloud_session_marks_ready_by_rest_and_reads_it_back(self):
+        ok, why, sent = self.cloud_ready()
+        at = self.posted(sent)
+        self.assertIn("repos/%s/pulls/7" % FAKE_REPO, [args[1] for args in sent[at + 1:]], "the pull request was not read back after the POST: %r" % sent)
+        self.assertTrue(ok, why)
+
+    def test_a_refused_cloud_ready_mark_prints_the_answer_and_hands_it_over(self):
+        ok, why, sent = self.cloud_ready(post=(1, "HTTP 403: ccr-refusal-marker"), draft_after=True)
+        self.posted(sent)
+        self.assertFalse(ok, "a refused ready mark reads as marked")
+        self.assertIn("HTTP 403: ccr-refusal-marker", why, "GitHub's answer did not reach the caller: %r" % why)
+        self.assert_handed_over(why)
+
+    def test_an_accepted_cloud_ready_mark_that_reads_back_as_draft_is_not_ready(self):
+        ok, why, sent = self.cloud_ready(draft_after=True)
+        self.posted(sent)
+        self.assertFalse(ok, "a pull request that still reads as a draft is reported ready")
+        self.assertIn("ccr-answer-marker", why, "GitHub's answer did not reach the caller: %r" % why)
+        self.assert_handed_over(why)
+
+    def test_a_cloud_ready_mark_on_a_moved_head_is_not_reported_ready(self):
+        ok, why, _sent = self.cloud_ready(moved=True)
+        self.assertFalse(ok, "a head that did not pass the ready checks is reported ready")
+        self.assertIn("head", why.lower(), "the answer does not say that the head moved: %r" % why)
+
+    def test_a_cloud_ready_mark_with_no_passed_head_stops_and_posts_nothing(self):
+        ok, why, sent = self.cloud_ready(passed=None)
+        self.assertEqual([args for args in sent if "POST" in args], [], "a ready mark was posted though no head passed the ready checks: %r" % sent)
+        self.assertIs(ok, merge.Stop, "a run with no passed head did not stop: %r" % why)
+
+    def test_a_cloud_ready_post_lost_to_the_network_is_judged_by_the_read_back(self):
+        lost = merge.Stop("ccr-network-marker")
+        ok, why, sent = self.cloud_ready(post=lost)
+        self.posted(sent)
+        self.assertIs(ok, True, "a lost reply on a mark that landed is not read back as ready: %r" % why)
+        ok, why, sent = self.cloud_ready(post=lost, draft_after=True)
+        self.posted(sent)
+        self.assertIs(ok, False, "a lost reply on a pull request that still reads as a draft is not a plain refusal: %r" % why)
+        self.assertIn("ccr-network-marker", why, "the network error did not reach the caller: %r" % why)
+
+    def test_a_head_that_moves_after_the_cloud_ready_post_is_not_reported_ready(self):
+        ok, why, sent = self.cloud_ready(moved_after=True)
+        self.posted(sent)
+        self.assertIs(ok, merge.Stop, "a pull request ready at an unchecked head did not stop the run: %r" % why)
+        ok, why, sent = self.cloud_ready(moved_after=True, draft_after=True)
+        self.posted(sent)
+        self.assertIs(ok, False, "a draft at a new head is not a plain refusal: %r" % why)
+        self.assertIn("--ready", why, "the refusal does not say to run --ready again: %r" % why)
+
+    def test_a_pull_request_already_ready_at_a_moved_head_stops_with_nothing_posted(self):
+        ok, why, sent = self.cloud_ready(moved=True, ready_before=True)
+        self.assertEqual([args for args in sent if "POST" in args], [], "a ready mark was posted for a moved head: %r" % sent)
+        self.assertIs(ok, merge.Stop, "a pull request already ready at an unchecked head did not stop the run: %r" % why)
 
 
 
