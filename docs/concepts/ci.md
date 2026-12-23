@@ -1,6 +1,6 @@
 # Concept: ci
 
-Built from commit 0cfd63f06a9c0bdff656517d852b6a13d923069c
+Built from commit 9493191497d604bfe2096e134db36f443a66e58b
 
 CI covers the CI jobs themselves: which jobs exist and where they run, what scope they run in (draft skip, push skip, touched tests, once per batch), their time caps and hang stops, CI speed and runner cost, and the shared CI actions and templates. Merge gates, session CI waits and pin policy are on other pages. Each ruling or record that governs that work is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -68,9 +68,9 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 692fcb0eb007234b8679b82a19f34688d722a97e
+Built from store commit 3e4203a5c0be19d26f9b3ec181b7a7a9d6deedad
 
-Built from records commit 0cfd63f06a9c0bdff656517d852b6a13d923069c
+Built from records commit 9493191497d604bfe2096e134db36f443a66e58b
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T11:57:48-06:00: `"note that while both can run in parallel is what immapproving im not saying to do these runs that often anywyas remember how i say tjese checks need to ofcur more effectively its aprt of our larger ci plans"` — store own-724-a-qmax-test-beside-checks, step tci-11-qmax-shards
