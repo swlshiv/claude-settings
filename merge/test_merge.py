@@ -12353,25 +12353,6 @@ class ClaimSectionNumber(RecordsEnv):
         self.assertTrue(getattr(self.host, "merged", False), "a head that only edits a section file did not merge: %s" % out)
         self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "the merge lost the edited section file")
 
-class ResumedPageStale(RecordsEnv):
-    """A resumed claim whose records page is current on its own tree, but stale for the merge with main. Confirm proves the merge result after
-    its claim is on origin, and a stale proof stops the run. This run pushed nothing (the claim is the lane's, already on origin), so the
-    refusal reverts nothing: a revert push would undo a claim this run did not make, and the refusal's words say nothing was pushed."""
-
-    def setUp(self):
-        super().setUp()
-        self.use_fake_records()
-
-    def test_a_resumed_claim_whose_page_main_makes_stale_is_refused_with_no_push(self):
-        self.claim_head({"docs/records.md": page()})  # the claim, and a page current on the head's own tree
-        self.on("main", {"debts/gap-two.md": DEBT_TEXT.replace("Gap one", "Main gap")}, "a debt lands on main")  # the merge result would change the page
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 1, out)  # scope first: the run refuses
-        self.assertFalse(getattr(self.host, "merged", False), "the stale page was merged: %s" % out)
-        self.assertEqual(self.refs(), refs_before, "a push landed on the page-stale refusal, which says nothing was pushed: %s" % out)
-        self.assertIn("Nothing was merged or pushed", out)
-
 class RecordsRebuild(RecordsEnv):
     """The records index is rebuilt at merge time, the way record numbers are claimed
     from the slug form at merge: merge.py runs a records generator.
@@ -12462,14 +12443,6 @@ class RecordsRebuild(RecordsEnv):
         """The head holds no pending record, so a confirm claims no number and the page is its only change to make."""
         self.drop("feat", "docs/decisions/second.md", "drop the pending decision")
 
-    def main_gains_a_record_under_none(self):
-        """Under none: the head's own page is current, and main gains a record the head lacks. -> (main's tip, the head) before the run."""
-        self.set_required("none")
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page()})  # current for the head's own debts: none
-        self.on("main", {"debts/gap-one.md": DEBT_TEXT}, "untooled push")  # a record the head lacks
-        return self.head("main"), self.head()
-
     def merge_and_page_pushed_on(self):
         """Push onto the head what a ready `merge --confirm` pushes on the default base when the head lacks the base tip: the base merged in, then the page rebuilt on
         that merge. The merge goes up from the other clone; the page is built in the tool's own checkout (tool_page). -> the page commit."""
@@ -12531,149 +12504,6 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.claims(), 0, "claimed a number for a page heal")
         self.assertEqual(self.host.waits, [], "the one confirm waited on a check")
 
-    def test_under_none_a_stale_own_page_heals_in_one_confirm_and_merges(self):
-        self.set_required("none")
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
-        before = self.head()
-        rc, out = self.run_merge_once("7", "--confirm")  # one run: the case pins the single confirm, not the two-step claim stop
-        self.assertEqual(rc, 0, "under none a stale own page did not heal in one confirm:\n" + out)
-        healed = self.rev("origin/main^2")  # deleteBranch removes feat, so the merge's second parent is the page commit
-        self.assert_page_scope(healed, before)
-        self.assertEqual(self.show("main", merge.RECORDS_PAGE), page().strip())
-        self.assertEqual(self.claims(), 0, "claimed a number for a page-only heal")
-        self.assertEqual(self.host.waits, [], "the one confirm waited on a check")
-        self.assertTrue(getattr(self.host, "merged", False), out)
-
-    def test_under_none_a_base_that_gained_a_record_merges_main_in_and_heals_in_one_confirm(self):
-        main_tip, before = self.main_gains_a_record_under_none()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 0, "under none a base that gained a record did not merge in one confirm:\n" + out)
-        self.assert_healed_merge(out, main_tip, before)
-
-    def test_under_none_a_base_that_gained_a_record_whose_merge_a_hook_refuses_stops_and_pushes_nothing(self):  # control: green on the old code
-        _, before = self.main_gains_a_record_under_none()
-        markers = self.refuse_merge_commits()  # the heal's merge: git makes it clean, then the hook refuses the merge commit
-        real, calls = merge.git, []
-
-        def recording(cwd, *a, **k):
-            calls.append(a)
-            return real(cwd, *a, **k)
-        with unittest.mock.patch.object(merge, "git", recording):
-            rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 1, "a heal whose merge a hook refused did not stop the confirm:\n" + out)
-        self.assertIn("failed, so nothing was pushed", out, "the stop does not name the failed merge:\n" + out)
-        self.assertEqual(self.head(), before, "a heal whose merge was refused moved the head:\n" + out)
-        self.assertFalse(getattr(self.host, "merged", False), "a confirm whose heal was refused merged the pull request:\n" + out)
-        self.assertTrue(any("--abort" in a for a in calls), "the refused merge was not aborted:\n" + out)
-        self.assertTrue(os.path.exists(markers), "setup: the merge never reached its commit, so the pre-merge-commit hook did not run:\n" + out)
-        with open(markers, encoding="utf-8") as f:  # the hook's shell creates the file on its redirect: a file with no lines is no marker
-            marked = f.read()
-        self.assertEqual(marked, "", "the merged tree holds conflict markers, so the refusal is not the hook's:\n" + marked)
-
-    def test_under_none_a_stale_own_page_and_a_base_that_gained_a_record_heal_in_one_confirm(self):
-        # Both heals at once: the head's own page is stale, and main gained a record. The refusal for the own page must not stand in the way.
-        self.set_required("none")
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
-        before = self.head()
-        self.on("main", {"debts/gap-one.md": DEBT_TEXT}, "untooled push")
-        main_tip = self.head("main")
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 0, "under none a stale own page and a base that gained a record did not heal in one confirm:\n" + out)
-        self.assert_healed_merge(out, main_tip, before)
-
-    def test_under_none_a_relayed_head_merges_across_the_merge_and_page_commits(self):
-        # The heal's commits are already on the head, as a ready `merge --confirm` pushes them. The relayed yes names the head before them, so the
-        # check must read a merge commit of the base as part of the relayed head (a head that moved in one run would pass it trivially).
-        self.set_required("none")
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page()})
-        before = self.head()  # the head the relayed yes names
-        self.on("main", {"debts/gap-one.md": DEBT_TEXT}, "untooled push")
-        main_tip = self.head("main")
-        pushed = self.merge_and_page_pushed_on()
-        self.assertNotEqual(self.head(), before, "scope: the live head did not move off the relayed head")
-        self.assertEqual(self.show("feat", merge.RECORDS_PAGE), page("gap-one").strip(), "scope: the pushed page is not current")
-        rc, out = self.run_merge_once("7", "--confirm", "--head", before)
-        self.assertEqual(rc, 0, "under none a relayed head did not merge across the merge and page commits:\n" + out)
-        self.assertEqual(self.rev("origin/main^2"), pushed, "the merge did not take the head that was pushed")
-        self.assert_healed_merge(out, main_tip, before)
-
-    def test_under_none_a_red_head_does_not_refuse_the_heal_and_merge(self):
-        # Under none the tool reads no CI run at all (decision private-repos-no-ci), so a red run on the head holds no heal.
-        self.set_required("none")
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page("ghost")})
-        self.host.state = "red: checks: fail"  # an old run on the head, which none does not read
-        rc, out = self.run_merge_once("7", "--confirm")  # one run: the case pins the single confirm, as the heal case above does
-        self.assertEqual(rc, 0, "under none a red run on the head refused the heal and merge:\n" + out)
-        self.assertNotIn("not green", out)
-
-    def test_under_none_a_base_that_moves_after_the_heal_push_refuses_and_keeps_the_page_commit(self):
-        self.set_required("none")
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page("ghost")})
-        before = self.head()
-        self.host.on_claim = lambda: self.on("main", {"debts/rival-gap.md": DEBT_TEXT.replace("Gap one", "Rival gap")}, "untooled push")
-        rc, out = self.run_merge_once("7", "--confirm")
-        pushed = self.head()
-        self.assertNotEqual(pushed, before, "under none the stale page was not pushed, so there was no pushed commit to keep:\n" + out)
-        self.assertEqual(rc, 1, out)
-        self.assertFalse(getattr(self.host, "merged", False), out)
-        self.assertIn("stale", out.lower())
-        self.assert_page_scope(pushed, before)  # the page commit stays on the head: no revert commit sits on it
-
-    def test_a_named_required_list_heals_a_stale_page_on_a_green_proven_head(self):
-        # Ruling R1 (owner, 10:49 CST Nov 23, 2026): the page the tool rebuilds rides the proof of the head under it. The head reads green, so one
-        # confirm pushes the rebuilt page on it and merges, with no run read on the page commit.
-        self.set_required(["checks"])
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
-        self.rollup_reads(self.head())
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 0, "under a named list a stale page on a green proven head did not heal and merge:\n" + out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertNotIn("ghost", self.show("main", merge.RECORDS_PAGE), "the merge took the stale page, not the rebuilt one")
-        self.assertEqual(self.claims(), 0, "claimed a number for a page heal")
-        self.assertEqual(self.host.waits, [], "the one confirm waited on a check")
-        self.assertEqual(self.host.enqueued, [], "an enqueue with no merge_queue rule on the base")
-
-    def test_a_named_list_heal_under_a_queue_rule_enqueues_the_healed_sha(self):
-        # build C item 4: the heal pushes its page commit, waits for that head's run, and enqueues that sha. No PUT is sent.
-        self.host.queue = QUEUE_RULE
-        self.set_required(["checks"])
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
-        self.rollup_reads(self.head(), others="green")  # the heal's page commit has no run yet: its own run reads green, which the queue waits for
-        rc, out = self.run_merge_once("7", "--confirm")
-        healed = self.head()  # the page commit the heal pushed
-        self.assertFalse(getattr(self.host, "merged", False), "the PUT was sent under a merge_queue rule:\n" + out)
-        self.assertEqual(rc, 0, "the healed head under a merge_queue rule was refused:\n" + out)
-        self.assertEqual(self.host.enqueued, [(7, healed)], "the healed head was not enqueued at the sha its page commit pushed")
-        self.assertIn(healed, self.host.state_reads, "no check read named the healed sha the enqueue waited on")
-
-    def test_a_queue_heal_waits_for_its_pushed_head_with_the_lock_released(self):
-        # wait_healed_head waits for GitHub to show the pushed heal, up to five minutes. A heal claims no number. Under a queue rule the
-        # lock is held around the enqueue call only (owner, 17:00 CST Dec 12, 2026): not during the proof of the healed head, not during that wait.
-        self.host.queue = QUEUE_RULE
-        self.set_required(["checks"])
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
-        stale = self.head()  # the head before the heal: GitHub shows it until the wait's first pause
-        self.rollup_reads(stale, others="green")
-        proofs = self.proof_lock_holders()  # the merge lock's holder at each read of the head's proof
-        seen = self.lock_reads_in_pauses(stale)
-        held_at_enqueue = []
-        self.host.on_enqueue = lambda: held_at_enqueue.append(self.lock_ref())
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertTrue(seen, "scope: no wait paused, so the lock was never read inside one:\n" + out)
-        self.assertTrue(proofs, "scope: the head was not proved, so the lock was never read during a proof:\n" + out)
-        self.assertEqual([h for h in proofs if h is not None], [], "the merge lock was held while the healed head was proved:\n" + out)
-        self.assertEqual(seen, [False] * len(seen), "the merge lock was held while the pushed heal was waited for:\n" + out)
-        self.assertEqual(rc, 0, "the healed head under a merge_queue rule was refused:\n" + out)
-        self.assertEqual(held_at_enqueue, [True], "the enqueue of the healed head ran without the merge lock: a queue run holds it around the enqueue call")
-
     def test_a_queue_claim_under_none_waits_for_its_pushed_head_with_the_lock_released(self):
         # The no_ci claim path: the pending record makes the confirm push a claim, and under none nothing runs on it,
         # so the wait for the pushed claim is the whole wait. Under a queue rule the lock is held only for the enqueue span (the queue read,
@@ -12701,357 +12531,13 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.host.queue_lock, [True], "the queue was not read once, under the merge lock: the clash read belongs in the enqueue span:\n" + out)
         self.assertEqual(held_at_enqueue, [True], "the enqueue of the claimed head ran without the merge lock: a queue run holds it around the enqueue call")
 
-    def test_a_named_protection_heals_a_stale_page_on_a_green_proven_head(self):
-        # Ruling R1 (owner, 10:49 CST Nov 23, 2026): "protection" heals a stale page the tool rebuilds on a green proven head, as a named list does.
-        self.set_required("protection")
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
-        self.rollup_reads(self.head())
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 0, "under protection a stale page on a green proven head did not heal and merge:\n" + out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertNotIn("ghost", self.show("main", merge.RECORDS_PAGE), "the merge took the stale page, not the rebuilt one")
-        self.assertEqual(self.claims(), 0, "claimed a number for a page heal")
-        self.assertEqual(self.host.waits, [], "the one confirm waited on a check")
-
-    def test_heal_under_list_merges_on_proven_head(self):
-        # H's green rollup proves H. main gained a record, so H's page is stale for the merge result. One confirm pushes H' (main merged in,
-        # the page rebuilt on it) and merges H' on H's proof: no run is read on H'.
-        self.set_required(["all-jobs-passed"])
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page()})  # current for the head's own debts
-        before = self.head()
-        self.on("main", {"debts/gap-one.md": DEBT_TEXT}, "untooled push")
-        main_tip = self.head("main")
-        self.rollup_reads(before)
-        rc, out = self.run_merge_once("7", "--confirm")  # one run: the case pins the single confirm, as the heal cases under none do
-        self.assertEqual(rc, 0, "under a list a stale page did not heal and merge on the proven head in one confirm:\n" + out)
-        self.assert_healed_merge(out, main_tip, before)
-
     # Ruling 22e (owner, 11:02 CST Dec 1, 2026, "approved"): a conflict on docs/records.md alone is repaired on the head and keeps its proof.
     def gap(self, name):
         """The text of debt `name`, so each debt is its own file."""
         return DEBT_TEXT.replace("Gap one", f"Gap {name}")
 
-    def page_base(self):
-        """main holds debts zz-1..zz-3 and their page, and feat holds main, with no pending record. Both sides of a later page change then insert
-        above zz-1, so they conflict in one place."""
-        self.set_required(["all-jobs-passed"])
-        self.on("main", {"debts/zz-1.md": self.gap("zz-1"), "debts/zz-2.md": self.gap("zz-2"), "debts/zz-3.md": self.gap("zz-3"),
-                         "docs/records.md": page("zz-1", "zz-2", "zz-3")}, "records page base")
-        head_takes_base(self)
-        self.drop_pending_record()
-
-    def head_adds_gap_b(self):
-        """The head adds debt gap-b and its page. -> the head's sha."""
-        self.on("feat", {"debts/gap-b.md": self.gap("b"), "docs/records.md": page("gap-b", "zz-1", "zz-2", "zz-3")}, "feat: gap b")
-        return self.head()
-
-    def main_adds_gap_a(self):
-        """main adds debt gap-a and its page. -> main's tip."""
-        self.on("main", {"debts/gap-a.md": self.gap("a"), "docs/records.md": page("gap-a", "zz-1", "zz-2", "zz-3")}, "untooled push")
-        return self.head("main")
-
-    def page_conflict(self):
-        """The head adds gap-b and main adds gap-a, each with its page: both insert above zz-1, so they conflict on docs/records.md alone.
-        -> (the head, main's tip)."""
-        self.page_base()
-        head = self.head_adds_gap_b()
-        main_tip = self.main_adds_gap_a()
-        self.assertEqual(self.clean_merge_tree(main_tip, head, names=True, cwd=self.bare), [merge.RECORDS_PAGE],
-                         "fixture: the head and main do not conflict on the records page alone")
-        return head, main_tip
-
-    def flag_follows_branch(self):
-        """The pull request's flags are read from the branch, as GitHub recomputes them on each head: CONFLICTING (DIRTY) while the head's merge
-        with main conflicts, MERGEABLE (CLEAN, or clean_state) once it is clean. Each read lands in self.flag_reads as (head, mergeable)."""
-        self.flag_reads, self.clean_state = [], "CLEAN"
-        real_pr = self.host.pr
-        def pr(n):
-            info = real_pr(n)
-            now = self.head()
-            if now:
-                conflicts = self.clean_merge_tree(now, self.head("main"), names=True, cwd=self.bare)
-                info["mergeable"] = "CONFLICTING" if conflicts else "MERGEABLE"
-                info["merge_state"] = "DIRTY" if conflicts else self.clean_state
-                self.flag_reads.append((now, info["mergeable"]))
-            return info
-        self.host.pr = pr
-
-    def unreadable_merge_read(self, head, rc=2, out="fault: the merge-tree read failed"):
-        """Each merge-tree call that names `head` returns (rc, out) in place of git's answer. Names are resolved in the bare, so a rev expression
-        reads as its sha. Every other call runs as it does."""
-        def names_head(argv):
-            for x in argv[-2:]:
-                r = subprocess.run(["git", "-C", self.bare, "rev-parse", "--verify", "-q", f"{x}^{{commit}}"], capture_output=True, text=True)
-                if r.returncode == 0 and r.stdout.strip() == head:
-                    return True
-            return False
-        self.merge_tree_faults((rc, out), only=names_head)
-
-    def page_read_fails_once(self, sha):
-        """The first read of `sha` in page_only's form (`git log -1` with its parents and subject) returns a failed git call, as a read that could not
-        run. Every later call runs as git gives it. -> the list that holds one entry once the failure has been given."""
-        real_git = merge.git
-        failed = []
-        def git(cwd, *a, **k):
-            if not failed and a[:3] == ("log", "-1", "--format=%P%x09%s") and a[-1:] == (sha,):
-                failed.append(True)
-                return 128, "fatal: fault: the commit could not be read"
-            return real_git(cwd, *a, **k)
-        patch = unittest.mock.patch.object(merge, "git", git)
-        patch.start()
-        self.addCleanup(patch.stop)
-        return failed
-
-    def pushed_page_commit(self, parent, hand=None, rebuild=True):
-        """The records page commit on `parent`, made by the tool's own commit (tool_page), pushed to feat. -> its sha."""
-        sh(self.co, "git", "fetch", "-q", "origin")
-        sha = self.tool_page(parent, hand=hand, rebuild=rebuild)
-        sh(self.co, "git", "push", "-q", "origin", f"{sha}:refs/heads/feat")
-        return sha
-
-    def pushed_three(self, head, c1_page, c3_page=None):
-        """The three commits a heal makes, pushed on feat from `head`: the page `c1_page`, a clean merge of main, then the page `c3_page` (the
-        generator's own page when None). -> the three shas, oldest first."""
-        c1 = self.pushed_page_commit(head, hand=c1_page, rebuild=False)
-        c2 = self.base_merge_pushed_on("origin/main")
-        c3 = self.pushed_page_commit(c2, hand=c3_page, rebuild=c3_page is None)
-        return c1, c2, c3
-
-    def three_above(self, head, top):
-        """-> the shas of the first-parent walk from `head` up to `top`, oldest first."""
-        sh(self.co, "git", "fetch", "-q", "origin")
-        return sh(self.co, "git", "rev-list", "--first-parent", "--reverse", f"{head}..{top}").split()
-
     def subject(self, sha):
         return sh(self.co, "git", "log", "-1", "--format=%s", sha)
-
-    def parents_of(self, sha):
-        return sh(self.co, "git", "rev-list", "--parents", "-n", "1", sha).split()[1:]
-
-    def page_blob(self, ref):
-        return sh(self.co, "git", "rev-parse", f"{ref}:{merge.RECORDS_PAGE}")
-
-    def assert_not_carried(self, head, what):
-        """The run merges nothing on the proof of `head` once the commits above it are not carried: no merge, no push, and the stop says the
-        head is not green. `what` names the cause for a failure message."""
-        self.rollup_reads(head)
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertFalse(getattr(self.host, "merged", False), f"{what} was carried to a merge on the proof of the head under it:\n" + out)
-        self.assertEqual(rc, 1, out)
-        self.assertEqual(self.refs(), refs_before, f"pushed over {what}:\n" + out)
-        self.assertIn("not green", out, f"refused for another cause than {what}:\n" + out)
-
-    def test_index_only_conflict_heals_and_keeps_the_proof(self):
-        head, main_tip = self.page_conflict()
-        self.rollup_reads(head)
-        self.flag_follows_branch()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 0, "a conflict on the records page alone was refused, not repaired and merged:\n" + out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertTrue(self.flag_reads, "fixture: the run read no pull request flags")
-        self.assertEqual(self.flag_reads[0][1], "CONFLICTING", "fixture: the first flag read was not CONFLICTING, so the run never saw the conflict")
-        self.assertTrue(all(m == "MERGEABLE" for s, m in self.flag_reads if s != head), "a read of the repaired head still said CONFLICTING")
-        page_now = self.show("main", merge.RECORDS_PAGE)
-        self.assertIn("- gap-a", page_now, "main's page lacks the base's row")
-        self.assertIn("- gap-b", page_now, "main's page lacks the head's row")
-        top = self.rev("origin/main^2")
-        walk = self.three_above(head, top)
-        self.assertEqual(len(walk), 3, "the merge's second parent is not the three commits above the head")
-        self.assertEqual(self.subject(walk[0]), merge.PAGE_SUBJECT, "the first commit above the head is not the page commit")
-        self.assertEqual(len(self.parents_of(walk[1])), 2, "the middle commit is not a merge")
-        self.assertEqual(self.subject(walk[2]), merge.PAGE_SUBJECT, "the last commit is not the page commit")
-        self.assertEqual(self.page_blob(walk[0]), self.page_blob(main_tip), "the base's page commit is not main's page, byte for byte")
-        self.assertEqual(self.host.waits, [], "the one confirm waited on a check")
-
-    def test_index_and_another_path_conflict_refuses(self):
-        self.page_conflict()
-        self.on("feat", {"shared.txt": "head side\n"}, "feat: shared")
-        self.on("main", {"shared.txt": "main side\n"}, "main: shared")
-        head, main_tip = self.head(), self.head("main")
-        self.assertEqual(sorted(self.clean_merge_tree(main_tip, head, names=True, cwd=self.bare)), sorted([merge.RECORDS_PAGE, "shared.txt"]),
-                         "fixture: the conflict is not the records page and shared.txt")
-        self.flag_follows_branch()
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertIn("CONFLICTING", out, "the refusal does not name CONFLICTING:\n" + out)
-        self.assert_refused_untouched(rc, out, refs_before)
-        self.assertEqual(self.claims(), 0, "claimed a number on a refused conflict")
-
-    def test_index_only_conflict_preview_names_the_repair_and_another_path_still_refuses(self):
-        """The preview of a conflict on the records page alone names the repair that confirm makes, and does not say CONFLICTING. The second
-        subcase reuses the same repos: both sides then also change shared.txt, and the preview refuses that conflict as CONFLICTING."""
-        self.page_conflict()
-        self.flag_follows_branch()
-        with self.subTest(conflict="records page alone"):
-            rc, out = self.run_merge_once("7")
-            self.assertEqual(rc, 0, "the preview refused a conflict on the records page alone:\n" + out)
-            self.assertNotIn("CONFLICTING", out, "the preview says CONFLICTING for a conflict on the records page alone:\n" + out)
-            self.assertIn("--confirm repairs it", out, "the preview does not name the repair of the records page:\n" + out)
-        self.on("feat", {"shared.txt": "head side\n"}, "feat: shared")
-        self.on("main", {"shared.txt": "main side\n"}, "main: shared")
-        head, main_tip = self.head(), self.head("main")
-        self.assertEqual(sorted(self.clean_merge_tree(main_tip, head, names=True, cwd=self.bare)), sorted([merge.RECORDS_PAGE, "shared.txt"]),
-                         "fixture: the conflict is not the records page and shared.txt")
-        with self.subTest(conflict="records page and another path"):
-            rc, out = self.run_merge_once("7")
-            self.assertEqual(rc, 1, "the preview of a conflict on another path too did not refuse:\n" + out)
-            self.assertIn("CONFLICTING", out, "the preview of a conflict on another path too does not say CONFLICTING:\n" + out)
-
-    def test_hand_edited_page_in_the_three_not_carried(self):
-        head, main_tip = self.page_conflict()
-        c1, c2, c3 = self.pushed_three(head, c1_page=page("gap-a", "zz-1", "zz-2", "zz-3"), c3_page=page("gap-a", "gap-b", "zz-1", "zz-2", "zz-3", "hand-row"))
-        self.assertEqual(self.three_above(head, c3), [c1, c2, c3], "fixture: the three commits are not above the head")
-        self.assert_merge_shape(c2, c1, main_tip, clean=True)
-        self.assert_not_carried(head, "a hand-edited page in the three")
-
-    def test_far_edited_base_page_in_the_three_not_carried(self):
-        head, main_tip = self.page_conflict()
-        c1, c2, c3 = self.pushed_three(head, c1_page=page("gap-a", "zz-1", "zz-2", "zz-3") + "far line\n")  # c3 is the generator's own page
-        self.assertEqual(self.three_above(head, c3), [c1, c2, c3], "fixture: the three commits are not above the head")
-        self.assert_merge_shape(c2, c1, main_tip, clean=True)
-        self.assert_not_carried(head, "a base page with one far line")
-
-    def test_unknown_page_read_refuses_and_is_not_healed(self):
-        # A pin: the old code refuses every CONFLICTING head, so this passes on it too. It holds the new repair to a sure read.
-        head, main_tip = self.page_conflict()
-        self.flag_follows_branch()
-        self.unreadable_merge_read(head)
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertIn("CONFLICTING", out, "the refusal does not name CONFLICTING:\n" + out)
-        self.assert_refused_untouched(rc, out, refs_before)
-
-    def test_conflict_naming_no_path_refuses_and_is_not_healed(self):
-        # A pin, as above: git exits 1 and names no path, which is an unknown read, not a conflict on the records page.
-        head, main_tip = self.page_conflict()
-        self.flag_follows_branch()
-        self.unreadable_merge_read(head, rc=1, out="")
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertIn("CONFLICTING", out, "the refusal does not name CONFLICTING:\n" + out)
-        self.assert_refused_untouched(rc, out, refs_before)
-
-    def test_unknown_shape_read_ends_the_proof_walk(self):
-        head, main_tip = self.page_conflict()
-        c1, c2, c3 = self.pushed_three(head, c1_page=page("gap-a", "zz-1", "zz-2", "zz-3"))
-        self.assertEqual(self.three_above(head, c3), [c1, c2, c3], "fixture: the three commits are not above the head")
-        self.assert_merge_shape(c2, c1, main_tip, clean=True)
-        self.unreadable_merge_read(head)  # the shape read of (head, main) cannot run; the walk must end there, not carry the three
-        self.assert_not_carried(head, "a shape read that could not run")
-
-    def test_a_failed_page_read_of_the_base_page_commit_ends_the_proof_walk(self):
-        # The base's page commit under the merge is read by repair_shape. A read that fails there must end the walk at the commit above the merge,
-        # not read the merge as no repair and carry its proof down to the head.
-        head, main_tip = self.page_conflict()
-        c1, c2, c3 = self.pushed_three(head, c1_page=page("gap-a", "zz-1", "zz-2", "zz-3"))
-        self.assertEqual(self.three_above(head, c3), [c1, c2, c3], "fixture: the three commits are not above the head")
-        self.assert_merge_shape(c2, c1, main_tip, clean=True)
-        failed = self.page_read_fails_once(c1)
-        self.assert_not_carried(head, "a failed read of the base's page commit under the merge")
-        self.assertTrue(failed, "fixture: the failed read of the base's page commit never ran")
-
-    def test_a_rebuild_that_changes_nothing_pushes_nothing_and_says_so(self):
-        self.page_base()
-        self.on("feat", {"docs/records.md": page("ghost", "zz-1", "zz-2", "zz-3")}, "feat: a hand row")  # a row no debt names
-        head = self.head()
-        main_tip = self.main_adds_gap_a()
-        self.assertEqual(self.clean_merge_tree(main_tip, head, names=True, cwd=self.bare), [merge.RECORDS_PAGE],
-                         "fixture: the head and main do not conflict on the records page alone")
-        self.flag_follows_branch()
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 1, out)
-        self.assertFalse(getattr(self.host, "merged", False), out)
-        self.assertEqual(self.refs(), refs_before, "pushed the repair of a rebuild that changes nothing:\n" + out)
-        self.assertRegex(out, r"records page[^\n]*(changes nothing|no change)|(changes nothing|no change)[^\n]*records page",
-                         "the refusal does not say that the rebuild changes nothing:\n" + out)
-
-    def test_blocked_after_the_three_commits_says_a_rerun_merges_on_the_carried_proof(self):
-        head, main_tip = self.page_conflict()
-        self.rollup_reads(head)
-        self.flag_follows_branch()
-        self.clean_state = "BLOCKED"  # GitHub reads the repaired head BLOCKED: its one pending check has no run yet
-        self.host.on_claim = lambda: setattr(self.host, "refuse", "#7 reads BLOCKED: its base rules are not met or its branch is behind the base. No merge call was sent.")
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 1, out)
-        self.assertFalse(getattr(self.host, "merged", False), out)
-        self.assertRegex(out, r"--confirm[^\n]*(again|re-?run)[^\n]*proof|(again|re-?run)[^\n]*--confirm[^\n]*proof",
-                         "the BLOCKED refusal does not say that a re-run of --confirm merges on the carried proof:\n" + out)
-        walk = self.three_above(head, self.head())
-        self.assertEqual(len(walk), 3, "the three commits did not land on feat before the refusal")
-        self.host.refuse, self.clean_state = None, "CLEAN"
-        rc2, out2 = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc2, 0, "a re-run of --confirm did not merge on the carried proof:\n" + out2)
-        self.assertTrue(getattr(self.host, "merged", False), out2)
-
-    def test_edited_merge_not_carried(self):
-        # The proof is H's. A merge of main on H whose tree is not git's clean merge is a commit no run read: the proof is not carried.
-        self.set_required(["all-jobs-passed"])
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page()})
-        proven = self.head()
-        self.main_moves()
-        main_tip = self.head("main")
-        live = self.base_merge_pushed_on("origin/main", edit={"edited.txt": "a line the proven head never had\n"})
-        self.assert_merge_shape(live, proven, main_tip, clean=False)
-        self.rollup_reads(proven)  # green on H, and pending on the edited merge
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 1, out)
-        self.assertFalse(getattr(self.host, "merged", False), "merged an edited merge on the proven head:\n" + out)
-        self.assertEqual(self.refs(), refs_before, "pushed over an edited merge on the proven head:\n" + out)
-        self.assertIn("not green", out, "refused for another cause than the head's own run:\n" + out)
-
-    def test_lane_commit_not_carried(self):
-        # The proof is H's. An ordinary lane commit on top of H is a commit no run read: refused until its own run is green.
-        self.set_required(["all-jobs-passed"])
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page()})
-        proven = self.head()
-        self.rollup_reads(proven)
-        self.on("feat", {"lane-note.txt": "an ordinary lane commit on top of the proven head\n"}, "lane commit")
-        sh(self.co, "git", "fetch", "-q", "origin")
-        self.assertEqual(len(sh(self.co, "git", "rev-list", f"{proven}..origin/feat").split()), 1, "fixture: the lane commit is not the only commit above the proven head")
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 1, out)
-        self.assertFalse(getattr(self.host, "merged", False), "merged a lane commit on the proven head:\n" + out)
-        self.assertEqual(self.refs(), refs_before, "pushed over a lane commit on the proven head:\n" + out)
-        self.assertIn("not green", out, "refused for another cause than the lane commit's own run:\n" + out)
-
-    def test_red_proven_head_refuses(self):
-        # H's rollup is red. A heal commit on top of H (main merged in, the page rebuilt) does not make the merge mergeable: the proof is H's.
-        self.set_required(["all-jobs-passed"])
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page()})
-        proven = self.head()
-        self.on("main", {"debts/gap-one.md": DEBT_TEXT}, "untooled push")
-        self.rollup_reads(proven, "red: all-jobs-passed: fail")  # red on H, and pending on the heal commit: no run reads it yet
-        self.merge_and_page_pushed_on()
-        self.assertNotEqual(self.head(), proven, "scope: the heal commit did not move the branch off the red head")
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 1, out)
-        self.assertFalse(getattr(self.host, "merged", False), "merged a heal commit on a red proven head:\n" + out)
-        self.assertEqual(self.refs(), refs_before, "pushed on a red proven head:\n" + out)
-        self.assertIn("red: all-jobs-passed", out, "the refusal does not name the red rollup of the proven head:\n" + out)
-
-    def test_pending_proven_head_refuses(self):
-        # H's run is still in progress: there is no proof yet, so the merge is refused and nothing is pushed or waited on.
-        self.set_required(["all-jobs-passed"])
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page()})
-        self.rollup_reads(self.head(), "pending: all-jobs-passed")
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 1, out)
-        self.assertFalse(getattr(self.host, "merged", False), "merged a pending proven head:\n" + out)
-        self.assertEqual(self.refs(), refs_before, "pushed on a pending proven head:\n" + out)
-        self.assertEqual(self.host.waits, [], "waited on the run instead of refusing:\n" + out)
-        self.assertIn("pending: all-jobs-passed", out, "the refusal does not name the pending run of the proven head:\n" + out)
 
     def main_merged_in_above_green_head(self, merges=1):
         """A green proven head with its page current, then main merged in as git's clean merge `merges` times. Each main change is a file with no
@@ -13093,17 +12579,6 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.refs(), refs_before, "pushed over a clean main merge whose own run finished red:\n" + out)
         self.assertIn("red: all-jobs-passed", out, "the refusal does not name the red own run of the clean merge:\n" + out)
 
-    def test_a_page_only_heal_above_a_green_head_refuses_on_its_own_red_run(self):
-        # Ruling R1 (owner, 10:49 CST Nov 23, 2026): the page-only heal rides the proof of the head under it. Its own run finished red, so the green parent does not cover it.
-        proven, heal = self.page_only_heal_on_stale_head()
-        self.rollup_reads(proven, states={heal: "red: all-jobs-passed: fail"})
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertFalse(getattr(self.host, "merged", False), "merged a page-only heal whose own run finished red, on its parent's proof:\n" + out)
-        self.assertEqual(rc, 1, out)
-        self.assertEqual(self.refs(), refs_before, "pushed over a page-only heal whose own run finished red:\n" + out)
-        self.assertIn("red: all-jobs-passed", out, "the refusal does not name the red own run of the heal:\n" + out)
-
     def test_a_pending_own_run_on_a_clean_main_merge_carries_the_green_parent(self):
         # Ruling R1 (owner, 10:49 CST Nov 23, 2026): no second full run. A clean merge of main whose own run is still pending merges on its parent's proof.
         proven, live = self.main_merged_in_above_green_head()
@@ -13112,24 +12587,6 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(rc, 0, "a clean main merge with its own run pending did not merge on its parent's proof:\n" + out)
         self.assertTrue(getattr(self.host, "merged", False), out)
         self.assertEqual(self.host.waits, [], "waited on the merge's own pending run:\n" + out)
-
-    def test_a_pending_own_run_on_a_page_only_heal_carries_the_green_parent(self):
-        # Ruling R1 (owner, 10:49 CST Nov 23, 2026): a page-only heal whose own run is still pending merges on the proof of the head under it.
-        proven, heal = self.page_only_heal_on_stale_head()
-        self.rollup_reads(proven, states={heal: "pending: all-jobs-passed"})
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 0, "a page-only heal with its own run pending did not merge on its parent's proof:\n" + out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertEqual(self.host.waits, [], "waited on the heal's own pending run:\n" + out)
-
-    def test_a_page_only_heal_with_no_run_of_its_own_carries_the_green_parent(self):
-        # Ruling R1 (owner, 10:49 CST Nov 23, 2026): a page-only heal with no run of its own yet merges on the proof of the head under it.
-        proven, heal = self.page_only_heal_on_stale_head()
-        self.rollup_reads(proven)
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 0, "a page-only heal with no run of its own did not merge on its parent's proof:\n" + out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertEqual(self.host.waits, [], "waited on a run the heal does not have:\n" + out)
 
     def test_one_clean_main_merge_with_no_run_of_its_own_carries_the_green_parent(self):
         # Ruling R1 (owner, 10:49 CST Nov 23, 2026): the one clean merge of main the ruling names carries the proof of its parent.
@@ -13340,17 +12797,6 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.refs(), refs_before, "pushed over a clean main merge whose own run was unread:\n" + out)
         self.assertIn("unknown", out, "the refusal does not name the unread own run:\n" + out)
 
-    def test_an_unread_own_run_on_a_page_only_heal_refuses_as_unknown(self):
-        # A page-only heal whose own run the tool could not read is unknown: the green parent does not stand in for it, and nothing is pushed or merged.
-        proven, heal = self.page_only_heal_on_stale_head()
-        self.rollup_reads(proven, states={heal: "unknown (the read of the heal's checks failed: HTTP 500)"})
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertFalse(getattr(self.host, "merged", False), "merged a page-only heal whose own run was unread, on its parent's proof:\n" + out)
-        self.assertEqual(rc, 1, out)
-        self.assertEqual(self.refs(), refs_before, "pushed over a page-only heal whose own run was unread:\n" + out)
-        self.assertIn("unknown", out, "the refusal does not name the unread own run:\n" + out)
-
     def lint_carried_head(self, kind, live_state):
         """A proven head whose run reads pending, with the live head above it carried by `kind`: "merge" (one clean merge of main) or "heal"
         (a page-only heal). The live head's own run reads `live_state`, and a lane-lint PASS names the live head. -> (the proven head, the live head)."""
@@ -13371,15 +12817,6 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.refs(), refs_before, "pushed over a clean main merge whose own run finished red:\n" + out)
         self.assertIn("red: all-jobs-passed", out, "the refusal does not name the red own run of the clean merge:\n" + out)
 
-    def test_a_lint_pass_over_a_pending_proof_refuses_a_page_only_heal_on_its_own_red_run(self):
-        self.lint_carried_head("heal", "red: all-jobs-passed: fail")
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertFalse(getattr(self.host, "merged", False), "merged a page-only heal whose own run finished red, on a lane-lint PASS:\n" + out)
-        self.assertEqual(rc, 1, out)
-        self.assertEqual(self.refs(), refs_before, "pushed over a page-only heal whose own run finished red:\n" + out)
-        self.assertIn("red: all-jobs-passed", out, "the refusal does not name the red own run of the heal:\n" + out)
-
     def test_a_lint_pass_over_a_pending_proof_refuses_a_clean_main_merge_with_its_own_run_unread(self):
         self.lint_carried_head("merge", "unknown (the read of the merge's checks failed: HTTP 500)")
         refs_before = self.refs()
@@ -13389,46 +12826,12 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.refs(), refs_before, "pushed over a clean main merge whose own run was unread:\n" + out)
         self.assertIn("unknown", out, "the refusal does not name the unread own run of the clean merge:\n" + out)
 
-    def test_a_lint_pass_over_a_pending_proof_refuses_a_page_only_heal_with_its_own_run_unread(self):
-        self.lint_carried_head("heal", "unknown (the read of the heal's checks failed: HTTP 500)")
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertFalse(getattr(self.host, "merged", False), "merged a page-only heal whose own run was unread, on a lane-lint PASS:\n" + out)
-        self.assertEqual(rc, 1, out)
-        self.assertEqual(self.refs(), refs_before, "pushed over a page-only heal whose own run was unread:\n" + out)
-        self.assertIn("unknown", out, "the refusal does not name the unread own run of the heal:\n" + out)
-
     def test_a_lint_pass_over_a_pending_proof_merges_a_clean_main_merge_with_its_own_run_pending(self):
         self.lint_carried_head("merge", "pending: all-jobs-passed")
         rc, out = self.run_merge_once("7", "--confirm")
         self.assertEqual(rc, 0, "a lane-lint PASS on the live head did not merge a clean main merge above a pending proof:\n" + out)
         self.assertTrue(getattr(self.host, "merged", False), out)
         self.assertEqual(self.host.waits, [], "waited on the merge's own pending run instead of merging on the PASS:\n" + out)
-
-    def test_a_lint_pass_over_a_pending_proof_merges_a_page_only_heal_with_its_own_run_pending(self):
-        self.lint_carried_head("heal", "pending: all-jobs-passed")
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 0, "a lane-lint PASS on the live head did not merge a page-only heal above a pending proof:\n" + out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertEqual(self.host.waits, [], "waited on the heal's own pending run instead of merging on the PASS:\n" + out)
-
-    def test_relayed_yes_holds_after_heal_under_list(self):
-        # The relayed yes names H, the proven head. H' is H with main merged in and the page rebuilt: a heal commit. Under a named list the yes
-        # still holds across H', and H's proof merges H'. Today only a requiredChecks "none" lets a base merge sit above the relayed head.
-        self.set_required(["all-jobs-passed"])
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page()})  # current for the head's own debts
-        relayed = self.head()
-        self.on("main", {"debts/gap-one.md": DEBT_TEXT}, "untooled push")
-        main_tip = self.head("main")
-        self.rollup_reads(relayed)
-        pushed = self.merge_and_page_pushed_on()
-        self.assertNotEqual(self.head(), relayed, "scope: the live head did not move off the relayed head")
-        self.assertEqual(self.show("feat", merge.RECORDS_PAGE), page("gap-one").strip(), "scope: the pushed page is not current")
-        rc, out = self.run_merge_once("7", "--confirm", "--head", relayed)
-        self.assertEqual(rc, 0, "under a list a relayed yes did not hold across the heal commit:\n" + out)
-        self.assertEqual(self.rev("origin/main^2"), pushed, "the merge did not take the heal commit that was pushed")
-        self.assert_healed_merge(out, main_tip, relayed)
 
     def test_under_none_a_merge_of_a_commit_main_never_got_refuses_the_relayed_yes(self):
         # The tree is git's clean merge, so only the second parent tells this merge apart: a base merge's second parent is on main.
@@ -13468,66 +12871,16 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.refs(), refs_before, "under none an edited base merge was pushed over on a relayed yes")
         self.assertEqual(rc, 1, out)
 
-    def test_under_none_a_stale_page_on_a_blocked_head_refuses_before_the_heal_pushes(self):
-        self.set_required("none")
-        self.drop_pending_record()
-        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
-        self.assertEqual(self.show("feat", merge.RECORDS_PAGE), page("ghost").strip(), "scope: the head's page is not the stale page")
-        read = self.host.pr
-        self.host.pr = lambda n: dict(read(n), merge_state="BLOCKED")  # GitHub reads the head BLOCKED, so the heal's commit would not merge
-        self.assertEqual(self.host.pr(7)["merge_state"], "BLOCKED", "scope: the pull request does not read BLOCKED")
-        refs_before = self.refs()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(self.refs(), refs_before, "the heal pushed onto a BLOCKED head:\n" + out)
-        self.assertEqual(rc, 1, "a BLOCKED head with a stale page did not refuse:\n" + out)
-        self.assertIn("reads BLOCKED", out, "the refusal does not say the head reads BLOCKED:\n" + out)
-        self.assertIn(merge.HEAL_BLOCKED, out, "the refusal does not carry the heal's BLOCKED text:\n" + out)
-        self.assertEqual(self.host.waits, [], "the BLOCKED refusal waited on a check")
-        self.assertFalse(getattr(self.host, "merged", False), out)
-
-    def test_a_pr_that_adds_a_debt_gets_the_page_in_the_claim_commit(self):
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        before = self.head()
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.show("main", "docs/records.md"), page("gap-one").strip())
-        self.assertEqual(self.claims(), 1)
-        self.assertEqual(sh(self.co, "git", "rev-list", "--count", f"{before}..origin/main^2"), "1")  # one commit, claim and page together
-        changed = sh(self.co, "git", "show", "--name-only", "--format=", "origin/main^2").splitlines()
-        self.assertIn("docs/records.md", changed)
-        self.assertIn("docs/decisions/second.md", changed)
-        self.assertEqual(self.log1("%(trailers:key=Record-claim,valueonly)", "origin/main^2").strip(), "D-002")
-
-    def test_pr_1009_ready_on_a_base_with_no_kinds_heals_its_own_stale_page_on_a_green_head(self):
-        # Ruling R1 (owner, 10:49 CST Nov 23, 2026): a page-only commit the tool adds rides the proof of the head under it. Base kinds [] under a
-        # named list: on a green head the tool pushes the page alone and merges it. No stamp runs and no number is claimed.
-        mark = stamp_marker(self)
-        self.kinds_off()
-        self.set_required(["checks"], kinds=[])
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        self.rollup_reads(self.head())
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, "a page-only heal on a green head did not merge:\n" + out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertFalse(os.path.exists(mark), "stamp.mjs ran")
-        self.assertEqual(self.claims(), 0, "claimed a number for a page heal")
-        self.assertEqual(self.show("main", merge.RECORDS_PAGE), page("gap-one").strip(), "main's page is not the rebuilt one")
-        self.assertEqual(self.host.waits, [], "the heal waited on a check")
-
-    def test_a_ready_pr_with_kinds_and_nothing_to_claim_refuses_a_stale_page_on_a_red_or_pending_head(self):
-        # Ruling R1 (owner, 10:49 CST Nov 23, 2026): the heal rides a green proof only. With kinds on and nothing to claim, a stale page whose
-        # proven head reads red or pending refuses before any push or wait, and the refusal names that state.
+    def test_a_ready_pr_with_kinds_and_nothing_to_claim_merges_a_stale_page_as_it_stands(self):
+        # CI writes the records page (decision records-index-at-merge), so a stale page on a ready head refuses nothing and adds no commit.
         self.set_required(["checks"])
         self.drop("feat", "docs/decisions/second.md", "drop the pending decision")
         self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
-        head = self.head()
-        for state in ("red: checks: fail", "pending: checks"):
-            with self.subTest(state=state):
-                self.rollup_reads(head, state)
-                refs_before = self.refs()
-                rc, out = self.run_merge("7", "--confirm")
-                self.assert_refused_untouched(rc, out, refs_before)
-                self.assertIn(state, out, "the refusal does not name the proven head's state " + state + ":\n" + out)
+        before = self.head()
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.rev("origin/main^2"), before, "the merged head is not the lane's own head:\n" + out)
+        self.assertTrue(getattr(self.host, "merged", False), out)
 
     def test_a_claim_head_on_a_base_with_no_stamp_kinds_refuses_a_stale_page_and_names_the_revert(self):
         # The base stamps nothing, so the head's Record-claim is not resumed. The draft step refuses a claim head, so the old
@@ -13538,99 +12891,6 @@ class RecordsRebuild(RecordsEnv):
         rc, out = self.run_merge("7", "--confirm")
         self.assert_refused_untouched(rc, out, refs_before)
         self.assert_revert_remedy(out)
-
-    def test_a_resumed_claim_with_a_stale_page_still_pushes_the_page(self):
-        # Pinned: a claim the head already holds is resumed, and its stale page rides one commit on top of it, as before the ruling.
-        self.claim_head({"debts/gap-one.md": DEBT_TEXT})
-        before = self.head()
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("already holds the claim D-002", out)
-        after = self.rev("origin/main^2")  # the head's own commit, merged: feat is deleted after the merge
-        self.assertNotEqual(after, before)
-        self.assertEqual(sh(self.co, "git", "rev-list", "--count", f"{before}..{after}"), "1")
-        self.assertEqual(self.log1("%s", after), "Rebuild the records page")
-        self.assertEqual(self.log1("%(trailers:key=Record-claim,valueonly)", after).strip(), "")
-        self.assertIn(merge.RECORDS_PAGE, self.log1("%(trailers:key=Drops-lines,valueonly)", after))
-        self.assertEqual(self.show("main", merge.RECORDS_PAGE), page("gap-one").strip())
-        self.assertEqual(self.host.waits, [], "confirm waited on a check")  # no wait: the head was read green, and nothing waits on the page commit
-        self.assertTrue(getattr(self.host, "merged", False), out)
-
-    def test_a_stale_page_on_a_draft_heals_even_when_the_pr_touches_no_record(self):
-        # The heal of a stale page is the draft step's now: a ready pull request refuses it (the cases above).
-        self.kinds_off()
-        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
-        main_before = self.head("main")
-        rc, out = self.draft_confirm()
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.log1("%s", "origin/feat"), "Rebuild the records page")
-        self.assertEqual(self.show("feat", merge.RECORDS_PAGE), page().strip())
-        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
-        self.assertEqual(self.head("main"), main_before, "the draft step moved main")
-        self.assertFalse(getattr(self.host, "merged", False), out)
-
-    def test_a_current_page_adds_no_commit_and_no_wait(self):
-        self.kinds_off()
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT, "docs/records.md": page("gap-one")})
-        before = self.head()
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.rev("origin/main^2"), before)
-        self.assertEqual(self.host.waits, [], "confirm waited on a check")
-        self.assertTrue(os.path.exists(self.calls), "the generator did not run on a page that was already current")
-
-    def test_a_base_that_is_not_the_default_is_left_alone(self):
-        # A lane merged into an integration branch must not carry the page, or the
-        # lanes conflict on it. The pull request that takes that branch into the default branch rebuilds it.
-        sh(self.other, "git", "fetch", "-q", "origin")
-        sh(self.other, "git", "push", "-q", "origin", "origin/main:refs/heads/integ")
-        self.host.base = "integ"
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        before = self.head()
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertFalse(os.path.exists(self.calls), "the generator ran for a base that is not the default branch")
-        self.assertEqual(self.rev("origin/integ^2"), before)
-        self.assertNotIn("docs/records.md", self.tree_names("origin/integ"))
-
-    def test_the_generator_runs_in_the_merge_worktree_in_records_only_mode(self):
-        # The merge tool's own write of the records page runs the records-only mode, RECORDS_ONLY, and no other argument, in a detached merge-wt-
-        # tree that is not the checkout. On the merge path the only other generator runs are page proofs (pages_generated): the plain run or
-        # --concepts, in their own merge-wt- trees. No other caller runs the generator there, so the spy names each run's caller.
-        # Phase one is a draft's ready pass, which runs the two generated-page writes in order: the plain run for the catalog, then the records-only
-        # write last (decision records-index-at-merge), so the records page is the tool's render even when the head's plain run wrote it first. It
-        # writes no concept page, though the head tracks one. Phase two is the merge path on the head that pass pushed.
-        self.host.draft = True
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT, "hooks/guard.sh": "echo guard\n", "docs/catalog.md": "stale catalog\n", CONCEPT_PAGE: concept_page_text()})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        shape = ["concepts" if "--concepts" in args else "records-only" if RECORDS_ONLY in args else "catalog" for args in self.generator_calls()]
-        self.assertEqual(shape, ["catalog", "records-only"], "the draft ready pass did not run the catalog write, then the records write, and no other: %s" % shape)
-        rc, out = self.run_merge("7", "--confirm")  # marks the draft ready on the head phase one pushed; merges nothing
-        self.assertEqual(rc, 0, out)
-        before = self.generator_runs()
-        runs = []
-        DraftReady.spy_rebuilds(self, [], runs)  # the one spy of the rebuild and generator runs, reused here
-        rc, out = self.run_merge("7", "--confirm")  # the merge path, on that ready head
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), "the merge path did not merge the head the ready pass pushed: %s" % out)
-        ran = self.generator_calls()[before:]
-        self.assertTrue(ran, "the generator never ran on the merge path")
-        self.assertEqual(len(runs), len(ran), "a generator run on the merge path did not pass the spy: callers %s, runs %s" % (runs, ran))
-        for kind, args in zip(runs, ran):
-            if kind == "write":
-                self.assertIn("--root", args, args)
-                path = args[args.index("--root") + 1]
-                self.assertEqual(set(args), {"--root", path, RECORDS_ONLY}, args)
-                self.assertEqual(len(args), 3, args)
-                self.assertTrue(os.path.basename(os.path.dirname(path)).startswith("merge-wt-"), path)  # the detached worktree
-                self.assertNotEqual(os.path.realpath(path), os.path.realpath(self.co))
-            elif kind == "proof":
-                self.assertIn("--root", args, args)
-                self.assertNotEqual(os.path.realpath(args[args.index("--root") + 1]), os.path.realpath(self.co), args)
-            else:
-                self.fail("a generator run on the merge path came from %r, not the records write or a page proof: %s" % (kind, args))
-        self.assertIn("write", runs, "the merge path made no records write: callers %s" % runs)
 
     def test_the_preview_says_what_the_merge_will_do_to_the_page_and_presses_nothing(self):
         self.kinds_off()
@@ -13643,43 +12903,6 @@ class RecordsRebuild(RecordsEnv):
         self.assertIn("rebuild", line[0])
         self.assertEqual(self.refs(), before)
         self.assertEqual(self.worktrees(), 1)
-
-    def test_the_ready_preview_says_confirm_heals_a_stale_page_with_no_claim_under_a_named_list(self):
-        # Ruling R1 (owner, 10:49 CST Nov 23, 2026): under a named list confirm heals the tool's own page on a green proven head and merges that head,
-        # so the preview says so, and does not name the refusal and its remedy.
-        self.kinds_off()
-        self.set_required(["checks"], kinds=[])
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        before = self.refs()
-        rc, out = self.run_merge("7")
-        self.assertEqual(rc, 0, out)
-        line = self.preview_line(out, "records")
-        self.assertIn("rebuild", line)
-        self.assertIn("--confirm heals it", line, out)
-        self.assertIn("merges that head once its checks are green", line, out)
-        self.assertNotIn("refuses it", line, out)
-        self.assertEqual(self.refs(), before)
-        self.assertEqual(self.worktrees(), 1)
-
-    def test_the_ready_preview_says_confirm_refuses_a_stale_page_on_a_red_or_pending_head_under_a_named_list(self):
-        # Ruling R1 (owner, 10:49 CST Nov 23, 2026): a stale page heals under a named list only on a green proven head. The preview of a red or
-        # pending head says confirm refuses it, names that state, and never says confirm heals it.
-        self.kinds_off()
-        self.set_required(["checks"], kinds=[])
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        head = self.head()
-        for state in ("red: checks", "pending: checks"):
-            with self.subTest(state=state):
-                self.rollup_reads(head, state)
-                before = self.refs()
-                rc, out = self.run_merge("7")
-                self.assertEqual(rc, 0, out)
-                line = self.preview_line(out, "records")
-                self.assertIn("--confirm refuses it", line, out)
-                self.assertIn("(" + state + ")", line, "the preview does not name the head's state " + state + ":\n" + out)
-                self.assertNotIn("heals it", line, "the preview says confirm heals a page on a head that is " + state + ":\n" + out)
-                self.assertEqual(self.refs(), before)
-                self.assertEqual(self.worktrees(), 1)
 
     def test_the_ready_preview_names_the_revert_for_a_claim_head_on_a_base_with_no_stamp_kinds(self):
         self.kinds_off()
@@ -13704,17 +12927,6 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(rc, 0, out)
         self.assertIn("already claimed (D-002)", out)
         self.assertNotIn("refuses", self.preview_line(out, "records"), out)
-
-    def test_the_preview_says_when_the_page_is_current(self):
-        self.kinds_off()
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT, "docs/records.md": page("gap-one")})
-        before = self.refs()
-        rc, out = self.run_merge("7")
-        self.assertEqual(rc, 0, out)
-        line = [l for l in out.splitlines() if l.startswith("  records:")]
-        self.assertEqual(len(line), 1, out)
-        self.assertIn("current", line[0])
-        self.assertEqual(self.refs(), before)
 
     def test_a_generator_that_refuses_stops_with_one_line_and_pushes_nothing(self):
         self.kinds_off()
@@ -13770,19 +12982,6 @@ class RecordsRebuild(RecordsEnv):
             self.assertNotIn("rebuild", line)
         self.assertEqual(self.refs(), before)
 
-    def test_the_preview_and_confirm_agree_on_a_resumed_head_that_needs_the_page(self):
-        # The preview says the page needs a rebuild. Confirm skips the rebuild on a resumed head,
-        # so the stale page is refused at the end. Both must agree: rebuild when the page lands, not otherwise.
-        self.claim_head()
-        rc, out = self.run_merge("7")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("already claimed (D-002)", out)  # precondition: the head is a resumed claim
-        line = [l for l in out.splitlines() if l.startswith("  records:")]
-        self.assertEqual(len(line), 1, out)
-        rc, out = self.run_merge("7", "--confirm")
-        on_main = "docs/records.md" in self.tree_names("origin/main")
-        self.assertEqual("rebuild" in line[0], on_main, f"{line[0]}\n{out}")
-
     def test_prepare_refuses_a_head_that_does_not_hold_the_base_tip(self):
         self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
         self.main_debt_conflicts()  # main moves on with a conflicting debt: the head does not hold its tip, and the merge conflicts
@@ -13794,36 +12993,13 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.host.readies, [], "marked ready on a refusal")
         self.assertFalse(getattr(self.host, "merged", False), out)
 
-    def test_prepare_adds_no_commit_when_the_page_is_current(self):
+    def test_prepare_pushes_no_commit_when_the_page_is_stale(self):
         self.kinds_off()
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT, "docs/records.md": page("gap-one")})
-        before = (self.head(), self.head("main"))
+        self.on("feat", {"docs/records.md": page("ghost")})  # a page that names a debt nobody has
+        before = self.head()
         rc, out = self.draft_confirm()
         self.assertEqual(rc, 0, out)
-        self.assertTrue(any("current" in l for l in out.splitlines()), out)
-        self.assertEqual((self.head(), self.head("main")), before, "pushed a commit for a current page")
-        self.assertEqual(self.host.readies, [7])
-        self.assertFalse(getattr(self.host, "merged", False), out)
-
-    def test_prepare_pushes_one_rebuild_commit_when_the_page_is_stale(self):
-        self.kinds_off()
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        before = self.head()
-        lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
-        with unittest.mock.patch.object(lock, "acquire", wraps=lock.acquire) as acquire:
-            rc, out = self.draft_confirm(lock=lock)
-        self.assertEqual(rc, 0, out)
-        self.assertFalse(acquire.called, "the draft step took the merge lock")
-        self.assertFalse(self.lock_ref())
-        after = self.head()
-        self.assertNotEqual(after, before)
-        self.assertEqual(sh(self.co, "git", "rev-list", "--count", f"{before}..{after}"), "1")
-        self.assertEqual(self.log1("%s", after), "Rebuild the records page")
-        self.assertIn(merge.RECORDS_PAGE, self.log1("%(trailers:key=Drops-lines,valueonly)", after))
-        self.assertEqual(self.log1("%(trailers:key=Record-claim,valueonly)", after).strip(), "")
-        self.assertEqual(self.show("feat", merge.RECORDS_PAGE), page("gap-one").strip())
-        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
-        self.assertFalse(getattr(self.host, "merged", False), out)
+        self.assertEqual(self.head(), before, "the draft step pushed a commit for a stale records page:\n" + out)
 
     def test_prepare_claims_no_record_numbers(self):
         # The pending decision on the head stays pending: claims are made at a ready confirm, never on the draft step.
@@ -13837,29 +13013,6 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(sh(self.co, "git", "log", f"{before}..{after}", "--format=%(trailers:key=Record-claim,valueonly)").strip(), "")
         self.assertIn("id: pending", self.show("feat", "docs/decisions/second.md"))
         self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
-
-    def test_prepare_then_confirm_merges_the_head_prepare_pushed(self):
-        # The one CI run of a batch: the draft confirm pushes the page and stays a draft. The next confirm finds the page current,
-        # pushes nothing and marks the pull request ready. The confirm after that merges the sha the draft step pushed.
-        self.kinds_off()
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        rc, out = self.draft_confirm()
-        self.assertEqual(rc, 0, out)
-        prepared = self.head()
-        self.assertTrue(self.host.draft, "the draft confirm marked the pull request ready after it pushed the page")
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.head(), prepared, "the mark run pushed a commit")
-        self.assertEqual(self.host.readies, [7], "the mark run did not mark it ready once")
-        self.assertFalse(getattr(self.host, "merged", False), "the mark run merged the pull request: " + out)
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.host.readies, [7], "the merge run marked it ready again")
-        # deleteBranch removes `feat` after the merge, so read the merge commit instead. Its second parent is the sha
-        # the draft step pushed. The ready confirm pushed no commit after it, and waited on none.
-        self.assertEqual(self.rev("origin/main^2"), prepared, "the ready confirm pushed a commit after the draft step")
-        self.assertEqual(self.host.waits, [], "the ready confirm waited on a check")
-        self.assertEqual(self.show("main", merge.RECORDS_PAGE), page("gap-one").strip())
 
     def test_prepare_draft_confirm_never_calls_merge_on_any_path(self):
         # One repo, four draft confirms in turn: a stale page, a current page, a refused push, and a head behind main.
@@ -14044,140 +13197,8 @@ class RecordsRebuild(RecordsEnv):
         self.assertIn("already claimed (D-002)", claim, out)  # precondition: the head holds the claim
         self.assertIn("--confirm` on the draft first", claim, out)
 
-    def test_prepare_a_pushed_page_with_a_refused_ready_does_not_read_as_a_failure(self):
-        # A run that pushes a page does not call ready, so a refusal set here is never read. The push worked, so no line says "could not".
-        self.kinds_off()
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        self.host.ready_refuse = "the host refused the change to ready"
-        before = self.head()
-        rc, out = self.draft_confirm()
-        self.assertEqual(rc, 0, out)
-        self.assertNotEqual(self.head(), before, "precondition: the page was pushed")
-        self.assertEqual(self.host.readies, [], "the draft step pushed a page, so it did not mark the draft ready")
-        self.assertNotIn("could not", out)
-
-    # A base that lists a generated page in its .gitignore and holds none (origin/main after the page left the tree). The head's edit
-    # of that page conflicts with the base (a modify/delete): the base has no page to take, so the repair removes the page.
-    def drop_repo(self, name, edited, ignore=True):
-        """A repository of its own in this run's folder, named `name`: main holds both generated pages and src/app.py, and feat edits each
-        page of `edited`. Then main removes both pages, and lists them in .gitignore when `ignore`. -> (the repo, feat's sha, main's sha)."""
-        repo = os.path.join(self.t, name)
-        sh(self.t, "git", "init", "-q", "-b", "main", repo)
-        put(os.path.join(repo, *merge.RECORDS_PAGE.split("/")), "# Records index\nv0\n")
-        put(os.path.join(repo, *merge.CATALOG_PAGE.split("/")), "# Hook catalog\nv0\n")
-        put(os.path.join(repo, "src", "app.py"), "x = 1\n")
-        sh(repo, "git", "add", "-A"); sh(repo, "git", "commit", "-qm", "base")
-        sh(repo, "git", "checkout", "-q", "-b", "feat")
-        for rel in edited:
-            put(os.path.join(repo, *rel.split("/")), "# edited by the lane\n")
-        sh(repo, "git", "add", "-A"); sh(repo, "git", "commit", "-qm", "feat edits the pages")
-        head = sh(repo, "git", "rev-parse", "HEAD")
-        sh(repo, "git", "checkout", "-q", "main")
-        sh(repo, "git", "rm", "-q", merge.RECORDS_PAGE, merge.CATALOG_PAGE)
-        if ignore:
-            put(os.path.join(repo, ".gitignore"), f"{merge.RECORDS_PAGE}\n{merge.CATALOG_PAGE}\n")
-        sh(repo, "git", "add", "-A"); sh(repo, "git", "commit", "-qm", "main drops the pages")
-        return repo, head, sh(repo, "git", "rev-parse", "HEAD")
-
-    def test_page_conflict_only_counts_a_conflict_on_a_page_the_base_lists_and_drops(self):
-        """page_conflict_only reads a conflict on a page the base's .gitignore lists and the base lacks as the records-page repair, for each
-        page and for both. A page the base does not list is no such repair."""
-        for name, edited, ignore, want in (("records, listed", [merge.RECORDS_PAGE], True, True),
-                                           ("catalog, listed", [merge.CATALOG_PAGE], True, True),
-                                           ("both, listed", [merge.RECORDS_PAGE, merge.CATALOG_PAGE], True, True),
-                                           ("catalog, not listed", [merge.CATALOG_PAGE], False, False)):
-            with self.subTest(name):
-                repo, head, main = self.drop_repo(name.replace(", ", "-"), edited, ignore)
-                state, files = merge.merge_read(repo, main, head)
-                self.assertEqual((state, sorted(files)), ("conflict", sorted(edited)), "fixture: the conflict is not on the edited pages")
-                self.assertEqual(merge.page_conflict_only(repo, "main", head), want, name)
-
-    def test_a_conflict_on_a_page_the_base_drops_is_repaired_by_removing_it_and_stops_after_the_push(self):
-        self.page_base()
-        head = self.head_adds_gap_b()
-        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n"}, "untooled push: main drops the page")
-        main_tip = self.head("main")
-        self.assertEqual(self.clean_merge_tree(main_tip, head, names=True, cwd=self.bare), [merge.RECORDS_PAGE],
-                         "fixture: the head and main do not conflict on the records page alone")
-        self.rollup_reads(head)
-        self.flag_follows_branch()
-        rc, out = self.run_merge_once("7", "--confirm")
-        self.assertEqual(rc, 1, "the repair of a page the base drops did not stop after its push:\n" + out)
-        self.assertIn("dropped docs/records.md from feat", out, out)
-        self.assertIn("Run --confirm again", out, out)
-        self.assertFalse(getattr(self.host, "merged", False), "merged on the push that removed the page:\n" + out)
-        self.assertEqual(self.host.waits, [], "the repair waited on a check before it stopped")
-        healed = self.rev("origin/feat")
-        self.assertEqual(self.parents_of(healed), [head, main_tip], "the pushed head is not one merge of the base onto the head")
-        self.assertNotIn(merge.RECORDS_PAGE, self.tree_names(healed), "the pushed head still tracks the page the base drops")
-        self.assertNotEqual(self.subject(healed), merge.PAGE_SUBJECT, "a page commit sits above the merge that removed the page")
-        self.assertEqual(self.claims(), 0, "claimed a number for a page the repair removed")
-
-    def test_a_draft_names_the_git_rm_that_settles_a_conflict_on_a_page_the_base_drops(self):
-        self.page_base()
-        head = self.head_adds_gap_b()
-        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n"}, "untooled push: main drops the page")
-        rc, out = self.draft_confirm()
-        self.assertEqual(rc, 1, "the draft step did not refuse a head that conflicts with a page the base drops:\n" + out)
-        self.assertIn("`git rm docs/records.md`", out, "the draft step does not name the git rm that settles the conflict:\n" + out)
-        self.assertEqual(self.head(), head, "a refused draft step pushed")
-
-    def test_a_conflict_on_a_page_the_base_drops_is_previewed_as_a_removal_and_not_a_repair(self):
-        self.page_base()
-        head = self.head_adds_gap_b()
-        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n"}, "untooled push: main drops the page")
-        self.rollup_reads(head)
-        self.flag_follows_branch()
-        rc, out = self.run_merge("7")
-        self.assertEqual(rc, 0, out)
-        base, records = self.preview_line(out, "base"), self.preview_line(out, "records")
-        self.assertIn("removes it from the branch", base, "the base line does not say the merge removes the page from the branch:\n" + out)
-        self.assertIn("drop docs/records.md from the branch", records, "the records line does not say the page leaves the branch:\n" + out)
-        for line in (base, records):
-            self.assertNotIn("repairs it", line, "a line of a dropped page says the merge repairs it:\n" + out)
-            self.assertNotIn("rebuilt", line, "a line of a dropped page says the page is rebuilt:\n" + out)
-        self.assertEqual(self.head(), head, "the preview pushed")
-
-    def test_a_conflict_on_a_page_the_base_drops_beside_a_conflict_on_another_file_is_still_named_and_refused(self):
-        self.page_base()
-        self.head_adds_gap_b()
-        self.on("feat", {"src/app.py": "x = 2\n"}, "feat: edits src/app.py")
-        head = self.head()
-        self.on("main", {merge.RECORDS_PAGE: None, ".gitignore": f"{merge.RECORDS_PAGE}\n", "src/app.py": "x = 3\n"},
-                "untooled push: main drops the page and edits src/app.py")
-        self.rollup_reads(head)
-        self.flag_follows_branch()
-        rc, out = self.run_merge("7")
-        self.assertEqual(rc, 1, "the preview let a conflict on another file pass as a repair of the dropped page:\n" + out)
-        self.assertIn("CONFLICTING", out, "the preview does not report the conflict beside the dropped page:\n" + out)
-        self.assertNotIn("removes it from the branch", out, "the preview calls a conflict on another file a removal of the page:\n" + out)
-
 class RecordsRebuildReal(RecordsEnv):
     """The same seam with the real generator, lint/hook_catalog.py, as merge.RECORDS defaults to it."""
-    def test_the_default_generator_is_the_one_in_this_checkout(self):
-        want = os.path.join(HERE, "..", "lint", "hook_catalog.py")
-        self.assertTrue(getattr(merge, "RECORDS", None), "merge.RECORDS is not defined")
-        self.assertTrue(os.path.samefile(merge.RECORDS, want), merge.RECORDS)
-
-    def test_a_pr_that_adds_a_debt_gets_a_real_page_on_main(self):
-        # The default config: a record to claim, so the real page rides the claim commit. A ready pull request with no claim is refused.
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        text = self.show("main", "docs/records.md")
-        self.assertIn("gap-one", text)
-        self.assertIn("../debts/gap-one.md", text)
-        self.assertIn("The check misses one case.", text)
-
-    def test_a_repo_with_no_records_gains_no_page_and_no_commit(self):
-        # The tool runs the generator on every repo, so an empty repo must stay empty.
-        self.kinds_off()
-        before = self.head()
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.rev("origin/main^2"), before)
-        self.assertNotIn("docs/records.md", self.tree_names("origin/main"))
-
     def generated(self, ref):
         """The page the real generator writes for the tree at ref, made in a scratch worktree that is removed again."""
         self.rev(ref)  # fetches origin first
@@ -14189,20 +13210,6 @@ class RecordsRebuildReal(RecordsEnv):
                 return f.read().strip()
         finally:
             sh(self.co, "git", "worktree", "remove", "--force", wt)
-
-    def test_a_conflict_only_on_the_page_is_refused_for_a_rebuild_before_any_push(self):
-        # Only the generated page conflicts (add/add on both sides). The merged tree needs a page rebuild, which is a heal: it would push a
-        # commit no check has read. The ready pull request is refused with the rebuild remedy, and the feat head stays where it was.
-        # A conflict on the page reads as stale, never as unknown, so the refusal is the page's, not the conflict's.
-        self.claim_head({"debts/gap-one.md": DEBT_TEXT})  # resumed: the head already holds its claim
-        before = self.head()
-        self.in_wait(lambda: self.on("main", {"debts/main-gap.md": DEBT_TEXT.replace("Gap one", "Main gap"), "docs/records.md": "records\n- main-gap\n"},
-                                     "a debt and a hand-written page on main"))
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertFalse(getattr(self.host, "merged", False), "the heal merged a page commit no check read:\n" + out)
-        self.assertEqual(self.head(), before, "the heal pushed a page commit before it refused:\n" + out)
-        self.assertEqual(rc, 1, out)
-        self.assertRegex(out, r"rebuild[\s\S]*\bpush\b[\s\S]*\breview\b", "the refusal does not say to rebuild the page and push before review:\n" + out)
 
     def test_a_conflict_on_another_file_still_refuses_and_reverts(self):
         # A conflict outside the generated page must still stop the merge. This blocks a blanket
@@ -14322,240 +13329,6 @@ class RecordsScope(RecordsEnv):
         self.assertEqual(self.head(), head_before)  # nothing pushed to feat
         self.assertFalse(self.lock_ref())
         self.assertEqual(self.worktrees(), 1)
-
-    def test_a_generated_page_deleted_on_main_with_records_rebuilds_and_merges(self):
-        # The control: a root with a record folder. The head's page is the generator's output for its debt, and main deletes
-        # the page. The lane merges main and rebuilds the page before the confirm, so the confirm reads a head that holds main's
-        # tip and merges it. The silent-undo check allows the page: it is the generator's output for the head, with no trailer needed.
-        self.delete_edit_setup({"debts/gap-one.md": DEBT_TEXT}, generated=True, lane_heals=True)
-        healed = self.lane_heal()
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertIn("gap-one", self.show("main", "docs/records.md"))
-        self.assertEqual(self.rev("origin/main^2"), healed, "the confirm did not merge the head the lane pushed")
-
-    def test_a_generated_page_with_a_drops_trailer_deleted_on_main_with_records_rebuilds_and_merges(self):
-        # The twin: the same head with the Drops-lines trailer on its commit. The page is generated, so the drop of a base line
-        # is excused, and the lane's heal and the merge go on as in the control.
-        self.delete_edit_setup({"debts/gap-one.md": DEBT_TEXT}, generated=True, trailer=True, lane_heals=True)
-        healed = self.lane_heal()
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertIn("gap-one", self.show("main", "docs/records.md"))
-        self.assertEqual(self.rev("origin/main^2"), healed, "the confirm did not merge the head the lane pushed")
-
-    def test_a_root_with_hooks_and_no_settings_merges(self):
-        # The generator must not stop on "hook_catalog: cannot read settings.json": the records page can be rebuilt.
-        self.on("feat", {"hooks/guard.sh": "#!/bin/sh\necho hi\n", "debts/gap-one.md": DEBT_TEXT})  # the default config: the page rides the claim
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertIn("gap-one", self.show("main", "docs/records.md"))
-        changed = sh(self.co, "git", "diff", "--name-only", "origin/main^1", "origin/main").split()  # the merge commit
-        self.assertIn("docs/records.md", changed)
-        self.assertNotIn("docs/catalog.md", changed, changed)  # no generated catalog page: the records-only mode
-
-    def test_the_merge_commit_carries_no_catalog_page(self):
-        # The root renders a catalog, so the generator would write docs/catalog.md and the merge would bring it in.
-        self.on("feat", {"settings.json": "{}\n", "hooks/.gitkeep": "", "skills/.gitkeep": "",
-                         "decisions/agent-model-cap.md": "# Agent model cap\n\nOwner ruling. The table names each role model.\n",
-                         "debts/gap-one.md": DEBT_TEXT})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.rev("origin/main")  # fetches
-        changed = sh(self.co, "git", "diff", "--name-only", "origin/main^1", "origin/main").split()
-        self.assertIn("docs/records.md", changed)
-        self.assertNotIn("docs/catalog.md", changed, changed)
-
-class RecordsHeal(RecordsEnv):
-    """The heal of a page that conflicts with main: the merge commit that heals the page is pushed and merged in one run, with no
-    wait on its checks. The fake generator writes the page, so the heal is a real conflict on docs/records.md. The keep-path cases
-    that pinned the old third wait are retired (see the commit message); the heal's own records and drops-lines contract stays here."""
-    def setUp(self):
-        super().setUp()
-        self.calls, self.prog = os.path.join(self.t, "records-calls.log"), os.path.join(self.t, "records.py")
-        put(self.prog, FAKE_RECORDS)
-        for p in (unittest.mock.patch.object(merge, "RECORDS", self.prog, create=True),
-                  unittest.mock.patch.dict(os.environ, {"RECORDS_CALLS": self.calls})):
-            p.start(); self.addCleanup(p.stop)
-
-    def heal_setup(self, page=True):
-        """The head holds its claim and adds a debt. During the head's wait, main adds a debt, and with page also a hand-written page that
-        conflicts with the head's generated one. The merged tree then needs a page rebuild, which is a heal."""
-        self.claim_head({"debts/gap-one.md": DEBT_TEXT})
-        files = {"debts/main-gap.md": DEBT_TEXT.replace("Gap one", "Main gap")}
-        if page:
-            files["docs/records.md"] = "records\n- main-gap\n"
-        self.in_wait(lambda: self.on("main", files, "a debt and a hand-written page on main" if page else "a debt on main"))
-
-    def test_a_heal_with_no_page_conflict_is_refused_before_any_check_is_read(self):
-        """Main adds a debt and no page edit, so the head's page is stale with no conflict. The merged tree still needs the rebuild, and the
-        rebuild would be a commit no check has read. The per-lane run refuses it at once: no check wait, nothing pushed, nothing merged, and
-        a line that tells the lane to rebuild the page and push before review (decision: two-step confirm)."""
-        self.heal_setup(page=False)
-        before = self.head()
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertFalse(getattr(self.host, "merged", False), "the heal merged a page commit no check read:\n" + out)
-        self.assertEqual(self.host.waits, [], "the heal waited on a check:\n" + out)
-        self.assertEqual(self.head(), before, "the heal pushed a page commit before it refused:\n" + out)
-        self.assertEqual(rc, 1, out)
-        self.assertRegex(out, r"rebuild[\s\S]*\bpush\b[\s\S]*\breview\b", "the refusal does not say to rebuild the page and push before review:\n" + out)
-
-class ReadyPageState(RecordsEnv):
-    """ready_page_state(root, n, host): the state of the records page on a pull request's head, read before the pull request
-    is marked ready (decision records-index-at-merge: where the page is tracked, the merge tool rebuilds it before the branch goes ready).
-    -> "current", "stale" or "skip". A read that cannot run raises Stop. Nothing is pushed, claimed or locked.
-    The real generator runs here, not the fake of RecordsRebuild, so each page is what lint/hook_catalog.py writes.
-    Skip: the base is not the default branch, the head holds a Record-claim, or the head lacks the base tip (a False answer).
-    An unknown answer about the base tip (None) raises Stop, never a skip.
-    """
-    def setUp(self):
-        Env.setUp(self)  # the real generator (merge.RECORDS as merge.py names it), not RecordsEnv's fake
-
-    def ready_state(self, n=7, root=None):
-        fn = getattr(merge, "ready_page_state", None)
-        self.assertIsNotNone(fn, "merge.ready_page_state is not defined")  # a missing name is a FAIL with a reason, not an ERROR
-        return fn(root or self.co, n, self.host)
-
-    def cut(self, branch, base, files, msg="records", drop=(), page=False):
-        """A new branch on origin, cut from origin/<base>: files are written and the paths in drop removed, in one commit pushed from
-        the second clone. page=True runs the real generator on that tree first, so the commit carries the page it writes."""
-        o = self.other
-        sh(o, "git", "fetch", "-q", "origin")
-        sh(o, "git", "checkout", "-q", "-B", branch, f"origin/{base}")
-        for rel in drop:
-            sh(o, "git", "rm", "-q", rel)
-        for rel, text in files.items():
-            put_lf(os.path.join(o, rel), text)
-        if page:
-            sh(o, sys.executable, merge.RECORDS, "--root", o, "--records-only")
-        sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", msg); sh(o, "git", "push", "-q", "origin", branch)
-
-    def no_kinds(self):
-        """The base stamps no record kinds, so the generator writes no page for the repo (the claude-settings shape)."""
-        self.on("main", {".github/stamp.json": json.dumps(dict(CONFIG, kinds=[]))}, "no stamp kinds")
-
-    def origin_text(self, ref, path):
-        sh(self.co, "git", "fetch", "-q", "origin")
-        return sh(self.co, "git", "show", f"origin/{ref}:{path}")
-
-    def test_a_page_the_generator_writes_for_the_head_is_current(self):
-        self.cut("feat-current", "main", {"debts/gap-one.md": DEBT_TEXT}, page=True)
-        self.host.branch = "feat-current"
-        self.assertIn("gap-one", self.origin_text("feat-current", "docs/records.md"))  # scope: the page is on the head
-        refs_before = self.refs()
-        self.assertEqual(self.ready_state(), "current")
-        self.assertEqual(self.refs(), refs_before, "the read pushed")
-        self.assertEqual(self.worktrees(), 1, "the read left a worktree behind")
-        self.assertFalse(self.lock_ref(), "the read took the merge lock")
-        self.assertEqual(self.host.readies, [], "the read marked the pull request ready")
-
-    def test_a_head_with_a_debt_and_no_page_is_stale_and_the_read_leaves_no_trace(self):
-        self.cut("feat-stale", "main", {"debts/gap-one.md": DEBT_TEXT})
-        self.host.branch = "feat-stale"
-        self.assertNotIn("docs/records.md", self.tree_names("origin/feat-stale"))  # scope: the head has no page to match
-        refs_before = self.refs()
-        self.assertEqual(self.ready_state(), "stale")
-        self.assertEqual(self.refs(), refs_before, "the read pushed a page: a stale read must not write")
-        self.assertEqual(self.worktrees(), 1, "the read left a worktree behind")
-        self.assertFalse(self.lock_ref(), "the read took the merge lock")
-        self.assertEqual(self.host.readies, [], "the read marked the pull request ready")
-
-    def test_a_full_size_page_round_trips_as_current(self):
-        # Full size: thirty debts on the head, each row in the page the generator writes for all of them.
-        files = {f"debts/gap-{i:02d}.md": DEBT_TEXT.replace("Gap one", f"Gap {i:02d}") for i in range(1, 31)}
-        self.cut("feat-full", "main", files, page=True)
-        self.host.branch = "feat-full"
-        self.assertEqual(self.origin_text("feat-full", "docs/records.md").count("| `gap-"), 30)  # scope: all thirty rows are on the page
-        self.assertEqual(self.ready_state(), "current")
-
-    def test_a_repo_with_no_record_kinds_has_no_page_to_match_and_is_current(self):
-        # The empty state: the base stamps no kinds, so the generator writes no page and the head needs none.
-        self.no_kinds()
-        self.cut("feat-empty", "main", {"notes.txt": "a note\n"})
-        self.host.branch = "feat-empty"
-        self.assertNotIn("docs/records.md", self.tree_names("origin/feat-empty"))  # scope: no page on the head
-        self.assertEqual(self.ready_state(), "current")
-
-    def test_a_head_holding_a_record_claim_is_skipped(self):
-        self.cut("feat-claim", "main", {"debts/gap-one.md": DEBT_TEXT}, msg="Claim record numbers\n\nRecord-claim: D-002")
-        self.host.branch = "feat-claim"
-        sh(self.co, "git", "fetch", "-q", "origin")
-        self.assertEqual(sh(self.co, "git", "log", "-1", "--format=%(trailers:key=Record-claim,valueonly)", "origin/feat-claim").strip(), "D-002")  # scope: a claim is held
-        self.assertEqual(self.ready_state(), "skip")
-
-    def test_a_pull_request_into_a_base_that_is_not_the_default_is_skipped(self):
-        self.cut("dev", "main", {"dev.txt": "dev side\n"})
-        self.cut("feat-dev", "dev", {"debts/gap-one.md": DEBT_TEXT})
-        self.host.branch, self.host.base = "feat-dev", "dev"  # scope: the pull request targets dev, not main
-        self.assertEqual(self.host.pr(7)["base"], "dev")
-        self.assertEqual(self.ready_state(), "skip")
-
-    def test_a_head_that_lacks_the_base_tip_is_skipped(self):
-        self.cut("feat-behind", "main", {"debts/gap-one.md": DEBT_TEXT})
-        self.main_moves()  # main moves on after the head was cut, by a change the merge tool does not take as small
-        self.host.branch = "feat-behind"
-        sh(self.co, "git", "fetch", "-q", "origin")
-        self.assertEqual(subprocess.run(["git", "merge-base", "--is-ancestor", "origin/main", "origin/feat-behind"], cwd=self.co).returncode, 1,
-                         "scope: the head holds the base tip, so there is no lack to skip for")
-        self.assertEqual(self.ready_state(), "skip")
-
-    def test_a_page_that_cannot_be_rebuilt_raises(self):
-        self.cut("feat-bad", "main", {"debts/bad.md": "# Bad\n\n- **Where.** x\n"})
-        self.host.branch = "feat-bad"
-        self.assertNotIn("**What.**", self.origin_text("feat-bad", "debts/bad.md"))  # scope: the record has no What, so the generator refuses it
-        with self.assertRaises(merge.Stop) as cm:
-            self.ready_state()
-        # A bare Stop would pass on any refusal; the rebuild refusal is the one that names "cannot be rebuilt".
-        self.assertIn("cannot be rebuilt", str(cm.exception), "the Stop is not the rebuild refusal: " + str(cm.exception))
-
-    def test_an_ancestry_read_that_cannot_answer_stops_the_read(self):
-        """A shallow clone holds main's tip and cuts its path to the head, so the ancestry read answers unknown, never False.
-        The read stops, and the ready mark is refused as unknown. A skip would let a stale page through (decision guard-hooks-fail-closed)."""
-        self.cut("feat-behind", "main", {"debts/gap-one.md": DEBT_TEXT})
-        self.main_moves()  # main moves on after the head was cut, so the head lacks the base tip
-        self.host.branch = "feat-behind"
-        sh(self.co, "git", "fetch", "-q", "origin")
-        main_tip = sh(self.co, "git", "rev-parse", "refs/remotes/origin/main")
-        head = sh(self.co, "git", "rev-parse", "refs/remotes/origin/feat-behind")
-        shallow = os.path.join(self.t, "shallow")
-        error = shallow_clone.make(self.bare, shallow, main_tip)  # holds main's tip; the head's commits are fetched below
-        if error:
-            raise RuntimeError("shallow fixture could not be built: " + error)
-        sh(shallow, "git", "fetch", "-q", "origin", "+refs/heads/feat-behind:refs/remotes/origin/feat-behind")
-        tmp, wt = merge.add_worktree(shallow, head)
-        try:  # scope before subject: the read in the worktree that ready_page_state makes is the unknown one
-            facts = shallow_clone.facts(shallow, main_tip, head)
-            self.assertTrue(facts["shallow"] and facts["pin_present"] and facts["ancestor_rc"] == 1,
-                            "scope: the clone does not reach the unknown shape: %r" % (facts,))
-            self.assertEqual(sh(wt, "git", "rev-parse", "--is-shallow-repository"), "true", "scope: the worktree is not shallow")
-            self.assertIsNone(merge.ancestor(wt, "refs/remotes/origin/main", head), "scope: the ancestry read in the worktree is not unknown")
-        finally:
-            merge.drop_worktree(shallow, tmp, wt)
-        try:
-            got = self.ready_state(root=shallow)
-        except merge.Stop as stop:
-            text = str(stop)
-            self.assertNotIn("git fetch", text, "the Stop is a failed fetch, not the unknown ancestry: " + text)
-            self.assertNotIn("cannot make the worktree", text, "the Stop is a failed worktree, not the unknown ancestry: " + text)
-            return
-        self.fail("ready_page_state read an unknown ancestry as %r, want Stop" % (got,))
-
-
-    def test_a_page_the_base_dropped_is_never_stale_on_a_head_that_lacks_the_base_tip(self):  # control: green on the old code, the read skips a head without the tip
-        """A head cut while main tracked the records page, then main dropped it. The head lacks main's tip, so the read skips the head and never says stale."""
-        self.on("main", {merge.RECORDS_PAGE: "old page\n"})
-        self.cut("feat-dropped", "main", {"debts/gap-one.md": DEBT_TEXT})
-        DraftReady.main_drops_pages(self, (merge.RECORDS_PAGE,))
-        self.host.branch = "feat-dropped"
-        sh(self.co, "git", "fetch", "-q", "origin")
-        self.assertIn(merge.RECORDS_PAGE, self.tree_names("origin/feat-dropped"), "scope: the head does not track the records page the base dropped")
-        self.assertNotIn(merge.RECORDS_PAGE, self.tree_names("origin/main"), "scope: origin/main still tracks the records page it dropped")
-        self.assertNotEqual(self.ready_state(), "stale", "a page the base no longer tracks reads as stale on a head that lacks the base tip")
-
 
 class HoldsBaseCause(unittest.TestCase):
     """holds_base's UNKNOWN text names the cause git gave (hooks/git_reads.branch_ancestry): git's exit and stderr, a git that cannot

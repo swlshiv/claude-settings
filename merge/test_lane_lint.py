@@ -6926,15 +6926,11 @@ class LintCheckJoin(tm.CloudSession):
         with self.cloud(**({} if remote else {"CLAUDE_CODE_REMOTE": None})):
             return run("7", "--confirm", "--head", ran_on, host=tm.GhHalf.gh_host(self, required=required))
 
-    def claim_steps(self, linted, claimed, kind="a claim-only commit", page=None):
+    def claim_steps(self, linted, claimed, kind="a claim-only commit"):
         """Two joins of a claim-only head, with a record still pending, so the first join pushes its own claim (two-step confirm). The lane-lint
         PASS carries across the claim commits: the first join does not refuse for lane lint, and it stops at its claim without reading that
         claim's check runs. Those are read at the second join, on the claim head, which merges once its checks answer green. `kind` names the
-        commits above the linted head in a failure. `page`: the records-page commit the case pushed on the head, or None for a claim-only head.
-        The lint's proof of that page is read on its first parent, which the fake gh answers only once it is shown (a claim-only head has no
-        page, so nothing is shown for it)."""
-        if page:
-            tm.GhHalf.set(self, shown=[tm.sh(self.co, "git", "rev-parse", f"{page}^1")])
+        commits above the linted head in a failure."""
         rc, out = self.join([lint_comment(2, linted)], once=True)
         self.assertNotIn("merge --lane-lint 7", out, f"the lane lint refused {kind} on the linted head:\n" + out)
         self.assertEqual(rc, 0, "the first join refused instead of stopping at the claim it pushes:\n" + out)
@@ -7265,34 +7261,14 @@ class LintCheckJoin(tm.CloudSession):
         self.feat_commit({"docs/decisions/d902.md": tm.record("D-902", "d902")}, "Claim record numbers", "Record-claim: D-902")
         self.claim_steps(linted, self.head("feat"))
 
-    def test_a_pass_under_one_records_page_commit_lets_the_join_go_ahead(self):
-        # the page commit the merge tool pushes after review: the records page alone, under PAGE_SUBJECT, with no Record-claim trailer, and the page
-        # the generator writes for its tree (claim_only carries a page commit only when page_is_generated proves it)
+    def test_a_pass_under_a_records_page_commit_is_refused(self):
+        # A commit of the records page is a commit like any other (decision records-index-at-merge), even one that holds the
+        # generator's own bytes under the subject the merge tool used: the lint PASS does not carry across it.
         linted = self.head("feat")
         tm.RecordsEnv.use_fake_records(self)
-        page = tm.RecordsEnv.tool_page(self, linted)
-        tm.RecordsEnv.assert_page_scope(self, page, linted)
-        tm.sh(self.co, "git", "push", "-q", "origin", f"{page}:refs/heads/feat")
-        self.claim_steps(linted, self.head("feat"), "a records-page commit", page=page)
-
-    def test_a_pass_under_a_claim_commit_and_a_records_page_commit_lets_the_join_go_ahead(self):
-        linted = self.head("feat")
-        claim = self.feat_commit({"docs/decisions/d901.md": tm.record("D-901", "d901")}, "Claim record numbers", "Record-claim: D-901")
-        tm.RecordsEnv.use_fake_records(self)
-        tm.sh(self.co, "git", "fetch", "-q", "origin")  # the claim was pushed from the other clone: the page is built on it here
-        page = tm.RecordsEnv.tool_page(self, claim)
-        tm.RecordsEnv.assert_page_scope(self, page, claim)
-        tm.sh(self.co, "git", "push", "-q", "origin", f"{page}:refs/heads/feat")
-        self.claim_steps(linted, self.head("feat"), "a claim commit and a records-page commit", page=page)
-
-    def test_a_hand_page_under_the_page_subject_does_not_let_the_join_go_ahead(self):  # control: the generator's bytes, not the subject, make the carry
-        linted = self.head("feat")
-        tm.RecordsEnv.use_fake_records(self)
-        page = tm.RecordsEnv.tool_page(self, linted, rebuild=False, hand=tm.page("rebuilt"))
-        tm.RecordsEnv.assert_page_scope(self, page, linted)
-        tm.sh(self.co, "git", "push", "-q", "origin", f"{page}:refs/heads/feat")
-        self.assert_refused([lint_comment(2, linted)], "a hand-written records page under PAGE_SUBJECT")
-
+        tm.GhHalf.set(self, shown=[linted])  # the fake gh answers a read of the commit's parent
+        self.feat_commit({"docs/records.md": tm.page()}, "Rebuild the records page")
+        self.assert_refused([lint_comment(2, linted)], "a records-page commit above the linted head")
 
     def side_commit(self):
         """A commit on a branch of its own, off main: in origin, and in no history of feat. -> its sha."""
@@ -7327,23 +7303,6 @@ class LintCheckJoin(tm.CloudSession):
         side = self.side_commit()
         self.feat_commit({"docs/decisions/d906.md": "# D906\n"}, "Claim record numbers", "Record-claim: D-906")
         self.assert_refused([lint_comment(2, side)], "a lint PASS for a head that is not an ancestor of the live head")
-
-    def test_a_records_page_commit_that_also_touches_another_file_is_refused(self):  # control: green on the old code
-        # page_only needs the records page alone: a commit under PAGE_SUBJECT that also writes notes.txt carries no lint
-        linted = self.head("feat")
-        self.feat_commit({merge.RECORDS_PAGE: tm.page("rebuilt"), "notes.txt": "normal\n"}, merge.PAGE_SUBJECT)
-        self.assert_refused([lint_comment(2, linted)], "a records-page subject on a commit that also touches notes.txt")
-
-    def test_a_records_page_only_commit_with_another_subject_and_no_trailer_is_refused(self):  # control: green on the old code
-        linted = self.head("feat")
-        self.feat_commit({merge.RECORDS_PAGE: tm.page("rebuilt")}, "Fix the records page")
-        self.assert_refused([lint_comment(2, linted)], "a records-page-only commit with another subject and no Record-claim trailer")
-
-    def test_a_records_page_commit_that_does_not_descend_from_the_linted_head_is_refused(self):  # control: green on the old code
-        side = self.side_commit()
-        self.feat_commit({merge.RECORDS_PAGE: tm.page("rebuilt")}, merge.PAGE_SUBJECT)
-        self.assert_refused([lint_comment(2, side)], "a lint PASS for a head that is not an ancestor of a records-page commit")
-
 
 class LintCheckRollup(unittest.TestCase):
     """lint_check's rollup read is per head. The host is the real Host, with its check runs read per sha from tm.PullsHost, so no gh shim

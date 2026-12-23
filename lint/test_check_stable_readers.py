@@ -58,7 +58,6 @@ READY = ["STE lint", "checks-rest:Cost line pins"]  # a job:step name the older 
 CI_REF_VARS = ("GITHUB_BASE_REF", "GITHUB_REF")  # read by hook_catalog.py --check, so no verdict may depend on the caller's shell
 PAGE = "docs/records.md"  # the records page, in git's forward slashes
 BAD_BASE_REF = "no-such-base-ref"  # a ref that does not resolve in the head tree, so the diff against it fails
-HAND_LINE = "\nA line by hand: the generator never writes this.\n"
 BROKEN_MERGE = (MERGE, "#!/usr/bin/env python3",
                 '#!/usr/bin/env python3\nraise RuntimeError("fixture: this merge tool does not load")')
 
@@ -201,19 +200,6 @@ def reader_edit(root):
         return {"merge/merge.py": f.read() + "# a reader-only pull request\n"}
 
 
-def page_edit(root):
-    """The edits of a pull request that adds one line to the records page by hand."""
-    with open(os.path.join(root, *PAGE.split("/")), encoding="utf-8") as f:
-        return {PAGE: f.read() + HAND_LINE}
-
-
-def hand_edited_head(root):
-    """A head tree whose records page is the generator's page with one line added by hand, as a pull request's commit."""
-    head = generated_head(root)
-    commit_pr(head, page_edit(head))
-    return head
-
-
 class EqualTrees(unittest.TestCase):
     def test_1_equal_trees_exit_zero(self):
         d = case_dir()
@@ -263,21 +249,6 @@ class StableRefuses(unittest.TestCase):
         self.assertIn("checks-rest:Cost line pins", [declared for declared, _ in old["checks"]])
         self.assertIn("checks-rest", new)
         self.assertNotEqual(old, new)
-
-    def test_4_hand_edited_records_page_names_page_is_generated(self):
-        d = case_dir()
-        head = hand_edited_head(os.path.join(d, "head"))
-        stable = build_tree(os.path.join(d, "stable"))
-        rc, out = run_step(stable, head)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("page_is_generated", out, out)
-
-    def test_4_control_hand_edited_page_is_not_generated(self):
-        d = case_dir()
-        head = hand_edited_head(os.path.join(d, "head"))
-        mod = load_merge(head, "head_merge_control_4")
-        self.assertIs(mod.page_is_generated(head, git(head, "rev-parse", "HEAD")), False)
-
 
 class SilentForm(unittest.TestCase):
     def test_5_silent_first_proof_reads_unpinned_names_pinned_required(self):
@@ -409,47 +380,6 @@ class ReaderOnlyPullRequest(unittest.TestCase):
         rc, out = run_step(stable, head, BAD_BASE_REF)
         self.assertEqual(rc, 1, out)
         self.assertIn("ready_job_groups", out, out)
-
-
-class RecordsPageUnderBase(unittest.TestCase):
-    def test_9_records_page_the_base_already_holds_is_not_judged(self):
-        d = case_dir()
-        stable = build_tree(os.path.join(d, "stable"))
-        head = hand_edited_head(os.path.join(d, "head"))
-        base = git(head, "rev-parse", "HEAD")
-        commit_pr(head, reader_edit(head))
-        self.assertEqual(changed_paths(head, base), ["merge/merge.py"], "fixture: the pull request changes the records page")
-        rc, out = run_step(stable, head, base)
-        self.assertIn(rc, (0, 1), out)
-        self.assertIn("stable readers", out, out)
-        self.assertNotIn("page_is_generated", out, out)
-
-    def test_9_control_records_page_without_base_ref_is_judged(self):
-        d = case_dir()
-        stable = build_tree(os.path.join(d, "stable"))
-        head = hand_edited_head(os.path.join(d, "head"))
-        rc, out = run_step(stable, head)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("page_is_generated", out, out)
-
-    def test_9_records_page_the_pull_request_changes_is_judged(self):
-        d = case_dir()
-        stable = build_tree(os.path.join(d, "stable"))
-        head = generated_head(os.path.join(d, "head"))
-        base = git(head, "rev-parse", "HEAD")
-        commit_pr(head, page_edit(head))
-        self.assertEqual(changed_paths(head, base), [PAGE], "fixture: the pull request does not change the records page")
-        rc, out = run_step(stable, head, base)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("page_is_generated", out, out)
-
-
-IGNORED_RUN = {"name": "pages", "reason": "the pages site is written by its own workflow"}  # merge.ignoreChecks: one run name
-
-
-def named_workflow(run_name):
-    """A workflow file whose runs are named `run_name`: WORKFLOW with its name line changed."""
-    return WORKFLOW.replace("name: checks", "name: " + run_name, 1)
 
 
 class IgnoredRunNames(unittest.TestCase):

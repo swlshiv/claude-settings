@@ -99,7 +99,7 @@ READY_PASS_MOVE_SET = (  # the 58 names the ready pass cut moves out of merge.py
     "draft_run_verdict", "DRAFT_READY_NOT_READ", "bare_row", "ReadyLoad", "ready_load_word", "ready_busy_text",
     "records_body_covered", "draft_ready_read", "draft_ready_covered", "head_has_draft_workflow", "closes_a_debt",
     "READY_WAITING_REMEDY", "READY_WAITING_PASS_FMT", "READY_BUSY_WAITING_FMT", "READY_BUSY_UNFINISHED_FMT",
-    "ready_checks_while_waiting", "draft_step", "READY_PAGE_CLEANUP_SECONDS", "ready_page_state",
+    "ready_checks_while_waiting", "draft_step", "READY_PAGE_CLEANUP_SECONDS",
 )
 
 
