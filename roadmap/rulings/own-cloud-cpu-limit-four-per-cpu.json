@@ -1,0 +1,12 @@
+{
+ "id": "own-cloud-cpu-limit-four-per-cpu",
+ "at": "2026-12-23T15:50:00-06:00",
+ "title": "A cloud session stops starting new work at 4.0 load per CPU",
+ "ruling": "Owner, 15:50 CST Dec 23, to option c of page card 1318 (4.0 per CPU): \"C then\". Read from the cloud lane's commit 40913ec3e43 and draft PR 5577, not from a message to triage.",
+ "quote": "C then",
+ "source": "Commit 40913ec3e43 and PR 5577 of lane local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "cloud-cpu-gating-measure"
+}
