@@ -26,7 +26,7 @@ FAMILY = "agent-full-lint"
 # Red: each refused case is an allow on the old code, an assert and not a crash. Each control passes there too.
 
 AL_RULE = "agent-full-lint"
-AL_CARRIES = ("--diff",)                      # the remedy names the diff-scoped flag
+AL_CARRIES = ("`~/.claude/bin/cheap-lints --diff",)  # the remedy names the installed tool and its diff-scoped flag
 AL_LACKS = ("--fast-checks", "--lint")       # the remedy never names a refused full form's flag
 AL_CWD = AGENTWT
 # A LONG suite is judged only where .github/scripts/suite-seconds.json stands beside the folder the run is in (`_elsewhere`), so
