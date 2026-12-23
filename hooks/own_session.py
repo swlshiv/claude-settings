@@ -563,13 +563,14 @@ def _sessions_seen(transcript, senders):
 
 def sessions_seen(transcript, senders=None):
     """[(id, tags)] for each session the transcript's get_session, list_sessions and create_session results show, each
-    sighting its own entry. A `senders` set gets the ids that sent this session a message, from the same read. A create_session result names the id and the call's input names the tags. A line or result
-    that does not parse is skipped. The ids are data. Never raises, because the guard's checks must not crash on any
+    sighting its own entry. A `senders` set gets the ids that sent this session a message, from the same read; any
+    other value collects none. A create_session result names the id and the call's input names the tags. A line or
+    result that does not parse is skipped. The ids are data. Never raises, because the guard's checks must not crash on any
     input: a transcript it cannot read (no path, a missing file, a folder) is None, which is not the same as an empty list."""
     if not isinstance(transcript, (str, os.PathLike)):
         return None
     try:
-        return _sessions_seen(transcript, senders)
+        return _sessions_seen(transcript, senders if isinstance(senders, set) else None)
     except (OSError, TypeError, ValueError, RecursionError):
         return None
 

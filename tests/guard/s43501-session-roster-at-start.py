@@ -123,6 +123,13 @@ def tgt_queued(sender):
         "origin": {"kind": "peer", "from": sender}, "prompt": "hello"}})
 
 
+def tgt_uds(sender):
+    """A message from a session on this computer: from is a socket path, and fromSession holds the sender id."""
+    return json.dumps({"type": "user", "isMeta": True,
+                       "origin": {"kind": "peer", "from": "uds:/tmp/fixture.sock", "fromSession": sender},
+                       "message": {"role": "user", "content": "hello"}})
+
+
 # Every way the lane's id can sit in a transcript with no received message from it, and records of a broken shape.
 TGT_QUOTED = [
     role_said(tgt_tag(ROSTER_LANE)),  # typed or pasted: the tag
@@ -141,6 +148,7 @@ TGT_LINES = {
     "peer-bridge": TGT_OWN + [tgt_peer("bridge:" + ROSTER_LANE)],
     "peer-local": TGT_OWN + [tgt_peer(ROSTER_LOCAL_LANE)],
     "peer-queued": TGT_OWN + [tgt_queued(ROSTER_LANE)],
+    "peer-uds": TGT_OWN + [tgt_uds(ROSTER_LOCAL_LANE)],
     "peer-quoted": TGT_OWN + TGT_QUOTED,
     "own-only": TGT_OWN,
     "list-same": TGT_OWN + tgt_list("l1", [(ROSTER_LANE, ["cs-build:lane", TGT_REPO_TAG])]),
@@ -239,6 +247,8 @@ tgt_send("target-id-in-roster: the sender of a received message, its from prefix
          ROSTER_LANE, transcript=tgt_path("peer-bridge"), env=TGT_SELF_ENV)
 tgt_send("target-id-in-roster: the local sender of a received message is allowed with no cloud session id", "allow",
          ROSTER_LOCAL_LANE, cwd=ROSTER_LOCAL, transcript=tgt_path("peer-local"))
+tgt_send("target-id-in-roster: the sender of a uds message, named by fromSession, is allowed", "allow",
+         ROSTER_LOCAL_LANE, cwd=ROSTER_LOCAL, transcript=tgt_path("peer-uds"))
 tgt_send("target-id-in-roster: the sender of a message that arrived during a turn is allowed", "allow", ROSTER_LANE,
          transcript=tgt_path("peer-queued"), env=TGT_SELF_ENV)
 tgt_send("target-id-in-roster: a target one character off a received message's sender is refused", "deny", TGT_NEAR_LANE,
