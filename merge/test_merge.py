@@ -8951,10 +8951,12 @@ class ReadyChecksRun(unittest.TestCase):
             self.fail("run_ready_checks refused before its checks ran: %s" % stop)
         return calls
 
-    def checks_run(self, checks, events=None, head=None, workflows=None, covered=None, part=None):
+    def checks_run(self, checks, events=None, head=None, workflows=None, covered=None, part=None, closes=None):
         """Runs run_ready_checks as ci_job_calls does, with `covered` as its draft-run rows (draft_ready_covered's shape).
         -> (the argv of each ci-job call, the text of a refusal or None). A refusal is the answer, never an error with a traceback.
-        What run_ready_checks prints is kept in self.printed."""
+        What run_ready_checks prints is kept in self.printed. `closes`, when given, makes it the pre-ready run (`pre`) of a head that
+        closes a debt (True) or none (False): the debt read answers it, the clash read passes, and the debt-close lint adds
+        "debt retire" to `events`."""
         events = [] if events is None else events
         wt = tempfile.mkdtemp(dir=self.run_dir)
         sh(wt, "git", "init", "-q")
@@ -8974,9 +8976,21 @@ class ReadyChecksRun(unittest.TestCase):
                 return 0, "\n".join("PASS " + s for s in steps)  # a step with no line reads unknown (step_verdicts)
             return real(args, *a, **k)
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
+        kwargs = {"part": part} if part else {}  # part only when given
+        with contextlib.ExitStack() as stubs, contextlib.redirect_stdout(out), unittest.mock.patch.object(merge, "sh", stub), \
+                cpu_wait.patched(cpu_wait.Recorder(events)):
+            if closes is not None:
+                kwargs["pre"] = (wt, None, {"head": "HEAD", "body": ""})
+                debt = types.SimpleNamespace(Unknown=type("Unknown", (Exception,), {}), closes=lambda *_a: ("a debt",) if closes else None)
+
+                def lint(*_a):
+                    events.append("debt retire")
+                    return "pass", "debt retire", ""
+                stubs.enter_context(unittest.mock.patch.object(merge, "load_debt_retire", lambda: debt))
+                stubs.enter_context(unittest.mock.patch.object(merge._rp, "clash_verdict", lambda *_a, **_k: ("pass", "open-PR clash", "")))
+                stubs.enter_context(unittest.mock.patch.object(merge._rp, "debt_verdict", lint))
             try:
-                merge.run_ready_checks(wt, 7, "main", checks, covered=covered, **({"part": part} if part else {}))  # part only when given
+                merge.run_ready_checks(wt, 7, "main", checks, covered=covered, **kwargs)
             except merge.Stop as e:  # a refusal is the answer, never an error with a traceback
                 stop = str(e)
         self.printed = out.getvalue()
@@ -9152,10 +9166,24 @@ class ReadyChecksRun(unittest.TestCase):
         argv = [a for a in calls[0][2:] if a != "--pinned"]
         self.assertEqual(argv, ["checks", "--step", "records page", "--base", "origin/main", "--scoped"],
                          "the row the draft run passed was rerun here, or the other row was lost: %r" % (calls,))
-        with self.subTest(case="every row covered"):
-            calls, stop = self.checks_run(["check invariants"], covered={"check invariants": ("pass", job_link(7, 3))})
-            self.assertIsNone(stop, "every row covered refused the ready checks: %s" % stop)
-            self.assertEqual(calls, [], "every row covered still ran ci-job: %r" % (calls,))
+        every = {"check invariants": ("pass", job_link(7, 3))}
+        # A CPU wait is for a local test run: with every row covered, only a debt close still runs one (its Retire tests).
+        for case, kwargs, want in (
+                ("every row covered", {}, []),
+                ("every row covered, the pre-ready run of a head that closes no debt", {"closes": False}, ["debt retire"]),
+                ("every row covered, a debt close", {"closes": True}, [("wait", "ready-checks"), "debt retire"]),
+                ("every row covered, the checks part ahead of a debt close", {"closes": True, "part": "checks"}, [("wait", "ready-checks")])):
+            with self.subTest(case=case):
+                events = []
+                calls, stop = self.checks_run(["check invariants"], events=events, covered=every, **kwargs)
+                self.assertIsNone(stop, "every row covered refused the ready checks: %s" % stop)
+                self.assertEqual(calls, [], "every row covered still ran ci-job: %r" % (calls,))
+                self.assertEqual(events, want, "the CPU wait did not follow the local test run that is left: %r" % (events,))
+        with self.subTest(case="every row covered, a full disk"):
+            events = []
+            with unittest.mock.patch.object(merge, "refuse_full_disk", unittest.mock.Mock(side_effect=merge.Stop("the stand-in floor"))):
+                calls, stop = self.checks_run(["check invariants"], events=events, covered=every)
+            self.assertEqual((stop, events), ("the stand-in floor", []), "a full disk did not refuse first with every row covered")
 
     def test_a_head_that_cannot_say_what_it_retires_drops_nothing(self):
         """A head whose stamp has no readyChecks, a readyChecks of the wrong type, or a workflow it cannot read drops no name:
