@@ -16676,6 +16676,7 @@ test("hosted writes: Undo of asks takes back the open one and sends undo mail on
   store.take(asks[0].id);
   await pressUndo(page, ASK.undo);
   const [u] = await mailed(store, "undo", 1, "Undo of a taken ask sent no undo mail");
+  assert.ok(await store.until(() => unsends(store).length >= 2 && !store.mail.some((m) => m.id === asks[1].id)), "Undo did not take back the open ask mail");
   assert.deepEqual(unsends(store).sort(), asks.map((a) => a.id).sort(), "Undo did not try to take back both ask mails");
   assert.deepEqual([u.record.coll, u.record.id, u.record.of, u.record.prior, u.record.act ?? null], ["asks", asks[0].record.id, asks[0].record.at, null, null], "the ask's undo mail is wrong");
   assert.equal(sends(store, "undo").length, 1, "the ask whose mail was open got undo mail too");
@@ -16731,11 +16732,29 @@ test("hosted writes: Undo of a Withdraw takes back an open withdraw mail, and se
   const open = withdrawn.find((w) => w.record.id === W1.id), taken = withdrawn.find((w) => w.record.id === W2.id);
   store.take(taken.id);
   await pressUndo(page);
-  const undos = await mailed(store, "undo", 3, "Undo of a taken withdraw sent no unwithdraw mail");
+  await mailed(store, "undo", 3, "Undo of a taken withdraw sent no unwithdraw mail");
+  assert.ok(await store.until(() => unsends(store).includes(open.id) && !store.mail.some((m) => m.id === open.id)), "the open withdraw mail was not taken back");
+  const undos = sends(store, "undo");
   assert.deepEqual([undos[2].record.id, undos[2].record.act, undos[2].record.prior], [W2.id, "unwithdraw", held(W2)], "the unwithdraw mail is wrong");
-  assert.ok(unsends(store).includes(open.id) && !store.mail.some((m) => m.id === open.id), "the open withdraw mail was not taken back");
   assert.deepEqual([undos.length, sends(store, "answer").length], [3, 0], "Undo of a Withdraw sent more than the one unwithdraw mail");
   assert.ok(await answerIs(page, W1, "a") && await answerIs(page, W2, "a"), "the answers are not back on the page");
+});
+
+test("hosted writes: Undo of a Withdraw brings back an answer that was open mail, with nothing stored or over a stored one", async (t) => {
+  const mail = [pageMail("m-only", W1, "b", "2026-10-27T00:00:00Z"), pageMail("m-over", W2, "b", "2026-10-27T00:00:00Z")];
+  const store = hostStore({ view: viewOf({ items: [W1, W2], answers: { [W2.id]: held(W2) } }), mail });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  await emptyByChange(page, W1, "b");
+  await emptyByChange(page, W2, "b");
+  await send(page);
+  assert.ok(await store.until(() => !store.mail.some((m) => m.id === "m-only" || m.id === "m-over")), "Withdraw did not take back the two open mails");
+  await pressUndo(page);
+  // Whatever kind carries it, the writer must get each withdrawn answer again.
+  const carried = (it) => store.mail.some((m) => { const body = JSON.parse(m.text.slice(m.text.indexOf("\n\n") + 2)); const r = body.prior || body; return r.item === it.id && r.choice === "b"; });
+  assert.ok(await store.until(() => carried(W1) && carried(W2)), "no open mail carries the withdrawn answers again");
+  assert.ok(await poll(page), "no poll after the Undo");
+  assert.ok(await answerIs(page, W1, "b"), "the answer with nothing stored did not come back");
+  assert.ok(await answerIs(page, W2, "b"), "the stored answer came back in place of the open one");
 });
 
 test("hosted writes: a send whose reply is lost is sent again with the same id and text, and makes one ask", async (t) => {
@@ -16745,11 +16764,11 @@ test("hosted writes: a send whose reply is lost is sent again with the same id a
   await openAskSheet(page);
   await page.fill(ASK.box, ASK_TEXT);
   await page.click(ASK.send);
-  assert.ok(await store.until(() => sends(store, "ask").length >= 2), "the ask with a lost reply was not sent again");
+  assert.ok(await store.until(() => sends(store, "ask").filter((x) => x.status).length >= 2), "the ask with a lost reply was not sent again");
   const [first, again] = sends(store, "ask");
   assert.deepEqual([first.status, again.status, again.id, again.body], [502, 200, first.id, first.body], "the retry is not the same send");
   assert.equal(store.mail.length, 1, "the retry left two mail files");
-  assert.ok(await holds(page, () => Object.keys(askState.map).length === 1 && !!document.querySelector("#askUndo, #askSentUndoBtn")), "the retried ask does not read as sent once");
+  assert.ok(await holds(page, () => Object.keys(askState.map).length === 1 && !!askState.sent && askState.sent.ids.length === 1), "the retried ask does not read as sent once");
 });
 
 test("hosted writes: a refused send is not sent again, and the pick stays a draft", async (t) => {
@@ -16770,26 +16789,38 @@ test("hosted writes: an Undo whose reply is lost counts as done once the retry f
   const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
   store.lose = "DELETE";
   await pressUndo(page);
-  assert.ok(await store.until(() => unsends(store).length >= 2), "the Undo with a lost reply was not tried again");
+  assert.ok(await store.until(() => store.writes.filter((w) => w.path === "undo" && w.status).length >= 2), "the Undo with a lost reply was not tried again");
   assert.deepEqual(store.writes.filter((w) => w.path === "undo").map((w) => [w.input.id, w.status]), [[a.id, 502], [a.id, 404]], "the retry is not the same Undo");
   assert.ok(await answerIs(page, DECISION, null), "the undone answer stayed on the page");
   assert.doesNotMatch(await page.locator("#bar").textContent(), /Undo failed/, "the page says the Undo failed");
   assert.deepEqual(sentKinds(store), ["answer"], "a lost Undo reply sent undo mail");
 });
 
-test("hosted writes: a sent answer stays while the view is old, over a reload, until something newer shows", async (t) => {
-  const store = hostStore({ view: viewOf({ items: [W1] }) });
-  const page = await openHost(t, store, { timers: true, keepStorage: true }); if (!page) return;
+test("hosted writes: a sent answer, ask and read mark stay while the view is old, over a reload, until something newer shows", async (t) => {
+  const view = () => viewOf({ items: [W1], asks: { [AP_ASK.id]: AP_ASK } });
+  const store = hostStore({ view: view() });
+  const page = await openHost(t, store, { timers: true, keepStorage: true, storage: { "waiting.key": HOST_KEY, ...RPL_NEW } }); if (!page) return;
   await takePick(page, W1); await send(page);
   const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await mustHave(page, `button.frow[data-ask="${AP_ASK.id}"]`, "the one line of the answered ask");
+  await page.click(`button.frow[data-ask="${AP_ASK.id}"]`);
+  const [read] = await mailed(store, "read", 1, "opening the answered ask sent no read mail");
+  await openAskSheet(page);
+  await page.fill(ASK.box, ASK_TEXT);
+  await page.click(ASK.send);
+  const [ask] = await mailed(store, "ask", 1, "Send ask wrote no ask mail");
   // Capture took the mail, and the view the Worker serves does not hold it yet.
-  store.take(a.id);
+  store.take(a.id, read.id, ask.id);
+  const kept = async (when) => {
+    assert.ok(await answerIs(page, W1, "a"), `${when} lost the sent answer`);
+    assert.ok(await holds(page, ([ap, id]) => !!(askState.map || {})[id] && !!askState.map[ap].dismissed, [AP_ASK.id, ask.record.id]), `${when} lost the sent ask or the read mark`);
+  };
   assert.ok(await poll(page), "no poll after the take");
-  assert.ok(await answerIs(page, W1, "a"), "a poll of the old view lost the sent answer");
+  await kept("a poll of the old view");
   await page.reload();
   await page.waitForFunction("state.loaded");
-  assert.ok(await answerIs(page, W1, "a"), "a reload on the old view lost the sent answer");
-  store.view = viewOf({ items: [W1], answers: { [W1.id]: held(W1, "b", "2999-01-01T00:00:00Z") } });
+  await kept("a reload on the old view");
+  store.view = viewOf({ items: [W1], asks: { [AP_ASK.id]: AP_ASK }, answers: { [W1.id]: held(W1, "b", "2999-01-01T00:00:00Z") } });
   assert.ok(await poll(page), "no poll of the newer answer");
   assert.ok(await answerIs(page, W1, "b"), "the kept send hid a newer answer");
 });
