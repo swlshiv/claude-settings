@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 35ce2d71ef39adc2188212de806a859349ee12b0
+Built from commit fc24d1a27ba0a652ada7e1e7159b1576b631ba26
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -537,7 +537,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `checks-miss-stale-claims` | A decision sentence that says what code does can go stale, and no check that can fail judges it. | [`docs/debts/checks-miss-stale-claims.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/checks-miss-stale-claims.md) |
 | `child-ci-green-unmeasured` | No one has read whether the latest CI runs of the child repos are green. | [`docs/debts/child-ci-green-unmeasured.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ci-green-unmeasured.md) |
 | `child-ci-not-as-good` | The owner asked that child repos have "just as equally good CI" (owner, 2026-12-21 about 23:25 CST, relayed to this session; the words are relayed, not typed here). | [`docs/debts/child-ci-not-as-good.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ci-not-as-good.md) |
-| `child-ci-shared-actions` | Draft and queue logic lives in each child repo's `.github/scripts/ci-scope.sh`. | [`docs/debts/child-ci-shared-actions.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ci-shared-actions.md) |
+| `child-ci-shared-actions` | Only joyous has a `.github/scripts/ci-scope.sh`, and it holds no draft or queue code. | [`docs/debts/child-ci-shared-actions.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ci-shared-actions.md) |
 | `child-old-copied-tools` | The compliance list of 2026-12-21 19:57 CST shows 4 repos that carry copies of shared tools, and the copies are at old versions. | [`docs/debts/child-old-copied-tools.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-old-copied-tools.md) |
 | `child-repos-unrolled` | Some child repos do not yet follow the shared processes. | [`docs/debts/child-repos-unrolled.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-repos-unrolled.md) |
 | `ci-hygiene-snippet-no-push-base` | The push snippet in `skills/ci-hygiene/snippets.md` (section 20) runs the push-skip action but never reads its `base=` output or passes it to the scope step. | [`docs/debts/ci-hygiene-snippet-no-push-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-hygiene-snippet-no-push-base.md) |
