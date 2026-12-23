@@ -2824,6 +2824,54 @@
       "title": "Should the plain-diff pane show files Claude just created that git does not track yet?",
       "why": "c shows what was created; pair it with closing the secret filter's known gaps, because it sends more files to Haiku."
     },
+    "plan-challenger-checks-placement": {
+      "added": "2026-12-23T04:00:09-06:00",
+      "context": "Goal: your idea that placement should reach plans, not only guard rules.\nProblem (rule): nothing checks where a plan says new shared code will go, so should the agent that challenges each plan check it too, since dropping that part of your ask needs your word?\nBased on (assumed): \"plans\" means where a plan puts new code, not where plan files are kept.\nDeparts from: main \u2014 the challenger does not check placement; yes adds one line that makes it.\nWaiting on: nothing stopped; the shrink-rules lane acts next.",
+      "home": "step guard-rule-family-file-check",
+      "id": "plan-challenger-checks-placement",
+      "kind": "decision",
+      "n": 1295,
+      "options": [
+        {
+          "gain": "You get a misplaced helper caught before anything is built.",
+          "how": "One line tells the agent that challenges each plan to check where new shared code goes.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "You spend a little more reading on each plan challenge."
+        },
+        {
+          "gain": "You spend nothing more on any agent.",
+          "how": "Nothing is added.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "You only catch a misplaced helper after it is built, when the code is reviewed."
+        }
+      ],
+      "owner": "local_9783a05e-a83e-497f-8b5a-2ba4a43fcd3d",
+      "port": false,
+      "rank": 111,
+      "rankWhy": "The shrink-rules lane asks it now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Plan placement",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should the plan challenger also check where a plan puts new shared code?",
+      "why": "It catches the fault before anything is built."
+    },
     "question-costs-read-from-code": {
       "added": "2026-12-06T02:29:00-06:00",
       "context": "Goal: you never pick on a code cost nobody read.\nProblem (rule): on question 114 (item 995) option b showed the cost \"one more code path in the guard\" and \"tests and mutants redone\"; nobody had read the code, and main already allowed b (Windows measured it at 01:38 CST). Written rules let such a cost stand, and one existing check did not fire on item 995, so a check or rule change needs your word.\nBased on (read): the form check only confirms Gain and Lose are filled (hooks/question_form.py:203-210); a \"Based on (read)\" line with no file line is already refused (hooks/question_form.py:198-199), yet item 995 stored one; main refuses any filter but a lone tee (hooks/guard_stream.py:621-622); a question passed on in a reply gets only two checks (lint/report_guard.py:3892-3910). Read by the Plan agent and the refuter, not by triage.\nBased on (rule): the style rule says a cost claim with no measure may stand (output-styles/shiv-stylisms.md:92); decision reply-judge-samples-never-refuses is why the reply judge is not changed.\nWhere it went wrong: Windows' mail wrote the cost; the page item carried it; the Mac lane relayed it word for word, reworded it and added its own unmeasured cost; I (triage) repeated it on item 1011 without reading the code.\nDeparts from: main checks only that Gain and Lose lines are filled and that a read line names a file line \u2014 the change makes a code cost, or a claim about main, cite a file line, a test, or say unmeasured.\nWaiting on: nothing is stopped; first act in every option, the Mac lane finds why item 995's write skipped the check at hooks/question_form.py:198-199, with a red test on item 995's real stored text; then it builds your pick, a fresh reviewer reads each check change.",
