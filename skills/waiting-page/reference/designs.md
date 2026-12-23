@@ -38,14 +38,19 @@ The guard runs `check_designs.mjs` on the published page at each item write that
      such as `side-session-notes`, or a link is refused: an account switch loses it (guard rule `mockup-home`, decision `mockup-home`).
    - A design may carry `focus`, a selector of an element inside the mockup. The option card then
      shows that element, scaled to fit the card, so the part being decided is in frame.
-     Without `focus` the card shows the whole mockup. Either way the picture is scaled to fit the card, at most 480px high and never narrower than 120px. A picture more than 1px over that stays 480px high and scrolls in its box, and opens at the top of what the card shows. It draws as wide as a 390 × 844 phone picture (221.8px), or as the card's column less its border and scrollbar if that is less. A picture 1px over draws 480px high, and up to 3px of its bottom edge is hidden. Set `focus` on each design to the element
+     Without `focus` the card shows the whole mockup. Either way the picture is scaled to fit the card (a wide one on a phone: see `drawn`), at most 480px high and never narrower than 120px. A picture more than 1px over that stays 480px high and scrolls in its box, and opens at the top of what the card shows. It draws as wide as a 390 × 844 phone picture (221.8px), or as the card's column less its border and scrollbar if that is less. A wide picture that slides (see `drawn`) keeps reading size instead. A picture 1px over draws 480px high, and up to 3px of its bottom edge is hidden. Set `focus` on each design to the element
      being decided, such as the late-package row with its buttons.
    - A design may carry `size` (`{w, h}`, the size in mockup pixels of what the card shows: the
      focused element, else the whole mockup). The card reserves that height before the mockup loads,
      so the first paint does not jump.
    - A design may carry `drawn` (a number, the width in mockup pixels it is laid out at; default `FIT_W` in `page.html`).
-     The page draws the mockup that wide and scales it to the width it has, so a 1200 wide design
-     shows whole. Set it on any design wider than a phone.
+     The page draws the mockup that wide and scales it to the width it has. Set it on any design wider
+     than a phone. On a phone, such a picture is never scaled under reading size on its card: it slides
+     sideways. On a wider screen it shows whole. The one exception is a two-screen shot that says to open
+     it (see `device`): its card draws it whole, fitted.
+   - A design may carry `device`, the name of the device it is drawn on. A two-screen device (an open
+     Duo) has its fold at half of `drawn`. On a phone card, a part that fits one half shows as usual.
+     Else the card draws the whole shot and says "Open to read across the fold".
    - A design may carry `option` (an option's `key`) and `width` (a name such as `Wide`). Each extra
      width of an option is one more design with that `option`. The first design of an option is its
      picture on the card.

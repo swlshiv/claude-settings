@@ -5,7 +5,8 @@
 // page's own code: isAnswered(item) (an item the page draws as answered is not judged, so it passes), pictureProblem(item)
 // for the sentence the page shows, and the drawn height of each option
 // card picture (`.opic .dfitwrap`, at 390 px wide) against the page's own MIN_PIC. Nothing of the page's
-// rules is copied here, so the page and this check cannot disagree.
+// rules is copied here, so the page and this check cannot disagree, with one exception: it sets `__noSlide`, so a wide
+// picture is judged as fitted to the card width, where the page slides it on a phone.
 // --answers is the answers collection as {doc id: doc}, loaded into the stub database; with none, no item is answered
 // by a saved answer (the write-time guard passes none). Prints one JSON line {"problem": string|null}. Exit 0 pass, 1 miss, 3 unknown (no Playwright or
 // Chromium, an unreadable file, a run past its time cap). A design the page does not hold passes: the page warns in its frame.
@@ -63,6 +64,7 @@ function stubDb({ doc, answers }) {
       onSnapshot: (cb) => { setTimeout(() => cb({ exists: false, data: () => null }), 0); return () => {}; },
     }),
   });
+  window.__noSlide = true; // the floor judges a wide picture fitted to the card width, not as a phone slides it (fitFrame)
   window.__dfit = 0; // each design frame reports its height once it has loaded; the page's own listener then fits it
   addEventListener("message", (e) => { if (e.data && e.data.dfit) window.__dfit++; });
   window.claude = { use: async (cap) => (cap === "db" ? { collection: coll, doc: (p) => coll(p.split("/")[0]).doc(p.split("/")[1]) } : null) };
