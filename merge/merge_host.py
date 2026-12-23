@@ -1247,32 +1247,37 @@ class Host:
     def cloud_ready(self, n):
         """POST pulls/<n>/ccr/ready_for_review, then read the pull request back. -> (True, "") only when it reads as no draft at the head the ready pass checked.
         GitHub's answer to this route is unmeasured (route pr-ready-gh-api-cloud). A moved head is read before the POST too, since a cloud session cannot
-        return a pull request to draft. After an accepted POST, a moved head that is no draft, or a failed read, is a Stop: the caller's "stays a draft" would be false.
-        No answer here names the MCP ready mark: the guard refuses it to a lane."""
+        return a pull request to draft. A tried POST may have landed whatever its reply said, so the read-back judges every one; a moved head that is no draft,
+        or a failed read-back, is a Stop: the caller's "stays a draft" would be false. No answer here names the MCP ready mark: the guard refuses it to a lane."""
         passed = self.passed_head or self.first_heads.get(n)
-        answer, sent = "nothing was sent", False
         hand = f"Hand the ready mark of #{n} to a session on the owner's computer."
+
+        def moved(head, answer):
+            return f"the head moved from {str(passed)[:9]} to {head[:9]}, which did not pass the ready checks. {answer}."
+
+        try:
+            head = self.read_pr(n)["head"]
+        except _m.Stop as e:
+            return False, f"the pull request could not be read, so nothing was sent: {e}. {hand}"
+        if head != passed:
+            return False, f"{moved(head, 'nothing was sent')} Run `merge {n} --ready` again on the new head."
+        try:
+            failed, out = self.api(f"pulls/{n}/ccr/ready_for_review", method="POST", idempotent=True)
+            answer = f"GitHub answered: {out}"
+        except _m.Stop as e:  # a network error on every try
+            failed, answer = True, f"The call did not finish: {e}"
         try:
             back = self.read_pr(n)
-            if back["head"] == passed:
-                c, out = self.api(f"pulls/{n}/ccr/ready_for_review", method="POST", idempotent=True)
-                answer = f"GitHub answered: {out}"
-                if c:
-                    return False, f"the REST ready mark was refused. {answer}. {hand}"
-                sent = True
-                back = self.read_pr(n)
-                if back["head"] == passed:
-                    if back["draft"]:
-                        return False, f"the pull request still reads as a draft after the REST ready mark. {answer}. {hand}"
-                    return True, ""
         except _m.Stop as e:
-            if sent:
-                raise _m.Stop(f"#{n}: whether it is still a draft is unknown: the read after the REST ready mark failed: {e}. {answer}. {hand}") from None
-            return False, f"the pull request could not be read, so nothing was sent: {e}. {hand}"
-        moved = f"the head moved from {str(passed)[:9]} to {back['head'][:9]}, which did not pass the ready checks. {answer}."
-        if sent and not back["draft"]:
-            raise _m.Stop(f"#{n} now reads as ready at an unchecked head: {moved} Have a session on the owner's computer return it to draft, then run `merge {n} --ready`.")
-        return False, f"{moved} Run `merge {n} --ready` again on the new head."
+            raise _m.Stop(f"#{n}: whether it is still a draft is unknown: the read after the REST ready mark failed: {e}. {answer}. {hand}") from None
+        if back["head"] != passed:
+            if not back["draft"]:
+                raise _m.Stop(f"#{n} now reads as ready at an unchecked head: {moved(back['head'], answer)} Have a session on the owner's computer return it to draft, then run `merge {n} --ready`.")
+            return False, f"{moved(back['head'], answer)} Run `merge {n} --ready` again on the new head."
+        if not back["draft"]:
+            return True, ""
+        what = "the REST ready mark was refused or did not finish" if failed else "the pull request still reads as a draft after the REST ready mark"
+        return False, f"{what}. {answer}. {hand}"
 
     def to_draft(self, n):
         """Return pull request n to draft. -> (ok, why). Locally `gh pr ready <n> --undo`. A cloud session gets HTTP 403 on that GraphQL call, so

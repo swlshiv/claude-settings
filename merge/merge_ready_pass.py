@@ -704,7 +704,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     elif ok:
         _m.say(f"merge: #{n} is ready now. No pull request was merged. When its run is green, run --confirm again to merge.")
     else:
-        _m.say(f"merge: #{n} stays a draft ({' '.join(why.split()) or 'no reason given'}). Mark it ready after its draft run shows, then run --confirm again to merge. No pull request was merged.")
+        _m.say(f"merge: #{n} stays a draft ({' '.join(why.split()) or 'no reason given'}). Once it is marked ready and its run is green, run --confirm again to merge. No pull request was merged.")
     _m.sync_type_labels(host, n, info)  # last: its writes clear the GET memo
     return 0
 
