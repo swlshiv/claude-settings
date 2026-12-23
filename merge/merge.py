@@ -2784,16 +2784,6 @@ def fix_verifier_arg(text):
         raise argparse.ArgumentTypeError(f"{text!r} is not REVIEWED_HEAD:{REVIEW_ROLES[0]}:MODEL:VERDICT, with a full 40-hex head and VERDICT {'|'.join(REVIEW_FIX_VERDICTS)}")
     return m.group(1, 2, 3, 4)
 
-LANE_ROLE = "lane"  # a lane's merge role: its role record also names its step, which bounds its ready mark and take-out (lane_own_pr_refusal); a confirm off that step owes standing_refusal (lane_on_another_head)
-STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a coordinator, triage or the consultant merges through the tool (decision session-tiers)
-MERGE_ROLES = {LANE_ROLE, STANDING_ROLE}  # the session roles that may run `merge <pr> --confirm` in a cloud session; the standing one only past standing_refusal, the lane one only past lane_own_pr_refusal, and past standing_refusal on another head (lane_on_another_head)
-LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose pull requests a lane merges itself; the lane role covers it alone
-LOCAL_LEASE_REMOTE = "origin"  # the remote a hat lease lives on (hooks/lease.py)
-
-
-def role_path():
-    from shared_names import merge_role_file  # hooks/shared_names.py, the one home of the path, on sys.path from the top of this file
-    return pathlib.Path(merge_role_file())
 
 _lease_reads = None  # one run's cache of lease reads, keyed by the checkout's real path; main() sets it for the length of a run, and a call outside a run reads afresh
 
@@ -2821,145 +2811,6 @@ def hat_lease_record(repo_dir=None):
     except Exception:
         return None
     return None
-
-def read_merge_record(repo_dir=None):
-    """This session's merge record, a dict with "role" (and "step" for a lane), or None. A standing session's role is the hat lease it holds
-    (hat_lease_record, ruling 992a), read once per run. The role file proves a lane only, and only in a session with a cloud id: a file that names another
-    role, another session's file, an unreadable or malformed file and a lane with no step are each None. A cloud session with no id has no role, whatever is on disk.
-    Every failure is None, so the check fails closed. An absent id never equals an absent record. `repo_dir` is the checkout the lease is read in."""
-    sid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
-    if not sid and os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-        return None
-    if _lease_reads is None:
-        record = hat_lease_record(repo_dir)
-    else:
-        where = os.path.realpath(repo_dir or os.getcwd())  # -C and the process directory name one checkout, so they share one read
-        if where not in _lease_reads:
-            _lease_reads[where] = hat_lease_record(repo_dir)
-        record = _lease_reads[where]
-    return record or lane_role_record()
-
-def lane_role_record():
-    """This cloud session's lane role file as {"role": "lane", "step": <step>}, or None: the one reader of that file, which read_merge_record and the guard share.
-    No session id, another session's file, another role, an unreadable or malformed file and a lane with no step are each None."""
-    sid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
-    if not sid:
-        return None
-    try:
-        data = json.loads(role_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):  # UnicodeDecodeError and JSONDecodeError are ValueErrors
-        return None
-    if not isinstance(data, dict) or data.get("session") != sid or data.get("role") != LANE_ROLE:
-        return None
-    step = data.get("step")
-    return {"role": LANE_ROLE, "step": step} if isinstance(step, str) and step else None
-
-def read_merge_role(repo_dir=None):
-    """This session's recorded merge role (read_merge_record), or None."""
-    record = read_merge_record(repo_dir)
-    return record["role"] if record else None
-
-def own_lane_head(info, record):
-    """-> whether the pull request is the lane's own: its head ref is one of lane_head_refs of the step the lane's role record names."""
-    from shared_names import lane_head_refs  # hooks/shared_names.py, the one home of a lane's head refs, on sys.path from the top of this file
-    return info["branch"] in lane_head_refs(record["step"])
-
-def lane_on_another_head(info, repo_dir=None):
-    """-> whether this session is a lane and the pull request is not its own (own_lane_head), so its confirm owes standing_refusal."""
-    record = read_merge_record(repo_dir)
-    return bool(record) and record["role"] == LANE_ROLE and not own_lane_head(info, record)
-
-def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
-    """A lane's confirm or ready mark is refused unless the pull request is in LANE_MERGE_REPO (the repo read from `h`, repo_full_name; a read that fails refuses).
-    A confirm (`marking_ready` False) also needs it ready, because a draft would take the records step, which marks it ready. It reads no head ref, so another session's pull request passes it (owner, 13:01 CST Dec 17, 2026, "any PR, correct."); main() then holds that one to standing_refusal.
-    With `marking_ready` (the ready mark, and the take-out) the draft test is skipped, and the pull request must be the lane's own (own_lane_head).
-    -> the refusal text without its cite (the raise adds it), or None (not a lane, or nothing refuses). The text names neither flag it refuses."""
-    record = read_merge_record(repo_dir)
-    if not record or record["role"] != LANE_ROLE:
-        return None
-    try:
-        in_repo = repo_full_name(h).casefold() == LANE_MERGE_REPO.casefold()
-    except Exception:  # an unread repo is no proof of the one repo: fail closed
-        in_repo = False
-    if not in_repo:
-        return "a session with this merge role merges pull requests in this repo only. " + LEAVE_THE_MERGE + " Nothing was claimed or pushed."
-    if marking_ready and not own_lane_head(info, record):
-        return "this session may act only on the pull request its own step carries, and this one has another head. " + LEAVE_THE_MERGE + " Nothing was claimed or pushed."
-    if info["draft"] and not marking_ready:
-        return "this session may merge only a ready pull request, and this one is a draft. Its own lane marks it ready, with the ready flag of this tool. Nothing was claimed or pushed."
-    return None
-
-def write_merge_role(role, step=None):
-    """Record `role` as this cloud session's merge role: the lane role only (ruling 992a: a standing session's role is the hat lease it holds, so no file records it).
-    Refuses outside the cloud, with no session id, for any role but the lane and for a lane with no step (with one hint-free text); nothing is written then.
-    A lane's record names its step, which the guard proves against the session's own cs-step tags."""
-    sid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
-    if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
-        raise Stop("--role records a merge role in a cloud session only. " + ROLE_CITE)
-    if not sid:
-        raise Stop("--role needs CLAUDE_CODE_REMOTE_SESSION_ID, and it is not set. " + ROLE_CITE)
-    if role != LANE_ROLE or not step:  # a bare lane and any other role get the same hint-free refusal
-        raise Stop("this session may not record a merge role. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request. Once the review passes: " + LEAVE_THE_MERGE + " " + ROLE_CITE)  # names no valid session role: a lane must not learn which to claim
-    path = role_path()
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # replace, so a reader never sees half a file
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps({"session": sid, "role": role, **({"step": step} if step else {})}), encoding="utf-8")
-        os.replace(tmp, path)
-    except OSError as e:
-        with contextlib.suppress(OSError):
-            tmp.unlink()
-        raise Stop(f"cannot write the merge role to {path} {ROLE_CITE}: {e}.")
-
-def standing_draft_refusal(info):
-    """-> why a standing session may not run the records step on `info`'s draft, or "". That step marks the pull request ready, so only the session's own draft passes (own_session_link)."""
-    if info["draft"] and not own_session_link(info.get("body")):
-        return "this session did not open this pull request, so it may not merge it while it is a draft."
-    return ""
-
-def draft_records_refusal(info, h, repo_dir=None):
-    """-> why this cloud session may not run the records step on a draft that a confirm meets after its first read, or None. It is the first read's draft rule,
-    judged on the later read: a lane never may (lane_own_pr_refusal), a standing session only on its own (standing_draft_refusal). A computer may."""
-    if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
-        return None
-    if read_merge_role(repo_dir) == STANDING_ROLE:
-        why = standing_draft_refusal(info)
-        return why and why + " Nothing was claimed or pushed."
-    return lane_own_pr_refusal(info, h, repo_dir=repo_dir)
-
-def standing_refusal(h, n, info, head, main=None, claims=None):
-    """-> why a standing session, or a lane on a pull request not its own (lane_on_another_head), may not merge pull request `n`, or "" when it may (ruling own-tiny-fixes-b). A ready pull request may be any session's
-    (owner, 13:01 CST Dec 17, 2026, "any PR, correct."). A draft must be the session's own (standing_draft_refusal), because its confirm is the records step,
-    which marks it ready. The head's own checks must be green. A pull request past docs needs one passing reviewer record, of any model, on the relayed head `head`,
-    read as `merge --reviewed` reads it (live_review_state): a record carries across a clean merge of `main` (the default branch; None reads the host's base) and, with `claims`
-    (the stamp config path), a claim commit, never across a conflicted or edited merge (decision pr-review-record).
-    No size bound (decision session-tiers). A docs-only one needs no record.
-    The text names no tier and no flag, so a lane learns nothing from it (git-remedy-never-names-target)."""
-    why = standing_draft_refusal(info)
-    if why:
-        return why
-    files = h.pr_files(n, info.get("changed_files"))
-    paths = [p for p, _, _ in files]
-    if not paths:
-        return "this pull request changes no file."
-    not_green = head_not_green(h.head_state(n, info["head"]))
-    if not_green:
-        return f"the head's own checks are not green: {not_green}."
-    if kind_misfits("docs-only", files):  # any file past docs: one passing reviewer record on the live head (decision session-tiers)
-        bodies = h.review_comments(info.get("created") or "1970-01-01T00:00:00Z").get(n, [])
-        if bodies and parse_review(bodies[-1]) is None:  # the newest record counts: an older pass stands behind a newer one that cannot be read
-            return f"this pull request's newest review record cannot be read, so its head has no passing review record ({unparsed_note(bodies[-1])})."
-        recs = [r for r in map(parse_review, bodies) if r and r["n"] == n]
-        rec = recs[-1] if recs else None
-        # the pass that ends review, of any model (ruling own-review-any-model): the fix verifier's when the record has one, else the last reviewer round's
-        last = (rec["fix"][2], rec["fix"][3]) if rec and rec["fix"] else next(((m, v) for _, role, m, v in reversed(rec["rounds"] if rec else []) if role == REVIEW_ROLES[0]), (None, None))
-        passer = last[0] if last[1] == "PASS" else None  # a final round that failed reads done when no net value is owed, but it is no pass
-        state, why = live_review_state(h, rec, head, main, claims, recs[:-1]) if passer else ("none", "")  # `head` is the relayed head, which relayed_head_holds ties to the live one: only this tool's own commits may sit above it (a claim, its revert, a page commit, and under requiredChecks none a clean merge of the base)
-        if state != "done":
-            if REVIEW_SURVIVAL_UNKNOWN in why:  # the record passes and only the clean-merge read failed: say so, since a new record would not mend it
-                return f"this pull request changes code, rule text or a guard path, and {why}."
-            return "this pull request changes code, rule text or a guard path, and its head has no passing review record."
-    return ""
 
 def is_doc(path):
     """A doc is a .md under docs/, or the root README.md. Case is ignored and the path is not stripped, so a stray space makes it a non-doc.
@@ -3747,6 +3598,23 @@ parse_freeze = _fz.parse_freeze
 freeze_lines = _fz.freeze_lines
 NAMED_REPLACED_LINE = _fz.NAMED_REPLACED_LINE
 replaced_names = _fz.replaced_names
+_ro = load_family("merge_role.py")  # the merge role family: the role a session holds, its proof and the refusals that read it; each name stays readable as merge.<name>
+LANE_ROLE = _ro.LANE_ROLE
+STANDING_ROLE = _ro.STANDING_ROLE
+MERGE_ROLES = _ro.MERGE_ROLES
+LANE_MERGE_REPO = _ro.LANE_MERGE_REPO
+LOCAL_LEASE_REMOTE = _ro.LOCAL_LEASE_REMOTE
+role_path = _ro.role_path
+read_merge_record = _ro.read_merge_record
+lane_role_record = _ro.lane_role_record
+read_merge_role = _ro.read_merge_role
+own_lane_head = _ro.own_lane_head
+lane_on_another_head = _ro.lane_on_another_head
+lane_own_pr_refusal = _ro.lane_own_pr_refusal
+write_merge_role = _ro.write_merge_role
+standing_draft_refusal = _ro.standing_draft_refusal
+draft_records_refusal = _ro.draft_records_refusal
+standing_refusal = _ro.standing_refusal
 _lw = load_family("merge_lost_work.py")  # the lost-work family: the review tally, the lost-work rows, the ledger and the code only they call; each name stays readable as merge.<name>
 footer_session = _lw.footer_session
 review_tally = _lw.review_tally
