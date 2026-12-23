@@ -229,8 +229,41 @@ jobs:
 ```
 
 - `scope-skips` names exactly the jobs whose `if:` has the `pr_full` clause.
-- A child with a `mutation-report` job does not take this form yet. The job would be skipped on draft and ready, and its action does nothing in a queue run, so nothing would run it.
 - `scope-skips` also lets the rollup pass the lint jobs that `draft_proven` skips.
+- A `mutation-report` job takes the `pr_full` clause too. With a merge queue, a draft and a ready run skip it. A queue run replays the known defects and runs no catch share.
+
+### Child's edited-tests job
+
+The child runs the test files that a pull request edits in one job, `touched`. The action is `actions/touched-tests`. Its one input is `profile`, a `REPLAY_PROFILES` name.
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, converted_to_draft]
+permissions:
+  contents: read
+jobs:
+  touched:
+    if: ${{ github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<full-sha>  # v4.x.x
+        with: {fetch-depth: 2, persist-credentials: false}
+      # The action sets up neither Python nor Node. Before it, set up the versions this repo's CI pins:
+      # - uses: actions/setup-python@<full-sha>  # v5.x.x
+      #   with: {python-version: <the version the CI pins>}
+      # - uses: actions/setup-node@<full-sha>  # v4.x.x
+      #   with: {node-version: <the version the CI pins>}
+      - uses: swlshiv/claude-settings/actions/touched-tests@stable
+        with:
+          profile: <REPLAY_PROFILES name>
+```
+
+- This is a workflow file of its own. Its `types:` leave out `ready_for_review`, so they never replace those of the main CI file.
+- The job runs on a draft only, as `lane-touched-tests.yml` does. The edited tests belong to the draft stage, and a ready run would run them again.
+- The default checkout of a pull request is its merge commit. `fetch-depth: 2` keeps its two parents. A depth-1 checkout is red.
+- No `secrets:` and no secret in `env:`.
+- A hosted runner. Never `pull_request_target`: it runs the pull request's code with the base repo's secrets.
 
 ## 5b. Prove the head after `gh pr ready`
 

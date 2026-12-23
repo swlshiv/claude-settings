@@ -614,6 +614,7 @@ jobs:
           node --test testing/skip-locally-fail-in-ci.test.mjs
           bash actions/push-skip/test_action.sh
           bash actions/queue-scope/test_action.sh
+          python3 actions/touched-tests/test_action.py
 
       - name: Lane start helper and template suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_lane_start.py ')) }}

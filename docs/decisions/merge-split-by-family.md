@@ -78,7 +78,7 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
 - Built in PR 5556: the merge role family (16 names: the role a session holds, its proof and the refusals that read it), in `merge/merge_role.py`, loaded as `_ro`, after the `_fz` block. Tests: `merge/test_merge_role.py`, which runs on Windows outside the merge queue only, as its cases did before.
 - Built in PR 5556, tests with no new code family: `merge/test_merge_lane_pass.py`, `merge/test_merge_lane_resume.py` and `merge/test_merge_lane_mutate.py` left `merge/test_lane_lint.py`. The `test_mutation_test_*` cases of `LaneLint` are now the class `LaneLintMutation`, so their test ids changed; three helpers that both classes read moved up to `LaneFixture`.
 - Built in the pull request after 5556, two code families and one test file:
-  - `merge/merge_args.py`, `_ag`, 12 names: the command line's parser and the types of its arguments. `merge/merge.py` keeps its usage text as `USAGE`, which the parser reads.
+  - `merge/merge_args.py`, `_ag`, 11 names: the command line's parser and the types of its arguments. `merge/merge.py` keeps its usage text as `USAGE`, which the parser reads.
   - `merge/merge_confirm.py`, `_cn`, 7 names: `preview`, `confirm`, `confirm_merged` and the texts they print. Their tests stay in their files.
   - `merge/test_merge_review_rounds.py`: the review round classes of `merge/test_merge.py`, which runs on Windows outside the merge queue only, as its cases did before. `ReviewEnv` and the helpers that other test files read stay in `merge/test_merge.py`.
 - Not split: `combine_hint` and `run_main` stay in `merge/merge.py`.

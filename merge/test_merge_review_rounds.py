@@ -85,6 +85,9 @@ class ReviewArgs(tm.ReviewEnv):
     def test_head_needs_review_record(self):
         _out, err = self.assert_usage_error("7", "--head", tm.REVIEW_HEAD)
         self.assertIn("go with --review-record", err)
+        messages = [line.split(": error: ", 1)[1] for line in err.splitlines() if ": error: " in line]
+        self.assertTrue(any("go with --review-record" in m and "--head" in m for m in messages), "the usage line does not name --head with --review-record:\n" + err)
+        self.assertFalse(any("--guard" in m for m in messages), "the usage line still names --guard, which --review-record no longer takes:\n" + err)
         _out, err = self.assert_usage_error("7", "--post")
         self.assertIn("--review-record", err, "--post alone is refused, but the refusal does not name --review-record")
         rc, out, err = self.run_args("7")
@@ -303,7 +306,7 @@ class ReviewRecordWrite(tm.ReviewEnv):  # glossary-ok: a class name moved from t
         body = tm.posted_body(self, out)
         rec = tm.parse_text(self, body)
         self.assertEqual((rec["n"], rec["head"], rec["kind"], rec["net"]), (7, self.head(), "normal", "not owed"))
-        self.assertEqual(tm.review_fn(self, "review_body")(**rec).splitlines(), body.splitlines())
+        self.assertEqual(tm.reprint(self, rec).splitlines(), body.splitlines())
         self.assertEqual(self.refs(), before, "the write pushed")
         self.assertEqual(self.lock_ref(), locked, "the write took the lock")
         self.assertEqual(self.host.posted, [], "a run without --post posted a comment")
@@ -1552,35 +1555,23 @@ class ReviewRoundModel(tm.ReviewEnv):
         self.assertIn("unknown", err, "the refusal of rounds that start at 2 does not say unknown when the model is not known:\n" + err)
         self.assertNotIn("Traceback", err)
 
-    # A fourth review pass needs a grant (--grant). With a grant, its model may be the round row's model or the haiku floor; without one,
-    # the pass is refused on any model. The model check reads the round rows through the guard (decision agent-model-cap, the round rows).
-    THREE_SONNET_FAILS = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL")
-
-    def round_four_run(self, model, *grant):
-        """-> (rc, out, err) of --review-record for the three failed sonnet passes, then a fourth pass on `model`, with `grant` (the --grant flag, or nothing)."""
-        return self.run_args("7", "--review-record", *self.round_flags(*self.THREE_SONNET_FAILS, f"4:reviewer:{model}:PASS"), *grant)
-
-    def test_a_granted_round_four_on_haiku_is_accepted(self):
-        rc, out, err = self.round_four_run("haiku", "--grant", tm.REVIEW_GRANT_TEXT)
-        self.assertEqual(rc, 0, "a granted round 4 on haiku was refused, though a granted round past 3 takes the haiku floor:\n" + out + err)
-        self.assertNotIn("Traceback", err)
-        tm.parse_text(self, tm.posted_body(self, out))
-
-    def test_a_granted_round_four_on_sonnet_is_accepted(self):
-        # Control: the row's model, sonnet, prints a record with the same grant and the same three failed passes.
-        rc, out, err = self.round_four_run("sonnet", "--grant", tm.REVIEW_GRANT_TEXT)
-        self.assertEqual(rc, 0, "a granted round 4 on sonnet was refused:\n" + out + err)
-        self.assertNotIn("Traceback", err)
-        tm.parse_text(self, tm.posted_body(self, out))
-
-    def test_a_round_four_without_a_grant_is_refused_on_haiku_and_on_sonnet(self):
-        # Control: without the grant a fourth pass is refused on any model, so the haiku floor never lifts an ungranted pass.
-        for model in ("haiku", "sonnet"):
+    def test_a_round_four_is_refused_on_every_model_and_the_grant_flag_is_gone(self):
+        # There is no fourth round (decision hold-unsafe-after-round-3). Control: the three failed rounds alone print a record.
+        three = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL")
+        rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*three))
+        self.assertEqual(rc, 0, "the three-round control was refused:\n" + out + err)
+        for model in ("haiku", "sonnet", "opus"):
             with self.subTest(model=model):
-                rc, out, err = self.round_four_run(model)
-                self.assertEqual(rc, 2, f"an ungranted round 4 on {model} was accepted:\n" + out + err)
-                self.assertNotIn(tm.REVIEW_MARKER, out, f"a refused ungranted round 4 on {model} still printed a record")
+                rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*three, f"4:reviewer:{model}:PASS"))
+                self.assertEqual(rc, 2, f"a round 4 on {model} was accepted:\n" + out + err)
+                self.assertIn("there is no round 4", err, f"the refusal of a round 4 on {model} does not say there is no round 4:\n" + err)
+                self.assertNotIn(tm.REVIEW_MARKER, out, f"a refused round 4 on {model} still printed a record")
                 self.assertNotIn("Traceback", err)
+        with self.subTest("--grant"):
+            rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*three), "--grant", tm.REVIEW_GRANT_TEXT)
+            self.assertEqual(rc, 2, "the --grant flag was accepted:\n" + out + err)
+            self.assertIn("unrecognized arguments: --grant", err, "the refusal is not for the unknown flag:\n" + err)
+            self.assertNotIn(tm.REVIEW_MARKER, out, "a run with --grant still printed a record")
 
 class ReviewNoRestart(tm.ReviewEnv):
     """`merge <pr> --review-record` refuses a record whose rounds restart on a pull request that already holds rounds (decision pr-review-record;
@@ -1595,21 +1586,18 @@ class ReviewNoRestart(tm.ReviewEnv):
     so it is accepted beside one. Each accepted case is a control: it prints a record on main and after the change."""
 
     EARLIER_FIX_FROM = "1e" * 20  # the head a fix check's fix diff started from: a fix check line never names its own record's Head
-    GRANT = tm.REVIEW_GRANT_TEXT  # the owner's grant of a fourth review pass, bound to this pull request
     THREE_FAILED_ARGV = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL")  # the --round values of rounds 1-3, all FAIL
 
     def host_with(self, *bodies):
         """A host whose pull request 7 is at the live head, with the review comments `bodies`, oldest first."""
         return self.record_host(*(tm.review_comment(i, 7, body) for i, body in enumerate(bodies, 1)), head=self.head())
 
-    def review_argv(self, *rounds, fix=None, grant=None):
-        """The argv of `--review-record` for the live head: the --round values in order, then --fix-check and --grant when given. No --kind: a normal change."""
+    def review_argv(self, *rounds, fix=None):
+        """The argv of `--review-record` for the live head: the --round values in order, then --fix-check when given. No --kind: a normal change."""
         argv = ["7", "--review-record", "--head", self.head()]
         argv += [flag for r in rounds for flag in ("--round", r)]
         if fix is not None:
             argv += ["--fix-check", fix]
-        if grant is not None:
-            argv += ["--grant", grant]
         return argv
 
     def assert_refused(self, rc, out, err):
@@ -1676,14 +1664,10 @@ class ReviewNoRestart(tm.ReviewEnv):
         rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=self.host_with(broken))
         self.assert_accepted(rc, out, err)
 
-    def test_rounds_below_a_granted_round_four_are_refused(self):
-        earlier = tm.record_text(head=tm.REVIEW_OLD_HEAD, rounds=(*tm.REVIEW_FAILED_THREE, "Round 4: reviewer, opus, PASS"), grant=(f"Grant: {self.GRANT}",))
+    def test_rounds_one_to_three_are_accepted_after_an_old_log_with_a_round_four(self):
+        earlier = tm.record_text(head=tm.REVIEW_OLD_HEAD, rounds=(*tm.REVIEW_FAILED_THREE, "Round 4: reviewer, opus, PASS"), grant=(f"Grant: {tm.REVIEW_GRANT_TEXT}",))
+        tm.parse_text(self, earlier)
         rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV), host=self.host_with(earlier))
-        self.assert_refused(rc, out, err)
-
-    def test_a_granted_round_four_after_an_earlier_round_three_is_accepted(self):
-        earlier = tm.record_text(head=tm.REVIEW_OLD_HEAD, rounds=tm.REVIEW_FAILED_THREE)
-        rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV, "4:reviewer:sonnet:PASS", grant=self.GRANT), host=self.host_with(earlier))
         self.assert_accepted(rc, out, err)
 
     def test_an_equal_top_below_round_three_with_no_fix_verifier_is_refused(self):
@@ -1788,27 +1772,21 @@ class ReviewNoRestart(tm.ReviewEnv):
 
     def test_replacement_8d_after_rounds_one_to_three_and_a_failed_fix_verifier_no_round_is_left_and_the_new_pull_request_has_its_own_rounds(self):
         # The earlier record holds rounds 1 to 3 and a failed fix verifier, and the trees differ: the last round is spent, so the refusal says no round is
-        # left and names a new pull request with its own three rounds. It names neither the next round nor the last resort. The second row runs
-        # a fourth pass under the owner's grant on the same earlier record: the grant leaves that pass, so the record is accepted.
+        # left and names a new pull request with its own three rounds. It names neither the next round nor the last resort.
         failed_fix = tm.fix_verifier_line(verdict="FAIL", head="1e" * 20)
         earlier = tm.record_text(head=tm.REVIEW_OLD_HEAD, rounds=tm.REVIEW_FAILED_THREE, fix=(failed_fix,))
-        with self.subTest("no round is left after round 3"):
-            host = self.host_with_trees({tm.REVIEW_OLD_HEAD: tm.SOURCE_TREE, self.head(): tm.OTHER_TREE}, earlier)
-            rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
-            self.assertEqual(rc, 2, "the restart after rounds 1 to 3 was accepted:\n" + out + err)
-            self.assertEqual(out, "", "a refused record printed to stdout")
-            self.assertNotIn("Traceback", err)
-            self.assertGreaterEqual(self.at(err, "no round is left"), 0, "the restart refusal after rounds 1 to 3 does not say no round is left:\n" + err)
-            self.assertGreaterEqual(self.at(err, r"a new pull request with its own three rounds"), 0,
-                                    "the restart refusal after rounds 1 to 3 does not name a new pull request with its own three rounds:\n" + err)
-            self.assertEqual(self.at(err, "the next round"), -1,
-                             "the restart refusal after rounds 1 to 3 names the next round, which no round is left to take:\n" + err)
-            self.assertEqual(self.at(err, "last resort"), -1,
-                             "the restart refusal after rounds 1 to 3 names the last resort, which the spent round chain does not give:\n" + err)
-        with self.subTest("a granted round four is accepted"):
-            host = self.host_with_trees({tm.REVIEW_OLD_HEAD: tm.SOURCE_TREE, self.head(): tm.OTHER_TREE}, earlier)
-            rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV, "4:reviewer:sonnet:PASS", grant=self.GRANT), host=host)
-            self.assert_accepted(rc, out, err)
+        host = self.host_with_trees({tm.REVIEW_OLD_HEAD: tm.SOURCE_TREE, self.head(): tm.OTHER_TREE}, earlier)
+        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
+        self.assertEqual(rc, 2, "the restart after rounds 1 to 3 was accepted:\n" + out + err)
+        self.assertEqual(out, "", "a refused record printed to stdout")
+        self.assertNotIn("Traceback", err)
+        self.assertGreaterEqual(self.at(err, "no round is left"), 0, "the restart refusal after rounds 1 to 3 does not say no round is left:\n" + err)
+        self.assertGreaterEqual(self.at(err, r"a new pull request with its own three rounds"), 0,
+                                "the restart refusal after rounds 1 to 3 does not name a new pull request with its own three rounds:\n" + err)
+        self.assertEqual(self.at(err, "the next round"), -1,
+                         "the restart refusal after rounds 1 to 3 names the next round, which no round is left to take:\n" + err)
+        self.assertEqual(self.at(err, "last resort"), -1,
+                         "the restart refusal after rounds 1 to 3 names the last resort, which the spent round chain does not give:\n" + err)
 
     def test_replacement_8e_after_a_failed_fix_verifier_with_no_round_line_the_restart_refusal_names_the_round_the_earlier_records_give(self):
         # The newest earlier record holds only a failed fix verifier and no round line, and the trees differ. The next round stands on the rounds the
