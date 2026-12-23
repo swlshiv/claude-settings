@@ -4185,9 +4185,17 @@ def starts_with(lines, word):
 
 
 def step_starts(lines):
-    """The logged starts that read the step folder: lint/ruled_store.py's one `git -C <repo> cat-file --batch`. It takes
-    no --literal-pathspecs prefix, which every read of the items takes through ruling_home."""
-    return [ln for ln in lines if "cat-file" in ln.split() and "--literal-pathspecs" not in ln.split()]
+    """The logged starts that read the step folder: lint/ruled_store.py's `ls-tree` of the folder, then its
+    `cat-file --batch`. Neither takes the --literal-pathspecs prefix that every read of the items takes through
+    ruling_home."""
+    return [ln for ln in lines if "--literal-pathspecs" not in ln.split()
+            and ("cat-file" in ln.split() or ("ls-tree" in ln.split() and ln.split()[-1].endswith(":roadmap/data/steps")))]
+
+
+def one_step_read(lines):
+    """True when the step read is its two starts and no third: the tree, then the blobs."""
+    steps = step_starts(lines)
+    return len(steps) == 2 and "ls-tree" in steps[0].split() and "cat-file" in steps[1].split()
 
 
 def copy_starts(lines):
@@ -4201,7 +4209,7 @@ def case_held_refusal_git_starts_match_the_docs():
     """The git starts that read the waiting copy on a held send, as the guard's docs state them. A tip that holds item 98
     unanswered starts one git grep of the items. A deleted answer that the history read reaches starts that grep, one git
     log and one git cat-file: three in all. A read-back that answers first starts none. The repo-root start of a Stop is
-    not counted here; the step read is counted apart, as one git cat-file. Red under the mutant that starts a second git
+    not counted here; the step read is counted apart, as one git ls-tree and one git cat-file. Red under the mutant that starts a second git
     cat-file in the history read."""
     send_name, send_input = desktop_sends(SENT)[0]
     p, lines = starts_of("cost-held-tip", [(NEUTRAL, (PAGE_ITEM,))],
@@ -4211,7 +4219,7 @@ def case_held_refusal_git_starts_match_the_docs():
     tip = copy_starts(lines)
     check("cost, tip holds item 98: one git grep of the items, no history read", len(tip) == 1
           and starts_with(tip, "grep") == 1, repr(lines))
-    check("cost, tip holds item 98: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
+    check("cost, tip holds item 98: the step read is one git ls-tree and one git cat-file", one_step_read(lines), repr(lines))
     p, lines = starts_of("cost-held-deleted", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
                          record_repo("cost-held-deleted", {}, history=closed_then_deleted_history(
@@ -4221,7 +4229,7 @@ def case_held_refusal_git_starts_match_the_docs():
     check("cost, deleted answer: one git grep, one git log and one git cat-file, three in all", len(deleted) == 3
           and starts_with(deleted, "grep") == 1 and starts_with(deleted, "log") == 1
           and starts_with(deleted, "cat-file") == 1, repr(lines))
-    check("cost, deleted answer: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
+    check("cost, deleted answer: the step read is one git ls-tree and one git cat-file", one_step_read(lines), repr(lines))
     answered = answer_doc("disk-cleanup", 98, status="closed", reply="Keep it.", closed="2026-10-13T15:12:00Z")
     p, lines = starts_of("cost-read-back", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input)
@@ -4231,7 +4239,7 @@ def case_held_refusal_git_starts_match_the_docs():
                          record_repo("unfiled", copy_files(UNFILED)))
     expect_silent("cost, read-back answers first: the send clears", p)
     check("cost, read-back answers first: no git start reads the items", copy_starts(lines) == [], repr(lines))
-    check("cost, read-back answers first: the step read is one git cat-file", len(step_starts(lines)) == 1, repr(lines))
+    check("cost, read-back answers first: the step read is one git ls-tree and one git cat-file", one_step_read(lines), repr(lines))
 
 
 def case_chat_multi_pick_partial_send_blocks():
@@ -6279,7 +6287,7 @@ def git_lines(env, since=0):
 
 
 def cat_file_starts(lines):
-    """The git starts that read the step folder: one `git cat-file --batch` per step read (lint/ruled_store.py step_records)."""
+    """The git cat-file starts: one per step read, its second start (lint/ruled_store.py step_records)."""
     return sum(1 for ln in lines if "cat-file" in ln.split())
 
 
@@ -6475,7 +6483,7 @@ def case_repeat_backlog_debt_text_is_in_the_prompt():
 
 
 def case_repeat_cost_one_call_one_grep_and_two_files():
-    """Two new items cost one model call, one `git grep` and no more than one other git start beyond a
+    """Two new items cost one model call, one `git grep`, the step read and no more than one other git start beyond a
     Stop with nothing to judge. A flagged judging Stop writes the turn state and the inbox only. A Stop
     with no new item makes no call, starts no grep, and writes the turn state only."""
     root = repeat_repo("repeat-cost", step=True, debt=True)
@@ -6494,7 +6502,7 @@ def case_repeat_cost_one_call_one_grep_and_two_files():
     check("cost: one model call covers both new items",
           len(calls1) == 1 and ITEM_ID in prompt and ITEM_ID_2 in prompt
           and MSG_ONE.split("\n")[0] in prompt and MSG_TWO.split("\n")[0] in prompt, len(calls1))
-    check("cost: the judging Stop starts exactly one git cat-file, the step read", cat_file_starts(lines1) == 1, lines1)
+    check("cost: the judging Stop starts one git ls-tree and one git cat-file, the step read", one_step_read(lines1), lines1)
     files1 = written_between(before, snapshot(cfg))
     check("cost: a flagged judging Stop writes the turn state and the inbox, nothing else",
           files1 == {turns_rel(sid), inbox_rel(sid)}, sorted(files1))
@@ -6505,8 +6513,8 @@ def case_repeat_cost_one_call_one_grep_and_two_files():
     check("cost: a Stop with no new item starts no git cat-file", cat_file_starts(lines2) == 0, lines2)
     check("cost: a Stop with no new item writes the turn state only",
           written_between(mid, snapshot(cfg)) <= {turns_rel(sid)}, sorted(written_between(mid, snapshot(cfg))))
-    extra = len(lines1) - len(lines2) - cat_file_starts(lines1)
-    check("cost: the judging Stop starts at most one non-cat-file git process beyond a Stop with nothing to judge",
+    extra = len(lines1) - len(lines2) - len(step_starts(lines1))
+    check("cost: the judging Stop starts at most one git process beyond the step read and a Stop with nothing to judge",
           extra <= 1, "judging=%d quiet=%d cat-file=%d" % (len(lines1), len(lines2), cat_file_starts(lines1)))
 
 
@@ -8137,12 +8145,12 @@ class CostTests(unittest.TestCase):
         changed = bytes_written(before, snapshot(cfg))
         return (captured.code, stopped.code), calls, git_lines(env, start), changed
 
-    def test_the_judging_stop_starts_one_cat_file_and_one_other_git_process(self):
+    def test_the_judging_stop_starts_one_step_read_and_one_other_git_process(self):
         codes, calls, lines, _ = self.judging_stop("cost-argv")
         self.assertEqual(codes, (0, 0), "the capture and the judging Stop both exit 0; got %r" % (codes,))
         self.assertEqual(len(calls), 1, "the judging Stop makes one model call; got %d" % len(calls))
-        self.assertEqual(cat_file_starts(lines), 1, "the judging Stop starts one git cat-file, the step read; got %r" % lines)
-        others = [ln for ln in lines if "cat-file" not in ln.split()]
+        self.assertTrue(one_step_read(lines), "the step read is one git ls-tree and one git cat-file; got %r" % lines)
+        others = [ln for ln in lines if ln not in step_starts(lines)]
         self.assertEqual(len(others), 1, "one other git start; got %r" % others)
         self.assertIn("rev-parse", others[0].split(), "the other start reads the repo root: %r" % others)
         self.assertIn("--show-toplevel", others[0].split(), "the other start reads the repo root: %r" % others)
