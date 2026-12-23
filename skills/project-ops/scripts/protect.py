@@ -150,4 +150,6 @@ def main(argv, gh=run_gh):
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))

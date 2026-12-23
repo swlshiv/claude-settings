@@ -6,6 +6,7 @@ session_start.sh` with the session payload on stdin. Stdlib only. Exit 0 on PASS
 
     python hooks/test_session_start.py
 """
+import collections
 import hashlib
 import importlib.util
 import json
@@ -191,6 +192,8 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         else:
             for name in ("layout.py", "layout.json"):
                 shutil.copy(os.path.join(HERE, "..", "lint", name), os.path.join(pointer, "lint", name))
+            os.makedirs(os.path.join(pointer, "hooks"), exist_ok=True)  # layout.py switches its streams through it in its main block
+            shutil.copy(os.path.join(HERE, "utf8_streams.py"), os.path.join(pointer, "hooks", "utf8_streams.py"))
         if layout_json is not None:
             with open(os.path.join(pointer, "lint", "layout.json"), "w", encoding="utf-8") as handle:
                 handle.write(layout_json)
@@ -1026,6 +1029,97 @@ class LeaseOriginMixin:
         vcs(self.origin, "update-ref", "-d", "refs/heads/lease/" + hat)
 
 
+held_line = lease_fixture.held_line
+
+
+class SessionStartHeldHatTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
+    """After a resume, a session that holds a hat lease reads one line that says to take it again (role overhaul, lane A).
+    A session that holds none reads none. A compaction also runs `swlshiv_precompaction.py --reorient`, which owns the line
+    there (test_precompact_handoff.py), so this hook prints none on compact and the holder reads it once."""
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None  # the parent class runs it
+
+    def setUp(self):
+        super().setUp()
+        self.make_origin()
+        patch = mock.patch.dict(os.environ)
+        patch.start()
+        self.addCleanup(patch.stop)
+        for name in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID"):
+            os.environ.pop(name, None)
+
+    def held_lines(self, lines):
+        return [line.strip() for line in lines if "you hold `" in line]
+
+    def test_a_resumed_holder_reads_one_take_line_per_hat_it_holds_and_a_compacted_one_none_here(self):
+        for hat in LEASE_HAT_ORDER:
+            others = {other: lease_text(other, ROSTER_COORD_ID, other) for other in LEASE_HAT_ORDER if other != hat}
+            self.put_leases(dict(others, **{hat: lease_text(hat, SESSION, hat)}))
+            with self.subTest(hat=hat, source="resume"):
+                self.assertEqual(self.held_lines(self.run_hook(source="resume")), [held_line(hat)],
+                                 "the resume of the %s holder" % hat)
+            with self.subTest(hat=hat, source="compact"):
+                self.assertEqual(self.held_lines(self.run_hook(source="compact")), [],
+                                 "a compaction's line is --reorient's, so a second one printed here")
+
+    def test_a_resumed_cloud_holder_reads_the_line_by_its_session_id(self):
+        self.put_leases({"triage": lease_text("triage", "session_01HeldCloudAa0001", "triage")})
+        lines = self.run_hook(source="resume", remote_session_id="cse_01HeldCloudAa0001")
+        self.assertEqual(self.held_lines(lines), [held_line("triage")], "the resume of the cloud holder")
+
+    def test_only_a_live_holder_reads_the_line_and_only_after_a_resume(self):
+        self.put_leases({"coordinator": lease_text("coordinator", SESSION, "coordinator")})
+        self.assertEqual(self.held_lines(self.run_hook(source="resume")), [held_line("coordinator")],
+                         "control: the holder's resume")
+        with self.subTest("a plain start of the holder"):
+            self.assertEqual(self.held_lines(self.run_hook(source="startup")), [])
+        for cause, text in (("another session holds it", lease_text("coordinator", ROSTER_COORD_ID, "coordinator")),
+                            ("the lease was given back", released_text("coordinator"))):
+            self.put_lease("coordinator", text)
+            with self.subTest(cause=cause):
+                self.assertEqual(self.held_lines(self.run_hook(source="resume")), [], cause)
+        self.drop_lease("coordinator")
+        with self.subTest("no lease ref"):
+            self.assertEqual(self.held_lines(self.run_hook(source="resume")), [])
+        self.put_lease("coordinator", lease_text("coordinator", SESSION, "coordinator"))
+        self.assertEqual(self.held_lines(self.run_hook(source="resume")), [held_line("coordinator")],
+                         "control: the resume that fetches the ref")
+        vcs(self.primary, "remote", "set-url", "origin", self.origin + "-gone")
+        stale = vcs(self.primary, "log", "-1", "--format=%B", lease_fixture.lease_ref("coordinator")).stdout
+        self.assertIn("holder: " + SESSION, stale, "scope: no stale tracking ref names this session")
+        with self.subTest("a failed fetch and a stale held ref"):
+            self.assertEqual(self.held_lines(self.run_hook(source="resume")), [], "a line from refs not just fetched")
+
+    def test_the_take_line_adds_one_git_read_and_no_python_start_to_a_resumed_start(self):
+        self.put_leases({"coordinator": lease_text("coordinator", SESSION, "coordinator")})
+        # Git starts come from git's own trace: on Windows the hook's python runs git.exe, which a PATH shim never sees.
+        folder = os.path.join(self.root, "shim")
+        git_log = os.path.join(self.root, GIT_TRACE_LOG)
+        log = os.path.join(self.root, "python-starts.log")
+        self.put(os.path.join(folder, "python3"), "#!/bin/sh\necho x >> '%s'\nexec '%s' \"$@\"\n" % (log, sys.executable))
+        os.chmod(os.path.join(folder, "python3"), 0o755)
+
+        def starts(source, session_id=SESSION):
+            for path in (log, git_log):
+                open(path, "w").close()
+            lines = self.run_hook(source=source, path_dir=folder, session_id=session_id, trace_file=git_log)
+            # The temp file of one run has another name in the next, so it reads as one word.
+            git = collections.Counter(re.sub(r"\S*/tmp\.\S+", "TMP", line) for line in trace_starts(git_log))
+            return lines, len(log_lines(log)), git
+
+        self.run_hook()  # the first start may do one-time work
+        _, plain, plain_git = starts("startup")
+        self.assertGreater(plain, 0, "control: the shim counted no python start")
+        lines, count, git = starts("resume")
+        self.assertEqual(self.held_lines(lines), [held_line("coordinator")], "scope: the counted start prints the line")
+        self.assertLessEqual(count, plain, "a resume of a holder starts more python than a plain start")
+        added, dropped = git - plain_git, plain_git - git
+        self.assertEqual((sum(added.values()), dict(dropped)), (1, {}), "a resume's git starts over a plain start: %r" % dict(added))
+        self.assertRegex(next(iter(added)), r"^for-each-ref .*refs/remotes/origin/lease/", "the added start is not the lease ref read")
+        with self.subTest("a resume with no session id"):
+            lines, _, bare = starts("resume", session_id=None)
+            self.assertEqual((self.held_lines(lines), dict(bare - plain_git)), ([], {}), "a session with no id read the refs")
+
+
 class SessionStartRosterTests(LeaseOriginMixin, SessionStartAgentWorktreeNoticeTests):
     """The roster block prints each hat that holds a live lease on origin, with its role, the repo tag, its id, and the source.
     Status is from the lease records, not live, and the block names list_sessions for the live status. A hat with no live
@@ -1852,6 +1946,12 @@ def log_lines(path):
         return [entry.strip() for entry in handle if entry.strip()]
 
 
+def trace_starts(path):
+    """Each git start in git's own trace (GIT_TRACE) at `path`, as its argv after `git`; the -C and -c options are gone
+    from it. [] when no trace exists."""
+    return [line.split("built-in: git ", 1)[1] for line in log_lines(path) if "built-in: git " in line]
+
+
 def grant_text(tag, count):
     """A grant file of `count` lines: the full-size state."""
     return "".join("%s grant line %d\n" % (tag, number) for number in range(count))
@@ -2010,13 +2110,7 @@ class GitFixtureMixin:
         if os.path.exists(trace):
             os.remove(trace)
         lines = self.run_checked(session_cwd=session_cwd, fetch_timeout=fetch_timeout, trace_file=trace)
-        starts = []
-        if os.path.exists(trace):
-            with open(trace, encoding="utf-8") as handle:
-                for entry in handle:
-                    if "built-in: git " in entry:
-                        starts.append(entry.split("built-in: git ", 1)[1].strip())
-        return lines, starts
+        return lines, trace_starts(trace)
 
     def make_git_stub(self, name, body):
         """A folder, named `name` under the run root, whose `git` logs its arguments to STUB_LOG in that folder, runs the
@@ -3505,6 +3599,7 @@ class SessionStartRulingLinesTests(SessionStartAgentWorktreeNoticeTests):
         # lint/_transcript.py loads hooks/shared_names.py by path; without it an import warns on stderr.
         os.makedirs(os.path.join(clone, "hooks"))
         shutil.copy(os.path.join(HERE, "shared_names.py"), os.path.join(clone, "hooks"))
+        shutil.copy(os.path.join(HERE, "utf8_streams.py"), os.path.join(clone, "hooks"))  # the lint tools it runs switch their streams through it in their main block
         vcs(clone, "add", "-A")
         vcs(clone, "commit", "-q", "-m", "claude-settings clone")
         fixture.point_ref(clone, fixture.STORE_REF, store, self.root)

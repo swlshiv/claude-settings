@@ -29,7 +29,7 @@ Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers cop
 
 Departs from: the rule in "What it means" that a family's tests move with it. The seventh family, the ready pass, moved without its tests. 183 cases followed to `merge/test_merge_ready_pass.py`; `DraftReadyRowsJudge`, `ReadyMarkHost`, `ReadyUsage` and `ReadyBatchReadsLint` stay in `merge/test_merge.py`, and so do the ready cases in `merge/test_lane_lint.py`. The new file took 179 s on one Mac; Windows time is unmeasured.
 
-Departs from: the rule in "What it means" that a family's code and tests move whole. The ninth family moves 34 names and three test classes. Most reader tests stay in `merge/test_merge.py`, which runs slow real git. Windows time for the moved classes is unmeasured. The PR list and the release readers moved in the eleventh family.
+Departs from: the rule in "What it means" that a family's code and tests move whole. The ninth family moves 34 names and three test classes. Most reader tests followed later to `merge/test_merge_review_read.py`, and `ReviewLogDraws` to `merge/test_merge_review_log.py`; the classes that test `merge.py`'s own code stay in `merge/test_merge.py`. Windows time for the moved classes is unmeasured. The PR list and the release readers moved in the eleventh family.
 
 Departs from: the rule in "What it means" that a family's tests move with it. The tenth family, `Host`, keeps its tests in `merge/test_merge.py`, as the seventh family's did. They share `FakeHost` and `Env` there, and a new file would add Windows time.
 

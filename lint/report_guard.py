@@ -443,9 +443,19 @@ def check_ids(reason):
     return ids
 
 
+def stopped_text(reason, rule):
+    """What `rule` stopped, for its log line: from the first listed line ("- " on a line of its own) of its own part of
+    `reason`, else what follows the check's name. A character the log cannot encode is replaced. The log cuts the text
+    (guard_core.LOG_MAX_MATCHED)."""
+    part = reason.split(OWNER_WAIT_NO_CHECK, 1)[-1] if rule == "owner-wait" else reason
+    listed = part.split("\n- ", 1)
+    part = listed[1] if len(listed) > 1 else part.split(": ", 1)[-1]
+    return part.strip(" -\n").encode("utf-8", "replace").decode("utf-8")
+
+
 def log_blocks(reasons, session):
-    """One guard.log `block` line for each check among the refusal `reasons`, so claimed false alarms can be counted
-    against refusals. `block` is no deny and no ask, so a bare owner `override` never binds to it. Cost: one appended
+    """One guard.log `block` line for each check among the refusal `reasons`, holding what it stopped, so claimed false
+    alarms can be counted and judged against refusals. `block` is no deny and no ask, so a bare owner `override` never binds to it. Cost: one appended
     line per refusing check, no process and no other file. A log that cannot be written changes nothing."""
     if not reasons:  # another hook's block through emit_stop keeps the session its own lines carry
         return
@@ -453,9 +463,12 @@ def log_blocks(reasons, session):
         _hooks_on_path()
         import guard_core
         guard_core.set_log_session(session)
-        for rule in dict.fromkeys(rule for reason in reasons if reason for rule in check_ids(reason)):
-            if rule:
-                guard_core.record("Stop", "block", rule, "")
+        stopped = {}
+        for reason in filter(None, reasons):
+            for rule in filter(None, check_ids(reason)):
+                stopped.setdefault(rule, stopped_text(reason, rule))
+        for rule, text in stopped.items():
+            guard_core.record("Stop", "block", rule, text)
     except Exception as exc:
         print("refusal log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
 
@@ -5912,4 +5925,7 @@ def _stop_hook():
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     main()
