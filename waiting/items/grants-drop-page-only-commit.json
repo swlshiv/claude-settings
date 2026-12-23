@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T05:22:02-06:00",
+  "context": "Goal: generated pages stay off pull requests.\nProblem (rule): should the grants drop this wording, since only you can change your own grant words?\nBased on (read): .claude/CLAUDE.md:35 lets a merge proof sit under a page-only commit, and line 39 names it too.\nBased on (notes): the lane says the records-page removal takes that path out of the merge tool.\nDeparts from: main \u2014 both grants name page-only commits; yes drops that wording and keeps the rest.\nWaiting on: nothing stopped; the generated-pages lane acts next.",
+  "home": "step generated-pages-off-pr-branches",
+  "id": "grants-drop-page-only-commit",
+  "kind": "decision",
+  "n": 1298,
+  "options": [
+    {
+      "gain": "Your grants say what the merge tool does.",
+      "how": "The page-only wording leaves both grants and the rest stays.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Nothing works differently for you, since the tool will refuse that path anyway."
+    },
+    {
+      "gain": "Your words stay as you gave them.",
+      "how": "Both grants keep their wording.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "A session may count on a path the tool refuses, and you pay for that wrong turn."
+    }
+  ],
+  "owner": "local_34501ec4-1c14-4fa1-9bcf-10d22253a91f",
+  "port": false,
+  "rank": 114,
+  "rankWhy": "The generated-pages lane asks it now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Page-only wording",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should two of your standing grants drop their \"page-only commit\" wording?",
+  "why": "A grant should not name a path the tool refuses."
+}
