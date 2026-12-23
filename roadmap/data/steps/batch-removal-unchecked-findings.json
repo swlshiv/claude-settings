@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T09:26:35-06:00",
+ "id": "batch-removal-unchecked-findings",
+ "title": "Four unchecked findings from the batch runner removal lane",
+ "why": "Each would mislead a lane if true; none is checked.",
+ "note": "Reported by agents or tools, unchecked: the session-start tier line can archive a lane early when it has a second open PR; the guard suite may need a clean environment (env -i with HOME, PATH, TMPDIR), else 6 refusals read as allows; the Merge Review Record auto-mode entry in settings.json does not list the post flag; waiting-page fixtures use an owner value author that the ledger never emits. Check each before building.",
+ "source": "Batch-runner removal lane (local_197ccf93), 09:26 CST Dec 23; not rechecked by triage."
+}
