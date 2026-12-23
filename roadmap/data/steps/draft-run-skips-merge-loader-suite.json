@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "todo",
- "updatedAt": "2026-12-23T08:48:18-06:00",
+ "status": "doing",
+ "updatedAt": "2026-12-23T11:12:05-06:00",
  "id": "draft-run-skips-merge-loader-suite",
  "title": "Run the split merge loader suite on drafts too",
  "why": "The draft run left a suite to the merge queue by design; the queue then threw the change out and another pull request waited (lane report).",
- "note": "Read the record behind the skip first: run 51355637082 logged that merge/test_merge_split_loader.py was reached, not edited, so left to the queue run. Narrow fix: a change to a merge/merge_*.py family file also runs this one suite on the draft (13 seconds on CI, run 51355966820). The miss: PR 5510, queue run 51345166497, 08:09 CST Dec 23.",
+ "note": "Read the record behind the skip first: run 51355637082 logged that merge/test_merge_split_loader.py was reached, not edited, so left to the queue run. Narrow fix: a change to a merge/merge_*.py family file also runs this one suite on the draft (13 seconds on CI, run 51355966820). The miss: PR 5510, queue run 51345166497, 08:09 CST Dec 23. Doing since 11:11 Dec 23 by local_76440a96: written on branch loader-suite-on-drafts.",
  "source": "Keep-going log lane (local_76440a96), 08:28 CST Dec 23; triage read the run result (failure, merge_group), not which case failed."
 }

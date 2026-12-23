@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "status": "todo",
- "updatedAt": "2026-12-23T04:59:08-06:00",
+ "status": "doing",
+ "updatedAt": "2026-12-23T11:12:05-06:00",
  "id": "live-copy-write-guard",
  "title": "A session can edit a tracked file in the live copy, which stops every session refreshing",
  "why": "At about 04:00 CST Dec 23 a lane edited merge/launch.py inside claude-settings-live, and no session on the Mac could refresh for about 8 minutes (put back 04:08).",
- "note": "install_from_main.sh never moves a pin with tracked changes. Guard other-checkout refused the same kind of write into another worktree minutes earlier but let this one through; the path was joined inside a python heredoc, so the guard may not have read it (not checked). Fix: refuse a write to a tracked file under claude-settings-live, also for a path joined from a literal folder, or name the limit in the rule record.",
+ "note": "install_from_main.sh never moves a pin with tracked changes. Guard other-checkout refused the same kind of write into another worktree minutes earlier but let this one through; the path was joined inside a python heredoc, so the guard may not have read it (not checked). Fix: refuse a write to a tracked file under claude-settings-live, also for a path joined from a literal folder, or name the limit in the rule record. Doing since 11:11 Dec 23 by local_76440a96: plan done, refuter running.",
  "source": "Keep-going lane (local_76440a96), 04:56 CST Dec 23; its own mistake, lane report."
 }
