@@ -4,7 +4,7 @@ FAMILY = "ready-mcp-mark-guard"
 # One call's ready reads share one budget. A hook that runs past its command-hook-timeout lets the call through, so the reads of one
 # `gh pr ready` (the transcript read and the agent scan of rule ready-mcp-mark-guard, the records-page read of rule
 # records-page-ready and its worktree's removal) must end inside the budget: limits row command-hook-timeout less limits row
-# ready-hook-cleanup, read through limits.limit. The page read keeps 10 s back for the removal.
+# ready-hook-cleanup, read through limits.limit. No part of it is held back from the page read.
 # A call with a readable transcript is judged by the mark rule alone: it reads the pull request's head once, after the agent scan.
 # The scan stops once the budget left is at or below the reserve (limits row ready-mark-head-read, read through limits.limit), so the
 # head read keeps its share. A head read that raises, or finds under 1 s left, refuses as unknown. A call with no readable transcript is
@@ -26,7 +26,8 @@ FAMILY = "ready-mcp-mark-guard"
 # comes once, after the agent scan. Ruling 65a ("ya", 11:17 CST Dec 3 2026), which replaces 61a's stop: the scan stops at the reserve, which is one measured
 # head read stored as a limits row. A failed read refuses: decision guard-hooks-fail-closed. One head read per call is the planner's and
 # refuter's reading, "owner to confirm".
-# 59a "approved" (owner, 20:56 CST Dec 2 2026, relayed) sets the budget: command-hook-timeout less ready-hook-cleanup, less the 10 s hold-back.
+# 59a "approved" (owner, 20:56 CST Dec 2 2026, relayed) sets the budget: command-hook-timeout less ready-hook-cleanup. The 10 s hold-back is
+# gone (owner, 03:38 CST Dec 23 2026: no new fixed number; the time left is tested before a read starts).
 
 import subprocess as _rb_subprocess
 import types as _rb_types
@@ -46,7 +47,6 @@ RB_BUDGET = _rb_kill_less_cleanup()  # seconds: the total the reads of one call 
 def _rb_grant_is(grants, want):
     """True when `grants` is exactly one grant, and it is `want` seconds to a float tolerance."""
     return len(grants) == 1 and abs(grants[0] - want) < 1e-6
-RB_CLEANUP = 10       # seconds: the worktree's removal after a page read, which merge.py runs under its own 10 s
 RB_WHERE = "/work/repo"
 RB_STOOD = "aaaaaaa"  # a sha that a ready pass stood for
 RB_OLD = "a" * 40     # the head a pass stood for in the transcripts below: the head before it moves during the scan
@@ -139,10 +139,6 @@ def _rb_reserve():
 
 def _rb_whole_deadline(granted):
     return granted
-
-
-def _rb_whole_deadline_and_removal(granted):
-    return granted + RB_CLEANUP
 
 
 def _rb_fast(granted):
@@ -271,10 +267,10 @@ def rb_case_mark_refuses_a_head_no_pass_stood_for_and_names_it():
 
 
 # 2a. With the call's budget spent, a page read reads unknown and refuses. The second mark of one call begins after the first
-# mark's page read spent its whole deadline and its removal. No transcript: the page rule judges both calls.
+# mark's page read spent the whole budget. No transcript: the page rule judges both calls.
 def rb_case_page_read_with_budget_spent_refuses_unknown():
-    world = _rb_run("gh pr ready 12 && gh pr ready 13", page_only=True, page_spend=_rb_whole_deadline_and_removal)
-    if world.clock < RB_BUDGET - 1e-6 or not _rb_grant_is(world.page_grants[:1], RB_BUDGET - RB_CLEANUP):
+    world = _rb_run("gh pr ready 12 && gh pr ready 13", page_only=True, page_spend=_rb_whole_deadline)
+    if world.clock < RB_BUDGET - 1e-6:
         return False, "scope: the first page read should spend the whole %d s budget, got grants %r and a clock at %s" % (
             RB_BUDGET, world.page_grants, world.clock)
     if world.page is None:
@@ -846,11 +842,11 @@ LOG_CHECKS = LOG_CHECKS + ((RB_MCP_LABEL, rb_case_hook_mcp_slow_page_is_not_read
 
 
 # ---- Ruling 59a (owner, 20:56 CST Dec 2 2026, "approved"): the call's budget is the kill row less the cleanup row, and the first page
-# read is granted that budget less the 10 s hold-back. Ruling 58b ("approving this for now with follow ups/re-check as a debt") is the
+# read is granted all of it: nothing is held back (owner, 03:38 CST Dec 23 2026). Ruling 58b ("approving this for now with follow ups/re-check as a debt") is the
 # kill row these rows came from. Each case reads the rows through limits.limit, so no case pins a number. Each judge is one fresh hook
 # process on the synthetic clock: nothing sleeps.
 
-RB_B1_LABEL = "ready-budget: the first page read is granted the kill row less the cleanup row, less the 10 s hold-back (ruling 59a)"
+RB_B1_LABEL = "ready-budget: the first page read is granted the whole of the kill row less the cleanup row (ruling 59a)"
 RB_B2_LABEL = ("ready-budget: a page read of 100 s with no transcript is allowed, which closes the slow-page-read debt "
                "(ruling 59a)")
 RB_B2_CONTROL_LABEL = "ready-budget: a page read past the derived budget is refused unknown (control, ruling 59a)"
@@ -865,11 +861,10 @@ def rb_case_budget_is_kill_less_cleanup():
     world = _rb_run("gh pr ready 12", page_only=True, page_spend=_rb_fast)
     if not world.page_grants:
         return False, "scope: no page read reached the fake, so no grant is read"
-    want = _rb_kill_less_cleanup() - RB_CLEANUP
-    if not _rb_grant_is(world.page_grants[:1], want):
-        return False, "the first page read was granted %s s, want %s s: the kill row less the cleanup row, less the 10 s hold-back" % (
-            world.page_grants[:1], want)
-    return True, "the first page read was granted %s s: the kill row less the cleanup row, less the 10 s hold-back" % (want,)
+    if not _rb_grant_is(world.page_grants[:1], RB_BUDGET):
+        return False, "the first page read was granted %s s of a %d s budget with none spent: part of it is held back" % (
+            world.page_grants[:1], RB_BUDGET)
+    return True, "no part of the %d s budget is held back from the first page read" % RB_BUDGET
 
 
 def rb_case_slow_no_transcript_read_allowed():

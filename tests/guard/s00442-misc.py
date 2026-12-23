@@ -90,12 +90,10 @@ GHROLL = os.path.join(ROOT, "ghroll")      # one check: the all-jobs-passed roll
 GHPASSCHK = os.path.join(ROOT, "ghpasschk")  # one check named checks, green, and no all-jobs-passed rollup
 GHCWD = os.path.join(ROOT, "ghcwd")        # green, but only for a call run inside the folder `ctxrepo`
 WFREPO = os.path.join(ROOT, "wfrepo")      # a folder that holds one workflow file
-GHSLOW = os.path.join(ROOT, "ghslow")      # green, but every call takes longer than the guard waits
-HANG_MARGIN_S = 3      # what a read may run past MERGE_READ_TIMEOUT: process start and the kill landing
-HANG_CEILING_S = 45    # the most MERGE_READ_TIMEOUT plus its margin may be: well inside the guard hook's timeout
+GHSLOW = os.path.join(ROOT, "ghslow")      # green, but the calls together take over 25 s
 HOOK_BUDGET_S = 60     # the hook's own time budget
 GHWARM = os.path.join(ROOT, "ghwarm")      # green, each call as slow as a real gh measured locally
-GHHANG = os.path.join(ROOT, "ghhang")      # green, but every call never answers at all
+GHHANG = os.path.join(ROOT, "ghhang")      # green, but every call is silent past a short window, then answers
 GHBLANK = os.path.join(ROOT, "ghblank")    # green checks, a base that reads as empty
 GHSTATPEND = os.path.join(ROOT, "ghstatpend")  # a green check run, and one commit status still pending
 GHSTATRED = os.path.join(ROOT, "ghstatred")    # a green check run, and one commit status failed
@@ -1039,7 +1037,7 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     wait (a realistic `gh` latency, or a stand-in for a `gh` that never answers at all).
 
     `delay` whole seconds run before the answer. The merge guard's real subprocess.run carries a real
-    timeout (MERGE_READ_TIMEOUT). A mutant that shrinks it would race an instant answer instead of
+    timeout on each read. A mutant that shrinks it would race an instant answer instead of
     losing to it: Python's timeout
     clock starts only once communicate() itself runs, and a busy runner can delay THAT call long
     enough for an already-finished child to be read back with no TimeoutExpired at all, whatever
@@ -1276,24 +1274,13 @@ def build_fixtures():
     make_fake_gh(GHRUNNONE, "main", others=batch_other(runs=[{"name": "ci-checks", "status": "queued", "conclusion": None}]))
     make_fake_gh(GHRUNDONE, "main", others=batch_other(("checks", "pass"), runs=[{"name": "ci-checks", "status": "completed", "conclusion": "success"}]))
     make_fake_gh(GHRUNIGNORED, "main", others=batch_other(("checks", "pass"), runs=[{"name": "sync", "status": "in_progress", "conclusion": None}]))
-    # merge.py's shared_deadline splits one budget across the read's calls (c53: four on REST: the pull request, the check
-    # runs, the commit statuses, the workflow runs), so a delay only a little past the per-call figure that used to be the
-    # cutoff no longer exhausts it. 20s per call outruns the whole shared budget on its own, whichever call absorbs the
-    # time: keep it above MERGE_READ_TIMEOUT.
-    make_fake_gh(GHSLOW, "main", delay=20)
+    # head_read makes four REST calls or more (c53). 7 s each is far under the silence window of a hook read, and together over 25 s.
+    make_fake_gh(GHSLOW, "main", delay=7)
     # 3.5s per call stands in for real gh latency (3.0-3.9s, measured on Windows for gh's GraphQL calls): nowhere near a hang.
-    # c53: the read makes four REST calls, 4 * 3.5s = 14s, which fits the 25s MERGE_READ_TIMEOUT (the slowest measured call, 3.9s,
-    # makes 15.6s). The latency of a REST call is unmeasured, so the figure stays the measured one.
     make_fake_gh(GHWARM, "main", delay_s=3.5)
-    # A `gh` that never answers at all. MEASURED on Windows: this fake is a `.cmd`, so the
-    # process subprocess.run actually kills on timeout is cmd.exe, never the ping (or python)
-    # it spawned for the wait -- Windows hands that child a full set of inherited handles
-    # REGARDLESS of its own `>nul 2>&1` redirection, so the real captured pipe stays open and
-    # communicate() blocks for the WHOLE configured wait, not just until the kill. One gh call
-    # is all head_read ever attempts before an exception ends the read (see merge_hang_timeout_case
-    # below), so 10s bounds the real wait on this fixture's worst case here, and bounds it far
-    # more tightly still on a platform (POSIX CI) where the kill lands cleanly.
-    make_fake_gh(GHHANG, "main", delay=10)
+    # Each call says nothing for 4.5 s and then answers green: past the 1 s window of section 16449's short copy. The calls together
+    # stay under 25 s, so a guard that waits them out allows the merge.
+    make_fake_gh(GHHANG, "main", delay_s=4.5)
     make_fake_gh(GHEMPTY, "main", checks=[], runs=[])
     make_fake_gh(GHCWD, "main", cwd_name="ctxrepo")
     make_fake_gh(GHSTATPEND, "main", statuses=[{"name": "deploy", "bucket": "pending", "link": ""}])
@@ -1416,12 +1403,12 @@ def build_fixtures():
     make_fake_gh(ARCHINC_PULLS404, "main", repos=arch_pair(qmax={"pulls_error": ["all", "missing"]}))
     make_fake_gh(ARCHINC_REPO403, "main", repos=arch_pair(qmax={"repo_error": "forbidden"}))
     make_fake_gh(ARCHINC_COMPARE403, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "forbidden"}}))
-    # Each compare of q_max sleeps 13s, under MERGE_READ_TIMEOUT (25s) alone. The two branches are behind main, so a
-    # read that runs both sums past one budget. A delay on every call would stretch the run past a minute.
+    # Each compare of q_max sleeps 13s. The two branches are behind main, so a read that runs both takes over 25 s in all, with
+    # no one call silent for long. A delay on every call would stretch the run past a minute.
     make_fake_gh(ARCHINC_SLOW, "main", repos=arch_pair(qmax={
         "compares": {"main..." + ARCH_SLOW_A: "behind", "main..." + ARCH_SLOW_B: "behind"}, "compare_delay_s": 13}))
-    # One read budget runs across the slug draft's containment read and the branch read after it. Each compare of q_max
-    # sleeps 13s, under MERGE_READ_TIMEOUT (25s) alone. The draft's head is behind main, so only the branch read can refuse.
+    # The slug draft's containment read, then the branch read, each 13s: over 25 s together. The draft's head is behind main,
+    # so only the branch read can refuse.
     make_fake_gh(ARCHDRAFT_SLOW, "main", repos=arch_pair(qmax={
         "others": [dict(slug_head, draft=True)],
         "compares": {"main..." + slug_head["head"]: "behind", "main..." + ARCH_BRANCH: "ahead"}, "compare_delay_s": 13}))
