@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T02:09:46-06:00",
+ "id": "records-page-text-says-merge-rewrites",
+ "title": "A child repo's records page says the merge tool rewrites it at each merge",
+ "why": "Banchi's records page on its pages branch (banchi PR 1225) still says so, and the banchi lane says that is now wrong for banchi.",
+ "note": "The text is said to come from lint/hook_catalog.py. Relayed banchi coordinator report; neither it nor the Resource Manager checked it, and no prior work was searched.",
+ "source": "Message from the Resource Manager (local_cfb9b242), 02:09 CST Dec 23."
+}
