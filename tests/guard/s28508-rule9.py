@@ -111,10 +111,9 @@ add("floor step-up: reviewer Round 3 of 3 on sonnet is allowed", "allow",
 add("floor step-up: reviewer Round 3 of 3 on opus is denied (the grant is per spawn, not standing)", "deny",
     "agent-model-cap", tool="Agent", prompt="Round 3 of 3. Re-check the diff.",
     model="claude-opus-5-5", subagent_type="reviewer")
-# A granted fourth pass steps a reviewer up to its row's model, sonnet, as the third pass does. The row is read from the rules
-# file's checkout, and the default config holds no pointer, so the case names MERGECFG (its rules file points at this checkout).
-add("floor step-up: reviewer Round 4 of 3 with no model is allowed (the fill gives its sonnet row)", "allow", config=MERGECFG,
-    tool="Agent", prompt="Round 4 of 3. Re-check the diff.", subagent_type="reviewer")
+# There is no reviewer round 4 (decision hold-unsafe-after-round-3), so the spawn is refused.
+add("floor step-up: reviewer Round 4 of 3 with no model is denied (there is no round 4)", "deny", STEP_UP, config=MERGECFG,
+    tool="Agent", prompt="Round 4 of 3. Re-check the diff.", subagent_type="reviewer", carries="no reviewer round 4")
 add("floor step-up: builder Try 2 of 3 on sonnet is allowed", "allow",
     tool="Agent", prompt="Try 2 of 3. Continue the fix.", model="sonnet", subagent_type="builder")
 # The builder marker is the `Round N of 3` line (plan o13 group 9: a review and its fix is a round). A builder's old

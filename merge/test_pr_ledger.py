@@ -409,17 +409,15 @@ class NextActShapes(LedgerCase):
                 self.assertEqual(act, act_want, f"control: #7's record has {len(rounds)} failed round(s), so {act_want} is owed:\n{out}")
                 self.assertFalse(red, f"{act_want} has waited 1000 h, and it has no age limit, so its line reads RED:\n{out}")
 
-    def test_a_granted_round_4_at_1000_h_is_not_red(self):
+    def test_an_old_log_with_a_round_four_reads_new_pull_request(self):
         grant = ("Grant: #7, item 444 a, owner, 2026-11-10 12:00 CST",)
-        # Ruling own-572-a-ledger-by-age-only (23:10 CST Nov 15) gives every lane act no age limit. A passing granted round ends
-        # the review, so the fixture ends in a FAIL: a failed final round owes its net value and reads open, and its lane
-        # act has no limit. A grant parses only with its granted round recorded.
-        rounds = tm.REVIEW_FAILED_THREE + ("Round 4: reviewer, opus, FAIL",)
+        # An old log with a round 4 reads open and owes no round. A new pull request has no age limit (ruling own-572-a-ledger-by-age-only).
+        rounds = tm.REVIEW_FAILED_THREE + ("Round 4: reviewer, opus, PASS",)
         out = self.reviewed(LedgerHost([pull(7)], comments=[record(7, 1000, rounds=rounds, grant=grant)]))
-        self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} open: ", "control: #7's record does not read open at the live head")
+        self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} open: ", "#7's old log with a round 4 does not read open")
         act, red = self.next_act(out, 7)
-        self.assertEqual(act, "lane round 4", f"control: #7's record has a Grant line and round 4 recorded, so round 4 is the act:\n{out}")
-        self.assertFalse(red, f"#7's lane round 4 has waited 1000 h, and it has no age limit, so its line reads RED:\n{out}")
+        self.assertEqual(act, "new pull request", f"#7's old log with a round 4 owes no round, so its act is a new pull request:\n{out}")
+        self.assertFalse(red, f"#7's new pull request act has no age limit, so its line reads RED:\n{out}")
 
     def test_a_done_record_with_no_lint_at_1000_h_reads_lane_lint_and_not_red(self):
         out = self.reviewed(LedgerHost([pull(7, hours_ago=1100)], comments=[record(7, 1000)]))

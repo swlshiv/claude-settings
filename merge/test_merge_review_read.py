@@ -355,16 +355,6 @@ class ReviewPassEndsChange(unittest.TestCase):
         self.assertIn("round 3 is FAIL", why, f"the why does not say that round 3 is FAIL: {why!r}")
         self.assertIn("design reviewer", why, f"the why does not name the design reviewer: {why!r}")
 
-    def test_a_failed_granted_round_four_with_a_design_fail_and_a_fix_pass_stays_open_and_does_not_read_as_passed(self):
-        # the granted top round's reviewer line is FAIL, so a PASS fix check and a design reviewer FAIL must not make the why call round four passed
-        rounds = (*REVIEW_FAILED_THREE, "Round 4: reviewer, opus, FAIL", "Round 4: design-reviewer, opus, FAIL")
-        text = record_text(rounds=rounds, net="not owed", fix=(fix_verifier_line(),), grant=(f"Grant: {REVIEW_GRANT_TEXT}",))
-        state, why = record_verdict(self, text)
-        self.assertEqual(state, "open", f"a failed granted round four with a design reviewer FAIL must keep a change open: {why!r}")
-        self.assertNotIn("round 4 passed", why, f"the why calls round 4 passed, but its reviewer line is FAIL: {why!r}")
-        self.assertIn("round 4 is FAIL", why, f"the why does not say that round 4 is FAIL: {why!r}")
-        self.assertIn("design reviewer", why, f"the why does not name the design reviewer: {why!r}")
-
     def test_a_fix_pass_with_a_design_fail_on_a_change_stays_open_and_names_the_design_reviewer(self):
         rounds = ("Round 1: reviewer, sonnet, PASS", "Round 1: design-reviewer, opus, FAIL")
         state, why = fix_state(self, REVIEW_FIX_PASS, rounds=rounds, net="not owed")

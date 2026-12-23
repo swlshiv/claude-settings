@@ -252,9 +252,9 @@ role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line is all
            "Round 2 of 3. Re-check the diff.")
 role_model_allow("role-model: reviewer on sonnet with a Round 3 of 3 line is allowed", "reviewer", "sonnet",
            "Round 3 of 3. Re-check the diff.")
-# A reviewer's row is sonnet, so a sonnet spawn sits at its row whatever its round line names.
-role_model_allow("role-model: reviewer on sonnet with a Round 4 of 3 line is allowed (its row is sonnet)",
-           "reviewer", "sonnet", "Round 4 of 3. Re-check the diff.")
+# There is no reviewer round 4, so a sonnet spawn at its row is refused too.
+add("role-model: reviewer on sonnet with a Round 4 of 3 line is denied (there is no round 4)", "deny", "roles-third-round-steps-up",
+    config=ROLE_REAL_CFG, **role_input("reviewer", "sonnet", "Round 4 of 3. Re-check the diff."))
 # The row reads a round line on line three too: the same scan the step-up reads.
 role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line three is allowed", "reviewer", "sonnet",
            "Check the diff.\nThe lane is c204.\nRound 2 of 3. Re-check the diff.")
@@ -2917,9 +2917,6 @@ add("prior-work: a record-writer spawn whose none found for its words is allowed
 
 
 
-
-role_model_allow("role-model: reviewer on sonnet with a granted Round 4 of 3 line is allowed",
-           "reviewer", "sonnet", "Round 4 of 3. Re-check the diff.")
 
 
 role_model_allow("role-model: round 1 row: a record whose reviewer round 1 row names sonnet lets a round 1 reviewer run sonnet",
