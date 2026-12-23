@@ -13926,11 +13926,12 @@ class DraftReady(CloudSession):
         sh(self.other, "git", "push", "-q", "origin", f"origin/main:refs/heads/{name}")  # a base other than the default, at main's tip
         self.host.batch_pulls[101]["base"] = name
 
-    def busy_wait_with_quick_checks(self, checks_state="pass", touched="in_progress", checks_read=None, base=None):
+    def busy_wait_with_quick_checks(self, checks_state="pass", touched="in_progress", checks_read=None, base=None, per_cpu=9.0):
         """wait_with_quick_checks on a Mac over the Busy limit: the load reads 9.0 per CPU against a limit of 4.0, and the CPU wait is a
         recorder. `touched` is the status of the lane-touched-tests row (in_progress: the draft run is not finished; completed: it passed).
         `checks_read` replaces the host's read of the `checks` run (Host.draft_ready_rows), for a case that names its answer.
         `base` names another base for the lane's pull request, for a case that runs on one (point_lane_at_base).
+        `per_cpu` under the limit of 4.0 makes it an idle Mac.
         -> (rc, text in print order, the ready checks' ci-job calls, the caller of each CPU wait, the events of the run)."""
         self.ready_checks_on_main()
         self.draft_run_rows_on_lane_draft([draft_row("touched", status=touched)], workflow=True)
@@ -13942,7 +13943,7 @@ class DraftReady(CloudSession):
             self.host.draft_ready_rows = checks_read
         events = []
         waits = cpu_wait.Recorder(events)
-        load_stand_in(self, per_cpu=9.0, limit=4.0)
+        load_stand_in(self, per_cpu=per_cpu, limit=4.0)
         with cpu_wait.patched(waits), self.ready_check_answers(checks_state, events=events) as ran:
             rc, out = self.ready_text()
         return rc, out, ran, waits.callers, events
@@ -14208,7 +14209,7 @@ def unit_failed_line(name):
     return f"FAIL: {name} (merge.test_merge.TouchesRead.{name})"
 
 
-READY_SHA = "e" * 40  # the head the draft_ready_rows and draft_ready_covered cases read
+READY_SHA = "e" * 40  # the head the draft_ready_rows and draft_ready_read cases read
 
 class ReadyRunsHost(merge.Host):
     """The real Host with the reads the ready rows make scripted: `runs` answers the workflow runs of a head (`runs_of`: sha -> runs),
