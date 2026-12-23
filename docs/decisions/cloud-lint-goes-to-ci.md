@@ -4,7 +4,7 @@ Question: what does a cloud session do for the lint of its head?
 
 ## The ruling
 
-Owner, 01:04 CST Dec 23, 2026 (ruling `own-cloud-lint-goes-to-ci`), typed "1000% agreed" to "So the fix is for cloud sessions to always send the lint to CI."
+Owner, 01:04 CST Dec 23, 2026 (ruling `own-cloud-lint-goes-to-ci`), typed in the cloud parity lane's chat "1000% agreed" to "So the fix is for cloud sessions to always send the lint to CI."
 
 A cloud session never runs or waits on `merge <pr> --lane-lint` where CI can prove the head. It reads its pull request's CI run.
 
@@ -12,10 +12,10 @@ A cloud session never runs or waits on `merge <pr> --lane-lint` where CI can pro
 - There `merge --lane-lint` stops after its first disk read: no CPU wait, worktree, lint or comment, and a non-zero exit. This covers a ref target, a mutation test diff, `--touched-tests` and `--lint-unknown-ok` (`merge/merge_lane_lint.py` `refuse_cloud_lint`).
 - Under `"none"`, or with no such job, the cloud session lints, since the lint is the only proof there.
 - A config or workflow read that fails is unknown: no lint runs and no pass is claimed.
-- A `hooks/mutate_*` diff goes to CI in the cloud: the queue run holds the full mutation job (with no merge queue, the ready run does).
+- A `hooks/mutate_*` diff goes to CI in the cloud: the queue run holds the full mutation job (flag `mutation_report` of `.github/scripts/ci-scope.sh`). With no merge queue the ready run is to hold it (unmeasured).
 - Known limit: `ready_batch_numbers` (`merge/merge.py`) takes a reviewed draft only with a lint PASS, so a cloud lane's draft joins no batch hint.
 
-Session pick after a refuter, not the owner's words: on a base with a merge queue a computer owes no routine full lane lint, since the PASS lifts no pending run there. The lint stays an optional tool. A `hooks/mutate_*` diff keeps it on a computer (page item 463 a).
+Session pick after a refuter, not the owner's words: on a base with a merge queue a computer owes no routine full lane lint, since the PASS lifts no pending run there. The lint stays an optional tool. A `hooks/mutate_*` diff keeps it on a computer (page item 463 a, recorded in decision `lanes-run-no-full-ci-job`).
 
 Check: `merge/test_merge_lane_mutate.py` class `CloudLaneLint`
 Kind: process
