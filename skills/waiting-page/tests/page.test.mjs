@@ -17065,13 +17065,47 @@ async function askStatus(page, store, n) {
   await frameWait(page, 3);
   return sent;
 }
-// The Open items list the artifact page draws from the same data, with no build info, as the status file carries none.
-async function artifactOpenItems(t, data) {
-  const block = `<!-- roadmap:data -->\n<script>window.ROADMAP_DATA = ${JSON.stringify(data)}; window.ROADMAP_BUILD = null;</script>`;
+// The text of each part the artifact page draws from a block holding these two globals.
+async function artifactParts(t, data, build, parts) {
+  const block = `<!-- roadmap:data -->\n<script>window.ROADMAP_DATA = ${JSON.stringify(data)}; window.ROADMAP_BUILD = ${JSON.stringify(build)};</script>`;
   const page = await open(t, { pageHtml: html.replace("<!-- roadmap:data -->", () => block) });
   await openStatus(page);
-  return shown(page, "#svOpen");
+  return Promise.all(parts.map((part) => shown(page, part)));
 }
+
+// The status file's `build` key: the fields of ROADMAP_BUILD the tab draws (skills/roadmap/test_build.py drawn_by_the_tab).
+const HOSTED_BUILD = {
+  builtAt: "2026-11-01T18:00:00+00:00",
+  panels: [{ name: "Steps", home: "origin/roadmap, roadmap/data", read: "abc1234" }, { name: "Merges", home: "origin/main", read: "def5678" }],
+  landed: {},
+  stalled: { why: null, steps: [{ id: "stuck", fix: "todo" }], paused: [], badPause: [], items: [{ n: 7, lane: "lane-gone" }], itemsWhy: null },
+  live: {
+    read: "2026-11-01T17:55:00Z", skipped: [], ledgerAt: "2026-11-01T17:54:00Z", ledgerWhy: null, laneWhy: null,
+    threads: null, threadsWhy: "unknown (thread titles are not published)",
+    pulls: [{ number: 11, title: "Open pull kestrel", branch: "lane/heron", draft: false, checks: "green", act: "merge it", owner: "coordinator", ageHours: 2, red: false }],
+    branches: [{ name: "lane/osprey", updatedAt: "2026-11-01T12:00:00Z" }],
+    landedPulls: [{ number: 10, title: "Merged pull plover", merged: true, mergedAt: "2026-11-01T16:00:00Z" }],
+  },
+};
+
+test("hosted page: a status file with the build key draws work in progress, recently landed, stalled steps and read times as the artifact page does", async (t) => {
+  const data = { ...HOSTED_STEPS, steps: { ...HOSTED_STEPS.steps, stuck: { title: "Stalled step wren", status: "doing", order: 1, updatedAt: "2026-10-27T00:00:00Z" } } };
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  store.status = { ...data, build: HOSTED_BUILD };
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
+  const parts = [".sv-head", "#svWip", "#svLanded", "#svOpen"];
+  const hosted = await Promise.all(parts.map((part) => shown(page, part)));
+  const artifact = await artifactParts(t, data, HOSTED_BUILD, parts);
+  assert.match(artifact[1], /1 stalled[\s\S]*Stalled step wren/, "setup: the artifact page draws no stalled step");
+  assert.match(artifact[2], /Merged pull plover/, "setup: the artifact page draws no landed pull");
+  parts.forEach((part, i) => assert.equal(hosted[i], artifact[i], part + " differs from the artifact page's for the same data"));
+  // Thread titles are not published, so the thread list is not read, never empty.
+  await page.locator("#svWip details.live > summary").click();
+  const live = await shown(page, "#svWip details.live");
+  assert.match(live, /threads unknown/i, "the hosted tab does not say the threads are not known");
+  assert.doesNotMatch(live, /No thread is open/, "the hosted tab says no thread is open, though none was read");
+});
 
 test("hosted page: the Status tab reads GET /status at its first opening, once, and draws it as the artifact page draws the same data", async (t) => {
   const store = hostStore({ view: viewOf({ items: [DECISION] }) });
@@ -17083,8 +17117,8 @@ test("hosted page: the Status tab reads GET /status at its first opening, once, 
   const first = store.statusSeen[0];
   assert.deepEqual([first.method, first.addr, first.key, first.status], ["GET", HOST_ADDR, "Bearer " + HOST_KEY, 200], "the status read is not a GET for the block's address with the stored key");
   assert.ok(await holds(page, () => document.getElementById("svOpen")?.innerText.includes("heron")), "the tab does not draw the step the status file holds");
-  assert.equal(await shown(page, "#svOpen"), await artifactOpenItems(t, HOSTED_STEPS), "the hosted Open items list differs from the artifact page's list for the same data");
-  // The status file carries no build info, so the two other lists are not read, never empty.
+  assert.equal(await shown(page, "#svOpen"), (await artifactParts(t, HOSTED_STEPS, null, ["#svOpen"]))[0], "the hosted Open items list differs from the artifact page's list for the same data");
+  // A status file with no `build` key, as an older one, tells nothing about the two other lists, so they are not read, never empty.
   for (const part of ["#svWip", "#svLanded"]) {
     assert.match(await shown(page, part), /not read/i, part + " does not say it was not read");
     assert.doesNotMatch(await shown(page, part), FALSE_EMPTY, part + " says a list is empty, though nothing read it");

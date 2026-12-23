@@ -5624,7 +5624,9 @@ class BlockOnly(Fixture):
         got.pop("builtAt"), want.pop("builtAt")  # the build time differs between the two builds
         self.assertEqual(got, want)
         status, _ = self.status_from_main()
-        self.assertEqual(json.loads(status), data, "--status-json wrote other data than render_block embeds")
+        got = json.loads(status)
+        got.pop("build", None)  # the build information, pinned by StatusJsonBuild
+        self.assertEqual(got, data, "--status-json wrote other data than render_block embeds")
 
     def test_no_record_branch_bakes_null_data_and_says_why(self):
         self.on_main()
@@ -5702,11 +5704,12 @@ class StatusJson(Fixture):
         # Two clocks hours apart: a build time in the file would make the two runs write different bytes.
         with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T10:00:00Z")):
             first_text, _ = self.status_from_main()
-        first = self.status.read_bytes()
         self.status.unlink()
         with mock.patch.object(build, "datetime", fixed_clock("2026-12-11T16:30:00Z")):
             self.status_from_main()
-        self.assertEqual(self.status.read_bytes(), first, "two runs on one store wrote different bytes")
+        # build.builtAt is the one value that follows the clock: the tab draws it as the time the page was read.
+        timeless = lambda text: re.sub(r'"builtAt": "[^"]*"', '"builtAt": ""', text)
+        self.assertEqual(timeless(self.status.read_text(encoding="utf-8")), timeless(first_text), "two runs on one store wrote different bytes")
         self.assertIn("c1", json.loads(first_text)["steps"], "the status file holds no steps, so the order check would pass")
         self.assertEqual(unsorted_keys(first_text), [], "the status file does not sort its keys at every level")
 
@@ -5771,8 +5774,133 @@ class StatusJson(Fixture):
         block = self.out.read_text(encoding="utf-8")
         data = baked(block, "window.ROADMAP_DATA = ")
         self.assertEqual(data["steps"]["c1"], STEP, "the block holds no step, so the equality below would pass on two empties")
-        self.assertEqual(json.loads(self.status.read_text(encoding="utf-8")), data, "the two outputs carry different data")
+        got = json.loads(self.status.read_text(encoding="utf-8"))
+        got.pop("build", None)  # the build information, pinned by StatusJsonBuild
+        self.assertEqual(got, data, "the two outputs carry different data")
         self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the build wrote the page")
+
+
+def only(row, *keys):
+    return {k: row[k] for k in keys if k in row}
+
+
+def drawn_by_the_tab(info):
+    """The fields of ROADMAP_BUILD that the Status tab draws (skills/waiting-page/page.html), named one by one: the allow list
+    for the status file's `build` key. Thread titles and session rows are not in it. live.threadsWhy is judged apart."""
+    live, stall = info["live"], info["stalled"]
+    out_live = only(live, "read", "skipped", "ledgerAt", "ledgerWhy", "laneWhy")
+    if "pulls" in live:
+        out_live["pulls"] = [only(r, "number", "title", "draft", "url", "branch", "checks", "act", "actWhy", "owner", "ageHours", "red")
+                             for r in live["pulls"]]
+        out_live["branches"] = [only(r, "name", "updatedAt") for r in live["branches"]]
+        out_live["landedPulls"] = None if live["landedPulls"] is None else [
+            only(r, "number", "title", "url", "mergedAt", "merged") for r in live["landedPulls"]]
+    out_stall = only(stall, "why", "paused", "itemsWhy")
+    out_stall["steps"] = None if stall["steps"] is None else [only(r, "id", "fix") for r in stall["steps"]]
+    out_stall["badPause"] = [only(r, "id", "why") for r in stall["badPause"]]
+    out_stall["items"] = None if stall["items"] is None else [only(r, "n", "lane") for r in stall["items"]]
+    return {"builtAt": info["builtAt"], "panels": [only(r, "name", "home", "read") for r in info["panels"]],
+            "landed": info["landed"], "stalled": out_stall, "live": out_live}
+
+
+OWN_SLUG = "acme/widgets"
+UNDRAWN = "UNDRAWN-SENTINEL"  # stands in every value the tab does not draw, so one search of the file finds a leak
+
+
+class StatusJsonBuild(Fixture):
+    """--status-json also writes, under `build`, the parts of ROADMAP_BUILD the Status tab draws. The file is committed to a
+    public repo, so it takes those fields by name and nothing else."""
+
+    def setUp(self):
+        super().setUp()
+        slug = mock.patch.object(build, "github_slug", return_value=OWN_SLUG)
+        slug.start()
+        self.addCleanup(slug.stop)
+        self.commit_step("stuck", status="doing", title="A stalled step")
+
+    def live_file(self, pulls=(), landed=()):
+        pull = {"number": 1, "title": "Own pull", "branch": "lane/c1", "draft": False, "checks": "green",
+                "url": "https://github.com/%s/pull/1" % OWN_SLUG, "head": "a" * 40, "extraPull": UNDRAWN}
+        merged = {"number": 2, "title": "Own merged pull", "branch": "c1", "merged": True, "mergedAt": iso_ago(60),
+                  "url": "https://github.com/Acme/Widgets/pull/2", "extraLanded": UNDRAWN}
+        self.write_live({
+            "readAt": iso_ago(1), "extraLive": UNDRAWN,
+            "pulls": [pull, *pulls], "landedPulls": [merged, *landed],
+            "branches": [{"name": "lane/c9", "updatedAt": iso_ago(90), "extraBranch": UNDRAWN}],
+            "threads": [{"title": "Private chat title " + UNDRAWN, "state": "working"}],
+            "sessions": [session_row("session-" + UNDRAWN, "running", "cs-repo:acme/private-" + UNDRAWN, "cs-step:elsewhere")],
+            "keepSessions": [{"id": "session-kept", "reason": UNDRAWN}],
+            "items": [{"n": 7, "status": "open", "home": UNDRAWN, "lane": "lane-gone", "owner": UNDRAWN}],
+            "ledger": {"readAt": iso_ago(1), "rows": [dict(ledger_row(1, "merge it"), extraRow=UNDRAWN)]},
+        })
+
+    def both_outputs(self):
+        """(the block's ROADMAP_BUILD, the block's ROADMAP_DATA, the status file's text) of one build."""
+        self.on_main()
+        code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out), "--status-json", str(self.status),
+                              "--live", str(self.live))
+        self.assertIn(code, (0, 1, None), out)  # 1: the build writes, and reports the stalled step the fixture holds
+        block = self.out.read_text(encoding="utf-8")
+        return (baked(block, "window.ROADMAP_BUILD = "), baked(block, "window.ROADMAP_DATA = "),
+                self.status.read_text(encoding="utf-8"))
+
+    def build_key(self, text):
+        got = json.loads(text)
+        self.assertIn("build", got, "the status file holds no build information")
+        return got["build"]
+
+    def test_status_file_holds_under_build_what_the_tab_draws_and_keeps_the_roadmap_keys(self):
+        self.live_file()
+        info, data, text = self.both_outputs()
+        want = drawn_by_the_tab(info)
+        self.assertTrue(want["stalled"]["steps"] and want["stalled"]["items"] and want["landed"] and want["live"]["pulls"]
+                        and want["live"]["landedPulls"] and want["live"]["branches"], "setup: a drawn part is empty: %r" % want)
+        got = self.build_key(text)
+        why = got["live"].pop("threadsWhy", None)
+        self.assertIsNone(got["live"].pop("threads", None), "the status file holds a thread list")
+        self.assertTrue(isinstance(why, str) and why.startswith("unknown"), "the status file does not say why threads are not read: %r" % why)
+        self.assertEqual(got, want, "the status file's build differs from the drawn fields of ROADMAP_BUILD")
+        rest = json.loads(text)
+        del rest["build"]
+        self.assertEqual(rest, data, "the roadmap's own top-level keys moved")
+
+    def test_status_file_takes_no_field_the_tab_does_not_draw(self):
+        # Unknown fields at each level of ROADMAP_BUILD, beside the session rows and thread titles the live file carries.
+        self.live_file()
+        real_info, real_stalled = build.build_info, build.stalled
+
+        def info_with_more(*args):
+            info = real_info(*args)
+            info["extraTop"] = UNDRAWN
+            info["panels"] = [dict(p, extraPanel=UNDRAWN) for p in info["panels"]]
+            return info
+
+        def stalled_with_more(*args):
+            block = real_stalled(*args)
+            block["extraStalled"] = UNDRAWN
+            for part in ("steps", "items"):
+                block[part] = [dict(r, extraStallRow=UNDRAWN) for r in block[part]]
+            return block
+
+        with mock.patch.object(build, "build_info", info_with_more), mock.patch.object(build, "stalled", stalled_with_more):
+            info, _, text = self.both_outputs()
+        self.assertEqual((info["extraTop"], info["stalled"]["extraStalled"], info["live"]["pulls"][0]["extraPull"]),
+                         (UNDRAWN,) * 3, "setup: the unknown fields did not reach ROADMAP_BUILD")
+        self.build_key(text)
+        self.assertNotIn(UNDRAWN, text, "a value the tab does not draw reached the status file")
+        for key in ("laneSessions", "liveRows", "sessionSteps", "laneTags", "pageItems", "keepSessions", "records", "health", "ready"):
+            self.assertNotIn('"%s"' % key, text, "the status file holds %s" % key)
+
+    def test_status_file_skips_a_pull_row_that_names_another_repo(self):
+        url = "https://github.com/acme/private-thing/pull/%d"
+        self.live_file(pulls=[{"number": 3, "title": "Elsewhere open", "url": url % 3}],
+                       landed=[{"number": 4, "title": "Elsewhere merged", "branch": "x", "merged": True, "url": url % 4}])
+        info, _, text = self.both_outputs()
+        self.assertEqual([r["number"] for r in info["live"]["pulls"]], [1, 3], "setup: the other repo's row did not reach ROADMAP_BUILD")
+        live = self.build_key(text)["live"]
+        self.assertEqual([r["number"] for r in live["pulls"]], [1], "an open pull of another repo is in the status file")
+        self.assertEqual([r["number"] for r in live["landedPulls"]], [2], "a merged pull of another repo is in the status file")
+        self.assertNotIn("private-thing", text, "the status file names another repo")
 
 
 class ForkRecord(Fixture):
