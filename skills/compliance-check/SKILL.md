@@ -69,6 +69,15 @@ network. Mark each of them `unknown`, never pass or fail. Defer CI shape that th
 to the `ci-hygiene` skill, and docs staleness to the `fresh-prose` skill. Name the skill and its top finding, and do
 not repeat its steps.
 
+### The strict command
+
+`python3 <parent>/lint/compliance_probes.py strict <child root>` runs every probe but `scorecard`, and the copy
+probe, in one call (decision `strict-run`). It sets the base from the child's `origin/main` and reads `hooks`
+on the parent. It prints one line per miss and per unknown, then a last line with the child and parent commits.
+`strict: fail` exits 1: a gap, `not rolled out`, `partial`, a copy, no workflow, or an exemption the child
+wrote for itself. `strict: unknown` exits 2. It writes no file. It cannot pass a repo yet: it does not read the
+hand rows or the CI audit.
+
 ## 4. Scorecard
 
 One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Words, Supersede, CI, Test-pick and the Caution listing:

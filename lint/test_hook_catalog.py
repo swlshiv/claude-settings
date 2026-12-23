@@ -67,7 +67,7 @@ they use. Interface the generator must meet. One home: the same generator, no se
   a missing or stale page, or a problem, is exit 1 and names the page or the offender. `--print`
   stays the catalog page only (R7). F18, F19, F26 and F27 publish with a no-argument run.
 - Merge-time rebuild. The shared merge tool (merge/merge.py,
-  cases in merge/test_merge.py, class RecordsRebuild) rewrites the records page on the pull request
+  cases in merge/test_merge_records.py, class RecordsRebuild) rewrites the records page on the pull request
   head before it merges, the way it claims record numbers. So a pull request need not carry a fresh
   page. `--check` is mode-aware, as the stamp engine's check is (onDefaultBranch): on a waived run, a
   pull request run (GITHUB_BASE_REF set, or GITHUB_REF under refs/pull/) or a dispatched run of a branch

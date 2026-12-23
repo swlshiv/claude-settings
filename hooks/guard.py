@@ -184,15 +184,15 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        could not run. Another ready PR's CI holds no merge. `--auto` too.
   merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the
                        standing role is the hat lease the session holds, which the merge tool reads, so the flag is
-                       refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
-                       get_session record (read from the transcript) to show a cs-build:lane tag, a `--step` that is a
-                       cs-step tag of that record, and a cs-repo tag for swlshiv/claude-settings. Read inside wrappers
-                       (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a session whose own
-                       record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
-                       one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
-                       step is a cs-step tag of that record and the pull request's head is that step's lane branch
-                       (a pull request read that fails refuses). A lane of another repo is not judged. A session is also a
-                       lane, with no tag, when the call's folder is a claude-settings checkout on `lane/<x>`,
+                       refused whatever tag or lease the session has (ruling 992a). The lane role is proved by the
+                       checkout, never by a tag: a cloud session whose call acts in a swlshiv/claude-settings checkout
+                       on the lane branch of its `--step`. Read inside wrappers
+                       (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a claude-settings lane, or an
+                       MCP update_pull_request with draft false from one, except a lane's own:
+                       `merge --role lane --step <its step> <pr> --ready`, where the pull request's head is that step's
+                       lane branch (a pull request read that fails refuses). A lane of another repo is not judged. A
+                       session is a lane when its own get_session record carries cs-build:lane and that repo's cs-repo
+                       tag, when the call's folder is a claude-settings checkout on `lane/<x>`,
                        whose role file's step proves, or when the session holds a live
                        step lease (a lease read that fails refuses); the same judge covers SendMessage to a bare agent id.
   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
