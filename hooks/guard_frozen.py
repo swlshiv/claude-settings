@@ -1438,8 +1438,7 @@ def _py_call_name(node):
     return func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
 
 
-_PY_JOIN_VALUES = 16    # the most values a `+` or f-string join holds, and
-_PY_JOIN_CHARS = 4096   # the longest text of one. Over either, it is unknown: `s = s + 'x'` in `if` blocks doubles.
+_PY_BOUND = "\0bound"   # the env key of the body's length, which bounds the text a join may spell; no name holds a NUL
 
 
 def _py_plain_field(node) -> bool:
@@ -1468,21 +1467,23 @@ def _py_join_pieces(node):
 
 def _py_concat(pieces, env, protected: bool):
     """Each text the pieces make, joined exactly: no slash is added. Empty when a piece is unknown, a temp folder
-    stands after other text, or the result passes a cap."""
+    stands after other text, or the values spell more text than the body does (`_PY_BOUND`): only growth does that,
+    as `s = s + s` or `s = s + 'x'` in many `if` blocks."""
     out = [""]
     for piece in pieces:
         options = _py_paths(piece, env, protected)
-        if not options or len(out) * len(options) > _PY_JOIN_VALUES:
+        if not options:
             return []
-        joined = []
+        joined, spelled = [], 0
         for head in out:
             for tail in options:
-                if head == _PY_TEMP or head == "" and tail == _PY_TEMP:
-                    joined.append(_PY_TEMP)
-                elif tail != _PY_TEMP:
-                    if len(head) + len(tail) > _PY_JOIN_CHARS:
-                        return []
-                    joined.append(head + tail)
+                temp = head == _PY_TEMP or head == "" and tail == _PY_TEMP
+                if tail == _PY_TEMP and not temp:
+                    continue
+                spelled += len(head) + len(tail)
+                if spelled > env.get(_PY_BOUND, 0):
+                    return []
+                joined.append(_PY_TEMP if temp else head + tail)
         out = list(dict.fromkeys(joined))
     return [text for text in out if text]
 
@@ -1605,11 +1606,12 @@ def _py_bindings(tree):
     return sorted(out, key=lambda event: event[0])
 
 
-def _py_env_at(tree, script: str = "", protected: bool = False):
+def _py_env_at(tree, length: int, script: str = "", protected: bool = False):
     """A function `env_at(node)`: the path each `name = <path>` binding gave, as it stands where `node`
     begins. One pass in source order; a later top-level assignment replaces the value, one inside an
     `if`, loop, `try` or function adds to it, since either may not run. `script` is the file the body
-    came from: `__file__` is that path, so `dirname(__file__)` is the script's own folder."""
+    came from: `__file__` is that path, so `dirname(__file__)` is the script's own folder. `length` is the body's,
+    for `_PY_BOUND`."""
     import ast
     top = {id(statement) for statement in tree.body}
     events = _py_bindings(tree)
@@ -1623,6 +1625,7 @@ def _py_env_at(tree, script: str = "", protected: bool = False):
 
     def env_at(call):
         env = {"__file__": [script]} if script else {}
+        env[_PY_BOUND] = length + len(script)
         where = (call.lineno, call.col_offset)
         for end, name, value, node in events:
             if end > where:
@@ -1739,7 +1742,7 @@ def _py_hit(body: str, cwd: str, predicate, script: str = "", cut: bool = False,
                 if predicate(text, cwd):
                     return text
         return ""
-    env_at = _py_env_at(tree, script, protected)
+    env_at = _py_env_at(tree, len(body), script, protected)
     for call, expression in _py_written(tree, env_at, protected):
         for path in _py_paths(expression, env_at(call), protected):
             if predicate(path, cwd):
@@ -2052,7 +2055,7 @@ def _py_read_targets(node, dotted, literals, env):
     return [] if path is None else _py_rm_targets(path, literals, env)
 
 
-def _py_shell_lines(tree):
+def _py_shell_lines(tree, length: int):
     """The shell lines a python script runs, each as the line typed would read: the string a shell call takes,
     the argv of a call that takes a list (`shlex.join`), the argv of an `os.exec*` or `os.spawn*` call
     (`_py_exec_words`, and the string of a `sh -c` argv as a line of its own), `rm` for a removal of a path it can
@@ -2075,7 +2078,7 @@ def _py_shell_lines(tree):
         if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
             counts[node.target.id] = counts.get(node.target.id, 0) + 2
     literals = {name: value for name, value in literals.items() if counts[name] == 1}
-    env_at = _py_env_at(tree)
+    env_at = _py_env_at(tree, length)
     out = []
 
     def add(line):
@@ -2147,7 +2150,7 @@ def py_spots(script: str, lines: bool = False):
             return []
         raise
     if lines:
-        return _py_shell_lines(tree)
+        return _py_shell_lines(tree, len(source))
     bound = _py_import_bindings(tree)
     if bound is None:
         return None
