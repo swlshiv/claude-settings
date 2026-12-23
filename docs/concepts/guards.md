@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit db88aa31c7c8c39ad816a0e22c1e2f96d67f3248
+Built from commit aeaff10178c95864a81f9ef611b6ab99dcdb0e70
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -150,7 +150,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit 0a8f7d614724243899fc12a7d4c2292f2c0e8be5
 
-Built from records commit db88aa31c7c8c39ad816a0e22c1e2f96d67f3248
+Built from records commit aeaff10178c95864a81f9ef611b6ab99dcdb0e70
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -231,6 +231,7 @@ Built from records commit db88aa31c7c8c39ad816a0e22c1e2f96d67f3248
 - record, 2026-11-25: "Owner approved merging four overlapping rule pairs." — guard-split-by-family, no step
 - record, 2026-12-21: "A check enforces the family rule." — guard-split-by-family, no step
 - record, 2026-12-22: "The ask widens past guards." — guard-split-by-family, no step
+- record, 2026-12-23: "The refuter checks where a plan puts new shared code." — guard-split-by-family, no step
 - record, no date: "The act." — lanes-start-in-tool-worktrees, no step
 - record, 2026-11-08: "An agent's call." — lanes-start-in-tool-worktrees, no step
 - record, no date: "Passes." — lanes-start-in-tool-worktrees, no step
