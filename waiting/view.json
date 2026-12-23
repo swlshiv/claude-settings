@@ -3129,6 +3129,54 @@
       "title": "May a private repo with CI still off skip one CI audit item until its first runs finish?",
       "why": "It keeps one bar for every repo, at the price of a few paid runs that you approve by picking it."
     },
+    "qmax-live-smoke-single-pr": {
+      "added": "2026-12-23T12:52:57-06:00",
+      "context": "Goal: a prompt change never reaches q_max's main with replies the model shapes wrongly.\nProblem (money): you approved the paid check for a batch, but sessions now merge single pull requests, so should the check also run on a single one that changes a prompt?\nBased on (ruling): q_max D-808, a-batch-gets-a-live-model-smoke (2026-10-15), may be stale: it says a batch, from when every merge went through one.\nBased on (read): docs/decisions/a-batch-gets-a-live-model-smoke.md:40 in q_max, one run cost $0.15 to $0.20 cold and $0.04 warm on 2026-10-15; line 27, a run stops at $2.\nDeparts from: main \u2014 the check runs on a batch only; yes also runs it on a single pull request that changes a prompt.\nWaiting on: nothing stopped; the text fix goes on and that lane acts next.",
+      "home": "step batch-runner-out-of-child-repos",
+      "id": "qmax-live-smoke-single-pr",
+      "kind": "decision",
+      "n": 1308,
+      "options": [
+        {
+          "gain": "Every prompt change is tried on the real model before it lands.",
+          "how": "The session runs the check itself, with nothing for you to do.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "About 20 cents each time."
+        },
+        {
+          "gain": "No added spend.",
+          "how": "Only batches get the check.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "A broken prompt can land from a single pull request with nothing trying it first."
+        }
+      ],
+      "owner": "local_197ccf93-9cc2-4212-b7af-4f1d37d3844c",
+      "port": false,
+      "rank": 108,
+      "rankWhy": "A lane correcting your repos asks it now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Paid prompt check",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "q_max: should the paid live model check also run on a single pull request that changes a prompt?",
+      "why": "A broken prompt costs more than a 20 cent run."
+    },
     "question-costs-read-from-code": {
       "added": "2026-12-06T02:29:00-06:00",
       "context": "Goal: you never pick on a code cost nobody read.\nProblem (rule): on question 114 (item 995) option b showed the cost \"one more code path in the guard\" and \"tests and mutants redone\"; nobody had read the code, and main already allowed b (Windows measured it at 01:38 CST). Written rules let such a cost stand, and one existing check did not fire on item 995, so a check or rule change needs your word.\nBased on (read): the form check only confirms Gain and Lose are filled (hooks/question_form.py:203-210); a \"Based on (read)\" line with no file line is already refused (hooks/question_form.py:198-199), yet item 995 stored one; main refuses any filter but a lone tee (hooks/guard_stream.py:621-622); a question passed on in a reply gets only two checks (lint/report_guard.py:3892-3910). Read by the Plan agent and the refuter, not by triage.\nBased on (rule): the style rule says a cost claim with no measure may stand (output-styles/shiv-stylisms.md:92); decision reply-judge-samples-never-refuses is why the reply judge is not changed.\nWhere it went wrong: Windows' mail wrote the cost; the page item carried it; the Mac lane relayed it word for word, reworded it and added its own unmeasured cost; I (triage) repeated it on item 1011 without reading the code.\nDeparts from: main checks only that Gain and Lose lines are filled and that a read line names a file line \u2014 the change makes a code cost, or a claim about main, cite a file line, a test, or say unmeasured.\nWaiting on: nothing is stopped; first act in every option, the Mac lane finds why item 995's write skipped the check at hooks/question_form.py:198-199, with a red test on item 995's real stored text; then it builds your pick, a fresh reviewer reads each check change.",
