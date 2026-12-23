@@ -51,7 +51,7 @@ Steps 5 and 6 run `compliance_probes.py slugs` and `hookpaths` on the caller's c
 
 - A gap or an unknown is one `::warning::` on the run that holds the probe's lines, and the step exits 0. They never fail a child's run. An unknown says `unknown`, so it never reads as clear or as a gap. Decision `ci-unknown-is-red` covers lints, and these two steps are no gate.
 - They run last, so a failed earlier step skips them.
-- Cost: one python start each per child CI run. They write no file and start no timer or long-lived process.
+- Cost: one python start each per child CI run (unmeasured). They write no file and start no timer or long-lived process.
 
 ## Not mechanized
 
