@@ -76,10 +76,15 @@ reads; one lock file per PR and sha.
 
 Merge watch. `merge <N> --confirm` (the one recogniser is stall_watch `ci_events`) starts a watch of the merge's own push
 run. It reads the PR once, by REST, and the base's rules once. A base with a merge_queue rule is watched on the PR's
-merge_group runs (`watch_queue`: one PR read and one run list per `pauses` gap; wakes on a merge during the watch, on a
-red group run with its failed jobs (ejected, when the PR is closed unmerged), and `still queued` at the deadline; ends
-silent when no group run shows in QUEUE_WINDOW from launch, or, for a background confirm, by the deadline; a foreground confirm takes the
-queue lock at once, a background one when a group run shows). On that base a PR already MERGED at the watch's first read is the after-merge confirm: it starts the main watch below.
+merge_group runs (`watch_queue`: one PR read and one run list per `pauses` gap, plus at most one read of the PR's issue
+events per poll, none while the newest group run is still going except on a closed PR and before `still queued` (one API
+request per 100 events), and one more PR read, REMOVAL_SETTLE later, when they show a removal; wakes on a merge during the
+watch, on a red group run with its failed jobs (ejected, when the PR is closed unmerged), on a PR dropped from the queue unmerged (a removal from before
+the launch is ignored, and so is a red group run created before it; a foreground confirm also counts either one up to
+REMOVAL_LOOKBACK before it), and `still queued` at
+the deadline; ends silent when QUEUE_WINDOW from launch passes with no group run and no events that show the PR queued,
+or, for a background confirm, when neither shows by the deadline; a foreground confirm takes the queue lock at once, a
+background one when a group run shows or it wakes on a drop). On that base a PR already MERGED at the watch's first read is the after-merge confirm: it starts the main watch below.
 Otherwise a PR that is not MERGED, or has no merge commit, starts no watch and makes no run read (a backgrounded confirm waits
 for MERGED first, with no lock, see Background ready).
 A checkout with no workflow file starts none either (a local read). The merge commit's sha holds one per-sha lock, so a
@@ -95,7 +100,7 @@ line (`main run <sha9>: <outcome>. <detail>`) for every outcome but no verdict, 
 closed nor opened by it. An unknown that says a run is still going (the judged run, its covering run when a newer push cancelled
 it, or the run before it) is read again on the `pauses` schedule until the deadline, and so is one whose line is a GitHub rate
 limit (merge.py RATE_LIMIT: the merge tool's own read ran out its retries); any other unknown wakes at once.
-The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a background confirm on a base with no queue reads it once per pause until it merges), the run list (on the
+The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR (a background confirm on a base with no queue reads it once per pause until it merges) and one of the base's rules, the run list (on the
 `pauses` schedule until a push run shows, then once more at once), one status read and one view per push run, then the
 verdict's own reads (merge/merge_main_run.py `main_run_verdict`), made once, and again on each pause while a run it reads is still going or a rate limit refused it
 (at most one per pause up to the deadline: 8 at 30 s, then gaps growing to 120 s, about 35 reads in 3300 s). The read of the merge config is one `git fetch` of main and one file read per
@@ -114,6 +119,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
@@ -148,7 +154,10 @@ DETAIL_WIDTH = 200        # characters of one failing line
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 ESCAPE_FLAG = "--allow-escape-sequences"   # gh 2.105 refuses a response with terminal escapes, naming this flag; an older gh rejects it as unknown
 RUN_FIELDS = "databaseId,name,status,conclusion,workflowName,headSha,event"
-QUEUE_WINDOW = 120        # seconds a foreground confirm's merge_group run may take to show before the watch gives up (a background one waits to the deadline)
+QUEUE_WINDOW = 120        # seconds a foreground confirm's merge_group run may take to show before the watch gives up, unless the PR's events show it queued (a background one waits to the deadline)
+QUEUE_ADDED, QUEUE_REMOVED = "added_to_merge_queue", "removed_from_merge_queue"   # the queue's PR issue events
+REMOVAL_SETTLE = 5        # seconds: a merge writes the removed event too, up to a second before the PR reads merged
+REMOVAL_LOOKBACK = 60     # seconds: a foreground confirm's hook starts after the call, so its own removal may come before that start
 GOOD = ("success", "skipped", "neutral")
 # The git subcommands that move no local branch. Any other git call before a backgrounded push, in the same command, may
 # change the tip after the hook has read it at launch.
@@ -1048,27 +1057,65 @@ def queues(pr, repo, cwd):
     return isinstance(rules, list) and any(isinstance(r, dict) and r.get("type") == "merge_queue" for r in rules)
 
 
-def queue_runs(number, repo, cwd):
+def epoch(text):
+    """-> the epoch seconds of a GitHub timestamp."""
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+
+
+def red_run(run):
+    """True when a run completed red."""
+    return run["status"] == "completed" and run["conclusion"] not in GOOD + ("cancelled",)
+
+
+def queue_runs(number, repo, cwd, since=None):
     """-> the merge_group runs of PR `number`, newest first. The queue names each run's branch
-    gh-readonly-queue/<base>/pr-<n>-<sha>; the `-` after the number keeps pr-43990- out of pr-4399-."""
+    gh-readonly-queue/<base>/pr-<n>-<sha>; the `-` after the number keeps pr-43990- out of pr-4399-. since: a red run
+    created before this epoch second is from an earlier queueing, so it is left out."""
     listed = gh_json(["run", "list", "--event", "merge_group", "--limit", "100", *(["-R", repo] if repo else []),
-                      "--json", RUN_FIELDS + ",headBranch"], cwd)
+                      "--json", RUN_FIELDS + ",headBranch,createdAt"], cwd)
     mine = re.compile(r"^gh-readonly-queue/[^/]+/pr-%s-" % re.escape(number))
-    return [r for r in listed if mine.match(r.get("headBranch") or "")]
+    return [r for r in listed if mine.match(r.get("headBranch") or "")
+            and not (since is not None and red_run(r) and r.get("createdAt") and epoch(r["createdAt"]) < int(since))]
 
 
-def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False):
+def queue_removed(number, repo, cwd, since=None):
+    """-> True when the PR's latest merge-queue event is a removal, False when it is an add, None when neither shows or
+    the read failed. since: a removal before this epoch second is from an earlier queueing, so None. The events come
+    oldest first, so every page is read."""
+    slug, tail = repo_route(repo)
+    try:
+        pages = gh_json(["api", "repos/%s/issues/%s/events?per_page=100" % (slug, number), "--paginate", "--slurp", *tail], cwd)
+        last = [e for page in pages for e in page if e.get("event") in (QUEUE_ADDED, QUEUE_REMOVED)][-1:]
+        if not last:
+            return None
+        if last[0]["event"] == QUEUE_ADDED:
+            return False
+        if since is not None and epoch(last[0]["created_at"]) < int(since):
+            return None
+        return True
+    except RateLimited:
+        raise
+    except (Unknown, NoPR, AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
+def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False, since=None):
     """-> the one wake line of a PR on a base with a merge queue, or None when no watch starts. Each poll, on the `pauses`
     schedule, lists the PR's merge_group runs once, then reads the PR again. A PR that merges while watched wakes
     `merged as <sha>` (`watch_merge` sends a PR already merged at its first read to the main watch, not here). A group run that completed red wakes red with
-    its failed jobs, and says ejected when the PR is closed unmerged. A closed PR with no red
-    run, or an open one with no group run inside QUEUE_WINDOW, ends silent. background: the confirm ran in the background, so
-    its PR may not be queued yet: a run that never shows is waited on to the deadline, not QUEUE_WINDOW, and then ends silent.
-    The queue lock is taken at the first poll for a foreground confirm, and for a background one only when a group run shows.
-    The deadline wakes `still queued` once a group run has shown."""
+    its failed jobs, and says ejected when the PR is closed unmerged. With no red run, a PR whose events show it removed
+    from the queue (`queue_removed`) and that still reads unmerged wakes `dropped`; the events are not read while the
+    newest group run is still going, except on a closed PR and before `still queued`. A failed events read keeps the last
+    answer. Otherwise a closed PR, or an open one with no group run inside QUEUE_WINDOW whose events do not show it queued,
+    ends silent. background: the confirm ran in the
+    background, so its PR may not be queued yet: a run that never shows is waited on to the deadline, not QUEUE_WINDOW,
+    and then ends silent. since: see queue_removed and queue_runs.
+    The queue lock is taken at the first poll for a foreground confirm, and for a background one only when a group run
+    shows or it wakes on a drop. The deadline wakes `still queued` once a group run or a queued event has shown."""
     gaps = pauses()
     window = deadline if background else time.monotonic() + QUEUE_WINDOW
     locked = False
+    queued = False   # the last events answer: a failed read says nothing, so it must not end the watch
     while True:
         sha = pr.get("mergeCommitSha")
         if pr["state"] == "MERGED" and isinstance(sha, str) and sha:
@@ -1077,13 +1124,13 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False):
             if not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
                 return None
             locked = True
-        runs = queue_runs(number, repo, cwd)
+        runs = queue_runs(number, repo, cwd, since)
         if not locked and runs:   # background: nothing is held until a group run shows
             if not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
                 return None
             locked = True
         red = max(runs, key=lambda r: r["databaseId"], default=None)   # the newest run only: an older ejection's red run is stale
-        if red is not None and red["status"] == "completed" and red["conclusion"] not in GOOD + ("cancelled",):
+        if red is not None and red_run(red):
             viewed = [gh_json(["run", "view", str(red["databaseId"]), *(["-R", repo] if repo else []), "--json",
                                "databaseId,name,status,conclusion,jobs"], cwd)]
             line = verdict(red["headSha"], viewed)
@@ -1092,8 +1139,26 @@ def watch_queue(pr, number, repo, cwd, deadline, lock_dir, background=False):
                         else "%s (merge queue, PR %s)" % (line, number))
                 return "\n".join([line, *detail_lines(viewed, cwd, repo)])
         left = deadline - time.monotonic()
-        if pr["state"] == "CLOSED" or (not runs and window - time.monotonic() <= 0):
-            return None   # closed with no red group run, or never queued
+        going = red is not None and red["status"] != "completed"
+        removed = None
+        if pr["state"] != "MERGED" and (not going or left <= 0 or pr["state"] == "CLOSED"):   # a closed PR may end the watch now
+            removed = queue_removed(number, repo, cwd, since)
+        if removed is not None:
+            queued = not removed
+        if removed:
+            time.sleep(REMOVAL_SETTLE)   # never cut at the deadline: a merge's own removal would read as a drop
+            pr = read_pr(number, repo, cwd, merge=True)
+            if pr["state"] == "MERGED":
+                continue
+            if not locked and not lock_key("queue-%s-%s" % (repo or pr["url"], number), lock_dir):
+                return None
+            return "PR %s dropped from the merge queue, not merged" % number
+        if pr["state"] == "CLOSED":
+            ended = removed is not None or not queued or left <= 0   # only a failed read of a queued PR earns another poll
+        else:
+            ended = not queued and not runs and window - time.monotonic() <= 0
+        if ended:
+            return None   # closed with no drop to report, or never queued
         if left <= 0:
             return "PR %s still queued at the deadline" % number
         time.sleep(min(next(gaps), left))
@@ -1108,6 +1173,7 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
     until it reads MERGED. The merge commit's own lock then decides. On a queue base, a PR that is not MERGED is watched (`watch_queue`), and one already MERGED
     at the first read is the after-merge confirm: it starts the main watch."""
     ident = "PR" + number
+    since = time.time() - (0 if background else REMOVAL_LOOKBACK)   # before the first read: a later removal is this confirm's
     try:
         pr = read_pr(number, repo, cwd, merge=True)
         sha = pr.get("mergeCommitSha")
@@ -1117,7 +1183,7 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
         repo = repo_of_url(pr.get("url")) or repo
         read_repo = repo
         if queues(pr, repo, cwd) and not merged:
-            return watch_queue(pr, number, repo, cwd, deadline, lock_dir, background)
+            return watch_queue(pr, number, repo, cwd, deadline, lock_dir, background, since)
         # On a queue base a PR already merged at this first read is the after-merge confirm (a PR just enqueued cannot merge
         # before the read: the queue runs its group checks first), so it is watched like a merge on a base with no queue.
         if not merged:
@@ -1239,6 +1305,8 @@ def main():
 
 if __name__ == "__main__":
     try:
+        import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+        utf8_streams.force_utf8_streams()
         code = main()
         if code:
             sys.stderr.flush()   # only after a write: a broken stderr must not wake a silent run

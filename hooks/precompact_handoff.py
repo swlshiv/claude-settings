@@ -12,6 +12,8 @@ import sys
 _HERE = os.path.dirname(os.path.realpath(__file__))
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     import runpy
 
     runpy.run_path(os.path.join(_HERE, "swlshiv_precompaction.py"), run_name="__main__")

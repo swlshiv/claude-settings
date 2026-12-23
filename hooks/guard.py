@@ -248,7 +248,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        another live session, not the brief's target, carries that step and shares a cs-repo tag with the
                        subject (the target's record, or the create's own tags), read from this transcript's
                        list_sessions reads. A session whose newest row is archived is not live. The reason names the
-                       carrier. A brief to a target that carries the step passes. With no carrier found, no whole
+                       carrier. A brief to a target that carries the step needs no list read. A call is refused too while
+                       the step's lease on origin is live: a create whoever holds it, a brief when its target is not
+                       the holder (a record with no send id refuses no brief). With no carrier found, no whole
                        list_sessions read (a chain from no cursor, each next read's after_id the page before's last
                        row id, the last has_more false, none filtered), a target with no current record, and a
                        subject with no cs-repo tag are refusals. Steps and tags match without case. The same call is also
@@ -432,7 +434,8 @@ Other tools, in `judge` order:
                        two roots with the brief. A test-author none needs a 0-hit item-search of the test suite instead. An
                        Agent or Task spawn needs no line and no run: it is refused only when its blind tag cannot be read, and
                        one that passes gets the hits of a search on its brief's own words appended to its prompt
-                       (hooks/guard_inject.py). An override lifts it.
+                       (hooks/guard_inject.py). A lane start or lane brief that gets those hits (lane_target) needs no line
+                       either. An override lifts it.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), an Agent or Task spawn that names a model below its row,
@@ -2473,9 +2476,9 @@ def judge(payload) -> None:
     if claim:
         refuse(tool, "deny", "brief-claim-has-probe", claim[0], claim[1][:120])
 
-    # 9e1. A Workflow agent() spawn not on PRIOR_WORK_EXEMPT_ROLES, a lane start and a lane brief name the prior work they searched
-    # (rule spawn-searches-existing-builds). An Agent or Task spawn needs no line. An override lifts it: the owner may mean it as it stands.
-    unsearched = spawn_search_check(tool, tool_input, trust_transcript, str(payload.get("session_id") or ""))
+    # 9e1. A Workflow agent() spawn not on PRIOR_WORK_EXEMPT_ROLES, a lane start and a lane brief that get no hits block name the prior work
+    # they searched (rule spawn-searches-existing-builds). An Agent or Task spawn needs no line. An override lifts it: the owner may mean it as it stands.
+    unsearched = spawn_search_check(tool, tool_input, trust_transcript, str(payload.get("session_id") or ""), cwd=cwd)
     if unsearched:
         refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[0], unsearched[1])
 

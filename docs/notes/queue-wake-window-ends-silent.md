@@ -1,1 +1,1 @@
-- queue-wake-window-ends-silent: If no group run shows inside the 120 s `QUEUE_WINDOW` in `hooks/ci_wake.py`, the queue wake ends its watch with no wake. Seen: 2026-12-12 x1
+- queue-wake-window-ends-silent: If no group run shows inside the 120 s `QUEUE_WINDOW` in `hooks/ci_wake.py`, and the PR's events do not show it queued, the queue wake ends its watch with no wake. Seen: 2026-12-12 x1

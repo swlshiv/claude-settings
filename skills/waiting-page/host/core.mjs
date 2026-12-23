@@ -14,9 +14,12 @@ const GITHUB = "https://api.github.com";
 const MAX_BODY_BYTES = 64 * 1024;
 const MAIL_BRANCH = "mail";
 // The mail kinds a device key may write. buildMessage takes any path-safe kind, so the limit is here.
-const SEND_KINDS = ["answer", "ask", "read"];
-// The collections a read mark may name.
+const SEND_KINDS = ["answer", "ask", "read", "undo"];
+// The collections a read mark may name, and those an undo may name.
 const MARK_COLLS = ["items", "asks"];
+const UNDO_COLLS = ["answers", "asks"];
+// One store doc id. A copy of store_write.py DOC_ID, the home: the Worker cannot import Python.
+const DOC_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const TOKEN_MARGIN_MS = 60e3;
 const JWT_BACKDATE_S = 60; // GitHub advises an iat in the past, for clock drift
 const JWT_LIFETIME_S = 600; // GitHub's cap on a JWT's life is 10 minutes
@@ -120,6 +123,29 @@ function isMark(text) {
   return MARK_COLLS.includes(coll) && safeId(id) && (dismissed === null || isTime(dismissed)) && isTime(at);
 }
 
+/* An undo's body: JSON {coll, id, of, prior, at, act?}. The shape rules are a port of store_write.py `undo_body`, the
+   home, plus the id (`capture`, DOC_ID). The time check is isTime, not Python's: it wants a zone and an `at`, and takes
+   a day such as 30 February, which capture refuses. Capture's private-data scan is not ported. */
+function isUndo(text) {
+  let undo;
+  try {
+    undo = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  const { coll, id, of, prior, at, act = null } = undo || {};
+  if (!UNDO_COLLS.includes(coll) || typeof id !== "string" || !DOC_ID.test(id) || !isTime(at)) return false;
+  // A missing `prior` is refused, a null one is not.
+  if (prior === undefined || ![null, "withdraw", "unwithdraw"].includes(act)) return false;
+  if (coll === "asks") {
+    if (act !== null || prior !== null) return false;
+  } else if (prior !== null) {
+    const messages = Array.isArray(prior.messages) ? prior.messages : [];
+    if (![prior, ...messages].some((node) => isTime(node?.at))) return false;
+  }
+  return act === "unwithdraw" ? prior !== null : isTime(of);
+}
+
 function reply(body, status) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
@@ -201,6 +227,7 @@ async function send(request, env, deps) {
   // Bytes, not characters: the file holds UTF-8.
   if (enc.encode(body).length > MAX_BODY_BYTES) return reply({ error: "body over 64 KB" }, 413);
   if (kind === "read" && !isMark(body)) return reply({ error: "bad mark" }, 400);
+  if (kind === "undo" && !isUndo(body)) return reply({ error: "bad undo" }, 400);
 
   let text;
   try {

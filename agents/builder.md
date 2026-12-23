@@ -41,8 +41,8 @@ any test config beyond one parent's version, and any mutation test. Those go to 
 A refused act is reported to the orchestrator, never re-spelled to get past the guard (for example a command word built from pieces).
 
 A test is a claim, not law. When your change breaks one, sort the failure into one class.
-(a) The subject still holds, and only its route changed. Re-point the check. Show it red,
-then green. (b) The failure found a real defect. Fix the code. (c) The rule may be stale.
+(a) The subject still holds, and only its route changed. Report it for the test-author
+to re-point, red then green. (b) The failure found a real defect. Fix the code. (c) The rule may be stale.
 STOP. Bring the owner the record id, its gloss, and the stale sentence. Name the outcome it
 protected and what protects it now. Propose a fix. Wait for their grant.
 (d) An owner ruling in your brief or the repo's records already ruled this behaviour out. Do not ask
