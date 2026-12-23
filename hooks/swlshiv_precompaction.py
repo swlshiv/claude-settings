@@ -1056,12 +1056,27 @@ def run_session_end(payload):
     return 0
 
 
+def _record_age(path):
+    """Sort key of one transcript copy: it opens, its last record's `timestamp`, its file time. Cost: read from the end
+    only as far as the first record that has a `timestamp`."""
+    mtime = os.path.getmtime(path)
+    try:
+        stamps = (r.get("timestamp") for r in _lint_transcript().tail_records(path, None))
+        return True, next((s for s in stamps if isinstance(s, str)), ""), mtime
+    except OSError:
+        return False, "", mtime
+
+
 def find_transcript(session_id):
-    """The newest <config dir>/projects/<project>/<session_id>.jsonl, or "" when none exists."""
+    """The <config dir>/projects/<project>/<session_id>.jsonl with the latest record, or "" when none exists. The file
+    written last can be a stale copy: Claude Code appends records with no `timestamp` to an old one."""
     root = os.path.join(config_dir(), "projects")
     try:
         found = [os.path.join(root, d, "%s.jsonl" % session_id) for d in os.listdir(root)]
-        return _newest([p for p in found if os.path.isfile(p)]) or ""
+        found = [p for p in found if os.path.isfile(p)]
+        if len(found) > 1:
+            return max(found, key=_record_age)
+        return found[0] if found else ""
     except OSError:
         return ""
 
@@ -1155,8 +1170,8 @@ def audit_brief(session_id, transcript):
 
 def run_audit_brief(payload, argv):
     """--audit-brief: print the audit brief. The session comes from the payload on stdin, else from the handoff path
-    after --handoff (its file name is <session_id>.md); the transcript path from the payload, else the newest
-    projects file of that session."""
+    after --handoff (its file name is <session_id>.md); the transcript path from the payload, else find_transcript's
+    pick for that session."""
     session_id = payload.get("session_id") if isinstance(payload.get("session_id"), str) else ""
     if not session_id and "--handoff" in argv[:-1]:
         session_id = os.path.splitext(os.path.basename(argv[argv.index("--handoff") + 1]))[0]
