@@ -3,9 +3,9 @@
 #   per job: checks_guard (set when code and guard are both set, or directly by a path the checks-guard job installs from: actions/playwright-setup, .github/shoot), checks_windows checks_windows_merge checks_windows_rest checks_windows_sweep (the janitor sweep suites, set with checks_windows_rest, except for the waiting-page files that only a rest suite reads and the .py files whose one source of checks_windows_rest is the whole-tree case below) checks_macos shell_macos pointer_windows, and shoot (below)
 #   per suite: code (any non-docs file changed), mods (a path under mods/, or a .md path under skills/plain-english-map/: the mod tests and the
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
-#   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`; checks-install-checkout and -2 and -3 also read install_pr, below). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
+#   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`; checks-install-checkout and -2 to -4 also read install_pr, below). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
 #   pr_full (the fast-PR form): false on a draft pull request (env DRAFT=true: its run keeps the lint family, so the ready checks run on GitHub), on a pull request whose base has a merge_queue rule, true on any other event and on a failed rules read. In the base-rule case the queue's run runs the heavy jobs, with the flags of its own diff. checks.yml reads it in each heavy job's if and in the rollup's scope-skips.
-#   install_pr: true only on a ready pull request whose `code` flag is on, or that deletes a file under a landed dir (or whose diff is unreadable or empty); false on a draft, a push and a merge group. The suite tars every tracked file, so no path list is complete. checks.yml reads it in the if of the three checks-install-checkout jobs.
+#   install_pr: true only on a ready pull request whose `code` flag is on, or that deletes a file under a landed dir (or whose diff is unreadable or empty); false on a draft, a push and a merge group. The suite tars every tracked file, so no path list is complete. checks.yml reads it in the if of the four checks-install-checkout jobs.
 #   draft_unqueued: true only on a draft pull request whose base is not known to have a merge_queue rule; checks.yml reads it in the if of all-jobs-passed, queue-deferred and ci-done.
 #   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   suites (not a flag): the padded list of test suites this run runs (" a/test_x.py b/test_y.py "), or `all`. Each suite step of the split jobs names its own suite in its if: (decision push-skip-on-proven-tree). The comment above the `suites=all` line says when it picks.
@@ -24,7 +24,7 @@
 # On a run that picks suites (the comment above the `suites=all` line), a picked suite that no step of checks.yml would run on the table's
 # flags also gets the flags that start one such step. A failed or hung picker turns every flag on. A diff whose every path is under docs/
 # gets no added flag.
-# mutation_report is set apart (the end of this file): true on a pull request whose HEAD_REF starts with `batch-`, and on any other event but a merge_group; false on a records-only skip.
+# mutation_report is set apart (the end of this file): true on a pull request whose HEAD_REF starts with `batch-`, and on any other event; false on a records-only skip.
 # Everything is true on schedule and dispatch, on a push or merge_group with no proven base, on an unreadable diff, on a change to
 # green-head.sh, queue-scope.sh or .gitattributes, on a pull request or SCOPE_FILES run that changes this script or the workflow, and on any path the
 # table below does not name. A push or merge_group with a proven base narrows those two files. This
@@ -327,7 +327,7 @@ if [ -n "$files" ]; then
     # The selector maps a .py path to the suites that test it. It also picks a suite that names a changed file's basename in a path it opens,
     # copies or runs, or that matches it by a glob read. It can miss a data file that product code reads and no suite names, so a code run that
     # changes any other path runs every suite, but for a .md record under docs/: a suite that lists a folder is in WHOLE_TREE_SUITES (a records-only
-    # queue run keeps each one that a record can turn red, see the suites block below), and a doc step also runs on its doc flag. The first arm (this script and the workflow) runs every suite. The second arm's records run every suite too: a suite reads each under a name it builds at run time, or
+    # queue run keeps each one that a record can turn red, see the suites block below), and a doc step also runs on its doc flag, unless the suites list leaves its record-free suite out. The first arm (this script and the workflow) runs every suite. The second arm's records run every suite too: a suite reads each under a name it builds at run time, or
     # product code reads it with no proof that each reader is picked.
     case "$f" in
       .github/scripts/ci-scope.sh|.github/workflows/checks.yml) unmapped=1 ;;
@@ -619,11 +619,10 @@ for n in $ALL windows_guard; do
   # checks-windows-rest-2, -3 and -5 read the rest suites' second flag (R62). Its output repeats the rest flag.
   [ "$n" = checks_windows_rest ] && echo "checks_windows_rest_2=$v" >> "$GITHUB_OUTPUT"
 done
-# mutation_report: the mutation-report job runs on a pull request from a `batch-` branch (HEAD_REF), and on any other event except a merge_group
-# (the merge queue starts no mutation report), where the action skips a push or a schedule itself. It is outside ALL: a change to this script or the workflow must not start it on any other PR.
+# mutation_report: the mutation-report job runs on a pull request whose HEAD_REF starts with `batch-`, and on any other event, where the action skips a push or a schedule
+# itself and a merge queue run only replays the known defects. It is outside ALL: a change to this script or the workflow must not start it on any other PR.
 case "${EVENT:-}" in
   pull_request) case "${HEAD_REF:-}" in batch-*) v=true ;; *) v=false ;; esac ;;
-  merge_group) v=false ;;
   *) v=true ;;
 esac
 [ "$skip" = true ] && v=false
@@ -645,7 +644,7 @@ fi
 grep -v '^queued=' <<< "$stage" >> "$GITHUB_OUTPUT"
 # install_pr: true only on a ready pull_request whose `code` flag is in the on set, or that deletes a file under a landed dir (install_del) (or whose diff is unreadable or empty), so a failure in the install.sh checkout-detection suite shows on the pull request's own run, before
 # the queue's run. No path list: the suite tars every tracked file (hooks/test_install_src.sh), so no list of its inputs is complete, and a code change is the cheap stand-in for "may change what it reads".
-# checks.yml reads it in the if of checks-install-checkout and -2 and -3, beside pr_full. It reads no queue rule: on a base with no queue pr_full is true
+# checks.yml reads it in the if of checks-install-checkout and -2 to -4, beside pr_full. It reads no queue rule: on a base with no queue pr_full is true
 # and the jobs run anyway. False on a draft and on any other event. An unreadable or empty diff writes true: a heavy job is never skipped on a diff this script could not read.
 install_pr=false
 if [ "${EVENT:-}" = pull_request ] && [ "${DRAFT:-}" != true ]; then

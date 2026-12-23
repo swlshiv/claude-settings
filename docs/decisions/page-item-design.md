@@ -4,6 +4,8 @@
 
 Owner, 23:59 CST Dec 22, 2026, on the phone slide (a wide picture keeps reading size and slides sideways): "oh great idea approved". On the fold note (a two-screen part across the fold says "Open to read across the fold"): "if you're able to let me know cuz it is is approved but if it's impossible let it go". Both are built (`fitFrame` in `skills/waiting-page/page.html`; the card's words are in `skills/waiting-page/reference/designs.md`).
 
+The lane's pick, not the owner's ruling (07:58 CST Dec 23, 2026; a refuter agreed): on a phone the full-screen view follows its card. A wide picture opens there at reading size too, and "Whole screen" fits it (#5530).
+
 An item write whose picture the page would refuse, or would draw as a thin strip, is refused at write, with the page's own sentence. The owner never sees it (decision `questions-go-to-owner`, skill `waiting-page`, "Add a design").
 
 - Guard rule `page-item-design` (`hooks/guard_pages.py`, `page_design_hit`) judges an `ArtifactData` write of this repo's waiting page. It judges a `set`, or an `update` that carries both `options` and `designs`, when its data carries a picture: a `designs` list, or an option with `design` (`question_form.design_writes`, the one home of "carries a picture"). A write with no picture never starts node.

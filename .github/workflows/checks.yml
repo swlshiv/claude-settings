@@ -118,7 +118,7 @@ jobs:
 
   # Decides which jobs and suites a run needs (.github/scripts/ci-scope.sh). Every other job
   # needs it. An error in the script turns every flag on, never off. A job behind a scope flag always runs; its steps skip when the flag is off.
-  # A draft PR runs this job too, with pr_full false (the fast-PR form, DRAFT below): every heavy job skips, and the lint family (`checks`, `checks-2`, `checks-3`, `checks-4`, `checks-5`) runs the
+  # A draft PR runs this job too, with pr_full false (the fast-PR form, DRAFT below): every heavy job skips, and the lint family (`checks` to `checks-8`) runs the
   # ready checks (merge.readyChecks), which `merge --ready` reads from this run instead of running them again on the Mac (decision lanes-run-no-full-ci-job).
   # While the base has a merge queue, that draft run is the one run before the queue: all-jobs-passed, queue-deferred and ci-done run on it (draft_unqueued).
   # The ready run there (queued_ready) starts no lint job when the draft run of this head passed (draft_proven), and all-jobs-passed passes those skips. Unproven, the lint jobs run and decide.
@@ -317,12 +317,6 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_plan_refuter.py --base "origin/$BASE_REF"
 
-      # No `if:`: ci-scope.sh turns no flag on for a docs/map/*.md path, and a map page changed alone must still be read.
-      # The script says why it runs `npm ci` first.
-      - name: Layout fixture suite
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_layout.py ')) }}
-        run: python3 lint/test_layout.py
-
       - name: Label once fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_label_once.py ')) }}
         run: python3 lint/test_label_once.py
@@ -366,10 +360,6 @@ jobs:
       - name: iPhone mockup check fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_ios_mockup.py ')) }}
         run: python3 lint/test_check_ios_mockup.py
-
-      - name: Glossary fixture suite
-        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_glossary.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 lint/test_check_glossary.py
 
       - name: Glossary homes and avoided names
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
@@ -503,10 +493,6 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_list_lines.py ')) }}
         run: python3 lint/test_check_list_lines.py
 
-      - name: Cheap-lints fixture suite
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_cheap_lints.py ')) }}
-        run: python3 lint/test_cheap_lints.py
-
       - name: Ready rows lockstep suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ready_rows_lockstep.py ')) }}
         run: python3 lint/test_ready_rows_lockstep.py
@@ -534,10 +520,6 @@ jobs:
       - name: Agent and skill model floor
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/check_agent_models.py
-
-      - name: Agent and skill model floor fixture suite
-        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_agent_models.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 lint/test_check_agent_models.py
 
       # Pull requests only: the range is base..HEAD, and the checkout is full-depth. It reads the lines the range adds, so no scope flag narrows it.
       - name: Model row restated check
@@ -571,7 +553,7 @@ jobs:
         run: python3 lint/check_python_floor.py
 
       - name: Python 3.9 floor fixture suite
-        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_python_floor.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_python_floor.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_python_floor.py
 
       - name: No-window spawn check
@@ -600,10 +582,6 @@ jobs:
         with:
           scope: ${{ inputs.full_ste_audit && 'all' || 'changed' }}
           fail: ${{ !inputs.full_ste_audit }}
-
-      - name: STE lint action fixture suite
-        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/ste-lint/test_action.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 actions/ste-lint/test_action.py
 
       - name: Playwright setup action suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/playwright-setup/test_action.py ')) }}
@@ -636,6 +614,7 @@ jobs:
           node --test testing/skip-locally-fail-in-ci.test.mjs
           bash actions/push-skip/test_action.sh
           bash actions/queue-scope/test_action.sh
+          python3 actions/touched-tests/test_action.py
 
       - name: Lane start helper and template suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_lane_start.py ')) }}
@@ -712,8 +691,8 @@ jobs:
   checks-2:
     name: "Linux: Stop-hook and record tool suites"
     runs-on: ubuntu-latest
-    # The Refusal settle through Verdict runner suites of the old `checks` job, split off for wall time (the old job took 38.2 min at the median). merge.lintJobs
-    # (.github/stamp.json) names checks to checks-5 as the lint family, so `ci-job checks --lint` plans the lint steps of all five.
+    # The Refusal settle through Guard outcome claims suites of the old `checks` job, less the two in checks-6, split off for wall time (the old job took 38.2 min at the median). merge.lintJobs
+    # (.github/stamp.json) names checks to checks-8 as the lint family, so `ci-job checks --lint` plans the lint steps of all eight.
     needs: [scope]
     # A comment-only delta does not start it: every step here carries the records-only guard, or is setup for one that does. The if is the run guard and the records-only skip alone.
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
@@ -727,7 +706,7 @@ jobs:
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
     steps:
-      # reads history, so depth 0: lint/test_stale_cites.py reads evidence commits with git cat-file and git show in this checkout, and skips each row on a shallow clone (decision ci-checkout-cut)
+      # reads history, so depth 0: lint/test_ruled_store.py reads old commits of this checkout, and skips those cases when they are missing (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
@@ -839,10 +818,6 @@ jobs:
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_rule_audit.py '))) || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_rules == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_rule_audit.py
 
-      - name: Stale prose check fixture suite
-        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_stale_cites.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 lint/test_stale_cites.py
-
       - name: Ruled store fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ruled_store.py ')) }}
         run: python3 lint/test_ruled_store.py
@@ -875,10 +850,6 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_guard_outcome.py ')) }}
         run: python3 lint/test_guard_outcome.py
 
-      - name: Verdict runner fixture suite
-        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_verdict.py ')) }}
-        run: python3 lint/test_verdict.py
-
       # Ready rows (merge.readyChecks) a draft run must cover, so either run can stand in for the other (lint/test_ready_rows_lockstep.py).
       # checks-2 is the shorter lint job (about 11 min a draft run, checks-3 12 to 19). The three steps add up to about 23 s here: Map check
       # 1 s with node_modules present and up to 18 s on a bare checkout (npm ci), the scaffold suite 1 s, the scanner lint 4 s.
@@ -904,7 +875,7 @@ jobs:
   checks-3:
     name: "Linux: CI and lint tool suites"
     runs-on: ubuntu-latest
-    # The Wait-pid through Mutant anchor census suites of the old `checks` job. See checks-2 for why it split.
+    # The Wait-pid through Mutant anchor census suites of the old `checks` job, less the ones in checks-8. See checks-2 for why it split.
     needs: [scope]
     # Its job-level if is checks' own, word for word (lint/all_jobs_passed_rules.py DELTA_CLAUSES): a comment-only delta starts it, since its lint steps read the changed text.
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
@@ -1001,10 +972,6 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_cancel_on_close.py ')) }}
         run: python3 lint/test_cancel_on_close.py
 
-      - name: Scope detector fixture suite
-        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ci_scope.py ')) }}
-        run: python3 lint/test_ci_scope.py
-
       # Head-versus-base over `git ls-files`. No code or suites term: a change to any path can narrow scope, and the suite's own skip rule
       # reads the scope inputs. A push, daily or dispatch run has no PR or queue base, and an unset base fails, so it names its own head:
       # base and head then match and the two real-tree cases skip.
@@ -1037,15 +1004,6 @@ jobs:
       - name: Hang shell suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_hang_shell.py ')) }}
         run: python3 lint/test_hang_shell.py
-
-      - name: Guard inputs list fixture suite
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_guard_inputs.py ')) }}
-        run: python3 lint/test_guard_inputs.py
-
-      # Unscoped: its section filter cases run hooks/test_guard.py, whose section files read .md files, so a docs-only pull request must run it.
-      - name: Touched-test selector fixture suite
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_touched_tests.py ')) }}
-        run: python3 lint/test_touched_tests.py
 
       - name: Nightly skip fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_nightly_skip.py ')) }}
@@ -1131,10 +1089,6 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_merge_config_layout.py ')) }}
         run: python3 lint/test_merge_config_layout.py
 
-      - name: Record slug fixture suite
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_record_slugs.py ')) }}
-        run: python3 lint/test_check_record_slugs.py
-
       - name: Cost line pin fixture suite
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_cost_pins.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_cost_pins.py
@@ -1146,10 +1100,6 @@ jobs:
       - name: Tool pin fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_tool_pins.py ')) }}
         run: python3 lint/test_check_tool_pins.py
-
-      - name: Red-run trailer fixture suite
-        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_red_run.py ')) }}
-        run: python3 lint/test_check_red_run.py
 
       - name: Conflict hotspots fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_conflict_hotspots.py ')) }}
@@ -1255,7 +1205,7 @@ jobs:
       actions: read
       pull-requests: write
     steps:
-      # depth 0, as in checks-3 and checks, where these suites ran (decision ci-checkout-cut)
+      # depth 0: lint/test_compliance_probes.py test_this_repo_is_in_shape reads the record branch, and passes unjudged without it (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
@@ -1279,6 +1229,140 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-5
+
+  checks-6:
+    name: "Linux: stale prose and verdict suites"
+    runs-on: ubuntu-latest
+    # The stale prose and Verdict runner suites of checks-2, split off for wall time.
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      # reads history, so depth 0: lint/test_stale_cites.py reads evidence commits with git cat-file and git show in this checkout, and skips each row on a shallow clone (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Stale prose check fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_stale_cites.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_stale_cites.py
+
+      - name: Verdict runner fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_verdict.py ')) }}
+        run: python3 lint/test_verdict.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-6
+
+  checks-7:
+    name: "Linux: layout, glossary and style suites"
+    runs-on: ubuntu-latest
+    # Suites of the checks job, split off for wall time.
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Agent and skill model floor fixture suite
+        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_agent_models.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_check_agent_models.py
+
+      # No `if:`: ci-scope.sh turns no flag on for a docs/map/*.md path, and a map page changed alone must still be read.
+      # The script says why it runs `npm ci` first.
+      - name: Layout fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_layout.py ')) }}
+        run: python3 lint/test_layout.py
+
+      - name: STE lint action fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/ste-lint/test_action.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 actions/ste-lint/test_action.py
+
+      - name: Cheap-lints fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_cheap_lints.py ')) }}
+        run: python3 lint/test_cheap_lints.py
+
+      - name: Glossary fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_glossary.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_check_glossary.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-7
+
+  checks-8:
+    name: "Linux: scope and test-pick suites"
+    runs-on: ubuntu-latest
+    # Suites of checks-3, split off for wall time.
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.records_only_skip != 'true' && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      # reads history, so depth 0: lint/test_touched_tests.py reads old commits' blobs in this checkout, and skips that case when they are missing (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Scope detector fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ci_scope.py ')) }}
+        run: python3 lint/test_ci_scope.py
+
+      # Unscoped: its section filter cases run hooks/test_guard.py, whose section files read .md files, so a docs-only pull request must run it.
+      - name: Touched-test selector fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_touched_tests.py ')) }}
+        run: python3 lint/test_touched_tests.py
+
+      - name: Guard inputs list fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_guard_inputs.py ')) }}
+        run: python3 lint/test_guard_inputs.py
+
+      - name: Red-run trailer fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_red_run.py ')) }}
+        run: python3 lint/test_check_red_run.py
+
+      - name: Record slug fixture suite
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_record_slugs.py ')) }}
+        run: python3 lint/test_check_record_slugs.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-8
 
   # The Debt retire check, cut out of `checks` so that job needs only scope. It waits for every Linux guard shard to read their results and trees
   # (DEBT_RETIRE_SHARD_PROVEN below). Its job-level if is checks' own, word for word: the job runs on any shard result, and a shard that failed or skipped
@@ -1378,7 +1462,7 @@ jobs:
           job: checks-debt-retire
 
   # The `checks` job split by test family, for wall time: it took 35.1 min over 161 serial steps in run 43234925158 (batch 103),
-  # and no one suite dominated. The lint steps stay in the lint family, `checks` to `checks-5` (merge.lintJobs in .github/stamp.json;
+  # and no one suite dominated. The lint steps stay in the lint family, `checks` to `checks-8` (merge.lintJobs in .github/stamp.json;
   # merge.py's lane lint runs `bin/ci-job checks --lint`, which plans the family). This job holds the hooks/ suites. checks-rest holds the other suites.
   # lint/test_windows_split.py proves each old step still runs in exactly one of the three, with its `if:`, `shell:` and env.
   checks-hooks:
@@ -1403,8 +1487,8 @@ jobs:
           python-version: "3.15"
 
       # A step below that has a scope condition and reads no .md file skips a docs-only pull request (`code` is false,
-      # ci-scope.sh). A step that reads a .md file also runs when its doc groups change. Every suite step reads the records-only
-      # skip too, so a records-only or comment-only delta from a green head runs none of them.
+      # ci-scope.sh). A step that reads a .md file also runs when its doc groups change, unless the suites list
+      # leaves its record-free suite out. Every suite step reads the records-only skip too, so a records-only or comment-only delta from a green head runs none of them.
       - name: Config watch fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_config_watch.py ')) }}
         run: python3 hooks/test_config_watch.py
@@ -1618,7 +1702,7 @@ jobs:
         run: python3 hooks/test_wrappers.py
 
       - name: Session start notice suite
-        if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_start.py '))) || needs.scope.outputs.doc_decisions == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_start.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_session_start.py
 
       - name: Start check suite
@@ -2004,6 +2088,18 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lane_ready_checks.py
 
+      - name: Lane lint PASS and hand-in cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_lane_pass.py
+
+      - name: Lane lint resume cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_lane_resume.py
+
+      - name: Lane lint mutation-run cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_lane_mutate.py
+
       - name: Merge audit and status-label cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_audit_prs.py
@@ -2023,6 +2119,10 @@ jobs:
       - name: Merge lock cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lock.py
+
+      - name: Merge role cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_role.py
 
       - name: Merge records cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
@@ -2105,10 +2205,10 @@ jobs:
 
   # The install.sh checkout-detection suite, split off checks-merge-install for wall time (step ci-merge-install-split):
   # that job took 29.4 min and this suite 13.8 of them (retrospective CI audit 14:12 CST Nov 12, in the step's why). Same step and `if:` as before; the hang stop (decision hang-stop) replaced its own cap.
-  # The suite runs in 3 shards, shard 1 here and shards 2 and 3 in checks-install-checkout-2 and -3 (INSTALL_SRC_SHARD, hooks/test_install_src.sh).
-  # On a pull request whose base has a merge queue, the three jobs run only when scope's install_pr is true: a ready run whose diff sets the `code` flag (ci-scope.sh). A draft run and a ready run that sets no `code` leave them to the queue's run.
+  # The suite runs in 4 shards, shard 1 here and shards 2 to 4 in checks-install-checkout-2 to -4 (INSTALL_SRC_SHARD, hooks/test_install_src.sh).
+  # On a pull request whose base has a merge queue, the four jobs run only when scope's install_pr is true: a ready run whose diff sets the `code` flag (ci-scope.sh). A draft run and a ready run that sets no `code` leave them to the queue's run.
   checks-install-checkout:
-    name: "Linux: install.sh checkout detection (1 of 3)"
+    name: "Linux: install.sh checkout detection (1 of 4)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || needs.scope.outputs.install_pr == 'true') }}
@@ -2125,18 +2225,18 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: install.sh checkout-detection suite (shard 1 of 3)
+      - name: install.sh checkout-detection suite (shard 1 of 4)
         if: ${{ needs.scope.outputs.code == 'true' }}
         # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop).
         env:
-          INSTALL_SRC_SHARD: 1/3
+          INSTALL_SRC_SHARD: 1/4
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
           VERDICT_LOG: ${{ runner.temp }}/install-checkout-verdict.log
         run: bin/verdict sh hooks/test_install_src.sh
 
       # The suite prints one ok, SKIP or FAIL line per case. bin/verdict keeps them in the log at VERDICT_LOG and prints them only on a FAIL or HANG, so on a pass this step prints each case's verdict in the job log (the suite has no verbose switch of its own). It decides no suite verdict: the suite step above does. It fails when the log is missing or empty, or holds no case line, so a lost log shows as a red step and never as a quiet pass.
-      - name: Case verdicts (shard 1 of 3)
+      - name: Case verdicts (shard 1 of 4)
         if: ${{ success() && needs.scope.outputs.code == 'true' }}
         env:
           VERDICT_LOG: ${{ runner.temp }}/install-checkout-verdict.log
@@ -2152,7 +2252,7 @@ jobs:
           job: checks-install-checkout
 
   checks-install-checkout-2:
-    name: "Linux: install.sh checkout detection (2 of 3)"
+    name: "Linux: install.sh checkout detection (2 of 4)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || needs.scope.outputs.install_pr == 'true') }}
@@ -2169,18 +2269,18 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: install.sh checkout-detection suite (shard 2 of 3)
+      - name: install.sh checkout-detection suite (shard 2 of 4)
         if: ${{ needs.scope.outputs.code == 'true' }}
         # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop).
         env:
-          INSTALL_SRC_SHARD: 2/3
+          INSTALL_SRC_SHARD: 2/4
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
           VERDICT_LOG: ${{ runner.temp }}/install-checkout-verdict.log
         run: bin/verdict sh hooks/test_install_src.sh
 
       # The suite prints one ok, SKIP or FAIL line per case. bin/verdict keeps them in the log at VERDICT_LOG and prints them only on a FAIL or HANG, so on a pass this step prints each case's verdict in the job log (the suite has no verbose switch of its own). It decides no suite verdict: the suite step above does. It fails when the log is missing or empty, or holds no case line, so a lost log shows as a red step and never as a quiet pass.
-      - name: Case verdicts (shard 2 of 3)
+      - name: Case verdicts (shard 2 of 4)
         if: ${{ success() && needs.scope.outputs.code == 'true' }}
         env:
           VERDICT_LOG: ${{ runner.temp }}/install-checkout-verdict.log
@@ -2196,7 +2296,7 @@ jobs:
           job: checks-install-checkout-2
 
   checks-install-checkout-3:
-    name: "Linux: install.sh checkout detection (3 of 3)"
+    name: "Linux: install.sh checkout detection (3 of 4)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || needs.scope.outputs.install_pr == 'true') }}
@@ -2213,18 +2313,18 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: install.sh checkout-detection suite (shard 3 of 3)
+      - name: install.sh checkout-detection suite (shard 3 of 4)
         if: ${{ needs.scope.outputs.code == 'true' }}
         # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop).
         env:
-          INSTALL_SRC_SHARD: 3/3
+          INSTALL_SRC_SHARD: 3/4
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
           VERDICT_LOG: ${{ runner.temp }}/install-checkout-verdict.log
         run: bin/verdict sh hooks/test_install_src.sh
 
       # The suite prints one ok, SKIP or FAIL line per case. bin/verdict keeps them in the log at VERDICT_LOG and prints them only on a FAIL or HANG, so on a pass this step prints each case's verdict in the job log (the suite has no verbose switch of its own). It decides no suite verdict: the suite step above does. It fails when the log is missing or empty, or holds no case line, so a lost log shows as a red step and never as a quiet pass.
-      - name: Case verdicts (shard 3 of 3)
+      - name: Case verdicts (shard 3 of 4)
         if: ${{ success() && needs.scope.outputs.code == 'true' }}
         env:
           VERDICT_LOG: ${{ runner.temp }}/install-checkout-verdict.log
@@ -2238,6 +2338,50 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-install-checkout-3
+
+  checks-install-checkout-4:
+    name: "Linux: install.sh checkout detection (4 of 4)"
+    runs-on: ubuntu-latest
+    needs: scope
+    if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && (needs.scope.outputs.pr_full != 'false' || needs.scope.outputs.install_pr == 'true') }}
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: install.sh checkout-detection suite (shard 4 of 4)
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        # No step cap: bin/verdict stops the step only on a hang, 600 s with no output and no CPU, or with only repeated lines (decision hang-stop).
+        env:
+          INSTALL_SRC_SHARD: 4/4
+          VERDICT_HANG_SECONDS: 600
+          VERDICT_FULL_LOG: "1"
+          VERDICT_LOG: ${{ runner.temp }}/install-checkout-verdict.log
+        run: bin/verdict sh hooks/test_install_src.sh
+
+      # The suite prints one ok, SKIP or FAIL line per case. bin/verdict keeps them in the log at VERDICT_LOG and prints them only on a FAIL or HANG, so on a pass this step prints each case's verdict in the job log (the suite has no verbose switch of its own). It decides no suite verdict: the suite step above does. It fails when the log is missing or empty, or holds no case line, so a lost log shows as a red step and never as a quiet pass.
+      - name: Case verdicts (shard 4 of 4)
+        if: ${{ success() && needs.scope.outputs.code == 'true' }}
+        env:
+          VERDICT_LOG: ${{ runner.temp }}/install-checkout-verdict.log
+        run: |
+          test -s "$VERDICT_LOG"
+          grep -e '^ok  *- ' -e '^SKIP  *- ' -e '^FAIL  *- ' "$VERDICT_LOG"
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-install-checkout-4
 
   # The merge tool git-half fixture suite, split off checks-merge-install for wall time (step ci-merge-install-split): 10.7 min (same audit).
   checks-merge-git:
@@ -2437,6 +2581,10 @@ jobs:
       - name: Waiting-raw-commit cost suite
         if: ${{ needs.scope.outputs.checks_guard == 'true' }}
         run: python3 hooks/test_guard_waiting_raw.py
+
+      - name: Zsh variable modifier suite
+        if: ${{ needs.scope.outputs.checks_guard == 'true' }}
+        run: python3 hooks/test_guard_zsh_var.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -3889,12 +4037,13 @@ jobs:
           job: checks-mutate-guard-h
 
   # The mutation report of a batch (decision mutation-report-scores-suites, owner item mutation-ci-job, 2026-11-05). It runs on
-  # a pull request from a `batch-` branch (the scope flag mutation_report, set from the head ref) and on workflow_dispatch.
+  # a pull request whose head ref starts with `batch-` (the scope flag mutation_report, set from the head ref), on workflow_dispatch and in every
+  # merge queue run, where it only replays the known defects against the queue's base commit and no catch share is reported.
   # A pull request from any other branch skips its steps, so the job reads passed. A push starts no job at all (job-level
   # `github.event_name != 'push'`, owner page item 880, 11:53 CST Nov 15), so the report is never built for a merge to main. The daily
   # schedule reaches the action, which skips there itself: there is no batch to report on a schedule. What it writes, on a batch
   # pull request and a dispatch: the catch share and the untested lines in the job summary, and both JSON logs as the `mutation-report`
-  # artifact. Its readers are the batch's reviewer and the lane that reads a red run; nothing reads it on a push or a schedule.
+  # artifact. A queue run writes the replay and its log. Its readers are the batch's reviewer and the lane that reads a red run; nothing reads it on a push or a schedule.
   # It reports the catch share of the changed lines and never fails on it. It fails only when a known defect (.github/known-defects.json)
   # is MISS or UNKNOWN, or a base entry is MISSING from the head list or CHANGED on it.
   # The action passes no budget and no suite timeout: its steps have no time limit, and only the hang stop of their shell ends them
@@ -4242,24 +4391,28 @@ jobs:
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_lock.py
 
+      - name: Merge role cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_role.py
+
       - name: Merge records cases suite (Windows)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_records.py
 
       - name: Merge claim cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_claim.py
 
       - name: Merge transport cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_net.py
 
       - name: Merge config cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_config.py
 
       - name: Merge host read cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_host.py
 
       - name: Merge head-run cases suite (Windows)
@@ -5239,7 +5392,7 @@ jobs:
   # other): on a push or a schedule it would read green over a red shard job it does not need.
   # Accepted gaps of the one-day merge queue trial (owner, 23:48 CST Dec 11): these run on a pull_request only, or skip on a merge_group, so
   # the rollup reads green without them there: the eight lint steps of checks and checks-3, the Windows guard slice
-  # step, the Code check base checks, the aligned probe of claude-md-cites, mutation-report (off), and ci-done with the red-job wake.
+  # step, the Code check base checks, the aligned probe of claude-md-cites, and ci-done with the red-job wake.
   all-jobs-passed:
     runs-on: ubuntu-latest
     needs:
@@ -5251,6 +5404,9 @@ jobs:
       - checks-3
       - checks-4
       - checks-5
+      - checks-6
+      - checks-7
+      - checks-8
       - checks-hooks
       - checks-hooks-2
       - checks-rest
@@ -5259,6 +5415,7 @@ jobs:
       - checks-install-checkout
       - checks-install-checkout-2
       - checks-install-checkout-3
+      - checks-install-checkout-4
       - checks-merge-git
       - checks-merge-git-2
       - checks-guard
@@ -5303,7 +5460,7 @@ jobs:
           # The fast-PR form: every suite job (the lint family and the debt retire job keep running) skips on a pull request whose base has a merge queue (scope's pr_full is false), and the
           # queue's merge_group run runs them, with the flags of its own diff. check.sh passes a named skip only when pr_full is exactly "false". The map also opts in to its records-only and draft_proven reads
           # (draft_proven: a queued base's ready run, where the lint family and the debt retire job skip too).
-          scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-guard-6":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"]}'
+          scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-install-checkout-4":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-guard-6":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"]}'
 
   # Marks a pull request run that started the fast form (scope's pr_full is false): the merge tool reads this job's check row as
   # "this head had no full run" (merge/merge.py QUEUE_DEFERRED_JOB). A docs-only scope also skips suite jobs, but with pr_full true, so it never runs this job.
@@ -5346,6 +5503,9 @@ jobs:
       - checks-3
       - checks-4
       - checks-5
+      - checks-6
+      - checks-7
+      - checks-8
       - checks-hooks
       - checks-hooks-2
       - checks-rest
@@ -5354,6 +5514,7 @@ jobs:
       - checks-install-checkout
       - checks-install-checkout-2
       - checks-install-checkout-3
+      - checks-install-checkout-4
       - checks-merge-git
       - checks-merge-git-2
       - checks-guard
