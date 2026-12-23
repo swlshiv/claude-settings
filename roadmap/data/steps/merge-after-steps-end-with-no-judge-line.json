@@ -1,0 +1,12 @@
+{
+ "id": "merge-after-steps-end-with-no-judge-line",
+ "title": "A merge's after steps can end with no prose judge line",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T15:45:52-06:00",
+ "why": "A dropped judge result reads as a clean merge.",
+ "note": "Reported by lane local_9783a05e, 15:44 CST Dec 23: merge 5559 --confirm (after-merge steps 15:18 to 15:44) printed its pace lines, then only 'still working' lines from 360 s to 1320 s, and exited 0 with no prose judge line and no where-else line. For PRs 5440 and 5483 the same step printed judge totals. Cause not found; not checked by triage.",
+ "source": "Message from local_9783a05e-a83e-497f-8b5a-2ba4a43fcd3d to triage, 15:45 CST Dec 23."
+}
