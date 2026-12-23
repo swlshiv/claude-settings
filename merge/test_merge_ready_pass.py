@@ -1377,6 +1377,60 @@ class DraftReady(tm.DraftReady):
         self.assertTrue(ran, "a busy Mac with no draft run ran no ready check: %s" % out)
         self.assertEqual(rc, 0, "a busy Mac with no draft run and passing rows exited %s, not 0: %s" % (rc, out))
 
+    def idle_with_unfinished_checks_run(self, touched):
+        """busy_wait_with_quick_checks on an idle Mac whose head has an unfinished `checks` run. open_worktree is watched, never stopped, so a run that goes on runs its row."""
+        with unittest.mock.patch.object(merge, "open_worktree", wraps=merge.open_worktree) as opened:
+            rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass", touched=touched, checks_read=lambda sha, groups: None, per_cpu=0.5)
+        return rc, out, ran, waits, opened.call_count
+
+    def assert_names_the_run_on_github_and_no_busy_mac(self, out):
+        self.assertIn("`checks` run", out, "the message does not name the unfinished checks run: %s" % out)
+        self.assertIn("GitHub", out, "the message does not say the checks run is on GitHub: %s" % out)
+        self.assertNotIn("over the load brake's limit", out, "an idle Mac is told it is over the load limit: %s" % out)
+        self.assertNotIn("busy", out, "an idle Mac is told it is busy: %s" % out)
+
+    def test_an_idle_mac_with_an_unfinished_checks_run_refuses_with_no_row_worktree_push_or_mark(self):  # red on the old code: the idle Mac runs the row and marks the draft ready
+        rc, out, ran, waits, opened = self.idle_with_unfinished_checks_run("completed")
+        self.assertEqual(ran, [], "an idle Mac ran a ready check while the checks run on GitHub was not finished: %s" % out)
+        self.assertEqual(waits, [], "an idle Mac waited for the CPU while the checks run was not finished: %s" % out)
+        self.assertEqual(opened, 0, "an idle Mac opened a worktree while the checks run was not finished: %s" % out)
+        self.assertEqual(self.lane_pushes(), [], "an idle Mac pushed to the lane while the checks run was not finished: %s" % out)
+        self.assertEqual(self.host.readies, [], "an idle Mac marked #101 ready while the checks run was not finished: %s" % out)
+        self.assertEqual(rc, 1, "an unfinished checks run exited %s, not 1: %s" % (rc, out))
+        self.assert_names_the_run_on_github_and_no_busy_mac(out)
+
+    def test_an_idle_mac_with_both_runs_unfinished_refuses_and_runs_no_row(self):  # red on the old code: the waiting pass runs the row
+        rc, out, ran, waits, opened = self.idle_with_unfinished_checks_run("in_progress")
+        self.assertEqual(ran, [], "an idle Mac ran a ready check while both runs were not finished: %s" % out)
+        self.assertEqual(waits, [], "an idle Mac waited for the CPU while both runs were not finished: %s" % out)
+        self.assertEqual(opened, 0, "an idle Mac opened a worktree while both runs were not finished: %s" % out)
+        self.assertEqual(self.lane_pushes(), [], "an idle Mac pushed to the lane while both runs were not finished: %s" % out)
+        self.assertEqual(self.host.readies, [], "an idle Mac marked #101 ready while both runs were not finished: %s" % out)
+        self.assertEqual(rc, 1, "two unfinished runs exited %s, not 1: %s" % (rc, out))
+        self.assert_names_the_run_on_github_and_no_busy_mac(out)
+
+    def assert_idle_mac_runs_the_row_and_marks_ready(self, checks_read):
+        rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass", touched="completed", checks_read=checks_read, per_cpu=0.5)
+        self.assertTrue(ran, "an idle Mac ran no ready check, though no unfinished checks run covers it: %s" % out)
+        self.assertEqual(self.host.readies, [101], "an idle Mac with passing rows did not mark #101 ready once: %s" % out)
+        self.assertEqual(rc, 0, "an idle Mac with passing rows exited %s, not 0: %s" % (rc, out))
+
+    def test_an_idle_mac_on_a_head_with_no_checks_run_runs_the_row_here(self):  # control: {} is no run, None is an unfinished one
+        self.assert_idle_mac_runs_the_row_and_marks_ready(lambda sha, groups: {})
+
+    def test_an_idle_mac_whose_read_of_the_checks_run_fails_runs_the_row_here(self):  # control
+        def read(sha, groups):
+            raise merge.Stop("the workflow runs of the head could not be read")
+        self.assert_idle_mac_runs_the_row_and_marks_ready(read)
+
+    def test_a_red_check_with_an_unfinished_checks_run_refuses_as_red_not_as_waiting(self):  # control: the red gate comes before any wait
+        self.host.state = "red: checks FAILURE"
+        rc, out, ran, waits, opened = self.idle_with_unfinished_checks_run("completed")
+        self.assertIn("has a red check", out, "a red check with the checks run unfinished was not refused as red: %s" % out)
+        self.assertNotIn("is not finished", out, "a red check was refused as a wait: %s" % out)
+        self.assertEqual(ran, [], "a red head ran a ready check: %s" % out)
+        self.assertEqual(rc, 1, "a red head exited %s, not 1: %s" % (rc, out))
+
     def test_a_waiting_draft_does_not_rerun_a_row_the_checks_run_already_passed(self):  # red on the old code: the waiting pass reruns the row
         self.ready_checks_on_main()
         self.draft_run_rows_on_lane_draft([draft_row("touched", status="in_progress")], workflow=True)
