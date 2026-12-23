@@ -4,6 +4,11 @@
   "home": "step page-moves-off-artifacts",
   "id": "zz-plumbing-live",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-23T22:16:47.627Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1307,
   "options": [
     {
@@ -28,6 +33,8 @@
   "rank": 900,
   "rankWhy": "A test card; it goes last.",
   "recommended": "a",
+  "replied": "2026-12-23T22:17:27Z",
+  "reply": "Got it. This is the test reply. Press That answers it to finish.",
   "repo": "swlshiv/claude-settings",
   "short": "Plumbing test",
   "shown": [

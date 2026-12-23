@@ -4251,6 +4251,11 @@
       "home": "step page-moves-off-artifacts",
       "id": "zz-plumbing-live",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-23T22:16:47.627Z",
+        "choice": "a",
+        "note": ""
+      },
       "n": 1307,
       "options": [
         {
@@ -4275,6 +4280,8 @@
       "rank": 900,
       "rankWhy": "A test card; it goes last.",
       "recommended": "a",
+      "replied": "2026-12-23T22:17:27Z",
+      "reply": "Got it. This is the test reply. Press That answers it to finish.",
       "repo": "swlshiv/claude-settings",
       "short": "Plumbing test",
       "shown": [
@@ -4295,7 +4302,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-12T03:02:13.510Z",
+    "lastSend": "2026-12-23T22:16:47.627Z",
     "page": {
       "checked": "Rebuilt on the outlook2 account 2026-12-20 13:4x CST from main 51626c4efeb (page code) and record branch 99ee9d49490 (data); closed cards the owner marked read are in git only",
       "identity": {
