@@ -1688,12 +1688,15 @@ def alive(pid):
 class CompileCase(LeaseCase):
     """LeaseCase's bare remote and clone, plus the new store: the bare remote is the store, its own --repo-dir with remote `.`, and no
     clone is used by a queue run. Also a config folder for the queue's log and default store, latch files that hold a run's command, and an
-    events file the commands write `<label>-start` and `<label>-end` to. The queue's own variables are stripped for each case."""
+    events file the commands write `<label>-start` and `<label>-end` to. The queue's own variables are stripped for each case, and
+    the load per CPU is then pinned quiet: a queued run waits with no cap while the CPU is over the load brake's limit, so the host's
+    real load would hold a case's run past the hang guard."""
 
     def setUp(self):
         super().setUp()
         for key in COMPILE_VARS:
             os.environ.pop(key, None)
+        os.environ["COMPILE_QUEUE_LOAD_PER_CPU"] = "0.5"
         self.latch_dir = os.path.join(self.base, "latchs")
         self.events = os.path.join(self.base, "events.txt")
         os.makedirs(self.latch_dir)
@@ -1810,6 +1813,7 @@ class CompileCase(LeaseCase):
         finally:
             out.close()
             err.close()
+        proc.run_label = label
         self.procs.append(proc)
         return proc
 
@@ -1839,7 +1843,9 @@ class CompileCase(LeaseCase):
         try:
             return proc.wait(timeout=cap_s)
         except subprocess.TimeoutExpired:
-            self.fail("a run ran past the hang guard")
+            label = getattr(proc, "run_label", None)
+            tail = "" if label is None else self.text(label)[-2000:]  # long enough for the whole CPU wait line of the load brake
+            self.fail("a run ran past the hang guard: label %s, stderr tail: %s" % (label or "unknown", tail or "(none read)"))
 
     def log_path(self):
         return os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "compile-queue.log")
@@ -2470,8 +2476,9 @@ LINE_PER_LOOK_BODY = STAND_IN_BODY % ("def _patch(verdict):\n"
 
 class CompileHangTest(CompileCase):
     """A queued child runs under the hang stop of hooks/_nowindow.py run_until_hang: no output and no CPU for the window ends its tree.
-    The window is VERDICT_HANG_SECONDS (1 s here; the default is HANG_SECONDS_DEFAULT, and 0 is off). Each child writes its pid, and a
-    run it lets finish writes label.end, so a stop shows as no label.end and a dead pid."""
+    The window is VERDICT_HANG_SECONDS (1 s here; the default is HANG_SECONDS_DEFAULT, and 0 is off). A child_cmd child writes its pid
+    to label.pid, and one that runs to its end writes label.end, so a stop shows as no label.end and a dead pid. The computing case runs
+    latch_cmd, which writes neither: its end is the `C-end` event."""
     WINDOW_S = 1
     LONG_S = 8  # past the stop (about 2 N s) and under the hang guard HANG_S
 
