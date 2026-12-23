@@ -1222,6 +1222,10 @@ def preload(merge):
     """Loads what a watch imports only after its wait, while the tree it runs from is there: merge/install_from_main.sh
     `prune_trees` removes it after two later installs. A load that fails is left to the read that needs it."""
     try:
+        import file_lock  # noqa: F401  lock_key takes the main watch's lock after the wait
+    except Exception:
+        pass
+    try:
         if merge is not None:
             merge.load_clear_rule()
     except Exception:
