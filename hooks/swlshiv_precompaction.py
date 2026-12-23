@@ -1889,12 +1889,10 @@ def _unflagged_missing(session_id, state):
 # --- Owner waits (item 17 of decision precompact-handoff) -------------------------------------
 # A coordinator's handoff keeps every item waiting on the owner in this session. The Stop nudge
 # blocks when the section is missing or empty, or when a refused act with no later success is not
-# named in it. Cost per Stop with a handoff, when no transcript line holds the coordinator tag text
-# in any case: one raw read of the transcript, no JSON parse. A cloud session's SessionStart output
-# holds that text, so its raw read passes and each such Stop adds one parse of the transcript and
-# one read of the handoff. No file is written, no process started.
+# named in it. A coordinator is a session that holds lease/coordinator; no session tag is read (item 17).
+# Cost per Stop with a handoff: one local `git for-each-ref`. A coordinator's Stop adds one parse of the
+# transcript and one read of the handoff. No file is written.
 OWNER_HEADING = "Waiting on the owner in this session"
-COORDINATOR_TAG = "cs-build:coordinator"
 OWNER_NAMED_MAX = 5  # the newest unanswered refusals the section must name
 OWNER_LABEL_CHARS = 60  # a longer label keeps its head and tail
 _OWNER_HEAD = re.compile(r"^##[ \t]+%s[ \t]*$" % re.escape(OWNER_HEADING), re.I | re.M)
@@ -1932,24 +1930,10 @@ def _call_name(name, inp):
     return (name, json.dumps(rest, sort_keys=True, default=str)), name, name
 
 
-def _transcript_has_tag(transcript_path):
-    """Whether any line of the transcript holds the coordinator tag text, in any case. A raw read, no
-    parse. own_session.tag_name compares tags stripped and casefolded."""
-    with open(transcript_path, "r", encoding="utf-8") as f:
-        return any(COORDINATOR_TAG in line.casefold() for line in f)
-
-
-def owner_waits_scan(transcript_path, own_id, leased=False):
-    """(coordinator, refused): whether the own session carries the coordinator tag or `leased` (it holds lease/coordinator), and the unanswered
-    refusals as [(identifier, label)], oldest first. The tags are the newest own get_session record,
-    moved by each own set_session_tags add or remove after it. A refusal is answered by a later
-    success of the same act (see _call_name); a success of another act does not answer it. A
-    transcript that never holds the tag text is no coordinator's, and is not parsed."""
-    import own_session  # the one reader of the own get_session record
-    if not leased and not _transcript_has_tag(transcript_path):
-        return False, []
-    calls, uses, sets = {}, set(), {}
-    tags, refused = set(), {}
+def owner_waits_scan(transcript_path):
+    """The unanswered refusals of the transcript as [(identifier, label)], oldest first. A refusal is answered by a later
+    success of the same act (see _call_name); a success of another act does not answer it."""
+    calls, refused = {}, {}
     with open(transcript_path, "r", encoding="utf-8") as f:
         for line in f:
             try:
@@ -1965,33 +1949,18 @@ def owner_waits_scan(transcript_path, own_id, leased=False):
             for block in content:
                 if not isinstance(block, dict):
                     continue
-                kind, tu = block.get("type"), block.get("id")
-                inp = block.get("input") if isinstance(block.get("input"), dict) else {}
-                name = str(block.get("name", ""))
+                kind = block.get("type")
                 if kind == "tool_use":
-                    calls[tu] = _call_name(name, inp)
-                    if name.endswith("get_session"):
-                        uses.add(tu)
-                    elif name.endswith("set_session_tags") and own_id in (inp.get("session_ids") or []):
-                        sets[tu] = inp
-                elif kind == "tool_result":
-                    ref = block.get("tool_use_id")
+                    calls[block.get("id")] = _call_name(str(block.get("name", "")), block.get("input"))
+                elif kind == "tool_result" and block.get("tool_use_id") in calls:
+                    key, ident, label = calls[block.get("tool_use_id")]
                     failed = block.get("is_error") is True
-                    if ref in uses and not failed:
-                        record = own_session.record_tags(_result_text(block), own_id)
-                        if record is not None:
-                            tags = record
-                    elif ref in sets and not failed:
-                        own_session.move_tags(tags, sets[ref])
-                    if ref not in calls:
-                        continue
-                    key, ident, label = calls[ref]
                     if failed and _refusal_line(block):
                         refused.pop(key, None)  # a repeat refusal is the newest
                         refused[key] = (ident, label)
                     elif not failed:
                         refused.pop(key, None)
-    return leased or COORDINATOR_TAG in tags, list(refused.values())
+    return list(refused.values())
 
 
 def _owner_lines(text):
@@ -2027,9 +1996,9 @@ def _owner_entries(lines):
 
 
 def _holds_coordinator_lease(payload, own_id):
-    """Whether this session holds lease/coordinator in the checkout the Stop payload's `cwd` names (a departure from the
-    tag alone: tag OR lease). False when the lease refs cannot be read, so a read that fails never holds a Stop. The holder
-    is compared as lease.holder_id forms it, beside the payload's and the scan's own id. Cost: one local `git for-each-ref`."""
+    """Whether this session holds lease/coordinator in the checkout the Stop payload's `cwd` names. False when the lease refs
+    cannot be read, so a read that fails never holds a Stop. The holder is compared as lease.holder_id forms it, beside the
+    payload's id and `own_id`. Cost: one local `git for-each-ref`."""
     import lease
     import own_session
     session_id = payload.get("session_id", "")
@@ -2048,12 +2017,10 @@ def owner_waits_gap(payload):
         if not session_id or not os.path.isfile(path):
             return ""
         import override
-        # A cloud session's get_session record and set_session_tags calls name it session_<x>, not the
-        # Stop payload's UUID (hooks/guard.py reads the same way).
-        own_id = override.remote_session_id() or session_id
-        coordinator, refused = owner_waits_scan(payload.get("transcript_path", ""), own_id, _holds_coordinator_lease(payload, own_id))
-        if not coordinator:
+        # A cloud session's lease names it session_<x>, not the Stop payload's UUID (hooks/guard.py reads the same way).
+        if not _holds_coordinator_lease(payload, override.remote_session_id() or session_id):
             return ""
+        refused = owner_waits_scan(payload.get("transcript_path", ""))
         with open(path, "r", encoding="utf-8") as f:
             lines = _owner_lines(f.read())
         section = None if lines is None else _squash(" ".join(lines))

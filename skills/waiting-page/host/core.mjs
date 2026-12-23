@@ -3,7 +3,8 @@
    code the Worker runs. No `node:` import: that would need the nodejs_compat flag and test another runtime.
 
    Routes: POST /send writes one mail file through the GitHub Contents API, GET / serves a bare send form, and GET
-   /state and GET /status read the store (the view and status files, and the open mail). POST /undo {addr, id} deletes
+   /state and GET /status read the store (the view and status files, and the open mail). GET /mail?addr=&id= says whether
+   one mail is open, taken or gone. POST /undo {addr, id} deletes
    one open mail the page wrote: its first line says it is from page/<label>, for any label. env: DEVICE_KEY_HASHES
    (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined page addresses), STORE_REPOS (comma-joined
    `addr=owner/repo@branch`, where the view and status files live), MAILBOX_REPO, APP_ID, INSTALLATION_ID,
@@ -108,6 +109,11 @@ async function installationToken(env, deps) {
   return token;
 }
 
+// GitHub refused the token, so the next request asks for a fresh one.
+function dropRefusedToken(env, status) {
+  if (status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
+}
+
 // An ISO time with a zone, as toISOString writes it.
 const isTime = (v) => typeof v === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(v) && !Number.isNaN(Date.parse(v));
 
@@ -179,7 +185,7 @@ const uncertainText = (id) => `send ${id} may have gone through; send the same i
 /* One file on the mail branch: {status, text, sha}, text and sha only on a 200. A thrown fetch or a 200 with no
    readable content rejects. */
 async function readMailFile(env, deps, token, path) {
-  const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}?ref=${MAIL_BRANCH}`, { headers: ghHeaders(token) });
+  const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/${path}?ref=${MAIL_BRANCH}`, { headers: ghHeaders(token), cache: "no-store" });
   if (res.status !== 200) return { status: res.status };
   const file = await res.json();
   if (file.encoding !== "base64" || typeof file.content !== "string") throw new Error("file reply unreadable");
@@ -251,7 +257,7 @@ async function send(request, env, deps) {
     // A gateway error leaves the same doubt as a lost reply: GitHub may have committed before it failed.
     if (res.status === 502 || res.status === 504) return reply({ error: uncertainText(id) }, 502);
     if (res.status === 409) return reply({ error: "mailbox busy, try again" }, 503);
-    if (res.status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
+    dropRefusedToken(env, res.status);
     return reply({ error: `mailbox write refused (${res.status})` }, 502);
   } catch (err) {
     if (err instanceof ConfigError) return reply({ error: err.message }, 500);
@@ -271,7 +277,7 @@ const FROM_PAGE = /^Msg \S+ from page\/\S+ to /;
 async function deleteOpenMail(env, deps, token, addr, id) {
   const openPath = `mail/${addr}/${id}.md`;
   const refused = (what, status) => {
-    if (status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
+    dropRefusedToken(env, status);
     return reply({ error: `mailbox ${what} refused (${status}); undo ${id} not done` }, 502);
   };
   for (let attempt = 1; ; attempt++) {
@@ -326,7 +332,7 @@ async function undo(request, env, deps) {
   }
 }
 
-/* ---------- GET /state and GET /status ---------- */
+/* ---------- GET /state, GET /status and GET /mail ---------- */
 
 class ReadFailed extends Error {}
 
@@ -345,7 +351,7 @@ async function readStoreFile(kind, addr, env, deps) {
     cache: "no-store",
   });
   if (res.status !== 200) {
-    if (res.status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
+    dropRefusedToken(env, res.status);
     throw new ReadFailed(`${kind} file answered ${res.status}`);
   }
   return res.text();
@@ -377,7 +383,7 @@ async function readMail(env, deps, addr) {
     throw new ReadFailed("GitHub was unreachable");
   }
   if (res.status !== 200) {
-    if (res.status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
+    dropRefusedToken(env, res.status);
     throw new ReadFailed(`GitHub answered ${res.status}`);
   }
   let answer;
@@ -404,6 +410,23 @@ async function readMail(env, deps, addr) {
   return { oid: tree.oid, mail };
 }
 
+/* What became of one mail: "open" in mail/, "taken" in done/, "gone" in neither. mail/ is read first: `mail take` moves
+   the file in one commit, so a mail taken between the two reads is found in done/. Only a 404 counts as absent. */
+async function readMailState(env, deps, addr, id) {
+  const token = await installationToken(env, deps);
+  for (const [folder, state] of [["mail", "open"], ["done", "taken"]]) {
+    const { status } = await readMailFile(env, deps, token, `${folder}/${addr}/${id}.md`);
+    if (status === 200) return state;
+    if (status !== 404) {
+      dropRefusedToken(env, status);
+      throw new ReadFailed(`GitHub answered ${status}`);
+    }
+  }
+  return "gone";
+}
+
+const mailReadFailed = (reason) => `mail read failed${reason instanceof ReadFailed ? ` (${reason.message})` : ""}`;
+
 const etagMatches = (header, etag) =>
   (header || "").split(",").some((t) => t.trim() === "*" || t.trim().replace(/^W\//, "") === etag);
 
@@ -419,6 +442,18 @@ async function readRoute(kind, request, env, deps) {
   if (!(await authorize(request, env))) return reply({ error: "unauthorized" }, 401);
   const addr = new URL(request.url).searchParams.get("addr");
   if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
+  if (kind === "mail") {
+    const id = new URL(request.url).searchParams.get("id");
+    if (!safeId(id)) return reply({ error: "bad id" }, 400);
+    let body;
+    try {
+      body = JSON.stringify({ state: await readMailState(env, deps, addr, id) });
+    } catch (err) {
+      if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+      return reply({ error: mailReadFailed(err) }, 502);
+    }
+    return bytesReply(request, body, `"${await sha256hex(body)}"`);
+  }
   // The async wrapper turns a dep that throws before it returns a promise into a rejection too.
   const readText = async (dep) => {
     const text = await dep(addr);
@@ -442,9 +477,7 @@ async function readRoute(kind, request, env, deps) {
   const [view] = await Promise.allSettled([readText(deps.readView)]);
   const failed = [];
   if (view.status === "rejected") failed.push("view read failed");
-  if (mail.status === "rejected") {
-    failed.push(`mail read failed${mail.reason instanceof ReadFailed ? ` (${mail.reason.message})` : ""}`);
-  }
+  if (mail.status === "rejected") failed.push(mailReadFailed(mail.reason));
   if (failed.length) return reply({ error: failed.join("; ") }, 502);
   const text = `{"v":1,"view":${view.value},"mail":${JSON.stringify(mail.value.mail)}}`;
   return bytesReply(request, text, `"${await sha256hex(`${mail.value.oid}\n${view.value}`)}"`);
@@ -528,7 +561,7 @@ export async function route(request, env, deps = {}) {
   if (path === "/") return request.method === "GET" ? formPage(env) : reply({ error: "method not allowed" }, 405);
   if (path === "/send") return request.method === "POST" ? send(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/undo") return request.method === "POST" ? undo(request, env, d) : reply({ error: "method not allowed" }, 405);
-  if (path === "/state" || path === "/status") {
+  if (path === "/state" || path === "/status" || path === "/mail") {
     return request.method === "GET" ? readRoute(path.slice(1), request, env, d) : reply({ error: "method not allowed" }, 405);
   }
   return reply({ error: "not found" }, 404);
