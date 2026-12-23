@@ -1205,7 +1205,10 @@ test("the viewer counts options times widths, steps with Prev and Next, wraps at
 const READING = 0.68;
 const PHONE_PIC = '<body style="margin:0"><div style="height:300px;background:#2a6"></div></body>';
 const WIDE_PIC = '<body style="margin:0"><div style="width:900px;height:300px;background:linear-gradient(90deg,#2a6,#26a)"></div></body>';
-const DUO_PIC = '<body style="margin:0;position:relative;width:900px;height:600px"><div style="position:absolute;left:0;top:0;width:450px;height:600px;background:#2a6"></div><div style="position:absolute;left:450px;top:0;width:450px;height:600px;background:#26a"></div><div id="left" style="position:absolute;left:20px;top:20px;width:400px;height:200px;background:#a62"></div><div id="across" style="position:absolute;left:380px;top:300px;width:140px;height:120px;background:#fa0"></div></body>';
+// One colour, so a fade at the box's edge is the only thing that changes its pixels.
+const FLAT_WIDE_PIC = '<body style="margin:0"><div style="width:900px;height:300px;background:#136f3a"></div></body>';
+const TALL_WIDE_PIC = '<body style="margin:0"><div style="width:900px;height:2400px;background:linear-gradient(#2a6,#26a)"></div></body>';
+const DUO_PIC = '<body style="margin:0;position:relative;width:900px;height:600px"><div style="position:absolute;left:0;top:0;width:450px;height:600px;background:#2a6"></div><div style="position:absolute;left:450px;top:0;width:450px;height:600px;background:#26a"></div><div id="left" style="position:absolute;left:20px;top:20px;width:400px;height:200px;background:#a62"></div><div id="across" style="position:absolute;left:170px;top:300px;width:560px;height:120px;background:#fa0"></div></body>';
 const SAMPLE_PIC = '<body style="margin:0"><div data-sample style="padding:6px;background:#eee">Sample: no figure here is real.</div><div style="height:200px;background:#2a6"></div></body>';
 const DARK_PIC = '<style>body{margin:0;background:#fff;color:#111}@media (prefers-color-scheme: dark){body{background:#000;color:#eee}}</style><div id="drawn-as" style="height:200px;background:#eef">Drawn as</div>';
 const duoItem = (id, n, focus) => mk(id, n, { options: LOOK_OPTS, pick: "a", designs: LOOK_OPTS.map((o) => ({ slug: o.design, label: o.label, ...(o.key === "a" ? { device: "Duo, open", drawn: 900, focus } : {}) })) });
@@ -1278,10 +1281,25 @@ test("a question whose picture has no sample marker shows no samples/mockup badg
   await need(card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic iframe.dframe`), "the option's picture is not on its card");
 });
 
+// How far the pixel 2px inside the box's right edge is from a pixel 60px inside it, at mid height, in a screenshot: 0 when both show the picture alike.
+async function edgeFade(page, id) {
+  const box = page.locator(boxSel(id));
+  await box.scrollIntoViewIfNeeded();
+  const m = await box.evaluate((w) => { const r = w.getBoundingClientRect(); return { x: r.left + w.clientLeft, y: r.top + w.clientTop, w: w.clientWidth, h: w.clientHeight }; });
+  const png = await page.screenshot({ clip: { x: m.x + m.w - 60, y: m.y + Math.floor(m.h / 2), width: 60, height: 1 } });
+  return page.evaluate(async (b64) => {
+    const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: "image/png" }));
+    const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
+    c.drawImage(img, 0, 0);
+    const at = (x) => c.getImageData(x, 0, 1, 1).data, a = at(0), b = at(img.width - 2);
+    return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+  }, png.toString("base64"));
+}
+
 // Pick 4 (owner, 16:12 CST Dec 11, "a"; approved again, 23:59 CST Dec 22): a wide picture on a phone keeps its text at reading size and slides sideways.
-test("a picture drawn wider than the phone keeps reading size and slides sideways in its box, at 390 wide", async (t) => {
+for (const width of [390, 320]) test(`a picture drawn wider than the phone keeps reading size and slides sideways in its box, with a fade at its right edge until slid to the end, at ${width} wide`, async (t) => {
   const it = wideItem("wide-pic", 57);
-  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": WIDE_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FLAT_WIDE_PIC }, viewport: { width, height: 900 } }); if (!page) return;
   await frameSettled(page, 300);
   const s = await scaleOf(page, it.id);
   assert.ok(s !== null && s >= READING, `the wide picture is drawn at scale ${s}, under the ${READING} reading size`);
@@ -1290,6 +1308,34 @@ test("a picture drawn wider than the phone keeps reading size and slides sideway
   const slid = await page.locator(boxSel(it.id)).evaluate((w) => { w.scrollLeft = 40; return w.scrollLeft; });
   assert.ok(slid > 0, "the wide picture's box holds no more of the picture to slide to");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the page scrolls sideways");
+  await page.locator(boxSel(it.id)).evaluate((w) => { w.scrollLeft = 0; });
+  await frameWait(page, 3);
+  const start = await edgeFade(page, it.id);
+  assert.ok(start > 60, `no fade at the right edge of the sliding picture: its last pixels differ from its inner ones by ${start}`);
+  await page.locator(boxSel(it.id)).evaluate((w) => { w.scrollLeft = w.scrollWidth; });
+  await frameWait(page, 3);
+  let end = await edgeFade(page, it.id);
+  for (let i = 0; i < 20 && end > 12; i++) { await frameWait(page, 3); end = await edgeFade(page, it.id); }
+  assert.ok(end <= 12, `the fade stays at the right edge after the picture is slid to its end: the last pixels differ from the inner ones by ${end}`);
+});
+
+for (const width of [390, 320]) test(`a tall and wide picture keeps its More cue and top shade in view after it is slid sideways, at ${width} wide`, async (t) => {
+  const it = wideItem("tall-wide-pic", 65);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": TALL_WIDE_PIC }, viewport: { width, height: 900 } }); if (!page) return;
+  await frameSettled(page, 2400);
+  const box = page.locator(boxSel(it.id));
+  const both = await box.evaluate((w) => ({ down: w.scrollHeight > w.clientHeight + 100, across: w.scrollWidth > w.clientWidth + 100 }));
+  assert.deepEqual(both, { down: true, across: true }, "the tall and wide picture does not both scroll and slide");
+  await box.evaluate((w) => { w.scrollTop = 200; });
+  await page.waitForFunction((sel) => +getComputedStyle(document.querySelector(sel + " .dtop")).opacity === 1, boxSel(it.id));
+  await box.evaluate((w) => { w.scrollLeft = w.scrollWidth; });
+  await frameWait(page, 3);
+  const m = await box.evaluate((w) => {
+    const left = w.getBoundingClientRect().left + w.clientLeft, pill = w.querySelector(".dmore").getBoundingClientRect(), top = w.querySelector(".dtop").getBoundingClientRect();
+    return { left, right: left + w.clientWidth, pill: [pill.left, pill.right], top: [top.left, top.right], op: +getComputedStyle(w.querySelector(".dcue")).opacity };
+  });
+  assert.ok(m.op === 1 && m.pill[0] >= m.left - 1 && m.pill[1] <= m.right + 1, `after sliding sideways the More cue (${m.pill.map(Math.round)}, opacity ${m.op}) is out of the box (${Math.round(m.left)} to ${Math.round(m.right)})`);
+  assert.ok(m.top[0] <= m.left + 1 && m.top[1] >= m.right - 1, `after sliding sideways the top shade (${m.top.map(Math.round)}) does not span the box (${Math.round(m.left)} to ${Math.round(m.right)})`);
 });
 
 test("a picture drawn at phone width keeps reading size and fits its card, at 390 wide", async (t) => {
@@ -1321,11 +1367,26 @@ test("a picture keeps its drawn colours in light mode, at 390 wide", async (t) =
 });
 
 // The fold pick (owner, 15:36 CST Dec 11, "approved"; approved again, 23:59 CST Dec 22): a two-screen shot on a phone card shows the part when it fits one half; otherwise it says "open to read".
-test("a two-screen shot says open to read when its part crosses the fold, at 390 wide", async (t) => {
+for (const width of [390, 320]) test(`a two-screen shot says open to read when its part crosses the fold, and the view it opens is at reading size and pans, at ${width} wide`, async (t) => {
   const it = duoItem("duo-across", 60, "#across");
-  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DUO_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DUO_PIC }, viewport: { width, height: 900 } }); if (!page) return;
   await frameSettled(page, 600);
-  await need(card(page, it).locator(`label.opt[for="o-${it.id}-a"]`).getByText(/open to read/i), "a part across the fold does not say open to read");
+  const say = card(page, it).locator(`label.opt[for="o-${it.id}-a"]`).getByText(/open to read/i);
+  await need(say, "a part across the fold does not say open to read");
+  await say.click();
+  await page.locator("#dsheet").waitFor({ state: "visible" });
+  const shown = "#dStage .dfitwrap:not(.off) iframe";
+  await page.waitForFunction((sel) => /translate\(/.test(document.querySelector(sel)?.style.transform || ""), shown);
+  await frameWait(page, 3);
+  const s = await page.evaluate((sel) => +/scale\(([\d.]+)\)/.exec(document.querySelector(sel).style.transform)[1], shown);
+  assert.ok(s >= READING, `the view that Open to read opens draws at scale ${s.toFixed(2)}, under the ${READING} reading size`);
+  // The part is 560 px of the mockup from x 170, wider than the phone at reading size: panning must reach its right edge.
+  const right = await page.evaluate(({ sel, sc }) => {
+    const f = document.querySelector(sel);
+    for (let e = f.parentElement; e && e.id !== "dsheet"; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowX)) e.scrollLeft = e.scrollWidth;
+    return f.getBoundingClientRect().left + 730 * sc;
+  }, { sel: shown, sc: s });
+  assert.ok(right <= width + 1, `after panning to the end the part's right edge is at ${Math.round(right)} px, past the ${width} px screen`);
 });
 
 test("a two-screen shot shows its part when the part fits one half, at 390 wide", async (t) => {
