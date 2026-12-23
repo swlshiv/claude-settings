@@ -678,7 +678,8 @@ def ready_page_hit(tool: str, tool_input: dict, command: str, where: str, unjudg
             remedy = merge_module().stale_page_remedy(int(detail))
             return READY_PAGE_STALE_REASON % (detail, remedy), "ready on a stale page #" + detail
         if state == "unknown":
-            behind = merge_tool_behind_followed_ref() if ready_budget_left() > 0 else ""  # its git reads would run past a spent budget
+            spent = ready_hook_budget() is not None and ready_budget_left() <= 0  # an unreadable budget spent nothing: no read ran
+            behind = "" if spent else merge_tool_behind_followed_ref()  # its git reads would run past a spent budget
             cause = cap_safe(detail, 200)
             reason = READY_PAGE_BEHIND_REASON % (cause, behind) if behind else READY_PAGE_UNKNOWN_REASON % cause
             return reason, "ready, page read unknown"
