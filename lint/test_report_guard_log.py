@@ -130,6 +130,7 @@ class BlockLineTests(unittest.TestCase):
         alone, joined = self.new_config(), self.new_config()
         self.assert_refused(self.stop(OWNER_WAIT_REPLY, alone), "Owner-wait guard")
         self.assertEqual(self.block_rules(alone), [OWNER_WAIT])
+        self.assertIn(OWNER_WAIT_REPLY[:60], log_rows(alone)[0][4], "the line does not hold the sentence it stopped")
         self.assert_refused(self.stop(OWNER_WAIT_REPLY + "\nI cannot merge PR 12.", joined),
                             "Cannot-claim guard", "Owner-wait guard")
         self.assertEqual(self.block_rules(joined), ["output-never-hand-off-doable-step", OWNER_WAIT])
