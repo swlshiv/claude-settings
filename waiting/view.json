@@ -1475,6 +1475,54 @@
       "title": "Should the Windows session archive and then delete its throwaway branch probe-pwsh-windowstyle?",
       "why": "A throwaway test branch costs one archive branch to keep a copy; deleting with no copy gains little."
     },
+    "delete-token-weather-now": {
+      "added": "2026-12-22T23:20:56-06:00",
+      "context": "Goal: a context usage band you like.\nProblem (goal): should the band be deleted anyway, since it has no settings but is our own copy that can be changed, so your delete condition is not met as you put it?\nBased on (read): mods/token-weather/.claude-plugin/plugin.json:1 declares no settings, and the mod's code sits in this repo.\nBased on (ruling): r41 (2026-11-11 13:36), may be stale: you said keep all mods, and tonight you said delete this one if it cannot be changed.\nDeparts from: main \u2014 option a deletes the token-weather mod.\nWaiting on: the token-weather part of the mods cleanup; the mods lane acts next.",
+      "home": "step mods-earn-their-cost",
+      "id": "delete-token-weather-now",
+      "kind": "decision",
+      "n": 1280,
+      "options": [
+        {
+          "gain": "A clean slate for your own band.",
+          "how": "The token-weather mod is deleted now, before any new band exists.",
+          "id": "delete-now",
+          "key": "a",
+          "label": "Yes",
+          "lose": "No context band until the new one exists."
+        },
+        {
+          "gain": "The context band stays in the meantime.",
+          "how": "The mod stays until a prettier band replaces it.",
+          "id": "keep-until-new",
+          "key": "b",
+          "label": "No",
+          "lose": "A mod you dislike stays for now."
+        }
+      ],
+      "owner": "local_0d731ff2-f5c2-42f3-9d26-84000d144fa9",
+      "port": false,
+      "rank": 96,
+      "rankWhy": "The mods lane asks while you are answering it.",
+      "recommended": "b",
+      "repo": "swlshiv/claude-settings",
+      "short": "Delete token-weather",
+      "shown": [
+        {
+          "id": "delete-now",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "keep-until-new",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should the token-weather band be deleted now?",
+      "why": "The mod can be changed, so your condition for deleting it is not met."
+    },
     "device-key-home-screen": {
       "added": "2026-12-22T13:54:40-06:00",
       "context": "Goal: paste the key only once.\nProblem (goal): the hand steps say paste first and then add to the Home Screen, and the home screen app may keep its own storage, so the order is your call.\nBased on (assumed): a home screen app on the phone does not share the browser's stored data.\nDeparts from: main hand steps paste the key, then add to the Home Screen \u2014 option a adds the page to the Home Screen first.\nWaiting on: nothing stopped; the page lane acts next.",
