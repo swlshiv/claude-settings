@@ -83,7 +83,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   In each wake it runs `merge --reviewed` once, with one `--root` per repo it owns (its `cs-repo:` tags), and
   opens or builds each batch the output names in that wake. It runs each `--confirm` in the foreground (see below). A foreground wait on one repo's CI held another repo's
   hand-offs for 1 h 16 min once (decision `session-tiers`, incident 2026-11-07). Batch steps are in skill `ci-hygiene`, step 8. The left-out list
-  and `--confirm --express` are in the merge tool's usage.
+  is in the merge tool's usage.
   It runs `merge <pr> --confirm --head <sha>` on the integration PR while it is a draft, with the head
   its CI ran on. That step rebuilds the
   records page and pushes it. A repo that lists the page in `.gitignore` has none to push (claude-settings does: CI writes its page to the `pages` branch). When the draft run of the pushed head shows, the batch runner marks

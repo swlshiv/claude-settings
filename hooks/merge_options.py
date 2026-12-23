@@ -8,8 +8,8 @@ nothing, and MERGE_CHECK_MODES to see a call that reads or marks but merges no p
 """
 
 MERGE_OPTIONS = (
-    "--help", "--repo-dir", "--confirm", "--express", "--lane-lint", "--base", "--lint-unknown-ok", "--with",
-    "--touched-tests", "--role", "--step", "--ready", "--fast-checks", "--take-out", "--unlock", "--undo-check-unknown-ok",
+    "--help", "--repo-dir", "--confirm", "--lane-lint", "--base", "--lint-unknown-ok", "--with",
+    "--touched-tests", "--role", "--step", "--ready", "--fast-checks", "--take-out", "--unlock",
     "--base-red-ok", "--session", "--config", "--idle-lanes", "--draft-idle", "--live", "--reviewed", "--json", "--ledger", "--out",
     "--verdicts", "--subsumed", "--review-tally", "--since", "--split", "--audit-prs", "--labels", "--status", "--write", "--root", "--release-check",
     "--lint", "--review-record", "--post", "--head", "--kind", "--round", "--fix-check", "--grant",

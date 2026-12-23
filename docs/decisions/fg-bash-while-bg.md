@@ -36,7 +36,7 @@ Second mistake, 2026-12-01 09:43 CST: a session ran a detached `git checkout` of
 
 ## The merge exemption
 
-- A short merge tool call passes in the foreground under background work. The calls are `merge N --ready`, `merge N --confirm` and `merge N --express`, with `-C PATH` or `--repo-dir PATH`, `--session NAME` and `--head SHA`, in any order.
+- A short merge tool call passes in the foreground under background work. The calls are `merge N --ready` and `merge N --confirm`, with `-C PATH` or `--repo-dir PATH`, `--session NAME` and `--head SHA`, in any order.
 - The call needs a PR number. A value flag with no value, or a value that starts with `-`, is refused.
 - Other bare words pass as values split off a substitution, such as `$(git rev-parse HEAD)`. The PR number is still required.
 - `--lane-lint` stays refused in the foreground under background work. So does any other option, such as `--reviewed`.

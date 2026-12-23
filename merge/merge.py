@@ -29,8 +29,6 @@
                           so the PUT goes on past that one read and GitHub refuses it or not; BEHIND still refuses.
                           A confirm in the cloud, or under a base stamp merge.requiredChecks "none", needs a lane-lint PASS for the head's sha. Any pull request skips it, a lane PR included, when the all-jobs-passed rollup is green on that exact head:
                           then it skips the lint and prints one `merge: lane lint skipped ...` line naming the rollup and the head's first 9 characters.
-  merge <pr> --confirm --express   go on to the merge only for a prose-only diff (main's ci-scope.sh turns on nothing) whose body has a `Ruling: <id>`
-                          line naming an entry in origin/roadmap's rulings; any other case refuses before a push.
   merge <pr> --confirm, after a merge that changes skills/waiting-page/page.html: one report-only line says that each repo's page writer republishes its own page (UNKNOWN when the changed paths could not be read). The exit code is unchanged.
   merge <pr> --confirm, on a ready pull request (a draft's confirm, --ready and a batch integration PR print none): before the lock, one hint line from one read of the
                           CI queue (`GET actions/runs`, status queued, per_page 1, total_count). An empty queue says the PR goes alone and reads no ready list. A queue that is not empty
@@ -411,7 +409,6 @@ REVERT_OF_TEXT = r"This reverts commit ([0-9a-f]{40})"  # the one home of the te
 REVERT_OF_ANYWHERE = re.compile(REVERT_OF_TEXT)  # read_lanes: a revert line anywhere in the message (a subject, a bullet, an indented line), as it read before; a miss would let a dropped lane's files merge
 DROP_CITE = "(decision silent-undo-check-design, a branch that silently undoes earlier work does not merge)"
 BATCH_CITE = "(decision main-branch-protection, the merge tool reads the required checks from the ruleset or the protection; decision private-repos-no-ci, merge.requiredChecks \"none\" merges a repo with no required check)"
-EXPRESS_CITE = "(decision owner-override, ruling R59 part 5 of 15:05 CST Nov 12, a ruled prose change skips the batch queue and runs only the checks that read its files)"
 FREEZE_CITE = "(decision batch-freeze-lane-set, a batch's lane set freezes when its build starts)"  # the frozen-block refusals and the duplicate-head stop keep their own cite: BATCH_CITE names the required-checks home, which does not govern them
 STAMP_RUN_CITE = "(decision one-shared-record-stamp, the claim runs before the merge, on the pull request branch, in the merge tool)"
 STAMP_CFG_CITE = "(decision one-shared-record-stamp, each repo keeps its config in its own tree, and the tool never guesses a config field)"
@@ -742,22 +739,21 @@ def retry_net(call, pause, retries=NET_RETRIES, what="the call", now=time.time, 
         pause(wait)
 
 UNDO_MEMO = {}
-UNDO_FLAG, RED_FLAG = "--undo-check-unknown-ok", "--base-red-ok"  # the reason flags: Claude may type each with a reason (decisions silent-undo-check-design, no-merge-onto-red-main)
+RED_FLAG = "--base-red-ok"  # the reason flag: Claude may type it with a reason (decision no-merge-onto-red-main)
 CLOSE_CITE = "(decision silent-undo-check-design, a reason flag's reason lands in the merge commit)"
 CLOSE_FORM = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*(?::\s*)?"
                         r"(?:(?:https?://)?(?:www\.)?github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+|(?:[\w.-]+/[\w.-]+)?#\d+)")  # GitHub closes the issue that a commit message names after one of these words, by number or by URL
 
-def refuse_closing_reason(*reasons):
+def refuse_closing_reason(reason):
     """The reason lands in the merge commit, and GitHub closes an issue a commit names after a closing keyword.
     The message never echoes the reason: it would print the closing form into the log."""
-    for flag, reason in zip((UNDO_FLAG, RED_FLAG), reasons):
-        if CLOSE_FORM.search(reason):
-            raise Stop(f"the reason given with {flag} would close an issue when the merge commit lands. Reword the reason so no closing word comes right before an issue number, for example \"cause and fix: PR 2390\". {CLOSE_CITE}")
+    if CLOSE_FORM.search(reason):
+        raise Stop(f"the reason given with {RED_FLAG} would close an issue when the merge commit lands. Reword the reason so no closing word comes right before an issue number, for example \"cause and fix: PR 2390\". {CLOSE_CITE}")
 
 
 def record_lift(lifts, flag, reason):
     """Keep a reason flag that lifted a check in `lifts` ({flag: reason}), so the merge can carry it. `reason` is what the check returned: None when it passed with no lift.
-    One entry per flag: undo_check runs twice per --confirm."""
+   """
     if reason:
         lifts[flag] = " ".join(reason.split())
 
@@ -783,16 +779,13 @@ def deepen_shallow(wt):
             say(f"merge: could not fetch the history a shallow clone lacks ({out.strip().splitlines()[-1] if out.strip() else step})")
             return
 
-def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
+def undo_check(wt, base_ref, pr_body="", run_state=None, retire_head=None):
     """The shared silent-undo lint (lint/check_silent_undo.py), run on the branch before anything is pushed.
-    A shallow clone is deepened first (deepen_shallow). A finding refuses. An unreadable history refuses too, unless the run has the reason flag
-    --undo-check-unknown-ok "<reason>", which Claude may type with a reason: that is the way out when the check cannot run.
-    Of the cases the check cannot run, the flag lifts only git older than 2.38. A shallow clone the tool could not deepen refuses as Unread,
-    and the flag does not lift it (decision silent-undo-check-design). Other unreadable reads (a failed git read, no upstream) are unchanged.
+    A shallow clone is deepened first (deepen_shallow). A finding refuses. An unreadable history refuses as Unread, and no flag lifts it:
+    git older than 2.38, a shallow clone the tool could not deepen, or a failed git read (decision silent-undo-check-design).
     An octopus merge is read pairwise (check_silent_undo.lost_lines), so it is not one of the unreadable cases.
-    A lift is logged and returns its reason, for record_lift; it does not excuse a finding.
     An Unknown that carries findings (made before the read gave up; no reader sets any now, undo.Unknown.problems) refuses as Dropped,
-    naming the findings and the UNKNOWN, and the reason flag cannot lift it. Any other pass returns None."""
+    naming the findings and the UNKNOWN."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint"))
     import check_silent_undo as undo
     # The scan is slow on a merge-heavy branch and merge runs it twice. Its answer depends only on the head, the base tip, the PR body,
@@ -828,16 +821,13 @@ def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_h
         res = UNDO_MEMO[key] = e
     if isinstance(res, Exception):  # an Unknown; the scanner is never asked for its class here
         e = res
-        if e.problems:  # findings made before the read gave up: the flag lifts only the unknown, never a finding
+        if e.problems:  # findings made before the read gave up refuse as findings
             for n in e.notes:
                 say("merge: " + n)
-            raise Dropped("the branch silently undoes earlier work:\n  " + "\n  ".join(e.problems) + f"\nThe check also could not read the whole history: {e}\nRemedy: {undo.remedy_text()}\n{UNDO_FLAG} does not lift a finding. {UNDO_CITE}")
-        if isinstance(e, undo.ShallowUnknown):  # deepen_shallow ran first, so the clone stayed shallow because its fetch failed: the reason flag is for git older than 2.38
-            raise Unread(f"silent-undo check could not read the history: {e}. The tool could not fetch the history the shallow clone lacks. {UNDO_FLAG} does not lift this.\nRemedy: fix the fetch from origin, or run `git fetch --unshallow origin` in the checkout, and run again. {UNDO_CITE}")
-        if unknown_ok.strip():
-            say(f"merge: silent-undo check UNKNOWN ({e}). {UNDO_FLAG}, reason: {unknown_ok.strip()}")
-            return unknown_ok.strip()
-        raise Liftable(f"silent-undo check could not read the history: {e}\nIf the cause is known, run again with the reason flag {UNDO_FLAG} \"<reason>\". {UNDO_CITE}")
+            raise Dropped("the branch silently undoes earlier work:\n  " + "\n  ".join(e.problems) + f"\nThe check also could not read the whole history: {e}\nRemedy: {undo.remedy_text()}\n{UNDO_CITE}")
+        if isinstance(e, undo.ShallowUnknown):  # deepen_shallow ran first, so the clone stayed shallow because its fetch failed
+            raise Unread(f"silent-undo check could not read the history: {e}. The tool could not fetch the history the shallow clone lacks.\nRemedy: fix the fetch from origin, or run `git fetch --unshallow origin` in the checkout, and run again. {UNDO_CITE}")
+        raise Unread(f"silent-undo check could not read the history: {e}\nRemedy: update git to 2.38 or later if it is older, or fix the read that failed, and run again. {UNDO_CITE}")
     problems, notes = res
     for n in notes:
         say("merge: " + n)
@@ -1825,19 +1815,15 @@ def read_lanes(wt, base_ref, sha):
             tips.append(t)
     return tips, {t for t in tips if all(reverted(h) for h in took[t])}
 
-def refuse_dropped_lane(wt, base_ref, sha, unknown_ok=""):
+def refuse_dropped_lane(wt, base_ref, sha):
     """A lane dropped by a revert of its merge puts a removal commit on the base. When that lane later merges the base,
     the revert silently deletes its files (batch #663: the platform-ask lane lost 11 of 13 files). Refuse it before anything
-    is claimed. A read that fails refuses too, unless the run has the reason flag --undo-check-unknown-ok "<reason>", which Claude may type with a reason.
-    A lift is logged and returns its reason, for record_lift."""
+    is claimed. A read that fails refuses too, and no flag lifts it."""
     try:
         _, dropped = read_lanes(wt, base_ref, sha)
     except Exception as e:
-        if unknown_ok.strip():
-            say(f"merge: dropped-lane check UNKNOWN ({type(e).__name__}: {e}). {UNDO_FLAG}, reason: {unknown_ok.strip()}")
-            return unknown_ok.strip()
-        raise Liftable(f"the dropped-lane check could not read the batch's merge commits ({type(e).__name__}: {e}).\n"
-                   f"If the cause is known, run again with the reason flag {UNDO_FLAG} \"<reason>\". {DROP_CITE}")
+        raise Unread(f"the dropped-lane check could not read the batch's merge commits ({type(e).__name__}: {e}).\n"
+                     f"Remedy: fix the read that failed, and run again. {DROP_CITE}")
     if dropped:
         raise Dropped("the batch drops a lane by a revert of its merge (lane tip " + ", ".join(sorted(t[:9] for t in dropped))
                       + "). Main would hold the revert, and the lane would lose its files when it merges main.\n"
@@ -2250,13 +2236,6 @@ def unjudged_config(head, base, path=DEFAULT_CONFIG):
     """The sentence a stop for an unfetched base adds: head_config_refusal diffs the head against origin/<base>, so without it the head's stamp is unknown, not clear.
     The one home of that sentence; a stop that names a head and a base ends with it."""
     return f" {path} on the head {head[:9]} could not be read without {base}, so it is unknown, not clear. Fetch {base} and run again."
-
-def fetch_branch(root, branch, cite=""):
-    """Fetch origin's `branch` into refs/remotes/origin/. -> its sha. The one home of that fetch. `cite` ends the stop's text: the batch calls pass their own."""
-    c, out = git(root, "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
-    if c:
-        raise Stop(f"git fetch origin {branch} failed: {out}{' ' + cite if cite else ''}")
-    return git(root, "rev-parse", f"refs/remotes/origin/{branch}")[1]
 
 def fetch_pr_head(root, info, base, host=None, n=None):
     """Fetch, and check that the head is the one gh named. -> `info`, or the fresh read of pull request `n` once GitHub showed the pushed head.
@@ -3041,77 +3020,8 @@ def head_check_failed(state):
         return None
     return red
 
-CI_SCOPE = ".github/scripts/ci-scope.sh"  # the repo's one home of which jobs read which paths; --express reads it for a prose-only diff
-RULING_LINE = re.compile(r"^Ruling:[ \t]*(.*?)[ \t\r]*$", re.M)  # only the first such line counts, so a later valid one cannot rescue an invalid first
-RULING_ID = re.compile(r"[a-z0-9-]+")
-EXPRESS_PATHS_SHOWN = 8
-
-def flags_on(flags, *skip):
-    """-> the sorted names of ci-scope.sh's flags that are on, less `skip`, `suites`, the lint_* flags and the doc_* flags. `suites` is a
-    list of suites, not a flag. A lint or doc flag on is not a job turned on: --express relies on the PR's own CI lint and doc steps."""
-    return sorted(k for k, v in flags.items() if k not in (*skip, "suites") and not k.startswith(("lint_", "doc_")) and v != "false")
-
-def express_refusal(root, wt, base_ref, info):
-    """--express: -> why this PR may not take the express path, else None. It needs a `Ruling: <id>` line in the body whose entry is on
-    origin/roadmap, and a diff that main's own ci-scope.sh turns no job or suite on for. The script is main's copy, read with `git show`,
-    so a PR cannot rewrite its own classifier. A read that cannot run refuses as unknown (unknown is red). Cost: one fetch, about four git
-    starts, one script run, two temp files."""
-    found = RULING_LINE.search(info.get("body") or "")
-    rid = found.group(1) if found else ""
-    if not RULING_ID.fullmatch(rid):
-        return (f"--express needs a `Ruling: <id>` line in the PR body with an id of lower-case letters, digits and hyphens; the first Ruling line "
-                f"reads {rid!r}" if found else "--express needs a `Ruling: <id>` line in the PR body, and it has none")
-    import layout  # lint/layout.py: the one home of the record branch's name
-    try:
-        record = layout.record_branch(root)
-        tip = fetch_branch(root, record, EXPRESS_CITE)
-    except layout.LayoutError as e:  # an unreadable record-branch key is an unread store, never a fall back to the default name
-        return f"unknown: the ruling store cannot be read, so ruling {rid} is unproven ({' '.join(str(e).split())[:300]})"
-    except Stop as e:
-        return f"unknown: the ruling store cannot be read, so ruling {rid} is unproven ({str(e).removesuffix(' ' + EXPRESS_CITE)})"
-    if not ruled_store.has_ruling(tip, rid, lambda argv: git(root, *argv)):
-        return f"ruling {rid} has no entry at origin/{record}:{ruled_store.ruling_path(rid)}"
-    c, script = git(wt, "show", f"{base_ref}:{CI_SCOPE}")
-    c2, base_tip = git(wt, "rev-parse", base_ref)
-    jobs = re.search(r'^JOBS="([^"]*)"', script, re.M)
-    every = re.search(r'^ALL="([^"]*)"', script, re.M)
-    lints = re.search(r'^LINTS="([^"]*)"', script, re.M)
-    docs = re.search(r'^DOCS="([^"]*)"', script, re.M)
-    lacks = [w for w, m in (("LINTS", lints), ("DOCS", docs)) if every and "$" + w in every.group(1) and not m]
-    if c or c2 or not jobs or not every or lacks:
-        return (f"unknown: {base_ref}'s {CI_SCOPE} cannot be read" + (f" (ALL names ${', $'.join(lacks)}, and the script has no {'=, '.join(lacks)}= line)" if lacks else "")
-                + ", so whether the diff is prose-only is unproven")
-    names = (every.group(1).replace("$JOBS", jobs.group(1)).replace("$LINTS", lints.group(1) if lints else "")
-             .replace("$DOCS", docs.group(1) if docs else "").split())
-    fd, copy = tempfile.mkstemp(prefix="merge-express-", suffix=".sh")
-    os.close(fd)
-    fd, out_file = tempfile.mkstemp(prefix="merge-express-scope-")
-    os.close(fd)
-    try:
-        with open(copy, "w", encoding="utf-8", newline="\n") as f:
-            f.write(script + "\n")
-        env = {**{k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")},
-               "EVENT": "pull_request", "BASE_SHA": base_tip, "HEAD_REF": info["branch"], "GITHUB_OUTPUT": out_file}
-        c, said = sh(["bash", copy], cwd=wt, env=env, timeout=120)
-        with open(out_file, encoding="utf-8") as f:
-            flags = dict(l.strip().split("=", 1) for l in f if "=" in l)
-    except (subprocess.TimeoutExpired, OSError, ValueError) as e:
-        return f"unknown: {CI_SCOPE} could not run ({type(e).__name__}), so whether the diff is prose-only is unproven"
-    finally:
-        for p in (copy, out_file):
-            with contextlib.suppress(OSError):
-                os.remove(p)
-    missing = [n for n in names if n not in flags]
-    if c or missing:
-        return f"unknown: {CI_SCOPE} " + (f"failed (exit {c}; last line: {(said.splitlines() or ['no output'])[-1][:200]})" if c else "wrote no flag for " + ", ".join(missing)) + ", so whether the diff is prose-only is unproven"
-    on = flags_on(flags, "mutation_report", "pr_full")  # pr_full 'true' is the full-run default (an inverse flag), not a scope
-    if on:
-        paths = git(wt, "diff", "--name-only", "--no-renames", f"{base_tip}...HEAD")[1].splitlines()
-        shown = ", ".join(paths[:EXPRESS_PATHS_SHOWN]) + (f" and {len(paths) - EXPRESS_PATHS_SHOWN} more" if len(paths) > EXPRESS_PATHS_SHOWN else "")
-        return f"the diff is not prose-only: {base_ref}'s {CI_SCOPE} turns on {', '.join(on)} for {shown}"
-    return None
-
-def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
+CI_SCOPE = ".github/scripts/ci-scope.sh"  # the repo's one home of which jobs read which paths; merge/combine_train.py reads it
+def preview(root, cfg, cfgrel, n, host, lock, info=None):
     info = info or host.pr(n)
     refuse_bad_pr(info, lambda: info["base"] == cfg["defaultBranch"] and not info["draft"])  # a draft is previewed, so its silent undos show before it is marked ready. A conflict passes on the default base only: page_repair reads its paths, and names the repair
     if info["draft"]:
@@ -3123,9 +3033,9 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
     try:
         repair = page_repair(wt, f"origin/{base}", info)  # as confirm reads it: a conflict on the records page alone is named as repaired, any other refuses
         try:
-            undo_check(wt, f"origin/{base}", unknown_ok, info.get("body", ""), lambda url: host.cited_run(url), info["head"])
+            undo_check(wt, f"origin/{base}", info.get("body", ""), lambda url: host.cited_run(url), info["head"])
             debt_check(wt, f"origin/{base}", host, info, n)
-            refuse_dropped_lane(wt, f"origin/{base}", info["head"], unknown_ok)
+            refuse_dropped_lane(wt, f"origin/{base}", info["head"])
             if repair:
                 stale = stands = None
                 dropped = off_main_pages(wt, f"origin/{base}")  # as confirm reads it: pages the base keeps off main leave the branch, so the repair is no page commit
@@ -3617,7 +3527,7 @@ HEAD_MOVED = "the head of #{n} moved since the owner's yes was relayed, so that 
 
 BATCH_RUNNER_NEEDS_HEAD = "the merge needs the head the CI ran on, so pass it with the --head flag (decision auto-mode-owner-acts, a merge runs on the head its CI ran on). Nothing was claimed or pushed."
 
-def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=None, red_ok="", expected_head=None, linted_head=None, express=False, lint_proof=None, draft_refusal=None):
+def confirm(root, cfg, cfgrel, n, host, lock, session="", info=None, red_ok="", expected_head=None, linted_head=None, lint_proof=None, draft_refusal=None):
     """`draft_refusal`: a callable(info) -> why this session may not run the records step on a draft seen after the first read, or None (draft_records_refusal).
     `lint_proof`: a callable(info) -> True when a lane-lint PASS holds for that live head (lint_proves_head), None for a host that reads no comments. It is asked
     only when the head's own run is still pending: a PASS lifts a pending run, and main's run after the merge is the check
@@ -3668,22 +3578,16 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             host.required_names()  # an empty or unreadable list stops here, before anything is pushed
             queue = getattr(host, "queue_rule", lambda: None)()  # the base's merge_queue rule, or None: under one the merge call is an enqueue, never the PUT. A failed read stops here, before any push
             record_lift(lifts, RED_FLAG, red_base(root, host, base, red_ok))
-        if express:  # the worktree opens early: the classifier reads the head's diff
-            tmp, wt = open_worktree(root, info, base)
-            no_express = express_refusal(root, wt, base_ref, info)
-            if no_express:
-                raise Stop(no_express + f". Nothing was claimed or pushed. {EXPRESS_CITE}")
         branch = info["branch"]
-        if wt is None:
-            tmp, wt = open_worktree(root, info, base)  # the fetch that makes the head readable below
+        tmp, wt = open_worktree(root, info, base)  # the fetch that makes the head readable below
         repair = page_repair(wt, base_ref, info)  # the one read of a conflict, before any check, claim or push: a conflict on the records page alone is repaired below (ruling 22e); any other refuses as CONFLICTING
         refused = head_config_refusal(root, info["head"], base)  # a head stamp the running tool cannot read must stop before any claim or push, as on the ready path
         if refused:
             raise Stop(f"{refused} #{n} was not claimed or merged. {HEAD_CONFIG_CITE}")
         lane_head = head_under_claims(wt, cfgrel, base, info["head"]) if base == cfg["defaultBranch"] else info["head"]  # the head a cited run and the relayed yes name
         extend_lock(lock, UNDO_CHECK_LOCK_SECONDS)
-        record_lift(lifts, UNDO_FLAG, undo_check(wt, base_ref, unknown_ok, info.get("body", ""), lambda url: host.cited_run(url), lane_head))
-        record_lift(lifts, UNDO_FLAG, refuse_dropped_lane(wt, base_ref, info["head"], unknown_ok))
+        undo_check(wt, base_ref, info.get("body", ""), lambda url: host.cited_run(url), lane_head)
+        refuse_dropped_lane(wt, base_ref, info["head"])
         if repair:  # the merge conflicts on the page alone, so holds_base would refuse it: this run repairs it and keeps the head's proof
             stale = stands = None
             say(f"merge: {info['head'][:9]} conflicts with {base_ref} on {RECORDS_PAGE} alone. This run repairs it and keeps the proof the head already has (ruling 22e, decision records-index-at-merge).")
@@ -3846,12 +3750,12 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 def checked(call):  # main may have moved during the wait: read the branch against the tip fetched just now
                     try:
                         call()
-                    except (Liftable, Unread) as e:  # a history read that could not run; a finding is Dropped, and refuses
+                    except Unread as e:  # a history read that could not run; a finding is Dropped, and refuses
                         unproven("a check could not read the history", str(e))
                     except Stop as e:
                         stop(str(e))
                 extend_lock(lock, UNDO_CHECK_LOCK_SECONDS)  # outside checked: a lock that cannot be extended is a NetStop, and the claim stays
-                checked(lambda: record_lift(lifts, UNDO_FLAG, undo_check(wt, base_ref, unknown_ok, info.get("body", ""), lambda url: host.cited_run(url), lane_head)))
+                checked(lambda: undo_check(wt, base_ref, info.get("body", ""), lambda url: host.cited_run(url), lane_head))
                 try:  # the config is the base tip's, read just after the fetch
                     stamp_cfg = base_stamp_config(wt, tmp, cfgrel, base_ref)
                 except Unread as e:
@@ -4816,7 +4720,6 @@ def build_parser():
     p.add_argument("pr", nargs="?", help="a pull request number; with --lane-lint, a number or a commit or ref")
     p.add_argument("-C", "--repo-dir", default=None, metavar="PATH", help="act in the checkout at PATH, not the one the process stands in; the last value wins")
     p.add_argument("--confirm", action="store_true")
-    p.add_argument("--express", action="store_true", help="with --confirm: merge a prose-only PR whose body names a ruling in origin/roadmap's store; any other PR refuses")
     p.add_argument("--lane-lint", action="store_true", help="lint the head of a lane (PR number, commit or ref) as the batch runner's lint does; takes no lock, merges no pull request; a PR on main behind main's tip is linted as the merge of its head and the tip, which is not pushed; a pass on a PR number posts one comment")
     p.add_argument("--base", default="", metavar="BRANCH", help="with --lane-lint on a commit or ref: the base branch to lint against (default main)")
     p.add_argument("--lint-unknown-ok", default="", metavar="REASON", help="with --lane-lint: go on when a lint step is unknown (never when one FAILs); logged")
@@ -4828,7 +4731,6 @@ def build_parser():
     p.add_argument("--fast-checks", action="store_true", help="the pre-ready run on a dry merge of the pull request onto its base, read-only: one pass, fail or unknown line per check; takes no lock, pushes nothing, marks nothing ready, posts nothing")
     p.add_argument("--take-out", action="store_true", help="take this session's own pull request out of the base's merge queue, under the merge lock; refused for an entry that is being built and for a batch integration PR; merges nothing")
     p.add_argument("--unlock", nargs="?", const=True, metavar="BRANCH")
-    p.add_argument("--undo-check-unknown-ok", default="", metavar="REASON", help="go on when the silent-undo check cannot read the history; logged")
     p.add_argument("--base-red-ok", default="", metavar="REASON", help="go on when the base's latest run is red or unreadable (this merge carries the fix); logged")
     p.add_argument("--session", default="", metavar="NAME", help="your session name; the lock shows it to waiting runs")
     p.add_argument("--config", default=DEFAULT_CONFIG)
@@ -5054,7 +4956,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
     try:
         if a.repo_dir is not None and not os.path.isdir(a.repo_dir):  # subprocess raises on a missing cwd; stop with a line instead
             raise Stop(f"-C names no folder: {a.repo_dir} " + REPO_CITE)
-        refuse_closing_reason(a.undo_check_unknown_ok, a.base_red_ok)  # first: before the role check, any lock, host read or write
+        refuse_closing_reason(a.base_red_ok)  # first: before the role check, any lock, host read or write
         if a.main_run:  # before the role check and any lock: it reads, merges and writes nothing
             outcome, text = main_run_judged(a.main_run, a.repo_dir, host)
             say(text)
@@ -5303,8 +5205,8 @@ def run_main(argv, host=None, lock=None, hosts=None):
             with release_on_signals():
                 proof = (lambda live: lint_proves_head(h, a.pr, live, root, a.config)) if hasattr(h, "issue_comments") else None  # read in the cloud and on a computer; a scripted host with no comment read reads no comments
                 records_rule = lambda live: draft_records_refusal(live, h, a.repo_dir)
-                return confirm(root, cfg, a.config, a.pr, h, lock, a.undo_check_unknown_ok, a.session, info, a.base_red_ok, a.head, checked, a.express, proof, records_rule) or 0
-        return (preview(root, cfg, a.config, a.pr, h, lock, info, a.undo_check_unknown_ok)) or 0
+                return confirm(root, cfg, a.config, a.pr, h, lock, a.session, info, a.base_red_ok, a.head, checked, proof, records_rule) or 0
+        return (preview(root, cfg, a.config, a.pr, h, lock, info)) or 0
     except Stop as e:
         print(f"merge: {e}" + ("" if isinstance(e, (Liftable, Unproven)) else " No override lifts this refusal, because this tool runs after the guard."), file=sys.stderr)
         return 1
