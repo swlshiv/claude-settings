@@ -257,12 +257,12 @@
                           Each `unknown (` line ends with "Fix what it names, then read the live file again." unless it already says to read it again.
   merge <pr> --ready      a lane's one act on its own draft: the draft step of --confirm (merges origin/<base> into no head: a head that lacks its tip but merges
                           cleanly is kept and the green draft run stands; rebuild the records page; run the repo's ready checks: the ci-job
-                          steps on that head, the debt-close lint and the open-PR clash on the head; one plain push of the page commit,
+                          steps on that head, the debt-close lint (not where the merge queue run judges the close) and the open-PR clash on the head; one plain push of the page commit,
                           or no push when its page is current; mark the PR ready, on a computer by `gh pr ready` and only
                           when the run pushed no page commit: after a push, a later run marks it) and nothing more. A PR that is ready already is left as it is. It
                           merges no pull request, takes no lock and needs no merge role. A red head or a head that conflicts with the base is not marked ready.
                           The step also closes each open PR the body names as replaced, after the checks and the push and before the ready mark.
-                          A repo with merge.readyChecks gets the pre-ready run: the checks, the debt-close lint and the open-PR clash (the head against every
+                          A repo with merge.readyChecks gets the pre-ready run: the checks, the debt-close lint (as above) and the open-PR clash (the head against every
                           other open PR on its base), each one line `pass NAME`, `fail NAME: why` or `unknown NAME: why`, before any push; a clash that is not a pass prints its row and `not run NAME` lines instead, and no check runs. A PR on a base
                           other than the default branch gets its ci-job steps run on the merge of its head with that base.
   merge <pr> --fast-checks  the pre-ready run alone, on a dry merge of the PR onto its base (a temporary worktree and one commit object, no ref). Read-only means no lock,
@@ -277,7 +277,7 @@
   merge <pr> --take-out   take this session's own pull request out of its base's merge queue (GraphQL dequeuePullRequest), under the merge lock. Merges nothing.
                           Refused: a cloud session (no GraphQL), a batch integration PR (its freeze block holds its lanes), a base with no queue or a queue rule with no
                           max_entries_to_build, a PR that is not queued, and a PR among the first max_entries_to_build entries, which are being built (take_out).
-  merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the cs-step slug of the session's own record. The role file records the lane
+  merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the slug of its step, proved by its lane branch. The role file records the lane
                           alone. A standing session's role is the hat lease it holds (ruling 992a):
                           lease/coordinator, lease/triage or lease/consultant makes the standing role, a session that may confirm another session's ready pull request, but no draft of
                           another session (see standing_refusal).
@@ -853,9 +853,9 @@ def load_debt_retire():
 
 def debt_check(wt, base_ref, host, info, n=None):
     """The debt-close lint (lint/check_debt_retire.py): each debt the branch closes has its Retire check run on the head.
-    CI runs it on every pull request (checks.yml), so confirm does not run it: its checks wait reads CI's verdict. The preview passes `n` and
+    CI runs it on each merge queue run, and on a ready pull request run whose base has no merge queue (checks.yml), so confirm does not run it: its checks wait reads CI's verdict. The preview passes `n` and
     skips it when the head's CI reads green; on any other read (red, pending, unknown) it runs, so the preview names the finding. With no `n`
-    (the pre-ready run) it always runs.
+    (the pre-ready run) it always runs. Where the merge queue run judges the close (merge_ready_pass.queue_judges_close), the draft step calls it only for a head with a Record-claim or a run that pushes the records page first.
     A finding, red or unknown or prose, refuses. No reason flag lifts it. A cited run is judged against the PR head, never the worktree
     HEAD: the claim commit goes on top of the PR head, and a run on the head is still the run of this PR."""
     if n is not None and host.head_state(n) == "green":
@@ -4675,7 +4675,7 @@ def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
 def write_merge_role(role, step=None):
     """Record `role` as this cloud session's merge role: the lane role only (ruling 992a: a standing session's role is the hat lease it holds, so no file records it).
     Refuses outside the cloud, with no session id, for any role but the lane and for a lane with no step (with one hint-free text); nothing is written then.
-    A lane's record names its step, which the guard proves against the session's own cs-step tags."""
+    A lane's record names its step, which the guard proves by the lane branch of the checkout the call acts in."""
     sid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
         raise Stop("--role records a merge role in a cloud session only. " + ROLE_CITE)
@@ -4839,7 +4839,7 @@ def build_parser():
     p.add_argument("--with", dest="with_prs", default=None, metavar="PR,PR,...", help="with --lane-lint on a PR number: also check the head against each named open PR (a comma list), even one of another session")
     p.add_argument("--touched-tests", action="store_true", help="with --lane-lint: after the lint passes, run the test files the diff touches in the lint worktree; HEAVY and needs-setup tests skip; a failing test refuses; a hung test (no output and no CPU, or only repeated lines, for 600 s) is unknown and no --lint-unknown-ok reason lifts it, and a test whose path names `mutate` runs with no hang stop; merge sets no time limit")
     p.add_argument("--role", metavar="TIER", help="cloud only: record this session's lane merge role (lane, with --step); a standing session's role is its hat lease")  # glossary-ok: existing name
-    p.add_argument("--step", metavar="SLUG", help="with --role lane: the cs-step slug of this session's own record; the lane's confirm runs only on a pull request whose head is that step's lane branch")
+    p.add_argument("--step", metavar="SLUG", help="with --role lane: the slug of this session's step, proved by its lane branch; the lane's confirm runs only on a pull request whose head is that step's lane branch")
     p.add_argument("--ready", action="store_true", help="mark a lane's draft pull request ready (after its review, and again after any return to draft): on the default branch the records step and the repo's ready checks, then close each open pull request the body names as replaced, then the host's mark; a ready pull request is left as it is; merges no pull request, takes no lock")
     p.add_argument("--fast-checks", action="store_true", help="the pre-ready run on a dry merge of the pull request onto its base, read-only: one pass, fail or unknown line per check; takes no lock, pushes nothing, marks nothing ready, posts nothing")
     p.add_argument("--take-out", action="store_true", help="take this session's own pull request out of the base's merge queue, under the merge lock; refused for an entry that is being built and for a batch integration PR; merges nothing")
@@ -5613,6 +5613,8 @@ draft_ready_read = _rp.draft_ready_read
 draft_ready_covered = _rp.draft_ready_covered
 head_has_draft_workflow = _rp.head_has_draft_workflow
 closes_a_debt = _rp.closes_a_debt
+queue_judges_close = _rp.queue_judges_close
+READY_CLOSE_QUEUED_LINE = _rp.READY_CLOSE_QUEUED_LINE
 READY_WAITING_REMEDY = _rp.READY_WAITING_REMEDY
 READY_WAITING_PASS_FMT = _rp.READY_WAITING_PASS_FMT
 READY_BUSY_WAITING_FMT = _rp.READY_BUSY_WAITING_FMT
