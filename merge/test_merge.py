@@ -178,6 +178,9 @@ LANDED_AT = "2026-12-01T20:20:00Z"  # a pull request's merged_at, as GitHub writ
 LANDED_END = "to the merge (2026-12-01 14:20 CST)"  # how the pace wall-clock line ends for LANDED_AT
 
 
+HOST_INFO = merge.Host.info  # bound at import: a case may patch merge.Host itself
+
+
 class FakeHost:
     """The GitHub half, scripted. `other` is a second clone that plays a competing pusher and the merger."""
     built = True
@@ -247,9 +250,9 @@ class FakeHost:
                     "head_repo": self.head_repo, "base_repo": self.base_repo}
         head = merge.origin_head(self.root, self.branch)
         base = (self.base_seq.pop(0) if len(self.base_seq) > 1 else self.base_seq[0]) if self.base_seq else self.base
-        info = merge.Host.info(REST.pull(n, self.head_override or head, self.branch, base, draft=self.draft, body=self.body))  # Host.info is the home of the field names
+        info = HOST_INFO(REST.pull(n, self.head_override or head, self.branch, base, draft=self.draft))  # Host.info is the home of the field names
         del info["created"]  # this fake reports no created time for its own pull request
-        info.update(state=self.pr_state, mergeable=self.mergeable, labels=list(self.labels.get(n, [])),
+        info.update(state=self.pr_state, body=self.body, mergeable=self.mergeable, labels=list(self.labels.get(n, [])),
                     changed_files=len(self.changed) if self.changed_files is None else self.changed_files,
                     head_repo=self.head_repo, base_repo=self.base_repo, merge_commit=self.merge_commit, merged_at=self.landed_at)
         return info
