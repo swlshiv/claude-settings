@@ -567,6 +567,77 @@ class CpuWaitTest(CompileCpuCase):
                          "timeout" % proc.returncode)
 
 
+# A cloud queued run in a child process, with the OS reads faked: CPU_TEST_LOADS is the 5-minute load of 4 CPUs at each read (the
+# last repeats, null is unreadable), CPU_TEST_LIMITS the limits file, and the poll is short so a case waits on no real interval.
+CLOUD_LAUNCHER = """
+import json, os, sys
+sys.path.insert(0, %r)
+import limits
+limits.limits_path = lambda: os.environ["CPU_TEST_LIMITS"]
+loads = json.loads(os.environ["CPU_TEST_LOADS"])
+
+
+def loadavg():
+    load = loads.pop(0) if len(loads) > 1 else loads[0]
+    if load is None:
+        raise OSError("no load average")
+    return (load, load, load)
+
+
+os.getloadavg = loadavg
+os.cpu_count = lambda: 4
+os.sched_getaffinity = lambda pid: {0, 1, 2, 3}
+import compile_queue
+compile_queue.GIT_POLL_S = 0.05
+sys.exit(compile_queue.main(sys.argv[1:]))
+""" % HERE
+
+
+class CloudCpuWaitTest(CompileCpuCase):
+    """A queued run in a cloud session waits for the CPU by the row load-per-cpu-cloud and takes no slot (owner, 00:09 CST Dec 23
+    2026; decision machine-load-brake). hooks/limits.json holds no cloud row yet, so a case injects one. The two env stand-ins are
+    emptied, so the run takes the brake's own reading and platform."""
+
+    def cloud_run(self, loads, cloud_row=True):
+        """-> (the process, whether the command ran), for a cloud run that reads `loads` in order."""
+        with open(os.path.join(HERE, "limits.json"), encoding="utf-8") as handle:
+            rows = [row for row in json.load(handle)["rows"] if row.get("platform") != "cloud"]
+        if cloud_row:
+            darwin = next(row for row in rows if row["id"] == "load-per-cpu-darwin")
+            rows.append(dict(darwin, id="load-per-cpu-cloud", platform="cloud", value=3.0))
+        limits_file = os.path.join(self.config, "limits.json")
+        with open(limits_file, "w", encoding="utf-8") as handle:
+            json.dump({"rows": rows}, handle)
+        marker = os.path.join(self.config, "ran")
+        env = clean_env(self.config, CLAUDE_CODE_REMOTE="true", COMPILE_QUEUE_LOAD_PER_CPU="", COMPILE_QUEUE_PLATFORM="",
+                        COMPILE_QUEUE_WAIT_S="30", CPU_TEST_LIMITS=limits_file, CPU_TEST_LOADS=json.dumps(loads))
+        proc = subprocess.run([sys.executable, "-c", CLOUD_LAUNCHER, "run", "--", sys.executable, "-c",
+                               "import sys; open(sys.argv[1], 'w').close()", marker], env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+        return proc, os.path.exists(marker)
+
+    def assert_ran_at_once(self, proc, ran):
+        self.assert_exit(proc, 0)
+        self.assertTrue(ran, "the command did not run: %s" % proc.stderr.strip())
+        self.assertNotIn("waiting:", proc.stderr, "the cloud run waited for the CPU")
+
+    def test_a_cloud_run_waits_over_the_cloud_row_and_takes_no_slot(self):
+        proc, ran = self.cloud_run([14.0, 2.0])  # 3.5 per CPU, then 0.5
+        self.assertIn("waiting:", proc.stderr, "the cloud run did not wait at 3.5 per CPU over the cloud row of 3.0")
+        self.assertIn("open pull request", proc.stderr, "the cloud waiting line's push offer names no open pull request")
+        self.assertNotIn("brake turbo", proc.stderr, "the cloud waiting line offers brake turbo")
+        self.assert_exit(proc, 0)
+        self.assertTrue(ran, "the command did not run after the load fell: %s" % proc.stderr.strip())
+        fields = self.last_run("cloud wait")
+        self.assertEqual((fields.get("kind"), fields.get("slot")), ("skip", "-"), "a cloud run took a slot: %s" % fields)
+
+    def test_control_a_cloud_run_with_no_cloud_row_never_waits(self):
+        self.assert_ran_at_once(*self.cloud_run([14.0, 2.0], cloud_row=False))
+
+    def test_control_a_cloud_run_with_an_unreadable_load_never_waits(self):
+        self.assert_ran_at_once(*self.cloud_run([None]))
+
+
 # The wait's stand-ins for one session and one clock. SYNTH is LOCAL_TIME_NOW: the owner's grant's `at`, the lift's `now` and the
 # guard.log row stamps all read it, so no case reads the real date.
 SESSION = "lift-test-session-1"  # CLAUDE_CODE_SESSION_ID, the session id the wait and the owner's grant share

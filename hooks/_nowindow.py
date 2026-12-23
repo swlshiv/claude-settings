@@ -883,6 +883,15 @@ def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None)
         return code, out.read().decode("utf-8", errors="replace"), stopped
 
 
+def run_logged(args, log, hang=None, cwd=None, env=None, pass_fds=()):
+    """run_until_hang, with stdout and stderr written live into `log` (a file that `open` made, so it has a name) for a reader that follows
+    it. -> (exit code, the stop's words when it ended the run, else False). `pass_fds` are descriptors the child inherits (POSIX only)."""
+    extra = {"pass_fds": tuple(pass_fds)} if pass_fds and os.name != "nt" else {}
+    hang = hang_seconds_default() if hang is None else hang
+    _, code, stopped = _watch(hang, log, args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **extra)
+    return code, stopped
+
+
 def _watch(hang, output, *args, **kwargs):
     """Popen(*args, **kwargs) under the hang stop at N = `hang`, the child's output being the growth of `output` (an open file, or a tuple of them).
     -> (proc, exit code, the stop's HANG words when it ended the run, else False)."""

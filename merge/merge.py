@@ -877,6 +877,19 @@ def debt_check(wt, base_ref, host, info, n=None):
 def say(*lines):
     print("\n".join(lines), flush=True)  # one line each: the preview is a list of indented lines, never one long line
 
+def say_title_line(code):
+    """In a desktop session, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
+    try:
+        import title_status
+        if title_status.desktop():
+            when, otherwise = "at the end of this turn, if this pull request is this session's work, ", ""
+            if code == "fin":  # a merge does not show that the session has nothing left to do
+                when = "at the end of this turn, if this pull request is this session's work and no work is left, "
+                otherwise = "If work is left, set the code that applies then, or remove the code. "
+            say(title_status.reminder(code, when=when, otherwise=otherwise))
+    except Exception:  # the merge never fails on a title
+        pass
+
 _PHASE = None  # the name of the timed_phase now running, or None outside one: Host.count_call files the owner's calls under it
 
 @contextlib.contextmanager
@@ -3956,7 +3969,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             drop_worktree(root, tmp, wt)
         if token is not None:  # None: the late-draft path released it before the draft step
             lock.release(base, token)
-    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base))
+    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base, getattr(host, "merged_at", None)))
 
 def confirm_merged(root, cfg, n, host, info):
     """`merge N --confirm` on a pull request the merge queue already merged (merge_commit is the queue's commit): the after-merge steps and nothing else, through after_landed and
@@ -3988,7 +4001,7 @@ def confirm_merged(root, cfg, n, host, info):
     finally:
         if wt:
             drop_worktree(root, tmp, wt)
-    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base))
+    return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base, info.get("merged_at")))
 
 def finish_after_merge(root, base, cmds):
     """The one command that does what a skipped after-merge run left: the configured afterMerge, run from the clone root as after_merge runs it. merge/install_from_main.sh fast-forwards the
@@ -4068,6 +4081,8 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
     judge = prose_judge_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only: the merge has landed, whatever it says; the model calls wait for the lock's release. Last, so an interrupt in the tree read leaves the ff, afterMerge and the cuts done. `wt` is detached, so no cut removes it
     where_else = where_else_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only, like the prose judge: one more model call, after the lock's release, when the range lands a ruling, rule or guard
     code = 0 if ok else 1  # the merge landed either way; a failed ff or afterMerge exits non-zero
+    if ok:
+        say_title_line("fin")
     return code, judge, where_else
 
 JUDGE_FLAGS_MARKER = "<!-- merge-flags -->"  # opens the comment that keeps a merge's judge report on its pull request
@@ -4083,7 +4098,7 @@ def save_judge_flags(host, n, report):
 
 def after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=None):
     """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the judges' model calls, the four pace lines, the safe sweep. -> the exit code.
-    confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way. `pace` is (the head that merged, the base tip before the merge or None)."""
+    confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way. `pace` is (the head that merged, the base tip before the merge or None, the pull request's merged_at or None)."""
     if is_integration_pr(info):  # lock released; the merge has landed, so a refused comment or close prints and exits non-zero, and never undoes it
         code = close_members_landed(host, n, info, commit) or code
     report = prose_judge_run(judge, n) + where_else_run(where_else, n)  # the prose judge's calls run at once, each up to PROSE_JUDGE_TIMEOUT; the where-else call then waits up to MODEL_TIMEOUT; both run with the lock released
@@ -4091,7 +4106,7 @@ def after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=N
         say(*report)
         save_judge_flags(host, n, report)
     if pace is not None:  # report-only: the session copies these lines into its after-merge report (decision pace-numbers-reader). Never moves the exit code
-        say(*pace_lines(root, commit, pace[0], pace[1]))
+        say(*pace_lines(root, *pace))
     run_safe_sweep(root)  # last: the lint worktree and the lock are gone, so the sweep cannot take a tree this merge still reads. A failed sweep never changes the exit code
     return code
 
