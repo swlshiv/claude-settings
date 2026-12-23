@@ -51,6 +51,8 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
   Supersede). A claude-settings rule wins over it. The fix goes in the child.
 - `CI`: the child's workflow with an `all-jobs-passed` job, graded on its pull request run, draft skip and merge
   queue readiness (`probes.md`, CI).
+- `Test-pick`: the `ci-hygiene` test-pick check on the child, which runs the child's own `select` (`probes.md`,
+  Test pick). A repo it cannot grade is `unknown`.
 - `Caution`: listing only, for the owner to prune. It has no grade. Run `python3 <parent>/lint/layout.py caution <child>`
   and print the level it resolves. Then list each rule in the child's `CLAUDE.md` and `.claude/rules/` that
   restricts what Claude does with a password, a token, a login, a secret or a private datum, as
@@ -69,14 +71,14 @@ not repeat its steps.
 
 ## 4. Scorecard
 
-One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Words, Supersede, CI and the Caution listing:
+One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Words, Supersede, CI, Test-pick and the Caution listing:
 
 ```
 <Group>: <in shape | partial | out | parent-covered | not rolled out | n/a | unknown> - <finding> (<file:line or command>)
 ```
 
 Each finding cites a file or a command result. A group with mixed probes takes its worst
-known score, and lists each unknown probe after it. Layout, Design, iOS, Words, Supersede and CI list each item under the
+known score, and lists each unknown probe after it. Layout, Design, iOS, Words, Supersede, CI and Test-pick list each item under the
 group line, with its own grade, so one score never hides a finding. A child with no extras file, or one without `"rolled-out": true`,
 scores Layout `not rolled out`, not `out`, and its preview lines feed the roll-out lane. Under the group lines, name each parent rule
 that no probe and no mechanism covers.

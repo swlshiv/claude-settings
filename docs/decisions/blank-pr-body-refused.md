@@ -20,7 +20,7 @@ Cost: a substring test per shell call, not pinned. A call whose text holds `gh` 
 ## Unguarded
 
 - A body from standard input (`--body-file -`), a variable or a command substitution.
-- A `gh api` write of the `body` field.
+- A `gh api` write of the `body` field, save a cloud draft create (decision `gh-write-cloud`).
 - A body far shorter than the live body, which the roadmap step also names.
 - A placeholder other than the one word, such as `TODO`.
 
