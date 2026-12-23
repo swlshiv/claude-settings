@@ -15,18 +15,20 @@ when a session reads a file it matches, so read the repo's rule by hand before y
 0. **Read the visibility first.** Run `gh repo view --json visibility`. See `snippets.md`,
    section 11. Note which steps apply. Steps tagged **(private repos)** save billed minutes only.
    The **Public repos** section applies to a public repo. An internal repo counts as private.
-1. **Measure first.** Rank the CI step times of a finished run. Optimize the slowest CI step only.
+1. **Measure first.** Rank the CI step times of a finished run. Optimize only a step on the longest
+   `needs:` path (step 12).
    Never guess which CI step is slow. Measure wall time on the slowest job, not runner minutes
-   alone. A cut to a job that is not the slowest saves money, not waiting. **(private repos)**
+   alone. A cut to a job that is off the longest path saves money, not waiting. **(private repos)**
    Also read the billed minutes each week. Set a spending alarm in the billing settings. See
    `snippets.md`, section 1.
    Time the before and the after back to back, under the same machine load. Note the load beside
    each time: CPU use, and what else ran. A time taken under load does not compare with one taken
    on a quiet machine.
-   Measure draft, ready and merge-queue runs apart, since each starts different jobs. Only a cut on
-   the longest `needs:` path, with queue time included, shortens the wait. Compare several finished
-   runs on each side, by median and range. One run is one sample. No fixed time target (decision
-   `ci-speed-no-time-targets`). Job times: `snippets.md`, section 1.
+   Measure draft, ready, merge-queue and daily runs apart, since each starts different jobs. Compare
+   like with like: one run kind, with the same heavy jobs started. Only a cut on the longest `needs:`
+   path, with queue time included, shortens the wait. Compare several finished runs on each side, by
+   median and range. One run is one sample. No fixed time target (decision `ci-speed-no-time-targets`).
+   Job times: `snippets.md`, section 1.
 2. **Check what exists.** Read the current workflow and the log before you build a speedup. The
    CI step may already run in parallel, or be cached. A `container:` or `services:` key on a Linux job earns its pull only by the container-pays test in decision `ci-container-earns-its-pull`.
 3. **Run slow checks only on their inputs.** Run a slow check after a change to the files it reads.
@@ -234,22 +236,26 @@ any, bumps them is set per repo.
 15. **Split the slowest job for wall time.** Use it where minutes are free, as in a public repo.
     Step 13 saves money, not time. Split the slowest serial job into parallel jobs. Try these in
     order, and measure after each (step 1):
-    (1) Fix a case that is slow for no reason. Read the case times, which decision `per-case-times`
-    keeps for every case.
+    (1) Fix a case that is slow for no reason. Read the case times from the runner. `snippets.md`,
+    section 21, writes one per case, and pytest's `pytest --durations=0` prints each case's time.
+    Decision `per-case-times` is the claude-settings recorder: it times every case only when
+    `CASE_TIMES=1` is set.
     (2) Move a step off the longest job to a job with room. A move adds no setup.
     (3) Add shards. Each shard repeats the checkout and the setup. Shards past the account's
     concurrent-job limit queue, so count both first.
-    Stop when another job is about as long as the longest one. List when each job ends, not only the
-    longest. When many jobs end within a few minutes of each other, a split of one saves about nothing:
-    skip the tests the change does not touch (step 3), or cut every job in that group. Balance the shards by measured
+    List when each job ends, not only the longest one. Jobs that end close together are one group.
+    Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
+    tests the change does not touch instead (step 3). Balance the shards by measured
     seconds: each case, longest first, goes into the lightest shard. A stale time may unbalance the
     shards, and must never drop a case. With no time table, split by turns, and read each shard's
     time. Measure again after the merge, and say so when no saving shows. A split check proves that
     each suite runs in exactly one job, for the Windows, Linux and macOS splits. The repo's CI rule
     names its check. `snippets.md`, section 21, has the matrix, the balancer and the exactly-once check.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
-    `!cancelled()`, and no env that overrides the scope. It proves that each case runs in exactly one
-    shard, that the shard total equals the number of jobs, and that the rollup needs every shard job.
+    `!cancelled()`, and no env that overrides the scope. The case list is built from the test tree at
+    run time, never from a committed list, so a new test is planned with no edit. The guard proves
+    that each case runs in exactly one shard, that the shard total equals the number of jobs, and that
+    the rollup needs every shard job.
     A bad or missing shard value fails. It never runs zero cases in silence. A repo that found such a
     gap records the case in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
     event (step 19).

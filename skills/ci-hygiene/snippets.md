@@ -9,16 +9,20 @@ gh run view <run-id> --json jobs --jq '
   | sort -rn | head
 ```
 
-Queue and wall seconds of each job, over several runs. Pass the run ids as arguments. One run is one
-sample, so compare the median and the range of each job across runs (SKILL step 1). A job with no start
-or end time is left out. A failed read exits non-zero.
+Each job's queue seconds and end seconds (from the run's start), over several runs. Pass the run ids as
+arguments. Skipped jobs are left out. Each run prints its event. Compare runs of one event only, with the
+same heavy jobs started. One run is one sample, so compare the median and the range of each job across
+runs (SKILL step 1). A failed read exits non-zero.
 
 ```sh
 for id in "$@"; do
-  printf 'run %s\n' "$id"
-  gh api "repos/<owner>/<repo>/actions/runs/$id/jobs" --paginate --jq '
-    .jobs[] | select(.started_at and .completed_at)
-    | [.name, ((.started_at|fromdate)-(.created_at|fromdate)), ((.completed_at|fromdate)-(.started_at|fromdate))] | @tsv' \
+  meta=$(gh api "repos/<owner>/<repo>/actions/runs/$id" --jq '.event + "\t" + .run_started_at') || exit 1
+  event=${meta%%	*}
+  start=${meta#*	}
+  printf 'run %s event %s\n' "$id" "$event"
+  START="$start" gh api "repos/<owner>/<repo>/actions/runs/$id/jobs" --paginate --jq '
+    .jobs[] | select(.conclusion != "skipped" and .started_at and .completed_at)
+    | [.name, ((.started_at|fromdate)-(.created_at|fromdate)), ((.completed_at|fromdate)-(env.START|fromdate))] | @tsv' \
     || exit 1
 done
 ```
@@ -418,13 +422,40 @@ PR run that passed still skips the push. A `schedule` or manual run never skips 
 
 ## 21. Shard a suite by measured seconds
 
-A matrix runs one job per shard. `fail-fast: false` keeps one red shard from cancelling the others,
-so each shard reports its own cases. Shard jobs have their own checkout and setup; count both (SKILL
-step 15).
+Save four scripts in the child repo's `.github/scripts/`: `list_cases.py`, `shard_plan.py`, `run_shard.py`
+and `shard_check.py`. Each one is stdlib Python 3. The examples use unittest. A repo on pytest changes
+only the lines the scripts mark `LIST` and `RUN`.
+
+The jobs: a plan job lists the cases from the test tree and plans the shards. Each shard runs its own
+cases and uploads what it ran. A check job joins the uploads. The list is built at run time, so a new
+test is planned with no edit. Every step carries the scope condition of section 19. A scoped-out pull
+request runs no step, and the check job passes with no file. A job-level `if:` would skip a needed job
+and fail the rollup, so none is used. The rollup needs `plan`, `suite` and `shard-check`.
 
 ```yaml
 jobs:
+  plan:
+    needs: scope
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {persist-credentials: false}
+      - name: List the cases and plan the shards
+        if: ${{ needs.scope.outputs.tests == 'true' || github.event_name != 'pull_request' }}
+        run: |
+          python3 .github/scripts/list_cases.py tests > cases.txt
+          python3 .github/scripts/shard_plan.py cases.txt ci/case-times.jsonl 3 > plan.json
+      - name: Keep the plan
+        if: ${{ needs.scope.outputs.tests == 'true' || github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@<full-sha>  # v4.x, the first with overwrite
+        with:
+          name: plan
+          path: |
+            cases.txt
+            plan.json
+          overwrite: true
   suite:
+    needs: [scope, plan]
     strategy:
       fail-fast: false
       matrix:
@@ -433,49 +464,93 @@ jobs:
     steps:
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
-      - name: Run this shard
+      - name: Take the plan
+        if: ${{ needs.scope.outputs.tests == 'true' || github.event_name != 'pull_request' }}
+        uses: actions/download-artifact@<full-sha>  # v4.x
+        with:
+          name: plan
+          path: plan
+      - name: Run this shard's cases
+        if: ${{ needs.scope.outputs.tests == 'true' || github.event_name != 'pull_request' }}
         env:
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ strategy.job-total }}
         run: |
           case "$SHARD" in ''|*[!0-9]*) echo "bad SHARD: '$SHARD'" >&2; exit 2 ;; esac
           if [ "$SHARD" -lt 1 ] || [ "$SHARD" -gt "$TOTAL" ]; then echo "SHARD $SHARD is outside 1..$TOTAL" >&2; exit 2; fi
-          # the repo's runner: runs the cases that plan.json gives this shard, and writes each case id it ran to ran-$SHARD.txt
-          ./run-shard plan.json "$SHARD" "ran-$SHARD.txt"
-      - name: Keep the ids this shard ran
-        if: ${{ always() }}
-        uses: actions/upload-artifact@<full-sha>  # v<x>
+          python3 .github/scripts/run_shard.py plan/plan.json "$SHARD" "ran-$SHARD.txt" "times-$SHARD.jsonl"
+      - name: Keep what this shard ran
+        if: ${{ always() && (needs.scope.outputs.tests == 'true' || github.event_name != 'pull_request') }}
+        uses: actions/upload-artifact@<full-sha>  # v4.x
         with:
           name: ran-${{ matrix.shard }}
-          path: ran-${{ matrix.shard }}.txt
+          path: |
+            ran-${{ matrix.shard }}.txt
+            times-${{ matrix.shard }}.jsonl
+          overwrite: true
   shard-check:
-    needs: suite
+    needs: [scope, suite]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
-      - uses: actions/download-artifact@<full-sha>  # v<x>
-        with: {pattern: ran-*, merge-multiple: true, path: ran}
+      - name: Take every artifact
+        if: ${{ needs.scope.outputs.tests == 'true' || github.event_name != 'pull_request' }}
+        uses: actions/download-artifact@<full-sha>  # v4.x
+        with:
+          path: all
+          merge-multiple: true
       - name: Each case ran once
+        if: ${{ needs.scope.outputs.tests == 'true' || github.event_name != 'pull_request' }}
         run: |
-          cat ran/*.txt > ran.txt
-          python3 skills/ci-hygiene/shard_check.py cases.txt plan.json ran.txt 3  # 3 = the matrix length
+          cat all/ran-*.txt > all/ran.txt
+          python3 .github/scripts/shard_check.py all/cases.txt all/plan.json all/ran.txt 3
 ```
 
-`shard-check` needs every shard job. A failed shard stops it, and the rollup fails on that job. Step 16's
-guard proves that the `3` above equals the matrix length.
+The `3` in `plan` and in `shard-check` is the matrix length. Step 16's guard proves that they match. The
+`overwrite` input is in `actions/upload-artifact` v4 and later (its `action.yml`). It lets a rerun of failed
+jobs replace an artifact of the same name.
 
-Plan the shards from a times file. It holds one JSON line per case per run, with `case` and `s`
-(seconds). Any timer that writes those lines works. A case with no time gets the median of the timed
-cases, so it still gets a shard. A stale time unbalances the shards and drops no case.
+The times file is `ci/case-times.jsonl`: one JSON line per case per run, with `case` and `s` (seconds).
+`run_shard.py` writes those lines as `times-N.jsonl`. To refresh the table, copy the `times-*.jsonl`
+artifacts of a finished run into it. An empty file splits by turns. A stale line unbalances the shards and
+drops no case. A case with no time gets the median of the timed cases.
 
-```sh
-python3 shard_plan.py cases.txt times.jsonl 3 > plan.json
+**`.github/scripts/list_cases.py`**
+
+```python
+#!/usr/bin/env python3
+"""Print one unittest id per line for every test under START (default tests). Stdlib only.
+
+Runs at CI time, so a new test file is listed with no edit. Exits 1 when no test is found.
+For pytest, replace the discover call (the line marked LIST) with `pytest --collect-only -q`.
+"""
+import sys
+import unittest
+
+
+def flatten(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from flatten(item)
+        else:
+            yield item.id()
+
+
+def main(start):
+    ids = list(flatten(unittest.TestLoader().discover(start, top_level_dir=start)))  # LIST
+    if not ids:
+        print("no test found under %s" % start, file=sys.stderr)
+        return 1
+    print("\n".join(ids))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "tests"))
 ```
 
-Why this is a copy: child repos do not get `.github/scripts/touched-tests.py`, the balancer that holds
-this rule (longest first into the lightest shard). This copy is stdlib and takes its own inputs. It is
-a named exception under decision `copied-lists-fail`. No check yet keeps it equal to that file.
+**`.github/scripts/shard_plan.py`**
 
 ```python
 #!/usr/bin/env python3
@@ -530,8 +605,59 @@ if __name__ == "__main__":
     print()
 ```
 
-The exactly-once check reads the cases, the plan and the ids the jobs ran. It fails on a case that
-runs zero or two times, on an empty shard, and on a shard total that differs from the job count.
+**`.github/scripts/run_shard.py`**
+
+```python
+#!/usr/bin/env python3
+"""Run the cases that plan.json gives shard SHARD (1-based). Stdlib only.
+
+Usage: run_shard.py PLAN SHARD RAN TIMES
+Writes each case id to RAN when the case starts, so a failed case still counts as ran. Writes one JSON
+line per case to TIMES: {"case": id, "s": seconds}. Exits 1 when a case fails, 2 on a bad SHARD.
+For pytest, replace the loader and the runner (the lines marked RUN).
+"""
+import json
+import sys
+import time
+import unittest
+
+sys.path.insert(0, "tests")  # the folder list_cases.py discovers from
+
+
+class Recorder(unittest.TextTestResult):
+    ran = None
+    times = None
+
+    def startTest(self, test):
+        super().startTest(test)
+        self.began = time.monotonic()
+        Recorder.ran.write(test.id() + "\n")
+        Recorder.ran.flush()
+
+    def stopTest(self, test):
+        Recorder.times.write(json.dumps({"case": test.id(), "s": round(time.monotonic() - self.began, 4)}) + "\n")
+        super().stopTest(test)
+
+
+def main(plan_path, shard, ran_path, times_path):
+    with open(plan_path, encoding="utf-8") as f:
+        shards = json.load(f)["shards"]
+    if not shard.isdigit() or not 1 <= int(shard) <= len(shards):
+        print("bad SHARD %r: want 1..%d" % (shard, len(shards)), file=sys.stderr)
+        return 2
+    ids = shards[int(shard) - 1]
+    with open(ran_path, "w", encoding="utf-8") as ran, open(times_path, "w", encoding="utf-8") as times:
+        Recorder.ran, Recorder.times = ran, times
+        suite = unittest.TestSuite(unittest.TestLoader().loadTestsFromName(i) for i in ids)  # RUN
+        result = unittest.TextTestRunner(resultclass=Recorder, verbosity=2).run(suite)      # RUN
+    return 0 if result.wasSuccessful() else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:5]))
+```
+
+**`.github/scripts/shard_check.py`**
 
 ```python
 #!/usr/bin/env python3
@@ -581,6 +707,3 @@ def main(cases_path, plan_path, ran_path, jobs):
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])))
 ```
-
-Tested on a 10-case sample with 3 shards: the check prints PASS. The same run with one case left out of
-RAN prints `FAIL ran 0 times: <case>` and exits 1. A shard count of 4 against 3 jobs also fails.
