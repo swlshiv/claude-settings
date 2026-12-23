@@ -1544,7 +1544,8 @@ def case_draft_era_runs_are_never_green():
     alone is never green. Control: the draft-era run beside a completed checks run whose all-jobs-passed job passed is green.
     The draft head watch (any_run) settles on any run, so there the verdict itself must see that a head with only the
     dynamic run (a PR that conflicts with its base gets no checks run) has no checks: not green, and the line says so.
-    Control: the same dynamic run beside a passed checks run is green."""
+    Control: the same dynamic run beside a passed checks run is green. A checkout with no workflow files (a repo whose
+    only CI is GitHub's default CodeQL setup) has no checks run to miss: there the passed dynamic run alone is green."""
     for label, runs in (("draft-era checks run alone", [DRAFT_RAN]),
                         ("green lane-touched-tests run alone", [LANE_GREEN]),
                         ("draft-era checks run beside a green lane-touched-tests run", [DRAFT_RAN, LANE_GREEN])):
@@ -1568,6 +1569,11 @@ def case_draft_era_runs_are_never_green():
         else:
             check("%s, draft watch: the line is not CI green and says no checks ran" % label,
                   not got.startswith("CI green") and re.search(r"(?i)\bno\b.*\bchecks\b", got) is not None, detail)
+    raised, clock, calls, deadline = wait_for_on_fakes([dynamic], 100, line=True, any_run=True, asked_only=True,
+                                                        checkout=CHECKOUT_NO_FOLDER)
+    detail = wait_detail(raised, clock, calls, deadline) + " line=%r" % clock.line
+    check("dynamic run alone, checkout with no workflow files, draft watch: CI green on the head",
+          str(clock.line).startswith("CI green on %s" % SHA7), detail)
 
 
 def no_rollup_scope(label, fixture):
