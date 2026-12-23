@@ -172,13 +172,14 @@ def _rb_failing_limit(error):
 
 def _rb_run(command, stood=None, transcript=None, spend=0.0, page_only=False, heads=None, flip=None, head_error=None,
             page_spend=None, page_state="current", mark_command=None, enforce=False, hook_start=None, start_clock=0.0,
-            limit_error=None):
+            limit_error=None, behind=None):
     """One judge of a call on a synthetic clock, with the rule the call reaches. page_only judges the page rule alone, the rule
     for a call with no readable transcript. Otherwise the mark rule judges the call alone: with `stood` set, its pass shas are
     those shas; otherwise the real scan reads `transcript`. `spend` is the seconds the transcript read takes on the clock, spent
     before the scan starts, as the read of a slow transcript does. `flip` is the head pull request 12 moves to during the scan.
     enforce: a page read longer than its grant raises the timeout sh() raises past its deadline. hook_start: the guard's load start,
-    set on guard_merge as HOOK_START; start_clock: the clock when the judge starts. limit_error: raised by the two budget rows."""
+    set on guard_merge as HOOK_START; start_clock: the clock when the judge starts. limit_error: raised by the two budget rows.
+    behind: the ref the merge tool reads as behind, in place of the git read of it."""
     if transcript:
         materialize(transcript)  # a lazy fixture is written on first use: before the scan reads it
     world = _RbWorld(page_spend or _rb_fast, page_state=page_state, heads=heads, head_error=head_error, enforce=enforce)
@@ -200,6 +201,8 @@ def _rb_run(command, stood=None, transcript=None, spend=0.0, page_only=False, he
         stack.enter_context(mock.patch.object(gm, "_ready_pass_shas", scan))
         stack.enter_context(mock.patch.object(gm, "time", world.time, create=True))
         stack.enter_context(mock.patch.object(own_session, "agent_transcript_path", _rb_scan_path(world, flip)))
+        if behind is not None:
+            stack.enter_context(mock.patch.object(gm, "merge_tool_behind_followed_ref", lambda: behind))
         if hook_start is not None:
             stack.enter_context(mock.patch.object(gm, "HOOK_START", hook_start, create=True))
         if limit_error is not None:
@@ -410,7 +413,20 @@ def rb_case_head_read_with_under_a_second_left_refuses_unknown():
     reason, matched = world.mark
     if "ready-mcp-mark-guard" not in reason or "unknown" not in matched:
         return False, "refused as %r, want an unknown read from ready-mcp-mark-guard" % (matched,)
-    return True, "refused as %r with under 1 s left" % (matched,)
+    # With more than 1 s left but less than one full hang stop takes, no read starts either (start rule).
+    needs = _load_guard_merge().ready_start_needs()
+    if needs <= 2:
+        return False, "scope: one hang stop takes %s s, so no leftover sits between 1 s and it" % needs
+    short = RB_BUDGET - (needs - 1)
+    world = _rb_run("gh pr ready 12", transcript=RB_R1_PARENT, heads={12: RB_OLD}, spend=short)
+    if world.head_grants or world.mark is None:
+        return False, "the mark read the head with less than one hang stop left: grants %r, mark %r" % (
+            world.head_grants, world.mark)
+    world = _rb_run("gh pr ready 12 && gh pr ready 13", page_only=True, page_spend=lambda granted: short)
+    if len(world.page_grants) != 1 or world.page is None:
+        return False, "a second page read started with less than one hang stop left: grants %r, hit %r" % (
+            world.page_grants, world.page)
+    return True, "refused with no head read, under 1 s left and under one hang stop left"
 
 
 # 6. The agent scan stops at the reserve: with the budget left at the reserve, the scan opens no agent file. The reserve is read from its
@@ -600,7 +616,77 @@ def _rb_r1_files():
     return ""
 
 
+def rb_case_unreadable_budget_still_names_the_behind_tool():
+    """A budget that cannot be read spent nothing, so the page refusal still asks whether the merge tool is behind."""
+    world = _rb_run("gh pr ready 12", page_only=True, limit_error=ValueError("no row"), behind="origin/main")
+    if world.page is None:
+        return False, "a ready mark with an unreadable budget was allowed"
+    if "behind origin/main" not in world.page[0]:
+        return False, "the refusal with an unreadable budget names no behind cause: %r" % world.page[0][:200]
+    return True, "the refusal named the behind cause"
+
+
+def rb_case_no_read_starts_inside_a_deadline_shorter_than_the_start_rule():
+    """In the merge tool, a read asked to start with less than the needed seconds left raises before any process starts, and
+    the guard names it the spent budget, never a hung read."""
+    gm = _load_guard_merge()
+    tool = gm.merge_module()
+    if tool is None:
+        return False, "scope: the guard loaded no merge tool"
+    starts, error = [], None
+
+    def run(args, **kwargs):
+        starts.append(list(args))
+        return _rb_subprocess.CompletedProcess(args, 0, "", "")
+    with mock.patch.object(tool._nowindow, "run", run):
+        with tool.shared_deadline(10), gm.start_rule(tool, 30):
+            try:
+                tool.sh(["git", "--version"])
+            except _rb_subprocess.TimeoutExpired as raised:
+                error = raised
+        refused = len(starts)
+        with tool.shared_deadline(10):
+            tool.sh(["git", "--version"])
+    if len(starts) - refused != 1:
+        return False, "control: a read under no start rule started %d processes" % (len(starts) - refused)
+    if refused or error is None:
+        return False, "a read with 10 s left and 30 s needed started %d processes and raised %r" % (refused, error)
+    cause = gm.read_cause(error)
+    if isinstance(cause, gm.HungCause) or cause != gm.READY_BUDGET_OUT_CAUSE % gm.ready_hook_budget():
+        return False, "a read that never started is named %r, want the spent budget" % cause
+    return True, "no process started, and the cause is the spent budget"
+
+
+def rb_case_page_removal_is_skipped_with_no_budget_left():
+    """With the deadline spent, the page read's worktree removal does not start, and the verdict the read made stands."""
+    tool = _load_guard_merge().merge_module()
+    if tool is None:
+        return False, "scope: the guard loaded no merge tool"
+    dropped = []
+    host = _rb_types.SimpleNamespace(pr=lambda n: {"base": "main", "head": "a" * 40})
+    stubs = {"load_config": lambda *a: {"defaultBranch": "main"}, "open_worktree": lambda *a: ("tmp", "wt"),
+             "head_claim": lambda wt: None, "ancestor": lambda *a: True, "rebuild_records": lambda wt: False,
+             "drop_worktree": lambda *a: dropped.append(a)}
+    with mock.patch.multiple(tool, **stubs):
+        with mock.patch.object(tool, "deadline_left", lambda: 30.0):
+            control = tool.ready_page_state(RB_WHERE, 12, host)
+        if control != "current" or len(dropped) != 1:
+            return False, "control: with 30 s left the read gave %r and %d removals" % (control, len(dropped))
+        del dropped[:]
+        with mock.patch.object(tool, "deadline_left", lambda: -1.0):
+            state = tool.ready_page_state(RB_WHERE, 12, host)
+    if state != "current" or dropped:
+        return False, "with no budget left the read gave %r and started %d removals, want current and none" % (state, len(dropped))
+    return True, "the verdict stood and no removal started"
+
+
 RB_CHECKS = tuple((RB_PREFIX + label, check) for label, check in (
+    ("an unreadable budget still names the merge tool that is behind",
+     rb_case_unreadable_budget_still_names_the_behind_tool),
+    ("no read starts inside a deadline shorter than the start rule asks",
+     rb_case_no_read_starts_inside_a_deadline_shorter_than_the_start_rule),
+    ("the page read's removal is skipped with no budget left, and its verdict stands",
+     rb_case_page_removal_is_skipped_with_no_budget_left),
     ("page read that spends its whole deadline is the only head read, within the budget", rb_case_page_read_is_the_only_head_read),
     ("a quick page read with no transcript passes the call (control)", rb_case_quick_page_read_passes_a_call_with_no_transcript),
     ("a mark on a readable transcript reads its own head once, and allows a pass on it", rb_case_mark_reads_its_own_head_and_allows_a_pass_on_it),
@@ -629,7 +715,9 @@ RB_CHECKS = tuple((RB_PREFIX + label, check) for label, check in (
     ("gh pr ready 12 && gh pr ready 13 refuses #12 in both orders, on its own head (mutant kill)",
      rb_case_selector_pass_is_judged_per_pull_request),
 ))
-RB_FIXTURELESS = (rb_case_page_read_is_the_only_head_read, rb_case_quick_page_read_passes_a_call_with_no_transcript,
+RB_FIXTURELESS = (rb_case_unreadable_budget_still_names_the_behind_tool,
+                  rb_case_no_read_starts_inside_a_deadline_shorter_than_the_start_rule,
+                  rb_case_page_removal_is_skipped_with_no_budget_left, rb_case_page_read_is_the_only_head_read, rb_case_quick_page_read_passes_a_call_with_no_transcript,
                   rb_case_page_read_with_budget_spent_refuses_unknown, rb_case_page_read_with_budget_left_runs,
                   rb_case_mark_reads_its_own_head_and_allows_a_pass_on_it, rb_case_mark_with_budget_spent_refuses_unknown_not_a_pass,
                   rb_case_mark_with_budget_left_allows_the_pass_on_the_head, rb_case_mark_on_another_pr_is_refused_on_its_own_head,

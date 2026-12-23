@@ -239,3 +239,44 @@ LOG_CHECKS = LOG_CHECKS + ((DPH_NO_READ_LABEL, dph_no_read_case), (DPH_ONE_READ_
                            (DPH_ENDS_LABEL, dph_ends_case), (DPH_UNRESOLVED_LABEL, dph_unresolved_ref_case))
 for _label in (DPH_NO_READ_LABEL, DPH_ONE_READ_LABEL, DPH_TWO_READS_LABEL, DPH_WARN_LABEL, DPH_ENDS_LABEL, DPH_UNRESOLVED_LABEL):
     LOG_FAMILY[_label] = FAMILY
+
+
+DPH_HUNG_LABEL = "dispatch-pr-head: a hung pull-request list read ends the reads of a call"
+
+
+def dph_hung_read_case():
+    """Two dispatches in one call: after a hung list read no other read starts, and stderr says the call is unchecked. The
+    control is a read that fails without hanging, after which the second dispatch is still read."""
+    from unittest import mock
+    import contextlib
+    import io
+    import types
+    import _nowindow
+    gm = _load_guard_merge()
+    reads = []
+
+    def tool(error):
+        def open_prs():
+            reads.append("list")
+            raise error
+        return types.SimpleNamespace(Host=lambda **kwargs: types.SimpleNamespace(open_prs=open_prs))
+
+    command = "gh workflow run x.yml --ref feat -R o/a && gh workflow run x.yml --ref feat -R o/b"
+    call = types.SimpleNamespace(stripped=command, cwd=ROOT, tool="Bash")
+    with mock.patch.object(gm, "pinned_required", lambda where: None), \
+            mock.patch.object(gm, "_dispatch_ref", lambda where, ref: ref), \
+            mock.patch.object(gm, "resolve_default_base", lambda where: "main"):
+        for error, want in ((RuntimeError("no gh"), 2), (_nowindow.ChildHung(["gh"], 60), 1)):
+            del reads[:]
+            said = io.StringIO()
+            with mock.patch.object(gm, "merge_module", lambda: tool(error)), contextlib.redirect_stderr(said):
+                gm.dispatch_hit(call)
+            if len(reads) != want or not said.getvalue().strip():
+                return False, "after %s: %d list reads (want %d), stderr %r" % (
+                    type(error).__name__, len(reads), want, said.getvalue()[:160])
+    return True, "one read after a hang, with a warning"
+
+
+LOG_CHECKS = LOG_CHECKS + ((DPH_HUNG_LABEL, dph_hung_read_case),)
+LOG_FAMILY[DPH_HUNG_LABEL] = FAMILY
+FIXTURELESS_CHECKS.add(DPH_HUNG_LABEL)

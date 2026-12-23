@@ -495,3 +495,52 @@ PPUSH_WARN_FP_LABEL = ("ready-pr-push: a failed pull-request read under the firs
                        "naming the read")
 LOG_FAMILY[PPUSH_WARN_FP_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((PPUSH_WARN_FP_LABEL, ppush_warn_fp_case),)
+
+
+RPP_HUNG_LABEL = "ready-pr-push: the first hung read ends the reads of a call, and the push is warned as unchecked"
+
+
+def rpp_hung_read_case():
+    """Two pushes in one call, or two ready pull requests on one branch: after a hung read no other read starts, and the
+    answer is a warning. The control is a read that fails without hanging, after which the next one still runs."""
+    from unittest import mock
+    import types
+    import _nowindow
+    gm = _load_guard_merge()
+    reads = []
+
+    def tool(error):
+        def open_prs():
+            reads.append("list")
+            raise error
+        return types.SimpleNamespace(Host=lambda **kwargs: types.SimpleNamespace(open_prs=open_prs))
+
+    def judge():
+        return gm.ready_push_hit("git -C /a push origin feat && git -C /b push origin feat", "/a", lambda *a: False)
+
+    with mock.patch.object(gm, "uses_merge_tool", lambda where: True), mock.patch.object(gm, "runs_no_ci", lambda where: False), \
+            mock.patch.object(gm, "pinned_required", lambda where: None), \
+            mock.patch.object(gm, "_ready_push_branches", lambda *a: ({"feat"}, False)):
+        for error, want in ((RuntimeError("no gh"), 2), (_nowindow.ChildHung(["gh"], 60), 1)):
+            del reads[:]
+            with mock.patch.object(gm, "merge_module", lambda: tool(error)):
+                hit = judge()
+            if len(reads) != want or not hit or hit[0] != "warn":
+                return False, "after %s: %d list reads (want %d) and %r" % (type(error).__name__, len(reads), want, hit)
+        info = {"head_repo": "o/r", "base_repo": "o/r", "branch": "feat", "draft": False, "head": "a" * 40}
+        runs = []
+
+        def hung_run(host, number, head):
+            runs.append(number)
+            return "unknown", gm.HungCause("a read timed out after 60 s")
+        with mock.patch.object(gm, "_ready_push_pulls", lambda where: (object(), [(1, info), (2, info)])), \
+                mock.patch.object(gm, "_ready_push_run", hung_run):
+            hit = judge()
+    if runs != [1] or not hit or hit[0] != "warn":
+        return False, "after a hung run read: reads of #%r and %r, want #1 alone and a warning" % (runs, hit)
+    return True, "one read after a hang, and a warning"
+
+
+LOG_CHECKS = LOG_CHECKS + ((RPP_HUNG_LABEL, rpp_hung_read_case),)
+LOG_FAMILY[RPP_HUNG_LABEL] = FAMILY
+FIXTURELESS_CHECKS.add(RPP_HUNG_LABEL)

@@ -560,12 +560,12 @@ def hook_reads_retry_nothing_case():
     if tool is None:
         return False, "scope: the guard loaded no merge tool"
 
-    def calls_of(module):
+    def calls_of(module, said="error connecting to api.github.com"):
         calls = []
 
         def down(args, **kwargs):
             calls.append(args)
-            return 1, "error connecting to api.github.com"
+            return 1, said
         counts = []
         with mock.patch.object(module, "sh", down), mock.patch.object(module.time, "sleep", lambda seconds: None):
             host = module.Host(repo="o/r", cwd=ROOT)
@@ -585,7 +585,21 @@ def hook_reads_retry_nothing_case():
     inside = calls_of(tool)
     if inside != [1, 1]:
         return False, "inside a hook a network error made %r gh calls at Host.gh and host_default_branch, want 1 at each" % (inside,)
-    return True, "inside a hook each site made one gh call; outside, %r" % (outside,)
+    limited = "gh: API rate limit exceeded for user ID 1. (HTTP 403)"
+    waited = calls_of(tool, limited)
+    if waited != [1, 1]:
+        return False, "inside a hook a rate limit made %r gh calls at the two sites, want 1 at each" % (waited,)
+    with tool.patient_reads():
+        patient = calls_of(tool, limited)
+    if min(patient) < 2:
+        return False, "control: patient reads made %r gh calls on a rate limit, want a retry at each site" % (patient,)
+    seen = []
+    with mock.patch.dict(tool.main_run_judged.__globals__,
+                         {"main_run_verdict": lambda host, sha: seen.append(tool.no_retry()) or ("x", "x")}):
+        tool.main_run_judged("a" * 40, ROOT, host=tool.Host(repo="o/r", cwd=ROOT), ignore=[])
+    if seen != [False]:
+        return False, "the CI watch's verdict reads (main_run_judged) are not patient: no_retry read %r" % (seen,)
+    return True, "inside a hook each site made one gh call, the CI watch's verdict reads retry; outside, %r" % (outside,)
 
 
 LOG_CHECKS_EXTRA.append(("merge-checks: a hook's ancestry reads stop at the hook's silence window", hook_ancestry_window_case))
