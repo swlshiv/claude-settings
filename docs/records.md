@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 168132d1b8515947d093e998ccde1e3d54cb91f3
+Built from commit c2b49760387a8f47557a09283f1c966f29486154
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -526,7 +526,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `build-disk-guard` | Part 2 of `build-dirs-reaped-at-agent-end`, the low-disk build guard, is not built. | [`docs/debts/build-disk-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/build-disk-guard.md) |
 | `builder-diff-auto-merge-reflog` | A builder's merge that git commits with a strategy option is not judged. | [`docs/debts/builder-diff-auto-merge-reflog.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/builder-diff-auto-merge-reflog.md) |
 | `builder-script-test-alarm` | Guard `builder-test-edit` refused a builder's plain run of a test script, named on the command line, as a test edit. | [`docs/debts/builder-script-test-alarm.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/builder-script-test-alarm.md) |
-| `builder-test-fstring-paths` | `_py_paths` yields nothing for an f-string, a `+` concatenation or a path parameter. | [`docs/debts/builder-test-fstring-paths.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/builder-test-fstring-paths.md) |
+| `builder-test-fstring-paths` | `_py_paths` yields nothing for a path parameter, or for an f-string or `+` join with a piece it cannot tell. | [`docs/debts/builder-test-fstring-paths.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/builder-test-fstring-paths.md) |
 | `busy-loop-hang-unseen` | The hang stop ends a step that is silent with no CPU advance, or whose lines only repeat. | [`docs/debts/busy-loop-hang-unseen.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/busy-loop-hang-unseen.md) |
 | `cannot-claim-object-past-comma` | On PR #2058 (branch cannot-claim-follow-up-4; main does not have this code yet), `_non_pr_object` reads the object from a 6-word window that runs past a comma, a parenthesis, "and" or "so". | [`docs/debts/cannot-claim-object-past-comma.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cannot-claim-object-past-comma.md) |
 | `cant-claim-design-talk` | A reply that talks about design, in a turn with no tool call, blocks as a cannot-claim with no try. | [`docs/debts/cant-claim-design-talk.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cant-claim-design-talk.md) |
@@ -906,6 +906,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `time-pinned-offset-clock-input` | `self.assertIsNone(f(1, time.monotonic() - 1))` reads a clock difference inside an assert call's arguments, so the finder lists it as an elapsed-assert. | [`docs/debts/time-pinned-offset-clock-input.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-pinned-offset-clock-input.md) |
 | `time-pinned-test-git-env` | `GIT_ENV` in `lint/test_find_time_pinned.py` sets `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` to the null device and keeps every other variable from the caller. | [`docs/debts/time-pinned-test-git-env.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-pinned-test-git-env.md) |
 | `time-scanner-blind-to-checks` | `lint/find_time_pinned.py` reads a clock only inside an `assert` (elapsed-assert). | [`docs/debts/time-scanner-blind-to-checks.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-scanner-blind-to-checks.md) |
+| `touched-runner-beside-loops` | Five runners pick and run a pull request's test files, and they do not share one pick. | [`docs/debts/touched-runner-beside-loops.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/touched-runner-beside-loops.md) |
 | `touched-unit-arm-untested` | The `*.py::*` arm of the Linux run step, which PR 4324 adds and main does not yet hold, passes `"$cls"` to narrow each unit to its test class. | [`docs/debts/touched-unit-arm-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/touched-unit-arm-untested.md) |
 | `trace-restated-as-fact` | On 2026-12-12 a session told the owner, as fact, that an owner ask was "older than the next audit's window". | [`docs/debts/trace-restated-as-fact.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/trace-restated-as-fact.md) |
 | `trailer-check-misses-ru-refuse` | The CI trailer check reads only the cases written in the usual form. | [`docs/debts/trailer-check-misses-ru-refuse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/trailer-check-misses-ru-refuse.md) |
