@@ -11,7 +11,12 @@ Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hoste
 
 ## Status
 
-Not built. No `strict` subcommand is on main. Nothing can pass a strict run until lane 3 lands. Lane 1 never prints pass.
+Lane 1, the command, is built. It never prints pass. Nothing can pass a strict run until lane 3 lands.
+
+Limits of lane 1:
+
+- A hang in a probe other than `words` and `test-pick` stalls the command.
+- A child's `known exemption` text counts as a miss only where the supersede probe prints it.
 
 ## Picks
 
