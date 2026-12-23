@@ -18,7 +18,7 @@ FAMILY = "ready-mcp-mark-guard"
 # SCOPE FIRST. Each case asserts that the reads it measures ran before it asserts what they cost, because a budget that no
 # read spent is a budget no read exceeded.
 #
-# OWNER WORDS. 61a "approved" (owner, 20:56 CST Dec 2 2026) covers a scan stop at the budget's end. Ruling 63b ("approved",
+# GRANTS. 61a "approved" (owner, 20:56 CST Dec 2 2026) covers a scan stop at the budget's end. Ruling 63b ("approved",
 # 09:47 CST Dec 3 2026): the head read comes once, after the agent scan. Ruling 65a ("ya", 11:17 CST Dec 3 2026), which replaces
 # 61a's stop: the scan stops at the reserve, which is one measured head read stored as a limits row. A failed read refuses:
 # decision guard-hooks-fail-closed. One head read per call is the planner's and refuter's reading, "owner to confirm".
