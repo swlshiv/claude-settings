@@ -578,9 +578,9 @@ Other tools, in `judge` order:
                        fields of a call before any ask.
 
 A project's own `.claude/settings.json`, `.claude/settings.local.json` and `.claude/hooks/*`
-are not frozen. They are allowed, and the guard logs one `config-edit` line, so the config-report
-Stop hook can show the edit at turn end. `subject-unread` is logged the same way: an allow that a
-person still gets to see.
+are not frozen. They are allowed, and the guard logs one `config-edit` line. `subject-unread` is
+logged the same way. Nothing shows either line at turn end: no hook row and no mod runs the config
+report in `hooks/decision_watch.py`.
 
 `agent-model-cap` asks on the owner's own settings write, because that same write is how an Opus agent is
 enabled on purpose. An agent's settings write is denied instead (payload agent_id, `cap_verdict`): a prompt it cannot answer never times out. It stands after `frozen-path`, so only a project-scoped write reaches it. Its
@@ -588,8 +588,8 @@ ask names the requested value and the file, which is not an exception to the rem
 the ask tells the approver what is turned on and where. That text comes from a tool call, so the
 value and the path are cleaned of control characters and cut at a bound.
 
-A merge into main is allowed and never logged by the guard.
-`hooks/decision_watch.py` names each merge from the transcript at turn end. A `git checkout`
+A merge into main is allowed and never logged by the guard, and nothing names it at turn end.
+A `git checkout`
 with `--ours`, `--theirs` or `--merge` during an unresolved merge, rebase, cherry-pick or revert
 picks a conflict side. It discards no work, so `shared-tree` passes it.
 
@@ -1602,7 +1602,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
             continue
         # The subject read. An empty subject is a silent pass. An unreadable subject is allowed
         # and logged under its OWN rule, so a reader can tell "I could not confirm this" from
-        # "this destroys something", and the Stop hook names it at the end of the turn.
+        # "this destroys something".
         state = subject_state(subcommand, args, root)
         if subcommand in ("checkout", "restore") and segment_tokens(REDIRECTION.sub(" ", segment)) is None:
             state = False  # an unparsable segment: the paths read above are a guess, keep the ask

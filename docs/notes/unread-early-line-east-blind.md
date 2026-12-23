@@ -1,1 +1,1 @@
-- unread-early-line-east-blind: the early +05:00 line in the unread test can fail only on a clock at or west of UTC+3; CI on UTC covers it (hooks/test_decision_watch.py). Step: guard-log-time-offset. Fix: none — rare and harmless. Until: 2026-11-26
+- unread-early-line-east-blind: the early +05:00 line in the unread test can fail only on a clock at or west of UTC+3; CI on UTC covers it (hooks/test_decision_watch.py). Step: guard-log-time-offset. Fix: none — rare and harmless. Until: 2026-11-26 Seen: 2026-12-22 x1

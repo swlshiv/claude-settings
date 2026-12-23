@@ -6,6 +6,7 @@ WHAT THIS FILE DOES. A command hook. A command hook receives the Stop JSON (`tra
 `type: agent` hook can. It answers the cheap part of the question itself,
 from `git status` and the transcript, and calls a model only for the residual judgment a
 file diff cannot make: whether an approval for this exact change is visible in the chat.
+No hook row and no mod runs this file; what follows is what a run of it does.
 
 THE CHEAP PATH, FIRST. `changed_paths` reads this turn's dirty files from `git status
 --porcelain` against HEAD, scoped by mtime against the last human message (see
@@ -108,20 +109,18 @@ from shared_names import STATE_DIR_NAME  # noqa: E402
 sys.path.insert(0, os.path.join(shared_names.install_root(HERE), "lint"))
 from _transcript import last_human_epoch, head_moved_since, is_last_human  # noqa: E402
 
-# THE TIME BUDGET. The mod (mods/decision-watch/hooks/register.mjs) runs this script, and it
-# caps each python run itself (PY_MS there), so no Stop row timeout bounds it now. In split
-# mode (--emit-prompt, --model-text, --model-error) the script calls no model: the mod makes
-# the model call under its own MODEL_MS. Inside one run, every git call uses GIT_TIMEOUT (10s)
+# THE TIME BUDGET. No hook row and no mod runs this script, so no outer timeout is set here. In
+# split mode (--emit-prompt, --model-text, --model-error) the script calls no model: the caller
+# makes the model call under its own cap. Inside one run, every git call uses GIT_TIMEOUT (10s)
 # and at most MAX_DIFFED_FILES protected files are diffed; the rest are still named in the
 # evidence, with no git call, so the count of protected files can grow with no matching growth
 # in wall time. Worst case for the git part, computed here: one `git status` + one `git log`
-# + MAX_DIFFED_FILES `git diff` calls = 10 + 10 + 80 = 100 seconds, so the mod's cap can stop
-# a run first. A direct run with no split flag also makes one model call (MODEL_TIMEOUT, 120s).
-# Changing these numbers means re-checking the mod's timers. A model timeout is an error from
+# + MAX_DIFFED_FILES `git diff` calls = 10 + 10 + 80 = 100 seconds. A direct run with no split
+# flag also makes one model call (MODEL_TIMEOUT, 120s). A model timeout is an error from
 # invoke_model, which the caller reports as UNKNOWN, never ALLOW.
 from guard_agent_spawn import JUDGE_FALLBACK_MODEL as MODEL  # noqa: E402, F401  decision_watch.MODEL is read by hooks/test_feedback_inbox.py (the stub's default model); the fallback model of a table that cannot be read, the model table holds every other
 DECISION_WATCH_ROW = "decision watch"  # the row of a call that names none: this script's own judge
-DECISION_WATCH_MOD_ROW = "decision watch mod"  # the row the split run's emitted model is read from. The mod only prints it in its trace; its call types its own model, which lint/check_agent_models.py keeps equal to this row
+DECISION_WATCH_MOD_ROW = "decision watch mod"  # the row `--emit-prompt` reads its model from. The model table holds no such row, so that read gives the judge fallback model
 MODEL_TIMEOUT = 120
 GIT_TIMEOUT = 10
 MAX_DIFFED_FILES = 8
@@ -1167,9 +1166,8 @@ def run(hook, model_call=invoke_model, expect_key=None):
     `model_call` is swapped in tests, so a case can assert it was never called (the common,
     nothing-protected-touched path) or stub its answer without a real subprocess.
 
-    `expect_key` is the key phase 1 printed (the mod's `--key`). A live key that differs means
-    the evidence moved between the two phases, so the reply is not used and the answer is UNKNOWN
-    (SAFETY HOLE 1 of decision decision-watch-mod-limits).
+    `expect_key` is the key phase 1 printed (a split caller's `--key`). A live key that differs means
+    the evidence moved between the two phases, so the reply is not used and the answer is UNKNOWN.
     """
     path = hook.get("transcript_path")
     if not path or not isinstance(path, str) or not os.path.exists(path):
@@ -1283,8 +1281,9 @@ def run(hook, model_call=invoke_model, expect_key=None):
 #
 # Decision 7 ("Project config edits: allow and report") lets a session edit a project's own
 # `.claude/hooks/*`, `.claude/settings.json`, or `.claude/settings.local.json` without a prompt.
-# This section is how the owner still SEES the edit at turn end: it names every such file changed
-# since the last human message, so the reply can name it under Deviations. It also names each
+# This section names every such file changed since the last human message, so a reply can name it
+# under Deviations. No hook row and no mod runs this script, so nothing shows the report at turn end.
+# It also names each
 # merge into main landed this turn (Decision 8), unless the reply's own report block already
 # names it, and each `noted`/`subject-unread` guard
 # line from this turn, because the guard allows a subject it could not read and that allow must
@@ -1484,8 +1483,8 @@ def collect_unread(stamp):
         return []
     bound = start - 1
     try:
-        # The mod runs this script with CLAUDE_CONFIG_DIR set to its own state folder, and hands
-        # the real config folder in DW_REAL_CONFIG_DIR. guard.log lives in the real one.
+        # A caller that sets CLAUDE_CONFIG_DIR to its own state folder hands the real config folder
+        # in DW_REAL_CONFIG_DIR. guard.log lives in the real one.
         real = os.environ.get("DW_REAL_CONFIG_DIR")
         if not real:
             real = guard.config_dir()
@@ -1592,8 +1591,8 @@ class NeedsModel(Exception):
 
 
 def _model_call_from_argv(argv):
-    """Pick `run`'s model_call. Default: `claude -p`. A caller with its own model login (a
-    Claude Code mod) splits the call in two runs of this file, same Stop JSON on stdin each:
+    """Pick `run`'s model_call. Default: `claude -p`. A caller with its own model login
+    splits the call in two runs of this file, same Stop JSON on stdin each:
       --emit-prompt       prints {"needs_model": true, "prompt", "model"} and exits, only when
                           a model call is due; otherwise the normal output (usually nothing).
       --model-text TEXT   the model's reply text; parsed by parse_verdict, then normal output.
@@ -1660,8 +1659,8 @@ def main():
     if joined:
         out = {"systemMessage": joined}
         if model_call is not invoke_model:
-            # A split caller (a mod) shows the verdict and each notice apart (decision
-            # decision-watch-mod-limits). The default output keeps the one Stop-hook field only.
+            # A split caller shows the verdict and each notice apart (decision
+            # stop-guardrail-became-a-command-hook). The default output keeps the one Stop-hook field only.
             out.update(verdict=message, notices=[n + TAIL for n in notices])
     emit_judge_alert(out)
     sys.exit(0)
