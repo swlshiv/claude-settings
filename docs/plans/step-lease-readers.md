@@ -27,4 +27,4 @@ Lands before slice 7: the lease command fetches a hat's tracking ref after its o
 
 ## Open
 
-- The trust-card guard (`trust_card_hit`): what proves a session once tags are gone. Waits on the owner before slice 7 (dropped from slice 4).
+- None. The trust-card guard (`trust_card_hit`) refuses every session and reads no tag (owner, 13:24 CST Dec 23, 2026, page item 1260 option a).

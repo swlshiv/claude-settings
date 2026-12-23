@@ -2,7 +2,7 @@
 roster: the live hat leases of the repo (refs/remotes/origin/lease/<hat>, decision lease), and the session ids a
 transcript's list_sessions, get_session and create_session results show (decision brief-ids-in-roster).
 
-hooks/guard_merge.py (merge role, trust card, archive proofs) and lint/report_guard.py (lane or
+hooks/guard_merge.py (merge role, archive proofs) and lint/report_guard.py (lane or
 owner-facing pick guard) both read it. It is its own small module so the Stop hook can import it
 without loading the whole guard.
 Cost: one transcript read per call, no file written. An agent's own record is a second file read, by the
