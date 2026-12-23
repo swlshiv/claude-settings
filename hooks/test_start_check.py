@@ -256,7 +256,7 @@ def flag_of(test, run, cause):
 
 def assert_flag_facts(test, context, named, decision, cause):
     """The facts the flag text carries. The model or the reading and the decision are named as they are. A lane is a
-    session whose first message holds a line that opens with `Lane brief:`: it does no work and tells its parent. A session
+    session whose first message gives a task that opens with the `Lane brief:` line: it does no work and tells its parent. A session
     without the line goes on. A parent_session_id alone is no test of a lane (decision machine-load-brake), so every
     sentence that states the no-work rule must name the line. No session tag decides (decision lease). The clauses are
     pinned by key tokens, not wording."""
@@ -264,6 +264,8 @@ def assert_flag_facts(test, context, named, decision, cause):
     test.assertIn(named, context, "%s: the flag does not name %r" % (cause, named))
     test.assertIn(decision, context, "%s: the flag does not name the decision %s" % (cause, decision))
     test.assertIn(LANE_LINE, context, "%s: the flag does not name the brief line %s" % (cause, LANE_LINE))
+    test.assertIn("first message", lower, "%s: the flag does not say where the brief line stands" % cause)
+    test.assertIn("task opens with", lower, "%s: the flag reads a brief line quoted later in the message as a lane's" % cause)
     test.assertNotIn("cs-build", context, "%s: the flag tells a lane by a session tag" % cause)
     test.assertTrue(any(token in lower for token in NO_WORK), "%s: the flag does not say a lane does no work" % cause)
     test.assertIn("parent", lower.replace("parent_session_id", ""),
