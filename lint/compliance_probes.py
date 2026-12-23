@@ -2358,7 +2358,7 @@ def ci_guarded(script, var, events):
     """True when `script` expands `$var` only where a merge_group run never gets: in the `then` of an `if` on a
     ci_guard_test, or later in its `&&` list. Outside those, each command is light and runs no script of the child, since
     any script may read `var` from the environment. A here-document, or `var` or an event variable set in the script,
-    is not read."""
+    is not read, and neither is a `!` or a lone `&`."""
     names = "|".join(re.escape(name) for name in (var, *events))
     sets = (r"(?<![\w$])(?:%s)\+?=|\$\{(?:%s):?=|\b(?:read|for|unset)\b[^;\n]*(?<![\w$])(?:%s)\b" % (names, names, names))
     if "<<" in script or re.search(sets, script):
@@ -2368,7 +2368,9 @@ def ci_guarded(script, var, events):
     frames = []  # of each open `if`: [True in its `then`, its condition guards, its condition holds a `||`]
     guard, either, uses = False, False, False  # of the current `&&` list: a test guards it, it holds a `||`
     for segment, end in zip(segments, ends):
-        command, negated = segment.strip(), False
+        command = segment.strip()
+        if len([part for part in _ampersand_split(CI_FD_AMP.sub("", command)) if part.strip()]) > 1:
+            return False  # a lone `&` starts a command that no test before it covers
         while True:
             word = re.match(r"(if|then|elif|else|fi|do|while|until|done|!|\{|\})(?:\s+|$)", command)
             if not word:
@@ -2378,7 +2380,7 @@ def ci_guarded(script, var, events):
                 frames.append([False, False, False])
                 guard = either = False
             elif word == "!":
-                negated = True
+                return False  # a negated test or group turns the guard round
             elif word in ("then", "elif", "else", "fi"):
                 if not frames:
                     return False
@@ -2392,14 +2394,14 @@ def ci_guarded(script, var, events):
         if not command:
             continue  # the line break after `&&` keeps the list
         guarded = guard or any(inside and holds and not broken for inside, holds, broken in frames)
-        test = not negated and ci_guard_test(command, var, events)
+        test = ci_guard_test(command, var, events)
         # The test of the event names no `var`, and the test of `var` may expand it anywhere.
         if not test:
             used = ci_uses_in(command, var)
             uses = uses or used
             if not guarded and (used or not ci_light_text(command, child_scripts=False)):
                 return False
-        guard = guard or (test and not either)
+        guard = guard or (test and not either and end != "|")  # a piped test stops nothing
         either = either or end == "||"
         if frames and not frames[-1][0]:
             frames[-1][1], frames[-1][2] = guard, frames[-1][2] or either
