@@ -252,6 +252,8 @@ if [ -n "$files" ]; then
     # The cost per start: the suite ran 57 s, the browser install adds to it, and the job
     # runs beside the others on its own runner, so it adds billed minutes and no wall time (the job has no time cap).
     case "$f" in
+      # The message hook loads title_status.py, so the export suite reaches it.
+      hooks/title_status.py) on="$on shoot " ;;
       # The guard loads compile_queue.py, so the export suite reaches it.
       hooks/compile_queue.py) on="$on shoot " ;;
       hooks/guard_test_*) ;;

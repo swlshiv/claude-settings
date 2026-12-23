@@ -877,6 +877,19 @@ def debt_check(wt, base_ref, host, info, n=None):
 def say(*lines):
     print("\n".join(lines), flush=True)  # one line each: the preview is a list of indented lines, never one long line
 
+def say_title_line(code):
+    """In a desktop session, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
+    try:
+        import title_status
+        if title_status.desktop():
+            when, otherwise = "at the end of this turn, if this pull request is this session's work, ", ""
+            if code == "fin":  # a merge does not show that the session has nothing left to do
+                when = "at the end of this turn, if this pull request is this session's work and no work is left, "
+                otherwise = "If work is left, set the code that applies then, or remove the code. "
+            say(title_status.reminder(code, when=when, otherwise=otherwise))
+    except Exception:  # the merge never fails on a title
+        pass
+
 _PHASE = None  # the name of the timed_phase now running, or None outside one: Host.count_call files the owner's calls under it
 
 @contextlib.contextmanager
@@ -4068,6 +4081,8 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
     judge = prose_judge_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only: the merge has landed, whatever it says; the model calls wait for the lock's release. Last, so an interrupt in the tree read leaves the ff, afterMerge and the cuts done. `wt` is detached, so no cut removes it
     where_else = where_else_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only, like the prose judge: one more model call, after the lock's release, when the range lands a ruling, rule or guard
     code = 0 if ok else 1  # the merge landed either way; a failed ff or afterMerge exits non-zero
+    if ok:
+        say_title_line("fin")
     return code, judge, where_else
 
 JUDGE_FLAGS_MARKER = "<!-- merge-flags -->"  # opens the comment that keeps a merge's judge report on its pull request
