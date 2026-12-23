@@ -150,7 +150,7 @@ number. An owner `override` typed for the session lifts it, taken as guard_core'
 it lifts spends a one-act override. A build run through
 verdict is read from the log file verdict printed (a missing log reads as no entries for that run). Cost: no
 transcript read of its own on a plain Stop (it shares main's read). Only when a Bash run of build.py is in it: the
-build module's import, and one log read for a verdict run. Only when an entry prints: the own-record read and one
+build module's import, and one log read for a verdict run. Only when an entry prints: the lease read and one
 override read.
 
 Route-row flags (hooks/route_match.py holds the rows, the surface and the match): a refused call that a "works" row
@@ -2929,7 +2929,7 @@ PAGE_WRITER_ROLE = "triage"  # the session role that always writes the waiting p
 
 def _is_page_writer(root):
     """True when this session is the repo's page writer: it holds the live lease/triage of the checkout `root`. No session tag
-    is read (decision lease). False with no `root`, no own id, or a lease read that fails. Cost: one local git start."""
+    is read (decision page-writer-only). False with no `root`, no own id, or a lease read that fails. Cost: one local git start."""
     if not root:
         return False
     _hooks_on_path()

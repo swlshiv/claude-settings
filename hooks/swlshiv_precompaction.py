@@ -1889,7 +1889,7 @@ def _unflagged_missing(session_id, state):
 # --- Owner waits (item 17 of decision precompact-handoff) -------------------------------------
 # A coordinator's handoff keeps every item waiting on the owner in this session. The Stop nudge
 # blocks when the section is missing or empty, or when a refused act with no later success is not
-# named in it. A coordinator is a session that holds lease/coordinator; no session tag is read (decision lease).
+# named in it. A coordinator is a session that holds lease/coordinator; no session tag is read (item 17).
 # Cost per Stop with a handoff: one local `git for-each-ref`. A coordinator's Stop adds one parse of the
 # transcript and one read of the handoff. No file is written.
 OWNER_HEADING = "Waiting on the owner in this session"
