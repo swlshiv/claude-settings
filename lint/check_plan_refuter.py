@@ -152,6 +152,7 @@ def main(args):
 
 
 if __name__ == "__main__":
-    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
-    utf8_streams.force_utf8_streams()
+    if HOOKS_ERROR is None:  # a hooks/ that does not import is UNKNOWN, reported by main, never a crash here
+        import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+        utf8_streams.force_utf8_streams()
     sys.exit(main(sys.argv[1:]))
