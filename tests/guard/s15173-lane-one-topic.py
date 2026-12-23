@@ -258,9 +258,10 @@ step_allow("a brief for topic colors to a lane in a checkout with no origin remo
 LEASE_OTHER_TOPIC = ("names a topic the lane's step lease does not hold",)  # BRIEF_LEASE_TOPIC_REASON's opening, no other reason's
 
 
-def lease_other_step(name, topic, cwd, transcript="lease-old-lane", target=LEASE_BRIEF_LANE, refuse=False, carries=()):
-    """A brief for step icon-b on `topic`, refused under lane-one-topic when `refuse`, else allowed."""
-    message = "Lane brief: icon-b. Topic: %s." % topic
+def lease_other_step(name, topic, cwd, transcript="lease-old-lane", target=LEASE_BRIEF_LANE, refuse=False, carries=(),
+                     step="icon-b"):
+    """A brief for `step` on `topic`, refused under lane-one-topic when `refuse`, else allowed."""
+    message = "Lane brief: %s. Topic: %s." % (step, topic)
     if refuse:
         step_refuse(name, role_path(transcript), message, target=target, cwd=cwd, carries=carries,
                     lacks=("lease lift", target), env_path=LEASE_BRIEF_PATH)
@@ -270,6 +271,8 @@ def lease_other_step(name, topic, cwd, transcript="lease-old-lane", target=LEASE
 
 LEASE_BRIEF_TWO = lt_lease_clone("brief-two", holder=LEASE_BRIEF_LANE, lease=LEASE_BRIEF_STEP, topic="icons",
                                  also=((step_lease_name("icon-c"), "colors"),))
+LEASE_BRIEF_OWN_STEPS = lt_lease_clone("brief-own-steps", holder=LEASE_BRIEF_LANE, lease=LEASE_BRIEF_STEP, topic="icons",
+                                       also=((step_lease_name("icon-b"), "colors"),))
 LEASE_BRIEF_NO_TOPIC = lt_lease_clone("brief-no-topic", holder=LEASE_BRIEF_LANE, lease=LEASE_BRIEF_STEP)
 LEASE_BRIEF_UNLISTABLE = lt_lease_clone("brief-unlistable", holder=LEASE_BRIEF_LANE, lease=LEASE_BRIEF_STEP, topic="icons",
                                         act_elsewhere=step_lease_name("icon-z"))
@@ -289,6 +292,11 @@ lease_other_step("a brief on another step is refused when the step leases cannot
 lease_other_step("a brief on another step on the topic the target's step lease holds is allowed", "icons", LEASE_BRIEF_HELD)
 lease_other_step("a brief on another step is allowed when one of the target's two step leases holds its topic",
                  "colors", LEASE_BRIEF_TWO)
+# The target holds a lease on each step, each with its own topic: the lease on the brief's own step judges the brief.
+lease_other_step("a brief is refused when its step's lease holds another topic, though the target's lease on another step holds it",
+                 "colors", LEASE_BRIEF_OWN_STEPS, step="icon-a", refuse=True, carries=LEASE_OTHER_TOPIC)
+lease_other_step("a brief on the topic its own step's lease holds is allowed when the target's other step lease holds another",
+                 "colors", LEASE_BRIEF_OWN_STEPS)
 lease_other_step("a brief on another step is allowed when the target's step lease holds no topic", "colors", LEASE_BRIEF_NO_TOPIC)
 lease_other_step("a brief on another step is allowed when the lease on the first step is another session's",
                  "colors", LEASE_BRIEF_OTHER_HELD)
