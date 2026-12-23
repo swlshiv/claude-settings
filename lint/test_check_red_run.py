@@ -60,6 +60,8 @@ CHANGED_ROLLOUT_MARKER = "changed-check-rollout-1"  # the string a check file ho
 CHANGED_ROLLOUT_CHECK = "# the check file once the changed-check rollout landed: %s\n" % CHANGED_ROLLOUT_MARKER  # a check file that holds it
 GIZMO_PATH = "lint/check_gizmo.py"  # a fake check the changed-check cases add, change, rename or delete
 GIZMO_TEXT = "def check_gizmo():\n    return 0\n"
+UTF8_LINES = ('import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))\n'
+              "import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch\nutf8_streams.force_utf8_streams()\n")  # what a tool adds to switch its streams
 GIZMO_SUITE = "lint/test_gizmo.py"  # its suite: the file name without the check_ prefix
 STEM_SUITE = "lint/test_check_gizmo.py"  # its suite named after the whole file
 DOODAD_PATH = "lint/check_doodad.py"  # a second fake check
@@ -1527,6 +1529,19 @@ class ChangedCheckCase(Fixture):
              NONE_PLAIN, GIZMO_SUITE),
             (True, "a none: line with a change to a docstring fails: a docstring is code",
              {GIZMO_PATH: GIZMO_DOC_OLD, GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: GIZMO_DOC_NEW}, NONE_PLAIN, GIZMO_SUITE),
+            (False, "a none: line over a change that adds only the UTF-8 switch lines passes",
+             {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: GIZMO_TEXT + UTF8_LINES}, NONE_PLAIN, GIZMO_SUITE),
+            (False, "the UTF-8 switch lines with the helper's own error mode and a trailing comment pass",
+             {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT},
+             {GIZMO_PATH: GIZMO_TEXT + UTF8_LINES.replace("force_utf8_streams()", 'force_utf8_streams(errors="replace")  # why')}, NONE_PLAIN, GIZMO_SUITE),
+            (True, "the UTF-8 switch lines plus one other added line fail",
+             {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: GIZMO_TEXT + UTF8_LINES + "x = 1\n"}, NONE_PLAIN, GIZMO_SUITE),
+            (True, "the UTF-8 switch lines with a removed line fail",
+             {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: "def check_gizmo():\n" + UTF8_LINES}, NONE_PLAIN, GIZMO_SUITE),
+            (True, "the UTF-8 switch lines with no none: line fail",
+             {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: GIZMO_TEXT + UTF8_LINES}, None, GIZMO_SUITE),
+            (True, "a look-alike call to another module's helper fails",
+             {GIZMO_PATH: GIZMO_TEXT, GIZMO_SUITE: TEST_TEXT}, {GIZMO_PATH: GIZMO_TEXT + "other.force_utf8_streams()\n"}, NONE_PLAIN, GIZMO_SUITE),
         )
         for row in rows:
             must_fail, cause, base_files, files, red, suite, *extra = row

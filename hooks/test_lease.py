@@ -1091,9 +1091,8 @@ class LeaseCommandTest(LeaseCase):
         self.need()
         home = tempfile.mkdtemp(prefix="home-", dir=self.base)
         os.makedirs(os.path.join(home, "hooks"))
-        for name in os.listdir(HERE):
-            if name.endswith((".py", ".json")):
-                shutil.copy(os.path.join(HERE, name), os.path.join(home, "hooks", name))
+        shutil.copy(LEASE_CMD, os.path.join(home, "hooks", "lease.py"))  # the copy reads the template beside itself
+        env = dict(os.environ, PYTHONPATH=HERE)  # its imports come from the real hooks folder
         templates = os.path.join(home, "skills", "project-ops", "templates")
         os.makedirs(templates)
         model = os.path.join(templates, "operating-model.md")
@@ -1107,7 +1106,7 @@ class LeaseCommandTest(LeaseCase):
                 with open(model, "wb") as handle:
                     handle.write(content)
             return subprocess.run([sys.executable, os.path.join(home, "hooks", "lease.py"), "take", NAME, "--holder", ALPHA,
-                                   "--repo-dir", self.repo], capture_output=True, text=True, timeout=60)
+                                   "--repo-dir", self.repo], capture_output=True, text=True, timeout=60, env=env)
 
         run = take(fake)
         self.assertEqual(run.returncode, 0, "control: the take did not exit 0: " + run.stdout + run.stderr)

@@ -1,0 +1,1 @@
+- compliance-audit-trigger: Owner ask, never answered (handoff): add a trigger for the full compliance audit. The handoff pairs it with "write a cost record first", and no cost record exists. Rule outcomes-mechanize-rules: a trigger needs its cost record before it is built. The handoff does not name who said it or when. Seen: 2026-12-22 x1

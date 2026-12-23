@@ -1583,7 +1583,9 @@ LB_REQUIRED_NAMES = (LB_QUEUE_RUN,)
 # Test runners and build tools of the brief, each as a separate case so one missing word shows by name.
 LB_REQUIRED_REFUSE = ("pytest -q", "python3 hooks/test_guard.py", "python3 -m unittest discover -s lint", "swift test", "swift build",
                     "cargo build", "cargo test", "go test ./...", "make", "make test", "xcodebuild -scheme App test",
-                    "make ui-test", "node --test", "bash tests/run.sh", "verdict pytest -q", "verdict python3 hooks/test_guard.py")
+                    "make ui-test", "node --test", "bash tests/run.sh", "verdict pytest -q", "verdict python3 hooks/test_guard.py",
+                    "red-run 0934d9f -- pytest -q", "red-run 0934d9f --add tests/x.py -- swift test", "caffeinate pytest -q",
+                    "caffeinate -i make test", "caffeinate -t 3600 swift build")
 for _command in LB_REQUIRED_REFUSE:
     lb_add("foreground %r at an idle CPU (0.03 per CPU): refused by load-brake, names compile-queue run, says nothing of the CPU or "
            "a CI push, reads no load" % _command,
@@ -1604,8 +1606,11 @@ for _command in ("compile-queue run -- pytest -q", "compile-queue run -- python3
                  "compile-queue run --wait 600 --work test -- swift test", "verdict compile-queue run -- pytest -q",
                  "ruff check .", "eslint .", "mypy .", "shellcheck x.sh", "make lint", "npm run lint", "pre-commit run --all-files",
                  "pip install x", "npm ci", "brew install x", "bin/ci-job checks", "bin/sim-test x", "bin/ios-ship x",
-                 "merge 12 --ready", "git status", "gh pr view 1", "npx tsc --noEmit", "tsc --noEmit", "make phone", "make testflight"):
-    lb_add("%r at an idle CPU: allowed (a queued run, lint, an installer, ci-job, a type check, a queuing tool or its make target, or a recovery command)" % _command,
+                 "merge 12 --ready", "git status", "gh pr view 1", "npx tsc --noEmit", "tsc --noEmit", "make phone", "make testflight",
+                 "compile-queue run -- red-run 0934d9f -- pytest -q", "red-run 0934d9f -- compile-queue run -- pytest -q",
+                 "caffeinate compile-queue run -- pytest -q",
+                 "compile-queue run -- caffeinate -i pytest -q", "caffeinate -i git status", "red-run 0934d9f -- ruff check ."):
+    lb_add("%r at an idle CPU: allowed (a queued run, wrapped or not, lint, an installer, ci-job, a type check, a queuing tool or its make target, or a recovery command)" % _command,
            lb_required_check(_command, "allow"))
 for _label, _fake, _kinds in (("a cloud session", LB_IDLE, {"remote": "true"}), ("CI (CI=true)", LB_IDLE, {"env": {"CI": "true"}}),
                               ("GitHub Actions (GITHUB_ACTIONS=true)", LB_IDLE, {"env": {"GITHUB_ACTIONS": "true"}}),

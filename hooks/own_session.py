@@ -582,6 +582,8 @@ if __name__ == "__main__":
     # `own_session.py roster-lines <checkout> [<share> [<resumed session id>]]`: the SessionStart roster block. With a share,
     # stdin holds the text already printed (hook_text.fit printed=, share=). With a session id, which the hook passes on a
     # resume whose refresh succeeded, the held-hat lines print first and whole, and the roster is cut to the room they leave. Silent on any failure.
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     if len(sys.argv) in (3, 4, 5) and sys.argv[1] == "roster-lines":
         try:
             seen = sys.stdin.buffer.read().decode("utf-8", "replace") if len(sys.argv) > 3 else ""

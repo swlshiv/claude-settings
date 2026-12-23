@@ -117,6 +117,8 @@ def run(files):
     tree = tempfile.mkdtemp(prefix="ops_roles_", dir=RUN_FOLDER)
     try:
         tracked_tree.copy_tracked(tree, "lint")  # the check's imports and layout.json
+        os.makedirs(os.path.join(tree, "hooks"), exist_ok=True)
+        shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "utf8_streams.py"), os.path.join(tree, "hooks"))  # the check switches its streams through it in its main block
         where = layout.path(tree, "decisions")
         if where != "decisions":
             raise AssertionError("fixture bug: layout puts the record in %r, not 'decisions'" % where)

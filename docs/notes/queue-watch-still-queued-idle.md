@@ -1,0 +1,1 @@
+- queue-watch-still-queued-idle: A `merge N --confirm`, foreground or background, that enqueued nothing, on a PR with an old green or cancelled merge_group run, wakes "still queued" after 3300 s (`watch_queue` in `hooks/ci_wake.py`), on main too. Seen: 2026-12-22 x1

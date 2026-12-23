@@ -16,6 +16,7 @@ from guard_core import (
     _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, backgrounding_amp_spots, basename, bare_words, command_indexes, inline_script, inner_commands,
     is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
+    wrapped_commands,
 )
 from guard_env import _substitutions
 from guard_paths import WORKFLOW_PYTEST_VALUE_FLAGS
@@ -1919,6 +1920,9 @@ def _fg_clean(tokens):
     return cleaned
 
 
+FG_UNQUEUED_RUNNERS = ("red-run", "caffeinate")
+
+
 def _fg_skip_ionice(tokens, index: int) -> int:
     """The index of the command `ionice [flags] ...` runs, read through `resolve_command` again, else `index`.
     `ionice` is no entry of COMMAND_WRAPPERS, which would move every rule that reads the command word."""
@@ -2120,6 +2124,12 @@ def _fg_tokens_hit(tokens, depth: int, cpu: bool = False, required: bool = False
         at = _fg_skip_ionice(tokens, _skip_uv_run(tokens, start))
         if at >= len(tokens):   # a redirect-only segment (`> out.txt`) leaves no command word, like check_stage reads it
             continue
+        # `red-run <sha> -- <cmd>` and `caffeinate <cmd>` take no queue slot, so the required queue judges <cmd> (wrapped_commands).
+        if required and depth < 3 and program_name(tokens[at]) in FG_UNQUEUED_RUNNERS:
+            hit = next((found for text in wrapped_commands(tokens, at) for part in split_segments(text)
+                        if (found := fg_long_segment(part, depth + 1, cpu=cpu, required=required))), "")
+            if hit:
+                return hit
         # `compile-queue run -- <cmd>` is as long as <cmd>: the foreground read judges <cmd>. The CPU reads do not, since a queued
         # run waits for the CPU itself and is the remedy they print.
         if not cpu and depth < 3 and program_name(tokens[at]) == "compile-queue":

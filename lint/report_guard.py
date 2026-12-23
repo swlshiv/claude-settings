@@ -10,7 +10,7 @@ Stop: when this turn ran `git commit`, `git push`, `git merge`, `git revert` or 
 or a landing GitHub MCP tool (LANDING_TOOLS, which includes delete_file, update_pull_request_branch
 and enable_pr_auto_merge) after the last human message (a call a hook or a permission refused lands nothing, and
 neither does `git merge --ff-only origin/main` or origin/master; a landing that an accepted report of the turn already
-followed owes no second one), refuse once unless the reply ends with one blockquote holding
+followed owes no second one; `records_since_report` says which report is accepted), refuse once unless the reply ends with one blockquote holding
 the bold labels Done, Deviations, Input Needed, Next, in that order (CLAUDE.md, "Reports, in
 order"; the blockquote and no-fence rule lives in the `shiv-stylisms` output style). Prose may sit above the report on any turn. Nothing may follow the report.
 When stop_hook_active is set, the reply is already a rewrite, so the guard stays quiet, with two
@@ -403,6 +403,19 @@ def owner_line(check, wrong):
 CORRECTION_TAIL = "Post only the missing or corrected lines. Do not resend the reply."
 
 
+def own_line_id(reason):
+    """The guard.log rule id of the `deny` line that the check of `reason` writes itself (the past-ruling refusal and
+    the triage hold), else None."""
+    head = reason.split(":", 1)[0]
+    if head == HOLD_REASON.split(":", 1)[0]:
+        return HOLD_RULE
+    if head == RELAY_RULE_REASON.split(":", 1)[0]:
+        _hooks_on_path()
+        import question_form
+        return question_form.PAST_RULING_RULE
+    return None
+
+
 def check_id(reason):
     """The fixed guard.log rule id of the check that wrote `reason`, read from its check name, the text before the
     first colon: the `rule x` it cites, else the name without "guard", as a slug ("Page-path guard" is page-path).
@@ -412,7 +425,7 @@ def check_id(reason):
     head = reason.split(":", 1)[0]
     if head.startswith("Based-on guard"):  # it cites the question-form rule, which is another check's id
         return "based-on"
-    if head in (RELAY_RULE_REASON.split(":", 1)[0], HOLD_REASON.split(":", 1)[0]):
+    if own_line_id(reason):
         return None
     cited = re.search(r"\brule ([a-z0-9-]+)", head)
     if cited:
@@ -430,9 +443,19 @@ def check_ids(reason):
     return ids
 
 
+def stopped_text(reason, rule):
+    """What `rule` stopped, for its log line: from the first listed line ("- " on a line of its own) of its own part of
+    `reason`, else what follows the check's name. A character the log cannot encode is replaced. The log cuts the text
+    (guard_core.LOG_MAX_MATCHED)."""
+    part = reason.split(OWNER_WAIT_NO_CHECK, 1)[-1] if rule == "owner-wait" else reason
+    listed = part.split("\n- ", 1)
+    part = listed[1] if len(listed) > 1 else part.split(": ", 1)[-1]
+    return part.strip(" -\n").encode("utf-8", "replace").decode("utf-8")
+
+
 def log_blocks(reasons, session):
-    """One guard.log `block` line for each check among the refusal `reasons`, so claimed false alarms can be counted
-    against refusals. `block` is no deny and no ask, so a bare owner `override` never binds to it. Cost: one appended
+    """One guard.log `block` line for each check among the refusal `reasons`, holding what it stopped, so claimed false
+    alarms can be counted and judged against refusals. `block` is no deny and no ask, so a bare owner `override` never binds to it. Cost: one appended
     line per refusing check, no process and no other file. A log that cannot be written changes nothing."""
     if not reasons:  # another hook's block through emit_stop keeps the session its own lines carry
         return
@@ -440,9 +463,12 @@ def log_blocks(reasons, session):
         _hooks_on_path()
         import guard_core
         guard_core.set_log_session(session)
-        for rule in dict.fromkeys(rule for reason in reasons if reason for rule in check_ids(reason)):
-            if rule:
-                guard_core.record("Stop", "block", rule, "")
+        stopped = {}
+        for reason in filter(None, reasons):
+            for rule in filter(None, check_ids(reason)):
+                stopped.setdefault(rule, stopped_text(reason, rule))
+        for rule, text in stopped.items():
+            guard_core.record("Stop", "block", rule, text)
     except Exception as exc:
         print("refusal log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
 
@@ -451,7 +477,11 @@ def emit_stop(payload, missing_report=False, refused=(), session=None):
     """The one emitter of the Stop hook's output. A block ends with CORRECTION_TAIL unless the reply is missing its
     report, which asks for the report itself. A payload that is no block prints as it is. Every reply guard prints
     through here, so none can forget the tail. `refused` holds the reasons a block joins, one per check, for the log
-    lines of session `session`."""
+    lines of session `session` and for the closing tag, which names each check's guard.log rule id."""
+    if payload and payload.get("decision") == "block":
+        ids = dict.fromkeys(own_line_id(reason) or check_id(reason) for reason in refused if reason)
+        if ids:
+            payload = dict(payload, reason="%s (refused by: %s)" % (payload.get("reason"), ", ".join(ids)))
     if payload and payload.get("decision") == "block" and not missing_report:
         reason = str(payload.get("reason") or "")
         if CORRECTION_TAIL not in reason:
@@ -1805,20 +1835,36 @@ def _refused(records, i):
 
 def _ended_turn(records, i):
     """True when the reply at `records[i]` ended its turn: a message that reached the session, or the transcript's end,
-    comes before the next main-session assistant record. A text that a tool call follows was judged by no Stop."""
+    comes before the next main-session tool call. A text that a tool call follows was judged by no Stop. Text alone
+    after it, as after another Stop hook's added context, changes nothing."""
     for rec in records[i + 1:]:
         if is_incoming(rec) or queued_prompt(rec) is not None:
             return True
-        if rec.get("type") == "assistant" and not rec.get("isSidechain"):
+        if not rec.get("isSidechain") and any(tool_uses(rec)):
             return False
     return True
+
+
+def _answered_refusal(records, i):
+    """True when the session answered the refusal of the report at `records[i]`: main-session text comes after the
+    Stop hook's feedback record and before the next message that reached the session."""
+    fed_back = False
+    for rec in records[i + 1:]:
+        if not fed_back:
+            fed_back = is_stop_feedback(rec)
+        elif _reply_text(rec) is not None:
+            return True
+        elif queued_prompt(rec) is not None or (is_incoming(rec) and (rec.get("origin") or not rec.get("isMeta"))):
+            return False
+    return False
 
 
 def records_since_report(records, text, ended=False):
     """The records after the session's previous report, else all of them. `text` is the reply being judged:
     its own record is not a previous report. A report is the module's own shape test, `report_shape_ok`.
-    A report the Stop hook refused is no previous report: the session's correction answers it. With `ended`, neither is
-    a report-shaped text that did not end its turn: the read for whether a report was given, not for the model window.
+    A report the Stop hook refused is no previous report: the session's correction answers it. `ended` is the read for
+    whether a report was given, not for the model window: there a report-shaped text that did not end its turn is none,
+    and a refused report counts once the session answered the refusal with text.
     The scan runs backward and stops at that report, so a long transcript reads only its tail."""
     own_pending = True  # the newest reply is the one being judged when its text is `text`
     for i in range(len(records) - 1, -1, -1):
@@ -1829,7 +1875,8 @@ def records_since_report(records, text, ended=False):
             own_pending = False
             if block_text(reply) == block_text(text):
                 continue
-        if report_shape_ok(reply) and (not ended or _ended_turn(records, i)) and not _refused(records, i):
+        if (report_shape_ok(reply) and (not ended or _ended_turn(records, i))
+                and (not _refused(records, i) or ended and _answered_refusal(records, i))):
             return records[i + 1:]
     return records[:]
 
@@ -5557,12 +5604,13 @@ def _stop_hook():
         except Exception:
             pass
         if hold and not reasons:
-            emit_stop({"decision": "block", "reason": hold_reason(hold)})  # the hold logged its own line
+            held = hold_reason(hold)  # the hold logged its own line: `refused` is here for the closing tag
+            emit_stop({"decision": "block", "reason": held}, refused=[held])
             return
         if hold:
             reasons.insert(0, hold_reason(hold))
         if reasons:
-            emit_stop({"decision": "block", "reason": " ".join(reasons) + " (rule reports-order-of-labels)"},
+            emit_stop({"decision": "block", "reason": " ".join(reasons)},
                       refused=reasons, session=hook.get("session_id"))
         else:  # nothing blocks: a failed judge's alert stays on screen, as telling Claude would start a turn on each failed call
             home = sys.modules.get("decision_watch")
@@ -5616,10 +5664,14 @@ def _stop_hook():
     # Every Stop, landed or not, settles the refusals file; the reason joins whichever block follows.
     pending = pending_refusals(hook, reply)
     refusal = refusal_reason(pending, hold)  # the triage hold joins the refusals
-    tool_refusal = refusal_reason(pending)  # the refused-tools check alone, for its log line: the hold logs its own
+    # `refusal` is one text for two checks, the hold and the refused tools: the log and the closing tag read each alone.
+    refusal_checks = [hold_reason(hold) if hold else "", refusal_reason(pending)]
+
+    def per_check(reasons):
+        return [part for r in reasons for part in (refusal_checks if r == refusal else [r])]
 
     def stop_for_refusal():
-        finish({"decision": "block", "reason": refusal} if refusal else None, refused=[tool_refusal])
+        finish({"decision": "block", "reason": refusal} if refusal else None, refused=refusal_checks)
 
     if not path or not os.path.exists(path):
         return stop_for_refusal()
@@ -5767,12 +5819,10 @@ def _stop_hook():
             pick.append(refusal)
             pick.append(page_form)
             pick = [r for r in pick if r]
-            checks = [tool_refusal if r == refusal else r for r in pick]
             if pick:
-                reason = " ".join(pick) + " (rule reports-order-of-labels)"
                 if notification:
                     write_notification_marker(hook)
-                finish({"decision": "block", "reason": reason}, refused=checks)
+                finish({"decision": "block", "reason": " ".join(pick)}, refused=per_check(pick))
             else:
                 finish({"systemMessage": note} if note else None)
         except Exception:
@@ -5859,7 +5909,6 @@ def _stop_hook():
     if page_form:
         reasons.append(page_form)
     if reasons:
-        reason = " ".join(reasons) + " (rule reports-order-of-labels)"
         # A wrong-name refusal leaves a marker, as a missing report does: the harness's feedback record then counts as
         # the last human message, so only the marker lets the correction's rewrite read this turn's spawns. The
         # marker's second word, NAMES_MARKER, limits that rewrite to the wrong name. A "no model named" refusal
@@ -5870,11 +5919,13 @@ def _stop_hook():
             write_marker(hook, last_human_idx, NAMES_MARKER)
         if notification:
             write_notification_marker(hook)
-        finish({"decision": "block", "reason": reason}, missing_report=missing,
-               refused=[tool_refusal if r == refusal else r for r in reasons])
+        finish({"decision": "block", "reason": " ".join(reasons)}, missing_report=missing, refused=per_check(reasons))
     else:
         finish({"systemMessage": note} if note else None)
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     main()

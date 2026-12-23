@@ -1441,7 +1441,7 @@ class RealListTests(unittest.TestCase):
             "argv": ["python3", "hooks/test_mutate_replay.py", "PlaywrightClassifyTests"]},
         "3297d8fa-take-spare": {
             "file": "merge/merge.py", "old": "lock.acquire(base, LOCK_TTL_SECONDS)", "new": "lock.acquire(base, LOCK_TTL_SECONDS + 600)",
-            "argv": ["python3", "merge/test_merge.py", "LockProseStatesTheCode"]},
+            "argv": ["python3", "merge/test_merge_lock.py", "LockProseStatesTheCode"]},
     }
 
     def listed(self):
