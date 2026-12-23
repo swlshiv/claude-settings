@@ -125,7 +125,7 @@ a turn end in these cases:
     whose step file at origin/<record branch> holds shared_names.TEMPLATE_DIR, or `[note] -> not-page-form`. The
     remedy names both. Risk kind: likely risk. Incident: owner, Nov 10 09:13 CST (every page feedback goes into the
     shared template). Cost: one regex per block plus the transcript read the guard already makes, and, for a step
-    home, one `git cat-file --batch` read of the whole step folder per Stop (lint/ruled_store.py step_texts). No
+    home, one read of the whole step folder per Stop, two git starts (lint/ruled_store.py step_texts). No
     long-lived process or file. A repo, layout or git read that fails passes the block;
   - inbox-close-needs-home. A closed note needs a home that is a file some branch tracks (a ledger branch does not count),
     `step:<slug>` (roadmap/data/steps/<slug>.json, resolved by ruling_home.value_resolves), `page:<n>`
