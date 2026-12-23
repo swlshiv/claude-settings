@@ -1249,7 +1249,8 @@ STATUS_THREADS_WHY = "unknown (thread titles are not published: the status file 
 
 def status_build(info, slug):
     """The parts of window.ROADMAP_BUILD that the Status tab draws, for the status file's `build` key. The file is public, so
-    each field is taken by name, and a pull row whose URL is not under this repo's GitHub name `slug` is left out."""
+    each field is taken by name. A pull row whose URL is not under this repo's GitHub name `slug` is left out, and `skipped`
+    counts it with no detail of the row. A list whose every row was left out is None, never empty."""
     def only(row, *keys):
         return {k: row[k] for k in keys if k in row}
 
@@ -1265,14 +1266,26 @@ def status_build(info, slug):
     live, stall = info["live"], info["stalled"]
     out = only(live, "read", "skipped", "ledgerAt", "ledgerWhy", "laneWhy")
     out.update(threads=None, threadsWhy=STATUS_THREADS_WHY)
+
+    # page.html tells a left-out entry from a wrong-shape one by the words "<kind> pull row(s) left out".
+    def kept(value, kind):
+        if value is None:
+            return None
+        good = [r for r in value if ours(r)]
+        left = len(value) - len(good)
+        if left:
+            out["skipped"] = out.get("skipped", []) + [
+                "%d %s pull row%s left out: URL not under this repo" % (left, kind, "" if left == 1 else "s")]
+        return good if good or not left else None
+
     # With no slug no pull row can be told from another repo's, so the lists stay unread, never empty.
-    if slug and "pulls" in live:
-        out["pulls"] = rows([r for r in live["pulls"] if ours(r)], "number", "title", "draft", "url", "branch", "checks",
+    if "pulls" in live and not slug:
+        out["read"] = "unknown (the repo's GitHub name is unknown, so no pull row was read)"
+    elif "pulls" in live:
+        out["pulls"] = rows(kept(live["pulls"], "open"), "number", "title", "draft", "url", "branch", "checks",
                             "act", "actWhy", "owner", "ageHours", "red")
         out["branches"] = rows(live["branches"], "name", "updatedAt")
-        landed = live["landedPulls"]
-        out["landedPulls"] = rows(None if landed is None else [r for r in landed if ours(r)],
-                                  "number", "title", "url", "mergedAt", "merged")
+        out["landedPulls"] = rows(kept(live["landedPulls"], "landed"), "number", "title", "url", "mergedAt", "merged")
     stalled_out = only(stall, "why", "paused", "itemsWhy")
     stalled_out.update(steps=rows(stall["steps"], "id", "fix"), badPause=rows(stall["badPause"], "id", "why"),
                        items=rows(stall.get("items"), "n", "lane"))
