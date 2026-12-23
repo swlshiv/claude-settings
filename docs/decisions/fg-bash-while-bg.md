@@ -17,6 +17,10 @@ Mistake: a session ran a long command in the foreground while its agents and bac
 
 Second mistake, 2026-12-01 09:43 CST: a session ran a detached `git checkout` of another pull request's head in its worktree while its own background `merge 4111 --confirm` still ran in that same tree. The merge had landed at 09:40:12, so nothing broke. A background run that reads or writes its tree (a test suite, a ready pass, a merge confirm) would have seen its files change mid-run, and given a verdict, or pushed, for a tree nobody asked about.
 
+Third mistake, 2026-12-22 22:28 CST: a session ran `merge 5418 --confirm` in the background, then ran `bin/item-search --prior-work` in the foreground with no pipe, to brief a builder. The rule refused the foreground search as "can run long" while that background merge ran. The spawn check needs its search to run in the foreground: decision `spawn-searches-existing-builds` (the spawn check's prior-work rule). A background run backs nothing (`BACKGROUND_GAP` in `lint/search_claims.py`). So the session could not brief a builder until the merge ended. Harm: a lane with long background work (CI waits, merges) cannot start a builder until that work ends. The owner's q_max feedback item 13 (Dec 21, 2026, per the brief) named this deadlock. Its words are in no record this session could search (unchecked).
+- Unread: which clause refused the call. The roster this decision names (`FG_PROGRAMS` in `hooks/guard_stream.py`, origin/main e9503dcb39) holds no `item-search` word. A reader of the refusal's clause is needed (unchecked).
+- Open, no fix ruled. Options the brief names, not picked: (a) exempt `bin/item-search --prior-work` from this rule; (b) let the spawn check accept a background run's verdict.
+
 ## Answer to the owner's question
 
 - The harness moves a foreground Bash call to the background at its 120 s timeout (`docs/debts/notes.md`, entry `timeout-moved-server-unchecked`).
