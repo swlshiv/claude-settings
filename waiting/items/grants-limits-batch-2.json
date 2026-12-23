@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-22T18:52:08-06:00",
+  "context": "Goal: every limit on merging that sessions work under is one you have said yes to.\nProblem (rule): should these nine merge limits stay, since you have had no say on them in this pass?\nBased on (ruling): decisions/pr-review-record (2026-11-01 04:26), may be stale: it set what a review record holds, not whether posting one needs your yes, which is C14.\nBased on (ruling): decisions/merge-practices (2026-11-06 12:58), may be stale: it kept the testing rules as their own chapter and rules on none of these nine.\nBased on (ruling): decisions/docs-only-prs-skip-review (2026-12-11 13:27), may be stale: you already kept C24 there, so a yes only repeats it for that one.\nC12: a pull request merges alone or combined, whichever is faster.\nC14: a session posts a review record without asking.\nC16: main changes only through a pull request.\nC20: where main has a merge queue, a local check pass alone cannot merge.\nC21: no automatic permission entry covers a merge that skips checks, or an admin or bypass merge.\nC22: no bare gh merge command in a repo that has the merge tool.\nC23: no ready mark without a passing ready check.\nC24: a docs-only pull request skips full review.\nC25: a change to CLAUDE.md merges with a warning line and no hold.\nDeparts from: main holds the nine with no say from you \u2014 option b changes or drops the ones you name.\nWaiting on: nothing stopped; the grants-list session acts next.",
+  "home": "step grants-list-rulings-dec21",
+  "id": "grants-limits-batch-2",
+  "kind": "decision",
+  "n": 1275,
+  "options": [
+    {
+      "gain": "The nine are settled in one word.",
+      "how": "All nine limits stay as written.",
+      "id": "keep",
+      "key": "a",
+      "label": "Keep all nine",
+      "lose": "None of them is looked at on its own."
+    },
+    {
+      "gain": "Each one you doubt gets its own question.",
+      "how": "You name the numbers in the note box.",
+      "id": "change",
+      "key": "b",
+      "label": "Change some",
+      "lose": "There is more back and forth."
+    }
+  ],
+  "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+  "port": false,
+  "rank": 92,
+  "rankWhy": "Your grants interview waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Nine merge limits",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Keep all nine"
+    },
+    {
+      "id": "change",
+      "key": "b",
+      "label": "Change some"
+    }
+  ],
+  "status": "open",
+  "title": "Should these nine merge limits stay as they are?",
+  "why": "The grants-list session's lean: keep them."
+}
