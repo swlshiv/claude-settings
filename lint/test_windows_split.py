@@ -2523,7 +2523,7 @@ class StepConservation(unittest.TestCase):
                 self.assertEqual(macos_conservation_problems(text), want, label)
 
 
-# The named steps of three lint jobs that run no test file, as they stood before the late cuts (7b736924cb6). CiCoverage names a
+# The named steps of three lint jobs that run no test file, as they stood before the late cuts. CiCoverage names a
 # dropped test file, but no other read names a dropped check step: merge.lintJobs and merge.readyChecks are edited by the same
 # change as checks.yml, so they cannot be the source. Keyed by (old job, the job its tail moves to).
 LINT_CHECK_STEPS = {
