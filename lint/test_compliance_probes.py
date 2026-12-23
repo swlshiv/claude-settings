@@ -4325,6 +4325,23 @@ class AlignedSteps:
             repo.git("rm", "-q", "-f", rel)
         return repo.commit("change")
 
+    def scratch(self):
+        folder = tempfile.mkdtemp(prefix="aligned-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        return folder
+
+    def event(self, payload):
+        """The path of an event file that holds `payload`, a string."""
+        path = os.path.join(self.scratch(), "event.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+        return path
+
+    def gap(self):
+        """(the PR, where): a record change whose citing sentence is untouched, so the PR has a gap."""
+        base, where = self.cited()
+        return self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)}), where
+
     def cited(self, unit=ALIGNED_CITE, rel="CLAUDE.md", line38=ALIGNED_LINE38):
         """(base files, where): a base holding the record and one citing unit in `rel`, and the unit's `file:line`."""
         text, line = unit_file(unit)
@@ -4933,23 +4950,6 @@ class AlignedHead(AlignedSteps, unittest.TestCase):
 class AlignedBody(AlignedSteps, unittest.TestCase):
     """The PR body comes from env PR_BODY, else from the event file GITHUB_EVENT_PATH names. A gap with no body source is
     unknown: the body is the only way to clear it, and without it the probe cannot tell a refusal from a clear."""
-
-    def scratch(self):
-        folder = tempfile.mkdtemp(prefix="aligned-", dir=RUN_FOLDER)
-        self.addCleanup(shutil.rmtree, folder, True)
-        return folder
-
-    def event(self, payload):
-        """The path of an event file that holds `payload`, a string."""
-        path = os.path.join(self.scratch(), "event.json")
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(payload)
-        return path
-
-    def gap(self):
-        """(the PR, where): a record change whose citing sentence is untouched, so the PR has a gap."""
-        base, where = self.cited()
-        return self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)}), where
 
     def test_a_rules_checked_line_in_the_event_body_clears_the_gap(self):
         repo, _ = self.gap()
@@ -5905,7 +5905,7 @@ class TestPick(unittest.TestCase):
         self.assertEqual((code, out), (0, "test-pick: in shape - skip-any: 1 of 2 (pick_check.py)\n"))
 
 
-class Strict(unittest.TestCase):
+class Strict(AlignedSteps, unittest.TestCase):
     """`strict <child>`: every group but scorecard, and find_copies, over one child; a miss or an unknown is one line, then a
     last line. It runs in this process with each probe of GROUPS stubbed, so a case states what a probe printed. A case that
     needs what a real probe reads keeps that probe (`real`). One case runs the whole command."""
@@ -5940,7 +5940,7 @@ class Strict(unittest.TestCase):
         table = {name: stub(name) for name in probes.GROUPS if name not in real}
         out = io.StringIO()
         with mock.patch.dict(probes.GROUPS, table), mock.patch.dict(os.environ):
-            for key in ("BASE_SHA", "HEAD_SHA", "PR_BODY") + FACTS_LIVE_ENV:
+            for key in ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH") + FACTS_LIVE_ENV:
                 os.environ.pop(key, None)
             os.environ.update(env or {})
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
@@ -6049,6 +6049,20 @@ class Strict(unittest.TestCase):
         for group, root in (("hooks", CHECKOUT), ("layout", repo.root)):
             self.assertEqual([os.path.realpath(at) for at, _ in calls.get(group, [])], [os.path.realpath(root)], group)
 
+    def test_an_inherited_pr_body_clears_no_aligned_gap(self):
+        repo, _ = self.gap()
+        event = self.event(json.dumps({"pull_request": {"body": ALIGNED_RULES_CHECKED}}))
+
+        def shown(env):
+            code, lines, _ = self.strict(repo, real=("aligned",), env=env)
+            self.assertTrue(any(line.startswith("aligned:") for line in lines[:-1]) and code in (1, 2),
+                            "the aligned gap is not shown: exit %d, %r" % (code, lines))
+
+        shown({})  # control: the gap shows with no body inherited
+        for case, env in (("PR_BODY", {"PR_BODY": ALIGNED_RULES_CHECKED}), ("GITHUB_EVENT_PATH", {"GITHUB_EVENT_PATH": event})):
+            with self.subTest(inherited=case):
+                shown(env)
+
     def test_no_origin_main_is_unknown(self):
         repo = self.child(origin=False)
         self.unread(self.strict(repo, env={"BASE_SHA": commit_sha(repo.root, "HEAD")}), "origin/main")
@@ -6067,22 +6081,21 @@ class Strict(unittest.TestCase):
 
     def test_the_last_line_names_the_child_and_parent_commits(self):
         parent = subprocess.run(["git", "-C", CHECKOUT, "rev-parse", "HEAD"], capture_output=True, text=True)
-        if parent.returncode != 0:
-            self.skipTest("the parent is no git checkout (a red-run copy), so it has no commit to name")
+        named = parent.stdout.strip()[:7] if parent.returncode == 0 else "unknown"  # a red-run copy is no git checkout
         repo = self.child()
         repo.write("src/b.py").commit()
         for stubs in ({}, {"slugs": ("slugs: out - 1 slug\n", 1)}):
             with self.subTest(stubs=sorted(stubs)):
                 lines = self.strict(repo, **stubs)[1]
                 self.assertTrue(lines, "strict printed nothing")
-                for who, sha in (("child", commit_sha(repo.root, "HEAD")), ("parent", parent.stdout.strip())):
-                    self.assertIn(sha[:7], lines[-1], "the last line lacks the %s commit" % who)
+                for who, sha in (("child", commit_sha(repo.root, "HEAD")[:7]), ("parent", named)):
+                    self.assertIn("%s %s" % (who, sha), lines[-1], "the last line lacks the %s commit" % who)
 
     def test_the_whole_command_fails_a_bare_child_and_leaves_its_tree_as_it_was(self):
         repo = Repo(self, origin=True).write("src/a.py").publish()
         config = tempfile.mkdtemp(prefix="config-", dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, config, True)
-        env = {k: v for k, v in os.environ.items() if k not in FACTS_LIVE_ENV + ("BASE_SHA", "HEAD_SHA", "PR_BODY")}
+        env = {k: v for k, v in os.environ.items() if k not in FACTS_LIVE_ENV + ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH")}
         env["CLAUDE_CONFIG_DIR"] = config
 
         def tree():
