@@ -4816,8 +4816,9 @@ def review_record_problem(hook, text):
     reads nothing. A claim with no PR is refused. Else two REST reads (the PR's live head, its issue comments); the newest
     review log must name the PR, and merge's live_review_state must call it done for the live head (_live_state). A read
     of the PR or its comments that could not run, or a merge tool that could not load, is a note with UNKNOWN, never a block.
-    A clean-merge read that could not run keeps a stale record stale, so it blocks, with a note that says so. A hung read of
-    a PR or its comments ends the group: that PR and each later one get an UNKNOWN note and no read."""
+    A clean-merge read that could not run keeps a stale record stale, so it blocks, with a note that says so. The first hung
+    read ends the group, and each PR left unread gets an UNKNOWN note: a hung read of a PR or its comments leaves that PR unread
+    too, and a hung clean-merge read leaves only the later ones."""
     claims = review_claims(text)
     if not claims:
         return "", ""
@@ -4830,6 +4831,7 @@ def review_record_problem(hook, text):
     unnamed = [c for c in claims if not c[1]]
     numbers = list(dict.fromkeys(n for _line, nums in claims for n in nums))
     reasons, notes = ([REVIEW_NO_PR] if unnamed else []), []
+    hung = []  # the clean-merge reads a hang stop ended
     for at, n in enumerate(numbers):
         try:
             from guard_merge import merge_module  # the one home of the merge tool lookup (hooks/guard_merge.py)
@@ -4854,26 +4856,27 @@ def review_record_problem(hook, text):
         elif not rec or rec["n"] != n:
             reasons.append(REVIEW_NO_RECORD % (n, n, n))
         else:
-            state, why = _live_state(merge_mod, rec, live, cwd)
+            state, why = _live_state(merge_mod, rec, live, cwd, hung)
             if state == "open":
                 reasons.append(REVIEW_NOT_DONE % (n, state, why))
             elif state != "done":
                 reasons.append(REVIEW_NO_RECORD % (n, n, n))
             if getattr(merge_mod, "REVIEW_SURVIVAL_UNKNOWN", None) and merge_mod.REVIEW_SURVIVAL_UNKNOWN in why:
                 notes.append("Review-record guard: PR #%d reads stale: %s." % (n, why))
+        if hung:  # one silence window a reply: the later PRs are unknown unread
+            notes += [REVIEW_UNREAD % (left, _nowindow.ChildHung.__name__) for left in numbers[at + 1:]]
+            break
     return " ".join(reasons), " ".join(notes)
 
 
-def _live_state(merge_mod, rec, live, cwd):
+def _live_state(merge_mod, rec, live, cwd, hung):
     """(state, why) of `rec` for the live head, from merge/merge_review_read.py live_review_state: the one read `merge --reviewed` makes, so the guard and
     the list agree on a record that survives clean merges of main. Any error reads as stale, so
-    a record this check cannot prove done still blocks, as a stale record did before the clean-merge read."""
+    a record this check cannot prove done still blocks, as a stale record did before the clean-merge read. `hung` takes each
+    read that a hang stop ends. The tool is in its hook mode (merge_module enters it), so each read stops on silence alone."""
     try:
-        # ponytail: the window as a total over the walk, until the merge tool has a per-read window and an "inside a hook"
-        # switch of its own; shared_deadline is today that switch (no retry, no rate wait, no App token).
-        with merge_mod.shared_deadline(_review_window()):
-            host = merge_mod.Host(cwd=cwd or None)
-            return merge_mod.live_review_state(host, rec, live, host.base)  # a fresh Host: its base is main, as `merge --reviewed` reads it
+        host = merge_mod.Host(cwd=cwd or None)
+        return merge_mod.live_review_state(host, rec, live, host.base, hung=hung)  # a fresh Host: its base is main, as `merge --reviewed` reads it
     except Exception as err:  # never a pass: the record is not proven done
         return "stale", "%s: %s" % (getattr(merge_mod, "REVIEW_SURVIVAL_UNKNOWN", "the clean-merge read is unknown"), type(err).__name__)
 

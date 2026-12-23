@@ -44,7 +44,7 @@ class Host:
     def gh(self, args, cwd=None, idempotent=False, landed=None, token=None, app=False):
         """-> (code, output). The one home of every Host `gh` call. `token`, when given, is that one call's GH_TOKEN, set in the child's environment and nowhere else. A network error on a GET, or on a call marked `idempotent`, is retried NET_RETRIES times with
         `self.pause`; after that NetStop. Any other write is sent once on a 5xx or network error, unless the caller gives `landed` (retry_net checks it first); a rate limit retries any method. Any other failure returns at once. `self.net_retries` counts the retries
-        of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry inside `shared_deadline` (the guard's hard hook budget has no room for a pause).
+        of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry where merge.no_retry says so (a hook's read has no room for a pause).
         `app`: `token` is the App's, so the reply's budget is the App's, and a 401, 403 or 429 returns at once, with no rate wait and no NetStop: api sends the read again as the owner."""
         raw = []
         env = {**_m.os.environ, "GH_TOKEN": token} if token else None
@@ -57,7 +57,7 @@ class Host:
 
         def app_refused():
             return app and bool(_m.APP_REFUSED.match(raw[0]))
-        c, out, self.net_retries = _m.retry_net(call, self.pause, _m.NET_RETRIES if _m._READ_DEADLINE is None else 0, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, _m.net_method(args), idempotent, landed, app_refused)
+        c, out, self.net_retries = _m.retry_net(call, self.pause, 0 if _m.no_retry() else _m.NET_RETRIES, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, _m.net_method(args), idempotent, landed, app_refused)
         self.count_call(args, 1 + self.net_retries, app)
         if "-i" in args:
             self.note_budget(_m.split_headers(raw[0])[0], app)  # the reply's own header block: no call is made to read the budget
@@ -1198,21 +1198,19 @@ class Host:
         Under "first-proof" (needs_head_proof) it reads as a list does, with the ROLLUP_JOB rollup the one check that must pass: a head with no rollup row is pending, never green.
         Another ready PR's running CI holds no merge (per-lane merge), and the branch protection feeds no verdict here, so neither is read.
         Its `gh` calls (the pull request, the check runs, the commit statuses, the workflow runs; a branch name adds the open pull request list;
-        a head whose check runs link more than one run adds one more workflow runs read) share one deadline (SH_TIMEOUT, the guard's one budget for this whole
-        read) instead of each getting it afresh, so a hung gh holds the whole read for one deadline,
-        not one per call."""
+        a head whose check runs link more than one run adds one more workflow runs read) have no total time: in a hook each stops only on the
+        silence window (enter_hook), and the first that hangs ends the read."""
         try:
-            with _m.shared_deadline(_m.SH_TIMEOUT):
-                num = self.pr_number(n)  # a number: pr() of a number reads nothing more
-                info = self.pr(num)
-                first = _m.needs_head_proof(self.required)
-                if self.required == "none" or _m.head_none_stamp(self.cwd or ".", info["head"], _m.DEFAULT_CONFIG, base=info["base"]) is not None:  # glossary-ok: the existing merge.py function that reads a head's stamp.json, not a Verified line
-                    return "green", ""  # no CI run is read: the base's stamp says none, or a setup head's own stamp does (decision private-repos-no-ci)
-                got = self.checks(num, warn=False, sha=info["head"])
-                red, pending, _ = self.classify(got, [_m.ROLLUP_JOB] if first else [], self.ignore, info["branch"])
-                runs = self.runs(info["head"])
-                red, pending = self.settle(red, pending, *self.judge_runs(runs))
-                unseen = not got and not runs and not nothing_is_green
+            num = self.pr_number(n)  # a number: pr() of a number reads nothing more
+            info = self.pr(num)
+            first = _m.needs_head_proof(self.required)
+            if self.required == "none" or _m.head_none_stamp(self.cwd or ".", info["head"], _m.DEFAULT_CONFIG, base=info["base"]) is not None:  # glossary-ok: the existing merge.py function that reads a head's stamp.json, not a Verified line
+                return "green", ""  # no CI run is read: the base's stamp says none, or a setup head's own stamp does (decision private-repos-no-ci)
+            got = self.checks(num, warn=False, sha=info["head"])
+            red, pending, _ = self.classify(got, [_m.ROLLUP_JOB] if first else [], self.ignore, info["branch"])
+            runs = self.runs(info["head"])
+            red, pending = self.settle(red, pending, *self.judge_runs(runs))
+            unseen = not got and not runs and not nothing_is_green
         except _m.subprocess.TimeoutExpired:  # its text names the resolved program path
             return "unknown", "a gh call timed out"
         except Exception as e:  # Stop, a missing gh, malformed JSON: all unread
