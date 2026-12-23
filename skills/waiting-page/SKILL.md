@@ -148,8 +148,8 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     command below". The writer refuses a step with a shell line in backticks, and a `command` without both shells
     (guard rule `command-in-item`). Each shell in `command` takes its gh login through GH_TOKEN, in the form of rule `style-hand-off-gh-login`, before any other gh line, with its check that stops on an empty token (guard rule `gh-login-switch`). A `str_replace` on `command` that adds a gh line carries the token in its `new_str`.
   - A task carries a line in `context` that starts "Why yours: <why only the owner can do it, and the check that showed it>".
-    When the cloud refused the act, the session first asks a session on the owner's computer
-    (`list_computer_folders`, then `request_computer_folder`), and the line names that outcome.
+    When the cloud refused the act, the session first asks a session on the owner's computer, by message or in its
+    report to the session that started it, and the line names that outcome. It opens no folder card (guard rule `trust-card-in-build`).
     The writer refuses a task with no such line (guard rule `task-names-check`).
     When the line says a session cannot do the act (refused, denied, cannot, unavailable, 403), it ends with a cite: `(route <id>)`, an id from the route rows file whose row says refused or asks, or `(measured <YYYY-MM-DD>, <check and result>)`. A row that says the act works, an id no row holds, a measurement with no date, and a tool name in backticks are refused (guard rule `task-why-cited`).
   - `reply` (a string) is what the session says back to a comment or a note. The card shows it as a "Triage" row of its reply thread.
@@ -362,8 +362,8 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
      and leave `holds` out. The work goes on with the existing app's behaviour meanwhile.
      Carry `port: true` again on each update to a port item: the guard cannot see the stored field.
    - On a task, add the "Why yours:" line to `context` first. When the cloud refused the act, ask a
-     session on the owner's computer before you write the task (`list_computer_folders`, then
-     `request_computer_folder`), and name that outcome in the line. The writer refuses a task without it. A capability reason in the line ends with `(route <id>)` or `(measured <YYYY-MM-DD>, <check and result>)`; the writer refuses it otherwise.
+     session on the owner's computer before you write the task, by message or in your report to the
+     session that started you, and name that outcome in the line. Open no folder card (guard rule `trust-card-in-build`). The writer refuses a task without it. A capability reason in the line ends with `(route <id>)` or `(measured <YYYY-MM-DD>, <check and result>)`; the writer refuses it otherwise.
      Carry `kind: task` again on a `context` update: the guard cannot see the stored field.
    - Fill `holds` (never on a port item) whenever a lane, a merge or a PR waits on the answer. Never guess an urgency:
      with nothing waiting, leave `holds` out. List each lane, PR or step it names in `stops`. A lane that waits is named there as `lane <slug>`; set neither `holdsLane` nor `lane`.
