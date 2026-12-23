@@ -1,0 +1,12 @@
+{
+ "id": "dependabot-pillow-phone-install",
+ "title": "Pillow alert on the phone install action",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T15:50:48-06:00",
+ "why": "A known vulnerable package stays pinned until someone acts.",
+ "note": "GitHub Dependabot alert 3, read 15:50 CST Dec 23: medium, pip package pillow in actions/phone-install/requirements.txt, versions <= 13.0.0, ImageMath integer division and modulo can trigger a hardware exception. The alert names no patched version yet, and no Dependabot PR is open. Act when a fixed version ships: take it and run the action's checks.",
+ "source": "Message from local_7759d757-3e03-459a-b062-6869b6771aec to triage, 15:49 CST Dec 23; alert read by triage."
+}
