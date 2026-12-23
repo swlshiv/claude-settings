@@ -1,0 +1,16 @@
+{
+ "id": "own-cloud-draft-pr-allowed",
+ "at": "2026-12-23T00:51:00-06:00",
+ "title": "A cloud session may open its own draft pull request with gh",
+ "ruling": "Owner, 00:51 CST Dec 23, typed in the session setup lane (relayed), to the question whether a cloud session may open its own draft PR with `gh` (card 1283): \"yes of course it can\". Covers opening a draft only; every other gh write in the cloud stays refused. Decision gh-write-cloud, on branch cloud-draft-pr-gh.",
+ "quote": "yes of course it can",
+ "source": "Message from local_be3576f6, 00:51 CST Dec 23; page card 1283.",
+ "status": "open",
+ "supersedes": [
+  {
+   "kind": "main-sentence",
+   "ref": "hooks/guard_merge.py GH_WRITE_CLOUD_REASON: refuses every gh pull request write in a cloud session, for draft creation only"
+  }
+ ],
+ "step": "gh-write-cloud-no-pr-route"
+}
