@@ -699,6 +699,12 @@ FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs
                                           "python merge/test_merge_host.py", "python merge/test_merge_head_runs.py",
                                           "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py",
                                           "python merge/test_cloud_allow.py")}
+# The whole-file steps of checks-windows-merge that a merge queue run runs. Every other one runs on the daily and a dispatch alone: the queue
+# runs the Windows-marked merge cases (decision windows-prs-run-marked-tests), and these steps run in one job, one after another, so each
+# file added here makes every queue run of a merge change longer.
+# copy-of: .github/workflows/checks.yml: the list says what the queue may run, and test_a_queue_run_runs_only_the_listed_whole_file_steps_of_the_windows_merge_job fails when a step differs
+QUEUE_WHOLE_FILES = ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py", "python merge/test_merge_queue.py",
+                     "python merge/test_merge_lock.py", "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py")
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
 QUEUE_SHARD_JOB_IF = "${{ github.event_name != 'push' }}"
 
@@ -3612,6 +3618,20 @@ class ReadyPullShards(unittest.TestCase):
             with self.subTest(job=base, step="full on a queue run"):
                 self.assertFalse(runs_with_values(job, fulls[0], "merge_group", values),
                                  f"{base} full-suite step runs on a queue run: {fulls[0].get('if')}")
+
+    def test_a_queue_run_runs_only_the_listed_whole_file_steps_of_the_windows_merge_job(self):
+        # Named failure: a split of merge/test_merge.py gives a new file a step that a queue run starts, so unmarked cases that ran on the
+        # daily alone make each queue run longer. The daily runs every whole-file step, listed or not.
+        job = windows_jobs(self.text)["checks-windows-merge"]
+        steps = [st for st in job["steps"] if key(st) in FULL_OFF_READY_PR["checks-windows-merge"]]
+        self.assertEqual(set(QUEUE_WHOLE_FILES) - {key(st) for st in steps}, set(), "a listed step is no whole-file step of the job")
+        values = flags_in(job["if"], *[st.get("if") for st in job["steps"]])
+        values["records_only_skip"] = "false"
+        for st in steps:
+            with self.subTest(step=key(st)):
+                self.assertEqual(runs_with_values(job, st, "merge_group", values), key(st) in QUEUE_WHOLE_FILES,
+                                 f"a queue run and QUEUE_WHOLE_FILES disagree on {key(st)}: {st.get('if')}")
+                self.assertTrue(runs_with_values(job, st, "schedule", values), f"the daily does not run {key(st)}: {st.get('if')}")
 
     def test_a_ready_pull_request_starts_the_seven_windows_jobs_and_no_shard(self):
         # Named failure: a daily-only shard starts on a ready pull_request. The expected set is every Windows job less those shards (a
