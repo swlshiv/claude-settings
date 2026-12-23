@@ -5,9 +5,9 @@ Home: actions/queue-scope/action.yml
 
 ## The ruling
 
-- Owner, 2026-12-23 01:56 CST, relayed: "child repos should just copy what claude-settings has divied up tests as between draft/ready/merge queue run".
+- Owner, 2026-12-23 01:56 CST, relayed: he typed it in the test-map lane, quoting that lane's line "changing what draft runs run,": "child repos should just copy what claude-settings has divied up tests as between draft/ready/merge queue run".
 - Lane's reading, not his words: each child's CI takes this repo's split and adds no split of its own. It does not turn on CI that starts by hand only.
-- Owner, 2026-12-22 18:48 CST, decision `main-branch-protection`: "but with the banchi pilot you can prob set that one on itself first". Banchi is the merge queue pilot.
+- Owner, 2026-12-22 18:48 CST, grant "Switch on merge queues" in `.claude/CLAUDE.md`: "but with the banchi pilot you can prob set that one on itself first". Banchi is the merge queue pilot.
 - B and D run as compliance lanes under the coordinator's grant (decision `session-tiers`, "Child repos" and "A coordinator in another repo").
 
 Source: ruled store entry `own-child-repos-copy-test-split` on the roadmap branch. Roadmap step `test-map-design` names it.
@@ -36,17 +36,21 @@ Heavy checks are the test checks that a queue run narrows.
 - B, banchi: the draft and ready stages, in one pull request. It waits for A on `stable` and for banchi pull requests 1261 and 1262.
 - C, claude-settings: a shared action that runs only the test files a pull request edits. This work builds it. The test-map lane may later change the pick inside it.
 - D, banchi: calls C from `lane-touched-tests.yml`, under the job names the merge tool reads (`touched`, `run (ubuntu`, `run (macos`, `run (windows`).
+
 Until D lands, a banchi draft differs from claude-settings' draft.
 
-### Named exceptions
+### Open differences
 
-- `mutation-report` runs on drafts too. Reason: the action does nothing in a queue run, and a draft can now pass the rollup. A head that the queue takes first would then skip it. This departs from the ruling's copy.
-- banchi's queue run stays full. Reason: a partial browser run earns no pass record.
-- banchi keeps which of its checks are lint or heavy, and each `if:` line. Reason: a shared action cannot set a job's `if:`. `lint/all_jobs_passed_rules.py` checks the wiring.
+Two differences from "just copy". Neither is an exception: a child gets one only with the owner's grant (decision `session-tiers`, "Child repos"). He has given none. B starts with both open.
+
+- Banchi's `mutation-report` runs on drafts. claude-settings' does not do work in any of its three stages while its queue is on. Its job `if:` in `.github/workflows/checks.yml` (line 3875) skips a draft and a ready pull request through `pr_full`. Its steps (from line 3882) gate on `mutation_report`, which `.github/scripts/ci-scope.sh` sets false on a `merge_group` run (lines 599 to 607). It closes when claude-settings' `mutation-report` does work in a queue stage. The fix goes here first, and banchi then copies it.
+- Banchi's queue run is full, not narrowed to the diff. claude-settings' queue run narrows its heavy checks. This is a part not yet copied: a partial browser run earns no pass record. It closes when banchi's queue run narrows the way claude-settings' does.
+
+Not a difference: each `if:` line stays in the child. A shared action cannot set a job's `if:`. `lint/all_jobs_passed_rules.py` checks the wiring.
 
 ### Fail-safe, and two corrections
 
-- No queue, or a failed read of the queue rule, gives full checks. `actions/queue-scope/queue-scope.sh` prints `false`, so `pr_full` stays true. In banchi, a failed `scope` job runs the heavy checks too (planned).
+- On a ready pull request, no queue or a failed read of the queue rule gives full checks. `actions/queue-scope/queue-scope.sh` prints `false`, so `pr_full` stays true. A draft gets `pr_full=false` either way. In banchi, a failed `scope` job runs the heavy checks too (planned).
 - A lone copy of `ci-scope.sh` cannot use constant defaults. Its fallback still reads `EVENT` and `DRAFT`.
 - A green draft run means: the newest earlier pull request run of the same head is completed and concluded success, and its jobs `scope` and `all-jobs-passed` concluded success (`.github/scripts/green-head.sh`). A run of another head never counts. An older green run never counts when a newer run is not green.
 
