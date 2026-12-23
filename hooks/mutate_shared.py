@@ -1354,8 +1354,8 @@ def _link_deps(dest: str, deps, profile: dict) -> None:
         link = os.path.join(dest, os.path.dirname(profile.get("lockfile", "package-lock.json")), link_name)
         target = os.path.join(deps, link_name)
         if os.path.lexists(link):
-            # a junction (Windows, made by link_dir without the symlink right) is no islink, but it carries a reparse tag
-            if (os.path.islink(link) or getattr(os.lstat(link), "st_reparse_tag", 0)) and _same_path(os.readlink(link), target):
+            from tree_export import is_link  # lazy: this module defines names only at import (see the docstring)
+            if is_link(link) and _same_path(os.readlink(link), target):
                 return
             raise OSError("%s exists and is not a link to %s" % (link, target))
         os.makedirs(os.path.dirname(link), exist_ok=True)
@@ -1371,8 +1371,9 @@ def _drop_checkout(repo: str, dest: str) -> None:
     """Remove the checkout. Each dependency link goes first, as a link (link_dir's contract): a recursive delete that met one
     would empty the shared install. When a link stays, nothing is deleted and the checkout stays."""
     from tree_export import unlink_dir  # lazy: this module defines names only at import (see the docstring)
-    if not all([unlink_dir(link) for link in _LINKS.pop(dest, [])]):
+    if not all([unlink_dir(link) for link in _LINKS.get(dest, [])]):  # a list, so every link is tried
         return
+    _LINKS.pop(dest, None)
     try:
         _git(repo, "worktree", "remove", "--force", dest)
     except ValueError:
