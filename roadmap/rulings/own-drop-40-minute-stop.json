@@ -1,0 +1,10 @@
+{
+ "id": "own-drop-40-minute-stop",
+ "at": "2026-12-13T23:30:00-06:00",
+ "title": "The unbuilt 40-minute stop is dropped: time caps go, hang detection replaces them",
+ "ruling": "Owner, 23:30 CST Dec 13, in a session chat: \"The message was supposed to be remove all time caps and implement the same hang job detection that was already done for a few CI items on all of them (i assumed this is extremely easy?)\". Triage reads this as dropping the 40-minute stop of question 29 (page card 1177, decision time-limits-end-hangs-only open question D): it is a time cap, never built, and the hang stop covers silence. He has not named the 40-minute stop itself.",
+ "quote": "The message was supposed to be remove all time caps and implement the same hang job detection that was already done for a few CI items on all of them (i assumed this is extremely easy?)",
+ "source": "Session transcript 14a47097, 2026-12-14T05:30Z; stale-card check of Dec 23; page card 1177.",
+ "status": "open",
+ "supersedes_none": "no 40-minute stop exists on main"
+}
