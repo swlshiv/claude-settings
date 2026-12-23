@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chat</title>
+<style>
+/* ===== Screen: goes to chat.html ===== */
+/* Tokens: the neutral values of skills/waiting-page/page.html. This view reads every repo's mail, so no repo's colour leads it. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --line: #d9dee5; --chip: #eef1f4;
+  --bad: #b3261e; --good: #1d7445;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3; --edge: #7b8694;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px;
+  --r: 10px; --r-card: 12px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --line: #2c3440; --chip: #222a35;
+  --bad: #ff8b7f; --good: #6fcf98;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; --edge: #74808f; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --line: #2c3440; --chip: #222a35;
+  --bad: #ff8b7f; --good: #6fcf98;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; --edge: #74808f; color-scheme: dark }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 1rem/1.55 var(--body); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--hdr); }
+button, input { font: inherit; color: inherit; }
+::selection { background: var(--acc); color: var(--on-acc); }
+input { caret-color: var(--acc); }
+h1, h2, p, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h2:focus, #olderText:focus { outline: none; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.in { max-width: 1160px; margin-inline: auto; padding-inline: max(var(--space-4), env(safe-area-inset-left, 0px)) max(var(--space-4), env(safe-area-inset-right, 0px)); }
+
+.btn { flex: none; min-height: 44px; padding: var(--space-2) var(--space-4); border-radius: var(--r); border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); text-decoration: none; }
+.btn.alt { background: transparent; color: var(--acc); }
+.btn:hover { filter: brightness(1.08); }
+.btn.alt:hover { background: var(--acc-soft); filter: none; }
+.btn svg { flex: none; }
+.morebtn { justify-self: start; min-height: 44px; padding: 0; background: none; border: 0; color: var(--acc); font-weight: 600; font-size: .9375rem; cursor: pointer; }
+.morebtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* The top band: the name, the refresh bar and the key. */
+.hdr { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 7; background: var(--hdr); color: var(--on-hdr); }
+.hdr > .in { min-height: 56px; padding-block: var(--space-1); display: flex; align-items: center; gap: var(--space-3); }
+.hdr :focus-visible { outline-color: var(--on-hdr); }
+.hdr h1 { margin-inline-end: auto; font: 700 1.125rem/1.2 system-ui, sans-serif; letter-spacing: -.01em; }
+
+/* The refresh bar. It is in the top band on a wide screen and at the thumb on a phone. */
+.bar { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.status { min-width: 0; font-size: .875rem; line-height: 1.4; }
+.status.bad { padding: var(--space-1) var(--space-3); border-radius: var(--r); background: var(--surface); color: var(--bad); font-weight: 600; }
+.status.bad::before { content: "!"; display: inline-grid; place-items: center; width: 1.25em; height: 1.25em; margin-inline-end: var(--space-2); border: 1.5px solid; border-radius: 50%; font: 700 .75rem/1 var(--mono); }
+#refresh { min-width: 6.5rem; }
+.hdr .btn { background: transparent; border-color: var(--on-hdr); color: var(--on-hdr); }
+
+.keymenu { position: relative; }
+.keymenu > summary { list-style: none; min-height: 44px; padding-inline: var(--space-3); display: flex; align-items: center; gap: var(--space-2); border-radius: var(--r); font-weight: 600; cursor: pointer; }
+.keymenu > summary::-webkit-details-marker { display: none; }
+.keymenu > summary:hover, .keymenu[open] > summary { background: color-mix(in srgb, var(--on-hdr) 14%, transparent); }
+.keypanel { position: absolute; inset-inline-end: 0; top: calc(100% + var(--space-2)); width: min(18rem, calc(100vw - 32px)); padding: var(--space-4); display: grid; gap: var(--space-3); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); color: var(--ink); box-shadow: 0 8px 24px color-mix(in srgb, #000 22%, transparent); }
+.hdr .keypanel .btn { background: transparent; border-color: var(--bad); color: var(--bad); }
+.hdr .keypanel :focus-visible { outline-color: var(--acc); }
+
+/* The frame: addresses beside one open thread. On a phone one of the two shows at a time. */
+.main { padding-block: var(--space-6) var(--space-8); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4) var(--space-6); align-items: start; }
+
+.threads { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
+.threads li + li { border-top: 1px solid var(--line); }
+.row { min-height: 44px; padding: var(--space-3) var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); align-items: baseline; color: inherit; text-decoration: none; }
+.row:hover { background: var(--chip); }
+.row:focus-visible { outline-offset: -3px; }
+.row .when, .row .prev { font-size: .875rem; color: var(--muted); }
+.row .when { justify-self: end; }
+.row .prev { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .n { display: inline-flex; align-items: center; justify-self: end; gap: var(--space-2); font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* An address keeps its whole text. The part that names the place is strong, the path to it is quiet. */
+.addr { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-weight: 400; }
+.addr b { color: var(--ink); font-weight: 700; }
+
+.thread { min-width: 0; container-type: inline-size; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
+.thead { padding: var(--space-4) var(--space-5); display: grid; gap: var(--space-1); }
+.thead h2 { font-size: 1.1875rem; line-height: 1.3; }
+.thead p { font-size: .875rem; color: var(--muted); }
+.msg { padding: var(--space-4) var(--space-5); border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2) var(--space-6); }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); font-size: .875rem; line-height: 1.5; color: var(--muted); }
+.meta .kind { color: var(--ink); font-weight: 600; }
+.state { display: inline-flex; align-items: center; gap: var(--space-2); }
+.meta .state { margin-inline-start: auto; }
+.state.open { color: var(--ink); font-weight: 600; }
+.words { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.route { font-size: .9375rem; line-height: 1.45; display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
+.route .to { min-width: 0; max-width: 100%; display: flex; gap: var(--space-2); }
+.route .to b { font-weight: 400; color: inherit; }
+/* The heading already holds the thread's own address in full, so its repeat in each message keeps to one line. */
+.route .to.same .addr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.route .to.same wbr { display: none; }
+.route svg { flex: none; margin-top: .3em; color: var(--muted); }
+.mbody { max-width: 72ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mbody.clamp { display: -webkit-box; -webkit-line-clamp: 10; -webkit-box-orient: vertical; overflow: hidden; }
+.raw > summary { width: fit-content; min-height: 44px; display: flex; align-items: center; gap: var(--space-2); color: var(--acc); font-weight: 600; font-size: .9375rem; cursor: pointer; }
+.raw > summary::before { content: ""; width: 7px; height: 7px; border: solid; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.raw[open] > summary::before { transform: rotate(45deg); }
+.raw > summary::-webkit-details-marker { display: none; }
+.raw pre { margin: 0; padding: var(--space-3); border-radius: 8px; background: var(--chip); font: .875rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+@container (min-width: 40rem) {
+  .msg { grid-template-columns: 8.5rem minmax(0, 1fr); }
+  .meta { flex-direction: column; align-items: flex-start; align-self: start; }
+  .meta .state { margin-inline-start: 0; }
+}
+
+/* Open is a ring and taken is a tick, so the state never rests on colour. */
+.g { flex: none; width: 12px; height: 12px; display: inline-grid; place-items: center; }
+.g.open { border: 2.5px solid var(--acc); border-radius: 50%; }
+.g.taken::before { content: ""; width: 5px; height: 10px; margin-top: -3px; border: solid var(--good); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+.older { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); font-size: .9375rem; color: var(--muted); }
+.older p { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.older .bad { color: var(--bad); font-weight: 600; }
+#older, #noticeAct { min-width: 6.5rem; }
+
+/* One notice for each state with no list: first read, failed, empty, a stretch with no message. */
+.notice { grid-column: 1 / -1; width: 100%; max-width: 34rem; margin-inline: auto; padding-block: var(--space-8); display: grid; gap: var(--space-4); justify-items: start; }
+.notice h2, .keyform h2 { font-size: 1.375rem; line-height: 1.3; text-wrap: balance; }
+.notice .raw { width: 100%; }
+.skel { grid-column: 1 / -1; display: grid; gap: var(--space-3); }
+.skel i { height: 72px; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line); animation: wait 1.4s ease-in-out infinite alternate; }
+@keyframes wait { to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .skel i { animation: none; } }
+
+.keyform { grid-column: 1 / -1; width: 100%; max-width: 26rem; margin-inline: auto; padding-block: var(--space-8); display: grid; gap: var(--space-5); }
+.keyform .field { display: grid; gap: var(--space-2); }
+.keyform label { font-weight: 600; }
+.keyform input { width: 100%; min-height: 48px; padding: var(--space-2) var(--space-3); border: 1.5px solid var(--edge); border-radius: var(--r); background: var(--surface); font-family: var(--mono); }
+.keyform input[aria-invalid="true"] { border-color: var(--bad); }
+.keyform .err { color: var(--bad); font-weight: 600; }
+.keyform .hint { color: var(--muted); font-size: .9375rem; }
+
+@media (min-width: 961px) {
+  .main { grid-template-columns: 22rem minmax(0, 1fr); }
+  .back { display: none; }
+  .hdr .btn:hover { background: color-mix(in srgb, var(--on-hdr) 14%, transparent); }
+  .threads { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 80px); max-height: calc(100vh - 104px); max-height: calc(100dvh - 104px); overflow-y: auto; overscroll-behavior: contain; grid-row: 1 / span 2; }
+  .row[aria-current="true"] { background: var(--acc-soft); box-shadow: inset 0 0 0 1.5px var(--acc); }
+  li:first-child > .row { border-radius: 11px 11px 0 0; }
+  li:last-child > .row { border-radius: 0 0 11px 11px; }
+  .older, .thread { grid-column: 2; }
+  .skel { grid-column: 1; }
+}
+@media (max-width: 960px) {
+  html { scroll-padding-bottom: 112px; }
+  body { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .main { padding-block-start: var(--space-4); }
+  body[data-view="thread"] .threads, body[data-view="list"] .thread { display: none; }
+  body[data-view="list"] .back { display: none; }
+  .thead, .msg { padding-inline: var(--space-4); }
+  .bar { position: fixed; inset: auto 0 0; z-index: 6; flex-wrap: wrap; justify-content: space-between; padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) calc(var(--space-2) + env(safe-area-inset-bottom, 0px)) max(var(--space-4), env(safe-area-inset-left, 0px)); background: var(--surface); color: var(--ink); border-top: 1px solid var(--line); }
+  .hdr .bar :focus-visible { outline-color: var(--acc); }
+  .hdr .bar .btn { border-color: var(--acc); color: var(--acc); }
+  .hdr .bar #refresh { background: var(--acc); color: var(--on-acc); }
+  .status { flex: 1 1 0; color: var(--muted); }
+  .status.bad { order: -1; flex-basis: 100%; padding-inline: 0; }
+  .bar:has(.status.bad) { justify-content: flex-end; }
+  .bar:has(.status.bad) .back { margin-inline-end: auto; }
+  body:has(.status.bad) { padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px)); }
+  /* The key field and its button sit low on the screen, in reach of the thumb. */
+  .keyform { min-height: calc(100vh - 220px); min-height: calc(100dvh - 220px); align-content: end; }
+}
+@media (max-width: 360px) {
+  body { padding-bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
+  body[data-view="thread"] .status { order: -1; flex-basis: 100%; }
+}
+@media (forced-colors: active) {
+  .row[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
+}
+/* ===== End of the screen's CSS ===== */
+
+/* ===== Mockup only: delete from here ===== */
+.lab { border-bottom: 1px dashed var(--edge); background: var(--ground); font-size: .875rem; }
+.lab .in { padding-block: var(--space-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.lab b { padding: 0 var(--space-2); border: 1.5px dashed var(--edge); border-radius: 6px; }
+.lab select, .lab button { min-height: 44px; padding-inline: var(--space-3); border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+.lab .ctl { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* ===== To here ===== */
+</style>
+</head>
+<body data-view="list">
+
+<!-- Mockup only: delete this block -->
+<div class="lab" role="note"><div class="in">
+  <b>Sample</b><span>No figure or message is real.</span><b>New: the whole Chat screen</b>
+  <span class="ctl"><select id="labState" aria-label="State to show"></select><button type="button" id="labTheme">Light or dark</button></span>
+</div></div>
+<!-- End of the mockup-only block -->
+
+<header class="hdr"><div class="in">
+  <h1>Chat</h1>
+  <div class="bar" id="bar" hidden>
+    <a class="btn alt back" id="back" href="#">All threads</a>
+    <p class="status" id="status" role="status"></p>
+    <button type="button" class="btn" id="refresh">Refresh</button>
+  </div>
+  <details class="keymenu" id="keymenu" hidden>
+    <summary>Key</summary>
+    <div class="keypanel">
+      <p>This browser keeps your chat key. After you forget it, you must paste it again to read mail.</p>
+      <button type="button" class="btn alt" id="forget">Forget key</button>
+    </div>
+  </details>
+</div></header>
+
+<main class="in main" id="main">
+  <noscript><div class="notice"><h2>This page needs JavaScript to read mail</h2><p>Turn JavaScript on for this site, then load the page again.</p><a class="btn" href="">Load again</a></div></noscript>
+
+  <form class="keyform" id="keyform" hidden>
+    <h2>Read your sessions' mail</h2>
+    <p>Chat shows the messages your sessions send each other. It cannot send or change one.</p>
+    <div class="field">
+      <label for="key">Chat key</label>
+      <input id="key" name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="keyerr keyhint">
+      <p class="err" id="keyerr" role="alert" hidden></p>
+      <p class="hint" id="keyhint">This browser keeps the key until you forget it. The waiting page's key does not work here.</p>
+    </div>
+    <button type="submit" class="btn">Read mail</button>
+  </form>
+
+  <section class="notice" id="notice" hidden>
+    <h2 id="noticeHead"></h2>
+    <p id="noticeText"></p>
+    <button type="button" class="btn" id="noticeAct"></button>
+    <details class="raw" id="noticeRaw"><summary>What the server said</summary><pre id="noticeSaid"></pre></details>
+  </section>
+
+  <div class="skel" id="skel" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
+
+  <nav class="threads" id="threads" aria-label="Threads" hidden><ul id="rows"></ul></nav>
+
+  <section class="thread" id="thread" aria-labelledby="threadName" hidden>
+    <header class="thead"><h2 class="addr" id="threadName" tabindex="-1"></h2><p id="threadCount"></p></header>
+    <ul id="msgs"></ul>
+  </section>
+
+  <div class="older" id="olderBox" hidden>
+    <p id="olderText" role="status" tabindex="-1"></p>
+    <button type="button" class="btn alt" id="older">Older</button>
+  </div>
+</main>
+
+<script>
+/* ===== Mockup only: the sample data, in the shape GET /threads returns, and the states ===== */
+const NOW = new Date("2026-12-23T22:12:00Z");
+const LONG_ADDR = "pc/acme-studio-workstation-second-floor/acme-observatory-telemetry-and-long-range-forecasting-service/00000000-aaaa-4bbb-8ccc-000000000000";
+const LANTERN = "repo/acme-lantern";
+const CLOUD = "cloud/session_SAMPLE0lantern0coordinator";
+const msg = (id, addr, box, sent, from, kind, body, re = null) => ({ id, addr, box, sent, from, to: addr, kind, re, body });
+const PAGE = [
+  msg("a10000000001", LANTERN, "open", "2026-12-23T22:08:00Z", CLOUD, "request", "The nightly import is ready for a look.\n\nPlease put one question on the page: keep the old CSV route for a month, or remove it now. My pick is to keep it for a month."),
+  { id: "a10000000002", addr: LANTERN, box: "open", sent: "2026-12-23T21:51:00Z", unreadable: true, body: "From: someone\nSubject: hello\n\nThis file was put in the folder by hand, so its first line is not a message header." },
+  msg("a10000000003", LONG_ADDR, "open", "2026-12-23T21:40:00Z", "pc/acme-studio-workstation-second-floor/acme-lantern", "inform",
+    "The forecast service moved to the new schema. What changed, in order:\n\n1. The hourly table is now split by station. The old name still works as a view.\n2. Three columns have new names: wind_ms, gust_ms and pressure_hpa. The old names stay readable until the end of January.\n3. The backfill ran twice. The second run found 14 rows that the first run missed, all from one station whose clock was 40 minutes behind.\n4. The dashboard reads the new table. The alert job does not yet.\n\nThe full run log is at https://example.com/acme/observatory/runs/2026-12-23/backfill-second-pass-with-corrected-station-clock-offsets-and-full-row-level-report.html\n\nWhat I need from this session: move the alert job, then run its check against the last seven days. If a day differs, stop there and send me the day and the station. Do not change the threshold to make it pass.\n\nI kept the old writer in place but turned off. Turning it back on is one line in the service file, so a rollback takes about a minute.\n\nNothing else in this repo reads the old columns. I searched for each of the three names in code, in the docs and in the saved queries."),
+  msg("a10000000004", CLOUD, "taken", "2026-12-23T20:15:00Z", LANTERN, "reply", "Done. The import check passed on the second run.", "a10000000009"),
+  msg("a10000000005", LANTERN, "taken", "2026-12-23T19:02:00Z", "page", "answer", "{\"item\":\"41\",\"pick\":\"a\",\"note\":\"Keep it for a month, then remove it.\",\"at\":\"2026-12-23T19:02:00Z\"}", "41"),
+  msg("a10000000006", LONG_ADDR, "taken", "2026-12-23T17:30:00Z", CLOUD, "request", "Which station had the clock that ran behind?"),
+  msg("a10000000007", "pc/acme-laptop/acme-harbor", "taken", "2026-12-22T23:45:00Z", "repo/acme-harbor", "inform", "The tide table build is green again. No action."),
+  msg("a10000000008", LANTERN, "taken", "2026-12-22T16:20:00Z", "page", "read", "{\"coll\":\"asks\",\"id\":\"ask-7\",\"dismissed\":true,\"at\":\"2026-12-22T16:20:00Z\"}"),
+  msg("a10000000009", "repo/acme-harbor", "taken", "2026-12-21T15:05:00Z", "pc/acme-laptop/acme-harbor", "request", "Can the harbor map drop the 2019 layer? It has had no reader since the summer."),
+];
+const OLDER_PAGE = [
+  msg("b10000000001", "repo/acme-harbor", "taken", "2026-12-18T18:00:00Z", CLOUD, "inform", "The 2019 layer has one reader left, the print view."),
+  msg("b10000000002", "pc/acme-laptop/acme-harbor", "taken", "2026-12-17T14:10:00Z", CLOUD, "request", "Please list the readers of the 2019 layer."),
+];
+const CURSOR = "0".repeat(40);
+const loaded = { key: true, phase: "idle", messages: PAGE, older: CURSOR, readAt: NOW };
+const none = { key: true, messages: null, older: null };
+const STATES = {
+  threads: ["Thread list", loaded],
+  thread: ["Thread with a long address and body", loaded, LONG_ADDR],
+  unreadable: ["Thread with an unreadable message", loaded, LANTERN],
+  key: ["No key stored", { key: false }],
+  refused: ["Key refused", { key: false, refused: true, typed: "sample" }],
+  loading: ["First read", { ...none, phase: "reading" }],
+  refreshing: ["Refresh, list kept", { ...loaded, phase: "reading" }],
+  empty: ["Empty mailbox", { ...none, phase: "idle", messages: [], readAt: NOW }],
+  gap: ["No message in the newest part", { ...none, phase: "idle", messages: [], older: CURSOR, readAt: NOW }],
+  error: ["First read failed", { ...none, phase: "failed", said: "{\"error\":\"mailbox read failed\"}" }],
+  stale: ["Refresh failed, list kept", { ...loaded, phase: "failed", failedAt: new Date("2026-12-23T22:20:00Z") }],
+  olderreading: ["Older, reading", { ...loaded, olderPhase: "reading" }],
+  olderfailed: ["Older failed", { ...loaded, olderPhase: "failed" }],
+  end: ["All mail read", { ...loaded, messages: [...PAGE, ...OLDER_PAGE], older: null }],
+};
+const params = () => new URLSearchParams(location.hash.slice(1));
+const hashFor = (next) => { const p = params(); for (const [k, v] of Object.entries(next)) v === null ? p.delete(k) : p.set(k, v); return "#" + p; };
+/* In chat.html: "#a=" plus encodeURIComponent(addr), and "#" for the list. */
+const threadHref = (addr) => hashFor({ s: "threads", a: addr });
+const listHref = () => hashFor({ s: "threads", a: null });
+let pending = 0;
+/* Stands in for fetch(). */
+const pretend = (then) => { clearTimeout(pending); pending = setTimeout(then, 900); };
+/* ===== End of the mockup-only part ===== */
+
+const $ = (id) => document.getElementById(id);
+const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+const KINDS = { request: "Request", inform: "Inform", reply: "Reply", answer: "Page answer", ask: "Page ask", read: "Dismissal", undo: "Page undo" };
+const kindName = (m) => m.unreadable ? "Unreadable" : KINDS[m.kind] || m.kind;
+const keyOf = (m) => m.addr + "/" + m.id;
+const clock = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const day = (d) => d.toLocaleDateString([], { month: "short", day: "numeric", ...(d.getFullYear() === NOW.getFullYear() ? {} : { year: "numeric" }) });
+const isToday = (d) => d.toDateString() === NOW.toDateString();
+const opened = new Set();
+let S, current;
+
+/* The whole address, with break points after / - and _. The named part is strong: the repo of a pc/ address, else the last part. */
+function putAddr(node, addr) {
+  const parts = addr.split("/");
+  const named = parts[0] === "pc" && parts.length > 2 ? 2 : parts.length - 1;
+  node.replaceChildren();
+  parts.forEach((part, i) => {
+    const home = i === named ? node.appendChild(make("b")) : node;
+    for (const bit of (part + (i < parts.length - 1 ? "/" : "")).split(/(?<=[-_/])/)) home.append(bit, make("wbr"));
+  });
+  return node;
+}
+function arrow() {
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
+  for (const [k, v] of Object.entries({ width: 14, height: 14, viewBox: "0 0 14 14", fill: "none", stroke: "currentColor", "stroke-width": 1.8, "aria-hidden": "true" })) svg.setAttribute(k, v);
+  path.setAttribute("d", "M1 7h11M8 3l4 4-4 4");
+  svg.append(path);
+  return svg;
+}
+function stamp(m, short) {
+  const d = new Date(m.sent), t = make("time", "when", short ? (isToday(d) ? clock(d) : day(d)) : (isToday(d) ? "Today" : day(d)) + ", " + clock(d));
+  t.dateTime = m.sent;
+  return t;
+}
+function glyph(box) { return make("span", "g " + (box === "open" ? "open" : "taken")); }
+function disclosure(key, label, text) {
+  const d = make("details", "raw"); d.open = opened.has(key);
+  d.addEventListener("toggle", () => d.open ? opened.add(key) : opened.delete(key));
+  d.append(make("summary", "", label), make("pre", "", text));
+  return d;
+}
+
+function threadRow([addr, list]) {
+  const li = make("li"), a = make("a", "row"), open = list.filter((m) => m.box === "open").length, last = list[0];
+  a.href = threadHref(addr); a.dataset.addr = addr;
+  if (addr === current) a.setAttribute("aria-current", "true");
+  a.append(putAddr(make("span", "addr"), addr), stamp(last, true),
+    make("span", "prev", last.unreadable ? "Unreadable message" : kindName(last) + ": " + last.body.split("\n")[0]));
+  if (open) { const n = make("span", "n"); n.append(glyph("open"), open + " open"); a.append(n); }
+  li.append(a);
+  return li;
+}
+
+function messageRow(m) {
+  const li = make("li", "msg"), meta = make("div", "meta"), state = make("span", "state " + (m.box === "open" ? "open" : "taken")), words = make("div", "words");
+  state.append(glyph(m.box), m.box === "open" ? "Open" : "Taken");
+  meta.append(stamp(m), make("span", "kind", kindName(m)), state);
+  if (m.unreadable) {
+    words.append(make("p", "", "The first line of this message is not a message header, so its sender and kind are unknown."), disclosure(keyOf(m), "Show the whole message", m.body));
+  } else {
+    const route = make("p", "route"), to = make("span", m.to === m.addr ? "to same" : "to");
+    to.append(arrow(), make("span", "vh", "to "), putAddr(make("span", "addr"), m.to));
+    route.append(make("span", "vh", "From "), putAddr(make("span", "addr"), m.from), to);
+    const body = make("div", "mbody", m.body), more = make("button", "morebtn"), key = keyOf(m);
+    more.type = "button"; more.hidden = true;
+    const show = () => { const all = opened.has(key); body.classList.toggle("clamp", !all); more.textContent = all ? "Show less" : "Show more"; more.setAttribute("aria-expanded", String(all)); };
+    more.addEventListener("click", () => { opened.has(key) ? opened.delete(key) : opened.add(key); show(); });
+    show();
+    words.append(route, body, more);
+  }
+  li.append(meta, words);
+  return li;
+}
+
+/* Show more is there only when the clamp hides something. */
+function fitMore() {
+  for (const more of document.querySelectorAll(".msg .morebtn")) {
+    const body = more.previousElementSibling;
+    if (body.classList.contains("clamp")) more.hidden = body.scrollHeight <= body.clientHeight + 1;
+  }
+}
+
+function notice(head, text, act, press, said) {
+  $("notice").hidden = false;
+  $("noticeHead").textContent = head; $("noticeText").textContent = text; $("noticeText").hidden = !text;
+  $("noticeAct").textContent = act; $("noticeAct").onclick = press;
+  $("noticeRaw").hidden = !said; $("noticeSaid").textContent = said || "";
+}
+
+function render() {
+  const reading = S.phase === "reading", list = S.messages || [], has = list.length > 0;
+  for (const id of ["notice", "skel", "threads", "thread", "olderBox", "keyform"]) $(id).hidden = true;
+  $("bar").hidden = $("keymenu").hidden = !S.key;
+  if (!S.key) {
+    $("keyform").hidden = false;
+    $("keyerr").hidden = !S.refused;
+    $("keyerr").textContent = S.refused ? "This key was refused. Check that you pasted the chat key, all of it." : "";
+    $("key").toggleAttribute("aria-invalid", false);
+    if (S.refused) $("key").setAttribute("aria-invalid", "true");
+    if (S.typed !== undefined) $("key").value = S.typed;
+    document.body.dataset.view = "list";
+    return;
+  }
+  const at = S.readAt && clock(S.readAt), status = $("status");
+  status.classList.toggle("bad", S.phase === "failed" && has);
+  status.textContent = reading ? "Reading mail" : S.phase === "failed" && has ? `Refresh failed at ${clock(S.failedAt)}. This mail is from ${at}.`
+    : S.phase === "stopped" ? (at ? `Stopped. This mail is from ${at}.` : "Stopped") : S.phase === "failed" ? "" : `Read at ${at}`;
+  $("refresh").textContent = reading ? "Stop" : "Refresh";
+  /* The notice's own button does the same act, so the bar gives way to it. */
+  $("bar").hidden = !has && !reading;
+
+  if (!has) {
+    document.body.dataset.view = "list";
+    if (reading) $("skel").hidden = false;
+    else if (S.phase === "failed") notice("The mail could not be read", "The mailbox may still hold messages. Try again in a minute.", "Try again", refresh, S.said);
+    else if (S.phase === "stopped") notice("The read was stopped", "No mail was read.", "Try again", refresh);
+    else if (S.older) notice("No message in the newest part of the mailbox", S.olderPhase === "failed" ? "Older mail could not be read. Try again." : "Older mail may hold some.", S.olderPhase === "reading" ? "Stop" : "Older", older);
+    else notice("A message shows here when one session sends mail to another.", "", "Refresh", refresh);
+    return;
+  }
+
+  const byAddr = new Map();
+  for (const m of [...list].sort((a, b) => b.sent.localeCompare(a.sent))) byAddr.has(m.addr) ? byAddr.get(m.addr).push(m) : byAddr.set(m.addr, [m]);
+  const asked = params().get("a") || S.show;
+  document.body.dataset.view = byAddr.has(asked) ? "thread" : "list";
+  current = byAddr.has(asked) ? asked : byAddr.keys().next().value;
+  const shown = byAddr.get(current), open = shown.filter((m) => m.box === "open").length;
+  $("back").href = listHref();
+  $("threads").hidden = $("thread").hidden = $("olderBox").hidden = false;
+  $("rows").replaceChildren(...[...byAddr].map(threadRow));
+  putAddr($("threadName"), current);
+  $("threadCount").textContent = `${shown.length} ${shown.length === 1 ? "message" : "messages"}${open ? `, ${open} open` : ""}`;
+  $("msgs").replaceChildren(...shown.map(messageRow));
+
+  S.found ??= "";
+  const text = $("olderText"), since = day(new Date(list.reduce((a, m) => m.sent < a ? m.sent : a, list[0].sent)));
+  text.className = S.olderPhase === "failed" ? "bad" : "";
+  text.textContent = S.olderPhase === "reading" ? "Reading older mail" : S.olderPhase === "failed" ? "Older mail could not be read. The mail above is unchanged."
+    : S.found + (S.older ? `Mail to every address, back to ${since}.` : "This is all the mail.");
+  $("older").hidden = !S.older; $("older").textContent = S.olderPhase === "reading" ? "Stop" : "Older";
+  fitMore();
+}
+
+/* Refresh and Older each turn into Stop while they read. chat.html calls GET /threads here and aborts it on Stop. */
+function refresh() {
+  if (S.phase === "reading") { clearTimeout(pending); S = { ...S, phase: "stopped" }; return render(); }
+  S = { ...S, phase: "reading", olderPhase: undefined, found: "" }; render();
+  pretend(() => { S = { ...S, ...loaded, messages: S.messages && S.messages.length ? S.messages : PAGE, older: S.messages && S.messages.length ? S.older : CURSOR }; render(); });
+}
+function older() {
+  if (S.olderPhase === "reading") { clearTimeout(pending); S = { ...S, olderPhase: undefined }; return render(); }
+  S = { ...S, olderPhase: "reading" }; render();
+  pretend(() => {
+    const n = OLDER_PAGE.length, beside = $("thread").offsetParent !== null, here = OLDER_PAGE.some((m) => m.addr === current);
+    S = { ...S, messages: [...S.messages, ...OLDER_PAGE], older: null, olderPhase: undefined };
+    /* An older page can hold nothing for the open thread, so the answer says so beside the button. */
+    S.found = `${n} older ${n === 1 ? "message" : "messages"} added${beside && !here ? ", none in this thread" : ""}. `;
+    render();
+    if (!S.older) $("olderText").focus({ preventScroll: true });
+  });
+}
+$("refresh").addEventListener("click", refresh);
+$("older").addEventListener("click", older);
+$("forget").addEventListener("click", () => { clearTimeout(pending); $("keymenu").open = false; S = { key: false, typed: "" }; render(); $("key").focus(); });
+$("keyform").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!$("key").value.trim()) { S = { key: false, refused: true }; render(); $("keyerr").textContent = "Paste the chat key first."; $("key").focus(); return; }
+  S = { ...none }; refresh();
+});
+document.addEventListener("click", (e) => { if (!$("keymenu").contains(e.target)) $("keymenu").open = false; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("keymenu").open) { $("keymenu").open = false; $("keymenu").firstElementChild.focus(); } });
+addEventListener("resize", fitMore);
+
+/* A thread opens through the address bar, so the phone's own Back gesture returns to the list. */
+let lastState;
+function route() {
+  const p = params(), name = STATES[p.get("s")] ? p.get("s") : "threads", was = current, view = document.body.dataset.view;
+  if (name !== lastState) {
+    /* Mockup only: a state link sets the whole screen. From a thread row the loaded mail stays. */
+    const [, state, show] = STATES[name];
+    if (!(S && S.messages && S.messages.length && name === "threads")) { clearTimeout(pending); S = { ...state }; }
+    S.show = show; lastState = name;
+  }
+  if (p.get("t")) document.documentElement.dataset.theme = p.get("t"); else delete document.documentElement.dataset.theme;
+  $("labState").value = name;
+  render();
+  if (S.key && S.messages && S.messages.length && was) {
+    if (document.body.dataset.view === "thread" && (was !== current || view === "list")) { $("threadName").focus({ preventScroll: true }); scrollTo(0, 0); }
+    else if (view === "thread" && document.body.dataset.view === "list") { const row = [...document.querySelectorAll(".row")].find((r) => r.dataset.addr === was); if (row) row.focus(); }
+  }
+  document.documentElement.dataset.sideways = document.documentElement.scrollWidth > document.documentElement.clientWidth; /* mockup only */
+}
+
+/* Mockup only: the state and theme controls. */
+for (const [name, [label]] of Object.entries(STATES)) { const o = make("option", "", label); o.value = name; $("labState").append(o); }
+$("labState").addEventListener("change", () => { S = null; lastState = null; location.hash = hashFor({ s: $("labState").value, a: null }); });
+$("labTheme").addEventListener("click", () => {
+  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  location.hash = hashFor({ t: dark ? "light" : "dark" });
+});
+addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>
