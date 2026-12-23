@@ -30,8 +30,9 @@ claude-settings' own CI. Each step number below is a step of that skill.
   `false`, and in a merge queue run. A base with a merge queue sets `pr_full` to `false`. Not all their
   suites run there. The guard job runs the Windows slice on a pull request, and its shard 1 suite in a
   merge queue run. The merge job runs `merge/test_merge.py` as the Windows slice on both, never as its
-  shard 1. Its two launcher suites run on both. Its audit, queue, review log, review state, prose judge and
-  main-run suites skip a pull request and run in a merge queue run. On both events the guard suites need
+  shard 1. Its two launcher suites run on both. The whole files that `QUEUE_WHOLE_FILES` in
+  `lint/test_windows_split.py` names, and the prose judge and main-run shards, skip a pull request and run in
+  a merge queue run. Its other whole files run on the daily and a manual run only. On both events the guard suites need
   `windows_guard`, and the merge suites need `checks_windows_merge`. Guard shard 6 runs its suite in a
   merge queue, daily or manual run. The `checks.yml` macOS jobs run on a manual run, and on a daily that
   runs, never on a pull request, a push or a merge queue run (each macOS job's `if:` names the event). The
