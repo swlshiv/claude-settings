@@ -2248,23 +2248,25 @@ def copy_files(items):
     return {"waiting/items/%s.json" % item_id: json.dumps({"id": item_id, "n": n}) for item_id, n in items}
 
 
-def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None, history=None):
+def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None, history=None, step=False):
     """A waiting-page repo. `files` ({path: text}) are committed on `branch` only. The branch's
     remote-tracking ref holds them, as after a fetch, and the local branch is gone. Main holds the
     ruling home and no copy. `torn` points the ref at no object, so git cannot read it. `origin` (a
     URL) is added as the remote named origin, when given: layout.repo_name reads the slug from it.
     `history` ((date, {path: text, or None to delete}), ...) is one dated commit each, in order, in place
-    of `files`: a case that reads commit times needs every commit dated (commit_files). Built once per run for each key."""
+    of `files`: a case that reads commit times needs every commit dated (commit_files). `step` puts one roadmap step file
+    in the first commit, so a step read has a blob to fetch. Built once per run for each key."""
     def build():
+        extra = {STEP_DIR + "wheel-speed.json": STEP_JSON} if step else {}
         root = make_repo(key, tracked=("decisions/a-ruling.md",),
                          extras=filing_extras() if extras is None else extras)
         if origin is not None:
             git(root, "remote", "add", "origin", origin)
         git(root, "checkout", "-q", "-b", branch)
         if history is None:
-            commit_files(root, files, "record branch")
-        for when, changes in history or ():
-            commit_files(root, changes, "waiting copy " + when, when)
+            commit_files(root, dict(files, **extra), "record branch")
+        for index, (when, changes) in enumerate(history or ()):
+            commit_files(root, changes if index else dict(changes, **extra), "waiting copy " + when, when)
         git(root, "checkout", "-q", "main")
         if torn:
             write_file(os.path.join(root, ".git", "refs", "remotes", "origin", *branch.split("/")),
@@ -3789,9 +3791,9 @@ def case_checkin_in_the_queued_sends_own_record_does_not_count():
 # unreadable copy and a time that is no time leave the send held. A page answer with no send clears nothing.
 
 
-def answer_copy(key, items):
+def answer_copy(key, items, step=False):
     """The waiting copy on the record branch: one item file per (slug, n, fields) row, the export's shape."""
-    return record_repo(key, {item_path(slug): full_item(slug, n, **fields) for slug, n, fields in items})
+    return record_repo(key, {item_path(slug): full_item(slug, n, **fields) for slug, n, fields in items}, step=step)
 
 
 def answer_doc(slug, n, **fields):
@@ -4214,7 +4216,7 @@ def case_held_refusal_git_starts_match_the_docs():
     send_name, send_input = desktop_sends(SENT)[0]
     p, lines = starts_of("cost-held-tip", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
-                         answer_copy("cost-held-tip", [("disk-cleanup", 98, dict(status="open"))]))
+                         answer_copy("cost-held-tip", [("disk-cleanup", 98, dict(status="open"))], step=True))
     expect_held("cost, tip holds item 98: the send stays held", p)
     tip = copy_starts(lines)
     check("cost, tip holds item 98: one git grep of the items, no history read", len(tip) == 1
@@ -4223,7 +4225,7 @@ def case_held_refusal_git_starts_match_the_docs():
     p, lines = starts_of("cost-held-deleted", [(NEUTRAL, (PAGE_ITEM,))],
                          [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(send_name, send_input),
                          record_repo("cost-held-deleted", {}, history=closed_then_deleted_history(
-                             BEFORE_OWNER_AT, reply="Keep it.", closed="2026-10-13T14:45:00Z")))
+                             BEFORE_OWNER_AT, reply="Keep it.", closed="2026-10-13T14:45:00Z"), step=True))
     expect_held("cost, deleted answer read from history: the send stays held", p)
     deleted = copy_starts(lines)
     check("cost, deleted answer: one git grep, one git log and one git cat-file, three in all", len(deleted) == 3
@@ -4236,7 +4238,7 @@ def case_held_refusal_git_starts_match_the_docs():
                          + [used_rec("ArtifactData", tool_input("get", collection="items", doc_id="disk-cleanup"),
                                      tool_id="rb1"),
                             result_rec("rb1", response_of([("disk-cleanup", answered)], form="string"))],
-                         record_repo("unfiled", copy_files(UNFILED)))
+                         record_repo("cost-read-back", copy_files(UNFILED), step=True))
     expect_silent("cost, read-back answers first: the send clears", p)
     check("cost, read-back answers first: no git start reads the items", copy_starts(lines) == [], repr(lines))
     check("cost, read-back answers first: the step read is one git ls-tree and one git cat-file", one_step_read(lines), repr(lines))
