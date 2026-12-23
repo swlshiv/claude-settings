@@ -1957,34 +1957,36 @@
     },
     "keep-going-judge-second-test": {
       "added": "2026-12-22T18:55:29-06:00",
-      "context": "Goal: a woken session is rarely woken for nothing.\nProblem (money): should about 200 more model calls be spent testing the longer judge prompt and a stronger model?\nBased on (assumed): 52 of 99 hand-judged stops would take the longer prompt, which was never tested, the review session's count.\nDeparts from: main has no test of the longer prompt or a stronger model \u2014 option a adds one test run of both.\nWaiting on: nothing stopped; the review session acts next.",
+      "context": "Goal: a woken session is rarely woken for nothing.\nProblem (money): should about 200 model calls be spent testing the longer judge prompt and a stronger model before the wake merges?\nBased on (assumed): the longer prompt is picked on trigger words, and 52 of 99 past stops take it untested, the review session's read.\nDeparts from: main \u2014 wakes no idle session; either answer adds the wake, now or after the test.\nWaiting on: PR 5443, the wake; the review session acts next.",
       "home": "step keep-going-stop-check",
       "id": "keep-going-judge-second-test",
       "kind": "decision",
       "n": 1276,
       "options": [
         {
-          "gain": "You learn the real wrong-flag rate and whether a stronger model lowers it.",
-          "how": "One more test runs the longer judge prompt and a stronger model on the same past stops.",
+          "gain": "The wrong-wake rate is known before the wake ships.",
+          "how": "Test the longer judge prompt and a stronger model on past stops first.",
           "id": "yes",
           "key": "a",
           "label": "Yes",
-          "lose": "About 200 model calls, half of them to the stronger model."
+          "lose": "About 200 model calls, and the wake waits.",
+          "note": "Now means: test first."
         },
         {
-          "gain": "You spend nothing more.",
-          "how": "No further test is run.",
+          "gain": "Nothing is spent, and the guard log records each real wake to judge.",
+          "how": "The wake merges now and is judged on real wakes.",
           "id": "no",
           "key": "b",
           "label": "No",
-          "lose": "The wake ships on a rate measured for the short prompt only."
+          "lose": "The first wrong wakes each cost one turn.",
+          "note": "Now means: merge the wake now."
         }
       ],
       "owner": "local_76440a96-a557-4e97-aac7-7c74e570171d",
       "port": false,
       "rank": 93,
       "rankWhy": "The review session waits on it.",
-      "recommended": "a",
+      "recommended": "b",
       "repo": "swlshiv/claude-settings",
       "short": "Second judge test",
       "shown": [
@@ -2001,7 +2003,7 @@
       ],
       "status": "open",
       "title": "Should the keep-going judge be tuned further, with one more test run?",
-      "why": "The review session's lean: the shipped rate is then the measured one."
+      "why": "The review session changed its lean: real wakes can be judged from the guard log at no cost."
     },
     "keep-going-refuse-unstarted": {
       "added": "2026-12-06T18:31:45-06:00",
