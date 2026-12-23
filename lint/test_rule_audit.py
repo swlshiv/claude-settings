@@ -3521,6 +3521,18 @@ class FamilyRebindTests(unittest.TestCase):
         self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": self.QUEUE_FAMILY}, module="merge"), ["no cite"],
                          "a value the family gives, read through merge.py's rebind, is read as its text")
 
+    # Named failure: merge.py's prove prints str(stamp_stop(cite, out)), and stamp_stop moved to a family file, which returns
+    # `_m.Stop(...)`. The scan read no text there, so a cited refusal read as unread.
+    STOP_REBIND = FAIL + '_rc = load_family("merge/merge_records.py")\nstale = _rc.stale\n'
+    STOP_FAMILY = 'def stale(what):\n    return _m.Stop(f"{what}: run it again")\n'
+
+    def test_the_text_of_a_stop_a_family_def_returns_is_read(self):
+        for text, want in (("the claim is stale", "no cite"), ("the claim is stale (decision alpha)", "cited")):
+            with self.subTest(text=text):
+                src = body_src('    fail(str(stale("%s")))\n' % text, self.STOP_REBIND)
+                self.assertEqual(status_of(src, "merge:go", extra={"merge_records": self.STOP_FAMILY}, module="merge"), [want],
+                                 "the text of a `_m.Stop(...)` that a family def returns is read through merge.py's rebind")
+
     def test_a_nested_def_passed_to_a_family_def_is_read_at_its_own_calls(self):
         # merge.py's confirm passes its nested fail to enqueue_step, which lives in the family file: the callee is the family def,
         # so fail is no hidden helper, and its calls in merge.py are read with their text.
