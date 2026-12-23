@@ -28,9 +28,27 @@ Home: hooks/reply_judge.py
 - The judge never refuses (decision `reply-judge-samples-never-refuses`). Waiting-page item 1045 (when a check refuses) asked about a refusing check. None is built. Item 1047 (a typed override lifts a refusal) applies only if one is built.
 - The report guard's Unstarted check (`unstarted_problem` in `lint/report_guard.py`) stays. It refuses a missing `Unstarted:` line and a wait with no cause, which covers the report's shape. It does not judge a stall.
 
-## Not built
+## Wake
 
-Step two is a way to wake an idle session, such as the `asyncRewake` hook setting that `hooks/ci_wake.py` uses. Today the note lands on the session's next turn, so an idle session stays idle.
+A keep-going finding wakes an idle session. The judge's Stop entry is `asyncRewake`, so exit 2 wakes the session with the note on stderr. Every other finding stays a note. The wake is no refusal: the reply already stands, and the wake text says it is a model's note, not the owner's word, and that the report is not sent again.
+
+A finding wakes only when all of these hold (`wake_hold` in `hooks/reply_judge.py`). Else it stays a note, and its guard.log line starts `held <why>:`. A wake's line starts `woke:`.
+
+- The report names an unstarted item or a next step, so a bare "Waiting." never wakes.
+- The Stop input's `background_tasks` and `session_crons` are both there and empty.
+- No prompt or wake reached the transcript after the hook started.
+- No wake has landed since the last prompt that a person or a peer session sent. A task notice, an app reminder and another hook's refusal are not such a prompt.
+
+Limits:
+
+- A Stop that follows another hook's refusal is not judged (`stop_hook_active`), so a turn with a refused report gets no wake.
+- Any background task or check-in holds the wake, a `mail wait` included.
+- Whether a running CI watcher is listed in `background_tasks` is unmeasured.
+- A forced check-in on a timer is not built. It needs a new long-lived process, and the wake covers the named case.
+
+Measured, Claude Code 2.1.351, Haiku probe, Dec 22 2026: an `asyncRewake` Stop hook's exit 0 JSON is dropped, where an `async` hook's is delivered; exit 2 wakes; `stop_hook_active` is true on the woken turn's Stop.
+
+Cost: at most one wake for each prompt sent. A wake is one model turn. The judge logged 7 keep-going findings in 657 calls from 16:00 to 18:50 CST Dec 22, which bounds the wakes in that window. One transcript read on a Stop with a keep-going finding; no new process or timer.
 
 ## Sources
 

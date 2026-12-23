@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking, a claim about main or a state claim, and against two rules on every other Stop. It never refuses. Each finding comes back as a note on the next turn, one note per Stop, and writes one guard.log line.
+"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking, a claim about main or a state claim, and against two rules on every other Stop. It never refuses. Each finding comes back as a note on the next turn, one note per Stop, and writes one guard.log line; a keep-going finding can wake the idle session (decision keep-going-check-one-concept).
 
 It is a command hook, not a `type: prompt` hook, because a prompt hook cannot exit on a field
 in code. This hook does: `stop_hook_active` true means this Stop is already a rewrite, so it
@@ -23,7 +23,7 @@ newer rules (roles-findings-are-debts-or-notes, parallelism-keep-going), and its
 never two. An empty reply makes no call. The count is a file per session under the state folder.
 
 Keep going: the parallelism-keep-going rule here is the one keep-going check (decision keep-going-check-one-concept).
-It reads each Next and Unstarted line. The note reaches the session on its next turn and wakes no idle session.
+It reads each Next and Unstarted line. A keep-going finding wakes an idle session with exit 2 when `wake_hold` allows it.
 Cost: the newer-rules text is longer by about 1,200 characters on every judged Stop; no new call, process, file or timer.
 
 Notes: each finding, on an older or a newer rule, is one guard.log line and part of the Stop's one note, whichever prompt
@@ -103,9 +103,9 @@ list (ABSENCE_SENTENCE, about 540 characters), and at most READS_MAX characters 
 probe the reader keeps (unmeasured; the durations on each guard.log line show it); no new process, file or timer.
 
 Fail open. Any model error, timeout or odd answer prints one line on stderr, exits 0, and
-refuses nothing. A finding never refuses: the hook runs async, and a Stop with any finding prints one
+refuses nothing. A finding never refuses: the hook runs asyncRewake, and a Stop with any finding saves its note (keep_note) and prints one
 `{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": NOTE}}` object on stdout, which the
-session reads as a note on the next turn.
+session reads as a note on the next turn (the app drops it for an asyncRewake hook, so local_time.py prints the saved copy).
 """
 import hashlib
 import json
@@ -116,7 +116,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins and the widening definition
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, TASK_NOTIFICATION_TAG, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins and the widening definition
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 # The widening words come from question_form.WIDENS_TEXT, the one home. If the import fails, the prompt
@@ -915,7 +915,7 @@ def wake_hold(hook, reply, size_at_start):
             continue
         if WAKE_MARK in text:
             return "after-a-wake"
-        notice = (entry.get("origin") or {}).get("kind") == "task-notification" or "<task-notification>" in text
+        notice = (entry.get("origin") or {}).get("kind") == TASK_NOTIFICATION_TAG.strip("<>") or TASK_NOTIFICATION_TAG in text
         if not notice and "Stop hook feedback" not in text and APP_BLOCKS.sub("", text).strip():
             break
     return ""
@@ -960,7 +960,7 @@ def main():
         # owner, at his review of the two newer rules' lines.
         # Read here, not at import: a missing or unreadable limits file or row then takes the fail-open path below.
         # The row is the app's own limit for a command hook, and the Stop entry takes it too (ruling 86e). The entry is
-        # async, so the app does not enforce its timeout; the call's limit is the row with no margin.
+        # asyncRewake, so the app enforces its timeout; the call's limit is the row with no margin.
         model_timeout = limits.limit(limits.COMMAND_HOOK_ROW)
         # The read list rides on both prompts, so every judged Stop reads the transcript once and still makes one call.
         reads = read_list(hook.get("transcript_path"), reply)

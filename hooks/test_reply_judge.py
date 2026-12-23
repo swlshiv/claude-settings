@@ -468,7 +468,7 @@ def case_timeout_leaks_no_reply_text():
     check("timeout: stderr does not say failed to start", "failed to start" not in run.err, run.err)
     # Pick 94b: a call that times out still writes its judge-call line, with outcome=timeout and no durations (it has no
     # envelope). The line holds no reply text and no prompt either.
-    lines = finding_lines(run.config)
+    lines = guard_lines(run.config)
     check("timeout: one judge-call line, with outcome=timeout", len(lines) == 1 and lines[0].split("\t")[3] == "judge-call",
           lines)
     if len(lines) == 1:
