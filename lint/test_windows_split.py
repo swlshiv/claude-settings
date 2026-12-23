@@ -357,8 +357,9 @@ LINUX_PROSE_CMD = "python3 merge/test_merge_prose_judge.py"  # the prose judge c
 LINUX_MAIN_RUN_CMD = "python3 merge/test_merge_main_run.py"  # the main-run cases moved out of test_merge.py; same two shards
 LINUX_REPORT_GUARD_CMD = "python3 lint/test_report_guard.py"
 LINUX_REPORT_GUARD_JOBS = ("checks-4", "checks-12")  # lint jobs, so no `<base>-<n>` family names: SHARD_COUNTS cannot spell them
-LINUX_SHARDED = {  # cmd: (if, shell, shard jobs, shard variable)
-    LINUX_REPORT_GUARD_CMD: (doc_suite_scope(SCOPE_DOC_ANY, "lint/test_report_guard.py"), None, LINUX_REPORT_GUARD_JOBS, "REPORT_GUARD_SHARD"),
+LINUX_SHARDED = {  # cmd: (if, shell, shard jobs, shard variable). A reader passes `if` through doc_suite_scope, as it does a
+    # LINUX_SUITES row's. That call imports test_ci_scope, which imports this module, so no module-level code may make it.
+    LINUX_REPORT_GUARD_CMD: (SCOPE_DOC_ANY, None, LINUX_REPORT_GUARD_JOBS, "REPORT_GUARD_SHARD"),
     LINUX_MERGE_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
     LINUX_PROSE_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
     LINUX_MAIN_RUN_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
@@ -1698,7 +1699,7 @@ def linux_split_problems(text):
             if len(steps) != 1:
                 problems.append(f"{job}: {cmd!r} runs {len(steps)} times, want once (shard {index} of {len(shard_jobs)})")
             else:
-                problems += pin_problems(job, steps[0], cmd, want_if, want_shell, want_env={var: f"{index}/{len(shard_jobs)}"}, keep_running=True)
+                problems += pin_problems(job, steps[0], cmd, doc_suite_scope(want_if, cmd.split()[-1]), want_shell, want_env={var: f"{index}/{len(shard_jobs)}"}, keep_running=True)
     return problems
 
 
@@ -2700,6 +2701,7 @@ class SplitJobs(unittest.TestCase):
                 for cmd in (LINUX_MERGE_CMD, LINUX_PROSE_CMD, LINUX_MAIN_RUN_CMD):
                     jobs[job].append((cmd, LINUX_CODE, None, {"MERGE_SHARD": f"{k}/{len(LINUX_MERGE_JOBS)}"}))
             guard_if, guard_shell, guard_jobs, guard_var = LINUX_SHARDED[LINUX_REPORT_GUARD_CMD]
+            guard_if = doc_suite_scope(guard_if, LINUX_REPORT_GUARD_CMD.split()[-1])
             for k, job in enumerate(guard_jobs, 1):
                 jobs.setdefault(job, []).append((LINUX_REPORT_GUARD_CMD, guard_if, guard_shell, {guard_var: f"{k}/{len(guard_jobs)}"}))
             return split_doc({job: ("ubuntu-latest", share) for job, share in jobs.items()})
