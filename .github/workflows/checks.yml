@@ -780,7 +780,7 @@ jobs:
           python-version: "3.15"
 
       - name: Stale prose check fixture suite
-        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_stale_cites.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_stale_cites.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_stale_cites.py
 
       - name: Verdict runner fixture suite
@@ -825,7 +825,7 @@ jobs:
         run: python3 lint/test_layout.py
 
       - name: STE lint action fixture suite
-        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/ste-lint/test_action.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/ste-lint/test_action.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 actions/ste-lint/test_action.py
 
       - name: Cheap-lints fixture suite
@@ -833,7 +833,7 @@ jobs:
         run: python3 lint/test_cheap_lints.py
 
       - name: Glossary fixture suite
-        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_glossary.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_glossary.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_glossary.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -976,7 +976,7 @@ jobs:
         run: python3 lint/check_python_floor.py
 
       - name: Python 3.9 floor fixture suite
-        if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_python_floor.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_python_floor.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_python_floor.py
 
       - name: No-window spawn check
@@ -1667,8 +1667,8 @@ jobs:
           python-version: "3.15"
 
       # A step below that has a scope condition and reads no .md file skips a docs-only pull request (`code` is false,
-      # ci-scope.sh). A step that reads a .md file also runs when its doc groups change. Every suite step reads the records-only
-      # skip too, so a records-only or comment-only delta from a green head runs none of them.
+      # ci-scope.sh). A step that reads a .md file also runs when its doc groups change, unless the suites list
+      # leaves its record-free suite out. Every suite step reads the records-only skip too, so a records-only or comment-only delta from a green head runs none of them.
       - name: Config watch fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_config_watch.py ')) }}
         run: python3 hooks/test_config_watch.py
@@ -1882,7 +1882,7 @@ jobs:
         run: python3 hooks/test_wrappers.py
 
       - name: Session start notice suite
-        if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_start.py '))) || needs.scope.outputs.doc_decisions == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_start.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_session_start.py
 
       - name: Start check suite
