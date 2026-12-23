@@ -14,7 +14,8 @@ in decides what settles: when its .github/workflows files define the rollup job 
 a local file read, no GitHub call), a run settles the wait when it is red, still going, or completed with that job
 passed. A skipped draft run, a run whose rollup job is skipped or absent (a draft-era run, or a ready run that lacks
 it), and a green run of another workflow settle nothing, so green never comes from them. When the checkout defines no
-such job, or has no workflows folder, any run that ran settles the wait and the verdict reads from the run conclusions:
+such job, or has no workflows folder, any run that ran settles the wait and the verdict reads from the run conclusions. On any ready or draft
+watch, a head whose only runs are dynamic and passed, in a checkout with workflow files, is unknown (no checks ran, `checks_missing`):
 
     CI <green|red|cancelled> on <sha7>: <failing job names>
     CI unknown on <sha7 or PR>: <reason>        (also "still running" at the deadline)
@@ -70,8 +71,8 @@ shows a ref moved (`stall_watch.pushed_refs`, stdout and stderr), a `gh pr creat
 URL, and an MCP `create_pull_request` with `draft` true. A foreground push reads the PR once, by the pushed branch; a ready
 or absent PR is silent. It watches the sha the push printed, made full by the PR's head or a local `git rev-list`
 (`pushed_head`). The rollup job is skipped on a draft, so any run that ran settles the wait: green when every one completed
-and none is red. Its lock is per PR and sha, so a later push gets its own watch. A cancelled verdict for a head the PR no
-longer has prints nothing. Cost: one python start per matched call, one REST read per pushed branch, then the ready watch's
+and none is red, and unknown (no checks ran) when every one is a dynamic run in a checkout with workflow files. Its lock is per PR and sha, so a later
+push gets its own watch. A cancelled verdict for a head the PR no longer has prints nothing. Cost: one python start per matched call, one REST read per pushed branch, then the ready watch's
 reads; one lock file per PR and sha.
 
 Merge watch. `merge <N> --confirm` (the one recogniser is stall_watch `ci_events`) starts a watch of the merge's own push
@@ -154,6 +155,7 @@ DETAIL_WIDTH = 200        # characters of one failing line
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 ESCAPE_FLAG = "--allow-escape-sequences"   # gh 2.105 refuses a response with terminal escapes, naming this flag; an older gh rejects it as unknown
 RUN_FIELDS = "databaseId,name,status,conclusion,workflowName,headSha,event"
+DYNAMIC_EVENT = "dynamic"   # a run GitHub starts itself (code review, pages, Dependabot): no workflow file of the head ran
 QUEUE_WINDOW = 120        # seconds a foreground confirm's merge_group run may take to show before the watch gives up, unless the PR's events show it queued (a background one waits to the deadline)
 QUEUE_ADDED, QUEUE_REMOVED = "added_to_merge_queue", "removed_from_merge_queue"   # the queue's PR issue events
 REMOVAL_SETTLE = 5        # seconds: a merge writes the removed event too, up to a second before the PR reads merged
@@ -552,17 +554,9 @@ def lock_pr(pr, lock_dir):
 def lock_key(name, lock_dir):
     """Take the lock file named for `name` (a PR's url, or a merge's repo and sha) for the life of the process. False when another watcher holds it."""
     key = re.sub(r"[^A-Za-z0-9._-]+", "_", name)
-    os.makedirs(lock_dir, exist_ok=True)
-    fd = os.open(os.path.join(lock_dir, key + ".lock"), os.O_CREAT | os.O_RDWR)
-    try:
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        os.close(fd)
+    import file_lock  # the one home of the OS file lock (hooks/file_lock.py)
+    fd = file_lock.try_lock(os.path.join(lock_dir, key + ".lock"))
+    if fd is None:
         return False
     HELD.append(fd)
     return True
@@ -691,6 +685,16 @@ def push_done(runs, cwd=None):
     return bool(runs) and all(r.get("status") == "completed" for r in runs)
 
 
+def checks_missing(runs, cwd):
+    """True when every run is a dynamic run that judges neither red nor pending, and the checkout at `cwd` has workflow
+    files (guard_merge `has_workflows`): a checks run was due and none ran. A checkout with none (only CI is a dynamic
+    run) misses nothing."""
+    from guard_merge import has_workflows, merge_module
+    merge = merge_module()
+    return (merge is not None and all(r.get("event") == DYNAMIC_EVENT for r in runs)
+            and not any(judge(merge, runs)) and has_workflows(checkout_root(cwd)))
+
+
 def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
     """List the head's runs, watch each one (not a cancelled twin), then read each with its jobs.
     A run that ends skipped is no run: every job of it skipped, and the real run is still to come.
@@ -708,7 +712,8 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
     tool judges it `no verdict`), and `push_done` ends the wait in place of `settled`. The deadline then ends in Unknown.
     ignore: the run names merge.ignoreChecks holds (the pages run). Such a run is no run here: it is neither listed for a view nor waited on, so a pages run that hangs holds no
     wake, and the merge tool leaves it out of its verdict the same way.
-    any_run: the sha is a draft PR's head, where the rollup job may be skipped: any run that ran settles the wait."""
+    any_run: the sha is a draft PR's head, where the rollup job may be skipped: any run that ran settles the wait.
+    A settled head that `checks_missing` accepts ends in Unknown (not for a push)."""
     extra = ["-R", repo] if repo else []
     list_args = ["run", "list", "--commit", sha, "--limit", "100", *extra, "--json", RUN_FIELDS]
     gaps = pauses()
@@ -730,7 +735,7 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
                 break   # a job failed in a run that goes on: no other run is waited on, each is only read once below
             failed_early = bool(watch_run(r["databaseId"], cwd, deadline, repo, early=not push))
         try:
-            got = [gh_json(["run", "view", str(r["databaseId"]), *extra, "--json", "databaseId,name,status,conclusion,jobs"], cwd, deadline=deadline)
+            got = [gh_json(["run", "view", str(r["databaseId"]), *extra, "--json", "databaseId,name,status,conclusion,jobs"], cwd, deadline=deadline) | {"event": r.get("event")}
                    for r in fresh]
         except Unknown:
             if viewed and judged_red(viewed):
@@ -744,6 +749,8 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
             relisted = True
             continue   # the first settled run: list once more at once for a later one, even at the deadline
         if viewed and done(viewed, cwd):
+            if not push and checks_missing(viewed, cwd):
+                raise Unknown("no checks ran, only dynamic runs: the PR may conflict with its base")
             return viewed
         left = deadline - time.monotonic()
         if left <= 0:
@@ -1233,6 +1240,10 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
 def preload(merge):
     """Loads what a watch imports only after its wait, while the tree it runs from is there: merge/install_from_main.sh
     `prune_trees` removes it after two later installs. A load that fails is left to the read that needs it."""
+    try:
+        import file_lock  # noqa: F401  lock_key takes the main watch's lock after the wait
+    except Exception:
+        pass
     try:
         if merge is not None:
             merge.load_clear_rule()

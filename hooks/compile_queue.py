@@ -9,7 +9,7 @@ run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back
        CMD's code (128+N when CMD dies of signal N; the run ends 128+N too when it takes INT, TERM or HUP: CMD gets TERM, then KILL
        after a grace, and the slot goes back). Exit 1: no slot within the wait; stderr names each holder's pid and slot. Exit 2: refused
        (a push the store refused, a full disk, a bad argument). Exit 28: the disk stop ended CMD (see Disk). Exit 124: the hang stop (Hang). A run that waits prints one stderr line
-       starting `waiting:`.
+       starting `waiting:`, with the brake's offer to push to CI.
 waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait, then one line per work type:
        its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds). A run logged
        `cpu_src=floor` has a lower bound for CPU, so it is left out of both and named as `floor runs N`. After the work lines, the same
@@ -735,6 +735,15 @@ def holders_text(cells, slot_names):
     return "; ".join(parts) or "no holder could be read"
 
 
+def push_offer():
+    """The brake's offer of a push to CI (hooks/guard_load_brake.py CPU_PUSH_OFFER), as the end of a wait line; '' when the brake faults."""
+    try:
+        import guard_load_brake
+        return ". " + guard_load_brake.CPU_PUSH_OFFER
+    except Exception:  # the brake's rule: a fault in the brake changes no wait
+        return ""
+
+
 def acquire(store, host, nslots, entry, wait_s):
     """Take a slot for `entry`, strictly in the order runs arrived. -> Grant. Raises Timeout past wait_s, Refused, StoreUnread, Stopped."""
     deadline = time.monotonic() + wait_s
@@ -780,7 +789,7 @@ def acquire(store, host, nslots, entry, wait_s):
                 why = ("every slot is held (%s)" % holders_text(cells, slot_names) if not free else
                        "an earlier waiter takes the next free slot first (%d of %d slots free; %s)" % (
                            len(free), len(slot_names), holders_text(cells, slot_names)))
-                print("waiting: %s%s" % (why, "" if ticket else "; no ticket free, waiting unqueued"), file=sys.stderr, flush=True)
+                print("waiting: %s%s%s" % (why, "" if ticket else "; no ticket free, waiting unqueued", push_offer()), file=sys.stderr, flush=True)
             time.sleep(max(0.0, min(store.poll_s, deadline - time.monotonic())))
     finally:
         if ticket is not None:
