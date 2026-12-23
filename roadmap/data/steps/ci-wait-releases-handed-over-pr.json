@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "todo",
- "updatedAt": "2026-12-23T05:00:36-06:00",
+ "updatedAt": "2026-12-23T09:02:25-06:00",
  "id": "ci-wait-releases-handed-over-pr",
  "title": "The CI-wait Stop check keeps asking about a PR the session has handed over",
  "why": "A lane gave a PR to another coordinator and unbound it, and the check still asked three times for Auto-fix and a check-in.",
- "note": "hooks/stall_watch.py (rule git-ci-wait-checks-in) has no release for a handed-over PR; a grep finds no reader of unbind_pr or a handover. Seen for banchi#1225, unbound 04:37 CST Dec 23, logged once with guard-outcome as a false alarm. Suggested fix: an unbind_pr result for a PR ends its wait.",
+ "note": "hooks/stall_watch.py (rule git-ci-wait-checks-in) has no release for a handed-over PR; a grep finds no reader of unbind_pr or a handover. Seen for banchi#1225, unbound 04:37 CST Dec 23, logged once with guard-outcome as a false alarm. Suggested fix: an unbind_pr result for a PR ends its wait. Likely cause, untested (lane report 09:01): unnamed_ready takes each later push tied to no PR as a push to the PR marked ready, so pushes for claude-settings 5466 re-raise banchi 1225. Two gaps: a push in one repo matches a ready PR of another, and a gh pr view showing MERGED does not end the wait. PR 5466 edits stall_watch.py but does not fix this.",
  "source": "Lane generated-pages (local_34501ec4), 04:57 CST Dec 23; lane report, not rechecked."
 }
