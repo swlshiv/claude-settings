@@ -95,8 +95,8 @@ Each lands alone.
 1. The command. Prints fail or unknown only.
 2. The exception list, with its first granted row.
 3. Hand-read rows and the 17 audit items become input. Strict can print pass from here.
-4. CI probe unknowns: debt `ci-probe-unknown-grades`.
-5. One UI row: debt `scorecard-ui-row-always-partial`.
+4. CI probe unknowns.
+5. One UI row: the grade is open, debt `scorecard-ui-row-always-partial`.
 6. The first private repo: its CI-on commit is judged, then pushed. Whether private repos join the merge queue is open: debt `private-repo-queue-clash`.
 
 ## Open
