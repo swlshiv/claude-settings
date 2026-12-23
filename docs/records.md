@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 5e8a7d62cc099847d6f77cd18f1d95e4662eba78
+Built from commit 69e5e25b3cc743f38e1075293dd3b78a1ce2c5c4
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -564,6 +564,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `comment-narration-limits` | The check has no suppression marker. | [`docs/debts/comment-narration-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comment-narration-limits.md) |
 | `comment-only-judge-whitespace` | `lint/comment_only.py` drops whitespace inside a line, so a whitespace-only edit reads as comment-only. | [`docs/debts/comment-only-judge-whitespace.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comment-only-judge-whitespace.md) |
 | `compile-queue-empty-start-dead` | When the run's read of its own process start fails (a Mac `ps` that times out), `start_time` returns an empty string and the take writes it as the record's `start`. | [`docs/debts/compile-queue-empty-start-dead.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/compile-queue-empty-start-dead.md) |
+| `compile-slot-wait-no-ci-offer` | A run that waits for a compile slot prints only its `waiting:` line. | [`docs/debts/compile-slot-wait-no-ci-offer.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/compile-slot-wait-no-ci-offer.md) |
 | `comprehension-cut-kept-by-name` | `lint/check_cut_lists.py` passes a list cut inside a comprehension when the comprehension is kept under a name and that name reaches a reader later, as in `lines = [f(r) for r in rows[:5]]` and then `"\n".join(lines)`. | [`docs/debts/comprehension-cut-kept-by-name.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/comprehension-cut-kept-by-name.md) |
 | `confirm-preview-reads-carried` | The `--confirm` preview's records line reads only the carried head. | [`docs/debts/confirm-preview-reads-carried.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/confirm-preview-reads-carried.md) |
 | `confirm-proof-reads-per-merge` | A confirm under merge.requiredChecks "first-proof" reads the head's check runs, commit statuses and workflow runs: 3 GitHub reads per head read (one page each), or 6 when the proof is carried from a page or clean-merge commit (4 measured in the fake, 6 by code). | [`docs/debts/confirm-proof-reads-per-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/confirm-proof-reads-per-merge.md) |
@@ -592,6 +593,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `exit-worktree-hook-unmeasured` | The guard clears a session-home record on an ExitWorktree call. | [`docs/debts/exit-worktree-hook-unmeasured.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/exit-worktree-hook-unmeasured.md) |
 | `explain-accessvbom` | The owner wants to be talked through AccessVBOM, the Office setting "Trust access to the VBA project object model": what it does, its risk, and whether to turn it on. | [`docs/debts/explain-accessvbom.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/explain-accessvbom.md) |
 | `failclosed-pin-omits-new-module` | The fail-closed pin `FAMILY_MOVE_MODULES` now names every later family move, `guard_agent_spawn` and `guard_brief` included (commit f50f3a20b0). | [`docs/debts/failclosed-pin-omits-new-module.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/failclosed-pin-omits-new-module.md) |
+| `false-green-no-checks-run` | The CI watcher printed "CI green on 6f3ca00: no failing jobs" for PR #5427. | [`docs/debts/false-green-no-checks-run.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/false-green-no-checks-run.md) |
 | `feedback-guard-skips-app-strip` | The four `owner_text` reads in the feedback guard cut the app blocks first (`_owner_typed`). | [`docs/debts/feedback-guard-skips-app-strip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/feedback-guard-skips-app-strip.md) |
 | `ff-first-lane-not-a-tip` | The old tip reader read merge commits only, so a lane that fast-forwarded onto the base had its tip unread and its branch never cut. | [`docs/debts/ff-first-lane-not-a-tip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ff-first-lane-not-a-tip.md) |
 | `find-xargs-test-write` | A builder can write a test by mistake through a path that a shell command supplies. | [`docs/debts/find-xargs-test-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/find-xargs-test-write.md) |
