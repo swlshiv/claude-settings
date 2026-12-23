@@ -219,6 +219,8 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
     judge = _m.prose_judge_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only: the merge has landed, whatever it says; the model calls wait for the lock's release. Last, so an interrupt in the tree read leaves the ff, afterMerge and the cuts done. `wt` is detached, so no cut removes it
     where_else = _m.where_else_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only, like the prose judge: one more model call, after the lock's release, when the range lands a ruling, rule or guard
     code = 0 if ok else 1  # the merge landed either way; a failed ff or afterMerge exits non-zero
+    if ok:
+        _m.say_title_line("fin")
     return code, judge, where_else
 
 JUDGE_FLAGS_MARKER = "<!-- merge-flags -->"  # opens the comment that keeps a merge's judge report on its pull request

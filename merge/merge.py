@@ -772,6 +772,19 @@ def debt_check(wt, base_ref, host, info, n=None):
 def say(*lines):
     print("\n".join(lines), flush=True)  # one line each: the preview is a list of indented lines, never one long line
 
+def say_title_line(code):
+    """In a desktop session, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
+    try:
+        import title_status
+        if title_status.desktop():
+            when, otherwise = "at the end of this turn, if this pull request is this session's work, ", ""
+            if code == "fin":  # a merge does not show that the session has nothing left to do
+                when = "at the end of this turn, if this pull request is this session's work and no work is left, "
+                otherwise = "If work is left, set the code that applies then, or remove the code. "
+            say(title_status.reminder(code, when=when, otherwise=otherwise))
+    except Exception:  # the merge never fails on a title
+        pass
+
 _PHASE = None  # the name of the timed_phase now running, or None outside one: Host.count_call files the owner's calls under it
 
 @contextlib.contextmanager

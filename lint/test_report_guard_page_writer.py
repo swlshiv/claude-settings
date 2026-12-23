@@ -1137,18 +1137,57 @@ class BoxProblemTests(PickFixture, unittest.TestCase):
     git = LeaseWriterTests.git  # a real git call that fails the case as scope (one home)
     lease_root = LeaseWriterTests.lease_root  # a real repo whose triage tracking ref holds a lease record (one home)
 
-    def lease_box(self, name, lease, hat="triage", tags=()):
+    def lease_box(self, name, lease, hat="triage", tags=(), setup=None):
         """The refusal for the box of a cloud session whose own record carries `tags` and a parent id, with its items write
         in the turn, judged from a repo whose `hat` lease ref holds `lease` (None: no ref). The tag is the only other way to
-        be the page writer, so a case with no tag proves the lease alone."""
+        be the page writer, so a case with no tag proves the lease alone. `setup(root)` runs before the judgment."""
         root = self.lease_root(name, None)
         if lease is not None:
             sha = self.git("commit-tree", lease_fixture.EMPTY_TREE, "-m", lease, where=root)
             self.git("update-ref", lease_fixture.lease_ref(hat), sha, where=root)
         os.environ[REMOTE_ENV] = self.SELF_ENV
+        if setup is not None:
+            setup(root)
+        return root, self.lease_box_again(root, tags)
+
+    def lease_box_again(self, root, tags=()):
+        """The refusal for lease_box's box, judged again from the repo `root` as it now is."""
         before = trs.own_record(self.SELF_ID, list(tags), parent=PARENT_ID)
         records, hook = self.box_hook(root, self.items_write(), before=before)
-        return root, trg.RG.box_problem(records, hook)
+        return trg.RG.box_problem(records, hook)
+
+    def add_origin(self, root):
+        """A bare repo as `root`'s origin, for the real lease command."""
+        bare = root + "-origin.git"
+        self.git("init", "-q", "--bare", bare)
+        self.git("remote", "add", "origin", bare, where=root)
+
+    def lease_command(self, root, *args):
+        """hooks/lease.py as this cloud session runs it, on `root`'s origin."""
+        done = subprocess.run([sys.executable, os.path.join(HERE, os.pardir, "hooks", "lease.py"), *args, "--repo-dir", root],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, "scope: lease %s failed: %s" % (args[0], done.stdout + done.stderr))
+
+    def test_bx_red_a_triage_hat_taken_by_command_makes_the_page_writer(self):
+        # Catches: a hat taken mid-session with no tracking ref in the checkout, so its holder is still judged as a lane.
+        def take(root):
+            self.add_origin(root)
+            self.lease_command(root, "take", "triage")
+
+        _root, refusal = self.lease_box("lease_cmd_take", None, setup=take)
+        self.assertEqual(refusal, "", "a session that just took lease/triage was judged as a lane: %s" % refusal)
+
+    def test_bx_red_a_triage_hat_given_back_by_command_stops_making_the_page_writer(self):
+        # Catches: a fetched tracking ref that still names the holder after the give back, so it stays the page writer.
+        def take_and_fetch(root):
+            self.add_origin(root)
+            self.lease_command(root, "take", "triage")
+            self.git("fetch", "-q", "origin", "+refs/heads/lease/triage:" + lease_fixture.lease_ref("triage"), where=root)
+
+        root, refusal = self.lease_box("lease_cmd_give", None, setup=take_and_fetch)
+        self.assertEqual(refusal, "", "scope: the fetched ref does not make this session the page writer: %s" % refusal)
+        self.lease_command(root, "give", "triage")
+        self.assertNotEqual(self.lease_box_again(root), "", "a session that gave lease/triage back is still the page writer")
 
     def test_bx_red_the_triage_lease_holder_with_no_tag_is_the_page_writer(self):
         # Catches: a lane record with a parent id and no cs-build:triage tag, whose session holds lease/triage, judged as a
