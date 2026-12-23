@@ -20,7 +20,7 @@ This change changes no behaviour. It fixes stale prose in Markdown records and i
 - **Read on main, lint and janitor.** `lint/report_guard.py`,
   `lint/check_hook_stubs.py`; `janitor/sweep.py`, `janitor/session_end_sweep.py`,
   `janitor/install_launchd.py`, `janitor/install_schtasks.py`, `janitor/GUIDE.md`.
-- **Read on main, other.** `merge/merge.py`; `bin/ci-job`, `bin/verdict`; `mods/decision-watch/hooks/register.mjs`;
+- **Read on main, other.** `merge/merge.py`; `bin/ci-job`, `bin/verdict`;
   `.github/workflows/checks.yml`. Also the decision and debt records named in the table.
 
 ## 1. The model
@@ -63,7 +63,7 @@ small, M medium, L large).
 | `ci_wake` (PostToolUse, Bash and PowerShell) | One python per `gh pr ready`. Timeout 3600 s. Reads runs every 30 s, then gaps up to 120 s (checked: `settings.json`; `hooks/ci_wake.py` header). | Keep as a named exception with its cost stated (Q3, decided). Long-lived: ruled (`stall-watch-exceptions-180a`). | 3 | M |
 | `merge/merge.py` and `merge/merge_host.py` poll loops | Two loops of its own. `retry_net` (line 223) pauses between network retries. `wait_checks` (line 967) pauses through `Host.block`: 30 s when a check has an Actions run, else a minute. It also pauses 30 s for a settle read (lines 1017 to 1021). | Share the `gh` call and the pause seam with `ci_wake`. Do not share the loop. | no | M |
 | Config watch (`hooks/config_watch.py`, PostToolUse and Stop, no timeout field since commit `77f897a6c1`, Remove our own time limits from the hooks) | Hashes the two watched settings files on each matching call (record `config-watch-fast-exit`). | Add a test that a clean call starts no process. Fix the docstring. | no | S |
-| Decision watch | No Stop row runs `decision_watch.py` (checked: `settings.json`). The mod runs in the app (checked: `register.mjs`). Its model call is used by `hooks/reply_judge.py` and `lint/report_guard.py` (checked). | Make the log append-only. Keep the `STOP seen` line: `/dw` reads it. | 5 | M |
+| Decision watch | No Stop row and no mod runs `decision_watch.py` (ruling `own-delete-decision-watch`). Its model call is used by `hooks/reply_judge.py` and `lint/report_guard.py` (checked). | None. The mod is deleted. | no | none |
 | Model-call judges | `call_judge` (PreToolUse on Agent, AskUserQuestion, ArtifactData; 600 s). `prose_judge` (PreToolUse on Edit and Write; 600 s). `reply_judge` (Stop; 600 s). `feedback_guard` (Stop; 600 s). `report_guard` (Stop; 600 s; calls `decision_watch.invoke_model` in its past-ruling check). `local_time` (UserPromptSubmit; 600 s) calls a model for a prompt with the whole word `override` or a model word (`override.grant_override_ask`, `override.grant_model_ask`, `hooks/override.py`). Each judge calls a model. `invoke_model` is at `hooks/decision_watch.py` line 678. | One home (`invoke_model`). Costs are in decision `haiku-prompt-hooks` (Q2, decided). | 2 | M |
 | Other hooks with no row | `ruling_home` (Stop; no timeout field). `reread_check` (Stop, PreToolUse Read and PostCompact: no timeout field). `blind_brief` (PreToolUse on Agent or Task; no timeout field). `rm_prompt_answer` (PermissionRequest on Bash; no timeout field). `sendmessage_state` (PreToolUse on SendMessage; 600 s; starts a node reader child at line 91 with `start_new_session`). `agent_brief` (SubagentStart; no timeout field). `local_time` (PostToolUse on ArtifactData; no timeout field; its UserPromptSubmit entry is in the row above). `refusal_note` (PermissionDenied; no timeout field). `swlshiv_precompaction` (PreCompact, Stop and SessionStart: no timeout field; SessionEnd `clear`: 60 s). `guard.py` (SubagentStop: no timeout field; PreToolUse: 600 s). `sim_boot_record` (PreToolUse Bash: no timeout field; PostToolUse 600 s). All checked in `settings.json` on main (commit `77f897a6c1`). | Add each row to the table. Record each cost in the form of rule 4. | no | M |
 | `question_form.py` git child | Starts one long-lived `git cat-file --batch` process (line 1422). | Bound it to the hook timeout, or close it when the call ends. | no | S |
@@ -103,8 +103,6 @@ small, M medium, L large).
 
 Nothing here is deleted before its owner question is ruled. Each delete names its reader check.
 
-- **`STOP seen` line in `shadow.log`.** `mods/decision-watch/hooks/register.mjs` writes it. `/dw` counts it. It is the only live evidence that the mod fires, and the record says no live read
-  has happened. Kept: `/dw` reads it, so it has a reader (Q5, ruling `watchers-log-reader-249b`).
 - **`janitor-runs.jsonl`.** `janitor/sweep.py` writes it, in `default_run_log_path`. A reader exists: `read_last_runs` in the same file (Q5, ruling `watchers-log-reader-249b`).
 - **Loose-process tier in the hook run.** It reports only. The hook sends its output to DEVNULL (line 257).
   So the run has no reader for it. The SessionEnd run skips it (decision `the-janitor-is-one-machine-wide-sweep`). Its scan cost is unchecked. Q4 is decided.

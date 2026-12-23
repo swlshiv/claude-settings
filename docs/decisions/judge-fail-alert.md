@@ -40,7 +40,7 @@ On a failure turn, `hooks/local_time.py` prints one JSON object, not plain text.
 | `PreToolUse` | Yes | `call_judge.py`, `guard_core.py`, `guard_handoff.py`. `prose_judge.py` and `sendmessage_state.py` send the line alone. A refused call reached the reply in a measured run (see Measured) |
 | `Stop` | Yes, in the object | `reply_judge.py` is `asyncRewake`, which drops exit 0 output, so it also saves the alert with its notes for the next prompt. A synchronous Stop reached the reply in a measured run (see Measured). `feedback_guard.py` withholds the line, and keeps `systemMessage`, when its turn-state write fails |
 | `Stop`, report guard repeat with no block reason | No: alert on screen only | `lint/report_guard.py` `_stop_hook`: a `stop_hook_active` Stop that blocks nothing drops the event, then emits |
-| decision_watch mod | No | No `Stop` wiring. Its test row is exempt, with the reason on the row |
+| `decision_watch.py` `main()` | No | No `Stop` wiring. Its test row is exempt, with the reason on the row |
 
 ## Left out
 
