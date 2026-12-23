@@ -412,8 +412,9 @@ GH_CREATE_CLOUD_REASON = (
     "Rule (GitHub): in a cloud session gh opens a pull request only as a draft, through the REST API, in a form the "
     "guard can read whole. Remedy: `gh api repos/<owner>/<repo>/pulls -f title=<title> -f head=<branch> "
     "-f base=<base> -F draft=true -F body=@<file>`, or `gh api repos/<owner>/<repo>/pulls --input <file.json>` whose "
-    "draft is true. The body file or JSON file exists before the call runs, and no value holds a variable the call "
-    "does not set, a substitution or stdin. mcp__github__create_pull_request with draft true does the same. "
+    "draft is true. The body file or JSON file exists before the call runs. The route, draft, body and input file "
+    "hold no stdin, substitution or variable the call does not set; another value may, inside double quotes. "
+    "mcp__github__create_pull_request with draft true does the same. "
     "(rule gh-write-cloud, a GitHub write in a cloud session goes through the MCP tools)"
 )
 GH_WRITE_VERBS = {"pr": ("create", "merge", "comment", "edit", "close", "review", "ready"),
@@ -491,7 +492,8 @@ def _gh_api_write(args) -> str:
         return ""
     method, fields = parts[0], parts[1]
     if method:
-        return "api " + method if method in GH_API_WRITE_METHODS or "$" in method or "`" in method else ""
+        unread = any(mark in method for mark in ("$", "`", _GH_UNREAD))
+        return "api " + method.replace(_GH_UNREAD, "$") if unread or method in GH_API_WRITE_METHODS else ""
     return "api with fields" if fields else ""
 
 
@@ -509,6 +511,25 @@ def _gh_expansion(segment: str) -> bool:
     """True when the segment holds a `$` expansion or a backtick outside single quotes."""
     return any(quote not in ("'", "$'") and _GH_EXPANDS.match(segment, index)
                for index, _char, quote in walk_quotes(segment))
+
+
+# What stands where an expansion inside double quotes was. It stays one word, and its value is unknown.
+_GH_UNREAD = "\x01"
+# `"$@"` and `"${a[@]}"` give many words from inside double quotes, and `${!x}` may name either.
+_GH_SPLITS = re.compile(r"\$@|\$\{[^}]*@|\$\{!")
+
+
+def _gh_mark(segment: str):
+    """(`segment` with each double-quoted expansion marked unread, True when an expansion may add words to the call)."""
+    chars, loose = list(segment), False
+    for index, _char, quote in walk_quotes(segment):
+        if quote in ("'", "$'") or not _GH_EXPANDS.match(segment, index):
+            continue
+        if quote == '"' and not _GH_SPLITS.match(segment, index):
+            chars[index] = _GH_UNREAD
+        else:
+            loose = True
+    return "".join(chars), loose
 
 
 def _gh_call_file(name: str, folder, call):
@@ -544,13 +565,16 @@ def _gh_draft_create(values, folder, call) -> str:
     Without --input the fields are the body of the request; with it the file is, and the fields go to the query string."""
     odd = [value for kind, value in values if kind == "odd"]
     if odd:
-        return "the guard does not know %r" % odd[0]
+        return "the guard does not know %r" % odd[0].replace(_GH_UNREAD, "$")
     fields = [(kind,) + value.partition("=")[::2] for kind, value in values if kind != "input"]
     for _kind, key, _value in fields:
         if key == "issue" or not _GH_FIELD_NAME.fullmatch(key):
             return "the field %s is not allowed" % key
     drafts = [(kind, value) for kind, key, value in fields if key == "draft"]
     inputs = [value for kind, value in values if kind == "input"]
+    judged = inputs + [value for _kind, key, value in fields if key in ("draft", "body")]
+    if any(_GH_UNREAD in value for value in judged):
+        return "a variable or a substitution stands in the draft field, the body or the input file"
     if (drafts or not inputs) and drafts[-1:] != [("typed", "true")]:
         return "draft is not true as a typed field (-F draft=true)"
     bodies = []
@@ -583,8 +607,9 @@ def _gh_draft_create(values, folder, call) -> str:
     return ""
 
 
-def _gh_api_judged(args, segment: str, folder, call) -> str:
-    """The label of a refused `gh api` call, else "": a read, and a draft create that reads whole, pass."""
+def _gh_api_judged(args, loose: bool, segment: str, folder, call) -> str:
+    """The label of a refused `gh api` call, else "": a read, and a draft create whose route, method, field names, draft,
+    body and input file read whole, pass. `args` and `loose` come from `_gh_mark`."""
     values = []
     parts = gh_api_parts(args, values)
     if parts is None:
@@ -592,15 +617,32 @@ def _gh_api_judged(args, segment: str, folder, call) -> str:
     method, route = parts[0] or ("POST" if parts[1] else "GET"), parts[2] or ""
     if method != "POST" or not GH_PULLS_ROUTE.fullmatch(route):
         return _gh_api_write(args)
-    if _gh_expansion(segment):
-        why = "it holds a variable or a substitution"
+    if loose:
+        why = "a variable or a substitution outside double quotes may add words"
     elif not GH_PULLS_PLAIN.fullmatch(route):
         why = "the route %s is not repos/<owner>/<repo>/pulls" % route
     elif any(basename(token) == "xargs" for token in segment_tokens(segment) or []):
         why = "xargs adds words the guard cannot read"
     else:
-        why = _gh_draft_create(values, folder, call)
-    return "api create, " + why if why else ""
+        why = _gh_draft_create(values, folder, call) or _gh_run_write(segment, call)
+    return "api create, " + why.replace(_GH_UNREAD, "$") if why else ""
+
+
+def _gh_run_write(segment: str, call) -> str:
+    """Why a substitution of the create's segment is refused: it runs a gh write of its own, read as its own command.
+    Else "". A `sh -c` script's substitutions reach no other reader."""
+    from guard_env import _substitutions  # a later family, read at call time: the one cut of substitutions
+    texts, too_deep = _substitutions(segment)
+    if too_deep:
+        return "its substitutions nest too deep to read"
+    raw, cwd, earlier = call
+    for text, _in_message in texts[:-1]:
+        parts = split_segments(text)
+        for number, part in enumerate(parts):
+            label = gh_write_of(segment_with_vars(parts, number), raw, cwd, None, list(earlier) + parts[:number]) if part.strip() else ""
+            if label:
+                return "a substitution in it runs gh " + label
+    return ""
 
 
 def gh_cloud_reason(label: str) -> str:
@@ -627,11 +669,12 @@ def gh_write_of(segment: str, raw: str = "", cwd: str = "", folder=None, earlier
             if label:
                 return label
         return ""
-    rest = gh_call_of(strip_redirections(segment))
+    marked, loose = _gh_mark(strip_redirections(segment))
+    rest = gh_call_of(marked)
     if not rest or "-h" in rest or "--help" in rest:
         return ""
     if rest[0] == "api":
-        return _gh_api_judged(rest[1:], segment, folder, (raw or segment, cwd, earlier))
+        return _gh_api_judged(rest[1:], loose, segment, folder, (raw or segment, cwd, earlier))
     if len(rest) > 1 and rest[1] in GH_WRITE_VERBS.get(rest[0], ()):
         return rest[0] + " " + rest[1]
     return ""
