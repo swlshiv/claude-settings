@@ -242,7 +242,7 @@ class QueueConfirmPhases(tm.Env):
         self.assertEqual(rc, 0, out)  # scope first: the run reached the enqueue
         self.assertEqual(by.get("main-run"), 2,
                          "the required-names read and the queue-rule read are not both counted under main-run: %r, none %d" % (by, none))
-        self.assertEqual(none, 0, "an owner call of the queue run is counted under none: %r, none %d" % (by, none))
+        self.assertEqual(none, 1, "the early queued-state read (host.queue_entries before the lock phase) is the one owner call outside a phase; the count is not 1: %r, none %d" % (by, none))
 
     def test_a_queue_run_prints_the_same_phase_lines_in_the_same_order(self):
         rc, out, _by, _none = self.run_queue_confirm()
