@@ -1887,6 +1887,31 @@ class RegistrationHygiene(unittest.TestCase):
                          % (counts[0], REG_PROOF, len(ran)))
 
 
+def exit_of(**knobs):
+    """The exit code of one run of test_guard.py under `knobs`, on top of the caller's environment minus an outer run's."""
+    env = suite_env()
+    env.pop("GUARD_FAMILY", None)
+    env.update(knobs)
+    with tempfile.TemporaryFile(dir=RUN_FOLDER) as err:
+        return subprocess.run(SUITE_CMD, stdout=subprocess.PIPE, stderr=err, env=env, timeout=TIMEOUT).returncode
+
+
+class AllSkippedRunReadsAsCannotRun(unittest.TestCase):
+    """A family whose every check skips on this system exits 77, the code that says "could not run here"
+    (lint/check_debt_retire.py reads it as unknown, which a cited run clears). A run that matched nothing exits 1."""
+
+    def test_a_family_that_only_skips_exits_77(self):
+        # scratchpad-owner is POSIX only: every check skips on Windows and runs on the other systems.
+        want = 77 if os.name == "nt" else 0
+        got = exit_of(GUARD_FAMILY="scratchpad-owner")
+        self.assertEqual(got, want, "scratchpad-owner exited %r on this system, not %r" % (got, want))
+
+    def test_a_run_that_matched_nothing_still_exits_1(self):
+        # No family is set, so the opt-in family's skip row is printed: a skip count above 0 must not turn this into 77.
+        got = exit_of(MUTATE_ONLY="no-such-case-name-in-any-family")
+        self.assertEqual(got, 1, "a run that matched no case exited %r, not 1" % got)
+
+
 if __name__ == "__main__":
     try:
         result = unittest.main(exit=False, verbosity=2).result

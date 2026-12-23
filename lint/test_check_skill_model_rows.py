@@ -94,6 +94,7 @@ def run(files, locked=()):
         # lint/_transcript.py loads hooks/shared_names.py by path; without it an import warns on stderr.
         os.makedirs(os.path.join(tree, "hooks"))
         shutil.copy(os.path.join(HERE, "..", "hooks", "shared_names.py"), os.path.join(tree, "hooks"))
+        shutil.copy(os.path.join(HERE, "..", "hooks", "utf8_streams.py"), os.path.join(tree, "hooks"))  # the check switches its streams through it in its main block
         script =os.path.join(tree, "lint", "check_skill_model_rows.py")
         shutil.copy(CHECK, script)
         for rel, text in files.items():
