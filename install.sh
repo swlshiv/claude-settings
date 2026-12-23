@@ -1038,7 +1038,7 @@ land_files() {
   for lf_f in "$SRC/$1"/*; do [ -f "$lf_f" ] && printf '%s\n' "${lf_f##*/}"; done
   ( cd "$SRC/$1" 2>/dev/null &&
     find . \( -name __pycache__ -o -name .git \) -prune -o -path './*/*' ! -name '.*' \( -type f -o -type l \) -print |
-      LC_ALL=C sort | sed 's|^\./||' )
+      LC_ALL=C sort | while IFS= read -r lf_f; do printf '%s\n' "${lf_f#./}"; done )
 }
 
 # remove_recorded PATH KIND VALUE: remove the destination only when it still is what the record says.
@@ -1363,7 +1363,8 @@ land_dir() {
       land_failed "$sub"; continue
     fi
     [ -z "$BLOCKED" ] || rm -f "$CLAUDE_DIR/$BLOCKED"
-    mkdir -p "${DEST%/*}" || { land_failed "$sub"; continue; }
+    # The test first: mkdir is a process, and nearly every file's folder is there already.
+    [ -d "${DEST%/*}" ] || mkdir -p "${DEST%/*}" || { land_failed "$sub"; continue; }
     # A person's own folder at a file name is never replaced or removed. Nothing under this folder is removed this run,
     # but a kept folder is the person's choice, not a failure: the run does not exit 1 for it.
     # (A first local run backs it up below, as it does any file of the person's.)
@@ -1567,7 +1568,7 @@ stage_dir() {
       land_failed "$sd_sub"; continue
     fi
     sd_to="$GEN_STAGE/$sd_sub/$rel"
-    if ! { mkdir -p "${sd_to%/*}" && stage_file "$f" "$sd_to"; }; then
+    if ! { { [ -d "${sd_to%/*}" ] || mkdir -p "${sd_to%/*}"; } && stage_file "$f" "$sd_to"; }; then
       log "could not copy $f into $GEN_STAGE; the old install stays as it was"; gen_abort; return 1
     fi
     GEN_LINKS="$GEN_LINKS$sd_sub/$rel$NL"
