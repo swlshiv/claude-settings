@@ -12591,6 +12591,17 @@ class FastSweepOneMergedReadTests(unittest.TestCase):
             self.assertEqual(reasons[_norm_path(path)], ("keep", sweep.UNMERGED_REASON))
             self.assertTrue(os.path.isdir(path) and _listed(root, path))
 
+    def test_a_failed_read_keeps_every_tree_and_compares_no_patch(self):
+        root = _fast_repo("one-read-fails")
+        trees = [_add_tree(root, "merged"), _add_tree(root, "ahead", "unmerged")]
+        refused, results, calls = _run_main(
+            root, ["--fast", "--confirm"], 30, fail=lambda argv, cwd: _git_command(argv) == "rev-list")
+        self.assertIsNone(refused, REFUSED % refused)
+        self.assertEqual([c for c in calls if _git_command(c) == "cherry"], [])
+        self.assertEqual({_norm_path(d["path"]): d["reason"] for d in results[0]["worktrees"]},
+                         {_norm_path(t): "unreadable-subject" for t in trees})
+        self.assertTrue(all(os.path.isdir(t) for t in trees))
+
     def test_a_primary_checkout_on_unmerged_work_gets_no_decision(self):
         root = _fast_repo("primary-ahead")
         control = _add_tree(root, "control")

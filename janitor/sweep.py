@@ -326,21 +326,22 @@ def _unmerged_heads(where: str, entries, base: str):
     heads = sorted({e["head"] for e in entries if e.get("head") and e["head"].strip("0")})
     if not heads:
         return set()
-    answer = git_reads._git(where, "rev-list", "--ignore-missing", *heads, "^" + base)
+    answer = git_reads._git(where, "rev-list", "--ignore-missing", "--stdin", stdin=git_reads.rev_input(heads, [base]))
     if answer is None or answer.returncode != 0:
         return None
     return set(answer.stdout.split()).intersection(heads)
 
 
 def _is_linked_worktree(path: str) -> bool:
-    """True when PATH's `.git` file names an admin folder of a linked worktree, read with no git process. False for a
-    primary checkout and for anything unreadable: the caller then asks git (`_is_primary_checkout`)."""
+    """True when PATH's own git directory is not the clone's common one, read from files with no git process. False for a
+    primary checkout and for a layout the files do not give: the caller then asks git (`_is_primary_checkout`)."""
+    common = git_reads._common_dir_from_files(path)
     try:
-        with open(os.path.join(path, ".git"), encoding="utf-8") as f:
-            key, _, admin = f.read().strip().partition(": ")
+        named = git_reads._first_line(os.path.join(path, ".git"))  # a primary checkout's `.git` folder raises here
     except (OSError, UnicodeDecodeError):
         return False
-    return key == "gitdir" and os.path.isfile(os.path.join(path, admin, "commondir"))
+    own = os.path.realpath(os.path.join(path, named[len("gitdir: "):].strip()))
+    return common is not None and os.path.normcase(own) != os.path.normcase(common)
 
 
 def _short_branch_ref(ref: str) -> str:
@@ -4469,9 +4470,11 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
         # A fast sweep removes only a tree whose HEAD is in the default branch. One read finds every other tree, and
         # each is kept here. `decide_worktree` would run `git cherry` on it, which reads every commit the default
         # branch gained since.
-        unmerged = _unmerged_heads(root, entries, base) or set()
-        early = [e for e in entries if e.get("head") in unmerged and _is_linked_worktree(e["path"])]
-        result["worktrees"] += [{"path": e["path"], "action": "keep", "reason": UNMERGED_REASON} for e in early]
+        # A read that failed proves no tree is in it, so every linked tree is kept.
+        unmerged = _unmerged_heads(root, entries, base)
+        early = [e for e in entries if (unmerged is None or e.get("head") in unmerged) and _is_linked_worktree(e["path"])]
+        why = "unreadable-subject" if unmerged is None else UNMERGED_REASON
+        result["worktrees"] += [{"path": e["path"], "action": "keep", "reason": why} for e in early]
         kept_early = {e["path"] for e in early}
         to_judge = [e for e in entries if e["path"] not in kept_early]
     judged = _oldest_idle_first(to_judge) if mode in ("full", "fast") else []
