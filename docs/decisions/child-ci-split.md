@@ -25,14 +25,14 @@ Each child calls the shared actions at `@stable`. Decision `all-jobs-passed-pins
 | Draft | lint checks, `all-jobs-passed`, edited tests (`lane-touched-tests.yml`) | `records`, `checks`, `ci-static`, `zizmor`, `revert-guard`, `all-jobs-passed`, `queue-deferred`, `ci-done` |
 | Ready, same head green on a draft | no lint check; install checks when `install_pr` is true | none |
 | Ready, not proven, or a push after ready | lint checks | the five lint checks |
-| Queue run | heavy checks, narrowed to the diff. `mutation-report` does no work (part M changes this) | every check in full, not narrowed (until part E) |
+| Queue run | heavy checks, narrowed to the diff. `mutation-report` runs the known-defect replay only, not the catch share, once part M is on stable (until then it does no work) | every check in full, not narrowed (until part E) |
 | Ready, no queue, or a failed read | everything | everything |
 
 Heavy checks are the test checks that a queue run narrows to the diff. `mutation-report` is not one of them: a queue run does not narrow it. Its job `if:` still ends in the `pr_full` clause, so a draft and a ready run with a queue skip it.
 
 ### Parts, in order
 
-- M, claude-settings: the known-defect replay runs in each queue run. Today the job `mutation-report` does no work in a queue run. Its steps gate on the `mutation_report` output of the `scope` job, which `.github/scripts/ci-scope.sh` sets false on a `merge_group` run. The action itself also skips on `merge_group` (both run steps exit 0). M opens the replay step there and leaves the catch-share step shut. Session pick, 2026-12-23 08:00 CST, after a refuter read a daily-only plan and named this route. M is built by this PR, not on stable yet.
+- M, claude-settings: the known-defect replay runs in each queue run. Once M is on stable, the job `mutation-report` runs its replay step on a `merge_group` run and skips the catch-share step there. The `mutation_report` output of the `scope` job is true on that run, and `actions/mutation-report/action.yml` (`case "$EVENT"`) keeps the report off. Until M is on stable, a queue run does no work in the job. Session pick, 2026-12-23 08:00 CST, after a refuter read a daily-only plan and named this route. M is built by this PR, not on stable yet.
 - A, claude-settings: move the stage rules from `.github/scripts/ci-scope.sh` into `actions/queue-scope`. The script calls the action. New outputs: `pr_full`, `draft_unqueued`, `queued_ready`, `draft_proven`.
 - B, banchi: the draft and ready stages, in one pull request. It waits for M, for A on `stable`, and for banchi pull requests 1261 and 1262. `mutation-report` copies claude-settings' queue rule: in a queue run it runs the replay and not the catch share. Banchi's job already starts on `merge_group`, but its action does nothing there. The stage table decides its other runs. B ships no exception, so nothing in it needs the owner's grant. B leaves banchi's queue run as it is today, every check in full.
 - C, claude-settings: a shared action that runs only the test files a pull request edits. This work builds it. The test-map lane may later change the pick inside it.
