@@ -30,5 +30,8 @@ jobs:
         with:
           python-version: "3.15"
 
+      # The comment scan suite needs the pinned tsc on PATH, as the `checks` job of checks.yml puts it.
       - name: Check that no record turns a record-free suite red
-        run: python3 testing/record_free.py
+        run: |
+          npm ci --ignore-scripts --prefix actions/code-check/tools
+          PATH="$PWD/actions/code-check/tools/node_modules/.bin:$PATH" python3 testing/record_free.py
