@@ -1416,12 +1416,12 @@ class RealChecks(unittest.TestCase):
         sys.path.insert(0, HERE)
         from workflow_steps import job_block, step_blocks
         with open(CHECKS, encoding="utf-8") as f:
-            want = len(step_blocks(job_block(f.read(), "checks")))
-        done = subprocess.run([sys.executable, CI_JOB, "checks", "--plan", "--base", "origin/main"],
+            want = len(step_blocks(job_block(f.read(), "checks-9")))  # the job that holds the two steps read below
+        done = subprocess.run([sys.executable, CI_JOB, "checks-9", "--plan", "--base", "origin/main"],
                               cwd=os.path.join(HERE, ".."), capture_output=True, text=True, env=ENV)
         lines = [ln for ln in done.stdout.splitlines() if not ln.startswith("would fetch")]  # a shallow clone adds one
         self.assertEqual(len(lines), want, done.stdout + done.stderr)
-        self.assertGreater(want, 50)
+        self.assertGreater(want, 30)
         self.assertTrue(any(ln.startswith("would run") and "STE lint" in ln for ln in lines), done.stdout)
         multi = [ln for ln in lines if "Opt-in CI template fixture suites" in ln]
         self.assertEqual(len(multi), 1, done.stdout)
@@ -6294,7 +6294,7 @@ class LintListedSuites(Job):
     NODE_STEP = step("Listed scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})
     BASH_STEP = step("Listed shell suite", "bash lint/test_listed.sh", **{"if": CODE_IF})
     OTHER_STEP = step("Other scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})  # a step of job other
-    REAL_LISTED = ("Opt-in CI template fixture suites", "checks-2:Scanner trap suite", "checks-rest:Record stamp engine fixture suite",
+    REAL_LISTED = ("checks-9:Opt-in CI template fixture suites", "checks-10:Scanner trap suite", "checks-rest:Record stamp engine fixture suite",
                    "checks-rest:Record stamp action fixture suite", "shell-macos:Shell syntax check, install.sh")  # the repo's own list must name these
 
     def job_call(self, *steps, **keys):

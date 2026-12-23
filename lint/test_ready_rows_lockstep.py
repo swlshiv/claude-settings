@@ -26,6 +26,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
+from workflow_steps import job_block  # noqa: E402  the one home of the step parser
 import merge  # noqa: E402  the one home of merge.readyChecks' split (READY_JOB_PREFIX) and of DRAFT_READY_NOT_READ
 
 WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
@@ -145,6 +146,9 @@ def describe(found):
     return "; ".join("%r (%s)" % (row, why) for row, why in found)
 
 
+STE_ROW = "checks-9:STE lint"
+
+
 class ReadyRowsLockstep(unittest.TestCase):
     def test_every_ready_row_is_run_by_the_draft_run_or_is_a_named_exception(self):
         rows, workflows, not_read = real_inputs()
@@ -162,22 +166,26 @@ class ReadyRowsLockstep(unittest.TestCase):
             text = f.read()
         return {CHECKS_YML: mutate(text) if mutate else text}
 
+    def hold_ste(self, text):
+        self.assertIn("      - name: STE lint\n", job_block(text, "checks-9") or "", "scope: checks-9 does not hold the step of the row")
+
     def test_a_row_whose_step_is_removed_from_its_lint_job_is_uncovered(self):
         def drop_ste(text):
+            self.hold_ste(text)
             step = "      - name: STE lint\n"
-            self.assertIn(step, text, "scope: the fixture has no `STE lint` step to remove")
             return text.replace(step, "      - name: STE lint moved away\n", 1)
-        found = uncovered(["STE lint"], self.checks_fixture(drop_ste), ())
-        self.assertEqual([row for row, _ in found], ["STE lint"], "a removed step still covered its row: %s" % describe(found))
+        found = uncovered([STE_ROW], self.checks_fixture(drop_ste), ())
+        self.assertEqual([row for row, _ in found], [STE_ROW], "a removed step still covered its row: %s" % describe(found))
 
     def test_a_row_whose_step_moves_to_a_heavy_job_is_uncovered(self):
-        def heavy(text):  # the step leaves job checks and joins checks-rest, which skips a draft
+        def heavy(text):  # the step leaves job checks-9 and joins checks-rest, which skips a draft
+            self.hold_ste(text)
             text = text.replace("      - name: STE lint\n", "      - name: STE lint moved away\n", 1)
             anchor = text.index("\n  checks-rest:\n")
             at = text.index("    steps:\n", anchor) + len("    steps:\n")
             return text[:at] + "      - name: STE lint\n        run: \"true\"\n" + text[at:]
-        found = uncovered(["STE lint"], self.checks_fixture(heavy), ())
-        self.assertEqual([row for row, _ in found], ["STE lint"], "a step moved to a job that skips a draft still covered its row: %s" % describe(found))
+        found = uncovered([STE_ROW], self.checks_fixture(heavy), ())
+        self.assertEqual([row for row, _ in found], [STE_ROW], "a step moved to a job that skips a draft still covered its row: %s" % describe(found))
 
     def test_a_step_in_a_job_that_skips_a_draft_covers_nothing(self):  # control: a row whose step sits in checks-rest, which skips a draft
         row = "checks-rest:Record stamp engine fixture suite"
@@ -189,9 +197,10 @@ class ReadyRowsLockstep(unittest.TestCase):
 
     def test_a_step_in_a_comment_covers_nothing(self):  # the scanner control: a commented-out step is no step
         def comment(text):
+            self.hold_ste(text)
             return text.replace("      - name: STE lint\n", "      # - name: STE lint\n", 1)
-        found = uncovered(["STE lint"], self.checks_fixture(comment), ())
-        self.assertEqual([row for row, _ in found], ["STE lint"], "a commented-out step covered its row: %s" % describe(found))
+        found = uncovered([STE_ROW], self.checks_fixture(comment), ())
+        self.assertEqual([row for row, _ in found], [STE_ROW], "a commented-out step covered its row: %s" % describe(found))
 
     def records_workflows(self, if_line=None):
         """pr-body-records.yml as text, with its records job's `if:` replaced by `if_line` when given. The real line must be there (scope)."""
