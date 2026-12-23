@@ -245,7 +245,7 @@ OWNER_WAIT_CLAIM_RE = re.compile(
     r"will\s+not|held\s+off|skipped)|['’]m\s+not)\b[^.;!?]*?\b(?:because|since|as)\b(?P<why>[^.;!?]*?)"
     r"\b(?:needs?|requires?)\s+(?:your|the\s+owner['’]s)\s+(?:own\s+|explicit\s+)?(?:typed\s+)?"
     r"(?:word|approval|grant|ok(?:ay)?|go-ahead|permission|sign-off)\b", re.I)
-OWNER_WAIT_NEGATED_RE = re.compile(r"(?:\b(?:no|not|never|nothing|none)\b|n['’]t\b)(?!.*\b(?:and|but)\b)", re.I)  # "this does not need your ok"
+OWNER_WAIT_NEGATED_RE = re.compile(r"(?:\b(?:no|not|never|nothing|none|nobody)\b|n['’]t\b)(?!.*\b(?:and|but)\b)", re.I)  # "this does not need your ok"
 
 
 def conditional(text):
