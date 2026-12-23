@@ -446,7 +446,7 @@ add("merge-checks: the host merge tool reads the pull request and repo it names"
 # No total: each of these reads is silent for under the window, so the guard waits them all out, however long they take together.
 add("merge-checks: reads that take over 25 s together, none silent for long, are not cut", "allow", cwd=NOGIT,
     env_path=GHSLOW + os.pathsep + PY_PATH, config=MERGECFG, command="gh pr merge 12 --squash")
-# Incident 2026-10-03: a read bound of 3 s sits under real `gh` latency (3.0-3.9s measured),
+# A read bound of 3 s sits under real `gh` latency (3.0-3.9s measured),
 # so a settled, all-green head still reads as unknown and the guard cries wolf on passing CI.
 # c53: a branch name, a pull request URL and the current branch are read through REST: the open pull request list matched on head.ref, or the number.
 sh("merge-checks: a branch name is read through the open pull request list", "gh pr merge feat --squash", "allow", silent=True,
