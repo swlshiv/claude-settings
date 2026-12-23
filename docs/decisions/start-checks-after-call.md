@@ -113,7 +113,7 @@ Per `outcomes-mechanize-rules` (the rule that each hook states its cost):
 
 - Decision `start-session-not-pretooluse` (start_session is not judged at PreToolUse): why no PreToolUse hook covers the start tool. Its load and floor bullets point here.
 - Decision `agent-model-cap`: its start_session rows point here.
-- Debt `start-session-load-unbraked` (the load debt: the mod's refusal of a full-machine start has no live check, and it stays open).
+- Debt `start-session-load-unbraked` (the load debt: the mod's refusal of a full-machine start has no live check in the desktop app, and it stays open).
 - Debt `start-session-checks-after` (the checks-after debt: a start is flagged after it starts).
 
 Kind: build
