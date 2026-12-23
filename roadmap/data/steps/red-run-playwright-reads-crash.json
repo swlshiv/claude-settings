@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T04:50:48-06:00",
+ "id": "red-run-playwright-reads-crash",
+ "title": "A failed Playwright case is read as a crash, not a failed assertion",
+ "why": "Three agents hit it.",
+ "note": "red-run's pattern wants FAIL at the start of a line and Playwright indents it, so every failed Playwright case reads crash, not assert.",
+ "source": "Banchi design pass lane (local_f59ea19b), 04:50 CST Dec 23; lane report, not rechecked."
+}

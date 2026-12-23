@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T04:50:48-06:00",
+ "id": "rm-after-cd-reads-file-text",
+ "title": "The delete-after-cd guard refuses writing a file whose text holds a delete line",
+ "why": "A command that only wrote a file was refused.",
+ "note": "Guard rm-after-cd refused a command that wrote a file whose text holds a delete line. One agent; it was not logged with guard-outcome.",
+ "source": "Banchi design pass lane (local_f59ea19b), 04:50 CST Dec 23; lane report, not rechecked."
+}

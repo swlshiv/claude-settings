@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T04:50:48-06:00",
+ "id": "case-new-misses-workflow-agent-search",
+ "title": "The new-case guard does not see a search run by a workflow agent",
+ "why": "Six test-authors in one banchi run had a true line refused and left it out.",
+ "note": "Guard case-new-searched reads only <session>/subagents/*.jsonl; a workflow agent transcript sits in subagents/workflows/<run>/. Each logged it with guard-outcome. Fix wanted: read that folder too.",
+ "source": "Banchi design pass lane (local_f59ea19b), 04:50 CST Dec 23; lane report, not rechecked."
+}

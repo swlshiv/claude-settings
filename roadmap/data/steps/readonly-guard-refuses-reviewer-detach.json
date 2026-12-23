@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T04:50:48-06:00",
+ "id": "readonly-guard-refuses-reviewer-detach",
+ "title": "The read-only guard refuses a reviewer checking out the head in its own worktree",
+ "why": "Two reviewers had to read by revision instead.",
+ "note": "Guard readonly-shell-write refuses git checkout --detach <head> in the reviewer's own worktree. Related: step readonly-shell-write-refuses-a-r may cover another case of the same guard.",
+ "source": "Banchi design pass lane (local_f59ea19b), 04:50 CST Dec 23; lane report, not rechecked."
+}
