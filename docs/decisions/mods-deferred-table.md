@@ -20,9 +20,9 @@ same vetting as the first eight mods (desktop support first). No row authorizes 
 Parked, flag to the owner as a later item:
 
 - An `agent.spawn` mod hook that sets an agent's model. Its main aim is met without it: the
-  spawn hook (`spawn_fill`, commit `c91b7882e99`, the model fill) sets the model and effort of an
-  Agent or Task call that names none, reviewer rounds 2 and 3 included. A call that names the
-  wrong model is still refused. A Workflow `agent()` call is not filled.
+  spawn hook (`spawn_fill`, commit `c91b7882e99`, the model fill) gives an Agent or Task call
+  that names a listed role and no model that role's model, reviewer rounds 2 and 3 included. A
+  call that names the wrong model is still refused. A Workflow `agent()` call is not filled.
 
 ## Unvetted candidates
 
