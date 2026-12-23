@@ -4,7 +4,8 @@
 Design: docs/decisions/agent-end-reap-stops-what-a-finished-agent-left.md.
 
 Reads one hook payload on stdin. SubagentStop names the agent by `agent_id`. The harness names
-that agent's worktree `.claude/worktrees/agent-<agent_id>` under the primary checkout.
+that agent's worktree `.claude/worktrees/agent-<agent_id>` under the primary checkout. A Workflow
+script helper's worktree is `wf_<run>-<n>` instead (`workflow_tree`).
 Only SubagentStop names a target (WorktreeRemove stays
 unwired). The target must have the `.claude/worktrees/<name>` shape and must not be a primary checkout.
 
@@ -30,7 +31,7 @@ Any read that cannot tell means keep. One signal, by pid, through `sweep.send_si
 
 Build folders (docs/decisions/build-dirs-reaped-at-agent-end.md): the ending agent's own tree keeps
 its build folders, since a finished agent is often resumed there. A later agent end reaps them once the
-tree is idle 30 minutes. The worktree stage gives each other `.claude/worktrees/agent-*` tree it keeps a
+tree is idle 30 minutes. The worktree stage gives each other agent tree (`sweep._is_agent_worktree`) it keeps a
 build pass when that tree and its newest uncommitted change are idle AGENT_END_IDLE_SECONDS or more,
 it holds no lock other than a Claude agent lock, has no live session, and no process has a cwd anywhere in it (`build_keep`). A build runs from the worktree root,
 so a cwd check on the folder alone is not enough. The pass renames each build folder
@@ -41,7 +42,7 @@ reach keeps its folders. A tree the stage removes whole needs no pass.
 
 Worktrees (docs/decisions/when-a-worktree-may-be-removed.md): when the checks above hold for the whole worktree,
 the hook KEEPS the ending agent's own worktree, with the row reason OWN_TREE_REASON; a later agent end
-removes it once idle 30 minutes. It removes every other `.claude/worktrees/agent-*`
+removes it once idle 30 minutes. It removes every other agent
 worktree idle 30 minutes or more that `sweep.decide_agent_end_worktree` clears: clean (no dirty or
 untracked file), no process inside, no live lock, HEAD on a remote-tracking ref. A tree it cannot
 prove keeps. One lock and its processes are the exception (decision `when-a-worktree-may-be-removed`): a
@@ -359,6 +360,25 @@ def is_agent_worktree_shape(path: str) -> bool:
     return len(parts) >= 3 and parts[-3] == ".claude" and parts[-2] == "worktrees" and bool(parts[-1])
 
 
+def workflow_tree(primary: str, cwd: str, transcript):
+    """The `.claude/worktrees/wf_<run>-<n>` tree of PRIMARY that CWD stands in, when the ending agent's own
+    TRANSCRIPT (`agent_transcript_path`) lies in `subagents/workflows/<run>/` of that run, else None.
+    The cwd alone is no proof: an agent that is not that run's helper can stand in the folder."""
+    if not isinstance(transcript, str):
+        return None
+    trees = os.path.join(primary, ".claude", "worktrees")
+    try:
+        name = os.path.relpath(os.path.realpath(cwd), os.path.realpath(trees)).split(os.sep)[0]
+    except ValueError:  # Windows: another drive
+        return None
+    if not sweep.WF_TREE_NAME_RE.fullmatch(name):
+        return None
+    folders = os.path.normpath(transcript).replace("\\", "/").split("/")[-4:-1]
+    if folders != ["subagents", "workflows", name.rsplit("-", 1)[0]]:
+        return None
+    return os.path.join(trees, name)
+
+
 def target_worktree(payload: dict):
     """The agent worktree this payload names, or None."""
     event = payload.get("hook_event_name")
@@ -370,6 +390,8 @@ def target_worktree(payload: dict):
         if not primary:
             return None
         path = os.path.join(primary, ".claude", "worktrees", "agent-" + agent_id)
+        if not os.path.isdir(path):
+            path = workflow_tree(primary, cwd, payload.get("agent_transcript_path"))
     else:
         return None
     if not isinstance(path, str) or not is_agent_worktree_shape(path) or not os.path.isdir(path):
@@ -825,7 +847,7 @@ def stop_and_settle(path: str, decision: dict, deadline: float):
 
 def reap_worktrees(target: str, deadline: float, payload=None):
     """Keep TARGET (the ending agent's own worktree and its build folders; a later agent end removes
-    them once idle) and remove every other finished `.claude/worktrees/agent-*` worktree of its
+    them once idle) and remove every other finished agent worktree (`sweep._is_agent_worktree`) of its
     repository, idle 30 minutes or more, that `sweep.decide_agent_end_worktree` clears. Each other
     tree it keeps gets a build pass when `build_keep` clears it. PAYLOAD is the SubagentStop
     payload: a tree whose agent it proves finished (`agent_finished`) may lose its host lock, and the

@@ -2,6 +2,8 @@
 
 ## The ruling
 
+An agent's worktree is a folder directly under `<repo>/.claude/worktrees/` named `agent-*`, or `wf_<run>-<n>` for a Workflow script helper (`sweep._is_agent_worktree`). `agent-*` below means both, except where a rule needs the agent id in the name. Owner, 2026-12-23 14:42 CST, relayed by the Banchi design pass session: "I see maybe workflows were never properly accounted for in the shared sweeper build".
+
 Four idle limits. 30 min: agent-end reap. 1 h: unattended `--confirm`, a merged tree. 4 h: session-end agent rule. 24 h: unattended `--confirm`, a pushed tree that is not merged. Pushed is enough (HEAD need not be merged) for the agent-end reap and the `agent-*` rule only. A dirty tree goes only after its dirty state is archived to its origin ("A dirty tree", below), and only in a full sweep run with no deadline.
 
 Four routes remove a worktree. One is the unattended `--confirm` run. Two remove a tree under `.claude/worktrees/agent-*` without both of its conditions: the agent-end reap and the session-end sweep's agent rule. No route runs a remover a repo supplies (decisions `the-janitor-is-one-machine-wide-sweep` and `uniform-over-variants`, owner 2026-10-27 12:51 CDT). The merge tool also removes the worktree that holds the branch it merged (owner, 2026-10-25, step c44). It calls the sweep's `--fast` judgment with `--attended` for that one tree, so there is no idle wait. The tree goes when it is clean and its HEAD is in the merged head. No lock, live session or process may hold it, and it may not be the caller's cwd. A session record whose folder is gone stands in no tree, but a process inside still holds it (owner ruling, 20:53 CST Nov 24 2026; decision `session-record-gone-folder`). On the four routes, a failed read keeps the tree, except one process whose cwd cannot be read: it is out of scope, not inside.
@@ -153,7 +155,7 @@ Owner ruling, 2026-10-14: the session-end sweep (`sweep.py --confirm`, no `--att
 
 A read that fails or cannot tell keeps the tree. The report line names its path and the reason `unreadable-subject`. The sweep runs no script the repo supplies, whatever its `package.json` defines.
 
-Reason: a lane pushes `HEAD:<lane>` from a local branch of another name, so a branch-upstream read called many trees never pushed. An agent's tree under `<repo>/.claude/worktrees/` is named `agent-<something>`, so this rule covers it. A checkout with another name under that folder is not covered.
+Reason: a lane pushes `HEAD:<lane>` from a local branch of another name, so a branch-upstream read called many trees never pushed. An agent's tree under `<repo>/.claude/worktrees/` has one of the two names above, so this rule covers it. A checkout with another name under that folder is not covered.
 
 Kind: process
 Home: janitor/sweep.py

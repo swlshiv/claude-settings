@@ -22,8 +22,16 @@ those folders (owner ruling, 2026-09-27).
 ### The reaper
 
 `janitor/agent_end_reap.py` runs on SubagentStop only. The payload `agent_id` gives the target,
-`<primary>/.claude/worktrees/agent-<agent_id>`. The target must exist, have the shape
+`<primary>/.claude/worktrees/agent-<agent_id>`, or a Workflow helper's folder (below). The target must exist, have the shape
 `.claude/worktrees/<name>`, and not be a primary checkout.
+
+### A Workflow helper's folder
+
+Claude Code names a Workflow script helper's worktree `wf_<run>-<n>`, not `agent-<id>`. Owner, 2026-12-23 14:42 CST, relayed by the Banchi design pass session: "I see maybe workflows were never properly accounted for in the shared sweeper build".
+
+- An agent's worktree is `agent-*` or `wf_<run>-<n>` (`sweep._is_agent_worktree`). Each rule for another finished agent's tree and its lock covers both.
+- At a helper's end the target is the `wf_` folder that the payload `cwd` stands in, only when the helper's own transcript (`agent_transcript_path`) lies in `subagents/workflows/<run>/` of that run (`workflow_tree`). The `cwd` alone is no proof: another agent can stand in the folder.
+- Known limits of a `wf_` tree: debt `wf-tree-limits`.
 
 The reaper stops one process only when each read below answers a confirmed yes:
 
