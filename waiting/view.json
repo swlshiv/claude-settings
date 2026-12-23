@@ -3697,54 +3697,6 @@
       "title": "Does the 30-day clock only count, or does a new sighting of a note reset it?",
       "why": "It is the simplest rule and fits your ruling that notes are tracked, not all solved: the clock only counts and nothing is deleted by age."
     },
-    "time-limits-40-minute-stop": {
-      "added": "2026-12-11T21:48:31-06:00",
-      "context": "Goal: A run that goes silent is stopped by one clear rule, and a number exists only if it has a reason.\nProblem (rule): you approved a stop after 40 minutes of silence, but no code or record names which run it stops; if it was never built your approval sits unbuilt, and if it was built it is a number with no basis.\nBased on (notes): your Dec 1 words \"sure approved\" (13:41) and \"i thought the hang test solves these?\" are in the decision record, channel unknown; the text of the question you were answering was not found.\nBased on (notes): the only silence stop on main today is 600 seconds (hooks/_nowindow.py:35, from the Windows consultant's read, not re-checked).\nDeparts from: main \u2014 has no 40-minute stop, only the 600-second silence stop; this names a 40-minute stop for one run, or drops the approval.\nWaiting on: nothing stopped; the Windows session acts after your pick.",
-      "home": "step time-limits-end-hangs-only",
-      "kind": "decision",
-      "n": 1177,
-      "options": [
-        {
-          "gain": "Your approval is honoured.",
-          "how": "You say which run the 40-minute stop applies to and it is built for that run, with a named exception for the number.",
-          "id": "name-the-run",
-          "key": "a",
-          "label": "Name the run it stops",
-          "lose": "It adds a new hand-set 40-minute number, which needs a named exception under your Dec 11 ban on static numbers."
-        },
-        {
-          "gain": "No new number; this fits your words that the hang test solves these.",
-          "how": "The approval is withdrawn and nothing new is built.",
-          "id": "drop-it",
-          "key": "b",
-          "label": "Drop it",
-          "lose": "A run the hang stop cannot see keeps no stop of its own (a separate stop for a run stuck in a busy loop covers part of that)."
-        }
-      ],
-      "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
-      "port": false,
-      "rank": 74,
-      "rankWhy": "Nothing is stopped; it only decides whether one old approval is built.",
-      "recommended": "b",
-      "ref": "step time-limits-end-hangs-only (Windows consultant's time-limits questions, mail e9efc6d47ce3 (21:45 CST Dec 11, relayed by triage))",
-      "repo": "swlshiv/claude-settings",
-      "short": "The 40-minute stop",
-      "shown": [
-        {
-          "id": "name-the-run",
-          "key": "a",
-          "label": "Name the run it stops"
-        },
-        {
-          "id": "drop-it",
-          "key": "b",
-          "label": "Drop it"
-        }
-      ],
-      "status": "open",
-      "title": "Should the 40-minute stop you approved on Dec 1 be named, or dropped?",
-      "why": "Your own words said the hang test solves these, and dropping adds no new hand-set number."
-    },
     "time-limits-margins-label": {
       "added": "2026-12-11T21:48:31-06:00",
       "context": "Goal: Every time limit in the hooks carries an honest label saying who chose it.\nProblem (risk): seven time margins in the hooks' limits file (30, 90, 90, 30, 30, 30 and 30 seconds) are labelled as your picks, but the Sim Manager session set them, which clashes with your rule that a limit is labelled only as your own pick or an outsider's; only you can say whether they stay.\nBased on (ruling): decisions/outsider-fixed-numbers (2026-12-02 10:27), may be stale: it records your words \"i never recall saying these words - can you just do whatever's generous in making sure it works for rn with no time worry\", and your later labelling rule allows only your own or an outsider's label.\nBased on (notes): the numbers and the three options below come from the Windows consultant's read; I did not re-check its line cites.\nDeparts from: main \u2014 runs all seven margins labelled as your picks; this relabels them, or you name each value, or the rows go.\nWaiting on: nothing stopped; the seven margins keep working as they are; the Windows session acts after your pick.",

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T21:48:31-06:00",
+  "closed": "2026-12-23T01:31:14-06:00",
   "context": "Goal: A run that goes silent is stopped by one clear rule, and a number exists only if it has a reason.\nProblem (rule): you approved a stop after 40 minutes of silence, but no code or record names which run it stops; if it was never built your approval sits unbuilt, and if it was built it is a number with no basis.\nBased on (notes): your Dec 1 words \"sure approved\" (13:41) and \"i thought the hang test solves these?\" are in the decision record, channel unknown; the text of the question you were answering was not found.\nBased on (notes): the only silence stop on main today is 600 seconds (hooks/_nowindow.py:35, from the Windows consultant's read, not re-checked).\nDeparts from: main \u2014 has no 40-minute stop, only the 600-second silence stop; this names a 40-minute stop for one run, or drops the approval.\nWaiting on: nothing stopped; the Windows session acts after your pick.",
   "home": "step time-limits-end-hangs-only",
   "kind": "decision",
@@ -28,6 +29,8 @@
   "rankWhy": "Nothing is stopped; it only decides whether one old approval is built.",
   "recommended": "b",
   "ref": "step time-limits-end-hangs-only (Windows consultant's time-limits questions, mail e9efc6d47ce3 (21:45 CST Dec 11, relayed by triage))",
+  "replied": "2026-12-23T01:31:14-06:00",
+  "reply": "Closed from your own words (Dec 13, 23:30 CST): \"remove all time caps and implement the same hang job detection\". I read that as dropping the 40-minute stop, which was never built. Say so if you meant to keep it.",
   "repo": "swlshiv/claude-settings",
   "short": "The 40-minute stop",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "Drop it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the 40-minute stop you approved on Dec 1 be named, or dropped?",
   "why": "Your own words said the hang test solves these, and dropping adds no new hand-set number."
 }
