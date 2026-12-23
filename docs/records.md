@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 98d1cfe4e4f9bd586989bca0845cd796f6977766
+Built from commit cd18c6e0d048af139a46a1698bc1c3b0d1996112
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -291,7 +291,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `mods-no-cli-key-headless` | No CLI API key for headless runs. | [`docs/decisions/mods-no-cli-key-headless.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/mods-no-cli-key-headless.md) |
 | `mutant-anchor-census` | A mutant names an anchor: the exact text it replaces. | [`docs/decisions/mutant-anchor-census.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/mutant-anchor-census.md) |
 | `mutants-one-file-per-rule` | A new mutant row goes in `hooks/mutants/<rule-slug>.py`, one file per rule. | [`docs/decisions/mutants-one-file-per-rule.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/mutants-one-file-per-rule.md) |
-| `mutation-ci-report-and-replay` | Owner, 2026-11-05 07:41 CST (waiting-page item 163, Cockpit item `mutation-ci-job`, pick d): "Report only, plus known-bug replay". | [`docs/decisions/mutation-ci-report-and-replay.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/mutation-ci-report-and-replay.md) |
+| `mutation-ci-report-and-replay` | owner, 2026-11-05 07:41 CST: pick d on waiting-page item 163 (Cockpit item `mutation-ci-job`), in his words: "Report only, plus known-bug replay". | [`docs/decisions/mutation-ci-report-and-replay.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/mutation-ci-report-and-replay.md) |
 | `mutation-report-scores-suites` | `hooks/mutate_guard.py --report` scores the suites of other verdict-deciding files with mechanical mutants, on demand. | [`docs/decisions/mutation-report-scores-suites.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/mutation-report-scores-suites.md) |
 | `no-merge-onto-red-main` | Owner ruling Q5 v (chat, 10:42 CST Nov 20, 2026): "PRs may merge onto a red main. | [`docs/decisions/no-merge-onto-red-main.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/no-merge-onto-red-main.md) |
 | `no-self-written-notification` | The notification-markup check, in the Stop hook `lint/report_guard.py` (rule `no-self-written-notification`), refuses a reply when a line of it holds notification markup as an opening tag. | [`docs/decisions/no-self-written-notification.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/no-self-written-notification.md) |
