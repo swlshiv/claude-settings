@@ -168,6 +168,7 @@ NO_MD = [
     'Hook platform exit fixture suite',
     'Hook dup-name fixture suite',
     'Stand-in signature fixture suite',
+    'Stand-in signature check',  # walks the repo and parses .py files only: no .md at run time
     'Test temp helper fixture suite',  # reads lint/_test_temp.py and lint/test_test_temp.py only: no .md at run time
     'Tests set config fixture suite',  # reads lint/check_tests_set_config.py and .py test files only: no .md at run time
     'Merge config layout fixture suite',  # reads .github/stamp.json and its own file only: no .md at run time
@@ -535,6 +536,7 @@ MAIN_STEPS = [
     'Hook stub fixture suite',
     'Hook dup-name fixture suite',
     'Stand-in signature fixture suite',
+    'Stand-in signature check',
     'Test temp helper fixture suite',
     'Tests set config fixture suite',
     'Merge config layout fixture suite',

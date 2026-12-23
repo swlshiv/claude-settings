@@ -217,7 +217,7 @@ jobs:
         run: bash .github/scripts/ci-scope.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -681,7 +681,7 @@ jobs:
         run: python3 lint/check_mutant_anchors.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -865,7 +865,7 @@ jobs:
         run: node lint/test_scanner_traps.mjs
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -1068,6 +1068,10 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_standin_signatures.py ')) }}
         run: python3 lint/test_standin_signatures.py
 
+      - name: Stand-in signature check
+        if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
+        run: python3 lint/check_standin_signatures.py
+
       - name: Test temp helper fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_test_temp.py ')) }}
         run: python3 lint/test_test_temp.py
@@ -1152,7 +1156,7 @@ jobs:
         run: python3 lint/test_check_mutant_anchors.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -1183,7 +1187,7 @@ jobs:
         run: python3 lint/test_report_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -1219,7 +1223,7 @@ jobs:
         run: python3 lint/test_compliance_probes.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -1450,7 +1454,7 @@ jobs:
           (cd "$scratch" && python3 lint/check_debt_retire.py --repo "$OLDPWD" --upstream "origin/$BASE_REF" --head "$HEAD_SHA")
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -1733,7 +1737,7 @@ jobs:
         run: python3 hooks/test_scratchpad_owner.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -1781,7 +1785,7 @@ jobs:
         run: python3 hooks/test_checks_never_raise_reach.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -1892,10 +1896,6 @@ jobs:
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/project-ops/tests/test_brief_from_step.py ')) }}
         run: python3 skills/project-ops/tests/test_brief_from_step.py
 
-      - name: project-ops runner state suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/project-ops/tests/test_runner_state.py ')) }}
-        run: python3 skills/project-ops/tests/test_runner_state.py
-
       - name: project-ops handoff count suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/project-ops/tests/test_count_handoffs.py ')) }}
         run: python3 skills/project-ops/tests/test_count_handoffs.py
@@ -1935,7 +1935,7 @@ jobs:
         run: bash .github/scripts/mod-tests.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -1974,7 +1974,7 @@ jobs:
         run: bash lint/test_sim_test.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2144,7 +2144,7 @@ jobs:
         run: sh hooks/test_cloud_setup.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2192,7 +2192,7 @@ jobs:
           grep -e '^ok  *- ' -e '^SKIP  *- ' -e '^FAIL  *- ' "$VERDICT_LOG"
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2236,7 +2236,7 @@ jobs:
           grep -e '^ok  *- ' -e '^SKIP  *- ' -e '^FAIL  *- ' "$VERDICT_LOG"
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2280,7 +2280,7 @@ jobs:
           grep -e '^ok  *- ' -e '^SKIP  *- ' -e '^FAIL  *- ' "$VERDICT_LOG"
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2368,7 +2368,7 @@ jobs:
         run: python3 merge/test_merge_main_run.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2412,7 +2412,7 @@ jobs:
         run: python3 merge/test_merge_main_run.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2467,7 +2467,7 @@ jobs:
         run: python3 hooks/test_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2530,7 +2530,7 @@ jobs:
         run: python3 hooks/test_guard_waiting_raw.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2584,7 +2584,7 @@ jobs:
         run: python3 hooks/test_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2638,7 +2638,7 @@ jobs:
         run: python3 hooks/test_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2675,7 +2675,7 @@ jobs:
         run: bin/verdict python3 hooks/test_guard_beat.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2721,7 +2721,7 @@ jobs:
         run: python3 hooks/test_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2778,7 +2778,7 @@ jobs:
           NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/roadmap/tests/page.test.mjs
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2820,7 +2820,7 @@ jobs:
           node --test skills/waiting-page/host/message.test.mjs skills/waiting-page/host/core.test.mjs
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2866,7 +2866,7 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File install-bin-eol.test.ps1
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2922,7 +2922,7 @@ jobs:
         run: /bin/bash lint/test_duo_fold.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -2970,7 +2970,7 @@ jobs:
         run: bash lint/test_duo_fold.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3235,7 +3235,7 @@ jobs:
         run: bash .github/scripts/mod-tests.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3319,7 +3319,7 @@ jobs:
         run: python3 janitor/test_install_schtasks.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3359,7 +3359,7 @@ jobs:
         run: python3 janitor/mutate_sweep.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3490,7 +3490,7 @@ jobs:
         run: bash .github/scripts/mod-tests.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3557,7 +3557,7 @@ jobs:
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3620,7 +3620,7 @@ jobs:
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3683,7 +3683,7 @@ jobs:
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3741,7 +3741,7 @@ jobs:
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3799,7 +3799,7 @@ jobs:
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3857,7 +3857,7 @@ jobs:
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3915,7 +3915,7 @@ jobs:
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -3973,7 +3973,7 @@ jobs:
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4023,7 +4023,7 @@ jobs:
           profile: claude_settings
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4083,7 +4083,7 @@ jobs:
         run: python hooks/test_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4120,7 +4120,7 @@ jobs:
         run: python hooks/test_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4157,7 +4157,7 @@ jobs:
         run: python hooks/test_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4194,7 +4194,7 @@ jobs:
         run: python hooks/test_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4231,7 +4231,7 @@ jobs:
         run: python hooks/test_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4269,7 +4269,7 @@ jobs:
         run: python hooks/test_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4368,7 +4368,7 @@ jobs:
         run: python merge/test_cloud_allow.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4417,7 +4417,7 @@ jobs:
         run: python merge/test_merge_main_run.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4466,7 +4466,7 @@ jobs:
         run: python merge/test_merge_main_run.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4515,7 +4515,7 @@ jobs:
         run: python merge/test_merge_main_run.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4564,7 +4564,7 @@ jobs:
         run: python merge/test_merge_main_run.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4613,7 +4613,7 @@ jobs:
         run: python merge/test_merge_main_run.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4662,7 +4662,7 @@ jobs:
         run: python merge/test_merge_main_run.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4711,7 +4711,7 @@ jobs:
         run: python merge/test_merge_main_run.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4760,7 +4760,7 @@ jobs:
         run: python merge/test_merge_main_run.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4809,7 +4809,7 @@ jobs:
         run: python merge/test_merge_main_run.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4845,7 +4845,7 @@ jobs:
         run: python janitor/mutate_sweep.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -4880,7 +4880,7 @@ jobs:
         run: python janitor/test_sweep.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -5036,7 +5036,7 @@ jobs:
         run: python hooks/test_compile_queue_cpu.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -5122,7 +5122,7 @@ jobs:
         run: bash actions/stamp/test_action.sh
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -5201,7 +5201,7 @@ jobs:
         run: python hooks/test_nowindow.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -5253,7 +5253,7 @@ jobs:
         run: python hooks/test_session_setup.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -5289,7 +5289,7 @@ jobs:
         run: python lint/test_report_guard.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
@@ -5394,7 +5394,7 @@ jobs:
 
       - run: echo "queue-deferred - this head runs its full checks in the merge queue"
 
-      - name: Wake the batch runner (red job)
+      - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:

@@ -57,7 +57,7 @@ def pr_next_act(row, now):
     (of an open record; None when no round is left, which reads act `new pull request`), fix (the record's Fix check tuple, or None), lint (a lane-lint PASS names the live head), labels, waits (`debt:..`/`page:..` or
     None), label_at (epoch of the last `labeled` event of pr_event_label, or None), based_on (the open pull request this one stacks on: its head branch is
     this one's base ref, or None), draft, touched (epoch of the last update), carried_by (optional: the open integration PR whose freeze block carries this lane).
-    The first match wins, in decision pr-ledger's order: a done record (act batch, owner batch runner; `in #N` when an open integration PR #N carries the lane, so no
+    The first match wins, in decision pr-ledger's order: a done record (act batch, owner lane; `in #N` when an open integration PR #N carries the lane, so no
     front PR route merges it alone; with no lane-lint PASS at the live head, act lane
     lint, owner lane: the join refuses it until the lane runs `merge --lane-lint`; on a draft, act `merge --ready`, owner lane, with or without a lint
     PASS or an unreadable lint, the coordinator's reading of the owner's 13:06 CST Nov 20 ruling (after its last review a PR goes ready by `merge --ready` and merges on the first
@@ -70,7 +70,7 @@ def pr_next_act(row, now):
         if state == "done" and row["draft"] and row["lint"]:  # a reviewed draft: the lane's one act is `merge --ready`. Only a lint FAIL clears row["lint"] for a draft (the lane lint act below); an unknown lint leaves it set, so the draft reads `merge --ready`
             act, owner = "merge --ready", "lane"
         elif state == "done":
-            act, owner = ("lane lint", "lane") if not row["lint"] else (f"in #{row['carried_by']}", "batch runner") if row.get("carried_by") else ("batch", "batch runner")
+            act, owner = ("lane lint", "lane") if not row["lint"] else (f"in #{row['carried_by']}", "lane") if row.get("carried_by") else ("batch", "lane")
         elif state == "open":
             act, owner = (f"lane round {row['next_round']}" if row["next_round"] else "new pull request"), "lane"
         else:
@@ -79,7 +79,7 @@ def pr_next_act(row, now):
         label = pr_event_label(row)
         since = row["label_at"] or row["touched"]
         if label == PR_BATCH_LABEL:
-            act, owner = "batch run", "batch runner"
+            act, owner = "batch run", "lane"
         elif label:
             act, owner = f"waits on {row['waits']}", ("owner" if row["waits"].startswith("page:") else "coordinator")
         elif row["based_on"]:

@@ -280,6 +280,14 @@ NO_PROCESS_CODE = (
 )
 
 
+def empty_cwd():
+    """The working folder of a guard child: an empty folder of this run, with no .git in it or above it. A hook that
+    names no cwd then stands in no repo, so no case reads, or pays for, the records of this checkout."""
+    path = os.path.join(RUN_FOLDER, "empty-cwd")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
 def run_guard(guard, hook, raw_stdin=None, env=None, block=(), refuse_process=False):
     stdin_text = raw_stdin if raw_stdin is not None else json.dumps(hook)
     argv = [sys.executable, guard]
@@ -294,6 +302,7 @@ def run_guard(guard, hook, raw_stdin=None, env=None, block=(), refuse_process=Fa
         text=True,
         timeout=15,
         env=env,
+        cwd=empty_cwd(),
     )
     return run
 
@@ -7774,6 +7783,32 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         assert_on_the_page(self, out, ONE_LINE_FORM)
         self.assertNotIn("Past-ruling", self.reason(out), why)
         self.assertNotIn("Unvetted", self.reason(out), why)
+
+    def test_a_child_whose_hook_names_no_cwd_reads_no_record_of_the_checkout(self):
+        # past_rulings reads every record of the repo it stands in, for each child that asks. agent-model-cap.md is read
+        # from the guard script's own checkout, whatever the working folder is.
+        tmp = tempfile.mkdtemp(dir=RUN_FOLDER)
+        path = write_transcript([human("decide"), assistant_text(RELAY)], tmp)
+        log, watcher = os.path.join(tmp, "opened.json"), os.path.join(tmp, "watch_opens.py")
+        with open(watcher, "w", encoding="utf-8") as f:
+            f.write("import atexit, json, os, runpy, sys\n"
+                    "opened = []\n"
+                    "sys.addaudithook(lambda event, args: opened.append(os.path.abspath(args[0]))\n"
+                    "                 if event == 'open' and isinstance(args[0], str) else None)\n"
+                    "atexit.register(lambda: json.dump(list(opened), open(%r, 'w', encoding='utf-8')))\n"
+                    "sys.path.insert(0, %r)\n"
+                    "runpy.run_path(%r, run_name='__main__')\n" % (log, HERE, REPORT_GUARD))
+        run = run_guard(watcher, {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("closed page items", run.stderr, "scope: the child never ran the past-ruling search")
+        with open(log, encoding="utf-8") as f:
+            opened = {os.path.realpath(p) for p in json.load(f)}
+        self.assertIn(os.path.realpath(path), opened, "scope: the watch saw no open of the transcript")
+        checkout = os.path.realpath(os.path.join(HERE, ".."))
+        roots = tuple(os.path.join(checkout, name, "") for name in ("docs", "roadmap"))
+        allowed = os.path.join(checkout, "docs", "decisions", "agent-model-cap.md")
+        read = sorted(p for p in opened if p.startswith(roots) and p != allowed)
+        self.assertEqual(read[:3], [], "the child opened %d records of the checkout" % len(read))
 
     # The past-ruling call's time limit (ruling 86e, pick 92b): the row's time left after the margin and the time spent. The
     # clock starts at 1000 s and moves 10 s at each child start; the refusal's Stop starts git children before the call, so

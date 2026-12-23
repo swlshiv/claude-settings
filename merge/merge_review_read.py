@@ -21,14 +21,6 @@ def lint_state(bodies, head):
             return got[0].lower() if got else "unknown"
     return "none"
 
-def hand_off_pass(host, n, info, head):
-    """True when a lane-lint PASS comment on pull request `n` names `head`, read as the join reads it. A failed read, no comment, another head and a non-PASS result are False."""
-    try:
-        lints = host.issue_comments(info.get("created") or "1970-01-01T00:00:00Z")[1]
-    except _m.Stop:
-        return False
-    return lint_state(lints.get(n, []), head) == "pass"
-
 def lint_heads(bodies):
     """-> the distinct heads the lane-lint comments of `bodies` (oldest first) name, newest first."""
     seen = []
