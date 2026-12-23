@@ -11,14 +11,17 @@ It sets no strict policy of its own and no pull-request rule: those are planned,
 Without --confirm it only reads the repo's rulesets and prints what it would set. With --confirm it writes: a branch with no ruleset gets one
 (POST); a branch whose ruleset differs from the ruled form is updated in place (PUT, its other rules, its conditions and its strict setting kept);
 a ruleset already in the form is left alone. The classic branch protection is never read or written here: its removal is a later act.
---queue switches the branch's merge queue on: the same ruleset also holds the merge_queue rule (QUEUE_PARAMS, read from claude-settings ruleset 29362865)
-and pins the check to GitHub Actions. Before any preview or write it reads the workflows of the default branch, and refuses unless one of them has a
-merge_group trigger and an all-jobs-passed job that runs on it. A workflow it cannot read is a refusal. --queue takes only the default branch.
+--queue switches the default branch's merge queue on, and never edits an existing ruleset. Where an active ruleset already holds a merge queue for the
+branch it writes nothing, and refuses when no active ruleset on the branch requires the rollup. Otherwise it POSTs one ruleset of its own that holds only
+the merge_queue rule (QUEUE_PARAMS, read from claude-settings ruleset 29362865) and the rollup pinned to GitHub Actions: no deletion or force-push rule
+and no bypass actor. Before any preview or write it reads the workflows of the default branch, and refuses unless one of them has a merge_group trigger
+and an all-jobs-passed job that runs on it. A workflow it cannot read is a refusal.
 Under merge.requiredChecks "protection", merge/merge.py reads the required checks from the ruleset first, so this is their one home. Under "none" or "first-proof" it reads none.
 Exit 0 done or previewed, 1 a gh call failed or the queue's workflows cannot be read, 2 a bad argument, a check other than REQUIRED_CHECK, or a repo not ready for a queue.
 """
 import argparse
 import base64
+import fnmatch
 import json
 import re
 import os
@@ -106,7 +109,8 @@ def queue_refusal(repo, branch, gh):
                 unread.append(f"the `on:` of {path} cannot be read")
             elif "merge_group" not in events or (events["merge_group"] is not None and "checks_requested" not in events["merge_group"]):
                 why.append(f"{path} has no merge_group trigger")
-            elif job_name(text, REQUIRED_CHECK) != REQUIRED_CHECK:
+            elif (job_name(text, REQUIRED_CHECK) != REQUIRED_CHECK  # a matrix, a called workflow or an expression name renames the row
+                  or re.search(r"^    (uses:|name:.*\$\{\{)|^      matrix:", flow.block(REQUIRED_CHECK), re.M)):
                 why.append(f"the {REQUIRED_CHECK} job of {path} reports under another name")
             else:
                 runs = flow.runs(REQUIRED_CHECK, "merge_group", False)
@@ -129,45 +133,57 @@ def holds_queue(ruleset):
     return any(r["type"] == "merge_queue" for r in ruleset.get("rules", []))
 
 
-def differences(ruleset, check, queue=False):
+def required_checks(ruleset):
+    return [c["context"] for r in ruleset.get("rules", []) if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]]
+
+
+def active_on_default(ruleset, ref):
+    """-> True when `ruleset` is active on `ref`, the default branch's full ref."""
+    names = ruleset.get("conditions", {}).get("ref_name", {})
+
+    def named(key):
+        return any(p in ("~ALL", "~DEFAULT_BRANCH") or fnmatch.fnmatchcase(ref, p) for p in names.get(key, []))
+
+    return ruleset.get("target") == "branch" and ruleset.get("enforcement") == "active" and named("include") and not named("exclude")
+
+
+def differences(ruleset, check):
     """-> what in `ruleset` departs from the ruled form, as short phrases; [] when it already is that form. A rule or setting the form does not name is not compared."""
     rules = ruleset.get("rules", [])
-    contexts = [c["context"] for r in rules if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]]
+    contexts = required_checks(ruleset)
     types = {r["type"] for r in rules}
     gaps = []
     if ruleset.get("enforcement") != "active":
-        gaps.append("not active")
+        gaps.append(f"enforcement is {ruleset.get('enforcement')}")
     if contexts != [check]:
         gaps.append(f"required checks are {', '.join(contexts) or 'none'}")
     gaps += [f"no {t} rule" for t in ("deletion", "non_fast_forward") if t not in types]
-    if queue:
-        held = [r.get("parameters", {}) for r in rules if r["type"] == "merge_queue"]
-        if not held:
-            gaps.append("no merge_queue rule")
-        elif {k: held[0].get(k) for k in QUEUE_PARAMS} != QUEUE_PARAMS:
-            gaps.append("merge queue settings differ")
-        pins = [c.get("integration_id") for r in rules if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]]
-        if contexts == [check] and pins != [ACTIONS_APP_ID]:
-            gaps.append("the required check is not pinned to GitHub Actions")
     if [{k: b.get(k) for k in BYPASS} for b in ruleset.get("bypass_actors", [])] != [BYPASS]:
         gaps.append("bypass is not the Admin role on pull requests only")
     return gaps
 
 
-def ruled_body(check, branch, name, held=None, queue=False):
+def ruled_body(check, branch, name, held=None):
     """-> the ruleset body of the ruled form. `held` is the ruleset it replaces: its name, conditions, strict setting and other rules carry over.
     The API wants a strict value on a required-check rule, and the ruling names none: a new rule gets false (the classic gold form's value)."""
     held = held or {}
     strict = next((r["parameters"].get("strict_required_status_checks_policy", False) for r in held.get("rules", []) if r["type"] == "required_status_checks"), False)
-    required = {"context": check, "integration_id": ACTIONS_APP_ID} if queue else {"context": check}
-    rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [required], "strict_required_status_checks_policy": strict}},
+    rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": check}], "strict_required_status_checks_policy": strict}},
              {"type": "deletion"}, {"type": "non_fast_forward"}]
-    owned = OWNED_RULES + (("merge_queue",) if queue else ())  # without --queue a held queue rule is kept as it is
-    rules += [{"type": "merge_queue", "parameters": dict(QUEUE_PARAMS)}] if queue else []
-    rules += [r for r in held.get("rules", []) if r["type"] not in owned]
+    rules += [r for r in held.get("rules", []) if r["type"] not in OWNED_RULES]
     return {"name": held.get("name", name), "target": "branch", "enforcement": "active",
             "conditions": held.get("conditions") or {"ref_name": {"include": [f"refs/heads/{branch}"], "exclude": []}},
             "rules": rules, "bypass_actors": [dict(BYPASS)]}
+
+
+def queue_body(check, branch):
+    """-> the body of the queue's own ruleset: the merge_queue rule and the check pinned to GitHub Actions, with no other rule and no bypass actor."""
+    required = [{"context": check, "integration_id": ACTIONS_APP_ID}]
+    return {"name": f"{branch}-merge-queue", "target": "branch", "enforcement": "active",
+            "conditions": {"ref_name": {"include": [f"refs/heads/{branch}"], "exclude": []}},
+            "rules": [{"type": "required_status_checks", "parameters": {"required_status_checks": required, "strict_required_status_checks_policy": False}},
+                      {"type": "merge_queue", "parameters": dict(QUEUE_PARAMS)}],
+            "bypass_actors": []}
 
 
 def main(argv, gh=run_gh):
@@ -202,7 +218,7 @@ def main(argv, gh=run_gh):
     if listed is None:
         print(f"protect: cannot read the rulesets of {a.repo}", file=sys.stderr)
         return 1
-    ref, held = f"refs/heads/{a.branch}", None
+    ref, held, active = f"refs/heads/{a.branch}", None, []  # `active`: the rulesets in force on the branch, read for --queue
     for summary in listed:  # the list read gives no conditions or rules: each ruleset is read whole
         code, out = gh(["-X", "GET", f"{base}/{summary['id']}"])
         try:
@@ -212,23 +228,34 @@ def main(argv, gh=run_gh):
         if not isinstance(one, dict):
             print(f"protect: cannot read ruleset {summary['id']} of {a.repo}: {out}", file=sys.stderr)
             return 1
-        refs = {ref, "~DEFAULT_BRANCH"} if a.queue else {ref}  # --queue has proven that the branch is the default one
-        if one.get("target") == "branch" and refs & set(one.get("conditions", {}).get("ref_name", {}).get("include", [])):
-            if held is None or (a.queue and holds_queue(one) and not holds_queue(held)):
-                held = one  # under --queue the ruleset that holds the queue wins, so a branch never gets two queue rules
-            if not a.queue:
-                break
-    if held is None:
-        name = f"{a.branch}-{'merge-queue' if a.queue else 'required-check'}"
-        call, body = ["-X", "POST", base], ruled_body(checks[0], a.branch, name, queue=a.queue)
-        queued = "switches the merge queue on, " if a.queue else ""
-        what = f"create a ruleset on {a.branch} that {queued}requires {checks[0]}, blocks deletion and force-push, and lets the Admin role bypass on pull requests"
+        if a.queue:  # --queue has proven that the branch is the default one
+            active += [one] if active_on_default(one, ref) else []
+        elif one.get("target") == "branch" and ref in one.get("conditions", {}).get("ref_name", {}).get("include", []):
+            held = one
+            break
+    queues = [r for r in active if holds_queue(r)]
+    if queues:
+        where = f"the ruleset {', '.join(r.get('name', '') for r in queues)} already holds the merge queue on {a.branch}"
+        contexts = [c for r in active for c in required_checks(r)]
+        if checks[0] not in contexts:
+            print(f"protect: {where}, but no active ruleset there requires {checks[0]} (required checks are {', '.join(contexts) or 'none'}). "
+                  "Nothing is written: --queue never edits a ruleset.", file=sys.stderr)
+            return 2
+        print(f"protect: {where}. Nothing to set.")
+        return 0
+    if a.queue:
+        call, body = ["-X", "POST", base], queue_body(checks[0], a.branch)
+        what = (f"create the ruleset {body['name']} on {a.branch} that switches the merge queue on and requires {checks[0]} from GitHub Actions, "
+                "and edit no existing ruleset")
+    elif held is None:
+        call, body = ["-X", "POST", base], ruled_body(checks[0], a.branch, f"{a.branch}-required-check")
+        what = f"create a ruleset on {a.branch} that requires {checks[0]}, blocks deletion and force-push, and lets the Admin role bypass on pull requests"
     else:
-        gaps = differences(held, checks[0], a.queue)
+        gaps = differences(held, checks[0])
         if not gaps:
             print(f"protect: the ruleset {held.get('name')} on {a.branch} is already in the ruled form. Nothing to set.")
             return 0
-        call, body = ["-X", "PUT", f"{base}/{held['id']}"], ruled_body(checks[0], a.branch, held.get("name", ""), held, a.queue)
+        call, body = ["-X", "PUT", f"{base}/{held['id']}"], ruled_body(checks[0], a.branch, held.get("name", ""), held)
         what = f"update the ruleset {held.get('name')} on {a.branch} to the ruled form (now: {'; '.join(gaps)})"
     if not a.confirm:
         print(f"protect: would {what}. Run again with --confirm to set it.")

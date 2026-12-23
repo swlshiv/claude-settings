@@ -2109,8 +2109,13 @@ def ci_group_types(value, lines):
             return False
         if value in ("{}", "null", "~"):
             return None
-        flow = re.fullmatch(r"\{[ \t]*types:[ \t]*(\[[^][{}]*\]|[\w-]+)[ \t]*\}", value)
-        names = ci_list(flow.group(1), []) if flow else None
+        pair = r"""[ \t]*([\w-]+):[ \t]*(\[[^][{}]*\]|[^][{},]+)[ \t]*"""
+        if not re.fullmatch(r"\{%s(,%s)*\}" % (pair, pair), value):
+            return False
+        types = dict(re.findall(pair, value[1:-1])).get("types")
+        if types is None:
+            return None
+        names = ci_list(types.strip(), [])
         return False if names is None else names
     types, at = None, 0
     depth = len(lines[0]) - len(lines[0].lstrip()) if lines else 0
@@ -2118,11 +2123,12 @@ def ci_group_types(value, lines):
         entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", lines[at].strip())
         if not entry or len(lines[at]) - len(lines[at].lstrip()) != depth:
             return False
-        under = list(itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth or line.lstrip().startswith("- "),
+        under = list(itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth or line.lstrip().startswith(("- ", "]")),
                                          lines[at + 1:]))
         if entry.group(1) == "types":
-            types = ci_list(entry.group(2), under)
-            if types is None or (entry.group(2) and under):
+            flow = " ".join([entry.group(2), *(line.strip() for line in under)]).strip()  # a flow list may run over several lines
+            types = ci_list(flow, []) if flow.startswith("[") else ci_list(entry.group(2), under)
+            if types is None or (entry.group(2) and under and not flow.startswith("[")):
                 return False
         at += 1 + len(under)
     return types
