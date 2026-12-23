@@ -370,33 +370,81 @@ pd_partial("an update that carries both options and designs is judged",
            "update-both", {"options": pd_partial_options(), "designs": PD_FULL_DESIGN}, judged=True)
 
 
-def pd_budget_case():
-    """Pictured items in one batch share one deadline. When the budget is spent, the rest are allowed with a noted
-    line, and the checker is not called for them. The checker is a stand-in that sleeps, so the case stays fast."""
+def pd_three(repo, ids):
+    """One batch payload that sets a pictured item for each of `ids`."""
+    writes = [{"op": "set", "collection": "items", "doc_id": doc, "data": pd_item(id=doc)} for doc in ids]
+    return {"tool_name": "ArtifactData", "cwd": repo, "session_id": PQ_HOLDER,
+            "tool_input": {"url": PQ_URL, "action": "batch", "writes": writes}}
+
+
+def pd_no_total_case():
+    """No total cuts a batch: each pictured item is checked, however long the ones before it took (decision hang-stop).
+    The checker is a stand-in, and the clock is fake: each run moves it far past any total."""
+    from unittest import mock
     import time
+    now = [0.0]
 
     def slow(page_file, item):
-        time.sleep(0.6)
+        now[0] += 100000.0
         return 0, ""
     repo = pd_repo("budget", PD_PAGE)
-    writes = [{"op": "set", "collection": "items", "doc_id": "budget-%d" % i, "data": pd_item(id="budget-%d" % i)}
-              for i in range(3)]
-    payload = {"tool_name": "ArtifactData", "cwd": repo, "session_id": PQ_HOLDER,
-               "tool_input": {"url": PQ_URL, "action": "batch", "writes": writes}}
-    calls, out, rows = pd_judged(payload, "budget", seam=slow, patches={"PAGE_ITEM_DESIGN_BATCH_SECONDS": 1.0})
+    with mock.patch.object(time, "monotonic", lambda: now[0]):
+        calls, out, rows = pd_judged(pd_three(repo, ["budget-%d" % i for i in range(3)]), "budget", seam=slow)
     noted = pd_noted(rows)
     problems = []
-    if calls != 2:
-        problems.append("three pictured items in one batch called the checker %d times, want 2 (one deadline per batch)"
-                        % calls)
+    if calls != 3:
+        problems.append("three slow pictured items called the checker %d times, want 3: a total still cuts the batch" % calls)
     if out.strip():
         problems.append("a batch with no miss was refused: %s" % out[:120])
-    if len(noted) != 1:
-        problems.append("want one noted/page-item-design line for the item past the budget, found %d" % len(noted))
-    return (not problems), ("; ".join(problems) or "two judged, one noted, one deadline for the batch")
+    if noted:
+        problems.append("a batch whose every run answered has a noted line: %r" % noted[0])
+    return (not problems), ("; ".join(problems) or "all three judged, none noted")
 
 
-LOG_CHECKS_EXTRA.append(("page-item-design: pictured items in one batch share one deadline", pd_budget_case))
+LOG_CHECKS_EXTRA.append(("page-item-design: a slow batch checks every pictured item, with no total", pd_no_total_case))
+
+
+def pd_hung_case():
+    """A checker that prints nothing and uses no CPU is stopped by the hook's silence window, and ends the batch: the
+    items after it are not started, the write is allowed, and a noted line is written. The real seam runs, and only the
+    node start is a silent child (testing/silent_child.py), which would answer "pass" if it were waited for."""
+    from unittest import mock
+    import shutil
+    import _nowindow
+    import limits
+    from silent_child import silent_child
+
+    def picks(argv):
+        return any(str(part).endswith("check_designs.mjs") for part in argv)
+
+    real_run, real_which, windows = _nowindow.run, shutil.which, []
+
+    def seen(*args, **kwargs):
+        if args and picks(list(args[0])):
+            windows.append(kwargs.get("hang"))
+        return real_run(*args, **kwargs)
+
+    repo = pd_repo("hung", PD_PAGE)
+    with mock.patch.object(shutil, "which", lambda name, *a, **k: sys.executable if name == "node" else real_which(name, *a, **k)), \
+            mock.patch.object(_nowindow, "run", seen), \
+            silent_child(_nowindow, picks, '{"problem": null}\n') as reached:
+        _calls, out, rows = pd_judged(pd_three(repo, ["hung-%d" % i for i in range(3)]), "hung")
+    if not reached:
+        return False, "scope: the checker was never started"
+    want = limits.limit("hook-read-silence-seconds")
+    problems = []
+    if windows[:1] != [want]:
+        problems.append("the checker was started with silence window %r, want the hook's %r" % (windows[:1], want))
+    if len(reached) != 1:
+        problems.append("the checker was started %d times, want 1: the first hung run ends the batch" % len(reached))
+    if out.strip():
+        problems.append("a hung checker refused the write: %s" % out[:120])
+    if not pd_noted(rows):
+        problems.append("a hung checker left no noted line: it was waited for and read as a pass")
+    return (not problems), ("; ".join(problems) or "stopped on silence, one start, allowed and noted")
+
+
+LOG_CHECKS_EXTRA.append(("page-item-design: a hung checker is stopped on silence and ends the batch", pd_hung_case))
 
 
 def pd_batch_miss_case():
