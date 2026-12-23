@@ -2,6 +2,8 @@
 
 ## Ruling
 
+owner, 2026-12-22 23:31 CST, relayed (ruling `own-no-fourth-review-round`, card 1256): "a) Remove them", to the option `a) Remove fourth rounds (my pick). Gain: a failed third round always goes the same way. Lose: a change needing one more try gets split.` There is no round 4, by grant or otherwise. A failed round 3 always goes to the net-value test. The merge tool and the guards refuse a round 4. An old review log with a `Grant` line and a round 4 still parses, so a reader of history reads it, and it never reads done.
+
 owner, 2026-12-22 14:55 CST: "approved" to option c, a fresh judge plus a refuter for the net-value test, where a part they disagree on does not land. Gain: nobody grades their own work. Lose: two more agent runs.
 
 Owner, 2026-12-12 16:00 CST, "approved", relayed by the Coordinator. The pick he approved, word for word: `Nothing waits (my pick). Gain: one rule for everything, and no parked work. Lose: you don't automatically see a guard that failed three times, though the report will name it.` It rests on his words of 15:52 and 15:56 CST that day: `I thought it's supposed to splice what works from what doesn't, land what did, and hten fix check // new pr of 3 roudns on what failed it` (from memory); `why does this exist as an exception in any way im not a fan i ithnk` (on a guard that nets worse waiting for him); `SKIPPING to round 3? wtf? that doesn't make any sense`; `Approved fixing.` Every change takes one review path: no guard distinction, one net-value measure, no delete-only route (owner, 2026-12-06 21:08 CST: `net-value tests are only for guards? does that make sense?`, `i strongly disagree with making a distinction [safety holes as one kind of worse], it scares me`, `why does delete need a different route then just changes in general?`).
@@ -17,7 +19,7 @@ The rules:
 - A safety hole is one kind of worse finding, weighed like any other. It is never a named kind. An act counts as worse only if Claude could write it by mistake (`guard-guards-mistakes-only`).
 - A whole change that cannot be split (one part, net worse) does not merge. Its fix is the new pull request.
 - The report names each change that failed three rounds.
-- The grant of round 4 stays as `pr-review-record` holds it.
+- There is no round 4.
 
 Owner, 2026-10-15 12:00 CDT. The owner's words:
 
@@ -29,10 +31,10 @@ Owner, 2026-10-15 12:00 CDT. The owner's words:
 - The rounds, in one place (owner, 2026-11-10 15:44 CST, relayed by the retrospective session, corrected 16:07 CST, item 471 a). Words: `yeah i never wanted round 3 if it passed earlier and was so confused to see that it was occuring`; `agreed A -- can look into the sonnet noise thing later`.
   - A round that passes ends review. A change that passes round 1 or 2 is done and takes no round 3.
   - A round 2 FAIL is open: it gets round 3.
-  - A fix verifier PASS ends review after any round, a failed round 1, 2, 3 or 4 too. A negative net value still does not land.
+  - A fix verifier PASS ends review after any round, a failed round 1, 2 or 3 too. A negative net value still does not land.
   - The net-value test runs after a failed round 3, for every change, run by a fresh judge and a refuter. It tells which part may land.
   - Every round and the net-value test read the whole diff against main. Only a fix check reads the delta, `git diff <reviewed head>..<head>`. Why: a whole-diff round 2 caught 2 of 14 blocking defects in new places (PR 3584, CI skip for untouched steps; PR 3525, the Facts-line check). Consultant pick a, 2026-11-18 11:32 CST.
-  - The merge tool is the code home of these rules (`review_state` in `merge/merge_review_read.py`). Decision `pr-review-record` holds the form, the done rules and the owner's round 4 grant, and its changed-head route is set out in The review a changed head owes.
+  - The merge tool is the code home of these rules (`review_state` in `merge/merge_review_read.py`). Decision `pr-review-record` holds the form and the done rules, and its changed-head route is set out in The review a changed head owes.
   - The owner's relayed words, 19:45 CST Nov 17 (`land their findings`), sit in roadmap step `repeated-findings-count`, which counts findings a later round repeats.
   - That step counted 1 of 22 findings named in round 2 or 3 as a strict repeat, at 20:36 CST Nov 17. It is a floor, not a rate.
   - Its follow-up, an id per finding, is the Findings rule in `agents/reviewer.md`.
