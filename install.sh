@@ -1652,7 +1652,7 @@ gen_link() {
     [ -z "$BLOCKED" ] || rm -f "$CLAUDE_DIR/$BLOCKED" || return 1
   fi
   if [ -L "$gl_dest" ] && [ "$(readlink "$gl_dest")" = "$gl_to" ]; then return 0; fi
-  mkdir -p "${gl_dest%/*}" || return 1
+  [ -d "${gl_dest%/*}" ] || mkdir -p "${gl_dest%/*}" || return 1
   gl_had=0
   if [ -e "$gl_dest" ] || [ -L "$gl_dest" ]; then gl_had=1; fi
   case "$1" in
