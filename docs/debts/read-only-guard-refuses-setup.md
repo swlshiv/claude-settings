@@ -14,7 +14,7 @@ Path forms are not the cause: `/c/...`, 8.3 short names, drive case and mixed sl
 
 **Fix.** The tool-call hook payload carries `scratchpad_dir`, the session's real scratchpad path (probe, Haiku `claude -p`, 2026-12-21). The guard reads it as this session's own scratchpad, beside the UUID match. Another session's scratchpad stays refused.
 
-**Fixed.** PR 5221 landed the `scratchpad_dir` read. A subagent's tool-call payload carries the parent's `session_id` and the same `scratchpad_dir` (probe, Haiku `claude -p`, 2026-12-21), so the reviewer and the test-author are covered. The `scratchpad-owner` family pins the `s\<n>` layout.
+**Fixed.** PR 5221 landed the `scratchpad_dir` read. An agent's tool-call payload carries the parent's `session_id` and the same `scratchpad_dir` (probe, Haiku `claude -p`, 2026-12-21), so the reviewer and the test-author are covered. The `scratchpad-owner` family pins the `s\<n>` layout.
 
 **Retire.** The scratchpad-owner family passes: `hooks/test_scratchpad_owner.py`. It holds the `s\<n>` case. The `readonly-shell-write` and `paths` families hold the reviewer and test-author cases, and CI runs them.
 
