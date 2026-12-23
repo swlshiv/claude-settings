@@ -682,11 +682,9 @@ def load_hit(tool: str, tool_input) -> tuple:
 # so the session that frees the disk is never braked by the full disk. A lane session (a session whose own record
 # carries the lane tag, lane_session_hit) is braked the same way on its own calls, since it is a lane too.
 RUNNING_AGENT_TOOLS = ("Bash", "PowerShell") + WRITE_TOOLS
-LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now: end your turn and report the reading to "
-                         "your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
-LOAD_LANE_COMMIT_REASON = ("the machine is full (%s). Stop this agent now. First keep your work: one Bash call of only "
+LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. First keep your work: one Bash call of only "
                            "`git add <paths> && git commit -m '<message>'` passes. Then end your turn and report the reading "
-                           "and the commit to your orchestrator, which waits for the load to drop. " + LOAD_LANE_CITE)
+                           "and the commit to your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
 
 
 def _runs_a_substitution(text: str) -> bool:
@@ -739,8 +737,7 @@ def last_commit_call(tool: str, tool_input) -> bool:
 def running_agent_hit(payload, tool: str) -> tuple:
     """(rule reason, matched) when an agent's disk-filling call meets a full machine, else ("", ""). One read
     per such call; none for the orchestrator or a lane session (lane_session_hit judges that), and none for a
-    start call, which load_hit reads. At memory or CPU Full the agent's last commit passes (last_commit_call); a full disk
-    refuses it too."""
+    start call, which load_hit reads. The agent's last commit passes (last_commit_call)."""
     agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
     if is_cloud() or tool not in RUNNING_AGENT_TOOLS or not isinstance(agent_id, str) or not AGENT_ID.match(agent_id):
         return "", ""
@@ -751,11 +748,9 @@ def running_agent_hit(payload, tool: str) -> tuple:
     full = load_full(reading) + cpu_full(reading)
     if not full:
         return "", ""
-    if load_full(reading, disk_only=True):   # a commit writes to the disk that is full
-        return LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)
     if last_commit_call(tool, payload.get("tool_input")):
         return "", ""
-    return LOAD_LANE_COMMIT_REASON % ", ".join(full), ", ".join(full)
+    return LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)
 
 
 LOAD_SESSION_FULL_REASON = ("the machine is full (%s). You are a lane: end your turn now and send this "
