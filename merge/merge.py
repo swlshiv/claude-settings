@@ -5005,6 +5005,7 @@ records_body_covered = _rp.records_body_covered
 draft_ready_read = _rp.draft_ready_read
 draft_ready_covered = _rp.draft_ready_covered
 head_has_draft_workflow = _rp.head_has_draft_workflow
+closes_a_debt = _rp.closes_a_debt
 READY_WAITING_REMEDY = _rp.READY_WAITING_REMEDY
 READY_WAITING_PASS_FMT = _rp.READY_WAITING_PASS_FMT
 READY_BUSY_WAITING_FMT = _rp.READY_BUSY_WAITING_FMT
