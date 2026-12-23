@@ -169,8 +169,8 @@ class AfterLock(PaceEnv):
         return code, said
 
     def test_queue_merge_ends_at_github_merge_time(self):
-        # Catches: a queue merge whose window ends at the queue commit's time, built at enqueue, not when GitHub merged the PR
-        # (PR 5380: queue commit 19:01 CST, merged_at 20:03 CST, so wall-clock read an hour short).
+        # Catches: a queue merge whose window ends at the queue commit's time, built at enqueue, not when GitHub merged the PR,
+        # so the wall-clock line reads short.
         self.write_transcript([])
         self.write_log([])
         code, said = self.run_after_lock((self.sha, self.plan_base), {"base": "main", "merged_at": "2026-12-01T20:30:00Z"})
