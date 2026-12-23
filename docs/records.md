@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 6c4442135258a543ee20d55d0705c517baf59495
+Built from commit cf0b7f0d70bd89ed601eeb469582dcbf82e00c2a
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -547,6 +547,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ci-job-pass-cache-ignores-index` | The pass cache key in the CI job runner `bin/ci-job` is `tree_key`, a `git add -A` on a temp copy of the index. | [`docs/debts/ci-job-pass-cache-ignores-index.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-pass-cache-ignores-index.md) |
 | `ci-job-writes-pip-cache` | A full run of `lint/test_ci_job.py` rewrites an entry in `~/.cache/pip/http-v2`. | [`docs/debts/ci-job-writes-pip-cache.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-writes-pip-cache.md) |
 | `ci-probe-unknown-grades` | The compliance `ci` probe, as merged in PR #5353 (commit 4849b180bc7), reads a detect step as unknown when the step uses `set -euo pipefail`, `\|\| true` or `while read`. | [`docs/debts/ci-probe-unknown-grades.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-probe-unknown-grades.md) |
+| `ci-red-run-any-file` | `Red-run: ci-pending: <file>` lets CI prove a red run only for a file that `.github/scripts/suite-seconds.json` lists. | [`docs/debts/ci-red-run-any-file.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-red-run-any-file.md) |
 | `ci-wait-cap-misses-timers` | The guard refuses a CI check-in past the 55-minute cap only when it is `send_later`. | [`docs/debts/ci-wait-cap-misses-timers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-cap-misses-timers.md) |
 | `ci-wait-checkin-wrong-pr` | The Stop hook's CI-wait message named PR 4126's check-ins (commits b7e24be2 and cc2089f9) as PR 4136's CI wait. | [`docs/debts/ci-wait-checkin-wrong-pr.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-checkin-wrong-pr.md) |
 | `ci-wait-closes-on-failed-merge` | `scan_ci_wait` closes a CI wait when a merge or close call is made, before its result is read. | [`docs/debts/ci-wait-closes-on-failed-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wait-closes-on-failed-merge.md) |
@@ -609,6 +610,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `fork-step-grants-read-roadmap` | The Opus step-grant lookup reads the record branch of the folder the spawn call runs in. | [`docs/debts/fork-step-grants-read-roadmap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fork-step-grants-read-roadmap.md) |
 | `fresh-review-round2-pass-stuck` | Some fresh reviews are owed after a passed round 2, for a reason the merge tool cannot read from the records, such as a round that read an older head or a record made by hand. | [`docs/debts/fresh-review-round2-pass-stuck.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fresh-review-round2-pass-stuck.md) |
 | `frozen-dup-in-subshell` | From a frozen working folder (the live pin `<clone>-live`, or `~/.claude/hooks`), the frozen-path rule still refuses `x=$(ls 2>&1)`, `(ls 2>&1)`, a backtick form, and `ls 2>&1&`. | [`docs/debts/frozen-dup-in-subshell.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/frozen-dup-in-subshell.md) |
+| `full-lint-env-before-runner` | The guard `agent-full-lint` (it stops an agent's whole run of a heavy suite) refuses a guard-suite run that is narrowed, when the narrowing word sits before a runner. | [`docs/debts/full-lint-env-before-runner.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/full-lint-env-before-runner.md) |
 | `gh-login-shared-by-sessions` | All Claude sessions on this PC share gh's one active login. | [`docs/debts/gh-login-shared-by-sessions.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-login-shared-by-sessions.md) |
 | `gh-scan-misses-forms` | `bare_gh_starts` in the GhStartsResolve test does not see a `gh` start when the argv is held in a variable. | [`docs/debts/gh-scan-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-scan-misses-forms.md) |
 | `gh-token-print-misses-forms` | Rule `gh-token-print` refuses session Bash and PowerShell calls that print the token or the environment. | [`docs/debts/gh-token-print-misses-forms.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/gh-token-print-misses-forms.md) |
