@@ -13,13 +13,14 @@ What a difference means.
   step gated on that flag, and a path that matches .github/guard-inputs.txt may not lose `guard`.
 - A trailer that matches no narrowing, or does not parse, prints a warning and does not fail (F7).
 - A flag true on the head and not on the base is a widening. It is counted and printed, and it does not fail.
-- Each non-flag output (NON_FLAG_OUTPUTS) must be equal on both sides (F6).
+- Each non-flag output (NON_FLAG_OUTPUTS) must be equal on both sides (F6), unless a `Scope-output: <output> <base> -> <head> -- <reason>`
+  trailer names that output and exactly those two values. It clears no narrowing and no suite drop.
 - A run that exits non-zero or writes no output on the head fails (F4). An unreadable base fails, and never skips (F5).
 
 Limits. In SCOPE_FILES mode `suites` is always `all` (the script sets it only for a diff), and the guard-inputs pass and the records-only
 skip do not run, so this differential cannot see their flags. DiffModeLeg covers them: it runs both scripts on a commit range, with the event
 and the env each branch reads. Non-flag checks see only what that mode writes. A queue group of several pull requests puts all their trailers
-in one range, so one pull request's trailer can cover another's narrowing: the trailer is read from the whole range, not from one commit.
+in one range, so one pull request's trailer can cover another's narrowing or output change: the trailer is read from the whole range, not from one commit.
 
 Skip rule. The differential skips, and says why, when the scope inputs match on both sides: the script, the files it reads (SKIP_LIST), the
 selector it runs for F3, and this file. A skipped case still counts as a case (zero-cases-fail). DiffModeLeg never skips: its green control
@@ -246,17 +247,27 @@ def run_all(folder, paths, label):
 
 NARROW = re.compile(r"^Scope-narrow:[ \t]+(\S+)[ \t]+((?:-[a-z_0-9]+)(?:,-[a-z_0-9]+)*)[ \t]+reads:[ \t]+(.+?)[ \t]*$")
 DROP_SUITE = re.compile(r"^Scope-drop-suite:[ \t]+(\S+)[ \t]+reason:[ \t]+(.+?)[ \t]*$")
+OUTPUT = re.compile(r"^Scope-output:[ \t]+(\S+)[ \t]+(\S+)[ \t]+->[ \t]+(\S+)[ \t]+--[ \t]+(.+?)[ \t]*$")
 Trailer = collections.namedtuple("Trailer", "glob flags reads line")
+# A declared change of one non-flag output, from the base value `was` to the head value `now`.
+Change = collections.namedtuple("Change", "output was now reason line")
 # A declared drop of a suite the selector no longer picks: `subject` is the suite path, `reason` the declaration's text.
 Drop = collections.namedtuple("Drop", "kind subject reason line")
 
 
 def parse_trailers(messages):
     """-> (trailers, malformed). `messages` is the text of commit messages. A `Scope-narrow:` line gives a Trailer: `reads` is a list of
-    (job, step) pairs, and a read with no `/` is malformed. A `Scope-drop-suite:` line gives a Drop. Any other `Scope-drop-` line, or a
-    `Scope-narrow:` line that does not parse, is malformed."""
+    (job, step) pairs, and a read with no `/` is malformed. A `Scope-drop-suite:` line gives a Drop, and a `Scope-output:` line a Change.
+    Any other `Scope-drop-` line, or a `Scope-narrow:` or `Scope-output:` line that does not parse, is malformed."""
     trailers, malformed = [], []
     for line in messages.splitlines():
+        if line.startswith("Scope-output:"):
+            change = OUTPUT.match(line)
+            if change:
+                trailers.append(Change(*change.groups(), line))
+            else:
+                malformed.append(line)
+            continue
         if line.startswith("Scope-drop-"):
             suite = DROP_SUITE.match(line)
             if suite:
@@ -286,7 +297,9 @@ def parse_trailers(messages):
 
 def covers(trailer, path, flag):
     """True when `trailer` declares the narrowing `flag` at `path`. A suite drop is named `suite:<path>` (compare_outputs), and no path
-    reaches it."""
+    reaches it. A Change declares no narrowing."""
+    if isinstance(trailer, Change):
+        return False
     if isinstance(trailer, Drop):
         return trailer.kind == "suite" and flag == "suite:" + trailer.subject
     return flag in trailer.flags and fnmatch.fnmatchcase(path, trailer.glob)
@@ -370,12 +383,20 @@ def narrowing_problem(where, flag):
     return "F1 undeclared narrowing: %s drops %s (base true, head not true) and no Scope-narrow trailer names it" % (where, flag)
 
 
-def compare_outputs(where, base, head):
+def declares(trailer, base, head):
+    """True when `trailer` is a Change that names exactly the change from `base` to `head` of its output."""
+    if not isinstance(trailer, Change):
+        return False
+    was, now = base.get(trailer.output), head.get(trailer.output)
+    return was != now and (trailer.was, trailer.now) == (was, now)
+
+
+def compare_outputs(where, base, head, trailers=()):
     """-> (problems, narrowings, widenings) for one input: `base` and `head` are the two scripts' output dicts on it, and `where` names it.
     A flag the base sets and the head does not is a narrowing; a flag only the head sets is a widening. `suites` is a list of suites, or
     `all`. Base `all` with a head list is a problem that no trailer declares. Otherwise a suite the base picks and the head drops is a
     narrowing (`suite:<path>`) that a Scope-drop-suite trailer may declare, and a suite only the head picks, or head `all` over a base
-    list, is a widening. Each other non-flag output must be equal on both sides (F6)."""
+    list, is a widening. Each other non-flag output must be equal on both sides, or a Change of `trailers` must declare it (F6)."""
     problems, narrowings, widenings = [], [], []
     base_suites, head_suites = base.get("suites", ""), head.get("suites", "")
     base_all, head_all = base_suites.strip() == "all", head_suites.strip() == "all"
@@ -388,7 +409,8 @@ def compare_outputs(where, base, head):
         widenings.append((where, "suites"))
     for name in sorted((set(base) | set(head)) - {"suites"}):
         if name in NON_FLAG_OUTPUTS:
-            if base.get(name) != head.get(name):
+            declared = any(isinstance(t, Change) and t.output == name and declares(t, base, head) for t in trailers)
+            if base.get(name) != head.get(name) and not declared:
                 problems.append("F6 non-flag output %s changed on %s: base %r, head %r" % (name, where, base.get(name), head.get(name)))
             continue
         was, now = base.get(name) == "true", head.get(name) == "true"
@@ -421,7 +443,7 @@ def differential(base_dir, head_dir, paths, trailers=(), malformed=()):
         if rc != 0 or not houts:
             problems.append("F4 the head script exits %d on %s and writes %s" % (rc, path, "no output" if not houts else "output"))
             continue
-        found, narrowed, widened = compare_outputs(path, base[path][1], houts)
+        found, narrowed, widened = compare_outputs(path, base[path][1], houts, trailers)
         problems.extend(found)
         narrowings.extend(narrowed)
         widenings.extend(widened)
@@ -438,7 +460,10 @@ def differential(base_dir, head_dir, paths, trailers=(), malformed=()):
                 proven[key] = proof_problems(head_dir, path, flag, trailer, steps, globs)
                 problems.extend(proven[key])
     for trailer in trailers:
-        if not any(covers(trailer, path, flag) for path, flag in narrowings):
+        if isinstance(trailer, Change):
+            if not any(declares(trailer, base[path][1], head[path][1]) for path in paths):
+                warnings.append("warning: trailer matches no output change in this run: %s" % trailer.line)
+        elif not any(covers(trailer, path, flag) for path, flag in narrowings):
             warnings.append("warning: trailer matches no narrowing in this run: %s" % trailer.line)
     for line in warnings:
         sys.stderr.write(line + "\n")
@@ -800,13 +825,17 @@ class FixtureFailureClasses(unittest.TestCase):
     def test_a_reverted_narrowing_trailer_prints_a_line_and_does_not_fail(self):
         # A declared narrowing the head no longer makes (reverted, or never made): its trailer stays in the history, so it prints.
         base, head = fixture_sides("f2", FIXTURE_FILES)
-        trailers, malformed = parse_trailers("Scope-narrow: docs/* -code reads: checks-3/Scope differential suite\n")
+        trailers, malformed = parse_trailers("Scope-narrow: docs/* -code reads: checks-3/Scope differential suite\n"
+                                             "Scope-output: pr_full true -> false -- never made\n"
+                                             "Scope-output: pr_full true false\n")
         with contextlib.redirect_stderr(io.StringIO()) as printed:
             verdict = differential(base, head, ["bin/ci-job"], trailers, malformed)
         self.assertEqual(verdict.problems, [], "a trailer that matches no narrowing is a printed line, not a failure")
-        self.assertEqual(len(verdict.warnings), 1, verdict.warnings)
-        self.assertTrue(verdict.warnings[0].startswith("warning: trailer matches no narrowing in this run: "), verdict.warnings[0])
-        self.assertIn(verdict.warnings[0] + "\n", printed.getvalue(), "the warning is written to stderr: %r" % printed.getvalue())
+        self.assertEqual([line.split(": Scope-")[0] for line in verdict.warnings],
+                         ["warning: malformed Scope trailer, read as nothing", "warning: trailer matches no narrowing in this run",
+                          "warning: trailer matches no output change in this run"], verdict.warnings)
+        for line in verdict.warnings:
+            self.assertIn(line + "\n", printed.getvalue(), "the warning is written to stderr: %r" % printed.getvalue())
 
     def test_a_mistyped_trailer_prints_a_line_and_the_correct_one_still_covers(self):
         # The mistyped line does not parse, so it is read as nothing and prints. The correct line after it covers both narrowings, so no
@@ -891,8 +920,21 @@ class FixtureFailureClasses(unittest.TestCase):
         base, head = fixture_sides("f6", FIXTURE_FILES,
                                    mutate=lambda rel, text: replace_once(text, "queue=false pr_full=true ", "queue=false pr_full=false ")
                                    if rel == QUEUE_SCOPE else text)
-        verdict = differential(base, head, ["bin/ci-job"])
-        self.assertEqual(verdict.problems, ["F6 non-flag output pr_full changed on bin/ci-job: base 'true', head 'false'"])
+        # No trailer, a trailer for another output, and one with the values swapped: none declares this change.
+        others, _ = parse_trailers("Scope-output: mutation_report true -> false -- another output\n"
+                                   "Scope-output: pr_full false -> true -- the other direction\n")
+        for trailers in ((), others):
+            with self.subTest(trailers=trailers), contextlib.redirect_stderr(io.StringIO()):
+                verdict = differential(base, head, ["bin/ci-job"], trailers)
+                self.assertEqual(verdict.problems, ["F6 non-flag output pr_full changed on bin/ci-job: base 'true', head 'false'"])
+
+    def test_a_named_non_flag_change_passes(self):
+        base, head = fixture_sides("f6-named", FIXTURE_FILES,
+                                   mutate=lambda rel, text: replace_once(text, "queue=false pr_full=true ", "queue=false pr_full=false ")
+                                   if rel == QUEUE_SCOPE else text)
+        trailers, malformed = parse_trailers("Scope-output: pr_full true -> false -- a meant change\n")
+        verdict = differential(base, head, ["bin/ci-job"], trailers, malformed)
+        self.assertEqual((verdict.problems, verdict.warnings), ([], []), "the trailer names this output and both its values")
 
     def test_a_widening_is_counted_and_does_not_fail(self):
         base, head = fixture_sides(
@@ -910,8 +952,10 @@ class FixtureFailureClasses(unittest.TestCase):
             "f17-suite-drop", FIXTURE_FILES,
             mutate=lambda rel, text: replace_once(text, 'bin/ci-job) on="$on code " ;;', 'bin/ci-job) on="$on " ;;')
             if rel == SCRIPT else text)
-        trailers, _ = parse_trailers("Scope-drop-suite: lint/test_ci_scope.py reason: retired with its check\n")
-        verdict = differential(base, head, ["bin/ci-job"], trailers)
+        trailers, _ = parse_trailers("Scope-drop-suite: lint/test_ci_scope.py reason: retired with its check\n"
+                                     "Scope-output: pr_full true -> false -- an output change declares no narrowing\n")
+        with contextlib.redirect_stderr(io.StringIO()):
+            verdict = differential(base, head, ["bin/ci-job"], trailers)
         self.assertIn(("bin/ci-job", "code"), verdict.narrowings, "the head drops code, so there is a flag narrowing to refuse")
         self.assertEqual([p for p in verdict.problems if p.startswith("F1 ")],
                          ["F1 undeclared narrowing: bin/ci-job drops code (base true, head not true) and no Scope-narrow trailer names it",
@@ -1020,11 +1064,11 @@ class DiffModeLeg(unittest.TestCase):
 
     def assert_no_difference(self, base, head, where, paths, trailers=None):
         """The leg's verdict on one scenario. Each narrowing needs a trailer that covers it at one of `paths`: the range's trailers, or
-        `trailers` in their place. A covering Scope-narrow trailer is then proven on the head tree (proof_problems). The head tree is this
+        `trailers` in their place. A Scope-output trailer of the same list clears the output change it names. A covering Scope-narrow trailer is then proven on the head tree (proof_problems). The head tree is this
         checkout (leg_sides), so a head-side read sees the change under test."""
-        problems, narrowings, _ = compare_outputs(where, base, head)
         if trailers is None:
             trailers = leg_sides()[2]
+        problems, narrowings, _ = compare_outputs(where, base, head, trailers)
         head_dir = leg_sides()[1]
         steps, globs = head_steps(head_dir), guard_input_globs(head_dir)
         for _, flag in narrowings:
@@ -1137,7 +1181,7 @@ class DiffModeLeg(unittest.TestCase):
                                       selector_limit=300))
         self.assertIn(" " + suite + " ", base["suites"], "the base runs the whole-tree suite %s: %r" % (suite, base["suites"]))
         drop = parse_trailers("Scope-drop-suite: %s reason: retired with its check\n" % suite)[0][0]
-        self.assert_no_difference(base, head, "merge_group lint/test_ci_scope.py", ["lint/test_ci_scope.py"], trailers=[drop])
+        self.assert_no_difference(base, head, "merge_group lint/test_ci_scope.py", ["lint/test_ci_scope.py"], trailers=[*leg_sides()[2], drop])
 
     def test_a_flag_narrowing_is_proven_by_its_scope_narrow_trailer_in_the_leg(self):
         # F11: the leg reads Scope-narrow trailers too, and proves each one on the head tree. A trailer that names a step the head lacks is
@@ -1150,6 +1194,12 @@ class DiffModeLeg(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn("F3 the trailer for docs/x.md -code names step no-such-job/no-such-step, which the head checks.yml lacks", message)
         self.assertNotIn("F1", message, "a covered narrowing prints no F1 cause: %s" % message)
+
+    def test_a_named_output_change_passes_in_the_leg(self):
+        base = {"suites": "all", "mutation_report": "false"}
+        head = {"suites": "all", "mutation_report": "true"}
+        trailers = parse_trailers("Scope-output: mutation_report false -> true -- a meant change\n")[0]
+        self.assert_no_difference(base, head, "docs/x.md", ["docs/x.md"], trailers=trailers)
 
     def test_a_code_python_change_after_a_green_head_keeps_its_suites(self):
         # F3: a change to a .py file that is not comment-only is not a records-only delta, so the run keeps its suites. Under the mutant that
