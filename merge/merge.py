@@ -2056,7 +2056,7 @@ def wait_head_green(host, n, sha, minutes, needs_proof):
             said = True
         host.pause(host.minute)
 
-FIRST_PROOF_REMEDY = " " + PROOF_WAYS + " Wait for its run to finish, then run again."  # a pending proof under "first-proof"
+FIRST_PROOF_REMEDY = " " + PROOF_WAYS + " Or wait for its run to finish, then run again."  # a pending proof under "first-proof"
 QUEUE_PROOF_REMEDY = " A merge queue takes a green run of the live head {sha}, and a lane-lint PASS is no proof there: wait for its run to finish, then run again."  # a pending proof under "first-proof" and a queue: the one way to a proof
 
 def proof_kw(needs_proof):
