@@ -25,6 +25,7 @@ are named in the all-jobs-passed and ci-done needs.
 
 Run with:  python3 lint/test_windows_split.py -v
 """
+import functools
 import itertools
 import json
 import math
@@ -185,6 +186,13 @@ def doc_scope_condition(groups):
 CODE_ARM = "needs.scope.outputs.code == 'true'"
 
 
+@functools.lru_cache(maxsize=None)
+def record_free_suites():
+    """The selector's RECORD_FREE_SUITES, read once: each read parses all of hooks/mutate_guard.py."""
+    from test_ci_scope import whole_tree_suites  # lazy: test_ci_scope imports this module
+    return frozenset(whole_tree_suites("RECORD_FREE_SUITES"))
+
+
 def doc_suite_scope(want_if, path):
     """The `if:` a suite step that runs the test file `path` carries, from `want_if`, its doc condition (a SCOPE_DOC_* constant). A doc
     suite's code arm takes the suite's own suites term (test_ci_scope.suites_term), so the doc flags run it on a queue run whatever the
@@ -193,8 +201,8 @@ def doc_suite_scope(want_if, path):
     condition with no doc flag, or a path that is no test_*.py file, comes back as it is."""
     if "doc_" not in (want_if or "") or not os.path.basename(path).startswith("test_"):
         return want_if
-    from test_ci_scope import suites_term, whole_tree_suites  # lazy: test_ci_scope imports this module
-    if path in whole_tree_suites("RECORD_FREE_SUITES"):
+    from test_ci_scope import suites_term  # lazy: test_ci_scope imports this module
+    if path in record_free_suites():
         return "(%s) && %s" % (want_if, suites_term(path))
     assert want_if.startswith(CODE_ARM), "a doc condition starts with the code arm: %r" % want_if
     return "(%s && %s)%s" % (CODE_ARM, suites_term(path), want_if[len(CODE_ARM):])
@@ -2624,7 +2632,14 @@ class SplitJobs(unittest.TestCase):
         self.assertTrue([p for p in hardening_problems(leak) if "GUARD_SHARD appears" in p])
 
     def test_checker_sees_the_linux_split_defects(self):
-        rows = [(c, doc_suite_scope(i, c.split()[-1]), s, {}) for c, (i, s) in LINUX_SUITES.items()]  # each row's if: as CI writes it
+        def written(cmd, want_if):
+            """Row `cmd`'s if: as CI writes it: a record-free doc suite's ends in the records-only skip, after its suites term."""
+            path = cmd.split()[-1]
+            scope = doc_suite_scope(want_if, path)
+            listed = "doc_" in (want_if or "") and path in record_free_suites()
+            return f"{scope} && {RECORDS_ONLY_CONDITION}" if listed else scope
+
+        rows = [(c, written(c, i), s, {}) for c, (i, s) in LINUX_SUITES.items()]
 
         def doc(rs, extra=()):
             """The rows cut into one contiguous share per job of LINUX_SPLIT; each (job, row) in `extra` is a copy added to that job."""
