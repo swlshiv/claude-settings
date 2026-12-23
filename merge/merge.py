@@ -317,7 +317,7 @@ ALARM_EVENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "a
 RECORDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint", "hook_catalog.py")  # the records-page generator, which undo_check hands the silent-undo lint; the tool brings it, a repo adds nothing
 sys.path.insert(0, os.path.dirname(RECORDS))
 try:
-    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, PAGE as CATALOG_PAGE, is_generated_page, gitignore_lists  # noqa: E402,F401  merge_queue.py reads is_generated_page from here (_m); the pages the generator writes; one home for the open-PR clash skip, the queue clash line and off_main_pages
+    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, PAGE as CATALOG_PAGE, gitignore_lists  # noqa: E402  the pages the generator writes; one home for the open-PR clash skip, the queue clash line and off_main_pages
 except Exception as e:  # a missing or broken module: one line, no traceback when run; an ImportError when imported
     _why = "merge: cannot load the records generator, module hook_catalog (lint/hook_catalog.py): " + " ".join(f"{type(e).__name__}: {e}".split())
     if __name__ == "__main__":

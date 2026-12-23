@@ -23,6 +23,8 @@ READY_PASS_SKIPPED_FMT = "merge: the ready checks ({checks}) pass on {sha}, {ski
 
 READY_NO_CHECKS_LINE = "merge: this repo declares no ready checks (merge.readyChecks), so the draft step runs none."
 
+READY_HEAD_FMT = "merge: the head of #{n} is {sha} on {branch}."  # read by hooks/stall_watch.py (TOOL_READY_HEAD), which ties a later push to the PR
+
 READY_DRY_FMT = "merge: the dry merge of {head} into {base} is {dry}."  # a pass on {dry} stands for {head}: the dry merge has the head as its first parent
 
 READY_UNCHECKED_FMT = "merge: the draft step ran no checks on #{n} at {sha}. Nothing was pushed."  # a base other than the default with no ready checks: no worktree, so no other line names the head
@@ -660,6 +662,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
         finally:
             _m.drop_worktree(root, tmp, wt)
     close_replaced(host, n, info)  # after the checks, so a red or refused step closes nothing; before the ready mark, which may stay unmarked
+    _m.say(READY_HEAD_FMT.format(n=n, sha=info["head"][:9], branch=info["branch"]))
     ok, why = host.ready(n)
     if ok:
         _m.say(f"merge: #{n} is ready now. No pull request was merged. When its run is green, run --confirm again to merge.")
