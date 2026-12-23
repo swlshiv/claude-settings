@@ -24,7 +24,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `bin/` | The command launchers: `merge`, `verdict`, `ste-changed`, `cheap-lints` (the repo's ready checks on this checkout; `--diff <base>` runs only the ones that go red from the change's own lines, for a builder to run before it reports), `claude-janitor`, `outline`, which prints one line per unit of a file with its line range, so a reader takes one section, and `ci-job`, which runs every step of one workflow job here and prints one verdict per step. Also `ios-ship`, the shared tool that ships iOS apps from the Mac (see "Shipping iOS apps"), `sim-test`, which runs `xcodebuild test` on one phone simulator, and `sim-lease`, the queue and lease it takes first (see "Simulator tests"), `duo-fold`, which folds the iPhone Duo and reads the angle back, and `shoot`, which takes one screenshot per route, width and theme from a repo's `.claude/shoot.json` and prints one verdict line. |
 | `janitor/` | The machine-wide sweep for orphaned worktrees, branches, and listeners. See `janitor/GUIDE.md`. |
 | `merge/` | The code of the `merge` command. It runs from the clone, and nothing installs a copy. `bin/merge` starts it. `combine_train.py` is a standalone dry tool beside it: it folds a queue file's batches on temporary trees and never pushes. |
-| `actions/` | Composite GitHub Actions this repo publishes (`stamp`, `ste-lint`, `playwright-setup`). Callers pin them by commit SHA. |
+| `actions/` | Composite GitHub Actions this repo publishes (`stamp`, `ste-lint`, `playwright-setup`, `phone-install`). Callers pin them by commit SHA. |
 | `mods/`, `.claude-plugin/` | The vendored mods, and the marketplace file that lists them. |
 | `githooks/` | Git hooks for a repo, such as `main-ref`. |
 | `testing/` | A shared test helper, `skip-locally-fail-in-ci.mjs`. |
@@ -375,6 +375,21 @@ The app repos need no wrapper script. `install` refuses `PHONE_APPS_JSON` (exit 
   failure exits with `xctrace`'s code (124 when the tool's timeout stops it) and prints the log path. A failed retry
   also says that the phone may need unlocking or a cable.
 * `--app NAME` limits a run to the named apps. A name that is not in the config exits 2. `profile` needs exactly one.
+
+**Install over the tailnet, with no Mac beside the phone.** `actions/phone-install` installs a signed `.ipa` from a
+Linux runner. Its caller builds the `.ipa` on a Mac job first. The caller's repo holds the phone's address, the pair
+record and the Tailscale OAuth client. The action's inputs and the tailnet grant it needs are in its `action.yml`.
+
+```yaml
+- uses: swlshiv/claude-settings/actions/phone-install@<sha>
+  with:
+    host: ${{ vars.PHONE_HOST }}
+    ipa: ${{ runner.temp }}/ipa/App.ipa
+    pair-record: ${{ secrets.PHONE_PAIR_RECORD }}
+    ts-oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+    ts-oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+    tags: ${{ vars.PHONE_TAILNET_TAG }}
+```
 
 ## Simulator tests
 
