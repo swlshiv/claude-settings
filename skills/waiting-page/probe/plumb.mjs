@@ -17208,6 +17208,7 @@ async function replyRound(page, it, ok) {
   const u = await unread(page); ok("Triage's read lists it as waiting for a reply", has(u, "answer-needs-reply " + it.id), u);
   const c = await triage(page, it.id, "close-batch"); ok("Triage cannot close it unanswered", !c.applied, { out: c.out.slice(0, 200) });
   const git1 = await gitCopy(page); ok("the git copy holds what he sent", git1.ok, git1);
+  await page.waitForTimeout(1100); // the helper's time holds whole seconds
   const r = await triage(page, it.id, "reply-batch", ["--reply", REP]); ok("Triage's reply is written", r.applied, r);
   ok("the reply shows on the page", (await holds(page, (w) => document.body.innerText.includes(w), REP)), { strip: (await stripText(page)).slice(0, 300) });
   ok("the reply is in New replies", (await stripText(page)).includes("No. " + it.n) || (await stripText(page)).includes(REP), { strip: (await stripText(page)).slice(0, 300) });
@@ -17237,8 +17238,8 @@ probe("pick one, card Send", ["C1", "S1"], async (t, ok) => {
 });
 probe("pick several and ranked, bar Send", ["C2", "C3", "S2"], async (t, ok) => {
   const m = multi("zz-multi", 902, { added: NEW_ADDED }), r = ranked("zz-rank", 903, { added: NEW_ADDED }), page = await open(t, { items: [m, r, OTHER] });
-  await choose(page, m, "a"); await choose(page, m, "b"); await choose(page, r, "c"); await choose(page, r, "a");
-  const up = card(page, r).getByRole("button", { name: /^Move .* up/ }).last(); await up.click();
+  await choose(page, m, "a"); await choose(page, m, "b"); await tick(page, r, "c"); await tick(page, r, "a");
+  await moveBtn(page, r, "a", "up").click();
   await send(page); const a = await saved(page, m.id), b = await saved(page, r.id);
   ok("saves both ticked options", JSON.stringify(a.choice) === '["a","b"]', a);
   ok("saves the order after Move up", JSON.stringify(b.choice) === '["a","c"]', b);
@@ -17347,6 +17348,7 @@ probe("New replies: open, unread, reply", ["N1", "N2", "N4"], async (t, ok) => {
   ok("N1 opening saves the read time", await holds(page, (k) => typeof window.__store().items[k].dismissed === "string", SR_ITEM.id), (await store(page)).items[SR_ITEM.id].dismissed);
   await row.getByRole("button", { name: /^Mark unread/ }).click();
   ok("N2 Mark unread saves null", await holds(page, (k) => window.__store().items[k].dismissed === null, SR_ITEM.id), (await store(page)).items[SR_ITEM.id].dismissed);
+  if (!(await srReplyPress(row).count())) await headOf(row).click();
   await srSendWords(row);
   ok("N4 Send reply saves his words with the pick kept", await holds(page, ([k, w]) => { const a = window.__answers()[k]; return !!a && a.choice === "a" && (a.messages || []).some((m) => m.text === w); }, [SR_ITEM.id, SR_WORDS]), await srAnswer(page));
   const u = await unread(page); ok("N4 Triage's read lists it", has(u, "answer-needs-reply " + SR_ITEM.id), u);
@@ -17421,4 +17423,19 @@ for (const name of ["answers", "receipts", "groups", "asks", "meta", "items"]) p
   const m = said.match(/[^.]{0,80}(cannot be read|could not be read|not read|cannot reach|not been read|Loading the items)[^.]{0,80}/i);
   await page.screenshot({ path: path.join(POUT, "err-" + name + ".png") });
   ok("the page says that " + name + " could not be read", !!m && !/Loading the items/.test(m[0]), { said: m ? m[0] : null, sections: await page.evaluate(() => [...document.querySelectorAll("[id^='item-'],[id^='line-']")].map((e) => e.id + " in " + ((e.closest("section") || {}).id || "none"))) });
+});
+
+probe("Status: landed fold, pages, clear, copy the ask", ["T4", "T5", "T6"], async (t, ok) => {
+  const live = { readAt: "2026-12-20T07:00:00Z", threads: [], pulls: [], landedPulls: Array.from({ length: 14 }, (_, i) => ({ number: 100 + i, branch: "lane-" + i, merged: true, title: "Landed " + i, mergedAt: "2026-12-1" + (i % 9) + "T12:00:00Z" })) };
+  const a = await open(t, { pageHtml: mergedPage("--live", JSON.stringify(live)) }); await openStatus(a);
+  const n = () => a.locator("#svLanded li.lrow").count(), n0 = await n(); await a.locator("[data-landed-more]").click(); const n1 = await n(); await a.locator("[data-landed-more]").click();
+  ok("T4 Show the other 4 opens and folds", n0 === 10 && n1 === 14 && (await n()) === 10, { n0, n1 });
+  const steps = stepsOf(Array.from({ length: 60 }, (_, i) => ["s" + i, "v2", i + 1])), b = await open(t, { pageHtml: phasePage(steps) }); await openStatus(b);
+  const pc = () => textOf(b, "#svOL .pager .pc"), p0 = await pc(); await b.locator('[data-pg="next"]').click(); const p1 = await pc(); await b.locator('[data-pg="prev"]').click();
+  ok("T5 Next and Previous turn the page", /Page 1 of 2/.test(p0) && /Page 2 of 2/.test(p1) && /Page 1 of 2/.test(await pc()), { p0, p1 });
+  await b.getByRole("searchbox", { name: "Find" }).fill("no such step"); await b.locator("[data-find-clear]").click();
+  ok("T5 Clear empties the find box", (await b.locator("#svOL li").count()) === 50, { rows: await b.locator("#svOL li").count() });
+  const c = await open(t, {}); await openStatus(c); const btn = c.getByRole("button", { name: /Copy the ask/ });
+  await btn.click(); await frameWait(c, 6);
+  ok("T6 the no-roadmap ask copies, or shows its text", /Copied|Start a roadmap for/.test(await c.evaluate(() => document.body.innerText + [...document.querySelectorAll("textarea")].map((x) => x.value).join(" "))), {});
 });
