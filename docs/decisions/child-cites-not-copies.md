@@ -49,9 +49,9 @@ Cost: one git diff read per PR, pinned by `AlignedCost` in `lint/test_compliance
 
 Steps 5 and 6 run `compliance_probes.py slugs` and `hookpaths` on the caller's checkout with `--report-only`. They check no copied text. They share this action so that a child gets them with no new pin.
 
-- A gap or an unknown is one `::warning::` on the run that holds the probe's lines, and the step exits 0. They never fail a child's run. An unknown says `unknown`, so it never reads as clear or as a gap. Decision `ci-unknown-is-red` covers lints, and these two steps are no gate.
+- A gap or an unknown is one `::warning::` on the run that holds the probe's lines, and the step exits 0. So a gap or an unknown never fails a child's run. A hang does: the step runs under bin/hang-shell, which stops a process after 600 s of no output and no CPU and exits 124. The step has no continue-on-error, so the job goes red. An unknown says `unknown`, so it never reads as clear or as a gap. Decision `ci-unknown-is-red` covers lints, and these two steps are no gate.
 - They run last, so a failed earlier step skips them.
-- Cost: one python start each per child CI run (unmeasured). They write no file and start no timer or long-lived process.
+- Cost: at least two python starts each per child CI run (unmeasured): the `shell:` wrapper's `python3 -I -c` and the `run:` line's `python3`. They write no file and start no timer or long-lived process.
 
 ## Not mechanized
 
