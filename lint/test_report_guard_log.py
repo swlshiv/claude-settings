@@ -5,7 +5,8 @@ can be counted against refusals.
 The line is the guard's own format: tool Stop, decision `block`, the check's fixed rule id, the session. `block` is
 no `deny` and no `ask`, so a bare owner `override` never binds to it. The triage hold and the past-ruling check
 already write their own `deny` line, so they write no `block` line. A check with no `(rule x)` in its refusal name
-has an id the guard picks: the cases hold only that it is one id, the same each time.
+has an id the guard picks: the cases hold only that it is one id, the same each time. The refusal's closing tag names
+the rule id of each of these lines, `block` or `deny`, so a claim typed from it lands in the refusals' own row.
 
 The transcript helpers, the Stop runner, the run folder and the two borrowed fixtures come from
 lint/test_report_guard.py and lint/test_report_guard_stalled.py.
@@ -55,6 +56,14 @@ def log_rows(config):
     return [line.split("\t") for line in (trg.gl_lines(config) or [])]
 
 
+def assert_tag_names_logged(case, out, rows):
+    """The closing tag of refusal `out` holds the rule of each refusing line in `rows`, the lines of that one Stop."""
+    logged = sorted(row[3] for row in rows if row[2] in (DECISION, "deny"))
+    case.assertTrue(logged, "scope: the Stop wrote no refusal line: %r" % (rows,))
+    case.assertEqual(sorted(trg.closing_tag_ids(out["reason"])), logged,
+                     "the closing tag does not name the logged ids: %r" % out["reason"][-300:])
+
+
 class BlockLineTests(unittest.TestCase):
     def new_config(self):
         return tempfile.mkdtemp(dir=trg.RUN_FOLDER)
@@ -91,7 +100,9 @@ class BlockLineTests(unittest.TestCase):
 
     def test_one_refusal_appends_one_block_line_and_an_allow_appends_none(self):
         config, quiet = self.new_config(), self.new_config()
-        self.assert_refused(self.stop(TAG_REPLY, config), "Notification-markup guard")
+        out = self.stop(TAG_REPLY, config)
+        self.assert_refused(out, "Notification-markup guard")
+        assert_tag_names_logged(self, out, log_rows(config))
         self.assertEqual(self.block_rules(config), [NOTIFICATION], "one refusal did not append one block line")
         self.assertEqual([row[2] for row in log_rows(config)], [DECISION], "the refusal wrote a line of another kind")
         self.assertIsNone(self.stop(CLEAN_REPLY, quiet), "control: the clean reply was refused")
@@ -99,14 +110,18 @@ class BlockLineTests(unittest.TestCase):
 
     def test_each_check_of_one_refusal_appends_its_own_line(self):
         config = self.new_config()
-        self.assert_refused(self.stop(TWO_CHECKS_REPLY, config), "Answered guard", "Notification-markup guard")
+        out = self.stop(TWO_CHECKS_REPLY, config)
+        self.assert_refused(out, "Answered guard", "Notification-markup guard")
+        assert_tag_names_logged(self, out, log_rows(config))
         self.assertEqual(self.block_rules(config), [ANSWERED, NOTIFICATION])
 
     def test_a_check_with_no_rule_in_its_name_logs_one_fixed_id(self):
         # The missing report of a landed turn, the page path and the unraised classifier refusal, which is the path
         # that prints a refusal and nothing else (no transcript).
         first, second = self.new_config(), self.new_config()
-        self.assert_refused(self.stop("Done at 14:00 UTC.", first, landed=True), "Report-shape guard", "Time guard")
+        out = self.stop("Done at 14:00 UTC.", first, landed=True)
+        self.assert_refused(out, "Report-shape guard", "Time guard")
+        assert_tag_names_logged(self, out, log_rows(first))
         landed_rules = self.block_rules(first)
         self.assertEqual(len(landed_rules), 2, "two checks refused, not two block lines: %r" % landed_rules)
         self.assertIn(TIME, landed_rules)
@@ -121,7 +136,9 @@ class BlockLineTests(unittest.TestCase):
         os.makedirs(os.path.join(alone, "state", "refusals"))
         with open(os.path.join(alone, "state", "refusals", SID + ".jsonl"), "w", encoding="utf-8") as handle:
             handle.write(json.dumps({"tool_name": "Bash", "reason": "refused"}) + "\n")
-        self.assert_refused(self.run_hook({"hook_event_name": "Stop", "session_id": SID}, alone), "Refusal guard")
+        out = self.run_hook({"hook_event_name": "Stop", "session_id": SID}, alone)
+        self.assert_refused(out, "Refusal guard")
+        assert_tag_names_logged(self, out, log_rows(alone))
         self.assertEqual(len(self.block_rules(alone)), 1, "the refusal-only path did not append one block line")
 
     def test_the_owner_wait_claim_logs_under_its_own_id(self):
@@ -151,7 +168,10 @@ class BlockLineTests(unittest.TestCase):
     def test_the_rewrite_refusal_appends_its_own_line(self):
         config = self.new_config()
         self.assert_refused(self.stop(TAG_REPLY, config), "Notification-markup guard")
-        self.assert_refused(self.stop(TAG_REPLY, config, active=True), "Notification-markup guard")
+        first = len(log_rows(config))
+        out = self.stop(TAG_REPLY, config, active=True)
+        self.assert_refused(out, "Notification-markup guard")
+        assert_tag_names_logged(self, out, log_rows(config)[first:])
         self.assertEqual(self.block_rules(config), [NOTIFICATION, NOTIFICATION])
 
     def test_the_line_costs_one_append_and_no_process_and_keeps_the_verdict(self):
@@ -196,6 +216,7 @@ class PastRulingNotLoggedTwice(trg.SameTurnWriter, unittest.TestCase):
                          "the past-ruling refusal is not its one deny line: %r" % rows)
         blocked = [row[3] for row in rows if row[2] == DECISION]
         self.assertIn(NOTIFICATION, blocked, "the other check of the same refusal wrote no block line")
+        assert_tag_names_logged(self, out, rows)
 
 
     def test_an_unvetted_refusal_writes_one_block_line_and_no_refuse_line(self):
@@ -208,6 +229,7 @@ class PastRulingNotLoggedTwice(trg.SameTurnWriter, unittest.TestCase):
         refusals = sorted(row[2:4] for row in log_rows(config) if row[2] in (DECISION, "deny"))
         self.assertEqual(refusals, [[DECISION, "past-ruling"], [DECISION, "pick"]],
                          "the two refusing checks did not write one block line each")
+        assert_tag_names_logged(self, out, log_rows(config))
 
 
 class TriageHoldNotLoggedTwice(trs.StalledFixture, unittest.TestCase):
@@ -220,6 +242,11 @@ class TriageHoldNotLoggedTwice(trs.StalledFixture, unittest.TestCase):
                          "the triage hold is not its one deny line: %r" % rows)
         self.assertEqual([row[3] for row in rows if row[2] == DECISION], [NOTIFICATION],
                          "the other check of the same refusal did not write its one block line")
+        assert_tag_names_logged(self, out, rows)
+        # The rewrite that only the hold refuses names the hold's own line too.
+        out = self.run_stop([*self.stalled_wake(), trg.assistant_text(CLEAN_REPLY)], stop_active=True)
+        self.assertIn("Triage hold", (out or {}).get("reason", ""), "scope: the rewrite was not held: %r" % (out,))
+        assert_tag_names_logged(self, out, log_rows(self.cfg)[len(rows):])
 
 
 if __name__ == "__main__":

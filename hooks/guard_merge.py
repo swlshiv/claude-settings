@@ -4739,16 +4739,19 @@ def _step_subject(tool_input, transcript: str, target):
     return tags, _tag_values(tags, ARCHIVE_STEP_PREFIX)
 
 
-def _step_lease_hit(steps, repos, cwd):
+def _step_lease_hit(steps, repos, cwd, target=None):
     """(matched, reason) when a live step lease of this checkout's origin holds one of `steps`, else None. Judged only when that origin
-    is a repo of the subject (`repos`, lower case); with no checkout, no origin or another repo, the tags decide. No id compare: the
-    lease of the caller itself refuses too. A lease that cannot be read (lease.Unknown or any error) refuses. Cost: one lease read per
-    step, at most 4 git starts each, and one local start to name the checkout's repo."""
+    is a repo of the subject (`repos`, lower case; a brief's target with none is judged by its lease alone); with no checkout, no origin
+    or another repo, the tags decide. With no `target` (a
+    create) there is no id compare: the lease of the caller itself refuses too. A brief's `target` is not refused when it is the holder
+    (its `session_X` holder line or its `local_` local line), or when the record has no send id (own_session.record_send_id): the tags
+    decide. A lease that cannot be read (lease.Unknown or any error) refuses. Cost: one lease read per step, at most 4 git starts each,
+    and at most two local starts to name the checkout's repo."""
     try:
         root, here = _lease_checkout(cwd)
     except (Exception, SystemExit):
         return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": steps[0], "lease": step_lease_name(steps[0])}
-    if root is None or here not in repos:
+    if root is None or (repos and here not in repos):
         return None
     for step in steps:
         name = step_lease_name(step)
@@ -4757,6 +4760,9 @@ def _step_lease_hit(steps, repos, cwd):
             held = record is not None and lease.live(record, name)
         except (Exception, SystemExit):
             return "lane step with an unreadable lease", STEP_DUP_LEASE_UNKNOWN_REASON % {"step": step, "lease": name}
+        if held and target is not None and (target in (record.fields.get("holder"), record.fields.get("local"))
+                                            or not own_session.record_send_id(record.fields)):
+            continue
         if held:
             return "lane step " + step + " held by a live lease", STEP_DUP_LEASE_REASON % {"step": step, "lease": name}
     return None
@@ -4766,27 +4772,28 @@ def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     """Return (matched, reason) when this call would put a second live session on a step, else None. The call is a lane
     brief or a create_session tagged cs-step:<step> (_step_call). It is refused when another live session, not the
     brief's target, carries that step and shares a cs-repo tag with the subject (_step_subject); the reason names that
-    session. A brief to a target that carries the step itself starts no new lane, so it passes before any list read.
+    session. A brief to a target that carries the step itself needs no list read: the lease alone judges it.
     Steps and tags match without case. A session is live unless its newest row in the transcript's list_sessions reads
     is archived (own_session.list_sessions_read). A session an earlier create_session of this transcript started and no
     archive_session names is live too, when no list row shows it (own_session.created_sessions). A carrier on any page, whole read or not, is refused. With no
     carrier found, no whole list read, a brief whose target has no current record, or a subject with no cs-repo tag is
     refused too: unknown is never an allow, and the guard-wide crash path fails open, so any error here is a refusal.
-    A create the tags pass is refused too while the lease on its step is live on `cwd`'s origin (_step_lease_hit); a brief
-    is judged by the tags alone here.
+    A call the tags pass is refused too while the lease on its step is live on `cwd`'s origin (_step_lease_hit): for a
+    create whoever holds it, for a brief only when the target is not the holder.
     Known limit: only this transcript is read, so a session another transcript started after its newest list read is not seen.
-    Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written. A create in a
-    checkout with a GitHub origin adds one local start to name its repo and one lease read per step, at most 4 git starts each."""
+    Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written. A brief or create
+    in a checkout with a GitHub origin adds at most two local git starts to name its repo and one lease read per step, at most
+    4 git starts each."""
     call = _step_call(tool, tool_input)
     if call is None:
         return None
     steps, target = call
     try:
         subject, mine = _step_subject(tool_input, transcript, target)
-        steps = [s for s in steps if target is None or s not in mine]  # a start's own steps are the ones to judge
-        if not steps:
-            return None
         repos = set(_tag_values(subject, ARCHIVE_REPO_PREFIX))
+        asked, steps = steps, [s for s in steps if target is None or s not in mine]  # a start's own steps are the ones to judge
+        if not steps:
+            return _step_lease_hit(asked, repos, cwd, target)  # the target carries the step: only the lease can refuse
         if not repos:
             raise ValueError("no cs-repo tag")
         rows, whole = own_session.list_sessions_read(transcript)
@@ -4804,7 +4811,7 @@ def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
             raise ValueError("no whole list read")
     except (Exception, SystemExit):
         return "lane step with no proof", STEP_DUP_UNKNOWN_REASON % steps[0]
-    return _step_lease_hit(steps, repos, cwd) if target is None else None  # a start's own lease read; a brief's target is judged by the tags
+    return _step_lease_hit(steps, repos, cwd, target)
 
 
 def step_pr_hit(tool: str, tool_input, transcript: str):
