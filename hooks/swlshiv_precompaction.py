@@ -1245,17 +1245,12 @@ _PARENT_FLAG_RX = re.compile(r"(?:^|\s)(--resume|-r|--session-id)[ =]([A-Za-z0-9
 
 def _ps(column, pid):
     """One `ps` column of one process, or "" when `ps` cannot run or has no such process."""
-    import subprocess
     try:
-        import _nowindow  # the one home of a no-window child start
+        import _nowindow  # the one home of a no-window child start, and of the bounded ps read
     except ImportError:  # a hook never dies for a missing helper
-        _nowindow = subprocess
-    try:
-        return _nowindow.run(["ps", "-ww", "-o", "%s=" % column, "-p", str(pid)], stdin=subprocess.DEVNULL,
-                             capture_output=True, text=True, errors="replace",
-                             timeout=PS_TIMEOUT).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
         return ""
+    out = _nowindow.run_text(["ps", "-ww", "-o", "%s=" % column, "-p", str(pid)])
+    return "" if out.startswith(_nowindow.PS_DOWN) else out.strip()
 
 
 def fork_parent(session_id):
@@ -2089,7 +2084,6 @@ def owner_waits_gap(payload):
 # the state first.
 GOAL_PR_TTL = 300  # seconds an OPEN, NOTPR or UNKNOWN read is reused
 GOAL_PR_MAX = 10  # most cited PRs read in one Stop
-PS_TIMEOUT = 5  # seconds for one ps: the hang stop reads `ps` itself, so it cannot stop a stuck one
 _GOAL_CITE = re.compile(r"(?<![\w&#])#(\d{1,6})\b")
 _LINT_TARGET = re.compile(r"--lane-lint(?:=|\s+)(?!-)(\S+)")
 
@@ -2172,17 +2166,12 @@ def _goal_pr_state(number, cwd, cache, now, repo=None, hung=None):
 def _lint_targets():
     """What each `--lane-lint <target>` process on this machine names: a set of PR numbers (a target of 1 to
     6 digits) and a set of other targets (a ref or a sha). One `ps`; raises when ps cannot run."""
-    import subprocess
-    try:
-        import _nowindow  # the one home of a no-window child start
-    except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
-        _nowindow = subprocess
-    out = _nowindow.run(["ps", "-axo", "args="], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                         timeout=PS_TIMEOUT)
-    if out.returncode != 0:
+    import _nowindow  # the one home of a no-window child start, and of the bounded ps read
+    out = _nowindow.run_text(["ps", "-axo", "args="])
+    if not out or out.startswith(_nowindow.PS_DOWN):  # a ps that ran lists itself, so no output is a failed one
         raise OSError("ps failed")
     numbers, others = set(), set()
-    for line in out.stdout.splitlines():
+    for line in out.splitlines():
         for target in _LINT_TARGET.findall(line):
             target = target.strip("\"'")
             target = target[1:] if target.startswith("#") else target
