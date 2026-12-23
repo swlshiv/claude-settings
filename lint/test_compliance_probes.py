@@ -1909,6 +1909,57 @@ class ChildCi(unittest.TestCase):
         text = self.swap(self.detect(self.green()), "run: %s\n" % self.CHEAP_DETECT, step + "\n")
         return self.repo(self.reader(text, "needs.s.outputs.full == 'true'", needed=False))
 
+    def gated(self, step_if):
+        """A needed heavy job behind the output `skip` of a job `gate`, whose output step has the `if:` line `step_if`."""
+        text = self.job(self.green(), "gate", "    outputs:\n      skip: ${{ steps.d.outputs.skip }}\n",
+                        run='echo "skip=true" >> "$GITHUB_OUTPUT"' + step_if, step_id="d")
+        return self.job(text, "reads", "    needs: gate\n    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}\n")
+
+    def test_an_output_of_a_step_the_event_skips_is_empty(self):
+        lines = self.judge(self.repo(self.gated("\n        if: ${{ github.event_name == 'schedule' }}")), 1, "out",
+                           draft_skip="gap", queue_ready="pass")
+        self.assertIn("job reads ", lines["draft-skip"])
+        with self.subTest(case="the step runs on every event"):
+            self.judge(self.repo(self.gated("")), 2, "unknown", draft_skip="unknown", queue_ready="unknown")
+
+    def scoped(self, script, skips=True):
+        """claude-settings' shape: a detect step that passes the draft state to a tracked script, a heavy needed job behind
+        the script's output `pr_full`, and, with `skips`, the rollup's `scope-skips` naming that job."""
+        step = ("bash .github/scripts/scope.sh\n        env:\n          EVENT: ${{ github.event_name }}\n"
+                "          DRAFT: ${{ github.event.pull_request.draft }}")
+        text = self.job(self.green(), "s", "    outputs:\n      pr_full: ${{ steps.d.outputs.pr_full }}\n",
+                        run=step, step_id="d")
+        text = self.job(text, "reads", "    needs: s\n    if: ${{ needs.s.outputs.pr_full != 'false' }}\n")
+        if skips:
+            text = self.swap(text, "# every job above\n",
+                             "# every job above\n          scope-skips: '{\"reads\": [\"pr_full\"]}'\n")
+        return self.repo(text).write(".github/scripts/scope.sh", script)
+
+    DRAFT_SCOPE = ("# don't run the heavy jobs on a draft\n"
+                   "case \"${EVENT:-}:${DRAFT:-}\" in\n"
+                   "  pull_request:true) echo \"pr_full=false\" >> \"$GITHUB_OUTPUT\" ;;\n"
+                   "  *) echo \"pr_full=true\" >> \"$GITHUB_OUTPUT\" ;;\n"
+                   "esac\n")
+
+    def test_a_job_behind_a_scope_output_that_is_false_on_a_draft_passes(self):
+        self.judge(self.scoped(self.DRAFT_SCOPE), 0, "in shape", draft_skip="pass", queue_ready="pass")
+
+    def test_a_scope_script_that_does_not_read_the_draft_state_is_no_draft_skip(self):
+        script = ("# pull_request:true) echo \"pr_full=false\" >> \"$GITHUB_OUTPUT\"\n"
+                  "echo \"pr_full=true\" >> \"$GITHUB_OUTPUT\"\n")
+        code, out = self.scoped(script).run("ci")
+        self.assertIn("  draft-skip: ", out)
+        self.assertNotIn("draft-skip: pass", out, "scope-skips and a comment were read as a draft skip")
+        self.assertIn(code, (1, 2), out)
+
+    def test_a_job_behind_an_output_may_skip_the_queue_when_scope_skips_names_it(self):
+        for case, skips, want in (("named", True, "pass"), ("not named", False, "unknown")):
+            with self.subTest(case=case):
+                out = self.scoped(self.DRAFT_SCOPE, skips=skips).run("ci")[1]
+                got = {line.split(": ", 1)[1].split(" - ")[0] for line in out.splitlines()
+                       if line.startswith("  queue-ready: ")}
+                self.assertEqual(got, {want}, out)
+
     def test_a_detect_job_excuses_its_cheap_detect_step(self):
         block = ("run: |\n"
                  "          if [ -n \"$BASE\" ] && test -f x; then\n"
@@ -1923,7 +1974,11 @@ class ChildCi(unittest.TestCase):
                 ("a bash script under .github/scripts", "run: bash .github/scripts/ci-scope.sh"),
                 ("a python script under .github/scripts", "run: python3 .github/scripts/ci_scope.py"),
                 ("light commands and control words", block),
-                ("a bookkeeping action", "uses: actions/checkout@v4")):
+                ("a bookkeeping action", "uses: actions/checkout@v4"),
+                ("set -euo pipefail", "run: |\n          set -euo pipefail\n          git diff --name-only"),
+                ("|| true", 'run: git diff --name-only | grep -v md >> "$GITHUB_OUTPUT" || true'),
+                ("while read", "run: |\n          git diff --name-only | while read -r path; do\n"
+                               "            echo \"$path\"\n          done")):
             with self.subTest(case=case):
                 self.judge(self.detect_step(step), 0, "in shape", draft_skip="pass")
 
@@ -1937,7 +1992,12 @@ class ChildCi(unittest.TestCase):
                 ("inside a substitution", 'run: echo "full=$(yarn jest)" >> "$GITHUB_OUTPUT"'),
                 ("inside shell control words", "run: if true; then vite build; fi"),
                 ("a script outside .github/scripts", "run: bash scripts/scope.sh"),
-                ("an action outside the bookkeeping list", "uses: example/detect@v1")):
+                ("an action outside the bookkeeping list", "uses: example/detect@v1"),
+                ("after set -euo pipefail", "run: |\n          set -euo pipefail\n          yarn jest"),
+                ("before || true", "run: yarn jest || true"),
+                ("in a while read body", "run: |\n          git diff --name-only | while read -r path; do\n"
+                                         "            yarn jest \"$path\"\n          done"),
+                ("feeding a while read", "run: |\n          while read -r path; do echo \"$path\"; done < <(yarn jest)")):
             with self.subTest(case=case):
                 self.judge(self.detect_step(step), 2, "unknown", draft_skip="unknown")
         # A script shown to test may grade as a gap once it is read, so either grade holds it out.
@@ -2063,12 +2123,36 @@ class ChildCi(unittest.TestCase):
             with self.subTest(case=case):
                 self.judge(self.repo(text), 0, "in shape", queue_ready="pass")
 
-    def test_a_base_the_shell_reads_only_on_a_pull_request_is_not_a_gap(self):
+    def shell_base(self, script):
+        """A step of `lint` that runs `script` with the pull request base in BASE and the event in EVENT."""
         step = ("      - env:\n          EVENT: ${{ github.event_name }}\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
-                "        run: |\n          if [ \"$EVENT\" = pull_request ]; then git diff \"$BASE\" HEAD; fi\n")
-        code, out = self.repo(self.step(self.green(), step)).run("ci")
-        self.assertIn("  queue-ready: ", out)
-        self.assertNotIn("queue-ready: gap", out)
+                "          OTHER: x\n        run: |\n" + "".join("          %s\n" % line for line in script.split("\n")))
+        return self.repo(self.step(self.green(), step))
+
+    def test_a_diff_base_the_script_guards_passes(self):
+        for case, script in (
+                ("only on a pull request", 'if [ "$EVENT" = pull_request ]; then git diff "$BASE" HEAD; fi'),
+                ("only when set", 'if [ -n "$BASE" ]; then\n  git diff "$BASE" HEAD\nfi')):
+            with self.subTest(case=case):
+                self.judge(self.shell_base(script), 0, "in shape", queue_ready="pass")
+        with self.subTest(case="GITHUB_BASE_REF only when set"):
+            run = ('      - run: |\n          if [ -n "$GITHUB_BASE_REF" ]; then\n'
+                   '            git diff "origin/$GITHUB_BASE_REF...HEAD"\n          fi\n')
+            self.judge(self.repo(self.step(self.green(), run)), 0, "in shape", queue_ready="pass")
+
+    def test_a_guard_that_does_not_cover_the_base_is_no_pass(self):
+        for case, script in (
+                ("guards another variable", 'if [ -n "$OTHER" ]; then git diff "$BASE" HEAD; fi'),
+                ("used before the guard", 'git diff "$BASE" HEAD\nif [ -n "$BASE" ]; then echo ok; fi'),
+                ("used after the guard", 'if [ -n "$BASE" ]; then echo ok; fi\ngit diff "$BASE" HEAD'),
+                ("used in the else", 'if [ -n "$BASE" ]; then echo ok; else git diff "$BASE" HEAD; fi'),
+                ("a guard only in a comment", '# if [ -n "$BASE" ]; then\ngit diff "$BASE" HEAD'),
+                ("a guard only in a string", "echo 'if [ -n \"$BASE\" ]; then'\ngit diff \"$BASE\" HEAD")):
+            with self.subTest(case=case):
+                code, out = self.shell_base(script).run("ci")
+                self.assertIn("  queue-ready: ", out)
+                self.assertNotIn("queue-ready: pass", out, "an empty base read as guarded")
+                self.assertIn(code, (1, 2), out)
 
     def test_a_diff_base_it_cannot_read_is_unknown(self):
         self.judge(self.repo(self.base_step("${{ steps.find.outputs.base }}")), 2, "unknown", queue_ready="unknown")
@@ -3840,8 +3924,13 @@ class Scorecard(unittest.TestCase):
         _, body = self.run_card(Repo(self), "Layout: out - a | b - c (d) e (src)\n")
         self.assertIn("| Layout | out | in shape | a \\| b - c (d) e | src |", body)
 
+    def test_a_child_with_no_ui_file_gets_no_ui_row(self):
+        _, body = self.run_card(Repo(self).write("src/a.py").write("README.md"), self.LINES)
+        self.assertIn("| Layout | out |", body)
+        self.assertNotIn("| STE lint on UI files |", body)
+
     def test_ui_file_gap_is_a_known_gap_row(self):
-        _, body = self.run_card(Repo(self), self.LINES)
+        _, body = self.run_card(Repo(self).write("src/App.tsx"), self.LINES)
         row = next(line for line in body.splitlines() if line.startswith("| STE lint on UI files |"))
         self.assertIn("| partial | in shape |", row)
         self.assertIn("known gap", row)
