@@ -617,13 +617,21 @@ def _rb_r1_files():
 
 
 def rb_case_unreadable_budget_still_names_the_behind_tool():
-    """A budget that cannot be read spent nothing, so the page refusal still asks whether the merge tool is behind."""
+    """A budget that cannot be read spent nothing, so the page refusal still asks whether the merge tool is behind. With less
+    than one hang stop of a readable budget left, that read does not run."""
     world = _rb_run("gh pr ready 12", page_only=True, limit_error=ValueError("no row"), behind="origin/main")
     if world.page is None:
         return False, "a ready mark with an unreadable budget was allowed"
     if "behind origin/main" not in world.page[0]:
         return False, "the refusal with an unreadable budget names no behind cause: %r" % world.page[0][:200]
-    return True, "the refusal named the behind cause"
+    needs = _load_guard_merge().ready_start_needs()
+    world = _rb_run("gh pr ready 12 && gh pr ready 13", page_only=True, behind="origin/main",
+                    page_spend=lambda granted: RB_BUDGET - (needs - 1))
+    if world.page is None:
+        return False, "scope: the second page read, with less than one hang stop left, was allowed"
+    if "behind origin/main" in world.page[0]:
+        return False, "the behind read ran with less than one hang stop left: %r" % world.page[0][:200]
+    return True, "named behind with an unreadable budget, and not with too little left"
 
 
 def rb_case_no_read_starts_inside_a_deadline_shorter_than_the_start_rule():
