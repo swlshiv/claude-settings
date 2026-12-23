@@ -2,9 +2,8 @@
 FAMILY = "brief-ids-in-roster"  # the role-word brief cases, and the decision record checks at the end of this section
 
 # ---- Session roster at start (decision brief-ids-in-roster, which holds the ruling and its time). Three parts:
-# 1. A brief to a standing session (triage, batch runner) whose first line is a role-word line (`Brief:`,
-#    `Triage brief:`, `Batch runner brief:`) is read by the bare-id check, as a Grant or Lane brief is. The quote escape
-#    is unchanged.
+# 1. A brief to a standing session whose first line is a role-word line (`Brief:`, `Triage brief:`) is read by the
+#    bare-id check, as a Grant or Lane brief is. The quote escape is unchanged. `Batch runner brief:` is no marker.
 # 2. A send_message whose target session_id is not in the roster for the sender's repo is refused (rule
 #    target-id-in-roster). The roster is the live hat leases on origin (refs/remotes/origin/lease/<hat>), plus the ids
 #    the sender's own transcript shows from list_sessions, get_session and create_session results tagged with the
@@ -21,9 +20,9 @@ FAMILY = "brief-ids-in-roster"  # the role-word brief cases, and the decision re
 roster_send("brief-ids-in-roster: a Triage brief to the triage session that names a wrong id is refused", "deny",
             "Triage brief: step brief-ids-from-roster.\nWake the triage session as " + ROSTER_WRONG + ".",
             target=ROSTER_TRIAGE, bad=ROSTER_WRONG)
-roster_send("brief-ids-in-roster: a Batch runner brief to batch runner 10 that names its roster id is refused", "deny",
+roster_send("brief-ids-in-roster: a line that opens with the retired Batch runner brief words is no brief, so its id passes", "allow",
             "Batch runner brief: step brief-ids-from-roster.\nRunner 10 is " + ROSTER_RUNNER + ".",
-            target=ROSTER_RUNNER, bad=ROSTER_RUNNER)
+            target=ROSTER_RUNNER)
 roster_send("brief-ids-in-roster: a Brief line to batch runner 10 that names a wrong id is refused", "deny",
             "Brief: step brief-ids-from-roster.\nRunner 10 is " + ROSTER_WRONG + ".",
             target=ROSTER_RUNNER, bad=ROSTER_WRONG)
@@ -39,8 +38,8 @@ roster_send("brief-ids-in-roster: a Triage brief that names only a role and a sl
             target=ROSTER_TRIAGE)
 roster_send("brief-ids-in-roster: a Triage brief whose wrong id sits in backticks is allowed", "allow",
             "Triage brief: step brief-ids-from-roster.\nWrong id: `" + ROSTER_WRONG + "`.", target=ROSTER_TRIAGE)
-roster_send("brief-ids-in-roster: a Batch runner brief whose wrong id sits in double quotes is allowed", "allow",
-            'Batch runner brief: step brief-ids-from-roster.\nWrong id: "' + ROSTER_WRONG + '".', target=ROSTER_RUNNER)
+roster_send("brief-ids-in-roster: a Brief line whose wrong id sits in double quotes is allowed", "allow",
+            'Brief: step brief-ids-from-roster.\nWrong id: "' + ROSTER_WRONG + '".', target=ROSTER_RUNNER)
 
 # ---- Part 2: the target check. A send_message whose target id is not in the sender's roster is refused.
 FAMILY = "target-id-in-roster"

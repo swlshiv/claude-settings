@@ -1433,7 +1433,7 @@ role_refuse("a coordinator that records batch-runner is refused", MERGE_SHIM + "
 # that started it or a local one (ruling own-eliminate-batch-runner).
 role_refuse("a lane that records batch-runner is refused, and the refusal leaves the merge to its starter",
           MERGE_SHIM + " --role batch-runner", role_path("lane"),
-          carries=("branch", "Leave the merge to the session that started you, or to a local session."),
+          carries=("branch", "Leave the merge to the session that started you", "pull request number", "head commit"),
           lacks=("batch runner",))
 # Only the own record's tags count. A title, a foreign record, a list, a near miss and a quote do not.
 role_refuse("a lane whose title holds cs-build:batch-runner is refused", MERGE_SHIM + " --role batch-runner",

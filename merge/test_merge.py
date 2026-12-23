@@ -10479,13 +10479,14 @@ class MergeRoleCheck(CloudSession):
 
     def test_the_refusal_goes_to_stderr_and_hands_the_pr_to_the_batch_runner(self):
         # The review log lives on the PR, and the session leaves the merge to its starter or a local session (ruling own-eliminate-batch-runner).
-        # So the refusal names both steps. It does not hand over the number and the head.
+        # So the refusal names both steps, and says to send that session the pull request number and head commit.
         rc, out, err = self.run_main("7", "--confirm")
         self.assertEqual(rc, 1, out + err)
-        # Ruling 113 a, pr-review-record: the handoff text (the pull request number and its head) is retired. The lint step is not.
         self.assertRegex(err, r"(?i)review record")
         with self.subTest("says who merges"):
             self.assertIn(merge.LEAVE_THE_MERGE, err, "the --confirm refusal does not say who merges")
+        with self.subTest("says what to send that session"):
+            self.assertRegex(err, r"(?i)\bsend\b[^.]*pull request number[^.]*head commit", "the --confirm refusal does not say to send the number and head commit")
         with self.subTest("no batch runner"):
             self.assertNotRegex(err, r"(?i)batch[ -]runner", "the --confirm refusal names the removed role")
         self.assertNotRegex(out, r"(?i)batch[ -]runner")  # stdout carries no part of the refusal

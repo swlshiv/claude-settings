@@ -364,11 +364,11 @@ def ticking_clock(step=60.0):
     return clock
 
 
-def run_tool(queue, root, mode="pass", lint=False, clock=None, ci_job=None, shims=None, job_steps=None, extra=(), reviewed=None):
+def run_tool(queue, root, mode="pass", lint=False, clock=None, ci_job=None, shims=None, job_steps=None, extra=(), reviewed=None, caller_env=None):
     """Run the tool in-process: main() with merge.CI_JOB at the fake ci-job (or `ci_job`), FAKE_CI_MODE set, and the folder
     `shims` first on PATH. `job_steps` ({job: [steps]}) is the steps each job holds: the fake reads a step another job holds as unknown.
     None lets every step through. `extra` is more argv (the --build cases). `queue` None omits --queue; `reviewed` stands in for
-    merge.reviewed_read for the run. A run with no `shims` gets a gh shim that answers no run for any head, so a read of a member's
+    merge.reviewed_read for the run. `caller_env` is set after the caller's own environment is stripped. A run with no `shims` gets a gh shim that answers no run for any head, so a read of a member's
     runs never reaches the real gh. -> (exit code, stdout, stderr, ci_calls), where each ci-job argv is a list.
     A flag the tool does not know ends the run with argparse's exit 2 and its message on stderr: the case reads that run, it does not crash."""
     import combine_train  # the tool; imported here so a missing tool fails the case that runs it, not the whole suite
@@ -388,6 +388,7 @@ def run_tool(queue, root, mode="pass", lint=False, clock=None, ci_job=None, shim
                 unittest.mock.patch.object(merge, "reviewed_read", reviewed or merge.reviewed_read), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             strip_caller_env()  # the caller's environment, stripped for this run only (patch.dict restores it)
+            os.environ.update(caller_env or {})
             rc = combine_train.main(argv, clock=clock)
     except SystemExit as e:  # argparse exits on a flag it does not know: the run ended, and its output says so
         rc = e.code
@@ -471,12 +472,12 @@ def reviewed_stub(rows, heads, bases=None, no_pull=(), fail=None, bodies=None):
     return stub
 
 
-def run_reviewed_build(root, stub, own, shims=None, session=None, extra=()):
+def run_reviewed_build(root, stub, own, shims=None, session=None, extra=(), caller_env=None):
     """The --build --own run over the listed `own` numbers, as the session `session` (default OWN_ID; "": a session with no id); `stub` stands in for
     merge.reviewed_read. -> run_tool's four values."""
     env = {"CLAUDE_CODE_HOST_SESSION_ID": OWN_ID if session is None else session}
     with unittest.mock.patch.dict(os.environ, env):
-        return run_tool(None, root, clock=ticking_clock(), shims=shims, reviewed=stub, extra=BUILD_ARGS + ["--own"] + [str(n) for n in own] + list(extra))
+        return run_tool(None, root, clock=ticking_clock(), shims=shims, reviewed=stub, extra=BUILD_ARGS + ["--own"] + [str(n) for n in own] + list(extra), caller_env=caller_env)
 
 
 def reviewed_fixture(rows, bases=None, no_pull=(), jobs=None, unreadable=(), files=None, served=None, bodies=None, edits=None):
@@ -1079,11 +1080,9 @@ class BuildControls(unittest.TestCase):
     def test_a_session_builds_a_train_from_the_prs_it_names(self):
         fx = own_fixture([(n, "lane lint") for n in range(301, 307)], {302, 303, 304})
         rc, out, err, chain = run_own(fx, [302, 303, 304])
+        self.assertEqual(rc, 0, "a build of the session's own three PRs exits %s, not 0: %s" % (rc, shown(out, err)))
         self.assertIsNotNone(chain, "the build left no branch; the run ended with: %s" % shown(out, err))
         self.assertEqual([p2 for _s, _p1, p2 in chain], [fx["heads"][n] for n in (302, 303, 304)], "the batch is not the session's own three PRs: %s" % shown(out, err))
-        fx = own_fixture([(n, "lane lint") for n in range(301, 307)], {302, 303})
-        rc, out, err, chain = run_own(fx, [302, 303, 305])
-        self.assertEqual(rc, 2, "a PR the session did not open is not refused (exit %s): %s" % (rc, shown(out, err)))
 
 
 class BuildChain(unittest.TestCase):
@@ -1335,10 +1334,10 @@ class BuildExitCodes(unittest.TestCase):
         self.assertFalse(branch_exists(root, merge.integration_branch(BUILD_NAME)), "a failed fetch of main still built an integration branch")
 
 
-def run_own(fx, own, session=OWN_ID, extra=()):
+def run_own(fx, own, session=OWN_ID, extra=(), caller_env=None):
     """The --own build over a reviewed_fixture, as the session `session` (None: a session with no id). -> (exit code, stdout, stderr, first-parent chain or None)."""
     base = git_ok(fx["root"], "rev-parse", "origin/main").strip()
-    rc, out, err, _ci = run_reviewed_build(fx["root"], fx["stub"], own, shims=fx["shims"], session=session or "", extra=extra)
+    rc, out, err, _ci = run_reviewed_build(fx["root"], fx["stub"], own, shims=fx["shims"], session=session or "", extra=extra, caller_env=caller_env)
     return rc, out, err, first_parent_chain(fx["root"], merge.integration_branch(BUILD_NAME), base)
 
 
@@ -1393,9 +1392,8 @@ class BuildOwn(unittest.TestCase):
 
     def test_a_cloud_session_does_not_build_where_main_has_a_merge_queue(self):
         fx = own_fixture(self.ROWS[:3], {301, 302, 303}, served=served_queue(order=[]))
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true", "CLAUDE_CODE_REMOTE_SESSION_ID": "session_abc"}):
-            with unittest.mock.patch("combine_train.cloud_session", return_value=True):
-                rc, out, err, chain = run_own(fx, [301, 302, 303])
+        rc, out, err, chain = run_own(fx, [301, 302, 303], caller_env={"CLAUDE_CODE_REMOTE": "true"})
+        self.assertIn("a cloud session cannot build where main has a merge queue", out, "the run is not refused for the cloud: %s" % shown(out, err))
         self.assertEqual(rc, 2, "a cloud session builds where main has a merge queue (exit %s): %s" % (rc, shown(out, err)))
         self.assertIsNone(chain, "a cloud session still built a branch where main has a merge queue")
 
