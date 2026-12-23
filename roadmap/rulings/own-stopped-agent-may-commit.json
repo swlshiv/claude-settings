@@ -1,0 +1,12 @@
+{
+ "id": "own-stopped-agent-may-commit",
+ "at": "2026-12-23T15:17:00-06:00",
+ "title": "An agent stopped by the load brake may commit first",
+ "ruling": "Owner, 15:17 CST Dec 23, typed in the load brake lane's chat (relayed), on page card 1316: \"yes they should be allowed to commit first imo (OR <maybe more optimally> the session is able to commit on their stopped agent's behalf?)\". The lane builds yes on branch stopped-agent-commits. Home: decision machine-load-brake, \"The last commit\".",
+ "quote": "yes they should be allowed to commit first imo (OR <maybe more optimally> the session is able to commit on their stopped agent's behalf?)",
+ "source": "Message from lane local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d to triage, 15:22 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "load-brake-agent-starts-and-last-commit"
+}
