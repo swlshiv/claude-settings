@@ -1,6 +1,6 @@
 ---
 name: ci-hygiene
-description: Use when a session creates or edits CI config (GitHub Actions, workflow files, .github/workflows, other CI files), or when the user says CI is slow, queued, or flaky, or says "ci-hygiene", or when a session batches lane PRs into one integration branch, or a batch's integration run is red. Not for ordinary code edits. Keeps CI fast, cheap, and trusted.
+description: Use when a session creates or edits CI config (GitHub Actions, workflow files, .github/workflows, other CI files), or when the user says CI is slow, queued, or flaky, or when a session splits tests into shards or a matrix, or says "ci-hygiene", or when a session batches lane PRs into one integration branch, or a batch's integration run is red. Not for ordinary code edits. Keeps CI fast, cheap, and trusted.
 ---
 
 Written for GitHub Actions. The same ideas apply to other CI systems. Commands and YAML are in
@@ -23,6 +23,10 @@ when a session reads a file it matches, so read the repo's rule by hand before y
    Time the before and the after back to back, under the same machine load. Note the load beside
    each time: CPU use, and what else ran. A time taken under load does not compare with one taken
    on a quiet machine.
+   Measure draft, ready and merge-queue runs apart, since each starts different jobs. Only a cut on
+   the longest `needs:` path, with queue time included, shortens the wait. Compare several finished
+   runs on each side, by median and range. One run is one sample. No fixed time target (decision
+   `ci-speed-no-time-targets`). Job times: `snippets.md`, section 1.
 2. **Check what exists.** Read the current workflow and the log before you build a speedup. The
    CI step may already run in parallel, or be cached. A `container:` or `services:` key on a Linux job earns its pull only by the container-pays test in decision `ci-container-earns-its-pull`.
 3. **Run slow checks only on their inputs.** Run a slow check after a change to the files it reads.
@@ -219,7 +223,8 @@ any, bumps them is set per repo.
     create. The merge tool refuses an all-skipped head. Incidents: claude-settings PR 352 (per-file checkout in a
     worktree) and claude-settings PR 360 (rm rules beside a redirect).
 12. **Cheap checks first.** Give each expensive job `needs:` the cheap static job. A red static check
-    then stops the shards from starting.
+    then stops the shards from starting. The static job's time adds to the longest path, since the
+    shards wait on it. Measure that job too (step 1).
 13. **Merge tiny jobs (private repos).** Each job bills its minutes rounded up, plus its setup
     (measured; GitHub does not document per-job rounding). Put checks under about a minute into one job. This saves money in private repos only. Standard
     hosted runners are free in public repos. Measure billed minutes and wall time before and after.
@@ -227,11 +232,25 @@ any, bumps them is set per repo.
 14. **Cache the install.** Cache the package install. For example, `actions/setup-node` with
     `cache: npm`. Measure the CI step before and after.
 15. **Split the slowest job for wall time.** Use it where minutes are free, as in a public repo.
-    Step 13 saves money, not time. Split the slowest serial job into parallel jobs.
-    A split check proves that each suite runs in exactly one job, for the Windows, Linux and macOS splits. The repo's CI rule names its check.
-16. **Pin every suite in a split-job guard.** The guard must pin each suite's CI step `if:`,
-    `shell:` and `!cancelled()`, with no env override. A repo that found such a gap records the case in its CI rule. A CI step's `if:` names only its own
-    scope flag, or a non-PR event (step 19).
+    Step 13 saves money, not time. Split the slowest serial job into parallel jobs. Try these in
+    order, and measure after each (step 1):
+    (1) Fix a case that is slow for no reason. Read the case times, which decision `per-case-times`
+    keeps for every case.
+    (2) Move a step off the longest job to a job with room. A move adds no setup.
+    (3) Add shards. Each shard repeats the checkout and the setup. Shards past the account's
+    concurrent-job limit queue, so count both first.
+    Stop when another job is about as long as the longest one. Balance the shards by measured
+    seconds: each case, longest first, goes into the lightest shard. A stale time may unbalance the
+    shards, and must never drop a case. With no time table, split by turns, and read each shard's
+    time. Measure again after the merge, and say so when no saving shows. A split check proves that
+    each suite runs in exactly one job, for the Windows, Linux and macOS splits. The repo's CI rule
+    names its check. `snippets.md`, section 21, has the matrix, the balancer and the exactly-once check.
+16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
+    `!cancelled()`, and no env that overrides the scope. It proves that each case runs in exactly one
+    shard, that the shard total equals the number of jobs, and that the rollup needs every shard job.
+    A bad or missing shard value fails. It never runs zero cases in silence. A repo that found such a
+    gap records the case in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
+    event (step 19).
 17. **Slice tests on a slow platform.** On PRs, run a platform-specific test slice. Run the full suite
     in the daily run. A repo may name a platform as slice-only, or keep its slow jobs off push runs. A
     job kept off an event that way carries the guard in a job-level `if:`, because a step-level skip
@@ -439,3 +458,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     (step 21).
 17. Did this run of the skill run `pick_check.py` on the repo (step 22), with each finding fixed or
     recorded? A `missing-test` line is a finding. Any other non-zero exit is unknown.
+18. Does a guard prove that each sharded suite runs each case exactly once (step 16)? n/a with no
+    shards. A sharded suite with no such guard is a no.
+19. For each run kind (draft, ready, merge queue, daily), is the longest job measured over several
+    runs (step 1, `snippets.md`, section 1), and is it split (step 15) or explained? A longest job
+    with one run as its sample, or with no split and no reason, is a no.

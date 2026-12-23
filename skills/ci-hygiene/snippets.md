@@ -9,6 +9,20 @@ gh run view <run-id> --json jobs --jq '
   | sort -rn | head
 ```
 
+Queue and wall seconds of each job, over several runs. Pass the run ids as arguments. One run is one
+sample, so compare the median and the range of each job across runs (SKILL step 1). A job with no start
+or end time is left out. A failed read exits non-zero.
+
+```sh
+for id in "$@"; do
+  printf 'run %s\n' "$id"
+  gh api "repos/<owner>/<repo>/actions/runs/$id/jobs" --paginate --jq '
+    .jobs[] | select(.started_at and .completed_at)
+    | [.name, ((.started_at|fromdate)-(.created_at|fromdate)), ((.completed_at|fromdate)-(.started_at|fromdate))] | @tsv' \
+    || exit 1
+done
+```
+
 Read the billed minutes each week. In this repo, the `user` scope worked for this endpoint. The
 docs name no scope. The endpoint works only for accounts on the enhanced billing platform:
 
@@ -401,3 +415,172 @@ The action reads your suite jobs from your own `.github/workflows/checks.yml`: t
 `all-jobs-passed` needs, except `scope`, `push-skip` and the rollup. Set the `workflow` input when
 the file has another name. A step that scope skips in a suite job does not stop the skip: a narrowed
 PR run that passed still skips the push. A `schedule` or manual run never skips on this action.
+
+## 21. Shard a suite by measured seconds
+
+A matrix runs one job per shard. `fail-fast: false` keeps one red shard from cancelling the others,
+so each shard reports its own cases. Shard jobs have their own checkout and setup; count both (SKILL
+step 15).
+
+```yaml
+jobs:
+  suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {persist-credentials: false}
+      - name: Run this shard
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ strategy.job-total }}
+        run: |
+          case "$SHARD" in ''|*[!0-9]*) echo "bad SHARD: '$SHARD'" >&2; exit 2 ;; esac
+          if [ "$SHARD" -lt 1 ] || [ "$SHARD" -gt "$TOTAL" ]; then echo "SHARD $SHARD is outside 1..$TOTAL" >&2; exit 2; fi
+          # the repo's runner: runs the cases that plan.json gives this shard, and writes each case id it ran to ran-$SHARD.txt
+          ./run-shard plan.json "$SHARD" "ran-$SHARD.txt"
+      - name: Keep the ids this shard ran
+        if: ${{ always() }}
+        uses: actions/upload-artifact@<full-sha>  # v<x>
+        with:
+          name: ran-${{ matrix.shard }}
+          path: ran-${{ matrix.shard }}.txt
+  shard-check:
+    needs: suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<full-sha>  # v5.0.0
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@<full-sha>  # v<x>
+        with: {pattern: ran-*, merge-multiple: true, path: ran}
+      - name: Each case ran once
+        run: |
+          cat ran/*.txt > ran.txt
+          python3 skills/ci-hygiene/shard_check.py cases.txt plan.json ran.txt 3  # 3 = the matrix length
+```
+
+`shard-check` needs every shard job. A failed shard stops it, and the rollup fails on that job. Step 16's
+guard proves that the `3` above equals the matrix length.
+
+Plan the shards from a times file. It holds one JSON line per case per run, with `case` and `s`
+(seconds). Any timer that writes those lines works. A case with no time gets the median of the timed
+cases, so it still gets a shard. A stale time unbalances the shards and drops no case.
+
+```sh
+python3 shard_plan.py cases.txt times.jsonl 3 > plan.json
+```
+
+Why this is a copy: child repos do not get `.github/scripts/touched-tests.py`, the balancer that holds
+this rule (longest first into the lightest shard). This copy is stdlib and takes its own inputs. It is
+a named exception under decision `copied-lists-fail`. No check yet keeps it equal to that file.
+
+```python
+#!/usr/bin/env python3
+"""Split case ids into K shards, longest first into the lightest shard. Stdlib only.
+
+Usage: shard_plan.py CASES TIMES K > plan.json
+CASES: one case id per line. TIMES: JSON lines, one row per case per run, with "case" and "s" (seconds).
+A case with no time gets the median of the timed cases. Every case goes to exactly one shard, so a
+stale time only unbalances the shards. A missing or unreadable file exits non-zero.
+"""
+import heapq
+import json
+import statistics
+import sys
+
+
+def read_cases(path):
+    with open(path, encoding="utf-8") as f:
+        cases = [line.strip() for line in f if line.strip()]
+    if len(set(cases)) != len(cases):
+        raise SystemExit("duplicate case id in %s" % path)
+    return cases
+
+
+def read_times(path):
+    runs = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                row = json.loads(line)
+                runs.setdefault(row["case"], []).append(float(row["s"]))
+    return {case: statistics.median(vals) for case, vals in runs.items()}
+
+
+def plan(cases, times, k):
+    if k < 1:
+        raise SystemExit("K must be 1 or more")
+    fallback = statistics.median(times.values()) if times else 1.0
+    weighted = sorted(((times.get(c, fallback), c) for c in cases), key=lambda w: (-w[0], w[1]))
+    heap = [(0.0, i) for i in range(k)]
+    shards = [[] for _ in range(k)]
+    for weight, case in weighted:
+        load, i = heapq.heappop(heap)
+        shards[i].append(case)
+        heapq.heappush(heap, (load + weight, i))
+    return [sorted(s) for s in shards]
+
+
+if __name__ == "__main__":
+    cases_path, times_path, k = sys.argv[1], sys.argv[2], int(sys.argv[3])
+    json.dump({"shards": plan(read_cases(cases_path), read_times(times_path), k)}, sys.stdout, indent=1)
+    print()
+```
+
+The exactly-once check reads the cases, the plan and the ids the jobs ran. It fails on a case that
+runs zero or two times, on an empty shard, and on a shard total that differs from the job count.
+
+```python
+#!/usr/bin/env python3
+"""Exactly-once check for a split. Stdlib only. Exits 0 only when every line passes.
+
+Usage: shard_check.py CASES PLAN RAN JOBS
+CASES: one case id per line. PLAN: the planner's JSON. RAN: the case ids the jobs reported, one per
+line, joined from every job. JOBS: the number of shard jobs the workflow started.
+"""
+import collections
+import json
+import sys
+
+
+def read_lines(path):
+    with open(path, encoding="utf-8") as f:
+        return [line.strip() for line in f if line.strip()]
+
+
+def main(cases_path, plan_path, ran_path, jobs):
+    cases = read_lines(cases_path)
+    with open(plan_path, encoding="utf-8") as f:
+        shards = json.load(f)["shards"]
+    ran = read_lines(ran_path)
+    problems = []
+    if len(shards) != jobs:
+        problems.append("shard total %d is not the job count %d" % (len(shards), jobs))
+    for i, shard in enumerate(shards, 1):
+        if not shard:
+            problems.append("shard %d holds no case" % i)
+    planned = collections.Counter(c for shard in shards for c in shard)
+    ran_count = collections.Counter(ran)
+    for case in cases:
+        if planned[case] != 1:
+            problems.append("planned %d times: %s" % (planned[case], case))
+        if ran_count[case] != 1:
+            problems.append("ran %d times: %s" % (ran_count[case], case))
+    for case in sorted(set(ran) - set(cases)):
+        problems.append("ran but not in the case list: %s" % case)
+    for line in problems:
+        print("FAIL " + line)
+    if not problems:
+        print("PASS %d cases, each in one shard and run once, %d shards" % (len(cases), jobs))
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])))
+```
+
+Tested on a 10-case sample with 3 shards: the check prints PASS. The same run with one case left out of
+RAN prints `FAIL ran 0 times: <case>` and exits 1. A shard count of 4 against 3 jobs also fails.
