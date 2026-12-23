@@ -629,7 +629,7 @@ echo "suites=$suites" >> "$GITHUB_OUTPUT"
 # through that action. checks.yml reads pr_full in each heavy job's if and in the rollup's scope-skips, and passes the rollup, the queue-deferred
 # marker and ci-done on a draft only when draft_unqueued is "false": on a queued base the draft run is the one run before the queue (owner, 18:49 CST
 # Dec 13, 2026). The daily skips nothing on a queue run's pass: it is the full run that feeds stable (owner, 01:18 CST Dec 14 2026).
-# A lone copy of this script (merge/merge.py --express, merge/combine_train.py) has no sibling file, and the case below answers for no queue.
+# A lone copy of this script (merge/combine_train.py) has no sibling file, and the case below answers for no queue.
 if ! stage=$(BASE_REF="${BASE_REF:-main}" bash "$root/actions/queue-scope/queue-scope.sh" stage 2>/dev/null); then
   case "${EVENT:-}:${DRAFT:-}" in
     pull_request:true) stage=$'pr_full=false\ndraft_unqueued=true' ;;

@@ -1734,28 +1734,17 @@ class ShallowMain(unittest.TestCase):
         self.assertEqual(sh(self.shallow, "git", "rev-parse", "refs/heads/main"), main_before, "main moved")
 
 
-class ClaudeMdFlag(Env):
-    """A CLAUDE.md change is flagged and only reported (decision claude-md-change-is-flagged).
-    After a merge, one line per changed rule file (CLAUDE.md, .claude/CLAUDE.md, each file under output-styles/). Never a hold.
+class PageRepublishLine(Env):
+    """The lines a merge prints after it lands. A change to a rule file prints none, because nobody acts on that line. A change to
+    the waiting page prints one republish line (exact path skills/waiting-page/page.html).
 
     The PR's own paths come from git, in the merge worktree and before host.merge: `git diff --name-only <base_ref>...<sha>`
-    (three dots: the PR's changes, not the base's). Not `gh pr view --json files`: FakeHost has no such read. Not the merge commit's first
-    parent: under the rebase method it sees one commit. Fixtures are real commits on feat, so most cases need no stub.
-    The cases pin the printed lines only. Paths are literal "/" strings: git prints "/" on Windows too.
+    (three dots: the PR's changes, not the base's). Fixtures are real commits on feat, so most cases need no stub.
+    Paths are literal "/" strings: git prints "/" on Windows too.
 
-    Edge cases:
-    - A rename is a change to both paths: the old path is flagged too, and git's default rename detection hides it.
-    - The timeout seam: `merge.sh` is patched for the one `git diff` call whose args hold a `...` range (the PR-paths
-      read). Any other call goes to the real `sh`. A case that never reaches that call fails, so a changed read cannot pass blind.
-    - The match is case-insensitive on the whole rule-file path; the line prints the path as git names it.
-    - The waiting-page line (exact path skills/waiting-page/page.html) reads the same PR paths and uses the same seams. Its cases
-      come after the rule-file cases, at the end of the class. A read that fails prints an UNKNOWN line that names page.html, never silence."""
-
-    def line(self, path):
-        return f"merge: #7 changes {path}, a rule file every session loads."
-
-    def flags(self, out):
-        return [l for l in out.splitlines() if "a rule file every session loads" in l]
+    The read-failure seam: `merge.sh` is patched for the one `git diff` call whose args hold a `...` range (the PR-paths read). Any
+    other call goes to the real `sh`. A case that never reaches that call fails, so a changed read cannot pass blind. A read that
+    fails prints an UNKNOWN line that names page.html, never silence."""
 
     def on_main(self, path, text):
         """Main gains a commit, pushed from the other clone, that the PR branch does not hold."""
@@ -1774,57 +1763,16 @@ class ClaudeMdFlag(Env):
             put(os.path.join(o, path), text)
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "pr: rule files"); sh(o, "git", "push", "-q", "origin", "feat")
 
-    def assert_flagged(self, rc, out, *paths):
-        """The merge landed first, so a red here means only that a flag line is wrong or missing. Then: one line per path,
-        and every flag line comes after the merged-as line."""
+    def assert_merged(self, rc, out):
+        """The merge landed, so a red after this means only that a printed line is wrong or missing."""
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertCountEqual(self.flags(out), [self.line(p) for p in paths], out)
-        lines = out.splitlines()
-        merged_at = [i for i, l in enumerate(lines) if l.startswith("merge: #7 merged as ")]
-        self.assertEqual(len(merged_at), 1, out)
-        self.assertTrue(all(i > merged_at[0] for i, l in enumerate(lines) if "a rule file every session loads" in l), out)
 
-    def test_a_merged_pr_that_adds_claude_md_is_flagged_after_the_merged_as_line(self):
+    def test_a_merged_pr_that_changes_claude_md_prints_no_rule_file_line(self):
         self.pr_writes({"CLAUDE.md": "new rules\n"})
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")
-
-    def test_a_merged_pr_that_edits_a_claude_md_already_on_main_is_flagged(self):
-        self.on_main("CLAUDE.md", "rules\n")  # the owner's fear: an edit to the file main already holds
-        # an added line, not a replaced one: the silent-undo scan reads a replaced line as an undo of the commit that wrote it
-        self.pr_writes({"CLAUDE.md": "rules\nand one more rule\n"}, sync_main=True)
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")
-
-    def test_each_changed_rule_file_gets_its_own_line(self):
-        self.pr_writes({".claude/CLAUDE.md": "project rules\n", "output-styles/a.md": "a\n", "output-styles/sub/b.md": "b\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, ".claude/CLAUDE.md", "output-styles/a.md", "output-styles/sub/b.md")
-
-    def test_a_pr_that_changes_none_of_them_prints_no_line(self):
-        rc, out = self.run_merge("7", "--confirm")  # the fixture PR adds docs/decisions/second.md only
-        self.assert_flagged(rc, out)
-
-    def test_a_near_miss_path_is_not_flagged(self):
-        self.pr_writes({"CLAUDE.md": "rules\n", "CLAUDE.md.bak": "x\n", "output-styles.md": "x\n", "notes/output-styles/x.md": "x\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")  # only the exact paths of the ruling
-
-    def test_a_rule_file_that_only_main_changed_is_not_flagged(self):
-        self.on_main("CLAUDE.md", "main's own change\n")  # the PR never touches it; it reaches the head only by the sync merge
-        self.pr_writes({".claude/CLAUDE.md": "pr rules\n"}, sync_main=True)
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, ".claude/CLAUDE.md")
-
-    def test_the_flag_never_holds_the_merge(self):
-        self.pr_writes({"CLAUDE.md": "rules\n", ".claude/CLAUDE.md": "rules\n", "output-styles/a.md": "a\n"})
-        asked = unittest.mock.patch("builtins.input", side_effect=AssertionError("the merge asked for input"))
-        asked.start(); self.addCleanup(asked.stop)
-        rc, out = self.run_merge("7", "--confirm")  # no extra flag, no extra word
-        self.assertEqual(self.host.waits, [], out)  # no wait under the lock: the head is green, and its claim-only commit counts as green
-        self.assertFalse(self.lock_ref(), out)
-        self.assert_flagged(rc, out, "CLAUDE.md", ".claude/CLAUDE.md", "output-styles/a.md")
+        self.assert_merged(rc, out)
+        self.assertEqual([l for l in out.splitlines() if "a rule file every session loads" in l], [], "a CLAUDE.md change still prints the rule-file line\n" + out)
 
     def pr_renames(self, moves):
         """Main holds each old path first. The PR merges main, then renames each (old, new), or deletes old when new is None. Same text, so git sees a rename."""
@@ -1845,24 +1793,9 @@ class ClaudeMdFlag(Env):
             sh(o, "git", "commit", "-qm", "pr: move")
         sh(o, "git", "push", "-q", "origin", "feat")
 
-    def test_a_rename_out_of_output_styles_flags_the_old_path(self):  # F1: --name-only names the new path only
-        self.pr_renames([("output-styles/x.md", "docs/x.md")])
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "output-styles/x.md")  # docs/x.md is no rule file
-
-    def test_a_rename_into_claude_md_flags_the_new_path(self):
-        self.pr_renames([("docs/y.md", "CLAUDE.md")])
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")  # docs/y.md is no rule file
-
-    def test_a_rename_away_from_claude_md_flags_the_old_path(self):  # F1: a moved CLAUDE.md
-        self.pr_renames([("CLAUDE.md", "docs/c.md")])
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")
-
     def unreadable(self, fail):
         """Patch merge.sh so the PR-paths read fails: `fail(args)` returns (rc, text) or raises. -> the list of args it saw.
-        Only the `--name-only` diff with a `...` range and no pathspec is the PR-paths read (merge.py, the rule-file check's read). The head-config read is
+        Only the `--name-only` diff with a `...` range and no pathspec is the PR-paths read (merge.py, the page line's read). The head-config read is
         `--name-status`, and the section read (section_clash, `-- tests/guard`) is scoped, so both run for real."""
         real_sh, seen = merge.sh, []
         def stub(args, cwd=None, input=None, env=None, stdout_only=False, **kw):  # kw: other sh calls of the run pass more keywords (boot_stamp passes timeout on macOS); the real sh takes them
@@ -1874,71 +1807,25 @@ class ClaudeMdFlag(Env):
         patch.start(); self.addCleanup(patch.stop)
         return seen
 
-    def assert_check_could_not_run(self, rc, out, seen):
-        """The merge landed (rc 0, merged, lock free) and one line after the merged-as line says the check could not run."""
-        self.assertTrue(seen, "the PR-paths read never ran, so the stub did nothing")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        self.assertFalse(self.lock_ref(), out)
-        self.assertEqual(self.flags(out), [], out)  # an unread diff names no file
-        lines = out.splitlines()
-        said = [i for i, l in enumerate(lines) if l.startswith("merge: #7 ") and "the rule-file check could not run" in l]
-        merged_at = [i for i, l in enumerate(lines) if l.startswith("merge: #7 merged as ")]
-        self.assertEqual((len(said), len(merged_at)), (1, 1), out)
-        self.assertGreater(said[0], merged_at[0], out)
-
-    def test_a_timeout_on_the_changed_paths_read_still_merges_and_says_the_check_could_not_run(self):  # F2
-        self.pr_writes({"CLAUDE.md": "rules\n"})
-        def slow(args):
-            raise subprocess.TimeoutExpired(args, 1)
-        seen = self.unreadable(slow)
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_check_could_not_run(rc, out, seen)
-
-    def test_a_failed_changed_paths_read_still_merges_and_says_the_check_could_not_run(self):
-        self.pr_writes({"CLAUDE.md": "rules\n"})
-        seen = self.unreadable(lambda args: (128, "fatal: bad revision"))
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_check_could_not_run(rc, out, seen)
-
-    def test_a_non_ascii_name_under_output_styles_is_flagged_with_its_real_name(self):  # git quotes it: "output-styles/caf\303\251.md"
-        self.pr_writes({"output-styles/café.md": "a\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "output-styles/café.md")
-
     @windows_slice
-    def test_a_name_outside_cp1252_on_a_piped_stdout_still_flags_and_runs_every_step_after_the_merge(self):  # N1: say() raises after the merge landed
-        cfg = dict(CONFIG, merge=dict(CONFIG["merge"], afterMerge=["echo ran > after.txt"]))
+    def test_a_name_outside_cp1252_on_a_piped_stdout_still_prints_and_runs_every_step_after_the_merge(self):  # N1: say() raises after the merge landed
+        cfg = dict(CONFIG, merge=dict(CONFIG["merge"], afterMerge=["echo ran > after.txt # 日本"]))  # the afterMerge line echoes its command
         sh(self.other, "git", "checkout", "-q", "main"); put(os.path.join(self.other, ".github/stamp.json"), json.dumps(cfg))
         sh(self.other, "git", "commit", "-qam", "cfg"); sh(self.other, "git", "push", "-q", "origin", "main")
         sh(self.co, "git", "pull", "-q", "--ff-only")
         head_takes_base(self)
-        self.pr_writes({"output-styles/日本.md": "a\n"})  # not in cp1252, unlike café
         pipe = PipeOut()
         try:
             rc, out = self.run_merge("7", "--confirm", stdout=pipe)
         except UnicodeEncodeError as e:
             self.fail(f"the run died with a traceback after the merge landed: {e}")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(getattr(self.host, "merged", False), out)
-        flags = self.flags(out)
-        self.assertEqual(len(flags), 1, out)  # one line, in any escaped form: only that it names the file
-        self.assertTrue("output-styles/" in flags[0] and ".md" in flags[0], out)
+        self.assert_merged(rc, out)
+        self.assertEqual(len([l for l in out.splitlines() if l.startswith("merge: afterMerge ")]), 1, out)
         self.assertIn("日本".encode("utf-8"), pipe.buffer.getvalue(), "the name reaches the pipe as real UTF-8, not a backslash escape (decision one-utf8-stream-function)")
         self.assertEqual(sh(self.co, "git", "rev-parse", "main"), sh(self.co, "git", "rev-parse", "origin/main"), out)  # ff_main ran
         self.assertTrue(os.path.exists(os.path.join(self.co, "after.txt")), out)  # afterMerge ran
         self.assertNotIn("refs/heads/feat", self.refs(), out)  # cut_branch ran
         self.assertFalse(self.lock_ref(), out)
-
-    def test_a_lower_case_root_claude_md_is_flagged(self):  # Windows loads claude.md as CLAUDE.md
-        self.pr_writes({"claude.md": "rules\n", "docs/claude.md": "x\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "claude.md")  # docs/claude.md is no rule file
-
-    def test_the_other_rule_file_paths_match_without_case_too(self):
-        self.pr_writes({".Claude/claude.md": "rules\n", "Output-Styles/A.md": "a\n", "notes/Output-Styles/b.md": "b\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, ".Claude/claude.md", "Output-Styles/A.md")
 
     PAGE_PATH = "skills/waiting-page/page.html"
     # Decision page-stale-publish: each repo's page writer republishes its own page. The merging session republishes only its
@@ -1959,7 +1846,7 @@ class ClaudeMdFlag(Env):
     def test_a_merged_pr_that_changes_the_page_prints_one_republish_line_after_the_merged_as_line(self):
         self.pr_writes({self.PAGE_PATH: "<!doctype html>\n"})
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out)  # the merge landed; page.html is no rule file, so no rule-file line
+        self.assert_merged(rc, out)
         self.assertEqual(self.page_flags(out), [self.PAGE_LINE], "the republish line is missing, doubled or worded otherwise\n" + out)
         self.assertEqual(self.page_unknowns(out), [], "the diff was readable, so no UNKNOWN line\n" + out)
         lines = out.splitlines()
@@ -1969,7 +1856,7 @@ class ClaudeMdFlag(Env):
     def test_a_pr_that_changes_only_other_files_of_the_page_skill_prints_no_line_for_the_page(self):
         self.pr_writes({"skills/waiting-page/SKILL.md": "# waiting page\n", "docs/notes.md": "x\n"})
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out)  # the merge landed first, so the absence below is a read that ran and found no page.html
+        self.assert_merged(rc, out)  # the merge landed first, so the absence below is a read that ran and found no page.html
         self.assertEqual(self.page_flags(out), [], "a diff without page.html printed a republish line\n" + out)
         self.assertEqual(self.page_unknowns(out), [], "a diff that was read printed an UNKNOWN line for page.html\n" + out)
 
@@ -1977,7 +1864,9 @@ class ClaudeMdFlag(Env):
         self.pr_writes({self.PAGE_PATH: "<!doctype html>\n"})
         seen = self.unreadable(lambda args: (128, "fatal: bad revision"))
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_check_could_not_run(rc, out, seen)  # the merge landed; the rule-file line for the unread diff is the existing one
+        self.assertTrue(seen, "the PR-paths read never ran, so the stub did nothing")
+        self.assert_merged(rc, out)
+        self.assertFalse(self.lock_ref(), out)
         self.assertEqual(self.page_flags(out), [], "an unread diff printed a republish line for a file it never read\n" + out)
         unknown = self.page_unknowns(out)
         self.assertEqual(len(unknown), 1, "an unread diff must print one UNKNOWN line that names page.html\n" + out)
@@ -1987,33 +1876,27 @@ class ClaudeMdFlag(Env):
 
     def test_a_near_miss_of_the_page_path_prints_no_line_for_the_page(self):
         self.pr_writes({"other/page.html": "x\n", "skills/waiting-page/page.html.bak": "x\n",
-                        "skills/waiting-page/page.htm": "x\n", "CLAUDE.md": "rules\n"})
+                        "skills/waiting-page/page.htm": "x\n"})
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out, "CLAUDE.md")  # the control: the same diff was read, and its rule file is flagged
+        self.assert_merged(rc, out)
         self.assertEqual(self.page_flags(out), [], "a near-miss path printed a republish line\n" + out)
         self.assertEqual(self.page_unknowns(out), [], "a near-miss path printed an UNKNOWN line for page.html\n" + out)
 
     def test_a_pr_that_renames_the_page_away_still_prints_the_republish_line(self):
         self.pr_renames([(self.PAGE_PATH, "docs/old-page.md")])  # --no-renames lists the old path as a removal, so the line still prints
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out)  # the merge landed; neither path is a rule file
+        self.assert_merged(rc, out)
         self.assertEqual(self.page_flags(out), [self.PAGE_LINE], "a rename away from page.html printed no republish line\n" + out)
 
     def test_a_pr_that_deletes_the_page_still_prints_the_republish_line(self):
         self.pr_renames([(self.PAGE_PATH, None)])
         rc, out = self.run_merge("7", "--confirm")
-        self.assert_flagged(rc, out)  # the merge landed; no rule file moved
+        self.assert_merged(rc, out)
         self.assertEqual(self.page_flags(out), [self.PAGE_LINE], "a deletion of page.html printed no republish line\n" + out)
 
 SCOPE_SCRIPT = os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh")  # the real script: the one home of which jobs read which paths
 GUARD_INPUTS = os.path.join(HERE, "..", ".github", "guard-inputs.txt")  # the real list ci-scope.sh reads for windows_guard; an empty or missing list turns it on
 GUARD_SET = os.path.join(HERE, "..", "hooks", "guard-set.txt")  # the real list ci-scope.sh's guard arm reads; an empty or missing list turns every flag on
-def scope_line(name):
-    """The words of ci-scope.sh's `NAME="..."` line (JOBS, LINTS, ALL). A fixture that fakes the script's flags takes its names here, so it cannot drift from the script."""
-    with open(SCOPE_SCRIPT, encoding="utf-8") as f:
-        m = re.search(r'^%s="([^"]*)"' % name, f.read(), re.M)
-    return m.group(1) if m else ""
-
 CHECKS_YML = ("name: checks\non: pull_request\njobs:\n"  # `checks` comes last: a test that appends steps puts them in `checks`, the last job
              "  checks-merge-install:\n    runs-on: ubuntu-latest\n    steps:\n"
              "      - name: Merge install suite\n        run: python3 hooks/x.py\n"
@@ -2043,7 +1926,7 @@ sys.exit(1 if os.path.exists(path) and "BROKEN" in open(path, encoding="utf-8").
 
 class ScopedRepo:
     """The fixture for a repo whose CI is the real ci-scope.sh and a checks workflow. scoped() puts them on main, and feat then holds
-    main's tip. on() commits a file set to a branch. SmallBaseMove and ExpressPath both use these: neither copies them."""
+    main's tip. on() commits a file set to a branch. A class that needs that repo mixes this in and copies nothing."""
 
     def scoped(self, workflow=CHECKS_YML, scope=True, name="checks.yml"):
         """Main and feat both gain the CI files, the workflow under the file name `name`; feat then holds main's tip."""
@@ -2073,40 +1956,6 @@ class ScopedRepo:
         for path, text in files.items():
             (put_lf if path.endswith(".sh") else put)(os.path.join(o, path), text)  # bash reads a CRLF script as a bad option on Windows
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", f"{branch} moves"); sh(o, "git", "push", "-q", "origin", branch)
-
-    def scope_run(self, branch="feat", head_ref="", base=False):
-        """Run a ci-scope.sh against `branch` as the express check runs it: EVENT, BASE_SHA, HEAD_REF and GITHUB_OUTPUT set, in the other
-        checkout at branch. base=True runs origin/main's copy, the one the classifier reads; base=False runs the copy at branch.
-        -> (exit code, {flag: value}). This is the fixture's own proof, read before any case relies on it."""
-        o = self.other
-        sh(o, "git", "fetch", "-q", "origin")
-        sh(o, "git", "checkout", "-q", "--detach", f"origin/{branch}")
-        script = os.path.join(o, ".github/scripts/ci-scope.sh")
-        if base:
-            script = os.path.join(self.t, "base-ci-scope.sh")
-            put_lf(script, sh(o, "git", "show", "origin/main:.github/scripts/ci-scope.sh") + "\n")
-        out_file = os.path.join(self.t, "scope.out")
-        if os.path.exists(out_file):
-            os.remove(out_file)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
-        env.update(EVENT="pull_request", BASE_SHA=sh(o, "git", "rev-parse", "origin/main"), HEAD_REF=head_ref, GITHUB_OUTPUT=out_file)
-        r = subprocess.run([merge.resolve_program("bash", env), script], cwd=o, env=env, capture_output=True, text=True, timeout=120)
-        flags = {}
-        if os.path.exists(out_file):
-            with open(out_file, encoding="utf-8") as f:
-                flags = dict(l.strip().split("=", 1) for l in f if "=" in l)
-        return r.returncode, flags
-
-    @staticmethod
-    def turned_on(flags):
-        """The job and suite flags that are on, counted by merge.flags_on. mutation_report is set only for a batch branch, and pr_full
-        is inverse (true means a full run, so it reads on for every normal PR): both are skipped."""
-        return merge.flags_on(flags, "mutation_report", "pr_full")
-
-    @staticmethod
-    def lints_on(flags):
-        """The lint_* flags that are on."""
-        return sorted(k for k, v in flags.items() if k.startswith("lint_") and v != "false")
 
 class SmallBaseMove(ScopedRepo, Env):
     """The base-move cases under the per-lane merge (act 4, owner 09:48 CST Nov 12): a conflicting base is refused, a merge-tree read that
@@ -2753,24 +2602,18 @@ class CutLanes(Env):
             return self.go()
 
     def test_a_failed_dropped_lane_read_refuses_and_claims_nothing(self):
-        # c110: the check that guards the lane's files fails closed.
+        # c110: the check that guards the lane's files fails closed, and no flag lifts it, so a lane never loses files on an unread check.
         lane_batch(self, "lane1", "lane2")
         feat = self.head("feat")
         rc, out = self.unreadable_lane_log()
         self.assertEqual(rc, 1, out)
-        self.assertIn("--undo-check-unknown-ok", out)
+        self.assertIn("the dropped-lane check could not read", out)
+        self.assertNotIn("--undo-check-unknown-ok", out)
+        self.assertIn("No override lifts this refusal", out)
         self.assertNotIn("merged as", out)
         self.assertEqual(self.claims("feat"), 0)
         self.assertEqual(self.head("feat"), feat)
         self.assertFalse(self.lock_ref())
-
-    def test_a_failed_dropped_lane_read_names_its_flag_not_the_no_override_line(self):
-        # the reason flag lifts this stop, so the line that no override lifts is false here (plan row merge:dropped-lane-unread)
-        lane_batch(self, "lane1", "lane2")
-        rc, out = self.unreadable_lane_log()
-        self.assertEqual(rc, 1, out)
-        self.assertIn("--undo-check-unknown-ok", out)
-        self.assertNotIn("No override lifts this refusal", out)
 
     def test_a_dropped_lane_refusal_no_flag_lifts_still_says_no_override(self):
         # a revert that drops a lane is lifted by no flag, so the stop keeps the line (plan row merge:dropped-lane-reverted)
@@ -2795,39 +2638,6 @@ class CutLanes(Env):
         self.assertEqual(rc, 1, out)
         self.assertIn("git merge-base failed", out)
         self.assertEqual(self.claims("feat"), 0)
-
-    @contextlib.contextmanager
-    def first_lane_log_fails(self):
-        """Only the first git log that reads the batch's merge commits fails: the dropped-lane check's read. Later reads answer."""
-        real, n = merge.sh, {}
-        def first_fails(args, *a, **k):
-            if "log" in args and any("%x01" in a for a in args):
-                run = len(self.run_texts)  # each run's first read fails, as a run of its own would see it
-                n[run] = n.get(run, 0) + 1
-                if n[run] == 1:
-                    return 128, "fatal: bad revision"
-            return real(args, *a, **k)
-        with unittest.mock.patch.object(merge, "sh", first_fails):
-            yield
-
-    def test_the_reason_flag_lifts_a_failed_dropped_lane_read_and_logs_it(self):
-        lane_batch(self, "lane1", "lane2")
-        with self.first_lane_log_fails():
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", "octopus read it")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("dropped-lane check UNKNOWN", out)  # the scope: the check is the one unread
-        self.assertIn("--undo-check-unknown-ok, reason: octopus read it", out, "the lift is logged with its flag and reason")
-        self.assertNotIn("Owner override", out, "a reason flag Claude types is not an owner override")
-
-    def test_a_failed_dropped_lane_refusal_names_a_reason_flag_not_the_owner(self):
-        lane_batch(self, "lane1", "lane2")
-        rc, out = self.unreadable_lane_log()
-        self.assertEqual(rc, 1, out)
-        named = [l for l in out.splitlines() if "--undo-check-unknown-ok" in l]
-        self.assertTrue(named, "the refusal names the flag")
-        for line in named:
-            self.assertNotIn("owner", line, "the refusal does not name the owner as who types the flag")
-            self.assertIn("reason flag", line)
 
     # The local side of a lane: a local branch at a lane tip, and its worktree, go with the lane when the batch took it in.
     def local_branch(self, branch, sha, tree=None):
@@ -3042,9 +2852,9 @@ class BaseAware(Env):
             if "fetch" in a:
                 self.fetches.append((len(self.host.waits), a))
             return real_git(cwd, *a, **k)
-        def undo(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
+        def undo(wt, base_ref, pr_body="", run_state=None, retire_head=None):
             self.undo_bases.append(base_ref)
-            return real_undo(wt, base_ref, unknown_ok, pr_body, run_state, retire_head)
+            return real_undo(wt, base_ref, pr_body, run_state, retire_head)
         for name, fn in (("node_stamp", stamp), ("git", git), ("undo_check", undo)):
             p = unittest.mock.patch.object(merge, name, fn); p.start(); self.addCleanup(p.stop)
 
@@ -3907,7 +3717,7 @@ class CloseKeywordReason(Env):
     """A reason flag's reason lands in the merge commit (lift_message), and GitHub closes an issue that a commit names after a closing keyword.
     So a reason with a closing keyword before an issue ref is refused, after argparse and before the lock, any host read and any write.
     The refusal gives the reword example and never prints the closing form. A closing word before an issue URL is refused the same way. A keyword with no ref or URL right after it is allowed."""
-    FLAGS = ("--base-red-ok", "--undo-check-unknown-ok")
+    FLAGS = ("--base-red-ok",)
     NINE = ("close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved")
     REFUSED = ([f"{word} #2390" for word in NINE]
                + ["FiXeS #2390", "CLOSED #2390", "rEsOlVeS #2390", "fixes: #2390", "fixes:#2390", "fixes#2390", "Resolves:   #2390",
@@ -3950,26 +3760,14 @@ class CloseKeywordReason(Env):
     def test_close_keyword_base_red_ok_refuses_each_closing_form_before_the_host_read(self):
         self.refused_each("--base-red-ok", self.REFUSED)
 
-    def test_close_keyword_undo_check_unknown_ok_refuses_each_closing_form_before_the_host_read(self):
-        self.refused_each("--undo-check-unknown-ok", self.REFUSED)
-
     def test_close_keyword_base_red_ok_refuses_each_closing_issue_url_before_the_host_read(self):
         self.refused_each("--base-red-ok", self.REFUSED_URL)
-
-    def test_close_keyword_undo_check_unknown_ok_refuses_each_closing_issue_url_before_the_host_read(self):
-        self.refused_each("--undo-check-unknown-ok", self.REFUSED_URL)
 
     def test_close_keyword_base_red_ok_refused_reason_takes_no_lock_and_writes_nothing(self):
         self.refusal_writes_nothing("--base-red-ok")
 
-    def test_close_keyword_undo_check_unknown_ok_refused_reason_takes_no_lock_and_writes_nothing(self):
-        self.refusal_writes_nothing("--undo-check-unknown-ok")
-
     def test_close_keyword_base_red_ok_refused_issue_url_takes_no_lock_and_writes_nothing(self):
         self.refusal_writes_nothing("--base-red-ok", "fixes https://github.com/o/r/issues/2390")
-
-    def test_close_keyword_undo_check_unknown_ok_refused_issue_url_takes_no_lock_and_writes_nothing(self):
-        self.refusal_writes_nothing("--undo-check-unknown-ok", "fixes https://github.com/o/r/issues/2390")
 
     def reaches_host_read(self, *flag_reasons):
         """A run with these flag and reason pairs is not refused, so it reaches the PR's state read. The caller sets the PR CLOSED, so the run stops on the CLOSED line."""
@@ -3979,7 +3777,7 @@ class CloseKeywordReason(Env):
         self.assertIn("CLOSED", err, "the run did not reach the PR's state read")
         self.assertNotRegex(err, r"(?i)reword", "an allowed reason got the reword refusal")
 
-    def test_close_keyword_allowed_reasons_reach_the_host_read_for_both_flags(self):
+    def test_close_keyword_allowed_reasons_reach_the_host_read(self):
         # the controls: a reason with no closing form before a ref is not refused, so the run goes on to read the PR, which is CLOSED here
         self.host.pr_state = "CLOSED"
         for flag in self.FLAGS:
@@ -4072,13 +3870,14 @@ class GhHalf(Env):
         self.assertIn("PUT pulls/7/merge", self.calls(), "the red main refused the merge call (ruling Q5 v)")
 
     def red_main_then_merge(self, *flags, unreadable=False):
-        """Main's latest run is red, the flags go on the --confirm, and the merge call is the fake gh's. -> (rc, out, fields of each merge call)."""
+        """Main's latest run is red, or its read is unknown when `unreadable`. The flags go on the --confirm, and the merge call is the fake
+        gh's. -> (rc, out, fields of each merge call)."""
         push_base(self, {".github/workflows/checks.yml": MAIN_WORKFLOW})
         self.proven_parent()  # the merge the tool makes on the head reads its proof on the lane's head, which the fake gh must know
         self.set(base_runs=[main_run(901, "failure")], base_jobs={"901": [main_job("scope", "success"), main_job("checks", "failure", 20)]})
         with contextlib.ExitStack() as stack:
             if unreadable:
-                stack.enter_context(UnknownOverride.unreadable(self))
+                stack.enter_context(unittest.mock.patch.object(merge.Host, "base_state", return_value=("unknown", "the read timed out")))
             rc, out = self.run_merge("7", "--confirm", *flags, host=self.gh_host())
         return rc, out, self.gh_state("merge_fields") or []
 
@@ -4089,18 +3888,16 @@ class GhHalf(Env):
         self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
         self.assertNotIn("Reason flag: --base-red-ok", fields[0].get("commit_message", ""), "a red main lift is written into the merge commit message (ruling Q5 v)")
 
-    def test_each_lift_writes_its_own_line_into_the_merge_commit_message(self):
-        # both flags are given on a red main, and an unreadable history. --base-red-ok lifts nothing there, because a PR merges onto a red main
-        # (ruling Q5 v), so only the undo flag lifts a check and writes its line
-        rc, out, fields = self.red_main_then_merge("--base-red-ok", "this batch carries the checks fix", "--undo-check-unknown-ok", "octopus read it", unreadable=True)
+    def test_a_lift_writes_its_line_into_the_merge_commit_message(self):
+        # an unknown base read is what --base-red-ok lifts, so its reason goes into the merge call that gh sends
+        rc, out, fields = self.red_main_then_merge("--base-red-ok", "this batch carries the checks fix", unreadable=True)
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
-        self.assertIn("commit_message", fields[0], "the undo lift is written into the merge commit message")
-        self.assertEqual(set(fields[0]["commit_message"].splitlines()), {"Reason flag: --undo-check-unknown-ok: octopus read it"})
+        self.assertEqual(fields[0].get("commit_message", "").splitlines(), ["Reason flag: --base-red-ok: this batch carries the checks fix"])
 
-    def test_no_commit_message_when_the_flags_lift_no_check(self):
-        # the flags are given, but the base is green and the history readable: nothing is lifted, so GitHub's default message stays
-        rc, out = self.run_merge("7", "--confirm", "--base-red-ok", "not needed here", "--undo-check-unknown-ok", "not needed here", host=self.gh_host())
+    def test_no_commit_message_when_the_flag_lifts_no_check(self):
+        # the flag is given, but the base is green: nothing is lifted, so GitHub's default message stays
+        rc, out = self.run_merge("7", "--confirm", "--base-red-ok", "not needed here", host=self.gh_host())
         self.assertEqual(rc, 0, out)
         fields = self.gh_state("merge_fields") or []
         self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
@@ -4112,34 +3909,6 @@ class GhHalf(Env):
         fields = self.gh_state("merge_fields") or []
         self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
         self.assertNotIn("commit_message", fields[0], "no flag was given, so the merge carries no commit message")
-
-    def test_the_dropped_lane_lift_is_written_into_the_merge_commit_message(self):
-        # the dropped-lane check's read is lifted by the same flag, so its line goes into the merge call too
-        lane_batch(self, "lane1", "lane2")
-        with CutLanes.first_lane_log_fails(self):
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", "octopus read it", host=self.gh_host())
-        self.assertEqual(rc, 0, out)
-        self.assertIn("dropped-lane check UNKNOWN", out)  # the scope: the lift happened
-        fields = self.gh_state("merge_fields") or []
-        self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
-        self.assertIn("commit_message", fields[0], "the dropped-lane lift is written into the merge commit message")
-        self.assertEqual(set(fields[0]["commit_message"].splitlines()), {"Reason flag: --undo-check-unknown-ok: octopus read it"})
-
-    def test_a_silent_undo_read_the_merge_run_lifts_by_the_reason_flag_is_written_into_the_merge_commit_message(self):
-        # The claim run reads the history and stops. The merge run's first read cannot read the history, and the flag lifts it. The
-        # merge run's read after the wait is the memo, not a second read, so this first read is the one that lifts: its line is the one the
-        # merge call must carry.
-        reason = "history read by hand after the wait"
-        with UnknownOverride.unreadable_read(self, run=1, read=1):
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", reason, host=self.gh_host())
-        self.assertEqual(rc, 0, out)
-        self.assertIn("pushed to feat", out, "the claim run stopped at its claim")
-        # the merge run calls undo_check twice; the memo keeps the Unknown, so both calls say the lift. The commit message holds it once.
-        self.assertEqual(self.per_run_count(f"--undo-check-unknown-ok, reason: {reason}"), [0, 2], "the lift is logged by the merge run's two undo_check calls")
-        fields = self.gh_state("merge_fields") or []
-        self.assertEqual(len(fields), 1, "the merge call was sent once, so the fields below are its")
-        self.assertIn("commit_message", fields[0], "the lift of the merge run's read is written into the merge commit message")
-        self.assertEqual(set(fields[0]["commit_message"].splitlines()), {f"Reason flag: --undo-check-unknown-ok: {reason}"})
 
     def test_open_pulls_lists_the_open_pr_heads_past_ghs_default_of_30(self):
         # A list read stops at its first page (30 rows by default) unless it asks for 100 a page and every page. A head past row 30 would be missed.
@@ -5697,9 +5466,9 @@ class GhHalf(Env):
         self.set(draft=True)
         before = self.refs()
         real, seen = merge.undo_check, []
-        def spy(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
+        def spy(wt, base_ref, pr_body="", run_state=None, retire_head=None):
             seen.append((base_ref, sh(wt, "git", "rev-parse", "HEAD")))  # the check runs on the PR head's worktree
-            return real(wt, base_ref, unknown_ok, pr_body, run_state, retire_head)
+            return real(wt, base_ref, pr_body, run_state, retire_head)
         with unittest.mock.patch.object(merge, "undo_check", spy):
             rc, out = self.run_merge("7", host=self.gh_host())
         self.assertEqual(rc, 0, out)
@@ -6035,11 +5804,11 @@ class SilentUndo(Env):
     def test_the_check_runs_again_after_the_wait_and_a_red_reverts_the_claim(self):
         calls = []
         real = merge.undo_check
-        def second_is_red(wt, base, unknown_ok="", pr_body="", run_state=None, retire_head=None):
+        def second_is_red(wt, base, pr_body="", run_state=None, retire_head=None):
             calls.append(base)
             if len(calls) == 2:
                 raise merge.Stop("the branch silently undoes earlier work: main moved during the wait")
-            return real(wt, base, unknown_ok, pr_body, run_state, retire_head)
+            return real(wt, base, pr_body, run_state, retire_head)
         with unittest.mock.patch.object(merge, "undo_check", second_is_red):
             rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(len(calls), 2)
@@ -6486,9 +6255,9 @@ class DraftPreview(Env):
 
     def test_a_closed_or_merged_pr_is_refused_at_preview_and_the_check_never_runs(self):  # control
         real, calls = merge.undo_check, []
-        def spy(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
+        def spy(wt, base_ref, pr_body="", run_state=None, retire_head=None):
             calls.append(base_ref)
-            return real(wt, base_ref, unknown_ok, pr_body, run_state, retire_head)
+            return real(wt, base_ref, pr_body, run_state, retire_head)
         before = self.refs()
         with unittest.mock.patch.object(merge, "undo_check", spy):
             for state in ("CLOSED", "MERGED"):
@@ -6589,10 +6358,10 @@ class UndoMemo(Env):
             self.scan_runs.append(len(self.run_texts))
             return real_check(*a, **k)
 
-        def spy_undo(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
+        def spy_undo(wt, base_ref, pr_body="", run_state=None, retire_head=None):
             undos.append(base_ref)
             self.undo_runs.append(len(self.run_texts))
-            return real_undo(wt, base_ref, unknown_ok, pr_body, run_state, retire_head)
+            return real_undo(wt, base_ref, pr_body, run_state, retire_head)
         with unittest.mock.patch.object(undo, "check", spy_check), unittest.mock.patch.object(merge, "undo_check", spy_undo):
             res = fn()
         return res, len(scans), len(undos)
@@ -6669,8 +6438,8 @@ class MemoKeyRead(Env):
         self.assertIn("could not read the history", str(cm.exception))
 
 
-class UnknownOverride(Env):
-    """Unknown has a way out that does not depend on the check: a reason flag with a reason, logged. Claude may type it; the owner is not named as who types it."""
+class UnreadHistory(Env):
+    """A silent-undo read that cannot run refuses, and no flag lifts it: an unread history could hide a dropped line."""
     FINDING = "stub.md: the finding a merge put back"
 
     def unreadable(self, problems=None):
@@ -6685,43 +6454,18 @@ class UnknownOverride(Env):
         self.addCleanup(merge.UNDO_MEMO.clear)  # the memo keeps the Unknown itself
         return unittest.mock.patch.object(undo, "check", boom)
 
-    def refusal_of(self, unknown_ok=""):
-        """undo_check on the test checkout, with an Unknown that carries FINDING. -> the Stop it raised, or None when it returned."""
-        with self.unreadable(problems=[self.FINDING]):
-            try:
-                merge.undo_check(self.co, "origin/main", unknown_ok=unknown_ok)
-            except merge.Stop as e:
-                return e
-        return None
-
-    def test_an_unknown_that_carries_findings_is_refused_as_dropped_and_the_reason_flag_does_not_lift_it(self):
-        e = self.refusal_of(unknown_ok="octopus read it")
-        self.assertIsNotNone(e, "the reason flag lifted an Unknown that carries findings: undo_check returned")
-        self.assertIsInstance(e, merge.Dropped, "an Unknown that carries findings was not refused as a Dropped: %s" % type(e).__name__)
-        self.assertNotIsInstance(e, merge.Unread, "an Unknown that carries findings was refused as Unread, which no refusal is")
-        self.assertIn(self.FINDING, str(e))
-        self.assertIn("git is older than 2.38", str(e), "the refusal does not carry the UNKNOWN's own message")
-
-    def test_the_reason_flag_does_not_lift_an_unknown_that_carries_findings_at_the_merge(self):
+    def test_an_unknown_that_carries_findings_is_refused_as_dropped(self):
         before = self.refs()
         with self.unreadable(problems=[self.FINDING]):
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", "octopus read it")
+            with self.assertRaises(merge.Dropped) as cm, contextlib.redirect_stdout(io.StringIO()):
+                merge.undo_check(self.co, "origin/main")
+            rc, out = self.run_merge("7", "--confirm")
+        self.assertNotIsInstance(cm.exception, merge.Unread, "an Unknown that carries findings was refused as Unread, which no refusal is")
         self.assertEqual(rc, 1, out)
         self.assertIn(self.FINDING, out)
+        self.assertIn("git is older than 2.38", out, "the refusal does not carry the UNKNOWN's own message")
         self.assertEqual(self.refs(), before)
         self.assertFalse(self.lock_ref())
-
-    def test_a_refusal_for_an_unknown_that_carries_findings_names_the_findings_and_the_unknown(self):
-        with self.unreadable(problems=[self.FINDING]):
-            rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 1, out)
-        self.assertIn(self.FINDING, out)
-        self.assertIn("git is older than 2.38", out)
-
-    def test_an_unknown_with_no_findings_is_still_lifted_by_the_reason_flag(self):  # control
-        with self.unreadable(problems=[]):
-            got = merge.undo_check(self.co, "origin/main", unknown_ok="octopus read it")
-        self.assertEqual(got, "octopus read it")
 
     def unreadable_after_the_claim(self):
         """The claim run's second silent-undo read, which prove() runs after the claim push, cannot read the history. Every other read passes."""
@@ -6741,64 +6485,26 @@ class UnknownOverride(Env):
             return real(*a, **k)
         return unittest.mock.patch.object(undo, "check", first_then_boom)
 
-    def test_unknown_refuses_and_names_the_flag(self):
-        before = self.refs()
-        with self.unreadable():
-            rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 1)
-        self.assertIn("--undo-check-unknown-ok", out)
-        self.assertEqual(self.refs(), before)
-        self.assertFalse(self.lock_ref())
-
-    def test_the_reason_flag_with_a_reason_goes_on_and_logs_it(self):
-        with self.unreadable():
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", "octopus merge; history read by hand")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("--undo-check-unknown-ok, reason: octopus merge; history read by hand", out, "the lift is logged with its flag and reason")
-        self.assertNotIn("Owner override", out, "a reason flag Claude types is not an owner override")
-
-    def test_the_silent_undo_refusal_names_a_reason_flag_not_the_owner(self):
-        # the refusal line that names the flag must say it is a reason flag, and must not say the owner accepts the unknown
-        with self.unreadable():
-            rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 1, out)
-        named = [l for l in out.splitlines() if "--undo-check-unknown-ok" in l]
-        self.assertTrue(named, "the refusal names the flag")
-        for line in named:
-            self.assertNotIn("owner", line, "the refusal does not name the owner as who types the flag")
-            self.assertIn("reason flag", line)
-
-    def test_the_flag_with_no_reason_does_not_go_on(self):
-        with self.unreadable():
-            rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", " ")
-        self.assertEqual(rc, 1)
-
-    def test_the_flag_never_excuses_a_finding(self):
-        SilentUndo.stale_feat(self)
-        rc, out = self.run_merge("7", "--confirm", "--undo-check-unknown-ok", "just let it through")
-        self.assertEqual(rc, 1)
-        self.assertIn("silently undoes", out)
-
-    def test_the_pre_claim_unknown_stop_names_the_flag_not_the_no_override_line(self):
-        # the reason flag lifts this stop, so the line that no override lifts is false here (before any claim is pushed)
+    def test_an_unreadable_history_refuses_before_the_claim_and_no_flag_lifts_it(self):
         before = self.refs()
         with self.unreadable():
             rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 1, out)
         self.assertIn("silent-undo check could not read the history", out)
-        self.assertIn("--undo-check-unknown-ok", out)
-        self.assertNotIn("No override lifts this refusal", out)
+        self.assertNotIn("--undo-check-unknown-ok", out)
+        self.assertIn("No override lifts this refusal", out)
         self.assertEqual(self.refs(), before)
+        self.assertFalse(self.lock_ref())
 
-    def test_the_post_claim_unknown_stop_names_the_flag_not_the_no_override_line(self):
-        # the read after the claim push runs through prove() and fail(); the same flag lifts it, so the no-override line is false
+    def test_an_unreadable_history_after_the_claim_is_unknown_and_names_no_flag(self):
+        # the read after the claim push runs through prove() and unproven(), so the result is unknown and the claim stays
         with self.unreadable_after_the_claim():
             rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 1, out)
         self.assertIn("pushed to feat", out, "the claim was pushed first, so this stop is the one after the claim")
+        self.assertIn("the result is unknown", out)
         self.assertIn("silent-undo check could not read the history", out)
-        self.assertIn("--undo-check-unknown-ok", out)
-        self.assertNotIn("No override lifts this refusal", out)
+        self.assertNotIn("--undo-check-unknown-ok", out)
         self.assertFalse(self.lock_ref())
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -7424,7 +7130,7 @@ class SliceSelector(unittest.TestCase):
         got = {f"{t.__class__.__name__}.{t._testMethodName}" for t in iter_tests(select_tests(self.all_tests(), "windows-slice"))
                if t.__class__.__name__ != "SliceSelector"}
         self.assertEqual(got, {
-            "ClaudeMdFlag.test_a_name_outside_cp1252_on_a_piped_stdout_still_flags_and_runs_every_step_after_the_merge",
+            "PageRepublishLine.test_a_name_outside_cp1252_on_a_piped_stdout_still_prints_and_runs_every_step_after_the_merge",
             "Flow.test_afterMerge_runs_in_git_bash_not_the_wsl_stub",
             "Flow.test_full_merge_claims_pushes_merges_syncs_cleans",
             "GhHalf.test_an_empty_required_list_is_refused",
@@ -8262,7 +7968,7 @@ class ParserOptions(unittest.TestCase):
     must be a parser option, and each store_true option must be sorted: a check mode, or a merge act or modifier named here."""
     # The store_true options that merge a pull request, or only modify a merge or a check mode (read from the parser help).
     # copy-of: hooks/merge_options.py: MERGE_OPTIONS holds no split of its store_true options; test_each_named_merge_option_is_a_parser_option keeps each name a parser option
-    MERGE_OR_MODIFIER_OPTIONS = ("--confirm", "--express", "--touched-tests", "--json", "--labels", "--post", "--status", "--write")
+    MERGE_OR_MODIFIER_OPTIONS = ("--confirm", "--touched-tests", "--json", "--labels", "--post", "--status", "--write")
 
     def test_the_parser_long_options_are_the_merge_options(self):
         self.assertEqual(parser_long_options(merge.build_parser()), set(merge_options.MERGE_OPTIONS))
@@ -9266,482 +8972,6 @@ class LoneLaneConfirm(Env):
         rc, out = self.run_merge("1", "--confirm")
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False))
-
-class ExpressPath(ScopedRepo, Env):
-    """confirm with a bare --express: a prose-only pull request whose body names a ruling in the store (origin/roadmap's rulings) goes on
-    to the merge. Every other case refuses before anything is pushed."""
-
-    RULINGS = ("r55", "timer-allowed-when-cheaper")  # the real ids; the second has the hyphens the id pattern allows
-    FLAG_ARGV = ("7", "--confirm", "--express")
-    FAIL_PRELUDE = 'for n in code mods; do echo "$n=false" >> "$GITHUB_OUTPUT"; done; exit 3\n'  # for stub_scope: prints two flags off, then fails
-    SILENT_PRELUDE = "exit 0\n"  # for stub_scope: exits 0 and writes no flag
-    JOB_FLAGS_OFF = ('checks_windows checks_windows_merge checks_windows_rest checks_windows_sweep checks_macos shell_macos '
-                     'pointer_windows checks_guard code mods guard sweep shoot')  # the script's JOBS and suite names, minus the lint flags
-    ALL_OFF_PRELUDE = ('for n in %s %s %s; do echo "$n=false" >> "$GITHUB_OUTPUT"; done; exit 0\n'
-                       % (JOB_FLAGS_OFF, scope_line("LINTS"), scope_line("DOCS")))  # for stub_scope: every flag off, the lint and doc flags too, exits 0
-    NO_LINT_PRELUDE = ('for n in %s %s; do echo "$n=false" >> "$GITHUB_OUTPUT"; done; exit 0\n'
-                       % (JOB_FLAGS_OFF, scope_line("DOCS")))  # for stub_scope: every job, suite and doc flag off, no lint flag written, exits 0
-
-    def setUp(self):
-        super().setUp()
-        self.scoped()  # the real ci-scope.sh and landed-dirs.txt on main; feat holds main's tip, plus its own pending record only
-
-    def store(self, ids):
-        """origin/roadmap holds rulings/<id>.json for each id. The branch is made after co's clone, so a read that does not fetch it sees no entry."""
-        self.on("roadmap", {f"roadmap/rulings/{i}.json": json.dumps({"id": i}) + "\n" for i in ids}, start="main")
-
-    def stub_scope(self, prelude, branch="feat", drop=None):
-        """ci-scope.sh is main's, with `prelude` put in after its shebang line, committed to `branch`. Without `drop` it only inserts: the
-        silent-undo check reads no removed line. `drop` names one `NAME="..."` line of the script to remove as well (asserted: exactly one).
-        On main, feat then merges it: the classifier runs origin/main's copy, and a head that touches the
-        script turns every flag on through main's own arm, so the head must not diff the script against main."""
-        with open(SCOPE_SCRIPT, encoding="utf-8") as f:
-            first, rest = f.read().split("\n", 1)
-        if drop:
-            lines = rest.split("\n")
-            kept = [ln for ln in lines if not ln.startswith(f'{drop}="')]
-            self.assertEqual(len(lines) - len(kept), 1, f"ci-scope.sh has no single {drop}= line to drop")
-            rest = "\n".join(kept)
-        self.on(branch, {".github/scripts/ci-scope.sh": first + "\n" + prelude + rest})
-        if branch == "main":
-            o = self.other
-            sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat"); sh(o, "git", "merge", "-q", "--no-edit", "main"); sh(o, "git", "push", "-q", "origin", "feat")
-
-    def stub_flags_prelude(self, on=(), doc_on=()):
-        """A stub ci-scope.sh body for stub_scope: every job, suite, lint and doc flag the script names, off (the names come from the
-        script's own lines, so they cannot drift), then `true` for each name in `on` and `doc_on`, written last so it wins. A name the
-        script does not yet name is written too, so the stub stands in for the script the express reader reads."""
-        off = " ".join([self.JOB_FLAGS_OFF, scope_line("LINTS"), scope_line("DOCS")])
-        lines = ['for n in %s; do echo "$n=false" >> "$GITHUB_OUTPUT"; done' % off]
-        if on or doc_on:
-            lines.append('for n in %s; do echo "$n=true" >> "$GITHUB_OUTPUT"; done' % " ".join(list(on) + list(doc_on)))
-        return "\n".join(lines) + "\nexit 0\n"
-
-    def assert_doc_flags_on(self, *names):
-        """The scope assert, before a doc case relies on it (P7): the real ci-scope.sh writes each named doc flag as true, and turns on
-        no job and no suite for the fixture's feat."""
-        rc, flags = self.scope_run()
-        self.assertEqual(rc, 0, "the real ci-scope.sh exits %d on the fixture's feat" % rc)
-        for n in names:
-            self.assertIn(n, flags, "the real ci-scope.sh writes no %s line for the fixture: %r" % (n, flags))
-            self.assertEqual(flags[n], "true", "the real ci-scope.sh sets %s off for the fixture: %r" % (n, flags))
-        self.assertEqual(self.turned_on(flags), [], "the fixture is not prose-only: the real ci-scope.sh turns on %r" % self.turned_on(flags))
-
-    def test_scope_run_finds_bash_through_resolve_program(self):
-        """A bare `bash` on a Windows runner is the WSL stub in System32, which exits 1 on any script (decision
-        bare-bash-on-windows-can-resolve-to-the-wsl-stub): scope_run runs the program merge.resolve_program returns for bash, as the merge tool does."""
-        argvs = []
-        def fake_run(argv, *a, **k):
-            argvs.append(list(argv))
-            return subprocess.CompletedProcess(argv, 0, "", "")
-        with unittest.mock.patch.object(merge, "resolve_program", lambda name, env=None: "/resolved/" + name), \
-             unittest.mock.patch.object(subprocess, "run", fake_run):
-            self.scope_run()
-        self.assertEqual(argvs[-1][0], "/resolved/bash", "scope_run did not run the program merge.resolve_program found for bash")
-        self.assertTrue(argvs[-1][1].endswith("ci-scope.sh"), argvs[-1])
-
-    def assert_prose_only(self):
-        rc, flags = self.scope_run()
-        self.assertEqual(rc, 0, "the real ci-scope.sh exits %d on the fixture's feat" % rc)
-        self.assertTrue(flags, "the real ci-scope.sh wrote no flags for the fixture")
-        self.assertEqual(self.turned_on(flags), [], "the fixture is not prose-only: the real ci-scope.sh turns on %r" % self.turned_on(flags))
-
-    def assert_turns_on(self):
-        rc, flags = self.scope_run()
-        self.assertEqual(rc, 0, "the real ci-scope.sh exits %d on the fixture's feat" % rc)
-        self.assertTrue(self.turned_on(flags), "the real ci-scope.sh turns no job on for this fixture, so the case proves nothing: %r" % flags)
-
-    def require_express_flag(self):
-        """The scope assert, before any case relies on the flag (P7): merge's parser takes a bare --express. A parser that refuses it
-        fails here, with the last line of its own message, and the case stops before it runs."""
-        err = io.StringIO()
-        try:
-            with contextlib.redirect_stderr(err):
-                merge.build_parser().parse_args(list(self.FLAG_ARGV))
-        except SystemExit:
-            last = (err.getvalue().strip().splitlines() or ["(no message)"])[-1]
-            self.fail("merge's parser has no --express flag, so the express path cannot run: " + last)
-
-    def record_express(self):
-        """Wrap merge.express_refusal to keep each call's return. Patched only after require_express_flag, so the name it wraps is read on a parser that takes the flag."""
-        self.require_express_flag()
-        real = merge.express_refusal
-        calls = []
-        def recording(*a, **k):
-            result = real(*a, **k)
-            calls.append(result)
-            return result
-        patch = unittest.mock.patch.object(merge, "express_refusal", recording)
-        patch.start()
-        self.addCleanup(patch.stop)
-        return calls
-
-    def run_express(self):
-        """-> (rc, out) of `merge 7 --confirm --express`, after the flag assert. Its temp files go to the run folder."""
-        self.require_express_flag()
-        with tempfiles_in_run_folder():
-            return self.run_merge(*self.FLAG_ARGV)
-
-    def assert_refused(self, rc, out, before, *markers):
-        """A refusal: rc 1, nothing pushed (the refs are as they were before the run), no merge, and each marker named in the output."""
-        self.assertEqual(rc, 1, "expected a refusal with rc 1:\n" + out)
-        self.assertEqual(self.refs(), before, "the refused run pushed to origin:\n" + out)
-        self.assertFalse(getattr(self.host, "merged", False), "the refused run merged:\n" + out)
-        for m in markers:
-            self.assertIn(m.lower(), out.lower(), "the refusal does not name %r:\n%s" % (m, out))
-
-    def test_merge_keeps_no_store_path_constant(self):
-        self.assertFalse(hasattr(merge, "RULED_STORE_PATH"), "merge.RULED_STORE_PATH is a second spelling of the store path")
-
-    def test_the_express_usage_text_does_not_say_the_batch_brake_holds(self):
-        """The --express block of merge's usage text (its docstring, the block that starts at `merge <pr> --confirm --express`) does not
-        say a batch brake holds. The block is read on its own, up to the next usage line."""
-        doc = merge.__doc__ or ""
-        start = doc.find("merge <pr> --confirm --express")
-        self.assertNotEqual(start, -1, "the usage text has no --express block")
-        end = doc.find("  merge --unlock", start)
-        block = doc[start:end] if end != -1 else doc[start:]
-        self.assertNotIn("The batch brake still holds", block, "the --express usage text still says the batch brake holds: %s" % block)
-
-    def test_the_parser_takes_a_bare_express_flag(self):
-        self.require_express_flag()
-        args = merge.build_parser().parse_args(list(self.FLAG_ARGV))
-        self.assertIs(args.express, True, "--express is not a bare flag: it parsed as %r" % (args.express,))
-
-    def test_express_takes_no_value(self):
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            merge.build_parser().parse_args(["7", "--confirm", "--express", "r55"])
-
-    def test_a_prose_only_pr_with_r55_merges(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.assert_prose_only()
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_prose_only_pr_with_a_hyphenated_ruling_merges(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: timer-allowed-when-cheaper\n"
-        self.assert_prose_only()
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def assert_lint_only_on(self, *lints):
-        """The scope assert, before a prose case relies on it (P7): the real ci-scope.sh turns on no job and no suite for the fixture's feat,
-        and exactly the lint flags `lints`."""
-        self.assert_prose_only()
-        rc, flags = self.scope_run()
-        self.assertEqual(self.lints_on(flags), sorted(lints), "the real ci-scope.sh's lint flags for the fixture: %r" % flags)
-
-    def test_a_claude_md_change_merges(self):
-        """CLAUDE.md sets lint_ruling_kind and no job. A ruled prose change with it still goes on to the merge."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"CLAUDE.md": "rules\n"})
-        self.assert_lint_only_on("lint_ruling_kind")
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_plan_record_change_merges(self):
-        """A file under docs/plans/ sets lint_plan_refuter and no job, beside the decision record's lint_ruling_kind."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"docs/plans/example.md": "# Plan\n"})
-        self.assert_lint_only_on("lint_plan_refuter", "lint_ruling_kind")
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_test_folder_note_merges(self):
-        """A .md under a test folder sets lint_red_run and no job: the red-run lint reads it, no suite does."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"skills/example/tests/notes.md": "# Notes\n"})
-        self.assert_lint_only_on("lint_red_run", "lint_ruling_kind")
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_job_flag_beside_a_lint_flag_still_turns_the_job_on(self):
-        """The control for the lint-only cases: a code path beside the decision record turns its job on, and the lint flag is on too.
-        A count that skips the lint flags must not skip a job."""
-        self.on("feat", {"hooks/note.py": "X = 2\n"})
-        rc, flags = self.scope_run()
-        self.assertEqual(rc, 0, "the real ci-scope.sh exits %d on the fixture's feat" % rc)
-        self.assertIn("lint_ruling_kind", self.lints_on(flags), "the decision record no longer sets its lint flag: %r" % flags)
-        self.assertIn("code", self.turned_on(flags), "the code path no longer turns the code job on beside a lint flag: %r" % flags)
-
-    def test_a_prose_pr_across_two_doc_groups_merges(self):
-        """A rules file and a docs file set two doc flags and no job flag: the express check reads the doc flags as prose and merges."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"CLAUDE.md": "# Rules\n", "docs/shared.md": "one\ntwo\nthree\nfour\nsix\n"})
-        self.assert_doc_flags_on("doc_rules", "doc_other")
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_doc_flag_on_is_no_job_for_express(self):
-        """A script that turns only a doc flag on: express reads it as prose and merges. The doc flags pick which .md-reading steps of
-        the pull request's own run start, and express relies on those steps, so a doc flag never refuses a diff."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.stub_flags_prelude(doc_on=("doc_decisions",)), branch="main")
-        rc_scope, flags = self.scope_run(base=True)
-        self.assertEqual(rc_scope, 0, "the stub scope script does not exit 0: %d" % rc_scope)
-        self.assertEqual(flags.get("doc_decisions"), "true", "the stub does not turn doc_decisions on, so the case proves nothing: %r" % flags)
-        self.on("feat", {"docs/decisions/x.md": record("pending", "x")})
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
-
-    def test_a_job_flag_beside_a_doc_flag_refuses_and_names_only_the_job_flag(self):
-        """A script that turns checks_windows and doc_any on: the refusal names checks_windows, and does not name doc_any, a doc flag."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.stub_flags_prelude(on=("checks_windows",), doc_on=("doc_any",)), branch="main")
-        rc_scope, flags = self.scope_run(base=True)
-        self.assertEqual(rc_scope, 0, "the stub scope script does not exit 0: %d" % rc_scope)
-        self.assertEqual((flags.get("checks_windows"), flags.get("doc_any")), ("true", "true"),
-                         "the stub does not turn both flags on, so the case proves nothing: %r" % flags)
-        self.on("feat", {"CLAUDE.md": "# Rules\n"})
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "checks_windows", "CLAUDE.md")
-        self.assertNotIn("doc_any", out, "the refusal names doc_any, a doc flag, as a job: %s" % out)
-
-    def test_a_script_that_writes_no_doc_flag_is_refused_as_unknown(self):
-        """Control: a script whose ALL names the doc flags, and that writes none of them, is refused as unknown. On main the reader
-        reports the name it cannot expand; once the doc flags are named, it reports each one missing. Either way the refusal holds."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope('ALL="$JOBS $LINTS $DOCS"\nfor n in %s %s; do echo "$n=false" >> "$GITHUB_OUTPUT"; done\nexit 0\n'
-                        % (self.JOB_FLAGS_OFF, scope_line("LINTS")), branch="main")
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown", "wrote no flag for")
-
-    def test_a_code_file_in_the_pr_is_refused(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"hooks/note.py": "X = 2\n"})
-        self.assert_turns_on()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "hooks/note.py")
-
-    def test_an_unmapped_file_is_refused(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"notes.txt": "a note\n"})  # no arm of ci-scope.sh names it: the catch-all turns every job on
-        self.assert_turns_on()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "notes.txt")
-
-    def test_a_hooks_md_file_that_a_suite_reads_is_refused(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"hooks/x.md": "# Note\n"})  # a .md file, but the hooks/* arm comes first and turns suites on
-        self.assert_turns_on()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "hooks/x.md")
-
-    def test_a_plain_english_map_md_file_is_refused(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"skills/plain-english-map/x.md": "# Note\n"})  # a .md file the map suite reads: the mods arm
-        self.assert_turns_on()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "skills/plain-english-map/x.md")
-
-    def test_a_mods_file_beside_a_lint_flag_is_refused_naming_the_job(self):
-        """mods/* turns checks_windows, checks_macos and mods on. The decision record's lint flag rides along, and the refusal still names the job."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.on("feat", {"mods/notes.md": "# Notes\n"})
-        rc_scope, flags = self.scope_run()
-        self.assertEqual(rc_scope, 0, "the real ci-scope.sh exits %d on the fixture's feat" % rc_scope)
-        self.assertIn("checks_windows", self.turned_on(flags), "mods/notes.md no longer turns checks_windows on: %r" % flags)
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "mods/notes.md", "checks_windows")
-
-    def test_a_scope_script_with_no_lint_flag_is_refused_naming_each_lint(self):
-        """merge reads the lint flags from the script's LINTS line, as it reads the job flags. A script that writes every job flag and no lint
-        flag is refused as unknown, and the refusal names each lint flag the script lacks."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.NO_LINT_PRELUDE, branch="main")
-        rc_scope, flags = self.scope_run()
-        self.assertEqual(rc_scope, 0, "the stub scope script does not exit 0: %d" % rc_scope)
-        self.assertEqual(self.lints_on(flags), [], "the stub scope script wrote a lint flag, so the case proves nothing: %r" % flags)
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown", *scope_line("LINTS").split())
-
-    def assert_main_script_lacks(self, name):
-        """The scope assert, before a case relies on it (P7): origin/main's ci-scope.sh has no `NAME="` line, and its ALL line still names
-        $NAME, so the reader meets the name with no line behind it."""
-        script = sh(self.other, "git", "show", "origin/main:.github/scripts/ci-scope.sh")
-        self.assertIsNone(re.search(r'^%s="' % name, script, re.M), f"origin/main's ci-scope.sh still has a {name}= line")
-        every = re.search(r'^ALL="([^"]*)"', script, re.M)
-        self.assertIsNotNone(every, "origin/main's ci-scope.sh has no ALL line")
-        self.assertIn("$" + name, every.group(1).split(), f"origin/main's ALL line does not name ${name}")
-
-    # The real DOCS= line is removed on main, not a prelude added: ALL still names $DOCS, so the reader cannot tell which doc flags the
-    # script names, and it refuses as unknown. Named failure: a script with a missing DOCS= line is read as naming no doc flag, and passes.
-    def test_a_scope_script_with_no_docs_line_is_refused_naming_docs(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope("", branch="main", drop="DOCS")
-        self.assert_main_script_lacks("DOCS")
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown", "$DOCS", "the script has no DOCS= line")
-
-    # The same for the LINTS= line: ALL names $LINTS and the script has no LINTS= line, so the refusal names LINTS.
-    def test_a_scope_script_with_no_lints_line_is_refused_naming_lints(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope("", branch="main", drop="LINTS")
-        self.assert_main_script_lacks("LINTS")
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown", "$LINTS", "the script has no LINTS= line")
-
-    def test_a_missing_store_entry_is_refused(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r56\n"  # the store holds r55 and the hyphenated id, not r56
-        self.assert_prose_only()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "r56")
-
-    def test_no_roadmap_branch_is_refused(self):
-        self.host.body = "Ruling: r55\n"  # origin has no roadmap branch at all
-        self.assert_prose_only()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "roadmap")
-
-    def test_a_store_with_no_rulings_is_refused(self):
-        self.on("roadmap", {"roadmap/README.md": "# Roadmap\n"}, start="main")  # the branch exists, and holds no ruling
-        self.host.body = "Ruling: r55\n"
-        self.assert_prose_only()
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "r55")
-
-    def test_an_invalid_ruling_line_is_refused(self):
-        self.store(self.RULINGS)
-        self.assert_prose_only()
-        bodies = {  # each body, and the express refusal's own text for it (merge.express_refusal)
-            "no Ruling line": ("", "it has none"),
-            "a Ruling line with no id": ("Ruling:\n", "reads ''"),
-            "an uppercase id": ("Ruling: R55\n", "reads 'R55'"),
-            "a path, not an id": ("Ruling: ../r55\n", "reads '../r55'"),
-            "an invalid first line, then a valid one": ("Ruling: R55\nRuling: r55\n", "reads 'R55'"),
-        }
-        for name, (body, text) in bodies.items():
-            with self.subTest(body=name):
-                self.host.body = body
-                before = self.refs()
-                rc, out = self.run_express()
-                self.assert_refused(rc, out, before, "--express needs a `Ruling: <id>` line", text)
-
-    def test_a_scope_script_that_fails_is_refused_as_unknown(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.FAIL_PRELUDE, branch="main")
-        rc_scope, _ = self.scope_run()
-        self.assertEqual(rc_scope, 3, "the stub scope script does not fail with exit 3: exit %d" % rc_scope)
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown")
-        # A scope script that goes silent is stopped on a hang: its exit is the stop's own, and reads as unknown.
-        sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
-        import silent_child as stand_in  # a silent, idle child that a hang stop must end (testing/silent_child.py)
-        picks = lambda argv: any("merge-express-" in str(a) and str(a).endswith(".sh") for a in argv[1:])
-        with stand_in.silent_child(merge._nowindow, picks) as reached:
-            rc, out = self.run_express()
-        self.assertTrue(reached, "scope: the scope script's start was not picked")
-        self.assert_refused(rc, out, before, "unknown", "exit %d" % merge._nowindow.HANG_EXIT)
-
-    def test_a_scope_script_that_writes_nothing_is_refused_as_unknown(self):
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.SILENT_PRELUDE, branch="main")
-        self.assertEqual(self.scope_run(), (0, {}), "the stub scope script does not exit 0 with no flag")
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "unknown")
-
-    def test_without_express_a_non_prose_pr_merges_as_before(self):
-        self.on("feat", {"hooks/note.py": "X = 2\n"})
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-
-    def test_without_express_a_failing_scope_script_changes_nothing(self):
-        self.stub_scope(self.FAIL_PRELUDE)
-        rc, out = self.run_merge("7", "--confirm")
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-
-    def test_the_head_scope_script_is_not_the_one_read(self):
-        """The classifier reads origin/main's ci-scope.sh. This head edits that script to write every flag off and exit 0: a HEAD: read
-        would run that copy and accept it. Main's copy refuses it for two reasons: a diff that touches ci-scope.sh turns every flag on
-        through main's own arm, and hooks/note.py turns code on. The refusal names hooks/note.py because the diff lists it."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        self.stub_scope(self.ALL_OFF_PRELUDE)  # feat's own copy: every flag off, exit 0
-        self.on("feat", {"hooks/note.py": "X = 2\n"})
-        head_rc, head_flags = self.scope_run()
-        self.assertEqual(head_rc, 0, "the head's own script does not exit 0: %d" % head_rc)
-        self.assertEqual(self.turned_on(head_flags), [], "the head's own script should say prose-only, or the case proves nothing: %r" % head_flags)
-        base_rc, base_flags = self.scope_run(base=True)
-        self.assertEqual(base_rc, 0, "main's script does not exit 0 on feat: %d" % base_rc)
-        self.assertIn("code", self.turned_on(base_flags), "main's script should turn code on for hooks/note.py: %r" % base_flags)
-        before = self.refs()
-        rc, out = self.run_express()
-        self.assert_refused(rc, out, before, "hooks/note.py")
-
-    def test_a_prose_pr_on_a_batch_head_ref_still_merges(self):
-        """A batch- head ref sets mutation_report, which is not a job: the express check ignores it, so a prose-only PR on batch-x merges."""
-        self.store(self.RULINGS)
-        self.host.body = "Ruling: r55\n"
-        sh(self.other, "git", "fetch", "-q", "origin")
-        sh(self.other, "git", "push", "-q", "origin", "origin/feat:refs/heads/batch-x")
-        self.host.branch = "batch-x"
-        rc_scope, flags = self.scope_run(branch="batch-x", head_ref="batch-x")
-        self.assertEqual(rc_scope, 0, "the real ci-scope.sh does not exit 0 on batch-x: %d" % rc_scope)
-        self.assertEqual(flags.get("mutation_report"), "true", "the batch- head ref did not set mutation_report, so the case proves nothing: %r" % flags)
-        self.assertEqual(self.turned_on(flags), [], "the batch- head ref turns a job on: %r" % flags)
-        calls = self.record_express()
-        rc, out = self.run_express()
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(self.host.merged, out)
-        self.assertEqual(calls, [None, None], "express_refusal should run once per run (the claim run, the merge run) and return None on a pass: %r" % (calls,))
 
 ROLE_SESSION = "cse_role_check_test"
 OLD_PARSER_ERRORS = ("unrecognized arguments", "invalid int value")  # what merge.py's parser says to `--role` before the writer exists
