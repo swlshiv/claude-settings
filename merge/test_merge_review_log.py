@@ -17,7 +17,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
-from test_merge import (  # noqa: E402
+from test_merge import (reprint,   # noqa: E402
     ACCEPT_AT, REVIEW_CI_LINE, REVIEW_FAILED_THREE, REVIEW_FIX_PASS, REVIEW_FOOTER, REVIEW_HEAD, REVIEW_MARKER, REVIEW_OLD_HEAD,
     REVIEW_PASS, body_of, fix_verifier_line, install_model_guard, parse_text, record_state, record_text, review_fn,
 )
@@ -71,7 +71,7 @@ class ReviewFixForm(unittest.TestCase):
         text = record_text(rounds=rounds, net="positive", fix=(fix_verifier_line(),))
         rec = parse_text(self, text)
         self.assertEqual(rec.get("fix"), REVIEW_FIX_PASS, f"the fix line did not parse to its four fields: {rec.get('fix')!r}")
-        self.assertEqual(review_fn(self, "review_body")(**rec).splitlines(), text.splitlines())
+        self.assertEqual(reprint(self, rec).splitlines(), text.splitlines())
 
     def test_a_malformed_fix_line_is_not_a_record(self):
         good = record_text(rounds=REVIEW_PASS, fix=(fix_verifier_line(),))
@@ -118,15 +118,15 @@ class ReviewRecordForm(unittest.TestCase):
         rec = parse_text(self, text)
         self.assertEqual((rec["n"], rec["head"], rec["kind"], rec["net"]), (7, REVIEW_HEAD, "normal", "zero"))
         self.assertNotIn("guard", rec, f"the parsed record still holds a guard field: {rec.get('guard')!r}")
-        self.assertEqual(review_fn(self, "review_body")(**rec).splitlines(), text.splitlines())
+        self.assertEqual(reprint(self, rec).splitlines(), text.splitlines())
 
     def test_the_lines_follow_the_contract_order(self):
-        body = review_fn(self, "review_body")(**parse_text(self, record_text()))
+        body = reprint(self, parse_text(self, record_text()))
         self.assertEqual(body.splitlines(), [REVIEW_MARKER, "PR: #7", f"Head: {REVIEW_HEAD}",
                                              "Round 1: reviewer, sonnet, PASS", "Net value: not owed", REVIEW_CI_LINE])
 
     def test_the_ci_line_holds_no_ci_value(self):
-        body = review_fn(self, "review_body")(**parse_text(self, record_text()))
+        body = reprint(self, parse_text(self, record_text()))
         self.assertEqual([l for l in body.splitlines() if l.startswith("CI")], [REVIEW_CI_LINE])
 
     def test_the_parser_accepts_the_form(self):

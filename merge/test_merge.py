@@ -18967,6 +18967,11 @@ def fix_state(test, fix, **kw):
     rec["fix"] = fix
     return review_fn(test, "review_state")(rec, REVIEW_HEAD)
 
+def reprint(test, rec):
+    """review_body of a parsed record. The parser's `grant` key is left out: review_body prints no Grant line, so the record must hold none."""
+    test.assertIsNone(rec["grant"], "a record with a Grant line cannot be printed again")
+    return review_fn(test, "review_body")(**{k: v for k, v in rec.items() if k != "grant"})
+
 def body_of(test, rounds, net, **fields):
     """review_body for pull request 7 at REVIEW_HEAD, with `fields` (kind, fix) and no guard. A merge.py that still takes a guard
     argument fails here by name, before any call that would pass it one."""
@@ -19070,7 +19075,7 @@ class ReviewLogDraws(Env):
             if label in SAME_RECORD_READS:  # the form reads the text as the same record, though its printed form differs
                 self.assertEqual(got, rec, f"{where}: parsed as another record")
                 continue
-            self.assertEqual(review_fn(self, "review_body")(**got).splitlines(), as_read(text), f"{where}: parsed, and reprints other than it read")
+            self.assertEqual(reprint(self, got).splitlines(), as_read(text), f"{where}: parsed, and reprints other than it read")
         self.assertGreater(refused, 0, "no mutant was refused: the mutants never reach the form's refusals")
 
     def canonical_record(self):
@@ -19722,7 +19727,7 @@ class ReviewRecordWrite(ReviewEnv):
         body = posted_body(self, out)
         rec = parse_text(self, body)
         self.assertEqual((rec["n"], rec["head"], rec["kind"], rec["net"]), (7, self.head(), "normal", "not owed"))
-        self.assertEqual(review_fn(self, "review_body")(**rec).splitlines(), body.splitlines())
+        self.assertEqual(reprint(self, rec).splitlines(), body.splitlines())
         self.assertEqual(self.refs(), before, "the write pushed")
         self.assertEqual(self.lock_ref(), locked, "the write took the lock")
         self.assertEqual(self.host.posted, [], "a run without --post posted a comment")
@@ -21499,8 +21504,9 @@ class ReviewRoundModel(ReviewEnv):
                 self.assertNotIn(REVIEW_MARKER, out, f"a refused round 4 on {model} still printed a record")
                 self.assertNotIn("Traceback", err)
         with self.subTest("--grant"):
-            rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*three, "4:reviewer:sonnet:PASS"), "--grant", REVIEW_GRANT_TEXT)
+            rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*three), "--grant", REVIEW_GRANT_TEXT)
             self.assertEqual(rc, 2, "the --grant flag was accepted:\n" + out + err)
+            self.assertIn("unrecognized arguments: --grant", err, "the refusal is not for the unknown flag:\n" + err)
             self.assertNotIn(REVIEW_MARKER, out, "a run with --grant still printed a record")
 
 class ReviewNoRestart(ReviewEnv):

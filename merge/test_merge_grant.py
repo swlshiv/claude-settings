@@ -108,8 +108,7 @@ class ReviewGrantForm(unittest.TestCase):
                 rec = tm.parse_text(self, text)
                 self.assertIn("grant", rec, "parse_review returned no grant key for a record with no Grant line")
                 self.assertIsNone(rec["grant"], f"a record with no Grant line has grant {rec['grant']!r}")
-                del rec["grant"]  # review_body prints no Grant line, so it takes no grant
-                self.assertEqual(tm.review_fn(self, "review_body")(**rec), text, "the body of a record with no Grant line is not byte-identical")
+                self.assertEqual(tm.reprint(self, rec), text, "the body of a record with no Grant line is not byte-identical")
 
     def test_a_grant_on_an_impossible_date_is_not_a_record(self):
         # the sibling dates are real, a leap day among them, so each refusal below is for the date alone
