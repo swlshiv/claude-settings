@@ -116,13 +116,17 @@ add("draft-pr: MCP create with draft true is allowed", "allow",
 # "true". There the Bash guard refuses a gh write made outside the merge tool: gh pr create|merge|comment|edit|close|review|ready,
 # gh issue create|comment|edit|close, and gh api with a write method (-X or --method POST, PATCH, PUT or DELETE,
 # any case, also --method=POST and -XPOST), or with -f, -F, --field, --raw-field or --input and no GET method.
+# One write is allowed (owner, 00:51 CST Dec 23, 2026, page item 1283): `gh api repos/<o>/<r>/pulls` as a POST that opens a
+# draft (decision gh-write-cloud, the rows after the reads). A refused create names that form. Another write names the MCP
+# tools and a session on the owner's computer.
 # A read stays allowed: gh pr view|list|diff|checks|status, gh issue view|list, a plain gh api route (with --jq
 # or -q), gh api with an explicit GET, gh auth, and the merge tool's `merge <pr> --confirm`.
 # Each refused write has a twin outside a cloud session, which must allow. The twin is the green control, and
 # it pins the cloud scope.
 GH_WRITE_RULE = "gh-write-cloud"
 GH_WRITE_CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
-GH_WRITE_REMEDY = ("mcp__github__",)   # the remedy names a GitHub MCP tool; which one is the builder's choice
+GH_WRITE_REMEDY = ("mcp__github__", "owner's computer")   # a GitHub MCP tool, else a session on the owner's computer
+GH_CREATE_REMEDY = ("gh api repos/", "/pulls", "-F draft=true")   # the allowed form, with its exact flags
 GH_MERGE_FIXTURE = {"env_path": GHMAIN + os.pathsep + PY_PATH, "config": MERGECFG}   # a green head, as the merge rows use
 
 
@@ -131,11 +135,11 @@ def gh_verb(command):
     return " ".join(command.split()[:3])
 
 
-def gh_write_refused(name, command, lacks_verb="", **fixture):
+def gh_write_refused(name, command, lacks_verb="", remedy=GH_WRITE_REMEDY, **fixture):
     """One gh write refused in a cloud session, and the same write allowed outside one. `lacks_verb` is the
     verb the refusal must not print; it defaults to the command's first three words."""
     sh("gh-write-cloud: %s is refused in a cloud session" % name, command, "deny", GH_WRITE_RULE,
-       cwd=NOGIT, env=GH_WRITE_CLOUD, carries=GH_WRITE_REMEDY, lacks=(lacks_verb or gh_verb(command),),
+       cwd=NOGIT, env=GH_WRITE_CLOUD, carries=remedy, lacks=(lacks_verb or gh_verb(command),),
        **fixture)
     sh("gh-write-cloud: %s is allowed outside a cloud session" % name, command, "allow", cwd=NOGIT, **fixture)
 
@@ -165,7 +169,7 @@ GH_WRITES = (
     ("api with --input and no method", "gh api repos/x/y/issues --input body.json"),
 )
 for _name, _command in GH_WRITES:
-    gh_write_refused(_name, _command)
+    gh_write_refused(_name, _command, remedy=GH_CREATE_REMEDY if _name == "pr create" else GH_WRITE_REMEDY)
 gh_write_refused("pr merge", "gh pr merge 12 --squash", **GH_MERGE_FIXTURE)
 
 # A repo flag after the group word (`gh pr -R o/r comment 5`) is valid gh, and the verb comes after it. Each
@@ -179,7 +183,8 @@ for _flag in GH_REPO_FLAGS:
         _words = _command.split()
         _flagged = " ".join(_words[:2] + _flag.split() + _words[2:])
         gh_write_refused("%s, %s after the group word" % (_name, _flag), _flagged,
-                         lacks_verb=" ".join(_words[:3]), **_fixture)
+                         lacks_verb=" ".join(_words[:3]),
+                         remedy=GH_CREATE_REMEDY if _name == "pr create" else GH_WRITE_REMEDY, **_fixture)
 # A repo value that reads as a verb is a value. The verb after it is the one judged, in both directions: a read
 # verb never hides a write, and a write-looking value never makes a read a write. The reads are the controls.
 sh("gh-write-cloud: a repo value named like a read verb does not hide a comment after the group word",
@@ -212,7 +217,7 @@ sh("draft-pr: pr create, -R o/r after the group word, with --draft is allowed",
 # names an MCP tool, never the refused form. Each refusal has a twin outside a cloud session.
 sh("gh-write-cloud: a pull request opened without --draft is refused in a cloud session",
    "gh pr create --title x --body y", "deny", GH_WRITE_RULE, cwd=NOGIT, env=GH_WRITE_CLOUD,
-   carries=GH_WRITE_REMEDY, lacks=("gh pr create",))
+   carries=GH_CREATE_REMEDY, lacks=("gh pr create",))
 sh("gh-write-cloud: a merge with a pending head is refused in a cloud session, not by merge-checks",
    "gh pr merge 12", "deny", GH_WRITE_RULE, cwd=NOGIT, env=GH_WRITE_CLOUD, carries=GH_WRITE_REMEDY,
    lacks=("pending",), env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
@@ -260,6 +265,218 @@ for _command in (
 ):
     sh("gh-write-cloud: %s is allowed in a cloud session" % _command, _command, "allow", cwd=NOGIT,
        env=GH_WRITE_CLOUD)
+
+# The one allowed write (decision gh-write-cloud): a POST to repos/<o>/<r>/pulls whose `draft` is a typed true and whose body
+# names this session. The session id comes from CLAUDE_CODE_REMOTE_SESSION_ID (cse_x reads as session_x). The body passes
+# as -f body=, -F body=@file or the --input JSON file. A part the guard cannot read refuses the call.
+GH_DRAFT_ENV = dict(GH_WRITE_CLOUD, CLAUDE_CODE_REMOTE_SESSION_ID="cse_x")
+GH_DRAFT_BODY = "Summary. https://claude.ai/code/session_x"
+GH_DRAFT_DIR = slash(os.path.join(ROOT, "gh_draft"))
+GH_DRAFT_PULLS = "gh api repos/o/r/pulls -f title=t -f head=h -f base=main"
+GH_DRAFT_FIELD = " -f body='%s'" % GH_DRAFT_BODY
+GH_DRAFT_OK = GH_DRAFT_PULLS + " -F draft=true" + GH_DRAFT_FIELD
+
+
+def gh_input(**fields):
+    """The text of an --input file: a whole create, with `fields` laid over it. A field set to None is dropped."""
+    values = dict({"title": "t", "head": "h", "base": "main", "draft": True, "body": GH_DRAFT_BODY}, **fields)
+    return json.dumps({key: value for key, value in values.items() if value is not None})
+
+
+GH_DRAFT_FILES = {
+    "body.md": GH_DRAFT_BODY + "\n",
+    "blank.md": "  \n",
+    "nolink.md": "Summary.\n",
+    "ok.json": gh_input(),
+    "nodraft.json": gh_input(draft=None),
+    "false.json": gh_input(draft=False),
+    "string.json": gh_input(draft="true"),
+    "nobody.json": gh_input(body=None),
+    "nolink.json": gh_input(body="Summary."),
+    # Folders a and b hold the same names with other text: a is a whole draft, b is not.
+    "a/pr.json": gh_input(),
+    "b/pr.json": gh_input(draft=False),
+    "a/body.md": GH_DRAFT_BODY + "\n",
+    "b/body.md": "Summary.\n",
+}
+
+
+def gh_file(name):
+    return GH_DRAFT_DIR + "/" + name
+
+
+def _build_gh_draft():
+    for name, text in GH_DRAFT_FILES.items():
+        write(gh_file(name), text)
+
+
+lazy_fixture([GH_DRAFT_DIR], _build_gh_draft)
+
+
+def gh_draft_scope():
+    """The file rows name their files by what is on disk. A missing file would refuse a deny row for the wrong cause."""
+    materialize(GH_DRAFT_DIR)  # the name the fixture is registered under
+    for name, want in GH_DRAFT_FILES.items():
+        try:
+            with open(gh_file(name), encoding="utf-8") as handle:
+                if handle.read() != want:
+                    return False, "%s on disk is not the text the case names" % name
+        except OSError as error:
+            return False, "%s is unreadable: %s" % (name, error)
+    if os.path.exists(gh_file("missing")):
+        return False, "the file the missing-file rows name is on disk"
+    return True, "each file of the create rows holds its text, and the missing one is absent"
+
+
+# LOG_CHECKS_EXTRA is created by a later section, so the check joins through SKIP_ROWS, as in section 13410.
+GH_DRAFT_SCOPE_LABEL = "gh-write-cloud: scope: the create rows' files hold the text each row names"
+LOG_FAMILY[GH_DRAFT_SCOPE_LABEL] = FAMILY
+SKIP_ROWS.append((GH_DRAFT_SCOPE_LABEL, gh_draft_scope))
+FIXTURELESS_CHECKS.add(gh_draft_scope)  # it builds only the files it reads, through materialize
+
+for _name, _command in (
+    ("-f body=", GH_DRAFT_OK),
+    ("-F body=@file", GH_DRAFT_PULLS + " -F draft=true -F body=@" + gh_file("body.md")),
+    ("an --input file", "gh api repos/o/r/pulls --input " + gh_file("ok.json")),
+    ("an explicit -X POST", GH_DRAFT_OK + " -X POST"),
+    ("a leading slash on the route", GH_DRAFT_OK.replace("api repos", "api /repos")),
+    ("--field and --raw-field", "gh api repos/o/r/pulls --raw-field title=t --raw-field head=h --raw-field base=main "
+     "--field draft=true --raw-field body='%s'" % GH_DRAFT_BODY),
+    ("a body with comment openers and a lone quote", GH_DRAFT_PULLS + " -F draft=true -f body=\"Don't # /* stop\n// here "
+     "%s\"" % GH_DRAFT_BODY),
+    ("a sh -c wrapper", "sh -c \"%s\"" % GH_DRAFT_OK),
+    # Only an unreadable draft, body or input file refuses a create: head, title and base may be unread.
+    ("an unread part: a substitution in head", GH_DRAFT_OK.replace("head=h", 'head="$(git branch --show-current)"')),
+    ("an unread part: an unset variable in title", GH_DRAFT_OK.replace("title=t", 'title="$TITLE"')),
+    ("an unread part: an unset variable in base", GH_DRAFT_OK.replace("base=main", 'base="$BASE"')),
+):
+    sh("gh-write-cloud: a draft create with %s is allowed in a cloud session" % _name, _command, "allow", cwd=NOGIT,
+       env=GH_DRAFT_ENV)
+
+
+def gh_create_refused(name, command, more=()):
+    """A call on the pulls route that is no allowed create. The refusal names the allowed form."""
+    sh("gh-write-cloud: a create %s is refused in a cloud session" % name, command, "deny", GH_WRITE_RULE,
+       cwd=NOGIT, env=GH_DRAFT_ENV, carries=GH_CREATE_REMEDY + more)
+
+
+for _name, _command in (
+    ("with no draft field", GH_DRAFT_PULLS + GH_DRAFT_FIELD),
+    ("with draft=false", GH_DRAFT_PULLS + " -F draft=false" + GH_DRAFT_FIELD),
+    ("with draft as a string, -f draft=true", GH_DRAFT_PULLS + " -f draft=true" + GH_DRAFT_FIELD),
+    ("with a second draft field that turns it off", GH_DRAFT_OK + " -F draft=false"),
+    ("with a blank body", GH_DRAFT_PULLS + " -F draft=true -f body='   '"),
+    ("with a blank body file", GH_DRAFT_PULLS + " -F draft=true -F body=@" + gh_file("blank.md")),
+    ("with no body", GH_DRAFT_PULLS + " -F draft=true"),
+    ("with a body file with no session link", GH_DRAFT_PULLS + " -F draft=true -F body=@" + gh_file("nolink.md")),
+    ("with a variable in the draft field", GH_DRAFT_PULLS + " -F draft=\"$DRAFT\"" + GH_DRAFT_FIELD),
+    ("with a substitution in the draft field", GH_DRAFT_PULLS + " -F draft=\"$(echo true)\"" + GH_DRAFT_FIELD),
+    ("with a variable in the body", GH_DRAFT_PULLS + " -F draft=true -f body=\"%s $MORE\"" % GH_DRAFT_BODY),
+    ("with a substitution in the body", GH_DRAFT_PULLS + " -F draft=true -f body=\"%s $(echo more)\"" % GH_DRAFT_BODY),
+    ("with a body from stdin", GH_DRAFT_PULLS + " -F draft=true -F body=@-"),
+    ("with a missing body file", GH_DRAFT_PULLS + " -F draft=true -F body=@" + gh_file("missing")),
+    ("with a body file the same call writes",
+     "printf x > %s && %s -F draft=true -F body=@%s" % (gh_file("body.md"), GH_DRAFT_PULLS, gh_file("body.md"))),
+    ("with a variable as the input file", "gh api repos/o/r/pulls --input \"$PAYLOAD\""),
+    ("with a substitution as the input file", "gh api repos/o/r/pulls --input \"$(echo %s)\"" % gh_file("ok.json")),
+    ("with input from stdin", "gh api repos/o/r/pulls --input -"),
+    ("with a missing input file", "gh api repos/o/r/pulls --input " + gh_file("missing")),
+    ("with an input file the same call writes",
+     "printf x > %s && gh api repos/o/r/pulls --input %s" % (gh_file("ok.json"), gh_file("ok.json"))),
+    ("with an input file with no draft", "gh api repos/o/r/pulls --input " + gh_file("nodraft.json")),
+    ("with an input file with draft false", "gh api repos/o/r/pulls --input " + gh_file("false.json")),
+    ("with an input file with draft as a string", "gh api repos/o/r/pulls --input " + gh_file("string.json")),
+    ("with an input file with no body", "gh api repos/o/r/pulls --input " + gh_file("nobody.json")),
+    ("with an input file whose body has no session link", "gh api repos/o/r/pulls --input " + gh_file("nolink.json")),
+    ("with --input and a field", "gh api repos/o/r/pulls --input %s -F draft=true" % gh_file("ok.json")),
+    ("made by gh pr with --draft", "gh pr create --draft --title t --body '%s'" % GH_DRAFT_BODY),
+):
+    gh_create_refused(_name, _command)
+# The refusal of a create names the line the body needs.
+gh_create_refused("with a body with no session link", GH_DRAFT_PULLS + " -F draft=true -f body=Summary.",
+                  more=("Session: https://claude.ai/code/session_",))
+sh("gh-write-cloud: a create in one-call form, after cp onto the body file is refused in a cloud session",
+   "cp x body.md && " + GH_DRAFT_PULLS + " -F draft=true -F body=@body.md", "deny", GH_WRITE_RULE, cwd=GH_DRAFT_DIR,
+   env=GH_DRAFT_ENV, carries=GH_CREATE_REMEDY)
+
+# Allowed forms that hold more than the create. A relative path is read from the folder the call acts in.
+GH_DRAFT_REL = GH_DRAFT_PULLS + " -F draft=true -F body=@body.md"
+for _name, _command, _cwd in (
+    ("inside a quoted $( ) with a relative input file", 'echo "$(gh api repos/o/r/pulls --input ok.json)"', GH_DRAFT_DIR),
+    ("inside a quoted $( ) with a relative body file", 'echo "$(%s)"' % GH_DRAFT_REL, GH_DRAFT_DIR),
+    ("after cat of the body file", "cat body.md && " + GH_DRAFT_REL, GH_DRAFT_DIR),
+    ("after git add of the body file", "git add body.md && " + GH_DRAFT_REL, GH_DRAFT_DIR),
+    ("with --jq and -H (control)", GH_DRAFT_OK + " -H 'Accept: application/vnd.github+json' --jq .html_url", NOGIT),
+    ("with a relative body path after a cd (control)", "cd %s && %s" % (GH_DRAFT_DIR, GH_DRAFT_REL), NOGIT),
+):
+    sh("gh-write-cloud: a draft create in one-call form, %s, is allowed in a cloud session" % _name, _command, "allow",
+       cwd=_cwd, env=GH_DRAFT_ENV)
+
+# The draft, body, input path, route and method stand in the command as literal text. A variable there is refused, also
+# one the same call sets: the guard cannot tell which of its values bash sends.
+GH_DRAFT_D = GH_DRAFT_PULLS + " -F draft=$D" + GH_DRAFT_FIELD
+GH_DRAFT_TWO = "F=%s; [ -f x ] && F=%s; " % (gh_file("b/%s"), gh_file("a/%s"))
+for _name, _command in (
+    ("a draft value set false, then true by an && test", 'D=false; [ -n "$READY" ] && D=true; ' + GH_DRAFT_D),
+    ("a draft value set false, then true by an if", 'D=false; if [ -n "$READY" ]; then D=true; fi; ' + GH_DRAFT_D),
+    ("a draft value set true in the same call", "D=true; " + GH_DRAFT_D),
+    ("an input path held in a variable set twice",
+     GH_DRAFT_TWO % ("pr.json", "pr.json") + 'gh api repos/o/r/pulls --input "$F"'),
+    ("a body file path held in a variable set twice",
+     GH_DRAFT_TWO % ("body.md", "body.md") + GH_DRAFT_PULLS + ' -F draft=true -F body=@"$F"'),
+    ("a body text held in a variable set twice",
+     "B=Summary.; [ -f x ] && B='%s'; %s -F draft=true -f body=\"$B\"" % (GH_DRAFT_BODY, GH_DRAFT_PULLS)),
+    ("an input file that an earlier command names, with a --jq substitution",
+     'python3 gen.py %s && URL=$(gh api repos/o/r/pulls --input %s --jq "$(echo .html_url)")'
+     % (gh_file("ok.json"), gh_file("ok.json"))),
+):
+    gh_create_refused("with " + _name, _command)
+# The folder after `cd a || cd b` is either one.
+gh_create_refused("with a relative input file after cd || cd",
+                  "cd %s || cd %s; gh api repos/o/r/pulls --input pr.json" % (gh_file("b"), gh_file("a")),
+                  more=("absolute path",))
+for _name, _command in (
+    ("the route", 'E=repos/o/r/pulls; ' + GH_DRAFT_OK.replace("repos/o/r/pulls", '"$E"')),
+    ("the method", 'M=POST; ' + GH_DRAFT_OK + ' -X "$M"'),
+):
+    sh("gh-write-cloud: a create with %s held in a variable is refused in a cloud session" % _name, _command, "deny",
+       GH_WRITE_RULE, cwd=NOGIT, env=GH_DRAFT_ENV)
+for _name, _command in (
+    ("in a subshell after a cd", "(cd %s && %s)" % (gh_file("a"), GH_DRAFT_OK)),
+    ("in a $( ) after git push", "URL=$(git push -u origin HEAD && %s)" % GH_DRAFT_OK),
+    ("in a subshell after a cd, with a relative input file",
+     "(cd %s && gh api repos/o/r/pulls --input pr.json)" % gh_file("a")),
+    ("with head, base and title in variables and git reads set in the same call",
+     'H=$(git branch --show-current); B=main; ' + GH_DRAFT_OK.replace("head=h", 'head="$H"')
+     .replace("base=main", 'base="$B"').replace("title=t", 'title="$(git log -1 --format=%s)"')),
+):
+    sh("gh-write-cloud: a draft create %s is allowed in a cloud session" % _name, _command, "allow", cwd=NOGIT,
+       env=GH_DRAFT_ENV)
+
+# Every other write stays refused, although each carries the fields of an allowed create. The two chains hold an allowed create
+# and a refused write: the refused write decides.
+for _name, _command in (
+    ("PATCH on pulls", GH_DRAFT_OK + " -X PATCH"),
+    ("PUT on pulls", GH_DRAFT_OK + " -X PUT"),
+    ("DELETE on pulls", GH_DRAFT_OK + " -X DELETE"),
+    ("a POST to pulls/<n>", GH_DRAFT_OK.replace("/pulls ", "/pulls/1 ")),
+    ("a POST to pulls/<n>/merge", GH_DRAFT_OK.replace("/pulls ", "/pulls/1/merge ")),
+    ("a POST to pulls/<n>/comments", GH_DRAFT_OK.replace("/pulls ", "/pulls/1/comments ")),
+    ("a POST to issues", GH_DRAFT_OK.replace("/pulls ", "/issues ")),
+    ("graphql", GH_DRAFT_OK.replace("repos/o/r/pulls", "graphql")),
+    ("an unread part: a substitution in head that holds a gh write", GH_DRAFT_OK.replace("head=h", 'head="$(gh pr merge 5)"')),
+    ("an allowed create chained with a refused write", GH_DRAFT_OK + " && gh api -X DELETE repos/o/r/issues/comments/1"),
+    ("a sh -c of an allowed create and a refused write", "sh -c \"%s; gh pr comment 12 --body hi\"" % GH_DRAFT_OK),
+):
+    sh("gh-write-cloud: %s is refused in a cloud session" % _name, _command, "deny", GH_WRITE_RULE, cwd=NOGIT,
+       env=GH_DRAFT_ENV, carries=GH_WRITE_REMEDY)
+
+# A local session keeps gh: a call that a cloud session refuses on the pulls route is allowed there.
+for _name, _command in (
+    ("a create with no draft field", GH_DRAFT_PULLS + GH_DRAFT_FIELD),
+    ("a create with input from stdin", "gh api repos/o/r/pulls --input -"),
+):
+    sh("gh-write-cloud: %s is allowed outside a cloud session" % _name, _command, "allow", cwd=NOGIT)
 
 # False alarms: text that names a write is not a write. Each must allow in a cloud session.
 for _name, _command in (
