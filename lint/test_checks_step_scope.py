@@ -13,7 +13,7 @@ Pinned here:
      The fail-safe flags are not repeated: lint/test_ci_scope.py pins them in Scope.test_push_schedule_and_dispatch_run_everything_even_for_docs,
      Scope.test_unreadable_diff_runs_everything, and Scope.test_merge_change_turns_the_merge_job_on (a .py change sets code).
   5. the entry file of each scoped step names no tracked .md file, unless ALLOWED lists that name with a reason.
-  6. no file a scoped step reaches within TRANSITIVE_DEPTH hops reads test_guard.py or a tracked .md file
+  6. no file a scoped step reaches at any distance reads test_guard.py or a tracked .md file
      (TRANSITIVE_MD_READERS), unless TRANSITIVE_ALLOWED lists that name for the file with a reason.
   7. each doc step (DOC_STEPS) carries the scope condition of its doc groups, one constant per group set, and the .md names
      its entry names are under a doc flag its `if:` reads (ALLOWED names aside).
@@ -680,8 +680,6 @@ MD_TOKEN = re.compile(r"[\w.\-/]*\.md\b")
 CODE_TOKEN = re.compile(r"[\w.\-/]*\.(?:py|sh|mjs)\b")
 # A read a step's run makes: a call that runs a process, opens a file or joins a path. A name in its arguments is a read.
 READ_CALLS = {"run", "call", "check_call", "check_output", "Popen", "system", "join", "open", "read_text", "read_bytes"}
-TRANSITIVE_DEPTH = 3  # hops from a scoped entry; the entry is hop 0
-TRANSITIVE_CAP = 400  # runaway stop for one walk, not a size budget; past it the reach is unknown, which fails
 # A reader: a name for a read of a tracked .md file, or of test_guard.py. test_guard.py loads tests/guard/*.py, and one
 # of those reads skills/impeccable/SKILL.md, so a step that reaches the runner reads a .md file at run time.
 TRANSITIVE_MD_READERS = ["skills/impeccable/SKILL.md", "test_guard.py", "drive_test_guard", "tests/guard"]
@@ -925,8 +923,8 @@ def readers_in(rel, names):
 
 
 def walk_readers(entry, read_text, index, memo):
-    """(hits, cut). hits holds (reader, file, chain) for each reader the entry reaches within TRANSITIVE_DEPTH hops, and
-    cut is True when the walk stopped at TRANSITIVE_CAP files. read_text(rel) gives a file's text, or None when it is absent.
+    """The hits: (reader, file, chain) for each reader the entry reaches, at any distance.
+    read_text(rel) gives a file's text, or None when it is absent.
     memo caches each file's scan across the walks that share it."""
     chains = {entry: (entry,)}
     queue, hits = [entry], []
@@ -936,15 +934,11 @@ def walk_readers(entry, read_text, index, memo):
             memo[rel] = scan_file(rel, read_text(rel) or "", index)
         reaches, names = memo[rel]
         hits += [(m, rel, chains[rel]) for m in readers_in(rel, names)]
-        if len(chains[rel]) > TRANSITIVE_DEPTH:
-            continue
         for nxt in sorted(reaches):
             if nxt not in chains:
                 chains[nxt] = chains[rel] + (nxt,)
                 queue.append(nxt)
-        if len(chains) > TRANSITIVE_CAP:
-            return hits, True
-    return hits, False
+    return hits
 
 
 def repo_text(rel):
@@ -1207,13 +1201,12 @@ class TransitiveReaders(ChecksStepBase):
         for name, st in scoped_steps(steps):
             for entry in entries(st):
                 with self.subTest(step=name, entry=entry):
-                    hits, cut = walk_readers(entry, repo_text, index, memo)
-                    self.assertFalse(cut, "the walk from %s passed %d files, so its reach is unknown" % (entry, TRANSITIVE_CAP))
+                    hits = walk_readers(entry, repo_text, index, memo)
                     self.assertEqual(hits, [], "step %r reads at run time: %s" % (name, describe_hits(hits)))
 
     def test_the_walk_sees_the_scratchpad_owner_reader(self):
         # A control: the walk is not blind to a reader it must catch (hooks/test_scratchpad_owner.py runs test_guard.py).
-        hits, _ = walk_readers("hooks/test_scratchpad_owner.py", repo_text, name_index(tracked_code()), {})
+        hits = walk_readers("hooks/test_scratchpad_owner.py", repo_text, name_index(tracked_code()), {})
         self.assertIn("test_guard.py", [m for m, _, _ in hits], "the walk does not see test_guard.py from its runner")
 
 
@@ -1225,78 +1218,78 @@ class TransitiveWalkFixtures(unittest.TestCase):
         files = {"a/entry.py": "import helper\n",
                  "a/helper.py": "import os, subprocess\nsubprocess.run(['python3', os.path.join(HERE, 'test_guard.py')])\n",
                  "hooks/test_guard.py": "x = 1\n"}
-        hits, _ = self.walk(files)
+        hits = self.walk(files)
         self.assertIn("a/helper.py", [rel for _, rel, _ in hits], "the read in the imported file is not seen")
 
     def test_a_path_joined_into_a_constant_and_opened_later_is_a_hit(self):
         files = {"a/entry.py": "import helper\n",
                  "a/helper.py": "import os\nSKILL = os.path.join(HERE, '..', 'skills', 'impeccable', 'SKILL.md')\nopen(SKILL)\n"}
-        hits, _ = self.walk(files)
+        hits = self.walk(files)
         self.assertIn("a/helper.py", [rel for _, rel, _ in hits], "a path held in a constant is not seen")
 
-    def test_a_read_three_hops_out_is_a_hit(self):
+    def test_a_read_many_hops_out_is_a_hit(self):
         files = {"a/entry.py": "import one\n", "a/one.py": "import two\n", "a/two.py": "import three\n",
-                 "a/three.py": "import subprocess\nsubprocess.run(['python3', 'test_guard.py'])\n"}
-        hits, _ = self.walk(files)
-        self.assertIn("a/three.py", [rel for _, rel, _ in hits], "a read at the depth limit is not seen")
+                 "a/three.py": "import four\n", "a/four.py": "import subprocess\nsubprocess.run(['python3', 'test_guard.py'])\n"}
+        hits = self.walk(files)
+        self.assertIn("a/four.py", [rel for _, rel, _ in hits], "a read four hops out is not seen")
 
     def test_a_name_only_in_a_comment_is_not_a_read(self):
         files = {"a/entry.py": "# Do not run hooks/test_guard.py here, it's slow\nX = '#'\n"}
-        self.assertEqual(self.walk(files)[0], [], "a comment that names the runner counts as a read")
+        self.assertEqual(self.walk(files), [], "a comment that names the runner counts as a read")
 
     def test_a_comment_opener_inside_a_string_does_not_hide_a_read(self):
         files = {"a/entry.py": "LABEL = '# not a comment'\nsubprocess.run(['python3', 'hooks/test_guard.py'])\n"}
-        self.assertEqual([m for m, _, _ in self.walk(files)[0]], ["test_guard.py"], "a read after a '#' string is not seen")
+        self.assertEqual([m for m, _, _ in self.walk(files)], ["test_guard.py"], "a read after a '#' string is not seen")
 
     def test_a_js_template_line_and_a_lone_quote_do_not_hide_a_read(self):
         files = {"a/entry.mjs": "const t = `\nspawnSync('node', ['hooks/test_guard.py'])\n`;\necho Don't run it; python3 hooks/test_guard.py\n"}
-        self.assertEqual([m for m, _, _ in self.walk(files, entry="a/entry.mjs")[0]], ["test_guard.py"],
+        self.assertEqual([m for m, _, _ in self.walk(files, entry="a/entry.mjs")], ["test_guard.py"],
                          "a read on a template or a quoted line is not seen")
 
     def test_a_case_pattern_that_names_a_md_file_is_no_read(self):
         # ci-scope.sh's case arm lists skills/impeccable/SKILL.md to set the guard flag, beside merge/install_from_main.sh. A pattern runs
         # no file, and the .sh of the second name is an extension, not a command word.
         files = {"a/entry.sh": "case \"$f\" in\n  merge/install_from_main.sh|skills/impeccable/SKILL.md) on=\"$on guard\" ;;\nesac\n"}
-        self.assertEqual(self.walk(files, entry="a/entry.sh")[0], [], "a case pattern that names a .md file counts as a read")
+        self.assertEqual(self.walk(files, entry="a/entry.sh"), [], "a case pattern that names a .md file counts as a read")
 
     def test_a_shell_line_that_reads_a_md_file_is_a_hit(self):
         files = {"a/entry.sh": "cat skills/impeccable/SKILL.md\n"}
-        self.assertEqual([m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]], ["skills/impeccable/SKILL.md"],
+        self.assertEqual([m for m, _, _ in self.walk(files, entry="a/entry.sh")], ["skills/impeccable/SKILL.md"],
                          "a read in a shell line is not seen")
 
     def test_an_absolute_python_path_is_a_read(self):
         files = {"a/entry.sh": "/usr/bin/python3 hooks/test_guard.py\n"}
-        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")],
                       "a python3 run under an absolute path is not seen")
 
     def test_an_absolute_bash_path_is_a_read(self):
         files = {"a/entry.sh": "/bin/bash hooks/test_guard.py\n"}
-        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")],
                       "a bash run under an absolute path is not seen")
 
     def test_a_versioned_python_name_is_a_read(self):
         files = {"a/entry.sh": "python3.11 hooks/test_guard.py\n"}
-        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")],
                       "a versioned python3 name is not seen")
 
     def test_an_absolute_cat_path_is_a_read(self):
         files = {"a/entry.sh": "/bin/cat skills/impeccable/SKILL.md\n"}
-        self.assertIn("skills/impeccable/SKILL.md", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn("skills/impeccable/SKILL.md", [m for m, _, _ in self.walk(files, entry="a/entry.sh")],
                       "a cat under an absolute path is not seen")
 
     def test_a_read_file_sync_method_call_in_a_mjs_file_is_a_read(self):
         files = {"a/entry.mjs": 'const s = fs.readFileSync("skills/impeccable/SKILL.md")\n'}
-        self.assertIn("skills/impeccable/SKILL.md", [m for m, _, _ in self.walk(files, entry="a/entry.mjs")[0]],
+        self.assertIn("skills/impeccable/SKILL.md", [m for m, _, _ in self.walk(files, entry="a/entry.mjs")],
                       "a readFileSync method call is not seen")
 
     def test_an_absolute_bash_run_of_a_shell_file_follows_that_file(self):
         files = {"a/entry.sh": "/bin/bash lint/helper.sh\n", "lint/helper.sh": "cat skills/impeccable/SKILL.md\n"}
-        self.assertIn(("skills/impeccable/SKILL.md", "lint/helper.sh"), [(m, rel) for m, rel, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn(("skills/impeccable/SKILL.md", "lint/helper.sh"), [(m, rel) for m, rel, _ in self.walk(files, entry="a/entry.sh")],
                       "a bash run under an absolute path does not follow the shell file it runs")
 
     def follows_helper(self, line):
         files = {"a/entry.sh": line + "\n", "lint/helper.sh": "cat skills/impeccable/SKILL.md\n"}
-        self.assertIn(("skills/impeccable/SKILL.md", "lint/helper.sh"), [(m, rel) for m, rel, _ in self.walk(files, entry="a/entry.sh")[0]],
+        self.assertIn(("skills/impeccable/SKILL.md", "lint/helper.sh"), [(m, rel) for m, rel, _ in self.walk(files, entry="a/entry.sh")],
                       "%r does not follow the shell file it runs" % line)
 
     def test_a_bare_shell_file_run_is_a_read(self):
@@ -1324,16 +1317,11 @@ class TransitiveWalkFixtures(unittest.TestCase):
                'lint/rule_audit.py|lint/ruled_store.py|lint/stale_cites.py|skills/impeccable/SKILL.md|testing/shallow_clone.py) '
                'on="$on guard checks_guard " ;;\n')
         files = {"a/entry.sh": 'case "$f" in\n' + arm + "esac\n"}
-        self.assertEqual(self.walk(files, entry="a/entry.sh")[0], [], "a case arm that names a .sh and a .md path counts as a read")
+        self.assertEqual(self.walk(files, entry="a/entry.sh"), [], "a case arm that names a .sh and a .md path counts as a read")
 
     def test_an_empty_file_reaches_and_reads_nothing(self):
-        self.assertEqual(self.walk({"a/entry.py": ""}), ([], False))
+        self.assertEqual(self.walk({"a/entry.py": ""}), [])
 
-    def test_a_walk_past_the_cap_says_its_reach_is_unknown(self):
-        files = {"a/entry.py": "\n".join("import m%d" % i for i in range(TRANSITIVE_CAP + 1)) + "\n"}
-        for i in range(TRANSITIVE_CAP + 1):
-            files["a/m%d.py" % i] = "x = 1\n"
-        self.assertTrue(self.walk(files)[1], "a walk past TRANSITIVE_CAP files reports no cut")
 
 class WholeTreeReadersOnAModsChange(ChecksStepBase):
     """The whole-tree readers run on a mods-only pull request. A non-.md path under mods/ sets `code` (lint/test_ci_scope.py pins the
