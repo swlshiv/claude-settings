@@ -463,7 +463,7 @@ MAKE_VALUE_FLAGS = frozenset(("-C", "-f", "-I", "-o", "-W", "--directory", "--fi
                               "--what-if"))
 
 
-def judge_note_path(session_id):
+def judge_note_path(session_id: object) -> "str | None":
     """Where the reply judge saves a note for a session's next prompt (hooks/reply_judge.py writes, hooks/local_time.py
     reads), or None with no session id."""
     if not isinstance(session_id, str) or not session_id:
