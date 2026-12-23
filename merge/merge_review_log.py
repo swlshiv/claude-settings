@@ -64,8 +64,8 @@ def header_end(lines):
 def parse_review(text):
     """-> {n, head, kind, rounds, net, fix, grant}, or None when `text` is not a well-formed record: the marker is not the exact first line, a field is
     malformed or out of order, round numbers skip or open at neither 1 nor REVIEW_LAST_ROUND, or a round is above REVIEW_LAST_ROUND. One old form still parses, so that a reader of history reads it:
-    a `Grant: #<pr>, <cite>` line directly after Head (and its Kind line), whose PR is the record's own, with a round REVIEW_LAST_ROUND + 1. No new record holds it: there is no
-    round 4 (decision hold-unsafe-after-round-3). review_state never reads it done, and the review-log guard refuses a post of it. `grant` is None or that line's text. The rounds open at 1, or at REVIEW_LAST_ROUND. `fix` is None, or the one optional
+    a `Grant: #<pr>, <cite>` line directly after Head (and its Kind line), whose PR is the record's own, with a round REVIEW_LAST_ROUND + 1. No new record holds it: no round
+    follows the last one (decision hold-unsafe-after-round-3). review_state never reads it done, and the review-log guard refuses a post of it. `grant` is None or that line's text. The rounds open at 1, or at REVIEW_LAST_ROUND. `fix` is None, or the one optional
     `Fix check: <40-hex reviewed head>, reviewer, <model>, PASS|FAIL` line (after the rounds, before Net value) as a (head, role, model, verdict)
     tuple; a malformed line, a second one, a round after it, or a reviewed head equal to Head is None. A line `Owner accepted: ...` (an old record's lift of a
     negative net value, which nothing lifts now) is no line of the form, so the record is None. Trailing blank lines are allowed. The

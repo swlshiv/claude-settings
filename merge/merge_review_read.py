@@ -68,7 +68,7 @@ def review_state(rec, head, earlier=()):
     or absent; or the row owes no round and none is recorded. The rounds a pass must reach, the final round and whether net value is owed
     come from the one review row (review_policy: the model record's second table, decision agent-model-cap); a docs-only record owes no round, and a failed last round owes the row's net value as for every change.
     A Net value of negative is open and never done, whatever the rounds say, and nothing lifts it: a head that makes main worse on net does not land, and its fix is a new
-    pull request (decision hold-unsafe-after-round-3). A record with a round above REVIEW_LAST_ROUND (an old form) is open, whatever it says: there is no round 4.
+    pull request (decision hold-unsafe-after-round-3). A record with a round above REVIEW_LAST_ROUND (an old form) is open, whatever it says.
     A design-reviewer FAIL or PARTIAL as the last such line keeps the PASS path open, and the why of a final-round done names it.
     A failed round is open. A failed final round (the row's last) is done when the row owes no net value, or
     when Net value is zero or positive, and open while a row that owes its net value has none.
