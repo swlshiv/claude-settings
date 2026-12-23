@@ -914,16 +914,19 @@ class ReviewRecordTests(unittest.TestCase):
     def review_check_on_fake_clock(self, seconds, numbers=(PR,), hung=None, failed=None):
         """-> (refusal, note, clock): the review check of a lane's PASS claim on each PR in `numbers`, run in this process on a FakeClock
         whose every gh call takes `seconds`. Each PR's newest record is for an earlier head, so the check runs that PR's clean-merge walk: the live
-        head's commit read, then its parent's. The parent's tree differs, so each record stays stale and each PR's claim is refused."""
+        head's commit read, then its parent's. The parent's tree differs, so each record stays stale and each PR's claim is refused.
+        The live head is a real commit of this run's repo, because the walk also reads it with git."""
+        self.git_in_repo("commit", "-q", "--allow-empty", "-m", "live head")
+        live = self.git_in_repo("rev-parse", "HEAD")
         parent = "2b" * 20
-        trees = {LIVE: "3c" * 20, parent: "4d" * 20}
-        parents = {LIVE: [parent], parent: []}
+        trees = {live: "3c" * 20, parent: "4d" * 20}
+        parents = {live: [parent], parent: []}
 
         def answer(args):
             route = next(a for a in args if re.search(r"/(pulls|issues|commits|compare)/", a))
             pull = re.search(r"/pulls/(\d+)$", route)
             if pull:
-                return {"head": {"sha": LIVE}}
+                return {"head": {"sha": live}}
             issue = re.search(r"/issues/(\d+)/comments$", route)
             if issue:
                 return [[{"body": record(head=OLD, n=int(issue.group(1)))}]]
