@@ -1,0 +1,12 @@
+{
+ "id": "load-brake-stops-spawned-sessions",
+ "title": "Should the load brake refuse spawned sessions' commands and writes on a full Mac",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T15:01:00-06:00",
+ "why": "Sessions that other sessions start keep running commands and writing files on a full Mac, because the brake cannot tell they were spawned.",
+ "note": "Waits on the owner's answer on page card 1312. Nothing is built.",
+ "source": "lane local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d, 14:59 CST Dec 23"
+}
