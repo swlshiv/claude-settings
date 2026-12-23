@@ -4,10 +4,9 @@ data a form the older reader does not know must be red before it merges, not whe
 
 Usage: python3 lint/check_stable_readers.py --stable-tree DIR --head-tree DIR [--base-ref REF]
   --stable-tree  a tree of the stable branch (merge/, lint/, hooks/, actions/ at least), never the live clone.
-  --head-tree    the pull request's tree, a git checkout. Its data is read: .github/stamp.json, .github/workflows, the records page.
-  --base-ref     optional git ref in the head tree. The records page is judged only when the head changed it against that ref, because a
-                 page left stale by a new record is normal on a pull request: the merge tool regenerates it at merge. A pull request that
-                 changes no data file against that ref (the stamp, the workflows, the records page) has each stable-versus-head difference
+  --head-tree    the pull request's tree, a git checkout. Its data is read: .github/stamp.json and .github/workflows.
+  --base-ref     optional git ref in the head tree. A pull request that
+                 changes no data file against that ref (the stamp, the workflows, a tracked records page) has each stable-versus-head difference
                  waived, with one printed line naming its key: the data is the same as on the base, so the difference is the reader's, and
                  the pull request that lands the reader is the one the rule says to land first. A refusal is never waived.
 Exit 0 every stable reader accepts the tree; 1 a reader refuses or reads it differently from the head's own reader (each finding names the
@@ -151,7 +150,7 @@ def main(argv):
     parser = argparse.ArgumentParser(description="Run the stable branch's readers on a pull request's tree.")
     parser.add_argument("--stable-tree", help="a tree of the stable branch")
     parser.add_argument("--head-tree", required=True, help="the pull request's tree, a git checkout")
-    parser.add_argument("--base-ref", help="judge the records page only when the head changed it against this ref")
+    parser.add_argument("--base-ref", help="waive a stable-versus-head difference when the head changes no data file against this ref")
     parser.add_argument("--probe", help="internal: run this code tree's readers on --head-tree and print them as JSON")
     args = parser.parse_args(argv)
     if args.probe:
