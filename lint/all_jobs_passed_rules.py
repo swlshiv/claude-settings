@@ -35,7 +35,6 @@ COMMENT_DELTA_CLAUSE = "needs.scope.outputs.skip_comment_delta == 'true'"
 # check.sh passes a skip only for the jobs that carry it (short_run_jobs). The other readers judge an if without it (rules_jobs).
 SHORT_RUN_CONDITION = f"needs.scope.outputs.{SHORT_RUN_OUTPUT} != 'true'"
 SHORT_RUN_CLAUSE = f" && {SHORT_RUN_CONDITION}"
-MAX_ROLLUP_OUTPUTS = 6  # the most scope outputs a child's rollup if may read (arm_values)
 # The fast-PR form (plan D of the queue builds): each heavy job carries this clause last in its job-level if, after the short-run clause. The scope job
 # writes pr_full false only on a pull request whose base has a merge queue. check.sh passes a named skip only on that exact value (scope-skips).
 PR_FULL_FLAG = "pr_full"
@@ -485,11 +484,9 @@ def triggers_on(text, event):
 
 def arm_values(expr, event, draft):
     """The value of a rollup if on `event`, once for each mix of the scope outputs it reads. Bound: each output is true, false or
-    empty (suites also "all"), and at most MAX_ROLLUP_OUTPUTS outputs are read, so at most 4 * 3**5 = 972 mixes. A draft reads
-    draft_unqueued only as "true" or empty, since "false" may start the rollup."""
+    empty (suites also "all"), and the outputs a hand-written if reads are its own bound on the mixes. A draft reads draft_unqueued
+    only as "true" or empty, since "false" may start the rollup."""
     names = sorted(set(re.findall(r"needs\.scope\.outputs\.(\w+)", expr)))
-    if len(names) > MAX_ROLLUP_OUTPUTS:
-        raise ValueError(f"it reads {len(names)} scope outputs, more than {MAX_ROLLUP_OUTPUTS}")
     pools = [("true", "") if draft and name == "draft_unqueued"
              else ("true", "false", "", "all") if name == SUITES_OUTPUT else ("true", "false", "") for name in names]
     for mix in itertools.product(*pools):
@@ -500,14 +497,14 @@ def child_if_problems(block, queued=False, pushed=True):
     """A child's all-jobs-passed if, judged by meaning: true on a ready PR, false on a draft PR whose draft_unqueued is not
     false, true on a merge_group when `queued` (the workflow has that trigger), false on a push when `pushed`, each whatever the
     scope outputs read, and holds always(). Without always() GitHub skips the job when a needed job fails, and a skipped required
-    check reads green. For the same reason the if never reads the needed jobs' results."""
+    check reads green. For the same reason the if never reads the needed jobs' results, directly or through a status function."""
     raw = job_key(block, "if")
     if not raw:
         return [f"{ALL_JOBS_PASSED_JOB} has no if: without always() a red needed job would skip it, and a skip reads green"]
     problems = []
     if not re.search(r"\balways\(\)", raw):
         problems.append(f"{ALL_JOBS_PASSED_JOB} if lacks always(): GitHub skips it when a needed job fails, and a skip reads green")
-    if re.search(r"needs\s*\.\s*\*\s*\.\s*result", raw):
+    if re.search(r"needs\s*\.\s*\*\s*\.\s*result|\b(?:success|failure|cancelled)\s*\(", raw):
         return problems + [f"{ALL_JOBS_PASSED_JOB} if reads the needed jobs' results: it can skip when one fails, and a skip reads green"]
     expr = readable(raw)
     try:

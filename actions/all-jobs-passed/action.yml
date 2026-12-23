@@ -9,7 +9,7 @@ description: >
   needed job fails, and a skipped required check reads as green. The `if:` is true on a ready pull request, and on a merge
   group when the workflow triggers on one, whatever the scope outputs say. It is true on a draft only when the scope job's
   draft_unqueued output is "false". It is false on a push when the workflow triggers on push, and it never reads the needed
-  jobs' results.
+  jobs' results, nor calls success(), failure() or cancelled().
 inputs:
   needs:
     description: "Pass toJSON(needs) from the calling job, written as an expression in its with: block."
