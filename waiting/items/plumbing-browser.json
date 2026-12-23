@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T12:00:41-06:00",
+  "closed": "2026-12-23T12:37:30-06:00",
   "context": "Goal: every control on the waiting page saves and comes back right.\nProblem (rule): the app's browser pane asks for your claude.ai login, which a session may not enter, so which browser should the lane use?\nBased on (notes): the lane saw its private copy open as \"Sign in to view this page\" in the pane at 11:52 CST.\nDeparts from: main \u2014 adds a one-time run of a private test copy in a signed-in browser.\nWaiting on: the plumbing check you asked for; the waiting-page lane acts next.",
   "home": "step page-moves-off-artifacts",
   "id": "plumbing-browser",
@@ -28,6 +29,8 @@
   "rank": 112,
   "rankWhy": "A check you asked for waits on it.",
   "recommended": "a",
+  "replied": "2026-12-23T12:37:30-06:00",
+  "reply": "You typed \"logged in\" in the lane's chat at 12:01, so this is option B.",
   "repo": "swlshiv/claude-settings",
   "short": "Page check browser",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "Sign in to the pane"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Where should the check of your waiting page press the buttons?",
   "why": "You are on your phone, and Chrome is probably signed in, though nobody has checked."
 }
