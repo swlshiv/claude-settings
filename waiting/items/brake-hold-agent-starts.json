@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T15:13:46-06:00",
+  "closed": "2026-12-23T15:42:55-06:00",
   "context": "Goal: a new agent never starts just to be stopped.\nProblem (rule): agent starts pass at CPU Full and the brake then stops the agent, and changing that changes your Dec 11 pick, so should new agents wait?\nBased on (notes): the lane reports 53 of 137 agents stopped since Dec 22 were stopped on their first call.\nBased on (ruling): own-1140-c-leave-starts-measure-first (2026-12-11), you left starts as they are until the load was measured.\nDeparts from: main \u2014 an agent start passes at CPU Full; a and b refuse it and say to start it after a wait.\nWaiting on: nothing stopped; that lane builds your pick.",
   "home": "step load-brake-agent-starts-and-last-commit",
   "id": "brake-hold-agent-starts",
@@ -37,8 +38,8 @@
   "rank": 102,
   "rankWhy": "Your Mac is overloaded now.",
   "recommended": "a",
-  "replied": "2026-12-23T15:32:13-06:00",
-  "reply": "You said plan it. The lane is planning it with a second check; nothing is built until you see the plan.",
+  "replied": "2026-12-23T15:42:55-06:00",
+  "reply": "The plan is written. The lane asked for one yes or no in place of this, so answer card 1319.",
   "repo": "swlshiv/claude-settings",
   "short": "Hold agent starts",
   "shown": [
@@ -58,7 +59,7 @@
       "label": "Drop the queue"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should new agents wait when the Mac's CPU is at the Full limit?",
   "why": "It stops the wasted starts and leaves everything else alone."
 }

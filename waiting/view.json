@@ -816,6 +816,54 @@
     }
   },
   "items": {
+    "agent-start-wait-build": {
+      "added": "2026-12-23T15:42:55-06:00",
+      "context": "Goal: a new agent never starts just to be stopped, and held work restarts by itself.\nProblem (rule): it adds a hold at CPU Full that your Dec 11 pick left out, so should it be built?\nBased on (read): docs/plans/agent-start-wait.md:15 on branch brake-cites-start-pick (PR 5566, draft).\nDeparts from: main \u2014 an agent starts at CPU Full and is then stopped; yes holds the start, and the session board wakes the session when that start would pass.\nWaiting on: nothing is built yet; the load brake lane builds it on a yes.",
+      "home": "step agent-start-wait",
+      "id": "agent-start-wait-build",
+      "kind": "decision",
+      "n": 1319,
+      "options": [
+        {
+          "gain": "Far fewer wasted starts, and no retries by hand.",
+          "how": "The lane tries the wake live first, then builds; if the try fails it builds only the hold.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "Held agents start a few minutes late."
+        },
+        {
+          "gain": "Nothing to build.",
+          "how": "Nothing is built.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "About four in ten stopped agents stay wasted starts."
+        }
+      ],
+      "owner": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
+      "port": false,
+      "rank": 102,
+      "rankWhy": "Your Mac is overloaded now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Build agent wait",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should I build the wait for new agents, with a live test first?",
+      "why": "It stops the wasted starts at a small cost."
+    },
     "batch-label-rule": {
       "added": "2026-12-19T13:48:55-06:00",
       "context": "Goal: keep only pull request ledger rules that can act.\nProblem (rule): the ledger decision says an integration pull request with the batch label reads as a batch run and goes red after 24 hours, but nothing ever sets that label.\nBased on (measured): on 2026-12-19 the label batch does not exist in claude-settings (GitHub returned not found), and merge/merge.py on main fb77aa92d0 only reads it.\nDeparts from: decision pr-ledger and the merge tool \u2014 the first option removes the batch label rule and the batch run act.\nWaiting on: nothing stopped; the lane changes nothing until your pick.\nSince Dec 19 15:17 CST: you asked whether the batching sessions should take this on. They hold the wider batch rules; the pick is still yours.",
@@ -959,70 +1007,6 @@
       "status": "open",
       "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
       "why": "The lane's plan: the line already exists at start, so a once-per-head repeat is cheap and moves nothing."
-    },
-    "brake-hold-agent-starts": {
-      "added": "2026-12-23T15:13:46-06:00",
-      "context": "Goal: a new agent never starts just to be stopped.\nProblem (rule): agent starts pass at CPU Full and the brake then stops the agent, and changing that changes your Dec 11 pick, so should new agents wait?\nBased on (notes): the lane reports 53 of 137 agents stopped since Dec 22 were stopped on their first call.\nBased on (ruling): own-1140-c-leave-starts-measure-first (2026-12-11), you left starts as they are until the load was measured.\nDeparts from: main \u2014 an agent start passes at CPU Full; a and b refuse it and say to start it after a wait.\nWaiting on: nothing stopped; that lane builds your pick.",
-      "home": "step load-brake-agent-starts-and-last-commit",
-      "id": "brake-hold-agent-starts",
-      "kind": "decision",
-      "lane": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
-      "n": 1315,
-      "options": [
-        {
-          "gain": "No agent starts only to be stopped.",
-          "how": "A start is refused only at CPU Full.",
-          "id": "full",
-          "key": "a",
-          "label": "At Full only",
-          "lose": "A session's new agents start later on a full Mac."
-        },
-        {
-          "gain": "Load is held back earlier.",
-          "how": "A start is refused from half of the Full limit, your Dec 10 pick.",
-          "id": "busy",
-          "key": "b",
-          "label": "From Busy",
-          "lose": "Starts wait often."
-        },
-        {
-          "gain": "Nothing to build.",
-          "how": "Nothing is built and both rulings close.",
-          "id": "drop",
-          "key": "c",
-          "label": "Drop the queue",
-          "lose": "About four in ten stopped agents stay wasted starts."
-        }
-      ],
-      "owner": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
-      "port": false,
-      "rank": 102,
-      "rankWhy": "Your Mac is overloaded now.",
-      "recommended": "a",
-      "replied": "2026-12-23T15:32:13-06:00",
-      "reply": "You said plan it. The lane is planning it with a second check; nothing is built until you see the plan.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Hold agent starts",
-      "shown": [
-        {
-          "id": "full",
-          "key": "a",
-          "label": "At Full only"
-        },
-        {
-          "id": "busy",
-          "key": "b",
-          "label": "From Busy"
-        },
-        {
-          "id": "drop",
-          "key": "c",
-          "label": "Drop the queue"
-        }
-      ],
-      "status": "open",
-      "title": "Should new agents wait when the Mac's CPU is at the Full limit?",
-      "why": "It stops the wasted starts and leaves everything else alone."
     },
     "chat-view-read-only-build": {
       "added": "2026-12-23T03:47:52-06:00",

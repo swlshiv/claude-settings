@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T15:42:55-06:00",
+  "context": "Goal: a new agent never starts just to be stopped, and held work restarts by itself.\nProblem (rule): it adds a hold at CPU Full that your Dec 11 pick left out, so should it be built?\nBased on (read): docs/plans/agent-start-wait.md:15 on branch brake-cites-start-pick (PR 5566, draft).\nDeparts from: main \u2014 an agent starts at CPU Full and is then stopped; yes holds the start, and the session board wakes the session when that start would pass.\nWaiting on: nothing is built yet; the load brake lane builds it on a yes.",
+  "home": "step agent-start-wait",
+  "id": "agent-start-wait-build",
+  "kind": "decision",
+  "n": 1319,
+  "options": [
+    {
+      "gain": "Far fewer wasted starts, and no retries by hand.",
+      "how": "The lane tries the wake live first, then builds; if the try fails it builds only the hold.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Held agents start a few minutes late."
+    },
+    {
+      "gain": "Nothing to build.",
+      "how": "Nothing is built.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "About four in ten stopped agents stay wasted starts."
+    }
+  ],
+  "owner": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
+  "port": false,
+  "rank": 102,
+  "rankWhy": "Your Mac is overloaded now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Build agent wait",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should I build the wait for new agents, with a live test first?",
+  "why": "It stops the wasted starts at a small cost."
+}
