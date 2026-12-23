@@ -15,7 +15,7 @@ import re
 import sys
 from itertools import combinations
 
-MERGE_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github", "stamp.json")
+MERGE_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github/stamp.json")
 
 
 def lint_family(path):
