@@ -1,9 +1,9 @@
 # Throwaway: runs the suites of each test job side by side, at most one per CPU at a time. Never merged. Generated from checks.yml.
-name: probe-side-by-side
+name: probe-side-by-side-3
 
 on:
   push:
-    branches: [probe-side-by-side-2]
+    branches: [probe-side-by-side-3]
 
 permissions:
   contents: read
@@ -18,7 +18,6 @@ env:
   GIT_CONFIG_VALUE_0: "0"
   GIT_CONFIG_KEY_1: maintenance.auto
   GIT_CONFIG_VALUE_1: "false"
-  STEP_SLOTS: "4"
 
 defaults:
   run:
@@ -26,7 +25,13 @@ defaults:
 
 jobs:
   side-checks:
-    name: "Linux: lint checks"
+    name: "Linux: lint checks | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -37,12 +42,6 @@ jobs:
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
         with:
           python-version: "3.15"
-
-      - name: Workflow supply-chain audit (zizmor)
-        if: ${{ !cancelled() }}
-        uses: $/actions/zizmor
-        with:
-          paths: .github/ actions/
 
       - name: Code-check tools
         if: ${{ !cancelled() && (!cancelled()) }}
@@ -501,7 +500,13 @@ jobs:
         run: python3 lint/check_mutant_anchors.py
 
   side-checks-2:
-    name: "Linux: Stop-hook and record tool suites"
+    name: "Linux: Stop-hook and record tool suites | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -703,7 +708,13 @@ jobs:
         run: node lint/test_scanner_traps.mjs
 
   side-checks-3:
-    name: "Linux: CI and lint tool suites"
+    name: "Linux: CI and lint tool suites | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -1050,7 +1061,13 @@ jobs:
         run: python3 lint/test_check_mutant_anchors.py
 
   side-checks-5:
-    name: "Linux: job runner and compliance probe suites"
+    name: "Linux: job runner and compliance probe suites | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -1073,7 +1090,13 @@ jobs:
         run: python3 lint/test_compliance_probes.py
 
   side-checks-hooks:
-    name: "Linux: hook suites (1 of 2)"
+    name: "Linux: hook suites (1 of 2) | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
 
     runs-on: ubuntu-latest
     steps:
@@ -1396,7 +1419,13 @@ jobs:
         run: python3 hooks/test_scratchpad_owner.py
 
   side-checks-hooks-2:
-    name: "Linux: hook suites (2 of 2)"
+    name: "Linux: hook suites (2 of 2) | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -1433,7 +1462,13 @@ jobs:
         run: python3 hooks/test_checks_never_raise_reach.py
 
   side-checks-rest:
-    name: "Linux: janitor/mutation/skill suites"
+    name: "Linux: janitor/mutation/skill suites | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
 
     runs-on: ubuntu-latest
     steps:
@@ -1595,7 +1630,13 @@ jobs:
         run: bash .github/scripts/mod-tests.sh
 
   side-checks-rest-2:
-    name: "Linux: mutation CI and sim-test suites"
+    name: "Linux: mutation CI and sim-test suites | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -1620,7 +1661,13 @@ jobs:
         run: bash lint/test_sim_test.sh
 
   side-checks-merge-install:
-    name: "Linux: merge and install suites"
+    name: "Linux: merge and install suites | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -1804,7 +1851,13 @@ jobs:
         run: sh hooks/test_cloud_setup.sh
 
   side-checks-install-checkout-3:
-    name: "Linux: install.sh checkout detection (3 of 3)"
+    name: "Linux: install.sh checkout detection (3 of 3) | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -1837,7 +1890,13 @@ jobs:
           grep -e '^ok  *- ' -e '^SKIP  *- ' -e '^FAIL  *- ' "$VERDICT_LOG"
 
   side-checks-merge-git:
-    name: "Linux: merge tool git half (1 of 2)"
+    name: "Linux: merge tool git half (1 of 2) | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -1870,7 +1929,13 @@ jobs:
         run: python3 merge/test_merge_main_run.py
 
   side-checks-merge-git-2:
-    name: "Linux: merge tool git half (2 of 2)"
+    name: "Linux: merge tool git half (2 of 2) | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -1902,52 +1967,14 @@ jobs:
           MERGE_SHARD: 2/2
         run: python3 merge/test_merge_main_run.py
 
-  side-checks-guard-2:
-    name: "Linux: guard fixture suite (2 of 4)"
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
-        if: ${{ 'true' == 'true' }}
-        with:
-          persist-credentials: false
-
-      - name: Record the tree this shard tested
-        id: shard_tree
-        if: ${{ !cancelled() && ('true' == 'true') }}
-        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
-        if: ${{ 'true' == 'true' }}
-        with:
-          python-version: "3.15"
-
-      - name: Install the pinned Playwright and Chromium, no apt step
-        if: ${{ 'true' == 'true' }}
-        uses: $/actions/playwright-setup
-        with:
-          package-dir: .github/shoot
-
-      - name: Guard fixture suite (shard 2 of 4)
-        background: true
-        if: ${{ !cancelled() && ('true' == 'true') }}
-        env:
-          NODE_PATH: ${{ github.workspace }}/.github/shoot/node_modules
-          GUARD_CHROMIUM: "1"
-          GUARD_SHARD: 2/4
-        run: python3 hooks/test_guard.py
-
-      - name: Protected-path suite
-        background: true
-        if: ${{ !cancelled() && ('true' == 'true') }}
-        run: python3 hooks/test_guard_protected.py
-
-      - name: Waiting-raw-commit cost suite
-        background: true
-        if: ${{ !cancelled() && ('true' == 'true') }}
-        run: python3 hooks/test_guard_waiting_raw.py
-
   side-checks-shoot:
-    name: "Linux: shoot and roadmap page suites"
+    name: "Linux: shoot and roadmap page suites | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -1985,75 +2012,14 @@ jobs:
         run: |
           NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/roadmap/tests/page.test.mjs
 
-  side-pointer-windows:
-    name: "Windows: PowerShell 5.1 pointer tests"
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
-    steps:
-      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
-        if: ${{ 'true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group') }}
-        with:
-          persist-credentials: false
-
-      - name: Install set test, Windows PowerShell 5.1
-        background: true
-        if: ${{ !cancelled() && (('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group')) && 'true' == 'true') }}
-        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File install-set.test.ps1
-
-      - name: Install thin start suite (Windows PowerShell 5.1)
-        background: true
-        if: ${{ !cancelled() && (('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group')) && 'true' == 'true') }}
-        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File install-thin-start.test.ps1
-
-      - name: Memory monitor test, Windows PowerShell 5.1
-        background: true
-        if: ${{ !cancelled() && (('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group')) && 'true' == 'true') }}
-        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/mem-monitor.test.ps1
-
-      - name: Install bin eol test, Windows PowerShell 5.1
-        background: true
-        if: ${{ !cancelled() && (('true' == 'true' || ('merge_group' != 'pull_request' && 'merge_group' != 'merge_group')) && !cancelled() && 'true' == 'true') }}
-        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" powershell {0}
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File install-bin-eol.test.ps1
-
-  side-checks-windows-guard:
-    name: "Windows: guard fixture suite (1 of 10)"
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
-    steps:
-      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
-        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
-        if: ${{ 'merge_group' != 'pull_request' || !github.event.pull_request.draft }}
-        with:
-          python-version: "3.15"
-
-      - name: Guard fixture suite (shard 1 of 10)
-        background: true
-        if: ${{ !cancelled() && ((('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' != 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && 'true' == 'true') && 'false' != 'true') }}
-        env:
-          GUARD_SHARD: 1/10
-        run: python hooks/test_guard.py
-
-      - name: Guard fixture suite (Windows slice)
-        background: true
-        if: ${{ !cancelled() && ((('merge_group' != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && 'merge_group' == 'pull_request' && ('true' == 'true' || 'merge_group' == 'pull_request') && 'true' == 'true') && 'false' != 'true') }}
-        env:
-          GUARD_TESTS: windows-slice
-        run: python hooks/test_guard.py
-
   side-checks-windows-merge:
-    name: "Windows: merge tool git half (1 of 10)"
+    name: "Windows: merge tool git half (1 of 10) | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: windows-latest
     defaults:
       run:
@@ -2149,7 +2115,13 @@ jobs:
         run: python merge/test_cloud_allow.py
 
   side-checks-windows-rest:
-    name: "Windows: hook/judge/mail suites"
+    name: "Windows: hook/judge/mail suites | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: windows-latest
     defaults:
       run:
@@ -2317,7 +2289,13 @@ jobs:
         run: python hooks/test_compile_queue_cpu.py
 
   side-checks-windows-rest-2:
-    name: "Windows: wrapper/janitor/stamp suites"
+    name: "Windows: wrapper/janitor/stamp suites | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: windows-latest
     defaults:
       run:
@@ -2396,7 +2374,13 @@ jobs:
         run: bash actions/stamp/test_action.sh
 
   side-checks-windows-rest-3:
-    name: "Windows: session start and Stop-hook suites"
+    name: "Windows: session start and Stop-hook suites | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: windows-latest
     defaults:
       run:
@@ -2469,7 +2453,13 @@ jobs:
         run: python hooks/test_nowindow.py
 
   side-checks-windows-rest-4:
-    name: "Windows: handoff/CI wake/lease suites"
+    name: "Windows: handoff/CI wake/lease suites | ${{ matrix.slots }} slots"
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: ["3", "4"]
+    env:
+      STEP_SLOTS: ${{ matrix.slots }}
     runs-on: windows-latest
     defaults:
       run:
