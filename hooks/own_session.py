@@ -1,6 +1,7 @@
 """The one reader of a session's own get_session and create_session records in its transcript, and of the session
-roster: the live hat leases of the repo (refs/remotes/origin/lease/<hat>, decision lease), and the session ids a
-transcript's list_sessions, get_session and create_session results show (decision brief-ids-in-roster).
+roster: the live hat leases of the repo (refs/remotes/origin/lease/<hat>, decision lease), the session ids a
+transcript's list_sessions, get_session and create_session results show, and the senders of the messages it
+received (decision brief-ids-in-roster).
 
 hooks/guard_merge.py (merge role, trust card, archive proofs) and lint/report_guard.py (lane or
 owner-facing pick guard) both read it. It is its own small module so the Stop hook can import it
@@ -452,15 +453,42 @@ def _list_rows(body):
     return found, more
 
 
-def _transcript_blocks(transcript):
+def _peer_sender_ids(record):
+    """The session ids of the sender, when `record` is the harness's own record of a message this session received:
+    a meta user record, or a queued_command attachment (a message that arrived during a turn), with an origin of kind
+    peer. Only that structural field is read, because a message's text can name any id. `from` is the id, with
+    `bridge:` before a cloud one; a `uds:` socket's id is in `fromSession`."""
+    holder = record
+    if record.get("type") == "attachment":
+        holder = record.get("attachment")
+        if not isinstance(holder, dict) or holder.get("type") != "queued_command":
+            return []
+    elif record.get("type") != "user":
+        return []
+    origin = holder.get("origin")
+    if holder.get("isMeta") is not True or not isinstance(origin, dict) or origin.get("kind") != "peer":
+        return []
+    named = (origin.get(key) for key in ("from", "fromSession"))
+    ids = (value.removeprefix("bridge:") for value in named if isinstance(value, str))
+    return [sid for sid in ids if _CREATED_ID.fullmatch(sid)]
+
+
+def _transcript_blocks(transcript, senders=None):
     """Each content block dict of the transcript, in order. A line that does not parse, a message with no content list
-    and a block that is not a dict yield nothing. Raises OSError when the transcript cannot be read."""
+    and a block that is not a dict yield nothing. With a `senders` set, the same pass adds to it the sender id of each
+    received message (_peer_sender_ids). Raises OSError when the transcript cannot be read."""
     with open(transcript, encoding="utf-8") as handle:
         for line in handle:
             try:
-                content = json.loads(line)["message"]["content"]
-            except (ValueError, KeyError, TypeError):
+                record = json.loads(line)
+            except ValueError:
                 continue
+            if not isinstance(record, dict):
+                continue
+            if senders is not None:
+                senders.update(_peer_sender_ids(record))
+            message = record.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
             if not isinstance(content, list):
                 continue
             for block in content:
@@ -504,10 +532,10 @@ def list_sessions_read(transcript):
     return rows, whole
 
 
-def _sessions_seen(transcript):
+def _sessions_seen(transcript, senders):
     """The pass behind sessions_seen. Raises OSError when the transcript cannot be read."""
     kinds, seen = {}, []
-    for block in _transcript_blocks(transcript):
+    for block in _transcript_blocks(transcript, senders):
         name = str(block.get("name", ""))
         if block.get("type") == "tool_use":
             for kind in ("list_sessions", "get_session", "create_session"):
@@ -533,15 +561,15 @@ def _sessions_seen(transcript):
     return seen
 
 
-def sessions_seen(transcript):
+def sessions_seen(transcript, senders=None):
     """[(id, tags)] for each session the transcript's get_session, list_sessions and create_session results show, each
-    sighting its own entry. A create_session result names the id and the call's input names the tags. A line or result
+    sighting its own entry. A `senders` set gets the ids that sent this session a message, from the same read. A create_session result names the id and the call's input names the tags. A line or result
     that does not parse is skipped. The ids are data. Never raises, because the guard's checks must not crash on any
     input: a transcript it cannot read (no path, a missing file, a folder) is None, which is not the same as an empty list."""
     if not isinstance(transcript, (str, os.PathLike)):
         return None
     try:
-        return _sessions_seen(transcript)
+        return _sessions_seen(transcript, senders)
     except (OSError, TypeError, ValueError, RecursionError):
         return None
 
