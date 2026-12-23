@@ -11,7 +11,6 @@ a case pass on bad code, never fail on good code.
 import hashlib
 import json
 import os
-import shutil
 import signal
 import stat
 import subprocess
