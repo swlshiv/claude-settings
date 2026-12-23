@@ -1,0 +1,12 @@
+{
+ "id": "own-compassdc-merge-covered-by-grants",
+ "at": "2026-12-23T14:00:00-06:00",
+ "title": "Merging in compassdc/q_max is covered by the standing merge grants",
+ "ruling": "Owner, about 14:00 CST Dec 23, typed in the batch runner removal lane's chat (relayed), on page card 1310: \"yes merging there is like any other this shouldn't have to be even asked it's covered under my grnts\". The lane writes this into the \"Merge in any repo\" grant in CLAUDE.md with its leftovers pull request.",
+ "quote": "yes merging there is like any other this shouldn't have to be even asked it's covered under my grnts",
+ "source": "Message from lane local_197ccf93-9cc2-4212-b7af-4f1d37d3844c to triage, 14:05 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "batch-runner-out-of-child-repos"
+}
