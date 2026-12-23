@@ -1,0 +1,11 @@
+{
+ "title": "A coordinator relay or project message is counted as the owner's typed message",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T18:09:14-06:00",
+ "why": "Found by review round 2 of PR 5410 (title status codes), not blocking.",
+ "note": "hooks/local_time.py counts a <relay from=\"coordinator\"> or <project_claude_message> prompt as the owner's typed message, because shared_names.BEHIND_BLOCK_HEADS does not hold those heads. Such a relay is saved to the owner-message inbox and, after PR 5410, would also remove !! or ?? from a title. The reviewer counted 34 in local transcripts, the last on 2026-11-08. Lane report, not rechecked.",
+ "source": "message from the session-relabel lane (local_7a4d653e), 18:09 CST Dec 22 (relayed)"
+}
