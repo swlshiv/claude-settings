@@ -1,6 +1,8 @@
 # Plan: a new agent waits its turn at a Full Mac
 
-Owner, typed, 15:25 CST Dec 23 2026: "i'd be pretty open to this if it can be run lightly and well, so go plan it out". Page item 1315. Status: planned, not built. It waits on his yes to build.
+Owner, typed, 15:25 CST Dec 23 2026: "i'd be pretty open to this if it can be run lightly and well, so go plan it out". Page item 1315. He added at 15:46 CST: "first probe/plan/test first once u have something fully fleshed off come back to me for sign off". Status: probed and prototyped, not built. It waits on his sign-off (page item 1319).
+
+Refuter: refuter opus, 2026-12-23, REVISE twice; first, the wait command wakes falsely and costs a hidden watcher, so the board waits; second, one mark, one question, no promise without the mark; all taken in, and this last version not read again (run a9f10a9dc2feee67a)
 
 **Goal.** At a Full Mac, far fewer agents start only to be stopped, and held work starts again by itself when the load drops.
 
@@ -13,7 +15,7 @@ Owner, typed, 15:25 CST Dec 23 2026: "i'd be pretty open to this if it can be ru
 ## The design
 
 1. **Hold the start.** `load_hit` also refuses an Agent or Task start at CPU Full, in every form. These pass as on main: `start_session` and `start_lane`, the owed compaction audit, and the read-only roles Explore, Plan and refuter, because reading works at Full. The owner's `override load-brake` lifts the hold.
-2. **Mark the held call.** The session board (`mods/session-board`) runs inside each session. When a start is refused by the brake, or a running agent is stopped at Full, it stores one mark: the call's tool, its background flag and its role. No other refusal of rule `load-brake` sets a mark, such as a bare build outside the compile queue.
+2. **Mark the held call.** The session board (`mods/session-board`) runs inside each session. When a start is refused by the brake, or a running agent is stopped at Full, it stores one mark: the call's tool, its background flag and its role. It reads this in `tool.check`, where a hook's refusal carries `hook: PreToolUse` and the reason. It never matches words in a command's output, because a log that quotes the brake would set a false mark (seen in the probe). No other refusal of rule `load-brake` sets a mark, such as a bare build outside the compile queue.
 3. **Promise a wake only after the mark is stored.** The guard's own text stays "wait, then retry". The board adds "this session is woken when the load drops". So a session without the board is never told that it will be woken.
 4. **Ask the same question again.** While a mark exists, and only then, every second 30 s beat asks `load_hit` about that same call. "Clear" means that this call would pass now. So the limits have no second copy, and a disk, memory or Busy refusal cannot cause a wake that is refused again.
 5. **Wake one session at a time.** On clear, the board sends its session one prompt: start the held agents, and resume the ones the brake stopped. Then it drops the mark. A wake time in the shared store keeps two wakes 60 s apart.
@@ -25,20 +27,35 @@ Owner, typed, 15:25 CST Dec 23 2026: "i'd be pretty open to this if it can be ru
 | part | cost | good looks like |
 |---|---|---|
 | each start | no added read: a start already reads the load once | no added read |
-| a session that holds work | one short Python start a minute, about 0.34 s of CPU, 0.6% of one core (measured: the brake module's import) | under 1% of a core |
+| a session that holds work | one short Python start a minute, about 0.3 s of CPU, 0.5% of one core (measured in the prototype) | under 1% of a core |
 | a session that holds nothing | one flag test per beat | nothing |
 | long-lived processes, timers, logs | none added | none |
 | a wake | one turn of the session | fewer than the check-ins by hand |
 
 Turned down: a background wait command in each session. The stall watch wraps it with a watcher that lists all processes once a second (53 ms of CPU each, about 5% of a core), and ends it falsely after 300 s of silence.
 
+## What the probe and the prototype showed
+
+A throwaway mod in this lane's own desktop session, and short Haiku runs, 15:47 to 15:56 CST Dec 23 2026.
+
+| question | result |
+|---|---|
+| Does the board see an agent stopped by the brake, in the desktop app? | yes, a real stop at Full |
+| Does it see a refused agent start? | yes, in a Haiku run with a stand-in refusal; not yet in the desktop app |
+| Can it start a process in the desktop app? | yes |
+| Does its prompt wake an idle session in the desktop app? | yes |
+| Do sessions share one store? | yes, 109 session rows in one file |
+| Can it add the wake promise to the refusal? | yes, the model read it (Haiku run) |
+| Does the mark outlive a reload? | yes, a mod reload; an app restart is not tested |
+| The whole loop | an agent was stopped at 15:49:21 at a real Full; the prototype asked about once a minute, and read clear at 15:55:42, when the load fell under Full |
+| Cost of one check | 0.28 to 0.31 s of CPU, six checks, 0.5% of one core |
+
+Not tested: two sessions waking 60 s apart, the usage brake and safe stop, and the hold itself, which is guard code.
+
 ## Order of work
 
-1. **Probe, before any build.** In the desktop app, with a throwaway mod: does `tool.call` or `tool.check` see a guard refusal, on a main call and on an agent's call? Can the mod start a process there? Does a prompt sent with no `asUser` start a turn in an idle session? Do two app sessions share one store?
-2. **The hold**, in the guard. It is worth having alone.
-3. **The wait and the wake**, in the board, only if the probe passes.
-
-If the probe fails, step 2 lands alone. It ends most wasted starts, and the retry stays by hand.
+1. **The hold**, in the guard. It is worth having alone.
+2. **The wait and the wake**, in the board, with one live run in the desktop app for the refused start.
 
 ## Checks
 
