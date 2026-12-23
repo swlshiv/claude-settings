@@ -1,0 +1,12 @@
+{
+ "id": "outside-tree-record-misses-fstring-field",
+ "title": "The outside-home-tree record leaves the f-string field form out of its not-seen list",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T13:21:58-06:00",
+ "why": "After PR 5547 (the guard reads joined python paths), an f-string field with !r or a format such as :>3 is not read, so a write through one passes.",
+ "note": "Add that form to the Ceiling bullet's Not seen either list in docs/decisions/an-agent-outside-its-home-tree-must-stop.md at its next edit.",
+ "source": "lane local_76440a96, 13:18 CST Dec 23"
+}
