@@ -1963,11 +1963,11 @@ LOG_CHECKS_EXTRA = _TaggedLogs()
 FAMILY = "misc"
 """
 TINY_TAIL = """for number in range(1, 8):
-    add("fan case %d" % number, "allow", command="echo %d" % number)
-LOG_CHECKS_EXTRA.append(("fan log check", lambda: (True, "ok")))
-skip_case("fan skipped case", "no system runs it")
+    add("tiny case %d" % number, "allow", command="echo %d" % number)
+LOG_CHECKS_EXTRA.append(("tiny log check", lambda: (True, "ok")))
+skip_case("tiny skipped case", "no system runs it")
 FAMILY = "fixtureless"
-LOG_CHECKS_EXTRA.append(("fan opt-in check", lambda: (True, "ok")))
+LOG_CHECKS_EXTRA.append(("tiny opt-in check", lambda: (True, "ok")))
 LOG_CHECKS = _Own() + tuple(LOG_CHECKS_EXTRA)
 """
 PART_LINE = re.compile(r"^GUARD_SHARD=(\d+/\d+): \d+ of those cases run in this shard$", re.M)
@@ -1979,7 +1979,7 @@ THREE_CPUS = ("import os\nos.cpu_count = lambda: 3\nos.process_cpu_count = lambd
 def tiny_folder(name, head=""):
     """A section folder in the run folder named `name`: the stand-ins, then `head` (cases that come first), then
     seven cases, one log check, one skip row and one opt-in check."""
-    folder = os.path.join(RUN_FOLDER, "fan-" + name)
+    folder = os.path.join(RUN_FOLDER, "tiny-" + name)
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "s00001-tiny.py"), "w", encoding="utf-8") as handle:
         handle.write(TINY_SECTION + head + TINY_TAIL)
@@ -2029,10 +2029,10 @@ class GuardShardParts(unittest.TestCase):
                 'def clock_check():\n'
                 '    age, clock.HOOK_START = time.monotonic() - clock.HOOK_START, time.monotonic() - 3600\n'
                 '    return age < 1800, "the hook clock is %d s old" % age\n'
-                'LOG_CHECKS_EXTRA.append(("fan first clock check", clock_check))\n'
-                'LOG_CHECKS_EXTRA.append(("fan second clock check", clock_check))\n')
+                'LOG_CHECKS_EXTRA.append(("tiny first clock check", clock_check))\n'
+                'LOG_CHECKS_EXTRA.append(("tiny second clock check", clock_check))\n')
         run = local_run(tiny_folder("clock", head))
-        for label in ("fan first clock check", "fan second clock check"):
+        for label in ("tiny first clock check", "tiny second clock check"):
             self.assertRegex(run.out, r"(?m)^PASS .*\] %s\b" % label,
                              "%r read a hook clock that did not start with it" % label)
 
@@ -2052,7 +2052,7 @@ class GuardShardParts(unittest.TestCase):
         self.assertEqual((split.rc, last_line(split)), (0, last_line(single)), "an empty share made the run red")
 
     def test_a_red_case_makes_the_parent_red(self):
-        folder = tiny_folder("red", 'add("fan red case", "deny", rule="x", command="echo red")\n')
+        folder = tiny_folder("red", 'add("tiny red case", "deny", rule="x", command="echo red")\n')
         single = local_run(folder)
         split = local_run(folder, GUARD_JOBS="2")
         self.assertEqual(parts_of(split), ["1/2", "2/2"], "GUARD_JOBS=2 did not run two parts")
@@ -2062,13 +2062,13 @@ class GuardShardParts(unittest.TestCase):
         self.assertRegex(split.out, r"(?m)^test_guard FAIL: .*1/2", "no line names the part that was red")
 
     def test_a_part_that_dies_makes_the_parent_red_and_is_named(self):
-        head = 'add("fan first", "allow", command="echo")\nadd("fan dies", "allow", command="die")\n'
+        head = 'add("tiny first", "allow", command="echo")\nadd("tiny dies", "allow", command="die")\n'
         split = local_run(tiny_folder("die", head), GUARD_JOBS="2")
         self.assertEqual(split.rc, 1, "a part that died with no summary left the exit code at %d" % split.rc)
         self.assertRegex(split.out, r"(?m)^test_guard FAIL: .*2/2", "no line names the part that died")
 
     def test_parts_that_select_different_counts_make_the_parent_red(self):
-        head = 'if os.environ.get("GUARD_SHARD") == "2/2":\n    add("fan extra", "allow", command="echo")\n'
+        head = 'if os.environ.get("GUARD_SHARD") == "2/2":\n    add("tiny extra", "allow", command="echo")\n'
         split = local_run(tiny_folder("disagree", head), GUARD_JOBS="2")
         self.assertEqual(split.rc, 1, "parts that selected different counts left the exit code at %d" % split.rc)
         self.assertRegex(split.out, r"(?m)^test_guard FAIL: .*selected", "no line names the disagreement")
@@ -2082,7 +2082,7 @@ class GuardShardParts(unittest.TestCase):
                          "no line says the shares do not add up")
 
     def test_a_malformed_jobs_value_stops_before_any_case(self):
-        bad = [("0", {}), ("two", {}), ("-1", {}), ("1.5", {}), ("2", {"MUTATE_ONLY": "fan case"})]
+        bad = [("0", {}), ("two", {}), ("-1", {}), ("1.5", {}), ("2", {"MUTATE_ONLY": "tiny case"})]
         for value, extra in bad:
             with self.subTest(value=value, **extra):
                 run = local_run(self.folder, GUARD_JOBS=value, **extra)
@@ -2091,8 +2091,8 @@ class GuardShardParts(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Windows delivers no SIGTERM to a handler")
     def test_a_signal_to_the_parent_ends_the_parts(self):
-        markers = [os.path.join(RUN_FOLDER, "fan-hang-%d" % n) for n in (1, 2)]
-        head = "".join('add("fan hang %d", "allow", command=%r)\n' % (n, "hang " + path)
+        markers = [os.path.join(RUN_FOLDER, "tiny-hang-%d" % n) for n in (1, 2)]
+        head = "".join('add("tiny hang %d", "allow", command=%r)\n' % (n, "hang " + path)
                        for n, path in enumerate(markers, 1))
         folder = tiny_folder("hang", head)
         env = {k: v for k, v in os.environ.items() if k not in INHERITED}
