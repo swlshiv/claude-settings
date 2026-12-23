@@ -30,10 +30,10 @@ alone (the generated pages, one commit; see the paragraph "The ready pass rebuil
 cleanly is not refused. `merge <pr> --ready` runs the same step with `merge_main=True`. It merges origin/<base> into no head: a head that lacks the tip but merges
 cleanly is kept, and the green draft run stands (owner, 21:53 CST Dec 7, 2026; decision `merge-needs-current-base`, which holds the earlier owner ruling
 `own-840-a-ready-merges-main-skip-page-commits` and its override). Any stale page commit goes out in one plain push. Neither command merges a pull request.
-The batch runner readies a PR only with `merge <pr> --ready`, never by a bare MCP or `gh` mark.
+A session readies a PR only with `merge <pr> --ready`, never by a bare MCP or `gh` mark.
 A mark that skips the step leaves the page unrebuilt. `--confirm` then refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15).
 The tool sends no GraphQL, so its own mark is always refused (`Host.ready`). A successful `--ready` exits 0 and prints "stays a draft (".
-So the ready route has three steps, in this order. One: `merge <pr> --ready`, which does what its help text says (merge main into no head: a clean head that lacks the tip is kept, and the green draft run stands; rebuild the generated pages, run the declared ready checks, push when anything changed). Two: after the draft run of the head shows, the runner marks the PR ready by its session's route (route pr-ready-mcp-cloud). Three: `merge <pr> --confirm`. The tool's printed hint gives steps two and three (skill
+So the ready route has three steps, in this order. One: `merge <pr> --ready`, which does what its help text says (merge main into no head: a clean head that lacks the tip is kept, and the green draft run stands; rebuild the generated pages, run the declared ready checks, push when anything changed). Two: after the draft run of the head shows, the session marks the PR ready by its route (route pr-ready-mcp-cloud). Three: `merge <pr> --confirm`. The tool's printed hint gives steps two and three (skill
 ci-hygiene). So the branch is final at ready, and the run on that head is the merge run. The step claims no
 record numbers. It takes no merge lock. A PR that turns draft after the first read is the one case: the step runs
 under the lock that confirm already took, and releases it.

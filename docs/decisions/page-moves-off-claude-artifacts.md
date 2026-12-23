@@ -95,6 +95,7 @@ Due before cutover:
 - The page writer must take page mail only after a 10-second wait, and in send order. Skill waiting-page (`SKILL.md`) does not state either for page mail yet. An undo taken before its answer writes nothing, and the answer then lands. Capture enforces neither: `store_write.py` `capture` takes the one mail it is given.
 - `bin/mail` `take` pushes an answer into the store before it moves the mail, so a page `POST /undo` between the two gets 200 and the answer comes back later.
 - With the hosted page's writes (PR 5502), while another device's `undo` mail is open, a Withdraw names the wrong stored answer and does nothing.
+- A withdrawn answer can still read as sent. The writer takes device A's answer, then device B withdraws it, and the writer takes that too, all before A reads a view that holds the answer. `/mail` reads A's send as `taken`, so A keeps it until the view holds an answer or `lastAnswer` at least as new, or drops the item. Cite: `settled` and `askGone` in `skills/waiting-page/page.html`.
 
 ### The hosted page's reads
 
@@ -125,7 +126,7 @@ Due before cutover:
   - `read`: the view's record shows the mark or a later value, or the view dropped the item.
   - `undo` of an answer: the view dropped the item. Or, for `unwithdraw`, the view's answer or `lastAnswer` is at least as new as the restored record. Or, for an Undo or a Withdraw, the view's answer is newer than the one taken back. A view that only lacks the record does not let it go.
   - `undo` of an ask: the view never lets it go. Only a `gone` mail does (below).
-- A kept send whose mail is `gone` is also let go: another device took it back, or this device did and was reloaded before the reply. `/state` lists open mail only, so after each good `/state` read, a 304 too, the page asks `GET /mail` about each kept send that is off that list and not settled by the view. `taken`, `open`, a failed reply or a lost one keeps the send. A failed `/state` read asks nothing, and stops the asks still to come, because lost GitHub access also reads `gone`. A send confirmed after the read began waits for the next read. Cite: `askGone`.
+- A kept send whose mail is `gone` is also let go: another device took it back, or this device did and was reloaded before the reply. `/state` lists open mail only (`readMail` in `skills/waiting-page/host/core.mjs`), so after each good `/state` read, a 304 too, the page asks `GET /mail` about each kept send that is off that list and not settled by the view. `taken`, `open`, a failed reply or a lost one keeps the send. A failed `/state` read asks nothing, and stops the asks still to come, because lost GitHub access also reads `gone`. A send confirmed after the read began waits for the next read. A later good read that lists a `gone` mail as open shows it as sent again. Cite: `askGone`.
 - The page also keeps each receipt an Undo deleted, which no mail kind carries, until the view has another. Cite: `settled` and `prune`.
 - The comment calls are a stand-in: the mail wakes the session, and the page says a wake was sent. Cite: `comments` in `hostDb`.
 
