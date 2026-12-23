@@ -203,7 +203,7 @@ Order: the gaps first, then this view, then the switch to the git mailbox. The o
 
 ### What it shows
 
-- The git mailbox, as threads by address. Each message is one file, `mail/<address>/<id>.md`, on the `mail` branch of the mailbox repo. The repo is private.
+- The git mailbox, as threads by address. Each message is one file, `mail/<address>/<id>.md`, on the `mail` branch of the mailbox repo. Cites: `hooks/mail.py` module docstring (the file layout, `MAILBOX_REPO`) and `REF` (`refs/heads/mail`); decision `session-messages`, Format and path. The repo is private: decision `session-messages`, the Store answer. Current visibility unchecked.
 - Each message shows its sender, receiver, kind, time and body. The header line holds id, from, to, kind, re and try (`hooks/mail.py` `HEADER`). The header has no time field. The source of the time is unchecked.
 - Newest first.
 - Read or unread, only where a receipt exists. Receipts come with `mail status` on the held draft (see Gap status).
