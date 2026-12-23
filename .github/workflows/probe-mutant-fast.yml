@@ -1,0 +1,62 @@
+name: probe-mutant-fast
+
+# Throwaway: times shard 8 of 8 of the guard mutation test as it is and with a one-case run that runs one case. Never merged.
+on:
+  push:
+    branches: [probe-mutant-fast]
+
+permissions:
+  contents: read
+
+env:
+  GIT_CONFIG_COUNT: "2"
+  GIT_CONFIG_KEY_0: gc.auto
+  GIT_CONFIG_VALUE_0: "0"
+  GIT_CONFIG_KEY_1: maintenance.auto
+  GIT_CONFIG_VALUE_1: "false"
+
+jobs:
+  shard:
+    name: "shard 8/8, patches: ${{ matrix.patches || 'none' }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        patches: ["", "arm", "arm runner wave judge"]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Patch
+        env:
+          PATCHES: ${{ matrix.patches }}
+        run: python3 fast_patch.py $PATCHES
+
+      - name: The shard, timed
+        env:
+          MUTATE_SHARD: 8/8
+        run: python3 probe_fast_shard.py
+
+  profile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Where a one-case run spends its time once the arm check is out
+        run: |
+          python3 fast_patch.py arm
+          for name in "opus override: a held Opus lifts an Opus spawn through" "the lease read writes nothing" "in service: a grant lifts its rule's refusal"; do
+            echo "CASE $name"
+            python3 one_run_profile.py "$PWD" "$name" 2>&1 >/dev/null | head -60 || true
+          done
