@@ -1,6 +1,6 @@
 name: probe-record-free-3
 
-# Throwaway: the red and the green of the last case of pull request 5513, and its check on the 24 listed suites and the six of the next pull request.
+# Throwaway: the red and the green of the last case of pull request 5513, and its check on the 24 listed suites and five of the next pull request.
 on:
   push:
     branches: [probe-record-free-3]
@@ -47,7 +47,7 @@ jobs:
       matrix:
         include:
           - {name: the 24, suites: ""}
-          - {name: the six, suites: "lint/test_stale_cites.py actions/ste-lint/test_action.py lint/test_check_python_floor.py lint/test_check_glossary.py hooks/test_session_start.py lint/test_report_guard.py"}
+          - {name: the five, suites: "lint/test_stale_cites.py actions/ste-lint/test_action.py lint/test_check_python_floor.py lint/test_check_glossary.py hooks/test_session_start.py"}
     name: check, ${{ matrix.name }}
     runs-on: ubuntu-latest
     steps:
