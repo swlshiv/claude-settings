@@ -1,0 +1,11 @@
+{
+ "id": "own-remove-lease-read-limit",
+ "at": "2026-12-23T13:42:00-06:00",
+ "title": "Remove the short time limit on the lease read",
+ "ruling": "Owner, 13:42 CST Dec 23, typed in the Mac triage chat, on being told each write re-reads the lock from GitHub with a 9 second limit: \"who said there should be a 9 second limit\" and \"Remove the 9 second limit\". The limit is READ_BUDGET_S = 10 in hooks/lease.py, added with the lease tool on Nov 24 (449173ebcf0); no owner ruling behind it was found.",
+ "quote": "Remove the 9 second limit",
+ "source": "His typed message to the Mac triage session, 13:42 CST Dec 23.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "lease-fetch-cut-off-under-load"
+}
