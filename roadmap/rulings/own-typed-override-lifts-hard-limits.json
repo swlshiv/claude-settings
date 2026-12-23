@@ -1,0 +1,11 @@
+{
+ "id": "own-typed-override-lifts-hard-limits",
+ "at": "2026-12-23T03:20:00-06:00",
+ "title": "The owner's typed override may lift the hard safety limits",
+ "ruling": "Owner, 03:20 CST Dec 23, typed in the grants-list chat (relayed), quoting the option \"f) Let your typed override lift them. Gain: you can get past them yourself. Lose: a safety rule loosens, and I would not write that change.\": \"approved\". That is option b of page card 1289. Nothing is built: the grants-list lane will not write the change and asks no lane to, because it loosens guards that bind sessions; whether and how it gets built is the owner's own act. Until then the limits stand as main has them.",
+ "quote": "approved",
+ "source": "Message from local_4a1b912b, 03:20 CST Dec 23; page card 1289.",
+ "status": "open",
+ "supersedes_none": "docs/decisions/owner-override.md section \"Outside every override\" stays in force until he builds the change",
+ "step": "grants-list-rulings-dec21"
+}
