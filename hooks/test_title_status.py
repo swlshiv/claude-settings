@@ -7,8 +7,8 @@ Run it from the repository root:
 
 Contract:
 - hooks/title_status.py: CODES, SEP, code_of(title) -> (code or "", rest).
-- hooks/local_time.py on UserPromptSubmit: a typed message removes a `!!` or `??` code through
-  `hookSpecificOutput.sessionTitle`. Nothing else does.
+- hooks/local_time.py on UserPromptSubmit: a typed message that ends a `!!` or `??` code prints the rename line. No
+  hook sets `sessionTitle`: the desktop list does not show it, and the transcript would then hide the stale code.
 - `title_status.py --wrap-up` (PostToolUse on mcp__ccd_turn__wrap_up) and the printed reminder lines: the title to set
   is written as `<code> - `, and no other code is followed by ` - `. Every code is named. A reminder line shows only in
   a desktop session. The merge tool's lines (`mq`, `fin`) have their cases in merge/test_merge.py.
@@ -62,7 +62,7 @@ def env_for(where, entrypoint="claude-desktop"):
     return dict(CLEARED, HOME=where, USERPROFILE=where, CLAUDE_CODE_ENTRYPOINT=entrypoint)
 
 
-def message(prompt="carry on", title=None, earlier=(), typed=True, readable=True, record=None):
+def message(prompt="carry on", title=None, earlier=(), typed=True, readable=True, record=None, entrypoint="claude-desktop"):
     """One UserPromptSubmit run of local_time.py. `earlier`: the transcript's custom-title values, oldest first."""
     where = folder()
     records = [custom_title(t) for t in earlier]
@@ -71,7 +71,7 @@ def message(prompt="carry on", title=None, earlier=(), typed=True, readable=True
     payload = {"session_id": SESSION, "prompt": prompt, "transcript_path": path, "cwd": where}
     if title is not None:
         payload["session_title"] = title
-    return cost_probe.run_hook(LOCAL_TIME, json.dumps(payload), where, env=env_for(where))
+    return cost_probe.run_hook(LOCAL_TIME, json.dumps(payload), where, env=env_for(where, entrypoint))
 
 
 def output_of(run):
@@ -100,14 +100,15 @@ class Code(unittest.TestCase):
 class OwnerMessage(unittest.TestCase):
     def assert_title(self, run, want):
         self.assertEqual(run["code"], 0, run["err"])
-        out = output_of(run)
-        self.assertEqual(out.get("sessionTitle"), want, "the hook set no such session title:\n" + run["out"])
-        self.assertEqual(out.get("hookEventName"), "UserPromptSubmit")
-        self.assertIn("Local time:", out.get("additionalContext", ""), "the time line left the output")
+        self.assertIn("Title code: set this session's title to `%s` (mcp__ccd_session_mgmt__set_session_title)" % want,
+                      run["out"], "the hook printed no such rename line")
+        self.assertNotIn("sessionTitle", run["out"], "the hook set the title itself")
+        self.assertIn("Local time:", run["out"], "the time line left the output")
 
     def assert_no_title(self, run):
         self.assertEqual(run["code"], 0, run["err"])
         self.assertNotIn("sessionTitle", run["out"])
+        self.assertNotIn("Title code:", run["out"])
         self.assertNotIn("Traceback", run["err"])
         self.assertIn("Local time:", run["out"], "the time line was lost")
 
@@ -169,10 +170,16 @@ class OwnerMessage(unittest.TestCase):
             fired = prompt + "\n" + SYSTEM_REMINDER_TAG + "\nThis task fired at 10:00.</system-reminder>"
             self.assert_no_title(message(fired, title="!! - X", record=custom_title("!! - X")))
 
+    def test_a_session_outside_the_desktop_app_gets_no_line(self):
+        self.assert_title(message(title="!! - X"), "X")  # the desktop case beside the silent ones
+        for entrypoint in ("cli", "sdk-cli", ""):
+            with self.subTest(entrypoint=entrypoint):
+                self.assert_no_title(message(title="!! - X", entrypoint=entrypoint))
+
     def test_a_title_change_starts_no_process_and_writes_no_extra_file(self):
         coded = message(title="!! - X")
         plain = message(title="X")
-        self.assertEqual(output_of(coded).get("sessionTitle"), "X", "scope: the coded run set no title:\n" + coded["out"])
+        self.assert_title(coded, "X")  # scope: the coded run took the path that this case measures
         self.assertEqual(coded["children"], plain["children"])
         self.assertEqual(coded["files"], plain["files"])
 
