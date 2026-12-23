@@ -154,7 +154,30 @@ def call_judge_main_runs_only_the_cases_that_hold_the_name():
             + expect("Ran " not in err, "CostTests ran under a case filter"))
 
 
-CASES = [zero_cases_exit_one, zero_cases_says_none_ran, all_skipped_exit_zero,
+def each_required_name_picks_a_few_cases():
+    """each required name of the audit, stall and calljudge mutants picks 1 to 5 case functions"""
+    import importlib
+    import shutil
+    import case_runner_test
+    import mutate_guard
+    tables = {"audit": "test_handoff_wave2", "stall": "test_stall_watch_stop", "calljudge": "test_call_judge"}
+    problems = []
+    for target, name in tables.items():
+        suite = importlib.import_module(name)
+        cases = getattr(suite, "CASES", None) or [fn for key, fn in vars(suite).items()
+                                                  if key.startswith("case_") and callable(fn)]
+        names = {mutate_guard.mutation_parts(e)[4] for e in mutate_guard.MUTATIONS
+                 if mutate_guard.mutation_parts(e)[3] == target}
+        problems += expect(bool(names and cases), f"{target}: {len(names)} required names and {len(cases)} cases read")
+        for required in sorted(names):
+            picked = [fn.__name__ for fn in cases if case_runner_test.may_hold(fn, required)]
+            problems += expect(1 <= len(picked) <= 5, f"{target}: {required!r} picks {len(picked)}: {picked[:8]}")
+        if target == "audit":
+            shutil.rmtree(suite.RUN_FOLDER, ignore_errors=True)  # its __main__ removes it, and an import does not
+    return problems
+
+
+CASES = [each_required_name_picks_a_few_cases, zero_cases_exit_one, zero_cases_says_none_ran, all_skipped_exit_zero,
          filter_picks_a_literal_name, filter_picks_by_a_template, filter_picks_by_a_fragment,
          filter_runs_all_when_none_fits, filter_runs_all_when_unset,
          wave2_run_case_skips_a_case_that_cannot_hold_the_name,
