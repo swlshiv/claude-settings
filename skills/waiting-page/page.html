@@ -5504,10 +5504,11 @@ function hostDb(addr) {
     sub.next(sub.id === null ? { docs: Object.entries(docs[sub.c]).map(([id, data]) => ({ id, ...snap(data) })) } : snap(held(sub.c, sub.id)));
   };
   // /state lists open mail only, so GET /mail tells a kept send that is off that list and not yet in the view: "gone" (taken back, so it is let
-  // go) from "taken" (the writer has it, noted on the send so it is never asked about again). Only the sends in `known`, confirmed before the
+  // go) from "taken" (the writer has it, noted on the send so it is never asked about again). A "gone" send is only forgotten, not put in `taken`:
+  // the reply can be wrong, and a later read that lists the mail shows it again. Only the sends in `known`, confirmed before the
   // good read began, are asked about. One ask at a time, so many kept sends make no burst. Lost GitHub access also reads "gone", so a failed
   // /state read stops the asks. A failed or lost reply keeps the send, and the next good read asks again.
-  const unshown = (s) => good && kept.sends.includes(s) && !s.taken && !raw.mail.some((m) => String(m.id) === s.id) && !settled(raw.view, s);
+  const unshown = (s) => good && kept.sends.includes(s) && !s.captured && !raw.mail.some((m) => String(m.id) === s.id) && !settled(raw.view, s);
   const askState = async (id) => {
     try {
       const res = await fetch("/mail?addr=" + encodeURIComponent(addr) + "&id=" + encodeURIComponent(id), { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store" });
@@ -5522,8 +5523,8 @@ function hostDb(addr) {
       for (const s of kept.sends.filter((s) => known.has(s.id))) {
         if (!unshown(s)) continue;
         const state = await askState(s.id);
-        if (state === "taken") { s.taken = true; save(); }
-        if (state === "gone" && unshown(s)) { drop(s.id); derive(); emitAll(); }
+        if (state === "taken") { s.captured = true; save(); }
+        if (state === "gone" && unshown(s)) { forget((x) => x === s); derive(); emitAll(); }
       }
     } finally { asking = false; }
   };
