@@ -553,6 +553,7 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         self.assertTrue(verdict_line(out, "unknown", "open-PR clash"), "the pre-ready run printed no `unknown open-PR clash` line for an unreadable pair read: " + out)
         self.assertFalse(verdict_line(out, "pass", "open-PR clash"), "an unreadable pair read printed a pass line: " + out)
         self.assertNotEqual(rc, 0, "an unreadable pair read passed the pre-ready run: " + out)
+        tm.assert_shared_proof_wording(self, out)
         self.assertEqual(self.host.readies, [], "an unreadable pair read marked the draft ready: " + out)
         self.assertEqual(self.refs(), refs_before, "the pre-ready run pushed beside an unreadable pair read: " + out)
 
