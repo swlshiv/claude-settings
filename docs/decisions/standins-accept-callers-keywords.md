@@ -22,7 +22,7 @@ State: the owner ruled the fix's form (20:27 CST Nov 24 2026): no guard refuses 
 
 Known gaps: the signature of a stand-in written inside a string body, or installed by assignment, is not read. `_refuse`, `_counted` and `_move` in `hooks/test_lease.py` are of that kind, so on the 2026-12-23 mistake the check would have shown only `fail_get_url`. Also notes `standin-union-ignores-reach`, `standin-count-holds-restores`, `standin-count-per-call`, `standin-mock-forms-uncounted`, `standin-allow-pins-missing`. Debt `standin-other-module-silent`.
 
-Cost: at most one read and one parse of each paired test and product file, about 3 s on the whole repo (2.96 s real, measured 2026-11-24). It runs in CI, in the ready checks, and when a session runs it. Each run is at most one process and writes no file.
+Cost: at most one read and one parse of each paired test and product file, about 3 s on the whole repo (2.96 s real, measured 2026-11-24; 6.5 s of CPU on a busy Mac, 2026-12-23). It runs in CI, in the ready checks, and when a session runs it. The check starts no process of its own and writes no file.
 
 Kind: process
 Home: lint/check_standin_signatures.py
