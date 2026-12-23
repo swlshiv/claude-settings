@@ -1,6 +1,6 @@
 # claude-settings done work (rewritten 17:09 CST 2026-11-25; items move here when they land)
 
-One line per done item: id, plain name, PR or commit, merge date. Open work is in claude-settings-open-work.md. Source files: claude-settings-crosscheck.md (checked items), claude-settings-consultant-landed.md, claude-settings-gripes-completed.md, claude-settings-gripes-owner-decisions.md.
+One line per done item: id, plain name, PR or commit, merge date. Open work is in claude-settings-open-work.md. Source files: claude-settings-crosscheck.md (checked items), claude-settings-consultant-landed.md, claude-settings-gripes-completed.md.
 
 ## Role lane (done)
 - A1.1 Agent files read model and effort from the agent-model-cap table: PR 3886 0f3ba4afd1, merged 06:20 CST 2026-11-25
