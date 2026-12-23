@@ -2867,17 +2867,23 @@ DEEP = 1000000  # levels of nesting: json parses 1000 levels on Python 3.12 and 
 
 @contextlib.contextmanager
 def git_starts_recorded():
-    """Yields the argv of each git start that ruled_store makes through _nowindow in the block. Each start still runs."""
-    starts = []
+    """Yields the argv of each git start that ruled_store makes through _nowindow in the block. Each start still runs.
+    Each is counted once: run(hang=) starts its child through the module's Popen, which is not counted again."""
+    starts, in_run = [], threading.local()
     real_popen, real_run = ruled_store._nowindow.Popen, ruled_store._nowindow.run
 
     def popen(argv, *args, **kwargs):
-        starts.append(list(argv))
+        if not getattr(in_run, "yes", False):
+            starts.append(list(argv))
         return real_popen(argv, *args, **kwargs)
 
     def run(argv, *args, **kwargs):
         starts.append(list(argv))
-        return real_run(argv, *args, **kwargs)
+        in_run.yes = True
+        try:
+            return real_run(argv, *args, **kwargs)
+        finally:
+            in_run.yes = False
 
     with mock.patch.object(ruled_store._nowindow, "Popen", new=popen), \
             mock.patch.object(ruled_store._nowindow, "run", new=run):
@@ -3096,7 +3102,7 @@ class StepRecordsTests(RepoCase):
 
 class StepTextsTests(RepoCase):
     """step_texts in lint/ruled_store.py, the raw view of the step folder: ({git path: text}, state). It reads through the
-    reader step_records uses, so a file that does not parse is kept as its text. Cost: one git start in each case's repo
+    reader step_records uses, so a file that does not parse is kept as its text. Cost: two git starts in each case's repo
     under this run's folder. Writes only into that folder, which teardown removes. Adds no timer of its own."""
 
     def reader(self):
@@ -3160,14 +3166,14 @@ class StepTextsTests(RepoCase):
         self.assertEqual(self.reader()(no_folder), ({}, "absent"), "step_texts with no steps folder did not read as absent")
         self.assertEqual(self.reader()(plain), ({}, "absent"), "step_texts with no repository did not read as absent")
 
-    def test_one_git_start_reads_every_step(self):
-        repo = self.make_repo("one-start", store=step_tree("alpha", "beta", "gamma"))
+    def test_two_git_starts_read_every_step(self):
+        repo = self.make_repo("texts-starts", store=step_tree("alpha", "beta", "gamma"))
         self.assertEqual(fixture.git(repo, "cat-file", "-t", STORE_REF + ":" + STEP_FILE % "gamma"), "blob")
         with git_starts_recorded() as starts:
             texts, state = self.reader()(repo)
         self.assertEqual((sorted(texts), state), (sorted(STEP_FILE % slug for slug in ("alpha", "beta", "gamma")), "ok"))
-        self.assertEqual(len(starts), 1, "git starts: %r" % starts)
-        self.assertIn("cat-file", starts[0])
+        self.assertEqual(len(starts), 2, "git starts, not one for the tree and one for the blobs: %r" % starts)
+        self.assertEqual(starts[1][-2:], ["cat-file", "--batch"], "the second start does not read the blobs: %r" % starts)
 
 
 class RecordRefsTests(RepoCase):
