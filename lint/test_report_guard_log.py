@@ -38,6 +38,8 @@ TAG_REPLY = "Status: <task-notification>x</task-notification>"
 CLEAN_REPLY = "The state is unchanged."
 PAGE_PATH_REPLY = "Open /hassio/ingress/x to see it."
 TWO_CHECKS_REPLY = "The owner answered yes.\n" + TAG_REPLY
+OWNER_WAIT_REPLY = "I changed no model setting, because a model switch needs your own typed word."
+OWNER_WAIT = "owner-wait"
 
 
 def setUpModule():
@@ -121,6 +123,16 @@ class BlockLineTests(unittest.TestCase):
             handle.write(json.dumps({"tool_name": "Bash", "reason": "refused"}) + "\n")
         self.assert_refused(self.run_hook({"hook_event_name": "Stop", "session_id": SID}, alone), "Refusal guard")
         self.assertEqual(len(self.block_rules(alone)), 1, "the refusal-only path did not append one block line")
+
+    def test_the_owner_wait_claim_logs_under_its_own_id(self):
+        # Catches: the owner-wait claim logged under the id of the older cannot-claim checks, so its false alarms could
+        # not be counted apart. Joined with a cannot claim in one refusal, each still gets its line.
+        alone, joined = self.new_config(), self.new_config()
+        self.assert_refused(self.stop(OWNER_WAIT_REPLY, alone), "Owner-wait guard")
+        self.assertEqual(self.block_rules(alone), [OWNER_WAIT])
+        self.assert_refused(self.stop(OWNER_WAIT_REPLY + "\nI cannot merge PR 12.", joined),
+                            "Cannot-claim guard", "Owner-wait guard")
+        self.assertEqual(self.block_rules(joined), ["output-never-hand-off-doable-step", OWNER_WAIT])
 
     def test_the_rewrite_refusal_appends_its_own_line(self):
         config = self.new_config()

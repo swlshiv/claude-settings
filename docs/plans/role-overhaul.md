@@ -4,6 +4,8 @@ Owner ask (2026-12-22 14:59 CST, typed): "let's get the proper full overhaul wor
 
 Read at `origin/main` 0934d9fc23a. A planner wrote it. A refuter said "revise", and this text takes each of its changes.
 
+Refuter: refuter opus, 2026-12-22, REVISE (each change taken: path lines stay, a reminder line at compaction and resume, no new lane or arbiter delivery code)
+
 ## What a good role has
 
 1. One home for its duties: its bullet in `skills/project-ops/templates/operating-model.md`.

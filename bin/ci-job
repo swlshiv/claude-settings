@@ -942,7 +942,7 @@ def tree_key(top):
         if real and os.path.isfile(real):
             shutil.copyfile(real, index)
         kw = dict(cwd=top, capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "GIT_INDEX_FILE": index},
-                  timeout=120, stdin=subprocess.DEVNULL)
+                  hang=_nowindow.hang_seconds_default(), stdin=subprocess.DEVNULL)
         if _nowindow.run(["git", "add", "-A"], **kw).returncode == 0:
             done = _nowindow.run(["git", "write-tree"], **kw)
             if done.returncode == 0 and re.fullmatch(r"[0-9a-f]{40,64}", done.stdout.strip()):
@@ -1036,7 +1036,8 @@ def local_python_version():
         found = shutil.which("python3")
         if found:
             try:
-                done = _nowindow.run([found, "--version"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+                done = _nowindow.run([found, "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                     hang=_nowindow.hang_seconds_default())
                 m = re.search(r"(\d+\.\d+(?:\.\d+)?)", done.stdout + done.stderr)
                 LOCAL_PYTHON["version"] = m.group(1) if m else None
             except (OSError, subprocess.SubprocessError):
@@ -1203,7 +1204,7 @@ def carry_delta(top, a_head, a_tree, b_tree):
 def carry_delta_read(top, a_head, a_tree, b_tree):
     """The memo entry of one delta: its picked suites (None: nothing may carry), its changed paths, and its scope flags once they are read."""
     entry = {"picked": None, "changed": None, "flags": None}
-    kw = dict(cwd=top, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=120)
+    kw = dict(cwd=top, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default())
     try:
         if _nowindow.run(["git", "merge-base", "--is-ancestor", a_head, "HEAD"], **kw).returncode != 0:  # HEAD, not a sha: the ancestor read is no two-tree read
             return entry

@@ -149,7 +149,7 @@
     "parallelism-keep-going": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "A check would need the queue at turn end, each item's open questions, and which follow-ups the session found; no file holds them. The owner deferred a Stop check that refuses an idle turn end until the gap repeats (step c59, Oct 26). The Stop reply judge (hooks/reply_judge.py, a model, never blocks) notes a reply that says it waits and names nothing it waits for, per reply-judge-samples-never-refuses."
+        "reason": "Judged by hooks/reply_judge.py, an async Stop command hook that calls the model on its `agent-model-cap` row and returns a finding as a note on the next turn, per reply-judge-samples-never-refuses and keep-going-check-one-concept. It reads each Next and Unstarted line and never refuses. It wakes no idle session."
       }
     },
     "parallelism-argue-max-parallelism": {
@@ -816,7 +816,7 @@
     "roles-review-cap-three": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. Which part may land rests on the round-3 reviewer's 'Net value:' line in agents/reviewer.md, which the orchestrator reads. The merge tool reads a record whose Net value is negative as open, never done (review_state in merge/merge_review_read.py)."
+        "reason": "Round counts live in briefs and reviewer reports. No check reads how many rounds a PR had. Which part may land rests on the 'Net value:' line of a fresh judge and a refuter (decision hold-unsafe-after-round-3), which the orchestrator reads. The merge tool reads a record whose Net value is negative as open, never done (review_state in merge/merge_review_read.py)."
       }
     },
     "roles-findings-are-debts-or-notes": {

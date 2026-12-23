@@ -303,16 +303,24 @@ async function undo(request, env, deps) {
 
 class ReadFailed extends Error {}
 
-/* The raw file of the store for one address: waiting/<kind>.json on the repo and branch that STORE_REPOS maps it to. The
-   text is returned as it stands and is never parsed here. A missing mapping, a failed fetch or a non-200 answer rejects. */
-async function readStoreFile(kind, addr, env, fetchFn) {
+/* The store file waiting/<kind>.json for one address, on the repo and branch that STORE_REPOS maps it to, read through
+   the Contents API: the raw host's CDN serves a branch name's old bytes. The text is returned as it stands and is never
+   parsed here. A missing mapping, a failed token or fetch, or a non-200 answer rejects. */
+async function readStoreFile(kind, addr, env, deps) {
   const entry = (env.STORE_REPOS || "").split(",").map((e) => e.trim()).find((e) => e.startsWith(`${addr}=`));
   const target = entry ? entry.slice(addr.length + 1) : "";
   const at = target.indexOf("@");
   if (at < 1 || at === target.length - 1) throw new ReadFailed(`no store repo is set for ${addr}`);
-  const url = `https://raw.githubusercontent.com/${target.slice(0, at)}/${target.slice(at + 1)}/waiting/${kind}.json`;
-  const res = await fetchFn(url, { headers: { "user-agent": "page-host" } });
-  if (res.status !== 200) throw new ReadFailed(`${kind} file answered ${res.status}`);
+  const token = await installationToken(env, deps);
+  const url = `${GITHUB}/repos/${target.slice(0, at)}/contents/waiting/${kind}.json?ref=${encodeURIComponent(target.slice(at + 1))}`;
+  const res = await deps.fetch(url, {
+    headers: { ...ghHeaders(token), accept: "application/vnd.github.raw+json" },
+    cache: "no-store",
+  });
+  if (res.status !== 200) {
+    if (res.status === 401) tokenCache.delete(`${env.APP_ID}:${env.INSTALLATION_ID}`);
+    throw new ReadFailed(`${kind} file answered ${res.status}`);
+  }
   return res.text();
 }
 
@@ -394,13 +402,17 @@ async function readRoute(kind, request, env, deps) {
     let status;
     try {
       status = await readText(deps.readStatus);
-    } catch {
+    } catch (err) {
+      if (err instanceof ConfigError) return reply({ error: err.message }, 500);
       return reply({ error: "status read failed" }, 502);
     }
     return bytesReply(request, status, `"${await sha256hex(status)}"`);
   }
-  const [view, mail] = await Promise.allSettled([readText(deps.readView), readMail(env, deps, addr)]);
+  // Mail first, then the view. A capture writes the view and then takes the mail, so one that lands between the two
+  // reads leaves the answer in the reply. Reads started together could miss it in both.
+  const [mail] = await Promise.allSettled([readMail(env, deps, addr)]);
   if (mail.status === "rejected" && mail.reason instanceof ConfigError) return reply({ error: mail.reason.message }, 500);
+  const [view] = await Promise.allSettled([readText(deps.readView)]);
   const failed = [];
   if (view.status === "rejected") failed.push("view read failed");
   if (mail.status === "rejected") {
@@ -483,8 +495,8 @@ $("f").addEventListener("submit", async (event) => {
 export async function route(request, env, deps = {}) {
   // A bare fetch taken off globalThis throws "illegal invocation" in a Worker, so the default wraps it.
   const d = { fetch: deps.fetch || ((...args) => fetch(...args)), now: deps.now || (() => Date.now()) };
-  d.readView = deps.readView || ((addr) => readStoreFile("view", addr, env, d.fetch));
-  d.readStatus = deps.readStatus || ((addr) => readStoreFile("status", addr, env, d.fetch));
+  d.readView = deps.readView || ((addr) => readStoreFile("view", addr, env, d));
+  d.readStatus = deps.readStatus || ((addr) => readStoreFile("status", addr, env, d));
   const path = new URL(request.url).pathname;
   if (path === "/") return request.method === "GET" ? formPage(env) : reply({ error: "method not allowed" }, 405);
   if (path === "/send") return request.method === "POST" ? send(request, env, d) : reply({ error: "method not allowed" }, 405);
