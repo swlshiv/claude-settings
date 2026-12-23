@@ -3741,54 +3741,6 @@
       "title": "Which store should hold the mailbox and the page: a Cloudflare Durable Object, a Render database, or a Neon database?",
       "why": "The lane's pick: it adds no vendor, and the Worker already planned for the phone is the web door for every tool, so each small step stays reversible."
     },
-    "strict-run-ungraded-rows": {
-      "added": "2026-12-23T00:24:30-06:00",
-      "context": "Goal: private repos reach compliance and get CI and a queue.\nProblem (rule): should ungraded rows block a repo, since the check always marks some rows partial and a literal strict pass cannot happen?\nBased on (read): skills/compliance-check/SKILL.md:88 always scores one row, the STE lint on UI files, as partial.\nDeparts from: main has no definition of strict \u2014 either option adds one.\nWaiting on: the strict runs on the private repos; the compliance session acts next.",
-      "home": "step child-merge-queue-required-check",
-      "id": "strict-run-ungraded-rows",
-      "kind": "decision",
-      "n": 1286,
-      "options": [
-        {
-          "gain": "Repos can pass now.",
-          "how": "Rows the check cannot grade are passed over, and the gaps in the check are fixed here over time.",
-          "id": "not-block",
-          "key": "a",
-          "label": "Do not block",
-          "lose": "A repo passes with rows nobody graded."
-        },
-        {
-          "gain": "Nothing passes ungraded.",
-          "how": "A repo does not pass until the check can grade every row.",
-          "id": "block",
-          "key": "b",
-          "label": "Block",
-          "lose": "No private repo gets CI until the check is finished."
-        }
-      ],
-      "owner": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",
-      "port": false,
-      "rank": 102,
-      "rankWhy": "Private repos get no CI until this is settled.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Strict run rows",
-      "shown": [
-        {
-          "id": "not-block",
-          "key": "a",
-          "label": "Do not block"
-        },
-        {
-          "id": "block",
-          "key": "b",
-          "label": "Block"
-        }
-      ],
-      "status": "open",
-      "title": "In your \"strict run\", do rows the check cannot grade block a repo?",
-      "why": "Otherwise no repo can ever pass."
-    },
     "strip-unsent-reply-row": {
       "added": "2026-12-21T21:44:54-06:00",
       "context": "Goal: you can answer a New replies row without losing what you typed.\nProblem (rule): should a row with a typed, unsent reply stay after Close, given it changes your ruling that a row leaves at Close?\nBased on (read): choice 7 of the reply strip design notes, on the design branch and not on main, at docs/design/strip-reply-notes.md:69.\nDeparts from: main's New replies strip, where Close always removes the row \u2014 option a shows a row with unsent words after Close.\nWaiting on: nothing stopped; the waiting-page lane builds the rest meanwhile.",
