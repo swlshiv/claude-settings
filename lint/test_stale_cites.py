@@ -1224,8 +1224,9 @@ class PinTests(unittest.TestCase):
 
 # The pin check in bin/ste-changed hashes the files in LINT_FILES. A module the linter imports that the list leaves out
 # drifts no CI pin of ste-lint, so a lane that adds an import ships unpinned. These cases run the command on a fixture
-# repo, a copy of this tree at a pinned commit, and read what it reports for one change. None reads the list, so the
-# list can move to a derived form, with one home for the import walk, without these cases moving.
+# repo, a copy of this tree at a pinned commit, and read what it reports. The case that covers every import runs it once
+# and reads, from the git trace, the paths its pin diff compares. No case reads the list, so the list can move to a
+# derived form, with one home for the import walk, without these cases moving.
 PIN_ENTRIES = ("lint/ste_lint.py", "lint/layout.py")  # where the linter's import walk starts, as actions/ste-lint/test_action.py starts it
 PIN_FOLDERS = ("bin", "hooks", "lint", "actions/ste-lint", "actions/zizmor",
                "skills/plain-english-map/scripts/lib")  # what the command and its linter run from, py-facts.py among them

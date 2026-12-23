@@ -2626,6 +2626,9 @@ CENSUS_BLIND_SUITES = frozenset((
     "merge/test_review_tally.py",  # imports test_merge, whose top level calls audit.cite_homes() (test_merge.py:48): lists output-styles/
     "merge/test_lost_work.py",  # the same import-time listing, through test_merge.py:48
     "merge/test_lane_lint.py",  # lane_lint, tool_key and tool_files walk the tool tree (merge_lane_lint.py, `_m.os.walk`) via load_family
+    "merge/test_merge_lane_ready_checks.py",  # the same walk: its cases left merge/test_lane_lint.py
+    "merge/test_merge_lane_touched.py",  # the same walk: its cases left merge/test_lane_lint.py
+    "merge/test_merge_lane_tree.py",  # the same walk: its cases left merge/test_lane_lint.py
     "merge/test_ledger_out.py",  # kept: no in-process listing in a full run; child processes are not traced
     "merge/test_merge_beat.py",  # kept: no in-process listing in a full run; its child job is not traced
     "merge/test_combine_train.py",  # kept: no in-process listing in a full run (109 tests); its child merge runs are not traced
@@ -4990,9 +4993,9 @@ class ReadyRunOnTheQueue(unittest.TestCase):
 class InstallPrFlag(unittest.TestCase):
     """install_pr (ci-scope.sh): true on a ready pull_request whose run sets the code flag, and on one whose diff is empty or unreadable.
     False on a draft pull_request and on every other event. It reads no path list and no queue rule, so the same run gives the same value on
-    a base with a merge queue (checks.yml's checks-install-checkout, -2 and -3 read it beside pr_full)."""
+    a base with a merge queue (checks.yml's checks-install-checkout, -2, -3 and -4 read it beside pr_full)."""
 
-    # Named failure: a ready run that changes a code file outside any list leaves the three install-checkout jobs to the queue, so the suite
+    # Named failure: a ready run that changes a code file outside any list leaves the four install-checkout jobs to the queue, so the suite
     # first runs on the merge group. The first assert proves the run sets `code`, so the case tests the code flag, not a path. Both rule sets:
     # a base with a queue is the case the flag exists for.
     def test_a_ready_pull_request_changing_code_outside_any_list_sets_install_pr_true(self):

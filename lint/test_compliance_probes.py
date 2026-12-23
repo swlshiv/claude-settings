@@ -382,10 +382,16 @@ class Design(unittest.TestCase):
 
     def test_two_token_sources_are_partial(self):
         repo = Repo(self).write("App.swift").write(".claude/shoot.json", SHOOT)
-        repo.write("web/tokens.css").write("ios/Tokens.swift")
+        repo.write("web/tokens.css").write("ios/Tokens.swift").write("web/A.svelte").write("web/B.astro")
         code, out = repo.run("design")
         self.assertEqual(code, 1, out)
         self.assertIn("token file: partial - 2 token sources", out)
+        self.assertIn("\n  ui copy: n/a - ", out, "a child with no UI file still shows a ui copy gap")
+        copy = next(line for line in out.splitlines() if line.startswith("  ui copy: "))
+        self.assertNotIn("no UI file", copy, "the line says the child has no UI file, and it has screen files")
+        self.assertRegex(copy, r"\bread", "the line does not say the lint reads no file of this kind")
+        for kind in (".swift", ".svelte", ".astro"):
+            self.assertIn(kind, copy, "the line does not name a screen kind it found")
 
     def test_shoot_config_matches_bin_shoot(self):
         with open(os.path.join(os.path.dirname(HERE), "bin", "shoot"), encoding="utf-8") as handle:
@@ -4325,6 +4331,23 @@ class AlignedSteps:
             repo.git("rm", "-q", "-f", rel)
         return repo.commit("change")
 
+    def scratch(self):
+        folder = tempfile.mkdtemp(prefix="aligned-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        return folder
+
+    def event(self, payload):
+        """The path of an event file that holds `payload`, a string."""
+        path = os.path.join(self.scratch(), "event.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+        return path
+
+    def gap(self):
+        """(the PR, where): a record change whose citing sentence is untouched, so the PR has a gap."""
+        base, where = self.cited()
+        return self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)}), where
+
     def cited(self, unit=ALIGNED_CITE, rel="CLAUDE.md", line38=ALIGNED_LINE38):
         """(base files, where): a base holding the record and one citing unit in `rel`, and the unit's `file:line`."""
         text, line = unit_file(unit)
@@ -4933,23 +4956,6 @@ class AlignedHead(AlignedSteps, unittest.TestCase):
 class AlignedBody(AlignedSteps, unittest.TestCase):
     """The PR body comes from env PR_BODY, else from the event file GITHUB_EVENT_PATH names. A gap with no body source is
     unknown: the body is the only way to clear it, and without it the probe cannot tell a refusal from a clear."""
-
-    def scratch(self):
-        folder = tempfile.mkdtemp(prefix="aligned-", dir=RUN_FOLDER)
-        self.addCleanup(shutil.rmtree, folder, True)
-        return folder
-
-    def event(self, payload):
-        """The path of an event file that holds `payload`, a string."""
-        path = os.path.join(self.scratch(), "event.json")
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(payload)
-        return path
-
-    def gap(self):
-        """(the PR, where): a record change whose citing sentence is untouched, so the PR has a gap."""
-        base, where = self.cited()
-        return self.pr(base, {ALIGNED_RECORD: aligned_record(ALIGNED_LINE38_NEW)}), where
 
     def test_a_rules_checked_line_in_the_event_body_clears_the_gap(self):
         repo, _ = self.gap()
@@ -5575,6 +5581,26 @@ class Facts(unittest.TestCase):
         self.assertEqual(code, 1, "the gap exits with the wrong code: %s%s" % (out, err))
 
 
+def github_reads_to_stub(test, routes=None, hang=False, asked=None):
+    """A patch that sends the probe's GitHub reads to a stub with `routes` and refuses any other URL. `hang`: every read
+    times out. `asked`, when given, collects each URL the probe read."""
+    base = stub_github(test, routes or {})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # no proxy: the stub is local
+
+    def stubbed(request, timeout=None, **_):
+        url = request.full_url
+        if asked is not None:
+            asked.append(url)
+        if not url.startswith(GITHUB_API):
+            raise urllib.error.URLError("the facts cases reach the stub only, not %s" % url)
+        if hang:
+            raise socket.timeout("timed out")
+        fetch = urllib.request.Request(base + url[len(GITHUB_API):], headers=dict(request.header_items()))
+        return opener.open(fetch, timeout=timeout)
+
+    return mock.patch.object(urllib.request, "urlopen", stubbed)
+
+
 class FactsLive(unittest.TestCase):
     """The live path of the facts group. Its GitHub reads go to a stub server, and any other URL is refused, so no case
     reaches the network. An absent ref is trusted only when the repo itself reads; a status other than 200 or 404, a
@@ -5582,22 +5608,10 @@ class FactsLive(unittest.TestCase):
 
     def live(self, repo, routes=None, hang=False):
         """(exit code, stdout) of the facts group on `repo`, run in this process. `hang`: every read times out."""
-        base = stub_github(self, routes or {})
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # no proxy: the stub is local
-
-        def stubbed(request, timeout=None, **_):
-            url = request.full_url
-            if not url.startswith(GITHUB_API):
-                raise urllib.error.URLError("the facts cases reach the stub only, not %s" % url)
-            if hang:
-                raise socket.timeout("timed out")
-            fetch = urllib.request.Request(base + url[len(GITHUB_API):], headers=dict(request.header_items()))
-            return opener.open(fetch, timeout=timeout)
-
         env = {"GITHUB_TOKEN": "test-token", "FACTS_REPO": FACTS_LIVE_REPO}
         probes = load_probes()
         out = io.StringIO()
-        with mock.patch.dict(os.environ, env), mock.patch.object(urllib.request, "urlopen", stubbed):
+        with mock.patch.dict(os.environ, env), github_reads_to_stub(self, routes, hang):
             for key in (FACTS_FIXTURE, "GH_TOKEN", "GITHUB_REPOSITORY"):
                 os.environ.pop(key, None)
             try:
@@ -5903,6 +5917,330 @@ class TestPick(unittest.TestCase):
     def test_a_profile_with_no_whole_tree_list_shows_no_item(self):
         code, out = self.stubbed("print('changes: 2\\nskip-any: 1 of 2\\nwhole-tree: none known for this profile')\n")
         self.assertEqual((code, out), (0, "test-pick: in shape - skip-any: 1 of 2 (pick_check.py)\n"))
+
+
+class Strict(AlignedSteps, unittest.TestCase):
+    """`strict <child>`: every group but scorecard, and find_copies, over one child; a miss or an unknown is one line, then a
+    last line. It runs in this process with each probe of GROUPS stubbed, so a case states what a probe printed. A case that
+    needs what a real probe reads keeps that probe (`real`). One case runs the whole command."""
+
+    CLEAN = "strict: unknown - hand rows and audit not read"
+    FAIL = "strict: fail - "
+
+    def child(self, origin=True, repo=None):
+        """A committed child with one workflow, on origin/main too unless `origin` is False."""
+        repo = repo or Repo(self, origin=origin)
+        repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  pull_request:\n")
+        return repo.publish() if origin else repo.commit("base")
+
+    def strict(self, repo, real=(), env=None, **stubs):
+        """(exit code, stdout lines, {group: [(root, BASE_SHA)]}). `stubs`: a group name (`test_pick` is test-pick) to
+        (printed text, exit code), a function of the root that returns that pair, or an exception. Every other group prints `<group>: in shape` and exits 0."""
+        probes = load_probes()
+        calls = {}
+        answers = {name.replace("_", "-"): answer for name, answer in stubs.items()}
+        self.assertLessEqual(set(answers) | set(real), set(probes.GROUPS), "a case names a group that GROUPS lacks")
+
+        def stub(name):
+            def run(root):
+                calls.setdefault(name, []).append((root, os.environ.get("BASE_SHA")))
+                answer = answers.get(name, ("%s: in shape - ok\n" % name, 0))
+                if isinstance(answer, Exception):
+                    raise answer
+                if callable(answer):
+                    answer = answer(root)
+                sys.stdout.write(answer[0])
+                return answer[1]
+            return run
+
+        table = {name: stub(name) for name in probes.GROUPS if name not in real}
+        out = io.StringIO()
+        with mock.patch.dict(probes.GROUPS, table), mock.patch.dict(os.environ):
+            for key in ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH") + FACTS_LIVE_ENV:
+                os.environ.pop(key, None)
+            os.environ.update(env or {})
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                code = probes.main(["strict", repo.root])
+        return code, out.getvalue().splitlines(), calls
+
+    def missed(self, result, *named):
+        """Exit 1, one line that holds each of `named`, then the fail line. No other line."""
+        code, lines = result[0], result[1]
+        self.assertEqual((code, len(lines)), (1, 2), "want one miss line and the last line, exit 1: %r" % (result[:2],))
+        for word in named:
+            self.assertIn(word, lines[0], lines)
+        self.assertTrue(lines[-1].startswith(self.FAIL), lines)
+
+    def unread(self, result, *named):
+        """Exit 2, one line that holds each of `named`, then the unknown line. No other line."""
+        code, lines = result[0], result[1]
+        self.assertEqual((code, len(lines)), (2, 2), "want one unknown line and the last line, exit 2: %r" % (result[:2],))
+        for word in named:
+            self.assertIn(word, lines[0], lines)
+        self.assertTrue(lines[-1].startswith("strict: unknown - "), lines)
+
+    def test_a_clean_child_is_unknown_for_the_hand_rows_and_never_passes(self):
+        code, lines, calls = self.strict(self.child())
+        self.assertEqual((code, len(lines)), (2, 1), "want the last line alone, exit 2: %r" % lines)
+        self.assertTrue(lines[-1].startswith(self.CLEAN), lines)
+        self.assertNotRegex(lines[-1].lower(), r"\bpass(es|ed)?\b")
+        self.assertEqual(set(calls), set(load_probes().GROUPS) - {"scorecard"}, "every group runs, and scorecard never")
+
+    def test_each_grade_that_passes_prints_no_line(self):
+        code, lines, _ = self.strict(
+            self.child(), design=("design: n/a - no screens\n", 0), hooks=("hooks: parent-covered - by the parent\n", 0),
+            ios=("ios: in shape - ok\n  ci checks: pass - ok\n  simulator: n/a - none\n", 0),
+            test_pick=("test-pick: in shape - skip-any: 1 of 2\n  whole-tree: t/a.py (pick_check.py)\n", 0))
+        self.assertEqual((code, len(lines)), (2, 1), "a passing grade or an ungraded note made a line: %r" % lines)
+        self.assertTrue(lines[0].startswith(self.CLEAN), lines)
+
+    def test_each_miss_grade_fails_and_names_the_row(self):
+        repo = self.child()
+        for case, stubs, named in (
+                ("not rolled out, exit 0", {"layout": ("layout: not rolled out (no extras); 0 preview finding(s)\n", 0)},
+                 ("layout", "not rolled out")),
+                ("known gap item, exit 0", {"ci": ("ci: in shape\n  pull-request: known gap - waits (a.yml)\n", 0)},
+                 ("ci", "pull-request", "known gap")),
+                ("gap item under in shape, exit 0", {"ci": ("ci: in shape\n  queue-ready: gap - no trigger (a.yml)\n", 0)},
+                 ("ci", "queue-ready", "gap")),
+                ("partial score", {"test_pick": ("test-pick: partial - skip-any: 0 of 2\n", 1)}, ("test-pick", "partial")),
+                ("out score", {"slugs": ("slugs: out - 1 slug\n", 1)}, ("slugs", "out"))):
+            with self.subTest(case=case):
+                self.missed(self.strict(repo, **stubs), *named)
+        for group, findings in (
+                ("layout", ("folder stray/: neither a kind nor listed", "folder loose/: neither a kind nor listed")),
+                ("hooks", ("guard.py: no settings.json entry runs it",)),
+                ("words", ("blink: docs/a.md:1 text uses 'blink'", "blink: docs/b.md:2 text uses 'blink'")),
+                ("restates", ("docs/a.md:3 restates a live rule",))):
+            with self.subTest(ungraded_lines_of=group):
+                text = "%s: out\n%s" % (group, "".join("  %s\n" % f for f in findings))
+                code, lines, _ = self.strict(repo, **{group: (text, 1)})
+                self.assertEqual(code, 1, lines)
+                self.assertIn("%s: out" % group, lines[0], lines)
+                for finding in findings:
+                    self.assertTrue(any(finding in line for line in lines[1:-1]),
+                                    "the finding line is not shown under its group line: %r in %r" % (finding, lines))
+                # ungraded lines are not counted: the score is one miss per group
+                self.assertTrue(lines[-1].startswith(self.FAIL + "1 miss(es), 0 unknown;"), lines)
+        with self.subTest(case="ungraded lines beside a graded miss"):
+            text = "ci: out\n  loose finding (a.yml)\n  draft-skip: gap - no if (a.yml)\n"
+            code, lines, _ = self.strict(repo, ci=(text, 1))
+            self.assertEqual(code, 1, lines)
+            found = [n for n, line in enumerate(lines[:-1]) if "loose finding" in line]
+            self.assertTrue(found, "an ungraded line is dropped when its group has a graded miss: %r" % lines)
+            group = [n for n, line in enumerate(lines[:-1]) if "ci: out" in line]
+            self.assertTrue(group and group[0] < found[0], "the ungraded line is not under the group line: %r" % lines)
+            self.assertTrue(lines[-1].startswith(self.FAIL + "1 miss(es), 0 unknown;"),
+                            "the ungraded line changed the miss count: %r" % lines)
+        # graded rows are each counted (control)
+        _, lines, _ = self.strict(repo, ci=("ci: out\n  draft-skip: gap - no if (a.yml)\n  queue-ready: gap - no trigger (a.yml)\n", 1))
+        self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown;"), lines)
+
+    def test_a_probe_with_no_verdict_is_unknown(self):
+        repo = self.child()
+        for case, stubs, named in (
+                ("unknown score", {"ci": ("ci: unknown\n", 2)}, ("ci",)),
+                ("unknown item under in shape", {"ci": ("ci: in shape\n  draft-skip: unknown - no if (a.yml)\n", 0)},
+                 ("ci", "draft-skip")),
+                ("cannot run", {"words": load_probes().CannotRun("no glossary")}, ("words",)),
+                ("crash", {"words": RuntimeError("boom")}, ("words",)),
+                ("prints nothing, exit 0", {"words": ("", 0)}, ("words",)),
+                ("words left a file unread", {"words": ("words: in shape\nglossary read at 1234567 of claude-settings\n"
+                                                        "unread: 1 files, docs/pic.bin\n", 0)},
+                 ("words", "unread: 1 files, docs/pic.bin"))):
+            with self.subTest(case=case):
+                self.unread(self.strict(repo, **stubs), *named)
+
+    def test_a_miss_beside_an_unknown_fails_and_names_both(self):
+        code, lines, _ = self.strict(self.child(), slugs=("slugs: out - 1 slug\n", 1), words=RuntimeError("boom"))
+        self.assertEqual((code, len(lines)), (1, 3), lines)
+        for group in ("slugs", "words"):
+            self.assertEqual(len([line for line in lines[:-1] if group in line]), 1, lines)
+        self.assertTrue(lines[-1].startswith(self.FAIL), lines)
+
+    def test_a_repo_with_no_workflow_is_a_miss(self):
+        repo = Repo(self, origin=True).write("src/a.py").publish()
+        self.assertEqual(repo.run("ci")[1].strip(), "ci: n/a - no tracked workflow")
+        self.missed(self.strict(repo, real=("ci",)), "ci")
+
+    def test_a_childs_own_known_exemption_is_a_miss(self):
+        text = "The designation is never inherited. A later session re-asks. Known exemption: rule:%s\n" % live_anchors()[0]
+        repo = Repo(self, origin=True)
+        repo.write("CLAUDE.md", text)
+        self.child(repo=repo)
+        self.assertIn("known exemption, passes", repo.run("supersede")[1])
+        self.missed(self.strict(repo, real=("supersede",)), "supersede", "CLAUDE.md")
+
+    def test_a_childs_ios_exemption_file_is_a_miss(self):
+        repo = Ios.gold(self)
+        repo.write(load_probes().IOS_CI_EXEMPTION, json.dumps(Ios.VALID_FORM)).commit("base")
+        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        code, out = repo.run("ios")
+        self.assertEqual((code, head(out).split(" - ")[0]), (0, "ios: in shape"), "the ios probe alone must pass it: " + out)
+        self.missed(self.strict(repo, real=("ios",)), load_probes().IOS_CI_EXEMPTION)
+
+    def test_a_copy_of_a_parent_file_is_a_miss(self):
+        with open(os.path.join(HERE, "find_copies.py"), encoding="utf-8") as handle:
+            text = handle.read()
+        repo = Repo(self, origin=True)
+        repo.write("tools/copied.py", text)
+        self.child(repo=repo)
+        self.missed(self.strict(repo), "tools/copied.py")
+
+    def test_the_base_is_the_childs_origin_main_and_hooks_reads_the_parent(self):
+        repo = self.child()
+        base = commit_sha(repo.root, "origin/main")
+        repo.write("src/b.py").commit()
+        caller = {"FACTS_REPO": "other/repo", "FACTS_FIXTURE": os.path.join(RUN_FOLDER, "facts.json"),
+                  "GITHUB_REPOSITORY": "other/repo"}
+        seen = []
+
+        def facts(root):
+            seen.append(sorted(key for key in caller if os.environ.get(key) == caller[key]))
+            return "facts: in shape - ok\n", 0
+
+        _, _, calls = self.strict(repo, env=dict(caller, BASE_SHA="0" * 40), facts=facts)
+        self.assertEqual(seen, [[]], "a probe read the caller's facts source, not the child's")
+        self.assertEqual([sha for _, sha in calls.get("aligned", [])], [base], "aligned did not get origin/main as its base")
+        for group, root in (("hooks", CHECKOUT), ("layout", repo.root)):
+            self.assertEqual([os.path.realpath(at) for at, _ in calls.get(group, [])], [os.path.realpath(root)], group)
+
+    def test_the_facts_repo_comes_from_the_childs_own_origin(self):
+        # One stubbed pull request, which the child's repo says is merged.
+        routes = {PULL_PATH + "12": json_route(200, {"state": "closed", "merged": True})}
+        caller = {"GITHUB_TOKEN": "test-token", "FACTS_REPO": "other/repo", "GITHUB_REPOSITORY": "other/repo"}
+        kids = {}
+        for claim in ("pr 12 merged", "pr 12 open"):
+            repo = Repo(self, origin=True)
+            repo.write("%s/stable-branch.md" % kind_path("decisions"), decision("Live.", facts=claim))
+            kids[claim] = self.child(repo=repo)
+
+        def judged(claim, url):
+            kids[claim].git("remote", "set-url", "origin", url)
+            asked = []
+            with github_reads_to_stub(self, routes, asked=asked):
+                return self.strict(kids[claim], real=("facts",), env=caller), asked
+
+        for form in ("https://github.com/%s", "https://github.com/%s.git", "git@github.com:%s",
+                     "git@github.com:%s.git", "ssh://git@github.com/%s", "ssh://git@github.com/%s.git"):
+            url = form % FACTS_LIVE_REPO
+            with self.subTest(origin=url, claim="true"):
+                (code, lines, _), asked = judged("pr 12 merged", url)
+                self.assertTrue(code == 2 and len(lines) == 1 and lines[0].startswith(self.CLEAN),
+                                "a true claim is not clean, so the repo was not read from origin: %d %r" % (code, lines))
+                self.assertEqual(asked, [GITHUB_API + PULL_PATH + "12"], "the read is not of the child's own repo")
+            with self.subTest(origin=url, claim="stale"):
+                (code, lines, _), asked = judged("pr 12 open", url)
+                self.assertEqual(code, 1, "a stale claim is not a miss: %r" % lines)
+                self.assertTrue(lines[0].startswith("facts: out"), "the miss is not the facts group's: %r" % lines)
+                self.assertTrue(any("pr 12 open" in line and "merged" in line for line in lines[1:-1]),
+                                "the stale claim is not shown with its live value: %r" % lines)
+                self.assertTrue(lines[-1].startswith(self.FAIL + "1 miss(es), 0 unknown;"),
+                                "the stale claim is not the one miss: %r" % lines)
+                self.assertEqual(asked, [GITHUB_API + PULL_PATH + "12"], "the read is not of the child's own repo")
+        with self.subTest(origin="names no GitHub repo"):
+            result, asked = judged("pr 12 merged", "https://gitlab.com/%s.git" % FACTS_LIVE_REPO)
+            self.unread(result, "facts")
+            self.assertEqual(asked, [], "a repo was read for an origin that names no GitHub repo")
+
+    def test_an_inherited_pr_body_clears_no_aligned_gap(self):
+        repo, _ = self.gap()
+        event = self.event(json.dumps({"pull_request": {"body": ALIGNED_RULES_CHECKED}}))
+
+        for case, env in (("neither", {}), ("PR_BODY", {"PR_BODY": ALIGNED_RULES_CHECKED}),
+                          ("GITHUB_EVENT_PATH", {"GITHUB_EVENT_PATH": event})):
+            with self.subTest(inherited=case):
+                code, lines, _ = self.strict(repo, real=("aligned",), env=env)
+                shown = [line for line in lines[:-1] if line.startswith("aligned:")]
+                self.assertTrue(code == 1 and shown and not any("unknown" in line for line in shown)
+                                and lines[-1].startswith(self.FAIL),
+                                "the aligned gap is not a miss: exit %d, %r" % (code, lines))
+
+    def test_no_origin_main_is_unknown(self):
+        repo = self.child(origin=False)
+        self.unread(self.strict(repo, env={"BASE_SHA": commit_sha(repo.root, "HEAD")}), "origin/main")
+
+    def test_a_checkout_behind_origin_main_is_unknown_and_one_ahead_is_judged(self):
+        repo = self.child()
+        repo.branch("newer")
+        for rel in ("src/b.py", "src/c.py"):
+            repo.write(rel).commit()
+        repo.git("push", "-q", "origin", "newer:main")
+        code, lines, _ = self.strict(repo)  # control: HEAD holds all of origin/main
+        self.assertEqual((code, len(lines)), (2, 1), lines)
+        repo.write("src/d.py").commit()
+        code, lines, _ = self.strict(repo)  # control: HEAD is ahead of origin/main
+        self.assertEqual((code, len(lines)), (2, 1), "a checkout ahead of origin/main was not judged as it is: %r" % lines)
+        repo.git("checkout", "-q", "main")  # two commits short of origin/main
+        result = self.strict(repo)
+        self.unread(result, "behind")
+        self.assertRegex(result[1][0], r"\b2\b", "the line does not name how many commits HEAD is behind")
+        repo.write("src/e.py").commit()  # one commit of its own, and still two short of origin/main
+        result = self.strict(repo)
+        self.unread(result, "behind")
+        self.assertRegex(result[1][0], r"\b2\b", "a diverged checkout: the line does not name the 2 commits it lacks")
+
+    def test_an_uncommitted_child_tree_is_unknown(self):
+        for case, rel, staged in (("modified", "src/a.py", False), ("staged", "src/new.py", True),
+                                  ("untracked", "src/loose.py", False)):
+            with self.subTest(case=case):
+                repo = self.child()
+                if staged:
+                    repo.write(rel, "new\n")
+                else:
+                    with open(os.path.join(repo.root, *rel.split("/")), "w", encoding="utf-8") as handle:
+                        handle.write("changed\n")
+                self.unread(self.strict(repo), "uncommitted")
+
+    def test_the_last_line_names_the_child_and_parent_commits(self):
+        parent = subprocess.run(["git", "-C", CHECKOUT, "rev-parse", "HEAD"], capture_output=True, text=True)
+        named = parent.stdout.strip()[:7] if parent.returncode == 0 else "unknown"  # a red-run copy is no git checkout
+        repo = self.child()
+        repo.write("src/b.py").commit()
+        for stubs in ({}, {"slugs": ("slugs: out - 1 slug\n", 1)}):
+            with self.subTest(stubs=sorted(stubs)):
+                lines = self.strict(repo, **stubs)[1]
+                self.assertTrue(lines, "strict printed nothing")
+                for who, sha in (("child", commit_sha(repo.root, "HEAD")[:7]), ("parent", named)):
+                    self.assertIn("%s %s" % (who, sha), lines[-1], "the last line lacks the %s commit" % who)
+
+    def test_the_whole_command_fails_a_bare_child_and_leaves_its_tree_as_it_was(self):
+        repo = Repo(self, origin=True).write("src/a.py").publish()
+        config = tempfile.mkdtemp(prefix="config-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, config, True)
+        env = {k: v for k, v in os.environ.items() if k not in FACTS_LIVE_ENV + ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH")}
+        env["CLAUDE_CONFIG_DIR"] = config
+        env.pop("PYTHONDONTWRITEBYTECODE", None)
+        watched = [os.path.splitdrive(os.path.realpath(d))[1].lstrip(os.sep) + os.sep
+                   for d in (os.path.dirname(PROBES), repo.root)]
+
+        def cache(*args):
+            """(the finished `strict` run, the bytecode it wrote for lint/ and the child), with a fresh cache root."""
+            prefix = tempfile.mkdtemp(prefix="pycache-", dir=RUN_FOLDER)
+            self.addCleanup(shutil.rmtree, prefix, True)
+            done = subprocess.run([sys.executable, PROBES, "strict", *args], capture_output=True, text=True,
+                                  env=dict(env, PYTHONPYCACHEPREFIX=prefix), stdin=subprocess.DEVNULL)
+            found = {os.path.relpath(os.path.join(folder, name), prefix)
+                     for folder, _, files in os.walk(prefix) for name in files if name.endswith(".pyc")}
+            return done, {path for path in found if any(part in path for part in watched)}
+
+        _, eager = cache()  # no root: the usage line, after the imports at the top
+        self.assertTrue(eager, "control: this cache root shows no bytecode of an import")
+
+        def tree():
+            return [p for p in listing(repo.root) if p.split(os.sep)[0] != ".git"]
+
+        before = tree()
+        done, written = cache(repo.root)
+        lines = done.stdout.splitlines()
+        self.assertEqual(done.returncode, 1, (done.stdout, done.stderr))
+        self.assertEqual(sorted(written - eager), [], "strict wrote bytecode past what its top imports write")
+        self.assertTrue(lines and lines[-1].startswith(self.FAIL), done.stdout)
+        for group in ("layout", "ci"):
+            self.assertTrue(any(group in line for line in lines[:-1]), "no %s line: %s" % (group, done.stdout))
+        self.assertEqual(tree(), before, "strict made or removed a path in the child")
+        status = subprocess.run(["git", "-C", repo.root, "status", "--porcelain"], capture_output=True, text=True, check=True)
+        self.assertEqual(status.stdout, "", "strict changed a file in the child")
 
 
 def tearDownModule():
