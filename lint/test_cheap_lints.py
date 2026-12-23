@@ -638,15 +638,22 @@ class DiffFlag(unittest.TestCase):
     def test_diff_over_the_cpu_limit_runs_no_row_and_exits_two(self):
         """The brake's own reading: at or over the CPU limit, --diff runs no row, prints its unknown line and exits 2, since the draft
         run on GitHub runs the rows. The load stand-in reads 5.0 per CPU against a limit of 4.0. The list names the records step and gh
-        would answer a body, yet the brake refuses before any read, so gh is not called."""
-        case = new_case()
-        repo = make_fixture(case, config_text(DIFF_READY + [RECORDS_STEP], diff=DIFF_ROWS + [RECORDS_STEP]))
-        rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], gh=("pr", PR_BODY_TEXT), extra_env={"CHEAP_LOAD": "5.0"})
-        self.assertEqual(rc, 2, "exit %d for --diff over the CPU limit, want 2: a busy machine must not read as a pass" % rc)
-        self.assertEqual(self.rows_ran(lines), [], "--diff over the CPU limit ran rows: %r" % lines)
-        self.assertTrue(any(line.startswith("unknown cheap-lints --diff: the Mac is over the load brake's limit") for line in lines),
-                        "no `unknown cheap-lints --diff: the Mac is over the load brake's limit` line: %r" % lines)
-        self.assertEqual(gh_calls(case), [], "--diff over the CPU limit read GitHub: %r" % gh_calls(case))
+        would answer a body, yet the brake refuses before any read, so gh is not called. A cloud session is named as one, and its line
+        says that a push alone starts no CI run; a local line says neither."""
+        for remote, host, needs_pr in (("", "the Mac", False), ("true", "this cloud session", True)):
+            with self.subTest(remote=remote):
+                case = new_case()
+                repo = make_fixture(case, config_text(DIFF_READY + [RECORDS_STEP], diff=DIFF_ROWS + [RECORDS_STEP]))
+                rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"], gh=("pr", PR_BODY_TEXT),
+                                     extra_env={"CHEAP_LOAD": "5.0", "CLAUDE_CODE_REMOTE": remote})
+                self.assertEqual(rc, 2, "exit %d for --diff over the CPU limit, want 2: a busy machine must not read as a pass" % rc)
+                self.assertEqual(self.rows_ran(lines), [], "--diff over the CPU limit ran rows: %r" % lines)
+                opening = "unknown cheap-lints --diff: %s is over the load brake's limit" % host
+                busy = [line for line in lines if line.startswith(opening)]
+                self.assertEqual(len(busy), 1, "not one `%s` line: %r" % (opening, lines))
+                self.assertEqual("open pull request" in busy[0], needs_pr,
+                                 "the open pull request words are wrong for CLAUDE_CODE_REMOTE=%r: %r" % (remote, busy[0]))
+                self.assertEqual(gh_calls(case), [], "--diff over the CPU limit read GitHub: %r" % gh_calls(case))
 
     def test_diff_under_the_cpu_limit_runs_its_rows(self):  # the control: the same fixture at a quiet load runs its rows
         case = new_case()
