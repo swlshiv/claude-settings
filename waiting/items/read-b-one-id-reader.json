@@ -11,7 +11,7 @@
       "reply": "You asked why two homes, and whether the readers check the roadmap branch. Checked at 20:57 CST Dec 11 (a read-only subagent read main 404712052b1a and the roadmap branch 583a633ff9). One home is the aim, and this card asks which of the two candidates becomes it. The two readers do different jobs: hooks/ruling_home.py is a check that each 'home:' line in a memory file points at a tracked file, and it never lists rulings; past_rulings (in the check that tests a question before it reaches you) lists your rulings. On your second point: past_rulings already reads the roadmap branch's rulings folder (662 ruling files there), but only the open ones that share words with the question, at most 8, and from the local copy of that branch, which it never fetches, so the copy can be out of date; a ruling already closed or landed on main is hidden. ruling_home does not read that folder by design. So the reader that matters for rulings already looks at the roadmap branch, and that points toward option B (past_rulings) as the one home; I left the lane's recommendation (A) unchanged and flag it here. The card stays open for your pick."
     }
   ],
-  "home": "step shared-savings-routes",
+  "home": "step one-id-reader-home-pick",
   "kind": "decision",
   "lastAnswer": {
     "at": "2026-12-12T02:51:56.607Z",

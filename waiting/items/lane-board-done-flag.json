@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T15:28:37-06:00",
+  "closed": "2026-12-22T18:44:23-06:00",
   "context": "Goal: one list of finished lanes, not two.\nProblem (goal): merge --idle-lanes already lists done lanes, so the board's done flag may duplicate it.\nBased on (notes): open question 1 of plan coordinator-role, merged in PR 4561 as note lane-board-done-flag under docs/notes; I did not read the note.\nDeparts from: main \u2014 the lane board shows a done flag; the change drops it.\nWaiting on: nothing; the lane builds nothing on it.",
   "earlier": [
     {
@@ -40,8 +41,8 @@
   "rankWhy": "Nothing is stopped; the lane builds nothing on it.",
   "recommended": "a",
   "ref": "step coordinator-role-plan (lane coordinator-role, note lane-board-done-flag)",
-  "replied": "2026-12-11T21:06:30-06:00",
-  "reply": "The done flag marks finished lanes on the lane board, and merge --idle-lanes already lists done lanes, so today they show in two places. Dropping the flag keeps the command's list; keeping it leaves two lists. The lane leans to drop it. I did not read the note, the board or the command.",
+  "replied": "2026-12-22T18:44:23-06:00",
+  "reply": "Closed with no pick needed: the lane board is built, and it leaves off a done lane that the archive list already names, so no lane shows twice (skills/roadmap/build.py, lane_board).",
   "repo": "swlshiv/claude-settings",
   "short": "Drop the lane board done",
   "shown": [
@@ -56,7 +57,7 @@
       "label": "Keep it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Drop the done flag from the lane board?",
   "why": "Triage's pick, the lane gave none: the question as asked leans to the drop."
 }

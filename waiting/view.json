@@ -60,15 +60,6 @@
       "n": 1045,
       "note": "So the log.. doesn't exist? how?"
     },
-    "lane-board-done-flag": {
-      "at": "2026-12-11T23:05:39.343Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "lane-board-done-flag",
-      "label": "comment",
-      "n": 1141,
-      "note": "what is this done flag from the lane board im not familiar with it "
-    },
     "ledger-unknown-rows-rerun": {
       "at": "2026-12-12T03:02:13.510Z",
       "choice": "none",
@@ -1426,7 +1417,7 @@
     "delete-throwaway-branch-probe-pwsh": {
       "added": "2026-12-11T20:29:25-06:00",
       "context": "Goal: A throwaway test branch is gone from the remote without losing any work.\nProblem (cannot undo): the Windows session's guard refuses to delete the branch, and a deleted branch cannot be brought back unless a copy was kept first.\nBased on (notes): a branch is never deleted without your word; archiving a copy first and then deleting is allowed.\nDeparts from: main keeps the branch probe-pwsh-windowstyle on the remote \u2014 this removes it, with or without an archive copy first.\nWaiting on: nothing stopped; the Windows session deletes the branch the moment you pick.",
-      "home": "step archive-push-gates-delete",
+      "home": "step probe-pwsh-branch-removal",
       "kind": "decision",
       "n": 1173,
       "options": [
@@ -1614,7 +1605,7 @@
           "reply": "You said I need to verify. Verified at 20:58 CST Dec 11 (a read-only subagent read the merge tool, merge/merge.py on main 404712052b1a): the claim I gave you is partly true. True: the lists that show which pull requests are reviewed, and the release-readiness check, trust a review record that says Kind: docs-only and never re-read the changed files, so a hand-typed record on a code change reads as done there. False: the merge path for a cloud standing session does re-read the files, ignores the Kind line, and refuses a non-doc change without a real review pass; and a record goes stale when the change grows after it is posted (its head must equal the live head), so 'a change that grows' is not a gap. Not checked: how the batch runner decides to merge. So option A closes a real gap, on the list and release-check paths only, smaller than the card said. Your pick is still open."
         }
       ],
-      "home": "step docs-only-record-checks-diff",
+      "home": "step docs-only-recheck-at-merge-pick",
       "kind": "decision",
       "lastAnswer": {
         "at": "2026-12-12T02:51:56.607Z",
@@ -2013,68 +2004,6 @@
       "status": "open",
       "title": "When should the Stop check act on a queued item with no allowed reason?",
       "why": "It catches the idle coordinator at its second Stop with far fewer false alarms than b, and the roles lane leans the same way; say b if one idle turn is too many."
-    },
-    "lane-board-done-flag": {
-      "added": "2026-12-11T15:28:37-06:00",
-      "context": "Goal: one list of finished lanes, not two.\nProblem (goal): merge --idle-lanes already lists done lanes, so the board's done flag may duplicate it.\nBased on (notes): open question 1 of plan coordinator-role, merged in PR 4561 as note lane-board-done-flag under docs/notes; I did not read the note.\nDeparts from: main \u2014 the lane board shows a done flag; the change drops it.\nWaiting on: nothing; the lane builds nothing on it.",
-      "earlier": [
-        {
-          "replied": "2026-12-11T19:39:00-06:00",
-          "reply": "Here is what the item says, in plain words. The lane board is the coordinator's list of lanes. A lane is one line of work run by its own session. The done flag is a mark on that list that shows a lane has finished. There is also a command, merge --idle-lanes, that already lists lanes that are done. So today a finished lane can show up in two places: as a flag on the board and in that command's list. The question is whether to keep both or remove the flag from the board. If you drop the flag, a done lane stops showing on the board but is still listed by the command. If you keep it, you have two lists. The lane leans to drop it. I got this from the item text only; I did not read the note it points to, the board or the command, so I cannot show you what the flag looks like. The card stays open."
-        }
-      ],
-      "home": "step coordinator-role-plan",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-11T23:05:39.343Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "what is this done flag from the lane board im not familiar with it "
-      },
-      "n": 1141,
-      "options": [
-        {
-          "gain": "One fewer flag; no duplicate listing.",
-          "how": "The board loses the flag.",
-          "id": "drop-the-done",
-          "key": "a",
-          "label": "Drop the done flag",
-          "lose": "A done lane no longer shows on the board."
-        },
-        {
-          "gain": "No change.",
-          "how": "No change.",
-          "id": "keep-it",
-          "key": "b",
-          "label": "Keep it",
-          "lose": "Two lists of done lanes."
-        }
-      ],
-      "owner": "local_12ce42be-f511-4857-942f-6cc01fa2bbd9",
-      "port": false,
-      "rank": 84,
-      "rankWhy": "Nothing is stopped; the lane builds nothing on it.",
-      "recommended": "a",
-      "ref": "step coordinator-role-plan (lane coordinator-role, note lane-board-done-flag)",
-      "replied": "2026-12-11T21:06:30-06:00",
-      "reply": "The done flag marks finished lanes on the lane board, and merge --idle-lanes already lists done lanes, so today they show in two places. Dropping the flag keeps the command's list; keeping it leaves two lists. The lane leans to drop it. I did not read the note, the board or the command.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Drop the lane board done",
-      "shown": [
-        {
-          "id": "drop-the-done",
-          "key": "a",
-          "label": "Drop the done flag"
-        },
-        {
-          "id": "keep-it",
-          "key": "b",
-          "label": "Keep it"
-        }
-      ],
-      "status": "open",
-      "title": "Drop the done flag from the lane board?",
-      "why": "Triage's pick, the lane gave none: the question as asked leans to the drop."
     },
     "ledger-unknown-rows-rerun": {
       "added": "2026-12-05T23:23:05-06:00",
@@ -2809,7 +2738,7 @@
           "reply": "You asked why two homes, and whether the readers check the roadmap branch. Checked at 20:57 CST Dec 11 (a read-only subagent read main 404712052b1a and the roadmap branch 583a633ff9). One home is the aim, and this card asks which of the two candidates becomes it. The two readers do different jobs: hooks/ruling_home.py is a check that each 'home:' line in a memory file points at a tracked file, and it never lists rulings; past_rulings (in the check that tests a question before it reaches you) lists your rulings. On your second point: past_rulings already reads the roadmap branch's rulings folder (662 ruling files there), but only the open ones that share words with the question, at most 8, and from the local copy of that branch, which it never fetches, so the copy can be out of date; a ruling already closed or landed on main is hidden. ruling_home does not read that folder by design. So the reader that matters for rulings already looks at the roadmap branch, and that points toward option B (past_rulings) as the one home; I left the lane's recommendation (A) unchanged and flag it here. The card stays open for your pick."
         }
       ],
-      "home": "step shared-savings-routes",
+      "home": "step one-id-reader-home-pick",
       "kind": "decision",
       "lastAnswer": {
         "at": "2026-12-12T02:51:56.607Z",
@@ -4271,9 +4200,6 @@
     "keep-going-refuse-unstarted": {
       "filed": "2026-12-11T17:31:49-06:00",
       "read": "2026-12-11T21:08:04Z"
-    },
-    "lane-board-done-flag": {
-      "filed": "2026-12-11T21:06:30-06:00"
     },
     "ledger-unknown-rows-rerun": {
       "filed": "2026-12-11T21:44:13-06:00",

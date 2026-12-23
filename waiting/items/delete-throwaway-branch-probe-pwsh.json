@@ -1,7 +1,7 @@
 {
   "added": "2026-12-11T20:29:25-06:00",
   "context": "Goal: A throwaway test branch is gone from the remote without losing any work.\nProblem (cannot undo): the Windows session's guard refuses to delete the branch, and a deleted branch cannot be brought back unless a copy was kept first.\nBased on (notes): a branch is never deleted without your word; archiving a copy first and then deleting is allowed.\nDeparts from: main keeps the branch probe-pwsh-windowstyle on the remote \u2014 this removes it, with or without an archive copy first.\nWaiting on: nothing stopped; the Windows session deletes the branch the moment you pick.",
-  "home": "step archive-push-gates-delete",
+  "home": "step probe-pwsh-branch-removal",
   "kind": "decision",
   "n": 1173,
   "options": [

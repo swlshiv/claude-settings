@@ -11,7 +11,7 @@
       "reply": "You said I need to verify. Verified at 20:58 CST Dec 11 (a read-only subagent read the merge tool, merge/merge.py on main 404712052b1a): the claim I gave you is partly true. True: the lists that show which pull requests are reviewed, and the release-readiness check, trust a review record that says Kind: docs-only and never re-read the changed files, so a hand-typed record on a code change reads as done there. False: the merge path for a cloud standing session does re-read the files, ignores the Kind line, and refuses a non-doc change without a real review pass; and a record goes stale when the change grows after it is posted (its head must equal the live head), so 'a change that grows' is not a gap. Not checked: how the batch runner decides to merge. So option A closes a real gap, on the list and release-check paths only, smaller than the card said. Your pick is still open."
     }
   ],
-  "home": "step docs-only-record-checks-diff",
+  "home": "step docs-only-recheck-at-merge-pick",
   "kind": "decision",
   "lastAnswer": {
     "at": "2026-12-12T02:51:56.607Z",
