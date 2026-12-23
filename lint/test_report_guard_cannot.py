@@ -3092,7 +3092,11 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
         for line in (
                 "I'm not switching the model, because that needs your explicit approval.",
                 "I skipped the model switch, since it needs your sign-off.",
-                "I left the model alone, because I can't change it and it needs your approval."):
+                "I left the model alone, because I can't change it and it needs your approval.",
+                "I changed no file, because it is not mine and needs your approval.",
+                "We are not switching, since that requires your explicit approval.",
+                "We aren't switching the model, because that needs your approval.",
+                "We're not switching the model, because that needs your approval."):
             with self.subTest(line=line):
                 self.assert_owner_wait_blocked(self.owner_wait_run(line, *ok_bash("ls", "tu_l")))
 
