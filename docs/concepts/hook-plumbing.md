@@ -15,6 +15,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 - record: checks-share-the-clause-parser
 - record: haiku-prompt-hooks
 - record: judge-fail-alert
+- record: session-title-status
 - record: reply-judge-samples-never-refuses
 - record: stop-guardrail-became-a-command-hook
 - record: cloud-start-hooks-run-fresh
@@ -25,7 +26,6 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 - record: prompt-rule-ids-have-anchors
 - record: owner-feedback-inbox
 - record: decision-watch-mod-limits
-- record: session-title-status
 - ruling: r11
 - ruling: own-809-reopen-hook-card
 - ruling: own-3381-a
