@@ -710,7 +710,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     _m.sync_type_labels(host, n, info)  # last: its writes clear the GET memo
     return 0
 
-READY_PAGE_CLEANUP_SECONDS = 10  # the worktree's removal gets its own budget, inside what is left of the caller's
+READY_PAGE_CLEANUP_SECONDS = 10  # the worktree's removal gets its own budget: a read that spent its deadline must still clean up
 
 
 def ready_page_state(root, n, host):
