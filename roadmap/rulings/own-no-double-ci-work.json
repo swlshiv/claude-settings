@@ -1,0 +1,11 @@
+{
+ "id": "own-no-double-ci-work",
+ "at": "2026-12-23T04:06:00-06:00",
+ "title": "No double work for no reason: a check CI runs is not run again",
+ "ruling": "Owner, 04:06 CST Dec 23, typed in the keep-going lane chat (relayed), on merge --ready running a check CI also runs: \"is this because it does not run on CI? i know for sure i would never approve double work for no reason\".",
+ "quote": "is this because it does not run on CI? i know for sure i would never approve double work for no reason",
+ "source": "Message from local_76440a96, 05:02 CST Dec 23.",
+ "status": "open",
+ "supersedes_none": "a question and a principle; it does not itself change the Dec 12 idle-Mac pick (page card 1297)",
+ "step": "debt-close-reads-ci"
+}
