@@ -1274,7 +1274,7 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge_config:base_config: on origin/ has an unknown field": ("refusal-matches-rule", "the merge block on the base holds a field the tool does not read, and the stop names it"),
     "merge_config:base_job_caps: cannot read to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
     "merge:confirm: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
-    "merge:confirm: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that", 1),
+    "merge_heal:push_branch: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that", 1),
     "merge:confirm: unexpected after the claim was pushed":("refusal-matches-rule", "an error that is not a Stop hit the run after the claim, and the stop prints its name and text"),
     "merge:confirm: unexpected after the claim was pushed: merge: the worktree is gone": ("refusal-matches-rule", "the same unexpected error with the worktree gone, so the claim stays on the branch"),
     "merge_after_land:ff_main: git fetch origin failed, so the local main": ("refusal-matches-rule", "git fetch failed, so the local main cannot be moved, and the stop prints git's output"),
@@ -1285,7 +1285,7 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge_config:load_config: cannot read origin/ to look for": ("refusal-matches-rule", "the config folder on the base cannot be listed, and the stop prints git's output"),
     "merge:run_main: not in a git checkout": ("refusal-matches-rule", "the run is not in a git checkout, so no merge can start, and the stop names no decision"),
     "merge:run_main: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
-    "merge:run_main: git fetch origin failed": ("refusal-matches-rule", "git fetch failed, so the base cannot be read, and the stop prints git's output"),
+    "merge_config:load_config: git fetch origin failed": ("refusal-matches-rule", "git fetch failed, so the base cannot be read, and the stop prints git's output"),
     "merge_trees:add_worktree: cannot make the worktree": ("refusal-matches-rule", "git could not add the worktree, and the stop prints git's output"),
     "merge:preview: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:prove: network error on the fetch of origin": ("refusal-matches-rule", "a network error hit the fetch of the base after its retries, and the claim stays on the branch"),
@@ -1711,6 +1711,9 @@ class _Reasons:
                     return self.alts(arg, mod, locs, d)
                 if expr.func.id in mod.stops:  # `Stop(text)` as a value: the text it carries
                     return self.alts(expr.args[0], mod, locs, d)
+            if _is_family_attr(expr.func) and expr.args and not expr.keywords and "merge" in self.world \
+                    and expr.func.attr in self.world["merge"].stops:  # a family file's `_m.Stop(text)` as a value: the text it carries
+                return self.alts(expr.args[0], mod, locs, d)
             return self._call(expr, mod, locs, d, None)
         return None
 
