@@ -1038,7 +1038,7 @@ land_files() {
   for lf_f in "$SRC/$1"/*; do [ -f "$lf_f" ] && printf '%s\n' "${lf_f##*/}"; done
   ( cd "$SRC/$1" 2>/dev/null &&
     find . \( -name __pycache__ -o -name .git \) -prune -o -path './*/*' ! -name '.*' \( -type f -o -type l \) -print |
-      LC_ALL=C sort | sed 's|^\./||' )
+      LC_ALL=C sort | while IFS= read -r lf_f; do printf '%s\n' "${lf_f#./}"; done )
 }
 
 # remove_recorded PATH KIND VALUE: remove the destination only when it still is what the record says.
@@ -1363,7 +1363,8 @@ land_dir() {
       land_failed "$sub"; continue
     fi
     [ -z "$BLOCKED" ] || rm -f "$CLAUDE_DIR/$BLOCKED"
-    mkdir -p "${DEST%/*}" || { land_failed "$sub"; continue; }
+    # The test first: mkdir is a process, and nearly every file's folder is there already.
+    [ -d "${DEST%/*}" ] || mkdir -p "${DEST%/*}" || { land_failed "$sub"; continue; }
     # A person's own folder at a file name is never replaced or removed. Nothing under this folder is removed this run,
     # but a kept folder is the person's choice, not a failure: the run does not exit 1 for it.
     # (A first local run backs it up below, as it does any file of the person's.)
@@ -1567,7 +1568,7 @@ stage_dir() {
       land_failed "$sd_sub"; continue
     fi
     sd_to="$GEN_STAGE/$sd_sub/$rel"
-    if ! { mkdir -p "${sd_to%/*}" && stage_file "$f" "$sd_to"; }; then
+    if ! { { [ -d "${sd_to%/*}" ] || mkdir -p "${sd_to%/*}"; } && stage_file "$f" "$sd_to"; }; then
       log "could not copy $f into $GEN_STAGE; the old install stays as it was"; gen_abort; return 1
     fi
     GEN_LINKS="$GEN_LINKS$sd_sub/$rel$NL"
@@ -1651,7 +1652,7 @@ gen_link() {
     [ -z "$BLOCKED" ] || rm -f "$CLAUDE_DIR/$BLOCKED" || return 1
   fi
   if [ -L "$gl_dest" ] && [ "$(readlink "$gl_dest")" = "$gl_to" ]; then return 0; fi
-  mkdir -p "${gl_dest%/*}" || return 1
+  [ -d "${gl_dest%/*}" ] || mkdir -p "${gl_dest%/*}" || return 1
   gl_had=0
   if [ -e "$gl_dest" ] || [ -L "$gl_dest" ]; then gl_had=1; fi
   case "$1" in
@@ -1805,8 +1806,9 @@ FIRES_JQ='def fires($s): (.matcher // "") as $m
 # cloud_settings DEST: a real file (not a link into the clone) whose startup SessionStart entry is a hook that
 # refreshes ~/.claude by re-running install.sh from GitHub, written into the stage so the generation holds it. Claude Code runs the
 # entries of one event in parallel, so a repo entry that matches startup would run the snapshot's stale hooks
-# before the refresh replaced them. The generated file therefore drops those entries, and the
-# install runs them itself once the hooks are linked (see "cloud startup entries" below).
+# before the refresh replaced them. The generated file therefore takes startup and resume from those entries, and the
+# install runs them itself once the hooks are linked (see "cloud startup entries" below). One that also fires on
+# compact, clear or fork stays for those sources alone, where no refresh runs beside it.
 # The refresh hook hands its stdin to install.sh, which reads the session source from it.
 # Locals get no refresh hook: the local install writes their settings.json in place, from the pin.
 # A file that cannot be written fails the stage: a generation with no settings.json never goes live.
@@ -1825,7 +1827,11 @@ cloud_settings() {
     ALLOW_FILE="$SRC/merge/cloud_allow.json"
     [ -f "$ALLOW_FILE" ] || ALLOW_FILE=/dev/null   # a source without the file adds no rules
     if jq --arg cmd "$HOOK_CMD" --slurpfile extra "$ALLOW_FILE" \
-      "$FIRES_JQ"'.hooks.SessionStart = ([(.hooks.SessionStart // [])[] | select(fires("startup") | not)] + [{"matcher":"startup|resume","hooks":[{"type":"command","command":$cmd}]}])
+      "$FIRES_JQ"'.hooks.SessionStart = ([(.hooks.SessionStart // [])[]
+         | if fires("startup") then
+             ([("compact","clear","fork") as $s | select(fires($s)) | $s] | join("|")) as $kept
+             | if $kept == "" then empty else .matcher = $kept end
+           else . end] + [{"matcher":"startup|resume","hooks":[{"type":"command","command":$cmd}]}])
        | .permissions.allow = ((.permissions.allow // []) + ($extra[0].permissions.allow // []))' \
       "$SRC/settings.json" > "$cs_out"; then
       n=$(jq -s '[.[0].permissions.allow[]?] | length' "$ALLOW_FILE" 2>/dev/null)
@@ -2005,6 +2011,7 @@ fi
 
 # ~/.claude/bin on PATH, once, in the rc file of the login shell. Cloud too: a cloud container
 # does not have ~/.claude/bin on PATH, so a printed remedy naming wait-pid or verdict fails with rc 127.
+# In cloud this rc block does not reach the Bash tool. hooks/session_start.sh does that, through CLAUDE_ENV_FILE.
 # In cloud the block goes at the TOP of the rc: a Debian ~/.bashrc opens with `[ -z "$PS1" ] && return`,
 # so a non-interactive `source ~/.bashrc` returns before an appended block. The new rc is built beside the
 # old one (cp -p keeps its mode) and moved over it, so a failed step leaves the rc as it was. A symlinked
@@ -2124,8 +2131,8 @@ start_entry_watchdog() {
 }
 
 # ---- cloud startup entries ---------------------------------------------------------------------
-# Decision cloud-start-hooks-run-fresh. The cloud settings.json above dropped each SessionStart entry
-# that fires on startup. Run those here, from "$SRC/settings.json" in file order, now that the hooks they
+# Decision cloud-start-hooks-run-fresh. The cloud settings.json above takes startup from each SessionStart
+# entry that fires on it. Run those here, from "$SRC/settings.json" in file order, now that the hooks they
 # call are the fresh copies. An entry runs only when it also fires for the session source that the
 # refresh hook passed in CS_HOOK_INPUT; no readable source means startup. Stdin is that same text,
 # or empty when unset, as Claude Code gives a hook its input; it is never this script, which may be the

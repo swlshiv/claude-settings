@@ -30,13 +30,13 @@ TX_NONE = role_path("no-record")
 TX_BAD = role_path("not-json")
 TX_FOLDER = role_path("unreadable")
 NO_CHECKOUT = os.path.join(ROOT, "no-such-checkout")
-# Ruling 992a: a tag proves no checkout. The confirm lease arm proves one: a live batch-runner lease the cloud session holds on the origin
+# Ruling 992a: a tag proves no checkout. The confirm lease arm proves one: a live standing hat lease the cloud session holds on the origin
 # of the checkout. So an allow below that needs a proof runs in one of these leased checkouts (s13410's lt_lease_clone builds each, with a
 # local bare origin named o/<repo>, which the origin's repo reads as). "This checkout" in an allow case means LEASE_A.
-LEASE_A = lt_lease_clone("bat-a", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo="a")          # origin o/a, lease held
-LEASE_HASH = lt_lease_clone("bat#a", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo="a")       # a path with a hash, lease held
-LEASE_CS = lt_lease_clone("bat-cs", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo="claude-settings")  # origin o/claude-settings, held
-LEASE_DEGEN = lt_lease_clone("bat-degen", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo="degen")  # another repo's origin, held
+LEASE_A = lt_lease_clone("bat-a", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo="a")          # origin o/a, lease held
+LEASE_HASH = lt_lease_clone("bat#a", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo="a")       # a path with a hash, lease held
+LEASE_CS = lt_lease_clone("bat-cs", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo="claude-settings")  # origin o/claude-settings, held
+LEASE_DEGEN = lt_lease_clone("bat-degen", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo="degen")  # another repo's origin, held
 
 
 def repo_case(name, expected, command, cwd, transcript, env=CLOUD_ENV):
@@ -103,17 +103,17 @@ repo_case("--ready with --repo-dir naming another checkout is denied", "deny", f
 repo_case("--ready with -C naming another checkout is denied", "deny", f"{MERGE_SHIM} -C '{REPO_B}' 5 --ready", REPO_A, TX_SOLO_A)
 repo_case("--ready after a cd into another checkout is denied", "deny", f"cd '{REPO_B}' && {MERGE_SHIM} 5 --ready", REPO_A, TX_SOLO_A)
 repo_case("--ready with a record that proves no repo is denied", "deny", f"{MERGE_SHIM} 5 --ready", REPO_A, TX_NONE)
-# A batch runner marks its own draft ready from a checkout whose lease it holds (ruling 992a). A session with no lease, whatever its record
+# A standing session marks its own draft ready from a checkout whose lease it holds (ruling 992a). A session with no lease, whatever its record
 # names, is refused, as the plan keeps each --ready from a session with no role as a control.
 # A lane's bare `--ready` names no step, so the lane's record is refused below. The role form that names the lane's step is judged in the
 # lane-may-mark-ready family, where the lane's own head is allowed.
-repo_case("--ready from this checkout's repo is allowed for a batch runner", "allow", f"{MERGE_SHIM} 5 --ready", LEASE_A, TX_RUNNER_A)
-repo_case("--ready with --repo-dir naming this checkout is allowed for a batch runner from another directory", "allow",
+repo_case("--ready from this checkout's repo is allowed for a standing session", "allow", f"{MERGE_SHIM} 5 --ready", LEASE_A, TX_RUNNER_A)
+repo_case("--ready with --repo-dir naming this checkout is allowed for a standing session from another directory", "allow",
           f"{MERGE_SHIM} --repo-dir '{LEASE_A}' 5 --ready", REPO_B, TX_RUNNER_A)
 repo_case("--ready from this checkout's repo is refused for a session with no cs-build tag and no lease held", "deny",
           f"{MERGE_SHIM} 5 --ready", REPO_A, TX_SOLO_A)
 # The lane rule judges a lane whose record names claude-settings (ruling own-lanes-merge-claude-settings-prs). These lanes name o/a and
-# claude-settings: cwd is LEASE_A (origin o/a, batch-runner lease held), so the repo proof passes and only the lane's refusal can deny (ruling 992a:
+# claude-settings: cwd is LEASE_A (origin o/a, standing lease held), so the repo proof passes and only the lane's refusal can deny (ruling 992a:
 # the tags prove no repo). The lane has no merge role file (LT_EMPTY).
 for _command in (f"{MERGE_SHIM} 5 --ready", f"{MERGE_SHIM} --repo-dir '{LEASE_A}' 5 --ready", f"cd '{LEASE_A}' && {MERGE_SHIM} 5 --ready"):
     sh("lane --ready is refused with no merge role file: " + _command, _command, "deny", rule=ROLE_RULE, cwd=LEASE_A, env=CLOUD_ENV,

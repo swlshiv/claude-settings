@@ -20,13 +20,13 @@
 #     doc_glossary (GLOSSARY.md, README.md), doc_map (docs/map/), doc_other (the rest of docs/, and mods/<mod>/README.md),
 #     doc_any (every .md path, so a path in no group sets this flag only). A deleted or moved .md path counts through its old name (--no-renames).
 #   checks_windows_rest_2 repeats checks_windows_rest's value (R62). checks-windows-rest-2, -3 and -5 read it in their suite steps; checks-windows-rest and -4 read checks_windows_rest; the merge shards read checks_windows_merge. A ready pull request and a merge queue run run a merge or rest suite step only with its flag set; the scheduled and dispatched runs run them all (a push skips every Windows shard).
-#   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt, an added file under a landed dir, or a change to that list, green-head.sh or .gitattributes, or to this script or the workflow outside a narrowed run; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
+#   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt, an added file under a landed dir, or a change to that list, green-head.sh, actions/queue-scope/queue-scope.sh or .gitattributes, or to this script or the workflow outside a narrowed run; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
 # On a run that picks suites (the comment above the `suites=all` line), a picked suite that no step of checks.yml would run on the table's
 # flags also gets the flags that start one such step. A failed or hung picker turns every flag on. A diff whose every path is under docs/
 # gets no added flag.
 # mutation_report is set apart (the end of this file): true on a pull request whose HEAD_REF starts with `batch-`, and on any other event but a merge_group; false on a records-only skip.
 # Everything is true on schedule and dispatch, on a push or merge_group with no proven base, on an unreadable diff, on a change to
-# green-head.sh or .gitattributes, on a pull request or SCOPE_FILES run that changes this script or the workflow, and on any path the
+# green-head.sh, queue-scope.sh or .gitattributes, on a pull request or SCOPE_FILES run that changes this script or the workflow, and on any path the
 # table below does not name. A push or merge_group with a proven base narrows those two files. This
 # script sets `code` (owner, "APPROVED": path-scope the scope script). The workflow sets `code`, the guard group and the flags of
 # the steps it touches (owner, 21:10 CST Dec 16 2026; lint/workflow_steps.py touched_step_flags).
@@ -97,8 +97,8 @@ if [ -n "$files" ]; then
     # The old-path shim stays in the list for the installers. No sim-test module reads it, so its own arm below sets no $S.
     [ "$f" != hooks/precompact_handoff.py ] || gk=$f
     case "$gk" in
-      # Fail safe: green-head.sh (its line is GREEN_HEAD) and git settings that change every checkout.
-      .github/scripts/green-head.sh|.gitattributes) on="$on $ALL " ;;
+      # Fail safe: green-head.sh (its line is GREEN_HEAD), queue-scope.sh (its answer turns heavy jobs off) and git settings that change every checkout.
+      .github/scripts/green-head.sh|actions/queue-scope/queue-scope.sh|.gitattributes) on="$on $ALL " ;;
       # This script and the workflow: every flag, but on a narrowed run `code`, and for the workflow `guard` and its touched steps (after the loop).
       .github/scripts/ci-scope.sh|.github/workflows/checks.yml)
         if [ "$narrow_ok" = 1 ]; then
@@ -176,7 +176,8 @@ if [ -n "$files" ]; then
       # A non-.md path also sets `code`: the whole-tree readers (retired names, retired repo, glossary, hook catalog) run on `code` or a doc flag.
       mods/*) on="$on $W $X mods "; case "$f" in *.md) ;; *) on="$on code " ;; esac ;;
       install.ps1|install-bin-eol.test.ps1|install-set.test.ps1|install-thin-start.test.ps1) on="$on $P code " ;;
-      # decision-watch.test.mjs imports lint/test_scanner_traps.mjs, so the mod-tests.sh step runs it too.
+      # The selector picks lint/test_hook_platform_exit.py for this file, and that suite runs in checks-macos, so
+      # lint/test_scope_differential.py refuses a drop of checks_macos here.
       lint/test_scanner_traps.mjs) on="$on $W $X mods code " ;;
       # .gitignore: skills/plain-english-map/tests/typescript-home.test.mjs reads it, so it runs the mod step. `code` stays for the lints.
       .gitignore) on="$on $W $X mods code " ;;
@@ -239,7 +240,7 @@ if [ -n "$files" ]; then
     # that start their steps. A case of its own: the flags each path sets above stay as they are, and a non-.py path of a shared
     # arm gains nothing. lint/test_ci_scope.py (DerivedRows) fails on a file missing here.
     case "$f" in
-      .github/scripts/cancel_closed_pr_runs.py|skills/project-ops/scripts/brief_from_step.py|skills/project-ops/scripts/check_handoff.py|skills/project-ops/scripts/check_runner_state.py|skills/project-ops/scripts/count_handoffs.py|skills/project-ops/scripts/protect.py|skills/project-ops/scripts/scaffold.py|skills/waiting-page/export_page.py|skills/waiting-page/page_check.py|skills/waiting-page/page_grant.py|skills/waiting-page/question_source.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py|skills/waiting-page/store_write.py|skills/waiting-page/view.py) on="$on $M $R guard windows_guard " ;;
+      .github/scripts/cancel_closed_pr_runs.py|skills/project-ops/scripts/brief_from_step.py|skills/project-ops/scripts/check_handoff.py|skills/project-ops/scripts/count_handoffs.py|skills/project-ops/scripts/protect.py|skills/project-ops/scripts/scaffold.py|skills/waiting-page/export_page.py|skills/waiting-page/page_check.py|skills/waiting-page/page_grant.py|skills/waiting-page/question_source.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py|skills/waiting-page/store_write.py|skills/waiting-page/view.py) on="$on $M $R guard windows_guard " ;;
     esac
     # shoot also covers the files the waiting page export suite (skills/waiting-page/test_export_page.py) imports, lazy
     # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py, lint/check_red_run.py, which imports lint/comment_only.py, which imports lint/check_comment_narration.py and lint/diff_moves.py, and, lazily, lint/check_silent_undo.py, which lazy-imports lint/check_debt_retire.py; guard_stream.py imports merge_options.py; guard_search_claim.py lazy-imports lint/check_plan_refuter.py and lint/pace_numbers.py; guard_merge.py lazy-imports lint/hook_catalog.py, which imports lint/check_skill_model_rows.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py and lint/search_claims.py;
@@ -251,10 +252,12 @@ if [ -n "$files" ]; then
     # The cost per start: the suite ran 57 s, the browser install adds to it, and the job
     # runs beside the others on its own runner, so it adds billed minutes and no wall time (the job has no time cap).
     case "$f" in
+      # The message hook loads title_status.py, so the export suite reaches it.
+      hooks/title_status.py) on="$on shoot " ;;
       # The guard loads compile_queue.py, so the export suite reaches it.
       hooks/compile_queue.py) on="$on shoot " ;;
       hooks/guard_test_*) ;;
-      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/cmdline_chunks.py|hooks/own_session.py|hooks/swlshiv_precompaction.py|hooks/handoff_extract.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_plan_refuter.py|lint/pace_numbers.py|lint/check_silent_undo.py|lint/check_debt_retire.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/utf8_streams.py|hooks/hook_text.py|hooks/cut_list.py|hooks/limits.py|hooks/limits.json|hooks/lease.py|hooks/blind_brief.py|hooks/send_text.py|lint/stale_cites.py|hooks/tree_export.py) on="$on shoot " ;;
+      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/cmdline_chunks.py|hooks/own_session.py|hooks/swlshiv_precompaction.py|hooks/handoff_extract.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_plan_refuter.py|lint/pace_numbers.py|lint/check_silent_undo.py|lint/check_debt_retire.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/file_lock.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/utf8_streams.py|hooks/hook_text.py|hooks/cut_list.py|hooks/limits.py|hooks/limits.json|hooks/lease.py|hooks/blind_brief.py|hooks/send_text.py|lint/stale_cites.py|hooks/tree_export.py) on="$on shoot " ;;
     esac
     # The four pull-request lint steps of the `checks` job. This is a third case, so the flags each path sets above stay as
     # they are. A path the table above does not name has set every flag already (the `*)` arm).
@@ -347,7 +350,7 @@ if [ -n "$files" ]; then
     while IFS= read -r -d '' f; do
       n=$((n + 1))
       case "$f" in
-        .github/guard-inputs.txt|.github/scripts/green-head.sh|.gitattributes) on="$on windows_guard "; continue ;;
+        .github/guard-inputs.txt|.github/scripts/green-head.sh|actions/queue-scope/queue-scope.sh|.gitattributes) on="$on windows_guard "; continue ;;
         .github/scripts/ci-scope.sh|.github/workflows/checks.yml) [ "$narrow_ok" = 1 ] || { on="$on windows_guard "; continue; } ;;
       esac
       while IFS= read -r g; do
@@ -439,7 +442,7 @@ checks_guard_rule
 # (DRAFT=true, whose diff is BASE_SHA...HEAD): the selector (hooks/mutate_guard.py --lint-suites, found by this script's own path) lists the
 # suites that test the changed paths, and the list adds WHOLE_TREE_SUITES, the suites that list the repo's own files (tree and folder
 # readers). Every other case is `all`: a code run whose diff holds a path the selector cannot map (the last case above), a ready pull request, a schedule, a dispatch, SCOPE_FILES mode
-# (bin/ci-job makes no picks of its own for this), a run with no readable range, a run whose every flag is on (a path the table does not name, green-head.sh,
+# (bin/ci-job makes no picks of its own for this), a run with no readable range, a run whose every flag is on (a path the table does not name, green-head.sh, queue-scope.sh,
 # .gitattributes), a change to this script or the workflow (a narrowed run still adds the flags its picks need), a change to the selector or its imports, and a selector that exits non-zero or is ended by the hang stop
 # (decision hang-stop; no time limit). The wrapper's own python reads WHOLE_TREE_SUITES by `ast`, so it runs no code of the selector.
 suites=all
@@ -519,7 +522,7 @@ fi
 # its GREEN_HEAD is the caller's word, and the ancestor and delta reads below hold it. A schedule, a dispatch and every other case keep
 # their flags.
 # The delta must hold a path, and each path must be docs/records.md
-# or a comment-only .py or .sh file (lint/comment_only.py; never this script, green-head.sh or the files that judge it, listed in the case below: lint/comment_only.py,
+# or a comment-only .py or .sh file (lint/comment_only.py; never this script, green-head.sh, queue-scope.sh or the files that judge it, listed in the case below: lint/comment_only.py,
 # lint/check_comment_narration.py and hooks/_nowindow.py, which would vouch for their own change; the judge also imports
 # lint/_guard_sections.py for the section header, and that file is not in the list). An empty delta, any other path,
 # an unreadable one or a head that is not an ancestor keeps `on`. A SCOPE_FILES run never skips: it reads no earlier head.
@@ -541,7 +544,7 @@ if [ -z "${SCOPE_FILES:-}" ] && { [ "$whole_read" = 1 ] || [ "${EVENT:-}" = push
   while IFS= read -r f; do
     case "$f" in
       docs/records.md) ;;
-      .github/scripts/ci-scope.sh|.github/scripts/green-head.sh|lint/comment_only.py|lint/check_comment_narration.py|hooks/_nowindow.py) delta_ok=false ;;
+      .github/scripts/ci-scope.sh|.github/scripts/green-head.sh|actions/queue-scope/queue-scope.sh|lint/comment_only.py|lint/check_comment_narration.py|hooks/_nowindow.py) delta_ok=false ;;
       *.py|*.sh) set -- "$@" "$f"; skip_comment=true ;;
       *) delta_ok=false ;;
     esac
@@ -603,6 +606,7 @@ esac
 [ "$skip" = true ] && v=false
 echo "mutation_report=$v" >> "$GITHUB_OUTPUT"
 echo "suites=$suites" >> "$GITHUB_OUTPUT"
+# The queue rule read is actions/queue-scope/queue-scope.sh, which child repos run through that action.
 # pr_full: false on a draft pull_request (DRAFT=true; the fast-PR form: checks.yml skips the heavy jobs, and the lint family runs the ready checks, decision draft-until-reviewed),
 # and on a pull_request whose base has a merge_queue rule (the queue's merge_group run runs the heavy jobs, with the flags of its own diff). The daily skips nothing on a queue run's pass:
 # it is the full run that feeds stable (owner, 01:18 CST Dec 14 2026). One REST read of the base's rules on each pull_request run, draft or ready;
@@ -614,8 +618,8 @@ pr_full=true
 draft_unqueued=false
 queued=false
 if [ "${EVENT:-}" = pull_request ]; then
-  if [ -n "${REPO:-}" ] && rules=$(gh api "repos/$REPO/rules/branches/${BASE_REF:-main}?per_page=100" 2>/dev/null) &&
-     printf '%s' "$rules" | python3 -I -c 'import json,sys; sys.exit(0 if any(r.get("type") == "merge_queue" for r in json.load(sys.stdin)) else 1)' 2>/dev/null; then
+  # A lone copy of this script (merge/merge.py --express, merge/combine_train.py) has no sibling file: the call prints nothing, which reads as no queue.
+  if [ -n "${REPO:-}" ] && [ "$(BASE_REF="${BASE_REF:-main}" bash "$root/actions/queue-scope/queue-scope.sh" 2>/dev/null)" = true ]; then
     queued=true
     pr_full=false
   fi

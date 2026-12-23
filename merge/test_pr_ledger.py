@@ -213,7 +213,7 @@ class NextActReds(LedgerCase):
                          "control: #7's line does not name merge --lane-lint 7 for a done record with no lint PASS")
         act, owner, _red = self.next_part(out, 7)
         self.assertIn(act, ("lane", "lane lint"), f"#7 is done at the live head, but no lane-lint PASS names that head, so its act is the lane's, not batch:\n{out}")
-        self.assertEqual(owner, "lane", f"#7's act is the lane's, so its owner is lane, not batch runner:\n{out}")
+        self.assertEqual(owner, "lane", f"#7's act is the lane's, so its owner is lane:\n{out}")
 
     def test_the_longest_wait_counts_a_done_record_with_no_lint(self):
         out = self.reviewed(LedgerHost([pull(7, hours_ago=120)], comments=[record(7, 100)]))
@@ -335,12 +335,12 @@ class NextActShapes(LedgerCase):
         self.assertTrue(act.startswith("waits on"), f"control: #7 is held with `Waits on: debt:merge-flake`, so its act is waits on:\n{out}")
         self.assertFalse(red, f"#7 waits on debt:merge-flake, which has no limit of its own, and its line reads RED at 500 h:\n{out}")
 
-    def test_a_done_record_with_a_lint_pass_reads_batch_for_the_batch_runner(self):
+    def test_a_done_record_with_a_lint_pass_reads_batch_for_the_lane(self):
         out = self.reviewed(LedgerHost([pull(7)], comments=[record(7, 3), lint(7)]))
         self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} done: ", "control: #7's record does not read done at the live head")
         act, owner, red = self.next_part(out, 7)
         self.assertEqual(act, "batch", f"#7 is done at the live head with a lane-lint PASS, so its act is batch:\n{out}")
-        self.assertEqual(owner, "batch runner", f"#7's act is batch, so its owner is the batch runner:\n{out}")
+        self.assertEqual(owner, "lane", f"#7's act is batch, so its owner is the lane:\n{out}")
         self.assertFalse(red, f"#7 is done 3 h ago, inside the 24 h limit, and its line reads RED:\n{out}")
 
     def test_a_done_record_whose_lint_is_skipped_reads_batch(self):
@@ -352,7 +352,7 @@ class NextActShapes(LedgerCase):
                          "control: #7's green rollup on the live head does not skip the lint:\n" + out)
         act, owner, red = self.next_part(out, 7)
         self.assertEqual(act, "batch", f"#7 is done at the live head and its rollup skips the lint, so its act is batch:\n{out}")
-        self.assertEqual(owner, "batch runner", f"#7's act is batch, so its owner is the batch runner:\n{out}")
+        self.assertEqual(owner, "lane", f"#7's act is batch, so its owner is the lane:\n{out}")
         self.assertFalse(red, f"#7 is done 3 h ago, inside the 24 h limit, and its line reads RED:\n{out}")
 
     def test_a_done_record_with_no_lint_at_60_h_reads_lane_lint_and_not_red(self):
@@ -480,7 +480,7 @@ class NextActGaps(LedgerCase):
                          "control: #7 does not carry the done record of #6 by tree:\n" + out)
         act, owner, red = self.next_part(out, 7)
         self.assertEqual(act, "batch", f"#7 carries a done record and #6's lane-lint PASS at its tree, so its act is batch:\n{out}")
-        self.assertEqual(owner, "batch runner", f"#7's act is batch, so its owner is the batch runner:\n{out}")
+        self.assertEqual(owner, "lane", f"#7's act is batch, so its owner is the lane:\n{out}")
         self.assertFalse(red, f"#7 is done 3 h ago, inside the 24 h limit, and its line reads RED:\n{out}")
 
     def test_a_draft_replacement_with_no_readable_source_record_reads_lane_round_1(self):

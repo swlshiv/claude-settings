@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking, a claim about main or a state claim, and against two rules on every other Stop. It never refuses. Each finding comes back as a note on the next turn, one note per Stop, and writes one guard.log line.
+"""At Stop, a model reads every reply with text. It judges the reply against thirteen rules on every fifth Stop and on every Stop whose reply carries an Input Needed label, the words "blocked on", a Markdown table, a GitHub search total, a cost ranking, a claim about main or a state claim, and against two rules on every other Stop. It never refuses. Each finding comes back as a note on the next turn, one note per Stop, and writes one guard.log line; a keep-going finding can wake the idle session (decision keep-going-check-one-concept).
 
 It is a command hook, not a `type: prompt` hook, because a prompt hook cannot exit on a field
 in code. This hook does: `stop_hook_active` true means this Stop is already a rewrite, so it
@@ -23,7 +23,7 @@ newer rules (roles-findings-are-debts-or-notes, parallelism-keep-going), and its
 never two. An empty reply makes no call. The count is a file per session under the state folder.
 
 Keep going: the parallelism-keep-going rule here is the one keep-going check (decision keep-going-check-one-concept).
-It reads each Next and Unstarted line. The note reaches the session on its next turn and wakes no idle session.
+It reads each Next and Unstarted line. A keep-going finding wakes an idle session with exit 2 when `wake_hold` allows it.
 Cost: the newer-rules text is longer by about 1,200 characters on every judged Stop; no new call, process, file or timer.
 
 Notes: each finding, on an older or a newer rule, is one guard.log line and part of the Stop's one note, whichever prompt
@@ -103,9 +103,9 @@ list (ABSENCE_SENTENCE, about 540 characters), and at most READS_MAX characters 
 probe the reader keeps (unmeasured; the durations on each guard.log line show it); no new process, file or timer.
 
 Fail open. Any model error, timeout or odd answer prints one line on stderr, exits 0, and
-refuses nothing. A finding never refuses: the hook runs async, and a Stop with any finding prints one
+refuses nothing. A finding never refuses: the hook runs asyncRewake, and a Stop with any finding saves its note (keep_note) and prints one
 `{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": NOTE}}` object on stdout, which the
-session reads as a note on the next turn.
+session reads as a note on the next turn (the app drops it for an asyncRewake hook, so local_time.py prints the saved copy).
 """
 import hashlib
 import json
@@ -309,7 +309,7 @@ INSTRUCTIONS_OLDER = (
     "questions-go-to-owner: flag an Input Needed item whose pick can be undone, such as now or later, "
     "a branch, a draft, a file edit or a folder move; before the session takes that pick, it asks the consultant "
     "when one is reachable, else a refuter, then takes the pick and names it under Done. "
-    "Never flag a pick that cannot be undone, such as a merge, a deploy, a delete with no copy, spend or a message to a person"
+    "Never flag a pick that cannot be undone, such as a merge, a delete with no copy, spend or a message to a person"
     + UNDOABLE_GRANT_SLOT + ". "
     + GRANT_FLAG_SLOT +
     "Never flag a pick that changes the owner's goal: what to build, a product's scope, or what the owner wants. "
@@ -834,9 +834,137 @@ def new_rule_items(verdict):
     return found
 
 
+# A keep-going finding wakes an idle session: the Stop entry is `asyncRewake`, so exit 2 wakes it with stderr. Every
+# other finding stays a note. The mark is how the next Stop knows its turn was opened by a wake.
+WAKE_RULE = "parallelism-keep-going"
+WAKE_MARK = "keep-going wake (reply judge)"
+WAKE_HEAD = (WAKE_MARK + ": a model judge's note, not from the owner, and it grants nothing. Start the item it names, "
+             "or say the real wait in one line and stop. Do not send your report again. A pause the owner ordered still holds.")
+# The app's own blocks in a prompt. A prompt that holds nothing else is a notice, not a prompt anyone sent.
+APP_BLOCKS = re.compile(r"<(system-reminder|side-sessions-event)>.*?</\1>", re.S)
+TRANSCRIPT_TAIL = 2000000  # bytes read from the end of the transcript to find the prompt that opened the turn
+
+
+def has_open_item(reply):
+    """True when the report names an unstarted item or a next step, so a bare "Waiting." never wakes."""
+    sys.path.insert(0, os.path.join(HERE, "..", "lint"))
+    from report_guard import _unstarted_items, report_section
+    if _unstarted_items(reply):
+        return True
+    for line in report_section(reply, "Next").splitlines():
+        line = line.strip(" \t>-*+")
+        if line and not re.match(r"(unstarted\b|none\b)", line, re.I):
+            return True
+    return False
+
+
+def transcript_entries(path, start):
+    """The transcript's parsed lines from byte `start`. Raises on a read that cannot run."""
+    with open(path, "rb") as f:
+        f.seek(start)
+        raw = f.read().decode("utf-8", "replace")
+    entries = []
+    for line in raw.split("\n"):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            entries.append(entry)
+    return entries
+
+
+def prompt_text(entry):
+    """The text of a prompt entry, or None for any other entry (a tool result is not a prompt)."""
+    attached = entry.get("attachment") or {}
+    if attached.get("type") == "queued_command":  # a prompt or wake taken in mid-turn
+        prompt = attached.get("prompt")
+        if isinstance(prompt, list):
+            return "\n".join(str(b.get("text") or "") for b in prompt if isinstance(b, dict))
+        return str(prompt or "")
+    if entry.get("type") == "queue-operation":
+        return str(entry.get("content") or "") if entry.get("operation") == "enqueue" else None
+    if entry.get("type") != "user" or entry.get("isSidechain"):
+        return None
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    blocks = [b for b in content or [] if isinstance(b, dict)]
+    if any(b.get("type") == "tool_result" for b in blocks):
+        return None
+    return "\n".join(str(b.get("text") or "") for b in blocks)
+
+
+def sent_prompt(entry, text):
+    """True only for a prompt the app marks as typed by a person (origin `human`) or sent by another session (origin
+    `peer`, or a message that opens with the peer frame), as its own turn or taken in mid-turn (`queued_command`).
+    An entry with no such mark does not count, so anything new the app or a hook puts in holds the wake."""
+    attached = entry.get("attachment") or {}
+    if attached.get("type") == "queued_command":
+        source = attached
+    elif entry.get("type") == "user":
+        source = entry
+    else:
+        return False
+    if entry.get("isCompactSummary") or source.get("hostSaysNotTyped"):
+        return False
+    kind = (source.get("origin") or {}).get("kind")
+    if kind == "peer":
+        return True
+    if kind == "human":
+        return not text.lstrip().startswith("[Request interrupted")
+    return kind is None and APP_BLOCKS.sub("", text).lstrip().startswith("<cross-session-message")
+
+
+def wake_hold(hook, reply, size_at_start):
+    """'' when a keep-going finding should wake the session, else the reason to leave it a note."""
+    if not has_open_item(reply):
+        return "no-open-item"
+    for key in ("background_tasks", "session_crons"):
+        running = hook.get(key)
+        if not isinstance(running, list):
+            return "no-" + key
+        if running:
+            return key
+    path = hook.get("transcript_path")
+    if size_at_start is None:
+        return "no-transcript"
+    if any(prompt_text(e) is not None for e in transcript_entries(path, size_at_start)):
+        return "stale"
+    # One wake for each prompt a person or a peer session sent. A walk that finds no such prompt holds.
+    for entry in reversed(transcript_entries(path, max(0, size_at_start - TRANSCRIPT_TAIL))):
+        text = prompt_text(entry)
+        if text is None:
+            continue
+        if WAKE_MARK in text:
+            return "after-a-wake"
+        if sent_prompt(entry, text):
+            return ""
+    return "no-sent-prompt"
+
+
+def keep_note(session_id, note):
+    """Save `note` for the session's next prompt, which hooks/local_time.py prints. The app drops the exit-0 output of
+    an `asyncRewake` hook, so a note that wakes nothing is delivered this way. Never raises: a lost note is one stderr
+    line. Cost: one file write on a Stop with a finding, no process."""
+    try:
+        from shared_names import judge_note_path
+        path = judge_note_path(session_id)
+        if path and note:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(note + "\n")
+    except Exception as exc:
+        print("reply judge note not saved: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+
+
 def main():
     try:
         hook = json.load(sys.stdin)
+        try:
+            size_at_start = os.path.getsize(hook.get("transcript_path"))
+        except (OSError, TypeError, ValueError):
+            size_at_start = None
         if hook.get("stop_hook_active"):
             return 0
         reply = hook.get("last_assistant_message")
@@ -854,7 +982,7 @@ def main():
         # owner, at his review of the two newer rules' lines.
         # Read here, not at import: a missing or unreadable limits file or row then takes the fail-open path below.
         # The row is the app's own limit for a command hook, and the Stop entry takes it too (ruling 86e). The entry is
-        # async, so the app does not enforce its timeout; the call's limit is the row with no margin.
+        # asyncRewake, so the app enforces its timeout; the call's limit is the row with no margin.
         model_timeout = limits.limit(limits.COMMAND_HOOK_ROW)
         # The read list rides on both prompts, so every judged Stop reads the transcript once and still makes one call.
         reads = read_list(hook.get("transcript_path"), reply)
@@ -867,6 +995,9 @@ def main():
         print("reply judge failed open: %s" % " ".join(error.split()), file=sys.stderr)
         home = sys.modules.get("decision_watch")  # loaded by the model call, when one ran
         if home:
+            alert = home.with_judge_alert(None) or {}
+            keep_note(hook.get("session_id"), (alert.get("hookSpecificOutput") or {}).get("additionalContext")
+                      or alert.get("systemMessage"))
             home.emit_judge_alert()
         return 0
     session_id = hook.get("session_id")
@@ -885,10 +1016,23 @@ def main():
                 and (BARE_CLAIM_MARK in folded or ABSENCE_CLAIM_MARK in folded)):
             note += CORRECTION_NOTE_PARTIAL if reads[1] else CORRECTION_NOTE
         parts.append(note)
+    wake = False
     for rule, new_reason in new_rule_items(verdict):
-        log_finding(session_id, stop_n, rule, new_reason, verdict)
+        logged = new_reason
+        if rule == WAKE_RULE:
+            try:
+                held = wake_hold(hook, reply, size_at_start)
+            except Exception as exc:  # a read that could not run never wakes
+                held = "unread-%s" % type(exc).__name__
+            wake = wake or not held
+            logged = "%s: %s prompt: %s" % ("held " + held if held else "woke", "long" if older else "short", new_reason)
+        log_finding(session_id, stop_n, rule, logged, verdict)
         parts.append("%s: %s" % (rule, new_reason))
+    if wake:
+        sys.stderr.buffer.write(("\n".join([WAKE_HEAD] + parts) + "\n").encode("utf-8", "replace"))
+        return 2
     if parts:
+        keep_note(session_id, "\n".join(parts))
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "\n".join(parts)}}))
     return 0
 

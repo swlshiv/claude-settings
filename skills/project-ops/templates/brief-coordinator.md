@@ -17,7 +17,7 @@ If `lease take` is refused or prompts, post it to the waiting page (skill `waiti
 
 ## Done-check
 
-Each lane it started has a report that it has read. Each finished session it started is archived, or is a pull-request lane the batch runner archived after its merge. The roadmap
+Each lane it started has a report that it has read. Each finished session it started is archived, or was archived by the session that merged or closed its PR. The roadmap
 build (skill `roadmap`) exits 0, with no `stalled step` or `ready over limit` line.
 
 ## Report cap
