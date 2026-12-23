@@ -95,7 +95,7 @@ The CPU log adds no process start: two getrusage calls on a Mac, a Job Object cr
 one log line about 37 bytes longer, and `prog=`, at most 120 bytes; no process start, no file. A stop (INT, TERM, HUP to the run) reads the process list once with `ps -A` on POSIX, to TERM CMD's whole tree, and once more
 for the KILL after the grace; a run that is not stopped starts no such process. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s.
 A queued `interpreter FILE` run in a checkout with the draft workflow adds one load reading; on a CPU over the limit it also adds
-two git starts (`diff`, `show`), and a refusal one guard.log line.
+three git starts (`symbolic-ref`, `diff`, `show`), and a refusal one guard.log line.
 The hang stop starts no process while output grows; a silent window reads the process table (`ps` on a Mac) about four times. It writes one
 temp file, which holds CMD's stdout, removed unless the stop ended the run.
 Files written: the log line (on Windows too, under a byte lock); per take and per give back one loose commit object and the cell's ref (through its
@@ -1453,7 +1453,13 @@ def load_selector(root):
 
 def draft_run_takes(root, path):
     """True when the draft run of this lane's pull request would run the whole file at `path` (from the checkout's root): the lane
-    edits it against origin/main, and the selector's lists leave at least one OS's job that runs it."""
+    edits it against origin/main, and the selector's lists leave at least one OS's job that runs it. False on a `batch-` branch, whose
+    draft run selects no tests (lane-touched-tests.yml); a detached HEAD names no branch and is judged as a lane."""
+    from shared_names import BATCH_PREFIX
+    branch = _nowindow.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=root, capture_output=True, encoding="utf-8",
+                           errors="replace", hang=_nowindow.hang_seconds_default()).stdout.strip()
+    if branch.startswith(BATCH_PREFIX):
+        return False
     edited = _nowindow.run(["git", "diff", "--quiet", "--merge-base", "origin/main", "--", path], cwd=root, capture_output=True,
                            hang=_nowindow.hang_seconds_default()).returncode == 1
     if not edited:
@@ -1493,8 +1499,8 @@ def busy_test_refusal(cmd):
         verdict = guard_load_brake.judge_cpu(per_cpu, "queued-test", platform)
         if verdict["action"] != "ci" or not draft_run_takes(root, path):
             return None
-        return ("refused: the CPU is over the load brake's limit (%s%s), so %s does not run here: commit, push%s, and read the draft "
-                "run on GitHub. A red-run or a build still waits its turn here. %s" % (
+        return ("refused: the CPU is over the load brake's limit (%s%s), so %s does not run here: commit, push%s, and read the run "
+                "on GitHub (the draft run on a draft, `checks` on a ready pull request). A red-run or a build still waits its turn here. %s" % (
                     guard_load_brake._cpu_text(per_cpu, platform), guard_load_brake.mode_note(verdict["mode"]), path,
                     guard_load_brake.push_note(), guard_load_brake.override_offer()))
     except Stopped:
