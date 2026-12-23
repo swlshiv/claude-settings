@@ -10,11 +10,11 @@ _m = globals()["_m"]  # set by merge.py's load_family before this file runs; rea
 def node_stamp(wt, cfgrel, mode, base):  # cfgrel: relative to wt, or absolute
     # GITHUB_REF and GITHUB_BASE_REF name the runner's checkout, not this worktree. stamp would read them as the worktree's branch.
     env = {k: v for k, v in _m.os.environ.items() if k not in ("GITHUB_REF", "GITHUB_BASE_REF")}
-    return _m.sh(["node", _m.STAMP, f"--{mode}", "--base", base, "--config", _m.os.path.join(wt, cfgrel), "--root", wt], env=env)
+    return _m.sh(["node", _m.STAMP, f"--{mode}", "--base", base, "--config", _m.os.path.join(wt, cfgrel), "--root", wt], env=env)  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
 
 def stamp_stop(what, out):
     """One line for a stamp.mjs failure: the reason, and the file that keeps the full output. Never a stack trace."""
-    fd, log = _m.tempfile.mkstemp(prefix="merge-stamp-", suffix=".log")
+    fd, log = _m.tempfile.mkstemp(prefix="merge-stamp-", suffix=".log")  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     with _m.os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(out)
     lines = [l.strip() for l in out.splitlines() if l.strip()]
@@ -27,16 +27,16 @@ def base_stamp(wt, cfgrel, base_ref):
     (None, None) when the base has no config or no stamp kinds. The one read of it: base_stamp_config and claim_only call it."""
     c, listed = _m.git(wt, "ls-tree", "--name-only", base_ref, "--", cfgrel)
     if c:  # an unreadable base is not an absent file
-        raise _m.Unread(f"cannot read {base_ref} to look for {cfgrel} {_m.STAMP_CFG_CITE}: {listed}")
+        raise _m.Unread(f"cannot read {base_ref} to look for {cfgrel} {_m.STAMP_CFG_CITE}: {listed}")  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     if not listed:
         return None, None
     try:
         c, text = _m.git(wt, "show", f"{base_ref}:{cfgrel}")
         if c:
-            raise _m.Unread(f"cannot read {cfgrel} on {base_ref} {_m.STAMP_CFG_CITE}: {text}")
+            raise _m.Unread(f"cannot read {cfgrel} on {base_ref} {_m.STAMP_CFG_CITE}: {text}")  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
         kinds = _m.json.loads(text).get("kinds")
     except (ValueError, AttributeError) as e:
-        raise _m.Stop(f"cannot read the config {cfgrel} on {base_ref} {_m.STAMP_CFG_CITE}: {e}")
+        raise _m.Stop(f"cannot read the config {cfgrel} on {base_ref} {_m.STAMP_CFG_CITE}: {e}")  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     return (text, kinds) if kinds else (None, None)
 
 def base_stamp_config(wt, tmp, cfgrel, base_ref):
@@ -44,7 +44,7 @@ def base_stamp_config(wt, tmp, cfgrel, base_ref):
     text, kinds = base_stamp(wt, cfgrel, base_ref)
     if not kinds:
         return None
-    path = _m.os.path.join(tmp, "base-stamp.json")
+    path = _m.os.path.join(tmp, "base-stamp.json")  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
     return path
@@ -276,7 +276,7 @@ def own_claim(wt, cfgrel, base):
     ids = head_claim(wt)
     if not ids or not cfgrel:
         return None
-    c, out = _m.node_stamp(wt, cfgrel, "check", base)
+    c, out = _m.node_stamp(wt, cfgrel, "check", base)  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     return None if c or "UNKNOWN:" in out else ids  # UNKNOWN is a failure: it exits 0 outside Actions
 
 def do_claim(wt, cfgrel, base):
@@ -286,12 +286,12 @@ def do_claim(wt, cfgrel, base):
     stderr can land after the trailer. Scan every line for the one starting "Record-claim: "
     instead of assuming it is the last line. Two such lines is a signal we don't understand: refuse
     rather than guess which one is real."""
-    c, out = _m.node_stamp(wt, cfgrel, "claim", base)
+    c, out = _m.node_stamp(wt, cfgrel, "claim", base)  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     if c:
-        raise stamp_stop("the claim was refused. Nothing is on origin " + _m.STAMP_RUN_CITE, out)
+        raise stamp_stop("the claim was refused. Nothing is on origin " + _m.STAMP_RUN_CITE, out)  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     claims = [l for l in out.splitlines() if l.startswith("Record-claim: ")]
     if len(claims) > 1:
-        raise _m.Stop("the claim printed more than one Record-claim line. Refusing to guess which is real. " + _m.STAMP_RUN_CITE + "\n" + out)
+        raise _m.Stop("the claim printed more than one Record-claim line. Refusing to guess which is real. " + _m.STAMP_RUN_CITE + "\n" + out)  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     return claims[0] if claims else None
 
 def identity(wt):
@@ -311,7 +311,7 @@ def commit_claim(wt, trailer, verified=None, pages=None, ran=None, env=None):
            "-m", "\n".join(drops + [verified_pages])]
     c, out = _m.sh(["git", "-C", wt, *identity(wt), "commit", "-q", *msg], env=env)
     if c:
-        raise _m.Stop("cannot commit the claim " + _m.STAMP_RUN_CITE + ": " + out)
+        raise _m.Stop("cannot commit the claim " + _m.STAMP_RUN_CITE + ": " + out)  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     return _m.git(wt, "rev-parse", "HEAD")[1]
 
 def rebuild_records(wt):

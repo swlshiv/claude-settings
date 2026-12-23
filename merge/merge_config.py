@@ -155,7 +155,7 @@ def load_config(root, base, path, cite="", head=None, branch=None):
         raise _m.Stop(f"git fetch origin {base} failed: {out}{_m.unjudged_config(head, base, path) if head else ''}{cite}")
     setup = head_none_stamp(root, head, path, branch, base)
     if setup is not None:
-        parse_config(root, setup, head, f"the head {head[:9]}", path, cite + " " + _m.HEAD_STAMP_CITE, fill=False)
+        parse_config(root, setup, head, f"the head {head[:9]}", path, cite + " " + _m.HEAD_STAMP_CITE, fill=False)  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     cfg = base_config(root, base, path, cite)
     if setup is not None:
         cfg["merge"]["requiredChecks"] = "none"

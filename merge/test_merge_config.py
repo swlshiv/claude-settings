@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
 from test_merge import (  # noqa: E402
-    CONFIG, RE_CAP, at, block, cap_workflow, check, cpu_wait, disk_floor, head_takes_base, install_model_guard, merge,
+    CONFIG, RE_CAP, at, cap_workflow, check, cpu_wait, disk_floor, head_takes_base, install_model_guard, merge,
     push_base, put, put_base_config, run, sh,
 )
 

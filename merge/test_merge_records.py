@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
 from test_merge import (  # noqa: E402
     CONCEPT_PAGE, CONFIG, DEBT_TEXT, FAKE_RECORDS, LINT_STATES, QUEUE_RULE, RECORDS_ONLY, concept_page_text, cpu_wait, disk_floor,
-    head_takes_base, install_model_guard, lint_body, merge, page, put, put_base_config, put_lf, record, sh, stamp_marker,
+    head_takes_base, install_model_guard, lint_body, merge, page, put, put_base_config, put_lf, record, sh, stamp_marker,  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     tool_sources,
 )
 

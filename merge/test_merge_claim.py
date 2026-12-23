@@ -28,7 +28,7 @@ from test_merge import (  # noqa: E402
     CITE_HOMES, CONCEPT_PAGE, CONFIG, DEBT_TEXT, RECORDS_ONLY, REVIEW_PASS, SECTION_HEAD_FREE, SECTION_ON_MAIN,
     assert_unknown_stop_keeps_the_claim, audit, claim_pushed_line, concept_page_text, concept_store, cpu_wait, disk_floor,
     fail_section_diff, head_takes_base, install_model_guard, lint_of, list_line, merge, put, put_lf, record, record_text,
-    review_comment, section_text, sh, stamp_marker, tempfiles_in_run_folder,
+    review_comment, section_text, sh, stamp_marker, tempfiles_in_run_folder,  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
 )
 
 
@@ -645,7 +645,7 @@ class ClaimFromBase(tm.Env):
         self.assertIn("id: D-002", self.show("main", "docs/decisions/second.md"))
 
 
-class StampFailure(tm.Env):
+class StampFailure(tm.Env):  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
     """stamp.mjs fails for any reason: merge prints one line with the reason and a remedy, never a stack trace."""
     def stamp_fails(self, program, reason):
         before = self.head()

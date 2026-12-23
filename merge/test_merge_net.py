@@ -27,7 +27,7 @@ import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases
 from test_merge import (  # noqa: E402
     NET_DEADLINE, NET_REFUSED, NET_TLS, NOT_FOUND, PLAIN_403, PLAIN_403_API, PLAIN_403_BRANCH, R429, RATE_403,
     RATE_API_403, RATE_API_SECONDARY_403, RATE_GQL_403, RATE_GQL_ALREADY, RATE_SECONDARY_403, REQUIRED_CHECK, RESET_CST,
-    RESET_EPOCH, cpu_wait, disk_floor, gh_case_setup, gh_i, install_model_guard, merge, page, sh, sha_of,
+    RESET_EPOCH, cpu_wait, disk_floor, gh_case_setup, gh_i, install_model_guard, merge, sh, sha_of,
 )
 
 
