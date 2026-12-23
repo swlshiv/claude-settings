@@ -1,0 +1,12 @@
+{
+ "id": "own-remove-silent-undo-skip-flag",
+ "at": "2026-12-23T13:28:00-06:00",
+ "title": "Remove the silent-undo skip flag",
+ "ruling": "Owner, 13:28 CST Dec 23, typed in the grants-list lane's chat (relayed), remove it on page card 1290: he answered \"approved\" to \"g) Remove it (recommended): a failed git read then always stops a merge.\".",
+ "quote": "g) Remove it (recommended): a failed git read then always stops a merge. approved",
+ "source": "Message from lane local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c to triage, 13:28 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}
