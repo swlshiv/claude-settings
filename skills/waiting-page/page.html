@@ -5749,10 +5749,9 @@ render(); renderAsks();
 /* Status tab (read only): three lists, Work in progress, Recently landed and Open items. It reads window.ROADMAP_DATA and
    window.ROADMAP_BUILD, the block the roadmap build bakes in (roadmap:data above), and never the artifact database: with no record
    branch the block holds ROADMAP_DATA = null, and the tab says the plan is unknown. A part that was not read says so and why, and
-   never reads as none, zero or To do. The page draws it the first time the tab opens. */
+   never reads as none, zero or To do. The page draws it the first time the tab opens. The hosted page (#hostConfig) takes both
+   from GET /status instead, read at that first opening; until a read succeeds the tab says the status was not read. */
 (() => {
-const D = window.ROADMAP_DATA, B = window.ROADMAP_BUILD;
-const hasData = !!D && typeof D === "object";
 const root = $("sView");
 
 const PAGE_ROWS = 50, STALL_SHOWN = 5, LANDED_SHOWN = 10, LANDED_KEPT = 50, NOTE_CLAMP = 260;
@@ -5791,7 +5790,10 @@ const GLY = {
 // The mark names its state for a screen reader, so the word shows once. A status the page does not know gets the dashed ring.
 const rgl = (s) => (GLY[s] ? `<span class="rg" role="img" aria-label="${LBL[s]}">${GLY[s]}</span>` : '<span class="rg" role="img" aria-label="Status not known"><span class="rg unk"></span></span>');
 
-/* ---------- data: baked, never read from the database ---------- */
+/* ---------- the drawing: D and B are ROADMAP_DATA and ROADMAP_BUILD. Called once ---------- */
+function draw(D, B) {
+/* ---------- data: the block's or the status file's, never read from the database ---------- */
+const hasData = !!D && typeof D === "object";
 const byOrder = (a, b) => (isNum(a.order) ? a.order : 1e9) - (isNum(b.order) ? b.order : 1e9) || String(a.id).localeCompare(String(b.id));
 const steps = hasData && D.steps && typeof D.steps === "object" ? Object.entries(D.steps).map(([id, v]) => ({ id, ...v })).sort(byOrder) : [];
 const byId = new Map(steps.map((s) => [s.id, s]));
@@ -6118,7 +6120,32 @@ root.addEventListener("click", (e) => {
 });
 root.addEventListener("input", (e) => { if (e.target.id === "ofq") { ui.find = e.target.value; ui.page = 0; renderList(); } });
 
-let built = false;
-document.addEventListener("statusshown", () => { if (!built) { built = true; build(); } });
+build();
+}
+
+/* ---------- when the tab opens ---------- */
+let drawn = false, reading = false;
+const host = hostConfig();
+// The hosted page's one read of the status file. A failure leaves `drawn` unset, so the next opening reads again.
+async function readStatus() {
+  reading = true;
+  root.innerHTML = notRead("Status not read yet: reading it now.");
+  let got = null;
+  try {
+    const res = await fetch("/status?addr=" + encodeURIComponent(host.addr), { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store" });
+    const text = await res.text(); // read on every status: an unread body leaves the request open
+    if (res.status === 200) got = JSON.parse(text);
+  } catch (e) {}
+  reading = false;
+  if (!isDoc(got) || !isDoc(got.steps)) { root.innerHTML = notRead("Status not read: the request failed. Open this tab again to retry."); return; }
+  drawn = true;
+  draw(got, got.build);
+}
+document.addEventListener("statusshown", () => {
+  if (drawn || reading) return;
+  if (host) { readStatus(); return; }
+  drawn = true;
+  draw(window.ROADMAP_DATA, window.ROADMAP_BUILD);
+});
 })();
 </script>

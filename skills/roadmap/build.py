@@ -22,8 +22,8 @@ With --block this script writes only the marked data block (window.ROADMAP_DATA 
 never ROADMAP_DB) to --out. The one page of a repo is the waiting page: its writer splices that block into
 the live page and alone publishes (skills/waiting-page/splice.py). This script publishes nothing.
 
-With --status-json FILE this script also writes the same data ROADMAP_DATA holds, as canonical JSON (sorted keys, a
-trailing newline, no build time), to FILE. Without --out or --block it writes only that file, and needs no --out.
+With --status-json FILE this script also writes the same data ROADMAP_DATA holds, and under `build` the fields of
+ROADMAP_BUILD that the Status tab draws (status_build), as canonical JSON (sorted keys, a trailing newline), to FILE. Without --out or --block it writes only that file, and needs no --out.
 The folder of FILE must exist: a missing folder stops the build before anything is written.
 
 The viewer in page/index.html reads its data through the artifact database (window.claude.use('db')).
@@ -1244,10 +1244,45 @@ def render_block(data, info):
         MARK_OPEN, as_script(data), as_script(info), MARK_CLOSE)
 
 
-def status_json(data):
-    """The data render_block embeds as ROADMAP_DATA, as canonical JSON: sorted keys at every level, a trailing newline.
-    It carries no build info, so two runs on one store write the same bytes."""
-    return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+STATUS_THREADS_WHY = "unknown (thread titles are not published: the status file is public)"
+
+
+def status_build(info, slug):
+    """The parts of window.ROADMAP_BUILD that the Status tab draws, for the status file's `build` key. The file is public, so
+    each field is taken by name, and a pull row whose URL is not under this repo's GitHub name `slug` is left out."""
+    def only(row, *keys):
+        return {k: row[k] for k in keys if k in row}
+
+    def rows(value, *keys):
+        return None if value is None else [only(r, *keys) for r in value]
+
+    home = "https://github.com/%s/" % slug.lower() if slug else None
+
+    def ours(row):  # with no slug, a row that has a URL cannot be told from another repo's
+        url = row.get("url")
+        return not url or bool(home) and str(url).lower().startswith(home)
+
+    live, stall = info["live"], info["stalled"]
+    out = only(live, "read", "skipped", "ledgerAt", "ledgerWhy", "laneWhy")
+    out.update(threads=None, threadsWhy=STATUS_THREADS_WHY)
+    if "pulls" in live:
+        out["pulls"] = rows([r for r in live["pulls"] if ours(r)], "number", "title", "draft", "url", "branch", "checks",
+                            "act", "actWhy", "owner", "ageHours", "red")
+        out["branches"] = rows(live["branches"], "name", "updatedAt")
+        landed = live["landedPulls"]
+        out["landedPulls"] = rows(None if landed is None else [r for r in landed if ours(r)],
+                                  "number", "title", "url", "mergedAt", "merged")
+    stalled_out = only(stall, "why", "paused", "itemsWhy")
+    stalled_out.update(steps=rows(stall["steps"], "id", "fix"), badPause=rows(stall["badPause"], "id", "why"),
+                       items=rows(stall.get("items"), "n", "lane"))
+    return {"builtAt": info["builtAt"], "panels": rows(info["panels"], "name", "home", "read"), "landed": info["landed"],
+            "stalled": stalled_out, "live": out}
+
+
+def status_json(data, info, slug):
+    """The status file: the data render_block embeds as ROADMAP_DATA, and under `build` what status_build takes, as canonical
+    JSON (sorted keys at every level, a trailing newline). build.builtAt changes at each run."""
+    return json.dumps(dict(data, build=status_build(info, slug)), sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
 def status_path_refusal(raw):
@@ -1284,7 +1319,7 @@ def main(argv=None):
     ap.add_argument("--block", action="store_true",
                     help="write only the roadmap data block (needs --out), for the page writer to splice in")
     ap.add_argument("--status-json", metavar="FILE",
-                    help="write the roadmap data as canonical JSON to FILE; with no --out it writes only FILE")
+                    help="write the Status tab's data as canonical JSON to FILE; with no --out it writes only FILE")
     args = ap.parse_args(argv)
     status_path = pathlib.Path(args.status_json) if args.status_json is not None else None
     refusal = status_path_refusal(args.status_json) if status_path is not None else None
@@ -1338,7 +1373,7 @@ def main(argv=None):
     if page_wanted:
         out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
     if status_path is not None and data is not None:
-        status_path.write_text(status_json(data), encoding="utf-8")
+        status_path.write_text(status_json(data, info, slug), encoding="utf-8")
     if data is None:
         print(f"{out.name}: steps unknown ({why})")
         print("%s: unknown (steps unknown)" % PAIR_LINE)
