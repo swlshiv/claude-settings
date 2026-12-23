@@ -170,8 +170,8 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   trigger, a rollup that runs on merge_group, no needed job that skips on merge_group unless the rollup's
   `scope-skips` names it, and no diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
   env or a script is unknown, and so is a script's bare `$GITHUB_BASE_REF`, unless ci_guarded reads each use of it
-  in the step's own script behind a guard (a step's own `env:` variable or GITHUB_BASE_REF only). Exit 1 on
-  any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
+  in the step's own script behind a guard that skips no heavy run (a step's own `env:` variable or GITHUB_BASE_REF only). Exit
+  1 on  any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
   reads itself, rulesets and branch protection.
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
   of that check, on the child and grades its report. It runs the child's own `select` command. Out: a
@@ -2354,10 +2354,17 @@ def ci_guard_test(command, var, events):
     return any(re.fullmatch(form, command) for form in forms)
 
 
+def ci_words(command):
+    """The words of one command, without its redirections; [] when they cannot be read."""
+    return segment_tokens(strip_redirections(command)) or []
+
+
 def ci_guarded(script, var, events):
     """True when `script` expands `$var` only where a merge_group run never gets: in the `then` of an `if` on a
     ci_guard_test, or later in its `&&` list. Outside those, each command is light and runs no script of the child, since
-    any script may read `var` from the environment. A here-document, or `var` or an event variable set in the script,
+    any script may read `var` from the environment. A name set from `var` counts as `var`. A command in a guard that is not
+    light needs an `else` of that `if` that runs it in full: its own words, fewer or the same. A here-document, or `var`
+    or an event variable set in the script,
     is not read, and neither is a `!` or a lone `&`."""
     names = "|".join(re.escape(name) for name in (var, *events))
     sets = (r"(?<![\w$])(?:%s)\+?=|\$\{(?:%s):?=|\b(?:read|for|unset)\b[^;\n]*(?<![\w$])(?:%s)\b" % (names, names, names))
@@ -2365,7 +2372,11 @@ def ci_guarded(script, var, events):
         return False
     ends = []
     segments = split_segments(script, ends)
-    frames = []  # of each open `if`: [True in its `then`, its condition guards, its condition holds a `||`]
+    # of each open `if`: [True in its `then`, its condition guards, its condition holds a `||`, the words of each command
+    # of its `else` that always runs (None outside an `else` that follows its `then`), its guarded commands not light]
+    frames = []
+    made = set()  # names set from `var`: empty on merge_group too
+    chained = False  # the current list holds a `||`, or a light command that may stop the next one
     guard, either, uses = False, False, False  # of the current `&&` list: a test guards it, it holds a `||`
     for segment, end in zip(segments, ends):
         command = segment.strip()
@@ -2377,7 +2388,7 @@ def ci_guarded(script, var, events):
                 break
             word, command = word.group(1), command[word.end():]
             if word == "if":
-                frames.append([False, False, False])
+                frames.append([False, False, False, None, []])
                 guard = either = False
             elif word == "!":
                 return False  # a negated test or group turns the guard round
@@ -2386,30 +2397,49 @@ def ci_guarded(script, var, events):
                     return False
                 guard = either = False
                 if word == "fi":
-                    frames.pop()
+                    full, narrow = frames.pop()[3:]
+                    # `run` is in full in `other` when `other` is the same program with no word of its own.
+                    if not all(any(other[0] == run[0] and set(other) <= set(run) for other in full or ()) for run in narrow):
+                        return False
                 elif word == "then":
                     frames[-1][0] = True
                 else:
-                    frames[-1] = [False, False, False]
+                    after_then = word == "else" and frames[-1][0]
+                    frames[-1] = [False, False, False, [] if after_then else None, frames[-1][4]]
         if not command:
             continue  # the line break after `&&` keeps the list
-        guarded = guard or any(inside and holds and not broken for inside, holds, broken in frames)
+        covering = [frame for frame in frames if frame[0] and frame[1] and not frame[2]]
+        guarded = guard or bool(covering)
         test = ci_guard_test(command, var, events)
         # The test of the event names no `var`, and the test of `var` may expand it anywhere.
         if not test:
             used = ci_uses_in(command, var)
             uses = uses or used
-            if not guarded and (used or not ci_light_text(command, child_scripts=False)):
+            used = used or any(ci_uses_in(command, name) for name in made)
+            light = ci_light_text(command, child_scripts=False)
+            if not guarded and (used or not light):
                 return False
+            if used:
+                made.update(re.findall(r"(?<![\w$-])([A-Za-z_]\w*)\+?=", command))
+                made.update(re.findall(r"^for\s+(\w+)", command))
+            if not light:
+                if guarded:
+                    if not covering:
+                        return False  # guarded by its `&&` list alone, which has no `else`
+                    covering[-1][4].append(ci_words(command) or [command])
+            if frames and frames[-1][3] is not None and not used and not chained and ci_words(command):
+                frames[-1][3].append(ci_words(command))
+            chained = chained or (light and end == "&&")
         guard = guard or (test and not either and end != "|")  # a piped test stops nothing
         either = either or end == "||"
         if frames and not frames[-1][0]:
             frames[-1][1], frames[-1][2] = guard, frames[-1][2] or either
+        chained = chained or end == "||"
         if end not in ("&&", "|", "||"):
-            guard = either = False
+            guard = either = chained = False
         elif end == "||":
             guard = False
-    return uses
+    return uses and not any(frame[4] for frame in frames)
 
 
 @functools.lru_cache(maxsize=None)
