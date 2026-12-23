@@ -3,7 +3,7 @@
    code the Worker runs. No `node:` import: that would need the nodejs_compat flag and test another runtime.
 
    Routes: POST /send writes one mail file through the GitHub Contents API, GET / serves the page (page.html of
-   PAGE_SOURCE, under a nonce policy), GET /form serves a bare send form, and GET
+   PAGE_URL, under a nonce policy), GET /form serves a bare send form, and GET
    /state and GET /status read the store (the view and status files, and the open mail). GET /mail?addr=&id= says whether
    one mail is open, taken or gone. POST /undo {addr, id} deletes
    one open mail the page wrote: its first line says it is from page/<label>, for any label. env: DEVICE_KEY_HASHES
@@ -16,7 +16,8 @@ const GITHUB = "https://api.github.com";
 const MAX_BODY_BYTES = 64 * 1024;
 const MAIL_BRANCH = "mail";
 // The page GET / serves. `stable` moves only on a green main, so a page edit goes live with no deploy.
-const PAGE_SOURCE = { repo: "swlshiv/claude-settings", path: "skills/waiting-page/page.html", ref: "stable" };
+// GET / takes no key, so it reads the public raw host with no token: a stranger's loads cannot spend the App's API quota.
+const PAGE_URL = "https://raw.githubusercontent.com/swlshiv/claude-settings/stable/skills/waiting-page/page.html";
 /* The base style the artifact host puts around page.html, so the served page lays out as it does there: the safe-area
    padding above all. A copy of the style in tests/host-wrapper.txt, which the Worker cannot import. */
 const HOST_STYLE = ":root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}";
@@ -561,18 +562,22 @@ function addNonce(page, config, nonce) {
 async function servePage(request, env, deps) {
   const addr = new URL(request.url).searchParams.get("addr") ?? firstAddr(env);
   if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
+  const unread = () => reply({ error: "the page could not be read" }, 502);
   let page;
   try {
-    page = await readRaw(env, deps, PAGE_SOURCE.repo, PAGE_SOURCE.path, PAGE_SOURCE.ref, "page file");
-  } catch (err) {
-    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
-    return reply({ error: `the page could not be read${err instanceof ReadFailed ? ` (${err.message})` : ""}` }, 502);
+    /* The Workers cache does not keep HTML or text by default. cacheEverything makes it keep this subrequest for as long
+       as the upstream's own cache headers say. cacheTtl would set a number of ours. */
+    const res = await deps.fetch(PAGE_URL, { cf: { cacheEverything: true } });
+    if (res.status !== 200) return unread();
+    page = await res.text();
+  } catch {
+    return unread();
   }
   const nonce = newNonce();
   // `<` is escaped so no address can end the block.
   const json = JSON.stringify({ addr }).replace(/</g, "\\u003c");
   const body = addNonce(page, `<script type="application/json" id="hostConfig">${json}</script>\n`, nonce);
-  if (body === null) return reply({ error: "the page file holds no script, so it is not the whole page" }, 502);
+  if (body === null) return unread();
   const head = `<!doctype html>\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n<style>${HOST_STYLE}</style>\n`;
   return htmlReply(head + body, [
     "default-src 'none'",
