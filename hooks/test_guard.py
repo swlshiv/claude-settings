@@ -34,6 +34,14 @@ GUARD_SHARD=<i>/<n> or GUARD_SHARD=<i>-<n> runs every n-th selected case, starti
 every case, so CI can split the suite across jobs and drop none. A malformed value stops the run
 before a case runs.
 
+GUARD_JOBS=<k> runs this run's cases as k processes at once: shard i/n over k is the shards (i + j*n)/(n*k) for j = 0
+to k-1, each this file started again with GUARD_JOBS=1. Unset, k is the CPU count when GITHUB_ACTIONS is true,
+GUARD_SHARD is set and none of MUTATE_ONLY, GUARD_SECTION_DIR, GUARD_SECTIONS, GUARD_FAMILY and GUARD_TESTS is; else 1.
+The parts' stdout lines print unchanged as they come, one opt-in SKIP row once, and the parent's summary comes last with
+the sums. The parent exits 1 when a part exits non-zero or ends with no summary, when the parts select different case
+counts, or when their shares do not add up to the shard's. A malformed value, or k above 1 with MUTATE_ONLY or
+GUARD_SECTIONS, stops the run before a case runs.
+
 MUTATE_ONLY=<case text> runs only the cases whose name holds the text: a substring, with commas part of the
 name and no list syntax. It combines with GUARD_FAMILY and GUARD_SHARD in that order: family, then shard, then
 name. It builds the lazy fixtures only for the cases it runs. The eager fixtures (build_fixtures() and
@@ -120,6 +128,7 @@ atexit.register(shutil.rmtree, RUNNER_RUN, True)
 from precompact_handoff import PREMISE_KINDS  # noqa: E402,F401  the one home of the premise kinds
 import precompact_handoff as ph  # noqa: E402,F401  the one home of the handoff and flag paths
 import local_time  # noqa: E402,F401  the one home of the inbox paths
+import _nowindow  # noqa: E402  the one home of a child start with no console window
 import mutate_shared  # noqa: E402,F401  module_files: every module a copied guard may import
 import _guard_sections  # noqa: E402  the one home of the section folder, header read and faults
 sys.path.insert(0, os.path.join(HERE, "..", "testing", "case_times"))
@@ -132,6 +141,7 @@ VCS = "g" + "it"
 # The settings file sets the agent model to sonnet (decision agent-model-cap), and every guard run in
 # this suite inherits that. A case that tests the unset or empty default names its own `env`.
 os.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "sonnet"
+CI_RUN = os.environ.get("GITHUB_ACTIONS") == "true"  # read before the line below sets it
 # A local Mac requires the compile queue for a build or test shell (rule load-brake), so a case of another family that expects such a
 # command to pass would read the host. The suite runs with the queue off, as in CI; the load-brake cases clear this in lb_run.
 os.environ["GITHUB_ACTIONS"] = "true"
@@ -374,6 +384,168 @@ def shard_of(items, shard):
 
 
 GUARD_SHARD = parse_shard(os.environ.get("GUARD_SHARD", ""))
+
+
+def parse_jobs(value):
+    """The process count from GUARD_JOBS, or its default when unset. Anything else stops the run."""
+    if not value:
+        narrowed = "GUARD_SECTIONS" in os.environ or any(os.environ.get(name) for name in (
+            "MUTATE_ONLY", "GUARD_SECTION_DIR", "GUARD_FAMILY", "GUARD_TESTS"))
+        return (os.cpu_count() or 1) if CI_RUN and os.environ.get("GUARD_SHARD") and not narrowed else 1
+    if not re.fullmatch(r"[1-9][0-9]*", value):
+        sys.exit("GUARD_JOBS=%r: want a whole number of 1 or more, or unset. Nothing ran." % value)
+    # A name filter makes each part count its own picks, and a section listing prints no summary.
+    if int(value) > 1 and (os.environ.get("MUTATE_ONLY") or "GUARD_SECTIONS" in os.environ):
+        sys.exit("GUARD_JOBS=%r does not combine with MUTATE_ONLY or GUARD_SECTIONS. Nothing ran." % value)
+    return int(value)
+
+
+PART_SELECTED = re.compile(r"GUARD_TESTS=\S+ GUARD_FAMILY=\S+: (\d+) cases selected to run")
+PART_SHARE = re.compile(r"GUARD_SHARD=\d+/\d+: (\d+) of those cases run in this shard")
+PART_PASS = re.compile(r"test_guard PASS: (?P<ran>\d+) of \d+ cases right, (?P<skipped>\d+) skipped")
+PART_WRONG = re.compile(r"test_guard FAIL: (?P<failed>\d+) of (?P<ran>\d+) cases wrong, (?P<skipped>\d+) skipped")
+PART_NONE = re.compile(r"test_guard FAIL: ran 0 cases .* (?P<skipped>\d+) skipped\)")
+PART_CANNOT = re.compile(r"test_guard: every check of .* \((?P<skipped>\d+) skipped, none ran\)")
+OPT_IN_LINE = "(opt-in family, not run unless named:"
+
+
+class Part:
+    """One process of a run in parts: the file its stdout goes to, and what has been read from it."""
+
+    def __init__(self, shard, path):
+        self.shard = shard
+        env = dict(os.environ, GUARD_SHARD=shard, GUARD_JOBS="1")
+        with open(path, "wb") as out:
+            self.proc = _nowindow.Popen([sys.executable, os.path.abspath(__file__)], stdout=out, env=env)
+        self.out = open(path, "rb")
+        self.held = b""  # the start of a line whose end is not written yet
+        self.selected = self.share = self.summary = None
+
+    def lines(self, last=False):
+        """The whole lines written since the last call, as bytes; with `last`, an unended line too."""
+        lines = (self.held + self.out.read()).split(b"\n")
+        self.held = lines.pop()
+        if last and self.held:
+            lines.append(self.held)
+            self.held = b""
+        return lines
+
+    def read(self, line):
+        """Keep what a line says about this part."""
+        text = line.decode("utf-8", "replace").rstrip("\r")
+        found = PART_SELECTED.fullmatch(text)
+        if found and self.selected is None:
+            self.selected = int(found.group(1))
+        found = PART_SHARE.fullmatch(text)
+        if found and self.share is None:
+            self.share = int(found.group(1))
+        for pattern in (PART_PASS, PART_WRONG, PART_NONE, PART_CANNOT):
+            found = pattern.match(text)
+            if found:
+                self.summary = (pattern, {key: int(value) for key, value in found.groupdict().items()})
+
+
+def run_parts(jobs):
+    """Run this shard as `jobs` processes, print their lines, then the summary of them all. -> the exit code."""
+    index, count = GUARD_SHARD
+    parts, signalled = [], []
+
+    def send(part, signum):
+        if part.proc.poll() is None:
+            if os.name == "nt":  # Windows sends no INT to a child; terminate is what it has
+                part.proc.terminate()
+            else:
+                part.proc.send_signal(signum)
+
+    def forward(signum, frame):
+        signalled.append(signum)
+        for part in parts:
+            send(part, signum)
+
+    signal.signal(signal.SIGTERM, forward)
+    signal.signal(signal.SIGINT, forward)
+    if os.name != "nt":
+        if signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:
+            signal.signal(signal.SIGHUP, forward)
+    for j in range(jobs):
+        if signalled:
+            break
+        shard = "%d/%d" % (index + j * count, count * jobs)
+        parts.append(Part(shard, os.path.join(RUNNER_RUN, "part-%d.out" % j)))
+        if signalled:  # a signal that landed while this part started missed it
+            send(parts[-1], signalled[0])
+    opt_in_rows, repeats = set(), 0
+    running = list(parts)
+    while running:
+        for part in list(running):
+            ended = part.proc.poll() is not None  # read before the file, so the last read holds every line
+            for line in part.lines(last=ended):
+                part.read(line)
+                if OPT_IN_LINE.encode() in line:  # every part prints the same rows: one of each is kept
+                    if line in opt_in_rows:
+                        repeats += 1
+                        continue
+                    opt_in_rows.add(line)
+                sys.stdout.buffer.write(line + b"\n")
+                sys.stdout.flush()
+            if ended:
+                part.out.close()
+                running.remove(part)
+        if running:
+            time.sleep(0.1)  # time-pinned-ok: how often the parts' output is read; it stops no run
+    if signalled:
+        return 128 + signalled[0]
+    return parts_summary(parts, repeats)
+
+
+def parts_summary(parts, repeats):
+    """Print the faults of the parts and the summed summary line. -> the exit code."""
+    index, count = GUARD_SHARD
+    faults = []
+    ran = failed = skipped = 0
+    for part in parts:
+        pattern, numbers = part.summary or (None, {})
+        rc = part.proc.returncode
+        ran += numbers.get("ran", 0)
+        failed += numbers.get("failed", 0)
+        skipped += numbers.get("skipped", 0)
+        none_ran = pattern is PART_NONE  # an empty share, or one of skips only: the sums below judge the whole run
+        if pattern is None:
+            faults.append("part GUARD_SHARD=%s ended with no summary line, exit %d" % (part.shard, rc))
+        elif rc and not none_ran and not (pattern is PART_CANNOT and rc == CANNOT_RUN):
+            faults.append("part GUARD_SHARD=%s exited %d" % (part.shard, rc))
+    skipped -= repeats
+    selected = sorted({part.selected for part in parts if part.selected is not None})
+    if len(selected) > 1:
+        faults.append("the parts selected different case counts: %s" % ", ".join(
+            "GUARD_SHARD=%s selected %s" % (part.shard, part.selected) for part in parts))
+    elif selected:
+        want = len(range(index - 1, selected[0], count))
+        have = sum(part.share or 0 for part in parts)
+        if have != want:
+            faults.append("the parts ran %d cases of this shard's %d" % (have, want))
+    for fault in faults:
+        say("test_guard FAIL: " + fault)
+    kinds = {part.summary[0] for part in parts if part.summary}
+    if not faults and PART_CANNOT in kinds and kinds <= {PART_CANNOT, PART_NONE}:
+        say("test_guard: every check of GUARD_FAMILY=%s skips on this system (%d skipped, none ran): exit %d, could "
+            "not run here" % (os.environ.get("GUARD_FAMILY"), skipped, CANNOT_RUN))
+        return CANNOT_RUN
+    if not faults and not ran:
+        say("test_guard FAIL: ran 0 cases (GUARD_SHARD=%d/%d over %d processes: %d skipped)"
+            % (index, count, len(parts), skipped))
+        return 1
+    if faults or failed:
+        say("test_guard FAIL: %d of %d cases wrong, %d skipped" % (failed, ran, skipped))
+        return 1
+    say("test_guard PASS: %d of %d cases right, %d skipped" % (ran, ran, skipped))
+    return 0
+
+
+GUARD_JOBS = parse_jobs(os.environ.get("GUARD_JOBS", ""))
+# The parent of a run in parts stops here: it builds no fixture and loads no section.
+if __name__ == "__main__" and GUARD_JOBS > 1:
+    sys.exit(run_parts(GUARD_JOBS))
 FAMILY = "misc"  # set at each section header below
 # TEMP_DIR is the temp folder the guard reads for the cases added while it is set, or None for the
 # system temp. add() records it, and decide() puts it in TMPDIR, TEMP and TMP for that guard run.
@@ -1302,7 +1474,9 @@ def run_cases():
     if RULE_EXACT not in RULE_EXACT_MODES:
         say("GUARD_RULE_EXACT=%r: want unset, 'report' or 'exact'. Nothing ran." % RULE_EXACT)
         return 2
-    problems = macos_arm_problems() if not os.environ.get("GUARD_SECTION_DIR") else []  # its rows name the repo's own sections
+    # its rows name the repo's own sections. A run of one named case (MUTATE_ONLY) does not need it.
+    checks_arms = not (os.environ.get("GUARD_SECTION_DIR") or os.environ.get("MUTATE_ONLY"))
+    problems = macos_arm_problems() if checks_arms else []
     if problems:
         for problem in problems:
             say("macos arm check FAIL: " + problem)
