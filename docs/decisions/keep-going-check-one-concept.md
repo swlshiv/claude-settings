@@ -28,9 +28,34 @@ Home: hooks/reply_judge.py
 - The judge never refuses (decision `reply-judge-samples-never-refuses`). Waiting-page item 1045 (when a check refuses) asked about a refusing check. None is built. Item 1047 (a typed override lifts a refusal) applies only if one is built.
 - The report guard's Unstarted check (`unstarted_problem` in `lint/report_guard.py`) stays. It refuses a missing `Unstarted:` line and a wait with no cause, which covers the report's shape. It does not judge a stall.
 
-## Not built
+## Wake
 
-Step two is a way to wake an idle session, such as the `asyncRewake` hook setting that `hooks/ci_wake.py` uses. Today the note lands on the session's next turn, so an idle session stays idle.
+A keep-going finding wakes an idle session. The judge's Stop entry is `asyncRewake`, so exit 2 wakes the session with the note on stderr. Every other finding stays a note. The wake is no refusal: the reply already stands, and the wake text says it is a model's note, not from the owner, and that the report is not sent again.
+
+A finding wakes only when all of these hold (`wake_hold` in `hooks/reply_judge.py`). Else it stays a note, and its guard.log line starts `held <why>:`. A wake's line starts `woke:`.
+
+- The report names an unstarted item or a next step, so a bare "Waiting." never wakes.
+- The Stop input's `background_tasks` and `session_crons` are both there and empty.
+- No prompt or wake reached the transcript after the hook started.
+- No wake has landed since the last prompt that a person or a peer session sent. A task notice, a fired check-in, an app event or reminder, a compaction summary and another hook's refusal are not such a prompt. With no such prompt in the last 2 MB of the transcript, the finding holds.
+
+Limits:
+
+- A wake is freed only by a prompt the app marks as typed or sent by a session. A terminal or cloud session whose prompts carry no mark is not woken.
+- A Stop that follows another hook's refusal is not judged (`stop_hook_active`), so a turn with a refused report gets no wake.
+- Any background task or check-in holds the wake, a `mail wait` included.
+- Whether a running CI watcher is listed in `background_tasks` is unmeasured.
+- A forced check-in on a timer is not built. It needs a new long-lived process, and the wake covers the named case.
+
+Measured, Claude Code 2.1.351, Haiku probe, Dec 22 2026: an `asyncRewake` Stop hook's exit 0 JSON is dropped, where an `async` hook's is delivered; exit 2 wakes; `stop_hook_active` is true on the woken turn's Stop.
+
+Cost: a wake is a model turn, and no new prompt frees a second one. A Stop with a keep-going finding reads the transcript; a Stop with any finding writes a note file that the next prompt reads and removes. No new process or timer.
+
+In the guard.log, keep-going findings were about one judge call in a hundred on the afternoon of Dec 22 2026, which bounds how often a session is woken.
+
+Review, the session's pick after a refuter: after ten `woke:` lines in the guard.log, judge each by hand. Four or more wrong turns the wake back into a note. Step `keep-going-wake-review` holds it. The reader is the owner, who asks a session for that review. Each line names the long or short prompt.
+
+Known before the merge: on past stops, about two flags in five were wrong, before any hold. No hold reads an owner's pause, so only the wake text covers a paused session.
 
 ## Sources
 
