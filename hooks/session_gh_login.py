@@ -2,11 +2,13 @@
 """Gives each session its own gh login token, so no session depends on gh's shared active login.
 
 At SessionStart it picks one gh login: CLAUDE_GH_LOGIN when set, else the login mapped from the owner of the github.com
-origin of the event's cwd folder, else the default login. It runs `gh auth token -u <login>` once and writes two plain
-lines to the file Claude Code names in CLAUDE_ENV_FILE: `export GH_TOKEN=<token>` and
-`export CLAUDE_GH_SESSION_LOGIN=<login>`. The Bash and PowerShell tools both read the file, because every line is plain
-(a non-plain line makes the PowerShell tool ignore the whole file). Older lines of this hook, and any line with the old
-`# claude-settings-gh-login` marker, are dropped on a rewrite; every other line stays.
+origin of the event's cwd folder, else the default login. It runs `gh auth token -u <login>` once, writes the token to
+`<CLAUDE_ENV_FILE>.gh-token` (mode 0600), and writes two lines to the file Claude Code names in CLAUDE_ENV_FILE:
+`export GH_TOKEN="$(command cat <token file> 2>/dev/null)"` and `export CLAUDE_GH_SESSION_LOGIN=<login>`. Claude Code puts
+the env file's lines into each shell's command line, which a process listing shows, so no line holds the token.
+The PowerShell tool ignores an env file with a non-plain line, so a PowerShell call gets neither variable and its gh
+uses gh's own active login. Older lines of this hook, and any line with the old `# claude-settings-gh-login` marker, are
+dropped on a rewrite; every other line stays. Cost: one `cat` per Bash call, one token file per session.
 
 Claude Code runs this file at session start (settings.json wires SessionStart only; the login comes from the event's cwd):
 
@@ -23,6 +25,7 @@ CLAUDE_GH_OWNER, which would step the gh shim aside.
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -76,6 +79,26 @@ def read_token(login, gh):
     if code or stopped or not TOKEN_OK.fullmatch(token):
         return None
     return token
+
+
+def write_token(path, token):
+    """Put `token` in the file at `path`, readable by its owner only (Windows ignores the mode). The temp file is made
+    with that mode, so the token is never in a wider file, and `os.replace` swaps it in."""
+    temp = "%s.%d.tmp" % (path, os.getpid())
+    if os.path.exists(temp):
+        os.remove(temp)
+    try:
+        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="ascii") as handle:
+            handle.write(token + "\n")
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.remove(temp)
+
+
+def token_line(path):
+    """The env-file line that reads the token at run time, so the line holds only a path. Forward slashes: Git Bash."""
+    return 'export GH_TOKEN="$(command cat %s 2>/dev/null)"' % shlex.quote(path.replace(os.sep, "/"))
 
 
 def with_lines(current, lines):
@@ -136,8 +159,10 @@ def main():
     if token is None:
         print("session_gh_login: gh gave no usable token for %s, so GH_TOKEN is not set" % login, file=sys.stderr)
         return 0
-    lines = ["export GH_TOKEN=" + token, "export CLAUDE_GH_SESSION_LOGIN=" + login]
+    token_path = os.path.abspath(path) + ".gh-token"
+    lines = [token_line(token_path), "export CLAUDE_GH_SESSION_LOGIN=" + login]
     try:
+        write_token(token_path, token)
         try:
             with open(path, encoding="utf-8", errors="surrogateescape", newline="") as handle:
                 current = handle.read()
