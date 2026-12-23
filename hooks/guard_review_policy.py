@@ -4,7 +4,8 @@ guard.py is the only entry point. The family holds the effort words (`EFFORT_LEV
 (`record_branch_of`), the role effort table (`role_effort_table`), the review rows and their one reader
 (`review_policy_table`, `review_policy`, `review_policy_drift`, with `REVIEW_POLICY_*`), and the lint-time drift
 readers (`role_round_drift`, `role_list_drift`, with `ROLE_BUILTINS`). The merge tool and lint read them through
-`guard`. The rule index stays in guard.py's header.
+`guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 

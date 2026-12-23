@@ -31,6 +31,6 @@ Decision `guard-split-by-family` (one module per guard rule family) is the stand
 
 - A new rule goes in its family's module, `hooks/guard_<family>.py`, never in `hooks/guard.py`. `hooks/guard.py` is the dispatcher only.
 - The rule runs from the module's `hit(call)` (every judged call) or `shell_hit(call)` (once for every shell call). It refuses with `guard_core.refuse` and a literal rule id, or returns. The dispatcher calls both, so the rule edits no line of `hooks/guard.py`.
-- List the new rule id in the module's `Rule index:` header section: two spaces, the id, then what it refuses. `lint/rule_audit.py --base` fails a new id with no line, or one that another family's section lists. If the module has no section, make it, and replace a sentence that says the rule index stays in `guard.py`'s header. A moved rule carries its line.
+- List the new rule id in the module's `Rule index:` header section: two spaces, the id, then what it refuses. `lint/rule_audit.py --base` fails a new literal id with no line, or one that another family's section lists. If the module has no section, make it, and replace a sentence that says the rule index stays in `guard.py`'s header. A moved rule carries its line.
 - A rule with no family gets a new `hooks/guard_<family>.py`, a `FAMILIES` row in `hooks/test_guard.py` and a `GUARD_MODULE_FAMILIES` row in `hooks/mutate_guard.py`.
 - Before you add a rule, search the guard modules for one that already refuses the act. Remold that rule; do not add a second.

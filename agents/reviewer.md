@@ -47,7 +47,7 @@ Check for:
   placeholder, alt, label in .tsx, .jsx, .html, .vue files), flag each unnecessary word or phrase
   and each phrase replaceable with one word. Give file:line, current text, and shorter text.
   Judgment, not blocking. Tag each one Nit.
-- Guard rule placement: judge each new `Rule index:` line in a `hooks/guard_<family>.py` against that module's opening "The guard's X family: ..." sentence. Flag a rule that does not fit its family.
+- Guard rule placement: judge each new `Rule index:` line in a `hooks/guard_<family>.py` against that module's header. Flag a rule that does not fit its family.
 - Silent failure: flag an empty catch, a bare `except:`, `set +e`, or `|| true` with no log,
   when the caller needs to know the failure happened. Skip a documented fail-open, one with a
   recorded decision, such as hooks/guard.py's docstring.

@@ -3,7 +3,8 @@
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the spawn and
 session tool names, the agent MCP allow-list reader, the Haiku floor and the owner's model hold, the lane effort,
 repo-tag, start-settings and title checks, and the reader that finds agent() calls in a Workflow script.
-Other files reach these names through `guard`. The rule index stays in guard.py's header.
+Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 

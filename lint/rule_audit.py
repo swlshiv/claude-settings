@@ -14,8 +14,10 @@ its cost on every reply.
 base with REF. hooks/guard.py gains no rule id, and every rule id in it is a string literal (the `code, why` table
 excepted). A rule id a hooks/guard_<family>.py gains has a line in the `Rule index:` section of that module's header, and
 no other family's section lists it unless that family emits it too. Accepted gaps: a new refusal under an id the module
-already holds, a family module's rule id that is no string literal, and a new rule listed in the wrong family's file are
-not caught. Cost: one run per pull request in CI, two git starts, no file written.
+already holds, a family module's rule id given as a constant name (hooks/guard_load_brake.py does this; an f-string id
+is caught), and a new rule listed in the wrong family's file are not caught. Limits: a renamed module counts every old
+id as new, and an earlier header line that mentions "rule index" and ends in a colon hides the real section. Cost: one
+run per pull request in CI, two git starts, no file written.
 
 WHAT COUNTS AS A RULE. Each prescriptive sentence in a rule file carries an inline anchor,
 `<!-- rule:<slug> -->`, placed right after the sentence it names. The anchor is the stable
