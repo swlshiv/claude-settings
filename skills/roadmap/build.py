@@ -1256,16 +1256,17 @@ def status_build(info, slug):
     def rows(value, *keys):
         return None if value is None else [only(r, *keys) for r in value]
 
-    home = "https://github.com/%s/" % slug.lower() if slug else None
+    home = "https://github.com/%s/" % (slug or "").lower()
 
-    def ours(row):  # with no slug, a row that has a URL cannot be told from another repo's
+    def ours(row):
         url = row.get("url")
-        return not url or bool(home) and str(url).lower().startswith(home)
+        return not url or str(url).lower().startswith(home)
 
     live, stall = info["live"], info["stalled"]
     out = only(live, "read", "skipped", "ledgerAt", "ledgerWhy", "laneWhy")
     out.update(threads=None, threadsWhy=STATUS_THREADS_WHY)
-    if "pulls" in live:
+    # With no slug no pull row can be told from another repo's, so the lists stay unread, never empty.
+    if slug and "pulls" in live:
         out["pulls"] = rows([r for r in live["pulls"] if ours(r)], "number", "title", "draft", "url", "branch", "checks",
                             "act", "actWhy", "owner", "ageHours", "red")
         out["branches"] = rows(live["branches"], "name", "updatedAt")
