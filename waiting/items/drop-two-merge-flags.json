@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T00:28:52-06:00",
+  "context": "Goal: the merge tool holds only options that still do something for you.\nProblem (rule): should two options that no longer make sense go, which only you can say?\nBased on (read): merge/merge.py:791 says the undo-check option is the way out when that check cannot run, and the asking session says that now means only very old git.\nBased on (read): merge/merge.py:3057 shows the express option only adds a refusal, and it was written for the batch runner you removed.\nDeparts from: main has both options \u2014 option a removes both and the express batch record.\nWaiting on: the merge tool cleanup; the grants-list session acts next.",
+  "home": "step grants-list-rulings-dec21",
+  "id": "drop-two-merge-flags",
+  "kind": "decision",
+  "n": 1287,
+  "options": [
+    {
+      "gain": "Two fewer options to read and explain.",
+      "how": "Both flags and the express batch record are removed.",
+      "id": "remove-both",
+      "key": "a",
+      "label": "Remove both",
+      "lose": "A computer with old git would have no way past the undo check until it is updated."
+    },
+    {
+      "gain": "The way past the check on old git stays.",
+      "how": "Only the express flag is removed.",
+      "id": "keep-undo",
+      "key": "b",
+      "label": "Keep undo flag",
+      "lose": "One flag stays for a case you are unlikely to hit."
+    }
+  ],
+  "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+  "port": false,
+  "rank": 103,
+  "rankWhy": "The grants interview is asking it now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Two merge flags",
+  "shown": [
+    {
+      "id": "remove-both",
+      "key": "a",
+      "label": "Remove both"
+    },
+    {
+      "id": "keep-undo",
+      "key": "b",
+      "label": "Keep undo flag"
+    }
+  ],
+  "status": "open",
+  "title": "Should two merge tool options be removed: the undo-check one and the express one?",
+  "why": "Neither does much for you now."
+}

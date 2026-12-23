@@ -1802,6 +1802,54 @@
       "title": "Should the merge gate re-check that a docs-only change holds only docs files?",
       "why": "The lane's pick."
     },
+    "drop-two-merge-flags": {
+      "added": "2026-12-23T00:28:52-06:00",
+      "context": "Goal: the merge tool holds only options that still do something for you.\nProblem (rule): should two options that no longer make sense go, which only you can say?\nBased on (read): merge/merge.py:791 says the undo-check option is the way out when that check cannot run, and the asking session says that now means only very old git.\nBased on (read): merge/merge.py:3057 shows the express option only adds a refusal, and it was written for the batch runner you removed.\nDeparts from: main has both options \u2014 option a removes both and the express batch record.\nWaiting on: the merge tool cleanup; the grants-list session acts next.",
+      "home": "step grants-list-rulings-dec21",
+      "id": "drop-two-merge-flags",
+      "kind": "decision",
+      "n": 1287,
+      "options": [
+        {
+          "gain": "Two fewer options to read and explain.",
+          "how": "Both flags and the express batch record are removed.",
+          "id": "remove-both",
+          "key": "a",
+          "label": "Remove both",
+          "lose": "A computer with old git would have no way past the undo check until it is updated."
+        },
+        {
+          "gain": "The way past the check on old git stays.",
+          "how": "Only the express flag is removed.",
+          "id": "keep-undo",
+          "key": "b",
+          "label": "Keep undo flag",
+          "lose": "One flag stays for a case you are unlikely to hit."
+        }
+      ],
+      "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+      "port": false,
+      "rank": 103,
+      "rankWhy": "The grants interview is asking it now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Two merge flags",
+      "shown": [
+        {
+          "id": "remove-both",
+          "key": "a",
+          "label": "Remove both"
+        },
+        {
+          "id": "keep-undo",
+          "key": "b",
+          "label": "Keep undo flag"
+        }
+      ],
+      "status": "open",
+      "title": "Should two merge tool options be removed: the undo-check one and the express one?",
+      "why": "Neither does much for you now."
+    },
     "github-app-scope": {
       "added": "2026-12-10T21:50:03-06:00",
       "context": "Goal: the phone page reads your questions without delay, with the least access a leaked key could give.\nProblem (goal): the Worker needs an identity to read the store, and you pick how many Apps you hold.\nBased on (assumed): a token from an App on the mailbox alone reads the public store fresh, the lane's probe, which I did not rerun.\nDeparts from: main reads the store by the raw web address with no token and up to 5 minutes' lag \u2014 option a reads it with the one App's token.\nWaiting on: nothing stopped; your pick is needed before the deploy, and the off-artifacts lane acts next.",
@@ -2109,54 +2157,6 @@
       "status": "open",
       "title": "Should a lane fix the old lint problems in ios-adblock in a separate change?",
       "why": "It lets the waiting change move and can be undone."
-    },
-    "keep-decision-watch-after-hold": {
-      "added": "2026-12-23T00:22:11-06:00",
-      "context": "Goal: keep the warnings you rely on and drop what earns nothing.\nProblem (rule): should the mod be kept, which needs your word because you said to delete it on a thinner description and then held the merge?\nBased on (read): hooks/guard.py:580 allows project settings edits on the basis that a turn-end report shows them.\nBased on (ruling): own-delete-decision-watch (2026-12-22 23:13), may be stale: you have since held it, having heard the mod is more essential.\nDeparts from: main \u2014 option b deletes the decision-watch mod.\nWaiting on: the held removal pull request; the mods lane acts next.",
-      "home": "step mods-earn-their-cost",
-      "id": "keep-decision-watch-after-hold",
-      "kind": "decision",
-      "n": 1285,
-      "options": [
-        {
-          "gain": "The turn-end check and its notices stay.",
-          "how": "The mod stays, the removal pull request is closed, and its transcript path bug gets fixed.",
-          "id": "keep-it",
-          "key": "a",
-          "label": "Yes",
-          "lose": "The mod and its model calls stay."
-        },
-        {
-          "gain": "Less to maintain.",
-          "how": "The removal pull request lands as it is.",
-          "id": "delete-anyway",
-          "key": "b",
-          "label": "No",
-          "lose": "A weakened rule, record or project setting raises no flag at turn end."
-        }
-      ],
-      "owner": "local_0d731ff2-f5c2-42f3-9d26-84000d144fa9",
-      "port": false,
-      "rank": 101,
-      "rankWhy": "The removal is held on your word.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Keep decision-watch",
-      "shown": [
-        {
-          "id": "keep-it",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "delete-anyway",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should the decision-watch mod be kept after all?",
-      "why": "It is the only turn-end check for silent rule or record changes, on the lane's read."
     },
     "keep-going-judge-second-test": {
       "added": "2026-12-22T18:55:29-06:00",
