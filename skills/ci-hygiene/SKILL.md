@@ -176,7 +176,7 @@ any, bumps them is set per repo.
       log as a PR comment. The tool refuses a chain it cannot prove (record
       `pr-review-record`, the fix verifier order).
    4. Get a proof of the merge head: a green CI run of it, or, with no merge queue and on a computer,
-      `merge --lane-lint <pr>`. Then merge.
+      `merge --lane-lint <pr>`. Where no CI run can prove the head, that lint is the proof, in the cloud too. Then merge.
    A passing round, or a PASS fix check after any round, ends review for every change, with no net value owed.
    A negative net value still does not land (record `pr-review-record`). A PR that merges clean needs no fix verifier and no new log: the log
    stays valid (record `pr-review-record`, clean merge survival). It still needs item 4 of this list, because the

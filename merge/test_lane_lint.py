@@ -4192,10 +4192,15 @@ class CloudLaneLint(LaneFixture):
             f.write(b"\xff\xfe\xff")  # no UTF-8 text, so no reader can tell whether it defines the rollup job
         self.assert_unknown()
 
-    def test_cloud_under_none_still_lints(self):
+    def test_cloud_under_none_or_a_list_without_the_rollup_job_still_lints(self):
         self.use_ci_job(PASSING, 0)
-        self.set_required("none")
-        self.assert_linted()
+        for value in ("none", ["build"]):
+            with self.subTest(requiredChecks=value):
+                self.set_required(value)
+                self.forget_saved_passes()
+                if os.path.exists(self.log):
+                    os.remove(self.log)
+                self.assert_linted()
 
     def test_cloud_under_protection_with_the_job_named_only_in_a_comment_still_lints(self):
         self.use_ci_job(PASSING, 0)
