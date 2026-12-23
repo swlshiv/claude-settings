@@ -1,0 +1,1 @@
+- banchi-relative-hook-paths: Banchi's 10 hook commands use relative paths (handoff). Banchi's triage was told. The fix is banchi's, and this repo changes nothing. Seen: 2026-12-22 x1

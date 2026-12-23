@@ -73,7 +73,7 @@ Cost, per `outcomes-mechanize-rules`: process starts, none while nothing is refu
 
 ## The load brake at a session start
 
-Rule `load-brake` refuses `start_session` and `start_lane` from the `tool.call` hook when the machine is Full. Decision `machine-load-brake` (a session start) holds what it refuses and the ruling.
+Rule `load-brake` refuses `start_session` and `start_lane` from the `tool.call` hook when the machine is Full. Decision `machine-load-brake` (a session start) holds what it refuses and the ruling. One `start_lane` is checked once, so one owner lift covers it: the `start_session` call it raises meets neither the usage brake nor the load brake again. A direct `start_session` is still checked. The mod knows that call by its arguments and, where the host names one, by `next.origin.plugin` `start-lane` (`takeLanePass` in `mods/session-board/hooks/lib.mjs`).
 
 Risk kind: owner ruling, per `building-guard-needs-mistake-or-grant`: ruling `own-overloaded-start-is-stopped`, 2026-12-21 20:36 CST (relayed).
 

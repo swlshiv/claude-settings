@@ -1,0 +1,47 @@
+{
+  "about": "Undo mail bodies for two checks: the Worker (host/core.mjs isUndo, run by host/core.test.mjs) and capture (store_write.py DOC_ID and undo_body, run by test_store_write.py). good: both take. bad: both refuse. differ: the named exceptions, each with the side that takes it. Capture's private-data scan is not ported to the Worker and has no row here.",
+  "good": [
+    {"what": "an Undo of an answer with no prior", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an Undo of an answer that puts a record back", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": {"choice": "a", "at": "2031-01-01T00:00:00.000Z"}, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an Undo whose prior holds its time in a message alone", "body": {"coll": "answers", "id": "park.line-1", "of": "2031-01-01T00:00:00.000Z", "prior": {"messages": [{"at": "2031-01-01T00:00:00.000Z"}]}, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an Undo of an id with a capital, a digit, an underscore, a dot and a hyphen", "body": {"coll": "answers", "id": "Q1_a.b-2", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an Undo with a null act", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z", "act": null}},
+    {"what": "a withdraw", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z", "act": "withdraw"}},
+    {"what": "a withdraw with a prior record", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": {"choice": "a", "at": "2031-01-01T00:00:00.000Z"}, "at": "2031-01-01T00:00:00.000Z", "act": "withdraw"}},
+    {"what": "an unwithdraw with a null of", "body": {"coll": "answers", "id": "q-1", "of": null, "prior": {"choice": "a", "at": "2031-01-01T00:00:00.000Z"}, "at": "2031-01-01T00:00:00.000Z", "act": "unwithdraw"}},
+    {"what": "an Undo of an ask", "body": {"coll": "asks", "id": "ask-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}}
+  ],
+  "bad": [
+    {"what": "coll items", "body": {"coll": "items", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "no coll", "body": {"id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an unsafe id", "body": {"coll": "answers", "id": "../q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an id that starts with _", "body": {"coll": "answers", "id": "_q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an id with a slash", "body": {"coll": "answers", "id": "item/1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an id that ends in a newline", "body": {"coll": "answers", "id": "q-1\n", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "a null id", "body": {"coll": "answers", "id": null, "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "no id", "body": {"coll": "answers", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "a number id", "body": {"coll": "answers", "id": 1, "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an of that is no time", "body": {"coll": "answers", "id": "q-1", "of": "yesterday", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an of that is a number", "body": {"coll": "answers", "id": "q-1", "of": 1, "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "no of", "body": {"coll": "answers", "id": "q-1", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "a null of on an Undo", "body": {"coll": "answers", "id": "q-1", "of": null, "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "a null of on a withdraw", "body": {"coll": "answers", "id": "q-1", "of": null, "prior": null, "at": "2031-01-01T00:00:00.000Z", "act": "withdraw"}},
+    {"what": "an act capture does not know", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z", "act": "park"}},
+    {"what": "an act of delete", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z", "act": "delete"}},
+    {"what": "an empty act", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z", "act": ""}},
+    {"what": "a number act", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z", "act": 1}},
+    {"what": "no prior key", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "a prior that is a string", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": "2031-01-01T00:00:00.000Z", "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "a prior with no readable time", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": {"choice": "a", "at": "yesterday"}, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an unwithdraw with a null prior", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z", "act": "unwithdraw"}},
+    {"what": "an ask with a prior record", "body": {"coll": "asks", "id": "ask-1", "of": "2031-01-01T00:00:00.000Z", "prior": {"choice": "a", "at": "2031-01-01T00:00:00.000Z"}, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an ask with act withdraw", "body": {"coll": "asks", "id": "ask-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "2031-01-01T00:00:00.000Z", "act": "withdraw"}}
+  ],
+  "differ": [
+    {"what": "an of of 30 February", "takes": "worker", "why": "the Worker's Date.parse takes a day the month lacks", "body": {"coll": "answers", "id": "q-1", "of": "2031-02-30T00:00:00Z", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an of that is a date alone", "takes": "capture", "why": "capture takes a time with no clock or zone", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "an of with no zone", "takes": "capture", "why": "capture takes a time with no zone", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00", "prior": null, "at": "2031-01-01T00:00:00.000Z"}},
+    {"what": "no at", "takes": "capture", "why": "capture does not read the undo's own at", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null}},
+    {"what": "an at that is no time", "takes": "capture", "why": "capture does not read the undo's own at", "body": {"coll": "answers", "id": "q-1", "of": "2031-01-01T00:00:00.000Z", "prior": null, "at": "yesterday"}}
+  ]
+}

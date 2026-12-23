@@ -1477,6 +1477,7 @@ async function callTool(h, tool, answer, input = {}) {
 const STARTED = { result: { content: [{ type: 'text', text: 'session_x started' }] } }
 
 const LANE_START_TOOL = 'mcp__start-lane__start_lane' // the start-lane mod's start (mods/start-lane registers this name)
+const APP_START_TOOL = 'mcp__ccd_session__start_session' // the app's start, which start_lane calls
 for (const tool of ['mcp__ccd_session__start_session', LANE_START_TOOL, 'mcp__claude-code-remote__create_session']) {
   await test(`question box: a session that started a session is refused, with nothing running (${tool})`, async () => {
     const h = await start({ liveAgents: [], python: PYOK, env: { HOME: '/home/u' } })
@@ -1664,7 +1665,12 @@ async function attempt(h, tool, input = {}, agentId) {
   const verdict = await chain(h, 'tool.check', { tool, input, tool_use_id: e.tool_use_id, ...(agentId ? { agentId } : {}) }, async () => ({ decision: 'allow' }))
   if (verdict && verdict.decision === 'deny') return { refused: true, why: JSON.stringify(verdict) }
   let reached = false
-  const toolRuns = async () => { reached = true; return { result: { stdout: '', stderr: '', interrupted: false } } }
+  const ran = async () => { reached = true; return { result: { stdout: '', stderr: '', interrupted: false } } }
+  // h.innerStart: the start-lane mod runs inside start_lane's next() and calls the app's start_session through
+  // $.mcp.call, which the host raises as a second tool.call. The start happens only if that inner call reaches its tool.
+  const toolRuns = h.innerStart && tool === LANE_START_TOOL
+    ? () => chain(h, 'tool.call', { ...input, tool: APP_START_TOOL, tool_use_id: e.tool_use_id + '-inner' }, ran)
+    : ran
   try {
     const out = await chain(h, 'tool.call', e, toolRuns)
     return { refused: !reached, why: JSON.stringify(out ?? null) }
@@ -1908,6 +1914,21 @@ await test('usage brake override: an override for usage-brake lifts a refusal; n
   assert.ok(starts <= 3, `python starts for 3 refusals: ${starts}, want at most 3`)
   h.python = brakePy(true)
   expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 82% under an owner override for usage-brake')
+  // A one-act override: the first usage-brake ask is lifted, each later one is not. It covers one start_lane call, the
+  // inner start_session included, on a host that raises one and on a host that raises none.
+  for (const innerStart of [true, false]) {
+    const host = innerStart ? 'with an inner start_session call' : 'with no inner call'
+    const one = await brakeHost({ innerStart })
+    await measure(one, [win('seven_day', 85)])
+    let spent = false
+    one.python = argv => {
+      const lift = !spent && argv.join(' ').includes(BRAKE)
+      if (lift) spent = true
+      return brakePy(lift)(argv)
+    }
+    expectRuns(await attempt(one, LANE_START_TOOL), `start_lane at 85% under a one-act override, ${host}`)
+    expectRefused(await attempt(one, APP_START_TOOL), `a direct start_session after that start_lane, ${host}`)
+  }
 })
 
 // Each reading refuses every probe the reading below refuses, and at least one more. A row that refuses nothing new, or
@@ -4732,6 +4753,20 @@ await test('load brake: the owner\'s load-brake override lifts a Full refusal', 
   expectRuns(await attempt(h, LOAD_TOOLS[0]), 'start_session under the override')
   same(loadChecks(h).length, 1, 'load checks')
   assert.ok(log().some(f => f[1] === LOAD_TOOLS[0] && f[2] !== 'deny' && f.includes('load-brake')), 'the lifted start has no guard.log line, or one that says deny')
+  // A one-act override: a marker file makes the first take the only lift. It covers one start_lane call, the inner
+  // start_session included, on a host that raises one and on a host that raises none.
+  const once = marker => `def take(sid, agent, at, rule=None, **k):
+    if sid != "${ID}" or rule != "load-brake": return None
+    try: open("${marker}", "x").close()
+    except FileExistsError: return None
+    return override.LIFTED
+override.take = take`
+  for (const innerStart of [true, false]) {
+    const where = innerStart ? 'with an inner start_session call' : 'with no inner call'
+    const one = await host(FULL + '\n' + once('spent-' + innerStart), { innerStart })
+    expectRuns(await attempt(one, LANE_START_TOOL), `start_lane under a one-act override, ${where}`)
+    expectLoadRefused(await attempt(one, APP_START_TOOL), `a direct start_session after that start_lane, ${where}`)
+  }
 }))
 
 await test('load brake: a load read that fails lets the start run, with no second interpreter', () => withLoad(async ({ host }) => {

@@ -421,9 +421,10 @@ runs_are "$(gh_run ci success 2026-01-02 u1 push 1)"
 jobs_of 1 checks:success
 FAIL_EVENT=schedule t unknown a-failed-read-of-one-event-is-unknown-never-green
 RUN_EVENTS="push schedule workflow_dispatch" t green run-list-asks-once-for-each-event-events-json-judges
-rm -rf "$tmp/evt"; mkdir -p "$tmp/evt"; cp -R "$here/." "$tmp/evt/"
-jq '. + {"repository_dispatch": "head"}' "$here/events.json" > "$tmp/evt/events.json"
-ALARM_DIR="$tmp/evt" RUN_EVENTS="push repository_dispatch schedule workflow_dispatch" t green run-list-asks-for-an-event-the-events-file-adds
+rm -rf "$tmp/evt"; mkdir -p "$tmp/evt/actions/ci-alarm" "$tmp/evt/hooks"; cp -R "$here/." "$tmp/evt/actions/ci-alarm/"
+cp "$root/hooks/utf8_streams.py" "$tmp/evt/hooks/"
+jq '. + {"repository_dispatch": "head"}' "$here/events.json" > "$tmp/evt/actions/ci-alarm/events.json"
+ALARM_DIR="$tmp/evt/actions/ci-alarm" RUN_EVENTS="push repository_dispatch schedule workflow_dispatch" t green run-list-asks-for-an-event-the-events-file-adds
 
 # --- an old run of a non-schedule event is not judged once its push page is full and newer. The page is 100 pushes of pages; the checks push
 # that fell off it is green and sits above a checks dispatch from 2025 that fails. The page's oldest run is newer than the dispatch, so the

@@ -44,6 +44,9 @@ The "cases selected to run" count and the "case N of M" beat count the cases lef
 GUARD_SHARD, that count is the shard's share of the named cases, and a shard that holds none of them fails with
 `ran 0 cases`.
 
+A named GUARD_FAMILY whose every check skips on this system (a POSIX-only family on Windows) exits 77, the code
+of a test that could not run here, and not 1.
+
 GUARD_SECTION_DIR=<folder> reads the section files from that folder instead of tests/guard/. A folder with no
 section file, or with a set that lint/_guard_sections.py faults (two files that share a `# section <n>` number,
 or a name whose number disagrees with its header), stops the run before any case.
@@ -200,7 +203,7 @@ FAMILIES = {
     "lane-may-mark-ready": "a lane marks its own lane PR ready with --role lane --step <its step> <pr> --ready: allowed when the head is the step's branch, refused for another branch or an unreadable pull request; the --confirm rules pass or refuse as before",
     "lane-closes-after-records": "archive_session of a lane, on the remote tool and the desktop tool (mcp__ccd_session_mgmt__archive_session): refused while the lane's repo has an open pull request on its step slug, while a branch of the lane is ahead of its repo's default branch with no pull request, or when the lane's record cannot be read; session_id self is the calling session, and refused when it cannot be resolved",
     "lane-one-topic": "one lane, one topic: a send_message brief whose Topic differs from the lane's cs-topic, or names none, is refused; an older lane with no cs-topic is judged by its cs-step tags; a message without the marker passes unread",
-    "lane-step-dup":"one live session per step (part one): a create_session tagged cs-step:<slug>, or a send_message brief naming that step, is refused when another live session in the cs-repo carries the step, and names that session; a session an earlier create_session of the transcript started counts as live until an archive_session names it; an archived carrier, a near-miss step, a carrier in another repo, a target that carries the step, and a whole list read that finds none pass; a list read that is not whole, or cannot be read, is refused",
+    "lane-step-dup":"one live session per step (part one): a create_session tagged cs-step:<slug>, or a send_message brief naming that step, is refused when another live session in the cs-repo carries the step, and names that session; a session an earlier create_session of the transcript started counts as live until an archive_session names it; an archived carrier, a near-miss step, a carrier in another repo, and a whole list read that finds none pass; a brief to a target that carries the step passes unless the step lease refuses it, as it does while another session holds the lease; a list read that is not whole, or cannot be read, is refused",
     "lane-step-dup-pr": "one open lane pull request per step (part two): a create_session tagged cs-step:<slug>, or a brief naming it, is refused while an open pull request in the cs-repo has the slug as its head (lane/<slug> counts), and names that pull request; `continues #N` or `replaces #N` in the brief passes when #N is that open pull request; a closed or merged pull request, or one on another slug, passes; a pull request read that cannot run is refused; a lane start or lane brief with no `Prior work:` line is refused (rule spawn-searches-existing-builds)",
     "brief-ids-in-roster": "a lane start (a create_session that tags a lane, whatever its prompt opens with) or a send_message with a Grant or Lane brief line anywhere in it (after a markdown lead), or with a Brief, Triage brief or Batch runner brief line (the standing sessions), is refused when it names a bare session id, roster id or not, since a brief names a slug or a role and the lane looks the id up; an id with a backtick or a double quote on both sides passes. The check reads no roster, so a repo with none is judged the same",
     "target-id-in-roster": "a send_message whose target session_id is not in the sender's roster is refused: the roster is the live hat leases on origin (one ref per hat, each holding its lease record), plus the ids the sender's own transcript shows from list_sessions, get_session and create_session results tagged with its cs-repo; the refusal prints the lease rows. A target that a live lease names, or a listed id tagged with the sender's repo, passes. An override lifts it. With neither source readable it allows and prints one stderr line that says the roster is unknown",
@@ -295,6 +298,7 @@ if GUARD_FAMILY and GUARD_FAMILY not in FAMILIES:
              % (GUARD_FAMILY, ", ".join(sorted(FAMILIES))))
 # An opt-in family runs only when GUARD_FAMILY names it. An unfiltered run and every shard skip it, with one SKIP row
 # that gives the command which runs it, so its minutes of checks are never paid by a run that did not ask for them.
+CANNOT_RUN = 77  # the exit code of a test that could not run on this machine (lint/check_debt_retire.py reads it as unknown)
 OPT_IN = {"fixtureless": "GUARD_FAMILY=fixtureless python3 hooks/test_guard.py"}
 # Unset or exact: a deny or ask case passes only when its printed rule (the text before the reason's first ": ") is its
 # rule, and a case with no rule fails. report: the same report lines print, and no rule check fails a case.
@@ -1437,6 +1441,10 @@ def run_cases():
         say("GUARD_SECTIONS: every check of %s skips on this system (%d skipped, none ran), so this passes"
             % (", ".join(names), skipped))
         return 0
+    if fam and not ran and not failed and skipped:  # a named family whose every check skips here could not run here
+        say("test_guard: every check of GUARD_FAMILY=%s skips on this system (%d skipped, none ran): exit %d, could not run here"
+            % (fam, skipped, CANNOT_RUN))
+        return CANNOT_RUN
     if (mode or fam or only or GUARD_SHARD != (1, 1) or names is not None) and not ran:
         say("test_guard FAIL: ran 0 cases (GUARD_TESTS=%s, GUARD_FAMILY=%s, MUTATE_ONLY=%s, "
             "GUARD_SHARD=%d/%d matched none, or matched only skips: %d skipped)" % (

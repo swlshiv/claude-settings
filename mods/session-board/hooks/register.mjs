@@ -6,7 +6,7 @@ import {
   AGENTS_TIMEOUT_MS, GC_MS, GIT_IDLE_MS, GIT_TIMEOUT_MS, GRACE_MS, HEARTBEAT_MS, MAX_KEYS, MAX_PATH, MAX_POLLS, READ_BUDGET_MS,
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
-  BRAKE_PY, START_LOAD_PY, LOCAL_START_TOOLS, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
+  BRAKE_PY, START_LOAD_PY, LANE_START_TOOL, LOCAL_START_TOOLS, takeLanePass, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
   INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, matchCounts, intercomList, INTERCOM_STATES, activeText, byRepo, clockText, intercomClock, intercomLate, intercomState, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
   BRAKE_KEEPS_LINE, BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
@@ -31,6 +31,7 @@ let lastDetail = '' // the detail record as last written, without its stamp
 let board = null // { rows, band, note, now, hidden }
 let view = { id: null, detail: null } // id null: all-sessions view
 const bgTasks = new Set() // background command and workflow task ids seen to start and not yet seen to end
+const lanePasses = new Set() // start_lane events that cleared the brakes and still run (takeLanePass)
 let started = 0 // sessions this one started; kept in its start record (started:<id>) across a reload or restart
 let startedFor = '' // the id whose start record holds the count now; '' makes the next write store it
 let startedLoad = true // the bound id's start record is not read yet: true at each session start and after a resume
@@ -169,28 +170,35 @@ export function register(on) {
       // refuses a module that registers one event twice without a matcher, or passes $ to an inner function. Under the lowest
       // row it reads nothing and starts nothing. A refusal asks hooks/override.py in one python start, which also writes the
       // guard.log line, and still reaches the cleanup below. A failure here lets the call through.
-      try {
-        if (typeof usage === 'number' && usage >= brakeLowest(brake.rows)) {
-          const id = await ident($)
-          const live = brakeLevelAt(usageWindows, await $.clock.now())
-          const refusal = brakeRefusal(live.level, e.tool, e, id, e.agentId, brake.rows, live.name)
-          if (refusal) {
-            const verdict = await brakeLift($, id, e.agentId, e.tool, refusal.matched)
-            if (!verdict.lifted) return { deny: refusal.reason + (verdict.offer ? ' ' + verdict.offer : '') }
+      // One start_lane is checked once. The start_session it raises spends its pass and meets neither brake: a second check would
+      // spend a one-act override and refuse the lifted start.
+      if (!takeLanePass(lanePasses, e, next.origin)) {
+        try {
+          if (typeof usage === 'number' && usage >= brakeLowest(brake.rows)) {
+            const id = await ident($)
+            const live = brakeLevelAt(usageWindows, await $.clock.now())
+            const refusal = brakeRefusal(live.level, e.tool, e, id, e.agentId, brake.rows, live.name)
+            if (refusal) {
+              const verdict = await brakeLift($, id, e.agentId, e.tool, refusal.matched)
+              if (!verdict.lifted) return { deny: refusal.reason + (verdict.offer ? ' ' + verdict.offer : '') }
+            }
           }
-        }
-      } catch { /* a brake that fails refuses nothing */ }
-      // The load brake at a session start, after the usage brake and apart from its usage test (rule load-brake).
-      try {
-        if (LOCAL_START_TOOLS.includes(e.tool)) {
-          const deny = await startLoadRefusal($, await ident($), e.agentId, e.tool)
-          if (deny) return { deny }
-        }
-      } catch { /* a brake that fails refuses nothing */ }
+        } catch { /* a brake that fails refuses nothing */ }
+        // The load brake at a session start, after the usage brake and apart from its usage test (rule load-brake).
+        try {
+          if (LOCAL_START_TOOLS.includes(e.tool)) {
+            const deny = await startLoadRefusal($, await ident($), e.agentId, e.tool)
+            if (deny) return { deny }
+          }
+        } catch { /* a brake that fails refuses nothing */ }
+      }
+      if (e.tool === LANE_START_TOOL) lanePasses.add(e)
       let result
       try { result = await next(e) } catch (err) {
         if (e.tool === 'TaskStop') bgTasks.delete(goneTaskId(err))
         throw err
+      } finally {
+        lanePasses.delete(e) // a host that raised no inner call leaves no pass behind
       }
       const out = result && result.result
       const task = e.tool === 'Bash' ? out && out.backgroundTaskId : e.tool === 'Workflow' ? out && out.taskId : undefined

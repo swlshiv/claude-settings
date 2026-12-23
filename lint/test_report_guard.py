@@ -269,7 +269,8 @@ BLOCK_IMPORTS_CODE = (
 # The same run with subprocess.Popen refused, so a process start inside the hook fails the run instead of
 # passing silently. The cost case reads it (refuse_process).
 NO_PROCESS_CODE = (
-    "import runpy, subprocess, sys\n"
+    "import os, runpy, subprocess, sys\n"
+    "sys.path.insert(0, os.path.dirname(sys.argv[1]))\n"
     "def _refuse(*args, **kwargs):\n"
     "    raise RuntimeError('the hook tried to start a process: %r' % (args,))\n"
     "subprocess.Popen = _refuse\n"
@@ -302,7 +303,8 @@ def run_guard(guard, hook, raw_stdin=None, env=None, block=(), refuse_process=Fa
 # imported. The hook's own output comes first, and the PROBE line last.
 GUARD_FAMILY = ("guard", "decision_watch", "ste_lint")
 IMPORT_PROBE = (
-    "import json, runpy, sys\n"
+    "import json, os, runpy, sys\n"
+    "sys.path.insert(0, os.path.dirname(sys.argv[1]))\n"
     "try:\n"
     "    runpy.run_path(sys.argv[1], run_name='__main__')\n"
     "except SystemExit:\n"
@@ -3021,6 +3023,18 @@ class UnstartedItemsTests(unittest.TestCase):
         self.assertEqual([row for row in gl_lines(config) or [] if "keep-going" in row], [])
 
 
+# The closing tag of a report refusal: the guard.log rule id of each check that refused, in reason order, each once. It
+# stands last, or just before CORRECTION_TAIL. Its first word must be no order word of RG.session_wording ("check" is one).
+CLOSING_TAG_RE = re.compile(r" \(refused by: ([a-z0-9-]+(?:, [a-z0-9-]+)*)\)\Z")
+
+
+def closing_tag_ids(reason):
+    """The ids of the closing tag of refusal text `reason`, or [] when it ends with no tag."""
+    body = reason[:-len(CORRECTION_TAIL)].rstrip() if reason.endswith(CORRECTION_TAIL) else reason
+    tag = CLOSING_TAG_RE.search(body)
+    return tag.group(1).split(", ") if tag else []
+
+
 class NoResendTests(unittest.TestCase):
     """A report guard never makes a session send its whole report twice (roadmap c101)."""
 
@@ -3047,20 +3061,22 @@ class NoResendTests(unittest.TestCase):
     def test_nr_each_refusal_carries_the_correction_tail(self):
         rows = [
             # Catches: the label-word refusal lacks the correction tail.
-            ("label words", "> **Done** fixed it in abc123\n> **Next** none", ()),
+            ("label words", "> **Done** fixed it in abc123\n> **Next** none", (), ["report-shape"]),
             # Catches: the model-name refusal lacks the correction tail.
             ("model names", "> **Done** BUILT the guard, PR #5\n> **Next** Unstarted: none",
-             (self.BUILDER,)),
+             (self.BUILDER,), ["model-name"]),
             # Catches: the Unstarted refusal lacks the correction tail.
             ("Unstarted line", "> **Done** BUILT the guard, PR #5 (builder sonnet)\n> **Next** merge",
-             (self.BUILDER,)),
+             (self.BUILDER,), ["unstarted"]),
             # Catches: the cite-gloss refusal lacks the correction tail.
-            ("cite gloss", "Per D12.\n\n> **Done** BUILT guard, PR #5\n> **Next** none", ()),
+            ("cite gloss", "Per D12.\n\n> **Done** BUILT guard, PR #5\n> **Next** none", (),
+             ["speak-cite-id-plus-gloss"]),
             # Catches: a joined refusal lacks the correction tail.
-            ("label words and cite gloss", "Per D12.\n\n> **Done** fixed it\n> **Next** none", ()),
+            ("label words and cite gloss", "Per D12.\n\n> **Done** fixed it\n> **Next** none", (),
+             ["report-shape", "speak-cite-id-plus-gloss"]),
         ]
         self.assertTrue(CORRECTION_TAIL, "report_guard holds no shared CORRECTION_TAIL constant")
-        for name, reply, spawns in rows:
+        for name, reply, spawns, ids in rows:
             with self.subTest(refusal=name):
                 out = self.verdict(reply, spawns)
                 self.assertEqual(out["decision"], "block")
@@ -3068,8 +3084,7 @@ class NoResendTests(unittest.TestCase):
                 self.assertIn("decision guard-remedy-not-to-owner", reason)
                 self.assertNotIn("send the report now", reason)
                 self.assertIn(CORRECTION_TAIL, out["reason"], "the refusal lacks the shared correction tail")
-                self.assertEqual(reason.count("rule reports-order-of-labels"), 1)
-                self.assertIn("rule reports-order-of-labels", reason)
+                self.assertEqual(closing_tag_ids(out["reason"]), ids, "the closing tag does not name the checks")
 
     def test_nr_missing_report_block_keeps_the_reply(self):
         out = self.verdict("All done.")
@@ -3131,7 +3146,7 @@ class RewriteAfterMissingReportTests(unittest.TestCase):
         self.assertEqual(out["decision"], "block")
         self.assertIn("Unstarted guard", out["reason"])
         self.assertIn("decision guard-remedy-not-to-owner", out["reason"])
-        self.assertIn("rule reports-order-of-labels", out["reason"])
+        self.assertEqual(closing_tag_ids(out["reason"]), ["unstarted"], "the closing tag does not name the check")
 
     def turn_records(self, replies):
         """One turn's transcript: a builder spawn, a commit, then each reply in order, all in one file."""
