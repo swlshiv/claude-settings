@@ -43,7 +43,7 @@ A replay of 20 single-lane changes in each of the eight repos (2026-12-21, unche
 - home's `select` is `tools/tests-for.mjs` (`HOME_SELECT` on main).
 - Seconds per suite are not measured.
 
-Step 1, partial (2026-12-23, `select` alone, a subagent's figures from main at `e79ef8e91de`). Its rules differ from the table above, so the two do not compare.
+Step 1, partial (2026-12-23, `select` alone, an agent's figures from main at `e79ef8e91de`). Its rules differ from the table above, so the two do not compare.
 
 | Repo | Changes that skip a test | Test-file runs skipped over 20 changes |
 |---|---|---|
