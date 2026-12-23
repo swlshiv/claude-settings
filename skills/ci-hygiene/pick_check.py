@@ -4,16 +4,18 @@
     python3 skills/ci-hygiene/pick_check.py --root <repo> [--profile NAME | --profile-file JSON] [--count 20]
 
 It reads the newest `--count` changes of origin's default branch and runs the profile's `select` once per
-changed file that is not `.md`. The profile is a replay profile of hooks/mutate_guard.py. It writes no file.
-Run it on a checkout that holds origin's default branch. Progress goes to stderr.
+changed file that is not `.md`, several runs at once. The profile is a replay profile of hooks/mutate_guard.py.
+It writes no file. Run it on a checkout that holds origin's default branch. Progress goes to stderr.
 Exit 0: a complete report. Exit 1: a select failed or a listed test is missing. Exit 2: the report could not
-be read. A non-zero exit is unknown, never a pass.
+be read. A non-zero exit is never a pass. A `missing-test` line is a real finding. Any other non-zero exit
+is unknown.
 """
 import argparse
 import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True  # the check writes no file
 # The skill folder is a link into the checkout, so the hooks sit beside its real path.
@@ -24,6 +26,7 @@ import mutate_shared  # noqa: E402
 
 BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
+MOST_SELECTS = 8  # the most selects at once: each is a process of its own, on a computer other sessions share
 
 
 class Unread(Exception):
@@ -111,37 +114,43 @@ def report(args):
     if not every:
         raise Unread("no tracked file matches the profile's `tests`")
     picks, failed, failed_paths, missing = {}, [], set(), set()  # picks: path -> its tests, or None when the path runs every test
-    for number, change in enumerate(history, 1):
-        print("change %d of %d" % (number, len(history)), file=sys.stderr, flush=True)
-        for path in change:
-            if path in picks:
-                continue
-            answers = {}  # parts that share one select command share its one run
-            chosen, covered, broken = set(), False, False
-            for part in parts:
-                command = tuple(part["select"])
-                if command not in answers:
-                    answers[command] = select(args.root, command, path)
-                    if answers[command][1]:
-                        failed.append("select-failed: %s %s" % (path, answers[command][1]))
-                        failed_paths.add(path)
-                lines, why = answers[command]
-                if why:
-                    broken = True
+    runs = dict.fromkeys((tuple(part["select"]), path) for change in history for path in change for part in parts)
+    pool = ThreadPoolExecutor(min(mutate_shared.job_count(), MOST_SELECTS))
+    try:
+        selected = {run: pool.submit(select, args.root, *run) for run in runs}
+        for number, change in enumerate(history, 1):
+            print("change %d of %d" % (number, len(history)), file=sys.stderr, flush=True)
+            for path in change:
+                if path in picks:
                     continue
-                for line in lines:
-                    suite = mutate_shared.split_suite(line)[0]
-                    if not re.search(part["tests"], suite):
+                answers = {}  # parts that share one select command share its one run
+                chosen, covered, broken = set(), False, False
+                for part in parts:
+                    command = tuple(part["select"])
+                    if command not in answers:
+                        answers[command] = selected[command, path].result()
+                        if answers[command][1]:
+                            failed.append("select-failed: %s %s" % (path, answers[command][1]))
+                            failed_paths.add(path)
+                    lines, why = answers[command]
+                    if why:
+                        broken = True
                         continue
-                    if not os.path.isfile(os.path.join(args.root, suite)):
-                        missing.add("missing-test: %s: %s" % (path, line))
-                    elif is_test(part, suite):
-                        chosen.add(suite)
-                        covered = True
-            if any(is_test(part, path) for part in parts):
-                chosen.add(path)
-                covered = True
-            picks[path] = chosen & every if covered and not broken else None
+                    for line in lines:
+                        suite = mutate_shared.split_suite(line)[0]
+                        if not re.search(part["tests"], suite):
+                            continue
+                        if not os.path.isfile(os.path.join(args.root, suite)):
+                            missing.add("missing-test: %s: %s" % (path, line))
+                        elif is_test(part, suite):
+                            chosen.add(suite)
+                            covered = True
+                if any(is_test(part, path) for part in parts):
+                    chosen.add(path)
+                    covered = True
+                picks[path] = chosen & every if covered and not broken else None
+    finally:
+        pool.shutdown(cancel_futures=True)  # a failed read or Ctrl-C starts no queued select
     out = ["changes: %d" % len(history)]
     if not failed:  # a failed select leaves the score unknown
         skips = sum(1 for change in history
