@@ -118,7 +118,7 @@ Unread = narration.Unread
 # SHARE, the percent of a list's strings that another file's list must hold. At 75, 18 lists more read as copies, 6 of 8 and 9 of 12
 # lists; 2 of 10 sampled are real (the shell names of `FG_INTERPRETERS` in hooks/guard_stream.py), the rest share a vocabulary by chance:
 # modal verbs (`_MODALS` in lint/_clause.py), environment variable names (the `env.update` call of hooks/test_daily_note.py). At 85, 49 lists drop out; 6 of 10 sampled are real,
-# a copy that drifted by one string, such as a 5 of 6 list of merge options (the `argv` of a review round case in merge/test_merge_review_rounds.py against
+# a copy that drifted by one string, such as a 5 of 6 list of merge options (the `argv` of a review log test at the time of the sweep, against
 # `MERGE_OPTIONS` in hooks/merge_options.py). 80 is the highest value that still reads a 5 of 6 copy as one; the step below it adds mostly chance overlap.
 SHARE = 80
 # FLOOR, the fewest strings a list holds to be judged, as a copy or as a home. At 5, the lists judged grow from 1437 to 3382 and 367 more
