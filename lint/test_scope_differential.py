@@ -1044,9 +1044,10 @@ class DiffModeLeg(unittest.TestCase):
     def test_a_records_only_delta_after_a_green_head_skips_its_suites(self):
         # F3: the records-only skip is computed only off SCOPE_FILES, after a green head; a head that loses it runs more, and one that
         # gains it skips a delta it should not.
-        base, head = leg_outputs(dict(paths=["docs/records.md"], green=["bin/ci-job"]))
-        self.assertEqual(base["records_only_skip"], "true", "the base skips a records-only delta after a green head")
-        self.assert_no_difference(base, head, "records-only delta after a green head", ["docs/records.md"])
+        base, head = leg_outputs(dict(paths=["lib/delta.py"], green=["bin/ci-job", "lib/delta.py"], contents={"lib/delta.py": "X = 1  # new\n"},
+                                      green_contents={"lib/delta.py": "X = 1  # old\n"}))
+        self.assertEqual(base["records_only_skip"], "true", "the base skips a comment-only delta after a green head")
+        self.assert_no_difference(base, head, "comment-only delta after a green head", ["lib/delta.py"])
 
     def test_a_records_only_skip_refuses_a_code_path_in_the_delta(self):
         # F3: a delta with a path that is not records or comment-only keeps every flag on.

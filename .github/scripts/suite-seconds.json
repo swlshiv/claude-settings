@@ -58,7 +58,6 @@
   "hooks/test_handoff_wave2.py": {"s": 201},
   "merge/test_merge.py::CancelledProofReadsLiveHead": {"s": 157},
   "merge/test_merge.py::LocalConfirmNeedsProof": {"s": 155},
-  "merge/test_merge.py::PageOnlyRecordCarry": {"s": 142},
   "merge/test_merge.py::RestRoutes": {"s": 138},
   "hooks/test_reply_judge.py": {"s": 127},
   "merge/test_merge.py::SupersededRuns": {"s": 115},
