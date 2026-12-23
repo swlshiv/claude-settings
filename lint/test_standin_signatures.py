@@ -457,6 +457,9 @@ class MethodTests(unittest.TestCase):
                          "want only fake_need flagged; a keyword-only parameter with a default is clean")
         self.assertEqual(required_of(findings), [("fake_need", "required", "timeout")],
                          "want kind required and the parameter name timeout")
+        passed = git_product('_git(repo, ["log"], timeout=30)')
+        clean, _ = judge(self, want, "kwonly_passed", passed, {"test_merge.py": tests})
+        self.assertEqual(clean, [], "want no finding when the call passes the required keyword-only timeout by name")
 
     def test_a_required_parameter_every_call_passes_or_may_pass_is_clean(self):
         want = "no finding when every product call passes timeout, when a call unpacks, or when no call is by name"
@@ -475,6 +478,10 @@ class MethodTests(unittest.TestCase):
             with self.subTest(variant):
                 findings, _ = judge(self, want, variant, product, {"test_merge.py": tests})
                 self.assertEqual(findings, [], "want no finding for %s" % variant)
+        posonly = git_tests(("fake_posonly", "repo, args, timeout, /, **kwargs"))
+        findings, _ = judge(self, want, "posonly", clean["keyword"], {"test_merge.py": posonly})
+        self.assertEqual(required_of(findings), [("fake_posonly", "required", "timeout")],
+                         "want timeout flagged: a keyword cannot fill a positional-only parameter")
 
     def test_one_call_that_omits_a_required_parameter_is_a_finding(self):
         want = "a stand-in that requires timeout is flagged when one product call passes it and another does not"
