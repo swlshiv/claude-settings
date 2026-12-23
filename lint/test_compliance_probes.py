@@ -2141,8 +2141,8 @@ class ChildCi(unittest.TestCase):
             repo = self.shell_base('if [ "$EVENT" = pull_request ]; then git diff "$BASE" HEAD; fi',
                                    more="      - run: npm test\n")
             self.judge(repo, 0, "in shape", queue_ready="pass")
-        with self.subTest(case="an else that runs the full test"):
-            repo = self.shell_base('if [ -n "$BASE" ]; then npx jest --changedSince="$BASE"; else npm test; fi')
+        with self.subTest(case="an else that runs the same test in full"):
+            repo = self.shell_base('if [ -n "$BASE" ]; then npx jest --changedSince="$BASE"; else npx jest; fi')
             self.judge(repo, 0, "in shape", queue_ready="pass")
         with self.subTest(case="GITHUB_BASE_REF only when set"):
             run = ('      - run: |\n          if [ -n "$GITHUB_BASE_REF" ]; then\n'
@@ -2161,6 +2161,9 @@ class ChildCi(unittest.TestCase):
                  'if [ "$EVENT" = pull_request ]; then npx jest --changedSince="$BASE"; fi'),
                 # No command in the guard reads the base, so this one is expected to read unknown already.
                 ("the guard wraps a test that names no base", 'if [ -n "$BASE" ]; then npm test; fi'),
+                # The probe cannot know that `npm test` runs all that the guarded command would.
+                ("an else that runs another test command",
+                 'if [ -n "$BASE" ]; then npx jest --changedSince="$BASE"; else npm test; fi'),
                 ("a variable made from the base, read outside the guard",
                  '[ -n "$BASE" ] && RANGE="$BASE...HEAD"\ngit diff --name-only $RANGE')):
             with self.subTest(case=case):
