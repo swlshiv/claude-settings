@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          ref: FULL_SHA
+          ref: 6a431635acc0de39086d0b084a8bc36eeadb1126
           fetch-depth: 0
           persist-credentials: false
 
