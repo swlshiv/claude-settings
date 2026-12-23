@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T06:30:09-06:00",
+ "id": "pinned-live-folder-removed-under-running-tools",
+ "title": "A pinned live folder is removed while tools started from it still run",
+ "why": "A queued run lost its hang stop because the folder it started from was gone.",
+ "note": "/Users/shivinate/Developer/claude-settings-live-5dcb6f862fae was removed; a compile-queue run that had waited on the load brake then printed its hang stop off (no bin/verdict there). The folder is replaced on each stable move, about every merge, and long load-brake waits make this likely again. Who removed it was not traced.",
+ "source": "Grants-list lane (local_4a1b912b), 06:29 CST Dec 23; lane report, not rechecked by triage."
+}

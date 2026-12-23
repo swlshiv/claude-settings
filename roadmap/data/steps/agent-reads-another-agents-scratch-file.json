@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T06:30:09-06:00",
+ "id": "agent-reads-another-agents-scratch-file",
+ "title": "An agent can read another agent's scratch file for a PR body",
+ "why": "PR 5508 had a wrong body for a short time.",
+ "note": "gh pr create --body-file read another agent's scratchpad file. The guard scratchpad-owner refuses the write, but nothing refuses the read. The body is corrected.",
+ "source": "Grants-list lane (local_4a1b912b), 06:29 CST Dec 23; lane report, not rechecked by triage."
+}
