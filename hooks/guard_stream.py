@@ -2257,7 +2257,7 @@ FG_BACKGROUND_REASON = (
     "background command or agent that is still running. A long foreground call holds the session still, so no "
     "notice from that work can be read until it ends (decision fg-bash-while-bg, owner, 2026-11-16 13:47 CST). "
     "Remedy: rerun it with run_in_background and it is allowed. Read its result when its notice arrives. "
-    "A quick read stays in the foreground."
+    "A quick call stays in the foreground: when it is quick, drop its timeout to 60000 ms or less, or omit it."
 )
 
 

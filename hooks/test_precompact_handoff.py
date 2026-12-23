@@ -15,6 +15,8 @@ extension-less-plus-`.cmd`-shim trick `put_shim` uses in merge/test_merge.py, ne
 Windows `shutil.which` never matches an extension-less script). The fake only records that
 it ran -- this spec never calls it, so any record at all is the defect.
 """
+import ast
+import collections
 import datetime
 import importlib.util
 import json
@@ -170,7 +172,7 @@ class Case(object):
         # it through extra_env, so no other case inherits the run's own id.
         for name in ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_CODE_REMOTE",
                      "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "CLAUDE_CODE_ENTRYPOINT",
-                     "CLAUDE_CODE_REMOTE_SESSION_ID"):
+                     "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
             env.pop(name, None)
         env["CLAUDE_CONFIG_DIR"] = self.cfg
         env["PATH"] = self.bin + os.pathsep + env.get("PATH", "")
@@ -726,6 +728,174 @@ def case_reorient_ok_names_prompt_and_digest():
               c.handoff_path() not in out, "stdout: %r" % out[:300])
     finally:
         c.cleanup()
+
+
+def held_lines(proc):
+    """The "you hold" lines a reorient printed."""
+    return [line.strip() for line in (proc.stdout or "").splitlines() if "you hold `" in line]
+
+
+held_line = lease_fixture.held_line
+
+
+def make_origin(c):
+    """A bare repo as the case checkout's origin, where a compaction reads the hat records."""
+    bare = os.path.join(c.root, "origin.git")
+    os.makedirs(bare)
+    _git(bare, "init", "-q", "--bare")
+    _git(bare, "config", "user.email", "t@example.com")
+    _git(bare, "config", "user.name", "t")
+    _git(c.repo, "remote", "add", "origin", bare)
+    return bare
+
+
+def put_origin_lease(bare, hat, text):
+    """The hat's lease branch on the origin `bare`, holding the record `text`. The checkout gets no tracking ref."""
+    sha = _git(bare, "commit-tree", lease_fixture.EMPTY_TREE, "-m", text).stdout.strip()
+    _git(bare, "update-ref", "refs/heads/lease/" + hat, sha)
+
+
+def lease_command(c, *args):
+    """hooks/lease.py as the session runs it, on the case checkout's origin."""
+    proc = subprocess.run([sys.executable, os.path.join(HERE, "lease.py")] + list(args) + ["--repo-dir", c.repo],
+                          capture_output=True, text=True, env=c.env(), cwd=c.repo)
+    return proc.returncode, proc.stdout + proc.stderr
+
+
+def tracked_record(c, hat):
+    """The record the checkout's tracking ref of the hat holds, or "" when it has no such ref."""
+    proc = subprocess.run(["git", "-C", c.repo, "log", "-1", "--format=%B", lease_fixture.lease_ref(hat)],
+                          capture_output=True, text=True)
+    return proc.stdout if proc.returncode == 0 else ""
+
+
+def case_reorient_tells_a_hat_holder_to_take_again():
+    """After a compaction, a session that holds a hat lease on origin reads one line that says to take it again, whether
+    or not a digest was written. A session that holds none reads none, and so does one whose origin cannot be read."""
+    for hat in ("coordinator", "triage", "consultant", "batch-runner"):
+        c = Case("held_%s" % hat)
+        try:
+            other = "triage" if hat != "triage" else "coordinator"
+            bare = make_origin(c)
+            put_origin_lease(bare, hat, lease_fixture.lease_text(hat, c.session_id))
+            put_origin_lease(bare, other, lease_fixture.lease_text(other, "sess-other-holder"))
+            proc = c.run_reorient()  # no state file: the digest-missing message
+            check("held hat (%s, no digest): one take line for it" % hat,
+                  held_lines(proc) == [held_line(hat)] and proc.returncode == 0, "stdout: %r" % (proc.stdout or "")[-300:])
+            tpath = os.path.join(c.root, "transcript.jsonl")
+            write_transcript(tpath, [transcript_line("user", [{"type": "text", "text": "hello"}])])
+            c.run_precompact(tpath)
+            proc = c.run_reorient()
+            check("held hat (%s, digest): one take line for it" % hat,
+                  c.digest_path() in proc.stdout and held_lines(proc) == [held_line(hat)],
+                  "stdout: %r" % (proc.stdout or "")[-300:])
+        finally:
+            c.cleanup()
+    for name, label, text in (
+            ("held_other", "another session holds it", lease_fixture.lease_text("coordinator", "sess-other-holder")),
+            ("held_released", "the lease was given back", lease_fixture.released_text("coordinator")),
+            ("held_none", "no lease", None)):
+        c = Case(name)
+        try:
+            bare = make_origin(c)
+            if text:
+                put_origin_lease(bare, "coordinator", text)
+            proc = c.run_reorient()
+            check("held hat (%s): no take line" % label,
+                  held_lines(proc) == [] and c.prompt_path() in proc.stdout, "stdout: %r" % (proc.stdout or "")[-300:])
+        finally:
+            c.cleanup()
+    c = Case("held_real")
+    try:
+        make_origin(c)
+        code, out = lease_command(c, "take", "coordinator", "--holder", c.session_id)
+        check("held hat (real take): scope: the take landed and wrote no tracking ref",
+              code == 0 and tracked_record(c, "coordinator") == "", "take: %d %r" % (code, out[:300]))
+        proc = c.run_reorient()
+        check("held hat (real take): one take line though no ref was fetched",
+              held_lines(proc) == [held_line("coordinator")], "stdout: %r" % (proc.stdout or "")[-300:])
+        _git(c.repo, "fetch", "-q", "origin", "refs/heads/lease/coordinator:" + lease_fixture.lease_ref("coordinator"))
+        code, out = lease_command(c, "give", "coordinator", "--holder", c.session_id)
+        check("held hat (given back): scope: the give landed and the tracking ref still names the holder",
+              code == 0 and "holder: " + c.session_id in tracked_record(c, "coordinator"), "give: %d %r" % (code, out[:300]))
+        proc = c.run_reorient()
+        check("held hat (given back, stale tracking ref): no take line",
+              held_lines(proc) == [] and c.prompt_path() in proc.stdout, "stdout: %r" % (proc.stdout or "")[-300:])
+    finally:
+        c.cleanup()
+    c = Case("held_unreadable")
+    try:
+        bare = make_origin(c)
+        put_lease(c, "coordinator", lease_fixture.lease_text("coordinator", c.session_id))  # a fetched ref that names it
+        _git(c.repo, "remote", "set-url", "origin", bare + "-gone")
+        check("held hat (unreadable origin): scope: the stale tracking ref names the holder",
+              "holder: " + c.session_id in tracked_record(c, "coordinator"), "no tracking record")
+        proc = c.run_reorient()
+        check("held hat (unreadable origin): no take line, and the reorient message still prints",
+              held_lines(proc) == [] and proc.returncode == 0 and c.prompt_path() in proc.stdout,
+              "stdout: %r stderr: %r" % (proc.stdout, proc.stderr[-300:]))
+    finally:
+        c.cleanup()
+
+
+def git_starts(c, source):
+    """(the finished reorient, Counter of the git subcommands it started) for a SessionStart of this `source`."""
+    wrapper = os.path.join(c.root, "audit.py")
+    log = os.path.join(c.root, "audit.log")
+    put(wrapper, AUDIT_WRAPPER)
+    put(log, "")
+    env = dict(c.env(), OWNER_WAITS_AUDIT_LOG=log)
+    proc = subprocess.run([sys.executable, wrapper, MODULE, "--reorient"],
+                          input=json.dumps(c.reorient_payload(source=source)),
+                          capture_output=True, text=True, env=env, cwd=c.repo)
+    starts = collections.Counter()
+    for line in read_text(log).splitlines():
+        event, _, argv = line.partition(" ")
+        if event != "subprocess.Popen":
+            continue
+        argv = ast.literal_eval(argv)
+        if os.path.basename(argv[0]).split(".")[0] == "git":
+            rest = argv[1:]
+            while rest[:1] in (["-C"], ["-c"]):
+                rest = rest[2:]
+            starts[rest[0]] += 1
+    return proc, starts
+
+
+def case_reorient_held_hat_git_starts():
+    """What a compaction adds in git starts over the same reorient of another source, per decision lease: one ls-remote,
+    then one fetch and one log for each hat whose lease ref origin holds (git 2.41 or newer); a failed read adds at most one
+    `git remote`."""
+    hats = ("coordinator", "triage", "consultant", "batch-runner")
+    full = dict({hat: lease_fixture.lease_text(hat, "sess-other-holder") for hat in hats},
+                coordinator=lease_fixture.lease_text("coordinator", "sess-held_starts_full"))
+    for name, label, leases, unreadable, want in (
+            ("held_starts_full", "a ref for each of the four hats", full, False, {"ls-remote": 1, "fetch": 4, "log": 4}),
+            ("held_starts_one", "one ref", {"coordinator": lease_fixture.lease_text("coordinator", "sess-held_starts_one")},
+             False, {"ls-remote": 1, "fetch": 1, "log": 1}),
+            ("held_starts_none", "no ref", {}, False, {"ls-remote": 1}),
+            ("held_starts_failed", "a failed read", {}, True, {"ls-remote": 1})):
+        c = Case(name)
+        try:
+            bare = make_origin(c)
+            for hat, text in leases.items():
+                put_origin_lease(bare, hat, text)
+            if unreadable:
+                _git(c.repo, "remote", "set-url", "origin", bare + "-gone")
+            c.run_reorient()  # the first run may do one-time work
+            _, plain = git_starts(c, "resume")
+            proc, compact = git_starts(c, "compact")
+            want_lines = [held_line("coordinator")] if leases else []
+            check("held hat git starts (%s): scope: the counted runs" % label,
+                  held_lines(proc) == want_lines and c.prompt_path() in proc.stdout,
+                  "stdout: %r" % (proc.stdout or "")[-300:])
+            added, dropped = dict(compact - plain), dict(plain - compact)
+            if unreadable and added.get("remote") == 1:  # decision lease bounds it from above
+                del added["remote"]
+            check("held hat git starts (%s): a compaction adds %r" % (label, want),
+                  added == want and not dropped, "added: %r dropped: %r" % (added, dropped))
+        finally:
+            c.cleanup()
 
 
 def case_reorient_no_state_says_digest_missing():
@@ -5617,6 +5787,8 @@ def main() -> int:
     case_precompact_writes_digest_and_state()
     case_precompact_error_is_ok_false()
     case_reorient_ok_names_prompt_and_digest()
+    case_reorient_tells_a_hat_holder_to_take_again()
+    case_reorient_held_hat_git_starts()
     case_reorient_no_state_says_digest_missing()
     case_reorient_failed_state_says_digest_missing()
     case_settings_json()
