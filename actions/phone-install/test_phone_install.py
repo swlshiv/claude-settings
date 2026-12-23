@@ -799,5 +799,33 @@ class ActionWiring(unittest.TestCase):
                 self.assertEqual(done.returncode == 0, ok, done.stdout + done.stderr)
 
 
+    def test_the_last_step_runs_the_tool_in_the_mode_check_names(self):
+        block = steps()[self.INSTALL].split("run: |\n", 1)[1]
+        for check, mode in (("false", ["--ipa", "a b.ipa"]), ("true", ["--check"])):
+            with self.subTest(check=check):
+                temp = Path(tempfile.mkdtemp(dir=RUN_FOLDER))
+                stub = temp / "phone-install" / "bin" / "python"
+                stub.parent.mkdir(parents=True)
+                # The stub prints one argument per line and exits 7, so the step's exit is the tool's.
+                stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 7\n', encoding="utf-8")
+                stub.chmod(0o755)
+                done = subprocess.run(
+                    ["bash", "-e", "-c", textwrap.dedent(block)],
+                    env={
+                        **os.environ,
+                        "RUNNER_TEMP": str(temp),
+                        "CHECK": check,
+                        "HOST": HOST,
+                        "IPA": "a b.ipa" if check == "false" else "",
+                        "TOOL": "the-tool.py",
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(done.returncode, 7, done.stderr)
+                self.assertEqual(done.stdout.splitlines(), ["the-tool.py", "--host", HOST, *mode])
+
+
 if __name__ == "__main__":
     unittest.main()
