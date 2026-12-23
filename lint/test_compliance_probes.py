@@ -6229,8 +6229,7 @@ class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
     def test_a_checkout_behind_origin_main_is_unknown_and_one_ahead_is_judged(self):
         repo = self.child()
         repo.branch("newer")
-        for rel in ("src/b.py", "src/c.py"):
-            repo.write(rel).commit()
+        read_by_hand(repo.write("src/b.py").commit())  # two commits: a source file, then the reading of it
         repo.git("push", "-q", "origin", "newer:main")
         code, lines, _ = self.strict(repo)  # control: HEAD holds all of origin/main
         self.assertEqual((code, len(lines)), (0, 1), lines)
@@ -6262,7 +6261,7 @@ class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
         parent = subprocess.run(["git", "-C", CHECKOUT, "rev-parse", "HEAD"], capture_output=True, text=True)
         named = parent.stdout.strip()[:7] if parent.returncode == 0 else "unknown"  # a red-run copy is no git checkout
         repo = self.child()
-        repo.write("src/b.py").commit()
+        read_by_hand(repo.write("src/b.py").commit())
         for stubs in ({}, {"slugs": ("slugs: out - 1 slug\n", 1)}):
             with self.subTest(stubs=sorted(stubs)):
                 lines = self.strict(repo, **stubs)[1]
