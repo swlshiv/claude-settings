@@ -15,17 +15,20 @@ From the GitHub REST jobs API: the checkout step takes 27 to 62 s per job. A PR 
 These read history, so they stay at `fetch-depth: 0`, each with its reader named in a comment:
 
 - `scope`: `ci-scope.sh` runs `git merge-base --is-ancestor` and `git diff` over the push base, the PR head and the last green head (lines 44-45 and 293 of the script). `green-head.sh` only calls `gh api` and reads no history.
-- `checks-2`: `lint/test_stale_cites.py` reads evidence commits of the checkout with `git cat-file` and `git show` (`known_commit`, and its rows at lines 2849-2851 and 2879-2882), and skips each row on a shallow clone.
 - `checks`: the base..HEAD range, and the roadmap and stable refs.
+- `checks-2`: `lint/test_ruled_store.py` `assertReplayFlags` reads old commits of the checkout with `git cat-file --batch`, and skips a case when a commit is missing (line 2594).
 - `checks-3`: `find_time_pinned.py` reads `origin/$BASE_REF`, and `lint/test_scope_differential.py` exports the base commit and reads the commit messages since it.
+- `checks-5`: no reader is named in its comment. Its suites, `lint/test_ci_job.py` and `lint/test_compliance_probes.py`, build their own fixture repos. Whether it needs depth 0 is unmeasured.
+- `checks-6`: `lint/test_stale_cites.py` `known_commit` reads evidence commits with `git cat-file -e` (line 3152) and `git show` (line 3222). It skips a row when the clone is shallow (lines 3188-3190 and 3219-3220).
+- `checks-8`: `lint/test_touched_tests.py` `git_blob` reads old commits' blobs with `git show` (line 2391), and skips a case when the commit is missing.
 - `checks-debt-retire`: `git archive` and `check_debt_retire.py` read `origin/$BASE_REF` and the PR head.
 - `mutation-report`: the action diffs the PR base.
 - `stable.yml` move job: `actions/stable-mover/run.sh` tests ancestry between the head, stable and main.
 - `lane-touched-tests.yml` keeps its own depth 50. Its `run` job fetches the history only when its file list holds `lint/test_scope_differential.py`, which refuses a shallow checkout.
 
-## What was cut
+## The count
 
-`checks.yml` has 53 checkouts. Before this change 47 were at depth 0 and 6 were at the default depth (`nightly-skip`, `push-skip`, `checks-shoot`, the page job, `all-jobs-passed` and `ci-done`, so this change left them alone). The change cut 41 of the 47, and 6 stay at depth 0. The 41 run suites over the head tree and now keep the default depth. A suite that builds its own fixture repo reads that repo, not the checkout's history.
+`checks.yml` has one checkout in each job. Depth 0 is set by `fetch-depth: 0` in `.github/workflows/checks.yml`, and the list above names the job that keeps it. Every other job keeps the default depth. A suite that builds its own fixture repo reads that repo, not the checkout's history.
 
 A green run does not prove a suite free of history reads. A suite that skips its rows on a shallow clone, as `lint/test_stale_cites.py` does, stays green on the default depth with its rows skipped. The cut therefore rests on reading each suite for history reads and for shallow-clone skips, and the PR run only catches a suite that fails on a shallow clone. The fix for a reader found later is to name it and restore depth 0, never to weaken the test.
 
