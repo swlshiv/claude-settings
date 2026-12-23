@@ -2021,6 +2021,21 @@ class GuardShardParts(unittest.TestCase):
         self.assertEqual((split.rc, last_line(split)), (0, last_line(single)),
                          "the parent's summary is not the one-process summary")
 
+    def test_each_log_check_starts_the_hook_clock_anew(self):
+        # A stand-in guard_merge holds a load start an hour old, and each check puts it back there.
+        head = ('import types\n'
+                'clock = sys.modules["guard_merge"] = types.ModuleType("guard_merge")\n'
+                'clock.HOOK_START = time.monotonic() - 3600\n'
+                'def clock_check():\n'
+                '    age, clock.HOOK_START = time.monotonic() - clock.HOOK_START, time.monotonic() - 3600\n'
+                '    return age < 1800, "the hook clock is %d s old" % age\n'
+                'LOG_CHECKS_EXTRA.append(("fan first clock check", clock_check))\n'
+                'LOG_CHECKS_EXTRA.append(("fan second clock check", clock_check))\n')
+        run = local_run(tiny_folder("clock", head))
+        for label in ("fan first clock check", "fan second clock check"):
+            self.assertRegex(run.out, r"(?m)^PASS .*\] %s\b" % label,
+                             "%r read a hook clock that did not start with it" % label)
+
     def test_parts_of_a_shard_hold_the_cases_of_that_shard(self):
         single = local_run(self.folder, GUARD_SHARD="2/3")
         split = local_run(self.folder, GUARD_SHARD="2/3", GUARD_JOBS="2")
