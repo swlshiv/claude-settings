@@ -191,7 +191,10 @@
                           --lint-unknown-ok gives a reason; it is then logged and no `PASS:` line prints. A lint that ran no lint
                           CI step is an unknown. The `PASS:` line names the CI steps skipped, as a count and names. Takes no lock and merges
                           no pull request. A PASS on a PR number posts one comment on it, as the account that runs it
-                          (the join and --reviewed count only an owner's); any session may run it, cloud included. Cost per call: one
+                          (the join and --reviewed count only an owner's); any session may run it. A cloud session runs no lint where CI can
+                          prove the head (merge.requiredChecks "first-proof", a list that holds all-jobs-passed, or "protection" with a
+                          workflow that defines that job): it exits non-zero, posts nothing and says to read the CI run; a config or
+                          workflow it cannot read is unknown and lints nothing (ruling own-cloud-lint-goes-to-ci). Cost per call: one
                           ci-job run (about 550 s, measured once on one PR head), one worktree, and on a PASS one comment post.
                           When another lane lint of this clone is running (a live pid in a locked merge-wt- tree marked `lane lint`), it first prints one line:
                           the ready PRs with passing records (the `lane lint` rows of --reviewed on main, the heads with no proof yet, the front PR left out) and the command `combine_train.py --build --own`
@@ -447,7 +450,9 @@ UNKNOWN_CITE = "(rule verification-report-unknown-reads, a read that could not r
 # The two role cites name no tier: a lane must not learn which tier may claim a merge.
 ROLE_CITE = "(decision session-tiers, a session's tier decides whether it may merge)"
 BUDGET_CITE = "(decision gh-api-budget, a bulk read stops below a tenth of the GitHub API budget)"
-LANE_LINT_CITE = "(decision lanes-run-no-full-ci-job, a lane hands off only a head that passes `merge --lane-lint`)"
+LANE_LINT_CITE = "(decision lanes-run-no-full-ci-job, a lane hands off only a head with proof)"
+# The one home of how a head gets its proof, for each refusal that names the lane lint: true in the cloud and on a computer, with a queue and without.
+PROOF_WAYS = "A green CI run of this head is the proof. With no merge queue, `merge --lane-lint {n}` on a computer is another way."
 WORKFLOW_READ_CITE = "(decision private-repos-no-ci, the workflow files on the base set the wait, so a file the tool cannot read stops the merge)"
 HEAD_STAMP_CITE = "(decision private-repos-no-ci, a setup PR's own stamp that turns CI off is read and checked in full, so a broken one stops the merge)"
 HEAD_CONFIG_CITE = "(decision config-lands-after-its-reader, a merge config change that needs new tool code lands in a second pull request, after the stable branch holds that code)"
@@ -1540,7 +1545,8 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
         stop = "\n".join([f"the cross-measure of {head[:9]} is unknown, not a pass:", *unfetched, *unknown,
                           f"Ask the owner of that head to push it to origin, or compare it with this head by hand. {LANE_LINT_CITE}"])
     elif unknown:
-        stop = "\n".join([f"the cross-measure of {head[:9]} is unknown, not a pass:", *unknown, "Run again. " + LANE_LINT_REMEDY])
+        stop = "\n".join([f"the cross-measure of {head[:9]} is unknown, not a pass:", *unknown,
+                          "Run again. Do not hand this head on to merge, or join it to a batch, without proof. " + PROOF_WAYS.format(n=own) + " " + LANE_LINT_CITE])
     return fails, reports, stop
 
 def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, script=None):
@@ -2050,7 +2056,7 @@ def wait_head_green(host, n, sha, minutes, needs_proof):
             said = True
         host.pause(host.minute)
 
-FIRST_PROOF_REMEDY = " Run `merge --lane-lint {n}` to prove the head, or wait for its run to finish, then run again."  # a pending proof under "first-proof": the two ways to a proof
+FIRST_PROOF_REMEDY = " " + PROOF_WAYS + " Wait for its run to finish, then run again."  # a pending proof under "first-proof"
 QUEUE_PROOF_REMEDY = " A merge queue takes a green run of the live head {sha}, and a lane-lint PASS is no proof there: wait for its run to finish, then run again."  # a pending proof under "first-proof" and a queue: the one way to a proof
 
 def proof_kw(needs_proof):
@@ -2096,7 +2102,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         if expected_head and not relayed_head_holds(root, info["branch"], expected_head, info["head"], base, lambda: heal):  # moved between main's read and the lock: still before any claim
             raise Stop(HEAD_MOVED.format(n=n))
         if linted_head and info["head"] != linted_head:  # the lane-lint PASS names linted_head; a push since then was not linted
-            raise Stop(f"the head of #{n} moved from {linted_head[:9]} to {info['head'][:9]} after {linted_head[:9]} was checked. Run `merge --lane-lint {n}` on the new head, then join again. {LANE_LINT_CITE} Nothing was claimed or pushed.")
+            raise Stop(f"the head of #{n} moved from {linted_head[:9]} to {info['head'][:9]} after {linted_head[:9]} was checked. {PROOF_WAYS.format(n=n)} Then join again. {LANE_LINT_CITE} Nothing was claimed or pushed.")
         if info["base"] != base:
             raise Stop(f"the base of #{n} changed from {base} to {info['base']} while the lock was taken {BASE_CITE}. Nothing was claimed or pushed.")
         host.take_base = base
@@ -2900,7 +2906,7 @@ def write_merge_role(role, step=None):
     if not sid:
         raise Stop("--role needs CLAUDE_CODE_REMOTE_SESSION_ID, and it is not set. " + ROLE_CITE)
     if role != LANE_ROLE or not step:  # a bare lane and any other role get the same hint-free refusal
-        raise Stop("this session may not record a merge role. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request. Once the review passes: " + LEAVE_THE_MERGE + " " + ROLE_CITE)  # names no valid session role: a lane must not learn which to claim
+        raise Stop("this session may not record a merge role. " + PROOF_WAYS.format(n="<pr>") + " Then post the review record on the pull request. Once the review passes: " + LEAVE_THE_MERGE + " " + ROLE_CITE)  # names no valid session role: a lane must not learn which to claim
     path = role_path()
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # replace, so a reader never sees half a file
     try:
@@ -3051,7 +3057,7 @@ def build_parser():
     p.add_argument("-C", "--repo-dir", default=None, metavar="PATH", help="act in the checkout at PATH, not the one the process stands in; the last value wins")
     p.add_argument("--confirm", action="store_true")
     p.add_argument("--express", action="store_true", help="with --confirm: merge a prose-only PR whose body names a ruling in origin/roadmap's store; any other PR refuses")
-    p.add_argument("--lane-lint", action="store_true", help="lint the head of a lane (PR number, commit or ref); takes no lock, merges no pull request; a PR on main behind main's tip is linted as the merge of its head and the tip, which is not pushed; a pass on a PR number posts one comment")
+    p.add_argument("--lane-lint", action="store_true", help="lint the head of a lane (PR number, commit or ref); takes no lock, merges no pull request; a PR on main behind main's tip is linted as the merge of its head and the tip, which is not pushed; a pass on a PR number posts one comment; a cloud session runs none where CI can prove the head, and reads the CI run instead")
     p.add_argument("--base", default="", metavar="BRANCH", help="with --lane-lint on a commit or ref: the base branch to lint against (default main)")
     p.add_argument("--lint-unknown-ok", default="", metavar="REASON", help="with --lane-lint: go on when a lint step is unknown (never when one FAILs); logged")
     p.add_argument("--with", dest="with_prs", default=None, metavar="PR,PR,...", help="with --lane-lint on a PR number: also check the head against each named open PR (a comma list), even one of another session")
@@ -3355,7 +3361,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
             say(*lines)
             return 0 if ok else 1
         if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not read_merge_role(a.repo_dir):  # before any host read or lock
-            raise Stop("this session may not merge. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request. Once the review passes: " + LEAVE_THE_MERGE + " " + ROLE_CITE)
+            raise Stop("this session may not merge. " + PROOF_WAYS.format(n="<pr>") + " Then post the review record on the pull request. Once the review passes: " + LEAVE_THE_MERGE + " " + ROLE_CITE)
         if a.confirm and not a.head and read_merge_role(a.repo_dir) in MERGE_ROLES - {STANDING_ROLE}:  # before the lock, a claim or any write
             raise Stop(CONFIRM_NEEDS_HEAD)
         if a.confirm and not a.head and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:

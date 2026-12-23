@@ -456,7 +456,7 @@ def source_lint_passed(h, n, body):
 
 def lint_check(h, n, info, root, cfgrel):
     """A join needs a lane-lint PASS at the live head unless CI proved the head (decision lanes-run-no-full-ci-job): read from the repo's comment list, the one read the
-    review record uses. No PASS that names the live head, a FAIL, an unreadable result, or a failed read is a Stop that names `merge --lane-lint <n>`; a failed read
+    review record uses. No PASS that names the live head, a FAIL, an unreadable result, or a failed read is a Stop that names the ways to a proof (PROOF_WAYS); a failed read
     is `lane lint unknown`, never a pass. It runs before the lock, so nothing is claimed, pushed or merged. The caller passes info["head"] to confirm as
     linted_head, so a head pushed after this read is refused there. A PASS for an earlier head also counts when it carries to the
     live head by a claim chain, by clean merges of main, or by clean merges of main and then a claim chain, and a PASS on the source a replacement names when its tree equals the live head's (lint_carried,
@@ -470,16 +470,16 @@ def lint_check(h, n, info, root, cfgrel):
         return
     lint = lint_verdict(h, n, info, root, cfgrel)
     if lint != "pass":
-        raise _m.Stop(f"#{n} at {info['head'][:9]} is not ready to join: {LINT_NOT_READY[lint][1]}. Run `merge --lane-lint {n}`, then join again. {_m.LANE_LINT_CITE}")
+        raise _m.Stop(f"#{n} at {info['head'][:9]} is not ready to join: {LINT_NOT_READY[lint][1]}. {_m.PROOF_WAYS.format(n=n)} Then join again. {_m.LANE_LINT_CITE}")
 
 def lint_verdict(h, n, info, root, cfgrel):
     """-> "pass", "fail", "unknown" or "none": the lane lint of the live head info["head"], read from the repo's comment list. "pass" also when a PASS for an earlier
     head is carried to it (lint_carried). The one home of that read, for the join (lint_check) and the pending-run lift (lint_proves_head). It does not read the rollup.
-    A failed comment read is a Stop that names `merge --lane-lint <n>`: `lane lint unknown`, never a pass."""
+    A failed comment read is a Stop that reads `lane lint unknown`, never a pass."""
     try:
         lints = h.issue_comments(info.get("created") or "1970-01-01T00:00:00Z")[1]
     except _m.Stop as e:
-        raise _m.Stop(f"lane lint unknown for #{n}: the comments could not be read ({' '.join(str(e).split())}). Run `merge --lane-lint {n}` when GitHub answers, then join again. {_m.LANE_LINT_CITE}")
+        raise _m.Stop(f"lane lint unknown for #{n}: the comments could not be read ({' '.join(str(e).split())}). Run this again when GitHub answers. {_m.PROOF_WAYS.format(n=n)} {_m.LANE_LINT_CITE}")
     lint = lint_state(lints.get(n, []), info["head"])
     if lint == "none":
         older = lint_passed(lints.get(n, []))
