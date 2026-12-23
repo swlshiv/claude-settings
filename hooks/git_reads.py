@@ -10,6 +10,7 @@ library only, plus `_nowindow` and `shared_names`, and it imports no guard modul
 """
 import calendar
 import contextlib
+import functools
 import json
 import os
 import re
@@ -727,6 +728,13 @@ def origin_slug(url):
     if name.endswith(".git"):
         name = name[:-4]
     return "%s/%s" % (owner, name) if owner and name else None
+
+
+@functools.lru_cache(maxsize=None)
+def checkout_repo(root):
+    """github_repo(root), read once per process. A guard process judges one call, and both the lane repo-tag rule and
+    the lane hits block ask for the calling checkout's repo, so the second ask starts no second git."""
+    return github_repo(root)
 
 
 def github_repo(root, extras=_READ_EXTRAS, hang=None):
