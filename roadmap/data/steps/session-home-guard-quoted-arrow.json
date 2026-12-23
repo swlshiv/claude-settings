@@ -1,0 +1,12 @@
+{
+ "id": "session-home-guard-quoted-arrow",
+ "title": "The session-home guard reads an arrow inside quotes as a redirect",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "A session whose worktree is gone cannot append a feedback line that holds \"->\".",
+ "note": "Debt asked. Lane report, not reproduced by triage: `printf -- '- fb-1-1 [note] -> noted\\n' >> ~/.claude/handoffs/<session>.inbox.md` is refused; the scan reads \"->\" inside the quotes as a redirect to a file in the primary checkout (hooks/guard_frozen.py:1187, :1205; hit hooks/guard_checkout.py:957; refusal hooks/guard.py:2335), checked at origin/stable ad8df24039 and origin/main e79ef8e91d. docs/decisions/an-agent-outside-its-home-tree-must-stop.md:56 passes a target outside the clone. 14 such refusals in ~/.claude/guard.log. Nearest records: redirect-strip-quote-blind, gh-body-text-remaining-false-alarms. A debt record reaches main only by pull request.",
+ "source": "Lane \"Fix how CI and tests run\" (local_43479ee7) to triage, 23:39 CST Dec 22.",
+ "updatedAt": "2026-12-22T23:39:18-06:00"
+}
