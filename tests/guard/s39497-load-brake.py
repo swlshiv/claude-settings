@@ -1464,6 +1464,42 @@ lb_add("an agent's Bash, memory 90% and 8 GB free of 100 GB (8%): busy, not full
 lb_add("an agent's Write, memory 90.0% and 5.0 GB free of 100 GB: on the line, not over it, allowed",
        lb_decision_check("Write", lb_reading(memory_pct=90.0, disk_free_gb=5.0, disk_total_gb=100.0), "allow",
                          tool_input={"file_path": "{cwd}/notes.txt", "content": "a"}, agent=LB_AGENT))
+# THE LAST COMMIT (owner, 15:17 CST Dec 23 2026, "yes they should be allowed to commit first"; decision machine-load-brake,
+# "The last commit"). At Full (memory, CPU or disk) an agent's Bash call of only `git add` and `git commit` passes, and
+# every other refusal says so.
+LB_COMMIT_OFFER = re.compile(r"git add.*git commit")
+LB_LAST_COMMITS = ("git add notes.txt && git commit -m 'Keep the last pass'",
+                   "git commit -am 'Keep; the \"last\" pass & more'",
+                   "git -C . add notes.txt; git -C . commit -m \"Keep the last pass\"",
+                   "git commit -m 'Keep `x` and $(y)\n\nBody > text'")
+LB_NOT_LAST_COMMITS = ("git add notes.txt && echo hi", "echo hi; git commit -m x", "git commit -m x\necho hi",
+                       "git commit -m x | tee log", "git commit -m x & echo hi", "git commit -m \"$(echo hi)\"",
+                       "git commit -m \"`echo hi`\"", "git commit -m x > log", "git commit -F <(echo hi)",
+                       "git -c alias.commit=!sh commit -m x", "PAGER=sh git commit -m x", "git status", "git push",
+                       "git commit -m \"don't $(echo hi)\"", "git commit -m 'x", "")
+for _command in LB_LAST_COMMITS:
+    lb_add("an agent's last commit %r, memory 97.2%%: allowed, one read" % _command,
+           lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": _command}, agent=LB_AGENT))
+lb_add("an agent's last commit, 3.1 GB free of 926 GB: allowed, a commit is small and Full still leaves space",
+       lb_decision_check("Bash", lb_reading(disk_free_gb=3.1, disk_total_gb=926.0), "allow",
+                         tool_input={"command": LB_LAST_COMMITS[0]}, agent=LB_AGENT))
+lb_add("an agent's Bash, memory 97.2%: the refusal offers the last commit",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "deny", (LB_STOP_AGENT, LB_COMMIT_OFFER),
+                         tool_input={"command": "echo hi"}, agent=LB_AGENT))
+
+
+def lb_last_commit_reader_check():
+    """last_commit_call takes each form of LB_LAST_COMMITS and none of LB_NOT_LAST_COMMITS."""
+    reader = getattr(_lb_brake, "last_commit_call", None)
+    if reader is None:
+        return False, "hooks/guard_load_brake.py has no last_commit_call"
+    wrong = [c for c in LB_LAST_COMMITS if not reader("Bash", {"command": c})]
+    wrong += [c for c in LB_NOT_LAST_COMMITS if reader("Bash", {"command": c})]
+    wrong += [t for t in ("Write", "PowerShell") if reader(t, {"command": LB_LAST_COMMITS[0]})]
+    return (False, "misread: %r" % wrong) if wrong else (True, "each form is read as wanted")
+
+
+lb_add("the last-commit reader takes only git add and git commit", lb_last_commit_reader_check)
 lb_add("the orchestrator's own Bash, full machine: never braked, no read",
        lb_no_read_check("Bash", {"command": "df -h"}))
 lb_add("an agent's Bash, normal reading: allowed, one read, no file",
@@ -1529,6 +1565,10 @@ def lb_call_check(tool, tool_input, want, fake, agent=None, names=(), lacks=(), 
                 return False, "the reason matches %r, which it must not: %s" % (pattern.pattern[:30], reason[:120])
         return True, "%s as wanted" % got
     return check
+
+
+lb_add("an agent's last commit at the CPU Full limit: allowed",
+       lb_call_check("Bash", {"command": LB_LAST_COMMITS[0]}, "allow", LB_CPU_FULL_OVER, agent=LB_AGENT))
 
 
 def lb_shell_check(command, want, fake, background=None, agent=None, names=(), lacks=(), scope=True):
