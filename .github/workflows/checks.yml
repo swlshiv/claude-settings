@@ -180,7 +180,7 @@ jobs:
           persist-credentials: false
 
       # The pull request's newest earlier fully green head, or an empty line (.github/scripts/green-head.sh). It lets ci-scope.sh skip the
-      # jobs for a delta that changes only records or comments (docs/records.md, a comment-only .py or .sh file). A failed read prints an empty line: unknown never skips. Two reads per pull_request run (unmeasured).
+      # jobs for a delta that changes only comments (a comment-only .py or .sh file). A failed read prints an empty line: unknown never skips. Two reads per pull_request run (unmeasured).
       - name: Find the newest earlier green head
         id: green
         if: ${{ github.event_name == 'pull_request' }}
@@ -3882,7 +3882,7 @@ jobs:
   # shard 1 of 10 here, the rest in checks-windows-guard-<i> (the shard switch in hooks/test_guard.py; lint/test_windows_split.py proves each
   # case runs once). Shards 2 to 5 are fifths. This job and checks-windows-guard-6 (6 of 10) halve the first fifth, and both run in the merge queue. A ready pull_request runs every step of the two base jobs, this one and checks-windows-merge (the draft test keeps a draft out of them: scope runs on a draft now, and its pr_full false skips these jobs),
   # and a merge or rest suite step only with its job's own scope flag set (checks_windows_merge, checks_windows_rest, checks_windows_rest_2). The records-only skip (records_only_skip, from .github/scripts/ci-scope.sh) is a change to
-  # docs/records.md or a comment-only .py or .sh file alone after a fully green head, on a pull request or a push. Every job but
+  # comment-only .py or .sh files alone after a fully green head, on a pull request or a push. Every job but
   # scope, nightly-skip, push-skip and all-jobs-passed starts nothing then, except the checks job on a comment-only delta, which its lints read (it ends its
   # job-level `if` in the delta clause, and every suite step reads the skip): each job-level `if` reads it
   # (lint/all_jobs_passed_rules.py allows that condition and no wider one on a needed job, but the checks job's named delta clause), and all-jobs-passed passes the skips (actions/all-jobs-passed/check.sh). The macOS jobs never start on a pull

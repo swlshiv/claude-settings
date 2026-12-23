@@ -1297,7 +1297,7 @@ class Host:
         state_now = p["merge_state"]
         if state_now == "BEHIND" or (state_now == "BLOCKED" and not self.pending_lifted):  # GitHub reads a pending required check as BLOCKED: that one cause goes on to the PUT, and GitHub refuses it or not
             return None, (f"#{n} reads {state_now}: its base rules are not met or its branch is behind the base {_m.GRANT_CITE}. gh's merge refuses it the same way, so no merge call was sent."
-                          + (" " + _m.HEAL_BLOCKED if state_now == "BLOCKED" and _m.waits_on_no_check(self.required) else ""))  # under none the tool read no protection, so the text names the cause itself
+                          + (" " + _m.NONE_BLOCKED if state_now == "BLOCKED" and _m.waits_on_no_check(self.required) else ""))  # under none the tool read no protection, so the text names the cause itself
         def merged_at_sha():  # a lost reply may still have merged: True when the PR reads merged at this run's head or reads open while main holds its merge, False when it reads open and main does not, None when unread or merged elsewhere
             c4, v = self.api(f"pulls/{n}", memo=False)
             try:

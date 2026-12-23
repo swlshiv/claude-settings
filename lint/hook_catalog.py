@@ -11,7 +11,7 @@ the page cannot drift from it.
     python3 lint/hook_catalog.py --print    write the catalog page to stdout, exit 1 while a problem stands
     python3 lint/hook_catalog.py --check    exit 0 and print nothing when each page is current
     python3 lint/hook_catalog.py --decisions-listed   exit 1 and name each decision that no docs/concepts page lists; no other read (bin/cheap-lints --diff runs it)
-    python3 lint/hook_catalog.py --records-only   write docs/records.md alone (with --check, check it alone); the merge tool runs this
+    python3 lint/hook_catalog.py --records-only   write docs/records.md alone (with --check, check it alone)
     python3 lint/hook_catalog.py --out DIR  write the pages under DIR, and change no file under the root
     python3 lint/hook_catalog.py --concepts   read the concept pages and write none: a tracked page keeps its generated block empty (with --check, exit 1 when a block holds text)
     python3 lint/hook_catalog.py --concepts --out DIR   write each concept page, its block filled, under DIR; the pages workflow sends them to the branch `pages`
@@ -26,9 +26,7 @@ for settings.json. The records page is read from the rule files (rule_audit.RULE
 files in the record folders that lint/layout.json lists. A root with no record gets no records page. A record
 that holds overruled text (a line that opens with Superseded, Overruled, Previously, No longer in force,
 Old ruling or "was:", or a "was:" after the word "old" in its block) is a problem, and so is an empty one. No page is written while a problem stands.
-Where a repo tracks the records page, the merge tool (merge/merge.py) writes it on the pull request head before it merges.
-Where the root .gitignore lists the page, the merge tool writes none, CI writes it to the branch `pages`, and nobody
-commits it. So `--check` waives a stale or missing records page on a pull request run (GITHUB_BASE_REF set, or GITHUB_REF
+CI writes the page to the branch `pages`. Where the root .gitignore lists it, nobody commits it. So `--check` waives a stale or missing records page on a pull request run (GITHUB_BASE_REF set, or GITHUB_REF
 under refs/pull/) and on a dispatched run of a branch other than main (GITHUB_EVENT_NAME workflow_dispatch,
 GITHUB_REF under refs/heads/ with a branch name that is not empty and not main). It fails on any other run: a dispatch of main, a push to main, a bare run.
 A page moved off the tree is the exception: the check passes when it is missing, or exists only as a local copy that git
@@ -621,7 +619,7 @@ RECORDS_INTRO = """# Records index
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in {folders}. A script writes it. Do not edit it by hand.
 
-The merge tool writes this page again when a pull request merges, so a pull request need not carry a fresh one. To write it by hand, run `python3 lint/hook_catalog.py` from the claude-settings checkout, with `--root` set to this repo. The check on the default branch fails when the page is stale.
+CI writes this page to the branch `pages` after each push to the default branch. Where a repo tracks it, nothing rewrites it on a pull request. To write it by hand, run `python3 lint/hook_catalog.py` from the claude-settings checkout, with `--root` set to this repo. The check on the default branch fails when the page is stale.
 
 Each row has the slug, the first sentence of the record, and a link to it. A record that a ruling overrules is rewritten in place, so no row holds old text.
 
@@ -1227,8 +1225,8 @@ GENERATED_PAGES = (RECORDS_PAGE, PAGE)  # the pages the generator writes whole; 
 
 
 def is_generated_page(rel):
-    """True for a page the generator writes: a path in GENERATED_PAGES, or a concept page (is_concept_page). The one list the merge tool's
-    page-only commit reads (decision records-index-at-merge). `docs/concepts/README.md` is hand-written, so it is none. `rel` is a repo-relative path."""
+    """True for a page the generator writes: a path in GENERATED_PAGES, or a concept page (is_concept_page)
+    (decision records-index-at-merge). `docs/concepts/README.md` is hand-written, so it is none. `rel` is a repo-relative path."""
     return rel.replace("\\", "/") in GENERATED_PAGES or is_concept_page(rel)
 
 
@@ -1499,7 +1497,7 @@ def main(argv):
     mode.add_argument("--check", action="store_true", help="exit 1 when a page is stale or a source is empty or keeps overruled text; it also checks each docs/concepts page, as --concepts --check does, and names each decision that no concept page lists. A repo with no docs/concepts page is not checked for either")
     parser.add_argument("--decisions-listed", action="store_true", help="exit 1 and name each decision that no docs/concepts page lists as a member; no other read (no ruled store, no git, no stale-page check). A repo with no concept page is not checked")
     parser.add_argument("--concepts", action="store_true", help="read each docs/concepts page and write none of them: a tracked page keeps its generated block empty. With --out DIR, write each page filled under DIR. With --check, exit 1 when a block holds text. It writes no other page")
-    parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read. The merge tool runs this mode")
+    parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read")
     parser.add_argument("--root", help="the repo root. The default is the environment variable HOOK_CATALOG_ROOT, else the repo this script is in")
     parser.add_argument("--link-base", metavar="URL", help="with --out: make each link of the records page absolute, URL (a slash is added) followed by the record's path from the repo root")
     parser.add_argument("--built-from", metavar="SHA", help="with --out: add the line `Built from commit SHA` (a full commit id) under the title of each page written")
@@ -1546,7 +1544,7 @@ def main(argv):
                     problems.append("%s is tracked, and .gitignore lists it: run git rm %s" % (rel, rel))
                     continue
                 state = "missing" if not has_file(rel) else "stale" if read(rel) != page else ""
-                # The merge tool rewrites the records page on the pull request head, so a pull request run or a dispatched lane run waives it.
+                # A pull request need not carry a fresh records page, so a pull request run or a dispatched lane run waives it.
                 if state and not (rel == RECORDS_PAGE and pull_request_run()):
                     problems.append("%s is %s: run %s" % (rel, state, REGEN))
         # The plain check also checks every concept page, the way --concepts --check does, so one CI step covers both.

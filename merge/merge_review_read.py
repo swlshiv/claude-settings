@@ -184,23 +184,14 @@ def merge_state(h, parents, tree, root=None):
 def clean_merges_after(h, head, live, base=None, claims=None, root=None, merges_only=False):
     """True when every commit after `head`, up to the live head `live`, is a clean merge of main. A clean merge of main has two
     parents, a second parent main holds (Host.holds_head_gh, main being `base`, else the host's base), and git's clean merge of its parents as its tree
-    (merge_state). `claims`, the stamp config path: a one-parent claim commit also counts (claim_only, read in the host's checkout). A one-parent records-page
-    commit (page_only) counts on the walk, with or without `claims`, but only when the committed page is what the generator writes for its tree
-    (page_is_generated): the tool's own rebuild, never a hand edit. `root` is the checkout every git read runs in, else the host's (h.cwd).
-    `merges_only` (the lane lint's carry, lint_carried) drops both one-parent routes: any commit with one parent, a claim or a page commit too, ends the walk False (lint_carrying_head walks only to the newest merge and judges what is above it with claim_only). The walk reads the page commit itself, ahead of the claims route, because it must Stop on a
-    read it cannot make and must run with no stamp config; claim_only proves a page the same way for its other callers. Both count since the
-    merge tool's own claim and its page rebuild move the reviewed head by exactly that. The walk follows first parents from `live` and must reach `head` within
+    (merge_state). `claims`, the stamp config path: a one-parent claim commit also counts (claim_only, read in the host's checkout). `root` is the checkout every git read runs in, else the host's (h.cwd).
+    `merges_only` (the lane lint's carry, lint_carried) drops the claim route: a commit with one parent ends the walk False (lint_carrying_head walks only to the newest merge and judges what is above it with claim_only).
+    A claim counts because the merge tool's own claim moves the reviewed head by exactly that. The walk follows first parents from `live` and must reach `head` within
     REVIEW_MERGE_WALK commits. A commit with one parent (an empty commit too), a merge of three, a merge of a branch main lacks, an edited or conflicted merge, a
     longer walk and a head that is never reached are all False. A failed read, a commit read that names no tree, and a merge git cannot read
-    (merge_state "unknown") raise Stop: so do a page commit whose reads fail and a generator run that fails: unknown, never False and never True.
+    (merge_state "unknown") raise Stop: unknown, never False and never True.
     Cost: one commit read per commit walked (each sha read once); one holds_head_gh compare (one gh call) and one merge_state per merge commit (four rev-parse starts and one
-    merge-tree start); and at most one fetch_branch_heads a run (merge_state's, for a commit the checkout lacks), with or without `merges_only`. Without
-    `merges_only`, also per one-parent commit, page_only's git reads (one per commit, two only for a commit with the subject PAGE_SUBJECT), and for a page commit
-    one `git diff-tree`, one temporary worktree, one `git show` and one generator run (at most one per commit within this walk, never repeated for a sha here; measured median 0.56 s, n=5, on a real tool records-page commit).
-    A page commit that touches the catalog runs the plain generator, and one that touches a concept page the concept probe; the time of each proof is unmeasured (about 15 s, about 14 s and about 29 s for both
-    are one page-write timing each, the PC, Dec 3, 2026, not proof times). No cache spans walks: a relayed-yes confirm on the default base with a proof needed proves the same top catalog or concept commit at least four times
-    (the relayed-head check in `main`, `relayed_head_holds` in `confirm`, head_under_claims, proven_head), and three under `merge.requiredChecks` "none" or on a non-default base; this walk adds one more when it carries a review record
-    or a lint. The total is unmeasured."""
+    merge-tree start); and at most one fetch_branch_heads a run (merge_state's, for a commit the checkout lacks), with or without `merges_only`."""
     sha, read, root = live, {}, root or h.cwd or "."
 
     def commit(s):
@@ -214,11 +205,6 @@ def clean_merges_after(h, head, live, base=None, claims=None, root=None, merges_
         parents, tree = commit(sha)
         if merges_only:
             pass
-        elif len(parents) == 1 and _m.page_only(root, sha, strict=True):
-            if _m.page_is_generated(root, sha):
-                sha = parents[0]
-                continue
-            return False  # a page the generator did not write: a hand edit, which claim_only would not carry either
         elif claims and len(parents) == 1 and _m.claim_only(root, claims, base or h.base, parents[0], sha):
             sha = parents[0]
             continue
@@ -399,17 +385,17 @@ def lint_carried(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
 def lint_carrying_head(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
     """-> the first head of `passed` (else of `source_passed`) whose lane-lint PASS holds for the live head `live` of pull request `n`, None when none does; lint_carried is its yes or no, and a reviewed draft's row
     names the head (reviewed_read). Three forms carry it, and the second may be followed by the first. Claim chain: every commit after the
-    PASS is a claim or a records-page commit the generator proves (claim_only, against `base`). Clean merge of main (a lane-lint PASS carries across one, since a clean merge adds no lane change to lint):
+    PASS is a claim (claim_only, against `base`). Clean merge of main (a lane-lint PASS carries across one, since a clean merge adds no lane change to lint):
     every commit after the PASS, up to `live`, is a clean merge of main, read by clean_merges_after with `merges_only`, through `h`: two parents, the second on main, and git's
     own merge of the parents as the tree. A claim chain may follow those merges (ruling own-868-a-lift-carry-limit), proved against `base` as the direct form is: the newest first-parent merge
-    splits the range, the walk judges up to it and claim_only judges above it. A claim or a page commit before a merge (merge, claim, merge too), a merge with any other change, a conflict-resolved merge, a tree that differs from git's own
+    splits the range, the walk judges up to it and claim_only judges above it. A claim before a merge (merge, claim, merge too), a merge with any other change, a conflict-resolved merge, a tree that differs from git's own
     merge and a merge git cannot read are not carried. Main is the repo's default branch (default_branch), never `base`, the pull request's own base: a merge of a stacked pull
     request's base is no merge of main. This form needs no stamp kinds, and without `h` it does not read. Equal tree: a PASS on a head of `source_passed` (the passes of the source a
     replacement names, replaces_source) holds when its tree equals the tree of `live` (same_tree, through `h`; step review-carries-by-tree). The lane lint carries no other form.
-    The checkout `root` fetches the pull request's head first when it lacks `live`. A read that fails is False, a generator that cannot prove a page commit too: the carry reads
+    The checkout `root` fetches the pull request's head first when it lacks `live`. A read that fails is False: the carry reads
     absent, so the lint reads not carried, never passed. The one home of that carry, for the join (lint_check), `--reviewed` and `--release-check`.
     Cost: one `git rev-list` for each head of `passed`. With no merge after it, the claim chain's git reads (claim_only) and then the walk's reads. With a merge after it, the walk's
-    reads up to the newest merge (see clean_merges_after's Cost), and claim_only's reads, generator runs for page commits among them, when commits follow that merge.
+    reads up to the newest merge (see clean_merges_after's Cost), and claim_only's reads, when commits follow that merge.
     At most one default_branch read a call, and none when the first head carries by a claim chain with no merge, without `h`, or with `passed` empty: a failed read is kept
     and read as no carry for each later head."""
     if passed:
@@ -427,7 +413,7 @@ def lint_carrying_head(root, cfgrel, base, n, passed, live, h=None, source_passe
                 try:
                     if _m.claim_only(root, cfgrel, base, x, live):
                         return x
-                except (_m.Stop, _m.subprocess.TimeoutExpired, OSError):  # claim_only raises Stop when the generator cannot prove a page commit: no carry by this form, and the walk below still reads
+                except (_m.Stop, _m.subprocess.TimeoutExpired, OSError):  # a read claim_only cannot make: no carry by this form, and the walk below still reads
                     pass
             if h is None or main_failed:
                 continue

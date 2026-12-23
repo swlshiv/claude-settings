@@ -15,7 +15,7 @@ reader and its key); 2 a bad call.
 
 Each tree's code runs in its own child process, because the two copies share module names. A child gets `python3 -I`, so this script's
 folder, which belongs to the head, never shadows the stable copy's modules. The readers, by name: merge.py parse_config, ready_job_groups,
-base_job_caps, base_stamp (the stamp `kinds`), page_is_generated; hooks/guard_merge.py pinned_required; hooks/agent_brief.py cite_form; and
+base_job_caps, base_stamp (the stamp `kinds`); hooks/guard_merge.py pinned_required; hooks/agent_brief.py cite_form; and
 the stable copy's lint/hook_catalog.py --records-only --check. A reader that accepts a form but reads it differently (the silent form) shows
 only as a difference from the head reader's result on the same data, so the head's children run too.
 """
@@ -29,7 +29,7 @@ CODE_DIRS = ("hooks", "lint", "merge", "actions")
 CONFIG = ".github/stamp.json"  # glossary-ok: the file the readers read, by its real name; a git path, so forward slashes on every OS (merge/merge.py DEFAULT_CONFIG; a child loads the tree's own merge.py, so this parent does not import it)
 KEYS = {  # the data each reader reads, named in a finding
     "parse_config": CONFIG + " merge block", "ready_job_groups": "merge.readyChecks", "base_job_caps": ".github/workflows",
-    "base_stamp": "kinds", "page_is_generated": "the records page", "pinned_required": "merge.requiredChecks", "cite_form": "cite.form", "ignore_clashes": "merge.ignoreChecks and the workflow names",  # glossary-ok: the reader's name in merge/merge.py
+    "base_stamp": "kinds", "pinned_required": "merge.requiredChecks", "cite_form": "cite.form", "ignore_clashes": "merge.ignoreChecks and the workflow names",  # glossary-ok: the reader's name in merge/merge.py
 }
 CHANGED = "data_changed"  # the probe's own key: the data files the pull request changes against the base, not a reader
 
@@ -74,11 +74,6 @@ def probe(code_tree, data, base_ref):
             read("ready_job_groups", lambda: list(merge.ready_job_groups(ready).items()))
     read("base_job_caps", lambda: merge.base_job_caps(data, "HEAD"))
     read("base_stamp", lambda: merge.base_stamp(data, CONFIG, "HEAD")[1])  # glossary-ok: the reader's name in merge/merge.py
-    page = merge.RECORDS_PAGE
-    if merge.git(data, "cat-file", "-e", f"HEAD:{page}")[0] == 0:  # a tree with no page has none to prove: the generator would stop on it
-        untouched = base_ref and merge.git(data, "diff", "--quiet", base_ref, "HEAD", "--", page)[0] == 0
-        if not untouched:
-            read("page_is_generated", lambda: merge.page_is_generated(data, merge.git(data, "rev-parse", "HEAD")[1]))
     if hasattr(merge, "ignore_clashes") and isinstance(cfg, dict):  # the stable copy may predate it: its key is then left out, never an error
         read("ignore_clashes", lambda: merge.ignore_clashes(data, merge.ignore_checks(copy.deepcopy(cfg))))
     import guard_merge  # noqa: E402  hooks/guard_merge.py of this code tree
@@ -87,7 +82,7 @@ def probe(code_tree, data, base_ref):
     import agent_brief  # noqa: E402
     read("cite_form", lambda: agent_brief.cite_form(data))
     if base_ref:  # an unreadable diff leaves the key out: no waiver is given on an unknown
-        code, out = merge.git(data, "diff", "--name-only", base_ref, "HEAD", "--", CONFIG, ".github/workflows", page)
+        code, out = merge.git(data, "diff", "--name-only", base_ref, "HEAD", "--", CONFIG, ".github/workflows", merge.RECORDS_PAGE)
         if code == 0:
             results[CHANGED] = {"value": out.split()}
     return results
@@ -123,8 +118,6 @@ def compare(stable, head):
         key = KEYS.get(name, name)
         if "error" in got:
             findings.append(f"{name} ({key}): the stable reader refuses this tree: {got['error']}")
-        elif name == "page_is_generated" and got["value"] is not True:
-            findings.append(f"{name} ({key}): the stable generator does not write the committed page: it was edited by hand or the generator reads the records differently")
         elif name in head and head[name] != got:
             keys = differing_keys(got.get("value"), head[name].get("value")) if name == "parse_config" else ""
             line = (f"{name} ({keys or key}): the stable reader reads this tree differently from the head's reader: "
