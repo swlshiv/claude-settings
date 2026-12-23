@@ -180,7 +180,7 @@ Stop: stall_watch.py --stop
   a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files written. A
   wait left open with a PR number and a check-in not yet fired, or with a desktop Auto-fix ask, costs one `gh api` read of the
   PR's state, and a ready wait that a draft wait replaced and that holds a check-in or owes its ask costs one more. Each takes at most
-  PR_STATE_TIMEOUT (2 s), which with BUSY_BUDGET (6 s) is a bound of our own: settings.json gives the Stop entry no timeout, so the app's command-hook limit applies; any other Stop starts no process
+  PR_STATE_TIMEOUT (2 s), a bound of our own: settings.json gives the Stop entry no timeout, so the app's command-hook limit applies; any other Stop starts no process
   and makes no network call. Any error prints nothing.
   A shell job about to be listed is dropped when a process under it burns CPU, the watcher's rule (posix with
   lsof only). The job has no pid at Stop, so its processes are the ones that hold its output file as stdout or
@@ -274,7 +274,7 @@ DEFAULT_QUIET = 300
 AGENT_LONG = 1800  # seconds a background agent may run before Stop demands a check-in; STALL_WATCH_LONG overrides
 STALL_EXIT = 3
 TAIL_LINES = 20
-TOOL_TIMEOUT = 5  # seconds for each ps or lsof call, so the report cannot hang
+TOOL_TIMEOUT = 5  # seconds for each ps call, and for the report's lsof calls, so neither can hang
 
 
 REDIRECT_OPS = (">", ">>", ">|", "&>", "&>>", ">&")
@@ -540,7 +540,6 @@ def job_state(pid):
 
 
 CPU_SAMPLE = 1.5  # seconds between the two ps reads at Stop: whole-second CPU time must tick in between
-BUSY_BUDGET = 6.0  # seconds for the whole busy check at Stop; settings.json gives the Stop entry no timeout, so the app's command-hook limit applies and this budget is our own bound
 
 
 def busy_outputs(paths):
@@ -548,19 +547,20 @@ def busy_outputs(paths):
     form of the watcher's CPU-time-as-life rule. posix with lsof only: else none. A job's processes are
     found by the output file they hold as stdout or stderr (the job has no pid at Stop); the files are
     the ones about to be listed. Two ps reads CPU_SAMPLE apart, and only when some process holds a file.
-    One deadline, BUSY_BUDGET, bounds lsof, both ps reads and the wait: each call's timeout is the time
-    left, and a check that runs out of time returns none, so every job is listed as before."""
+    The check has no total time (decision hang-stop). lsof stops on the hook's silence window. Each ps keeps
+    TOOL_TIMEOUT, because the hang stop itself reads ps, and the first ps with no answer ends the check. A check
+    that ends early returns none, so every job is listed."""
     if os.name != "posix" or not paths or not shutil.which("lsof"):
         return set()
-    deadline = time.monotonic() + BUSY_BUDGET
-
-    def left():
-        return min(TOOL_TIMEOUT, deadline - time.monotonic())
     names = {os.path.realpath(p): p for p in paths}
     holders, pid, fd = {}, None, None
-    if left() <= 0:
+    try:
+        import git_reads  # the one home of the silence window
+        listed = _nowindow.run(["lsof", "-nP", "-F", "pfn", "--"] + list(names), capture_output=True, text=True,
+                               errors="replace", hang=git_reads.silence_window()).stdout
+    except Exception:
         return set()
-    for line in _run(["lsof", "-nP", "-F", "pfn", "--"] + list(names), left()).splitlines():
+    for line in listed.splitlines():
         if line.startswith("p"):
             pid, fd = line[1:], None
         elif line.startswith("f"):
@@ -569,16 +569,12 @@ def busy_outputs(paths):
             holders.setdefault(line[1:], set()).add(pid)
     if not holders:
         return set()
-    if left() <= CPU_SAMPLE:  # no time for a sample and a second read
-        return set()
-    before = proc_table(left())
-    if left() <= CPU_SAMPLE:
+    before = proc_table()
+    if before[2]:
         return set()
     time.sleep(CPU_SAMPLE)
-    if left() <= 0:
-        return set()
-    after = proc_table(left())
-    if before[2] or after[2]:
+    after = proc_table()
+    if after[2]:
         return set()
     busy = set()
     for name, pids in holders.items():
