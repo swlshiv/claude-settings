@@ -34,10 +34,10 @@ only what it adds to the store ref's main line. A pure rename (same text, new na
 like an unreadable store; `check` then names the cause in its unknown line.
 
 Cost: this module keeps no process. A git start through _git stops on a hang and writes the hang stop's temp files
-(hooks/_nowindow.py); it writes no other file. It keeps one timer thread only while step_records runs (cancelled when it ends). ruled_entries starts two read-only git processes
+(hooks/_nowindow.py); it writes no other file. ruled_entries starts two read-only git processes
 (one ls-tree, one cat-file --batch). ref_data_texts starts one ls-tree per folder and one cat-file --batch; blob_texts
 starts that one cat-file --batch, and none for no names. Neither batch has a timeout. tree_data_texts starts no process.
-step_records starts one cat-file --batch and that one timer. open_entries starts one more cat-file --batch when an open entry names
+step_records starts two: one ls-tree, then one cat-file --batch (none when the folder holds no step). open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch and ruling_file_count
@@ -88,6 +88,9 @@ SCOPE_KEYS = ("visibility", "repos")
 SESSION_ENTRIES = 5  # entry lines after the header; with the header and the command line, at most 7 of the 8 allowed
 RULING_CUT = 100
 REF_CUT = 80
+# What git prints for a folder that is no repository, or has no such ref or step folder. git words a `.git` file that
+# points nowhere in one of the first two ways, by version.
+NO_STEPS_STDERR = (b"not a git repository", b"gitfile does not point to a valid repository", b"Not a valid object name")
 # The two step-read states that mean git gave no answer at all.
 TIMED_OUT, NOT_STARTED = "unreadable: git timed out", "unreadable: git did not start"
 _fetched = False  # set once the process has run its one store fetch (_fetch_store_ref)
@@ -980,7 +983,7 @@ def _read_step_bytes(repo_dir):
             return {}, why
         if done.returncode != 0:
             # A .git entry that is no repository holds no roadmap, and neither does a missing ref or folder.
-            if b"not a git repository" in done.stderr or b"Not a valid object name" in done.stderr:
+            if any(words in done.stderr for words in NO_STEPS_STDERR):
                 return {}, "absent"
             return {}, "unreadable: git gave no tree"
         entries = []
