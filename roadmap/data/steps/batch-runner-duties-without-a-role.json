@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T10:40:23-06:00",
+ "id": "batch-runner-duties-without-a-role",
+ "title": "Duties the batch runner held that no role now holds",
+ "why": "Work that nobody owns stops happening.",
+ "note": "In claude-settings: the sweep of reviewed pull requests (merge --reviewed), batching across several sessions, closing a replaced pull request, setting the roadmap held mark, arbiter batch checks, archiving stale branches. Give each an owner or drop it in words.",
+ "source": "Batch runner removal lane (local_197ccf93), 10:40 CST Dec 23; not rechecked."
+}
