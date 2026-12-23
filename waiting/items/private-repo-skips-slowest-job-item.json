@@ -1,9 +1,11 @@
 {
   "added": "2026-12-23T12:05:27-06:00",
+  "closed": "2026-12-23T13:58:13-06:00",
   "context": "Goal: every one of your repos follows the claude-settings way of working.\nProblem (rule): one CI audit item needs several runs of the slowest job, which a private repo with CI off cannot have, so may that one item be excused until its first runs finish?\nBased on (notes): audit item 19 of the CI checklist counts a slowest job measured once as a fail, the compliance lane reports.\nBased on (ruling): private-repos-no-ci (2026-12-03 17:04), you said you rule on each private repo before its hosted CI turns on.\nBased on (ruling): own-strict-run-named-exceptions (2026-12-23 00:43), you said they do not block after a strict run like named exception items.\nDeparts from: main \u2014 no audit item is excused yet; yes adds the first named exception, for this item only, on any private repo whose CI has never run.\nWaiting on: nothing stopped; the other compliance work goes on and that lane acts next.",
   "home": "step compliance-probes-rerun-child",
   "id": "private-repo-skips-slowest-job-item",
   "kind": "decision",
+  "lane": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",
   "n": 1306,
   "options": [
     {
@@ -38,8 +40,8 @@
   "rank": 109,
   "rankWhy": "The compliance lane asks it now.",
   "recommended": "c",
-  "replied": "2026-12-23T12:37:30-06:00",
-  "reply": "Option C changed: these repos have CI switched off, so timing runs need your yes to switch it on.",
+  "replied": "2026-12-23T13:58:13-06:00",
+  "reply": "You answered in the lane's chat at 13:55: time the job from past runs, and a job that plainly does little needs no clock. No CI gets switched on for this.",
   "repo": "swlshiv/claude-settings",
   "short": "One audit exception",
   "shown": [
@@ -59,7 +61,7 @@
       "label": "Time the job first"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May a private repo with CI still off skip one CI audit item until its first runs finish?",
   "why": "It keeps one bar for every repo, at the price of a few paid runs that you approve by picking it."
 }

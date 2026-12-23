@@ -2919,50 +2919,50 @@
       "title": "Should the plain-diff pane show files Claude just created that git does not track yet?",
       "why": "c shows what was created; pair it with closing the secret filter's known gaps, because it sends more files to Haiku."
     },
-    "private-repo-skips-slowest-job-item": {
-      "added": "2026-12-23T12:05:27-06:00",
-      "context": "Goal: every one of your repos follows the claude-settings way of working.\nProblem (rule): one CI audit item needs several runs of the slowest job, which a private repo with CI off cannot have, so may that one item be excused until its first runs finish?\nBased on (notes): audit item 19 of the CI checklist counts a slowest job measured once as a fail, the compliance lane reports.\nBased on (ruling): private-repos-no-ci (2026-12-03 17:04), you said you rule on each private repo before its hosted CI turns on.\nBased on (ruling): own-strict-run-named-exceptions (2026-12-23 00:43), you said they do not block after a strict run like named exception items.\nDeparts from: main \u2014 no audit item is excused yet; yes adds the first named exception, for this item only, on any private repo whose CI has never run.\nWaiting on: nothing stopped; the other compliance work goes on and that lane acts next.",
-      "home": "step compliance-probes-rerun-child",
-      "id": "private-repo-skips-slowest-job-item",
+    "qmax-compassdc-merge-38": {
+      "added": "2026-12-23T14:00:05-06:00",
+      "context": "Goal: q_max's rules stop sending work to a role that is gone.\nProblem (risk): compassdc is not one of your own GitHub accounts, so may a session merge there?\nBased on (notes): the lane reports the merge grant in the rules file covers any of your own repos.\nDeparts from: main \u2014 the grant covers your own repos; yes adds this one merge in compassdc/q_max.\nWaiting on: that pull request; the lane acts next.",
+      "home": "step batch-runner-out-of-child-repos",
+      "id": "qmax-compassdc-merge-38",
       "kind": "decision",
-      "n": 1306,
+      "links": [
+        {
+          "label": "Pull request 38",
+          "url": "https://github.com/compassdc/q_max/pull/38"
+        }
+      ],
+      "n": 1310,
       "options": [
         {
-          "gain": "Your first private repo can pass the strict run and turn its CI on.",
-          "how": "One line in the exception list quotes your words and stops counting once the repo has finished CI runs.",
+          "gain": "It lands with no act from you.",
+          "how": "The lane merges it once its review and checks pass.",
           "id": "yes",
           "key": "a",
           "label": "Yes",
-          "lose": "A slow CI job there shows only after its first few runs.",
-          "widens": true
+          "lose": "A session merges in a company repo."
         },
         {
-          "gain": "Nothing is ever excused.",
-          "how": "That audit item blocks like every other one.",
+          "gain": "Merges there stay yours.",
+          "how": "The lane leaves it open for you.",
           "id": "no",
           "key": "b",
           "label": "No",
-          "lose": "No private repo can pass, so their CI stays off."
-        },
-        {
-          "gain": "No exception is written, and the slowest job is known before the repo counts as passing.",
-          "how": "Your yes switches the check workflow on in one private repo, the lane starts a few timing runs by hand, then the strict check, and it switches CI off again if that fails.",
-          "id": "time-by-hand",
-          "key": "c",
-          "label": "Time the job first",
-          "lose": "Paid CI runs on a repo that has not passed yet, and a pull request there also starts it while it is on.",
-          "note": "Now means: picking this is your yes to switching CI on for that repo."
+          "links": [
+            {
+              "label": "Pull request 38",
+              "url": "https://github.com/compassdc/q_max/pull/38"
+            }
+          ],
+          "lose": "You merge it yourself."
         }
       ],
-      "owner": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",
+      "owner": "local_197ccf93-9cc2-4212-b7af-4f1d37d3844c",
       "port": false,
-      "rank": 109,
-      "rankWhy": "The compliance lane asks it now.",
-      "recommended": "c",
-      "replied": "2026-12-23T12:37:30-06:00",
-      "reply": "Option C changed: these repos have CI switched off, so timing runs need your yes to switch it on.",
+      "rank": 107,
+      "rankWhy": "A lane asks it now.",
+      "recommended": "a",
       "repo": "swlshiv/claude-settings",
-      "short": "One audit exception",
+      "short": "Merge in company repo",
       "shown": [
         {
           "id": "yes",
@@ -2973,16 +2973,11 @@
           "id": "no",
           "key": "b",
           "label": "No"
-        },
-        {
-          "id": "time-by-hand",
-          "key": "c",
-          "label": "Time the job first"
         }
       ],
       "status": "open",
-      "title": "May a private repo with CI still off skip one CI audit item until its first runs finish?",
-      "why": "It keeps one bar for every repo, at the price of a few paid runs that you approve by picking it."
+      "title": "May the lane merge compassdc/q_max pull request 38 once it passes review and checks?",
+      "why": "It is one reviewed change in a repo you told the lane to work in."
     },
     "question-costs-read-from-code": {
       "added": "2026-12-06T02:29:00-06:00",
