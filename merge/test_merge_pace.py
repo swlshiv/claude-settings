@@ -144,16 +144,20 @@ class Agents(PaceEnv):
                  "message": {"content": [{"type": "tool_result", "tool_use_id": "t2", "content": "ok"}]}}
         live = stale + [spawn2, done2, {"type": "user", "timestamp": "2026-12-01T19:30:00Z", "message": {"content": "end"}}]
         folders = ("C--repo", "C--repo--claude-worktrees-lane")
+        # `appended`: a title record, which carries no timestamp, lands on the stale copy after the live copy's last write.
+        title = {"type": "custom-title", "customTitle": "t"}
         for newest, older in (folders, folders[::-1]):
-            with self.subTest(newest=newest):
-                for folder, records, mtime in ((older, stale, 1_000_000_000), (newest, live, 1_000_003_600)):
-                    self.transcript = os.path.join(self.config, "projects", folder, SID + ".jsonl")
-                    os.makedirs(os.path.dirname(self.transcript), exist_ok=True)
-                    self.write_transcript(records)
-                    os.utime(self.transcript, (mtime, mtime))
-                out = self.lines()
-                self.assertEqual(out[1], "pace: agents run: 2, most at once: 1", out)
-                self.assertTrue(out[2].startswith("pace: minutes with no agent running: 150"), out)
+            for appended in (False, True):
+                with self.subTest(newest=newest, appended=appended):
+                    old = (older, stale + [title], 1_000_007_200) if appended else (older, stale, 1_000_000_000)
+                    for folder, records, mtime in (old, (newest, live, 1_000_003_600)):
+                        self.transcript = os.path.join(self.config, "projects", folder, SID + ".jsonl")
+                        os.makedirs(os.path.dirname(self.transcript), exist_ok=True)
+                        self.write_transcript(records)
+                        os.utime(self.transcript, (mtime, mtime))
+                    out = self.lines()
+                    self.assertEqual(out[1], "pace: agents run: 2, most at once: 1", out)
+                    self.assertTrue(out[2].startswith("pace: minutes with no agent running: 150"), out)
 
     def test_no_session_id_says_why(self):
         # Catches: a silent or guessed agent count when the run has no session.

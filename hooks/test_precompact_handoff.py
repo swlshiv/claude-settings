@@ -5320,6 +5320,61 @@ def case_cut_file_keeps_every_row_past_the_size_limit():
         c.cleanup()
 
 
+def case_find_transcript_takes_the_latest_record():
+    """A session that moved into a worktree has a copy of its transcript in two project folders. find_transcript takes the
+    copy whose records are latest, not the file written last: Claude Code appends title and cost records, which carry no
+    `timestamp`, to an old copy too. Read through --audit-brief with no transcript_path."""
+    def rec(hhmm):
+        return {"type": "user", "timestamp": "2026-12-01T%s:00.000Z" % hhmm, "message": {"content": "go"}}
+    title = {"type": "custom-title", "customTitle": "t"}
+    c = Case("copies")
+
+    def put_copy(sid, folder, records, mtime):
+        path = os.path.join(c.cfg, "projects", folder, sid + ".jsonl")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write_transcript(path, [r if isinstance(r, str) else json.dumps(r) for r in records])
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def takes(name, sid, want):
+        p = c.run(["--audit-brief"], {"session_id": sid, "cwd": c.repo})
+        got = [x[len("Transcript: "):] for x in p.stdout.splitlines() if x.startswith("Transcript: ")]
+        check(name, p.returncode == 0 and got == [want],
+              "rc=%r want=%r got=%r err=%r" % (p.returncode, want, got, p.stderr[-300:]))
+
+    old, new = 1000000000, 1000003600
+    try:
+        folders = ("repo", "repo--claude-worktrees-lane")
+        for n, (a, b) in enumerate((folders, folders[::-1])):
+            sid = "stale-%d" % n
+            want = put_copy(sid, a, [rec("16:00"), rec("18:00")], old)
+            put_copy(sid, b, [rec("16:00"), rec("17:00"), title, title], new)
+            takes("copies %d: the copy with the latest record wins over a stale copy written later" % n, sid, want)
+
+            sid = "bare-%d" % n
+            want = put_copy(sid, a, [rec("16:00")], old)
+            put_copy(sid, b, ["not json", title], new)
+            takes("copies %d: a copy with no readable timestamp loses to one that has one" % n, sid, want)
+
+            sid = "tie-%d" % n
+            put_copy(sid, a, [rec("16:00")], old)
+            want = put_copy(sid, b, [rec("16:00")], new)
+            takes("copies %d: equal timestamps fall back to the file time" % n, sid, want)
+
+        takes("copies: one copy alone is taken, with no timestamp in it", "alone",
+              put_copy("alone", folders[0], [title], old))
+
+        want = put_copy("locked", folders[0], [rec("16:00")], new)
+        locked = put_copy("locked", folders[1], [title], old)
+        os.chmod(locked, 0)  # Windows and root still read it: the pick is the same there
+        try:
+            takes("copies: a copy that cannot be opened does not raise", "locked", want)
+        finally:
+            os.chmod(locked, 0o600)
+    finally:
+        c.cleanup()
+
+
 # --------------------------------------------------------------------------- the one audit brief (decision precompact-handoff, item 16)
 
 def extract_named(brief):
@@ -5899,6 +5954,7 @@ def main() -> int:
     case_restamped_premise_is_not_dropped()
     case_unreadable_handoff_carries_dropped_forward()
     case_cut_file_keeps_every_row_past_the_size_limit()
+    case_find_transcript_takes_the_latest_record()
     case_audit_brief_names_extract_and_the_rules()
     case_extract_keeps_an_ask_typed_before_an_earlier_boundary()
     case_extract_keeps_long_and_mid_turn_messages_whole()
