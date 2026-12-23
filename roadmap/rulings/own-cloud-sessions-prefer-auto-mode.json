@@ -1,0 +1,12 @@
+{
+ "id": "own-cloud-sessions-prefer-auto-mode",
+ "at": "2026-12-23T13:54:00-06:00",
+ "title": "Cloud sessions should start in auto mode by default",
+ "ruling": "Owner, 13:54 CST Dec 23, typed in the cloud setup lane's chat (relayed): \"As a note, you often seem to default starting cloud sessions in accept edits mode, idk if that's configurable but i'd prefer default be auto mode\". The lane reports that a local session cannot pick the mode for a cloud start. Raising Claude's own permission mode stays the owner's act: no session edits a settings file for this.",
+ "quote": "i'd prefer default be auto mode",
+ "source": "Message from lane local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5 to triage, 13:56 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "cloud-parity"
+}

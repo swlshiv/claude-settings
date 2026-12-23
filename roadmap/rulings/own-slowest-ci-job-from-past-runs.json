@@ -1,0 +1,12 @@
+{
+ "id": "own-slowest-ci-job-from-past-runs",
+ "at": "2026-12-23T13:55:00-06:00",
+ "title": "The slowest CI job is timed from past runs first; a job that plainly does little needs no clock",
+ "ruling": "Owner, 13:55 CST Dec 23, typed in the compliance lane's chat (relayed), on page card 1306: \"there'll likely first be a plentiful log of past ci runs depending on the repo, and, i think plenty of parts of ci dont need an actual clock to be measured of its ci time\". The lane reads it: time the longest job from the repo's past runs first; a job that plainly does little needs no clock; nobody switches CI on just to time a job. The words grant no CI switch-on. Home: decision strict-run and audit item 19 of skill ci-hygiene (draft PR 5552).",
+ "quote": "there'll likely first be a plentiful log of past ci runs depending on the repo, and, i think plenty of parts of ci dont need an actual clock to be measured of its ci time",
+ "source": "Message from lane local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e to triage, 13:56 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "compliance-probes-rerun-child"
+}

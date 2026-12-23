@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "doing",
- "updatedAt": "2026-12-23T13:37:32-06:00",
+ "updatedAt": "2026-12-23T13:58:13-06:00",
  "id": "batch-runner-out-of-child-repos",
  "title": "Take the batch runner role out of the other five repos",
  "why": "Their rules still hand merges to a role that no longer exists, so a lane there can stop and wait. Ruled, no pick needed (lane 10:46 CST): decision session-tiers, Child repos, lets a coordinator run these in any child repo (owner, Nov 2 14:02 and 15:43 CST). One pull request per repo, for the coordinator queue: degen CLAUDE.md:8, home CLAUDE.md:34, banchi D307 lines 25-30, mailaudit CLAUDE.md:59 and orchestrator-may-merge, q_max CLAUDE.md:131 and D-748 (lane reading of origin/main). In q_max and mailaudit the session that merges takes over the runner local checks. Check steps banchi-merge-text-820c and mailaudit-merge-text-820c for overlap first.",
- "note": "Lane local_197ccf93-9cc2-4212-b7af-4f1d37d3844c holds it since 12:19 CST Dec 23, on the owner's \"correct them\" typed in that lane chat (relayed). 13:30 CST Dec 23: q_max is skipped, archived on GitHub (REST archived=true, read by lane local_197ccf93). Its text fix sits as three local commits on branch claude/batch-runner-out, head 17a9bf07d, in the q_max clone. So the home of ruling own-qmax-live-smoke-batch-only (q_max D-808) cannot be written there.",
+ "note": "Lane local_197ccf93-9cc2-4212-b7af-4f1d37d3844c holds it since 12:19 CST Dec 23, on the owner's \"correct them\" typed in that lane chat (relayed). 13:32 CST Dec 23, owner (relayed by lane local_197ccf93): the live q_max repo is compassdc/q_max; swlshiv/q_max is the archived old one. The lane makes the change there, D-808 and the 1308 pick included.",
  "source": "Batch runner removal lane (local_197ccf93), 10:40 CST Dec 23; not rechecked."
 }
