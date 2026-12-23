@@ -117,8 +117,11 @@ Clash, settled at build: decision `session-board-mod-limits` (the mod's limits r
 Measured at main commit `7639443c62`, all tracked files, for `rateLimits`, `percentUsed`, `five_hour` and `seven_day`:
 
 - One reader: the desktop status line mod, `mods/desktop-statusline/hooks/register.tsx`. Its `refresh` reads `$.session.usage()` and maps `usage.rateLimits` to `percentUsed`. If `isOnDesktop` does not hold, it returns early. It reads on the desktop surface only.
-- It raises no pop-up for a usage limit (owner ruling, 2026-12-23 00:03 CST: "remove it"). Its meters change colour at 80% and 95%. Those colours are separate from the brake's levels.
 - Two other mods call `$.session.usage()` for context fill, not rate limits: `mods/session-board/hooks/register.mjs` and `mods/token-weather/hooks/token-weather.mjs`.
+
+Changed on 2026-12-23, not part of the measurement above:
+
+- The desktop status line mod raises no pop-up for a usage limit (owner ruling, 2026-12-23 00:03 CST: "remove it"). Its meters change colour at 80% and 95%. Those colours are separate from the brake's levels.
 - `mods/desktop-statusline/desktop-statusline.test.mjs` sets `rateLimits` percentages in one case, which holds that no pop-up is raised.
 
 ## Handoff case
