@@ -1,0 +1,12 @@
+{
+ "id": "own-chat-view-read-only-build-in-cloud",
+ "at": "2026-12-23T16:05:00-06:00",
+ "title": "Build the read-only chat view from a cloud session",
+ "ruling": "Owner, 16:05 CST Dec 23, typed in the messaging lane's chat (relayed), on page card 1293: \"let's do some testing this way, spawn a cloud session to start card 1293 and have that cloud session turn on its watcher // u turn on urs, u guys practice coordinating via git messaging so that the kinks on that get imprpoved while also 1293 is built with less load on my mac, you follow?\". The lane reads this as yes to building the read-only half: build only, no deploy. A cloud session builds it and the two practise git messaging.",
+ "quote": "let's do some testing this way, spawn a cloud session to start card 1293 and have that cloud session turn on its watcher // u turn on urs, u guys practice coordinating via git messaging so that the kinks on that get imprpoved while also 1293 is built with less load on my mac, you follow?",
+ "source": "Message from lane local_7759d757-3e03-459a-b062-6869b6771aec to triage, 16:07 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "page-moves-off-artifacts"
+}
