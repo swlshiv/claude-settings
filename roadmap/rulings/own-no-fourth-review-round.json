@@ -1,0 +1,15 @@
+{
+ "id": "own-no-fourth-review-round",
+ "at": "2026-12-22T23:31:00-06:00",
+ "title": "Fourth review rounds are removed",
+ "ruling": "Owner, 23:31 CST Dec 22, in the grants-list chat (relayed), on card 1256, to option \"a) Remove fourth rounds (my pick). Gain: a failed third round always goes the same way. Lose: a change needing one more try gets split.\": \"a) Remove them\".",
+ "quote": "a) Remove them",
+ "source": "Message from the grants-list session (local_4a1b912b), 23:31 CST Dec 22; page card 1256.",
+ "status": "open",
+ "supersedes": [
+  {
+   "kind": "main-sentence",
+   "ref": "CLAUDE.md output-style rule roles-review-cap-three: \"Round 4 needs my grant, and is the last round.\""
+  }
+ ]
+}
