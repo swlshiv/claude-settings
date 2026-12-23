@@ -1,0 +1,15 @@
+{
+ "id": "own-drop-claude-md-change-flag",
+ "at": "2026-12-23T00:07:00-06:00",
+ "title": "The CLAUDE.md change line and report flag go",
+ "ruling": "Owner, 00:07 CST Dec 23, in the grants-list chat (relayed), on card 1275's CLAUDE.md item, to the session's explanation of the Oct 16 ruling \"report only, no hold\" and the after-merge line: \"report only also not needed\". The CLAUDE.md change line and report flag are removed.",
+ "quote": "report only also not needed",
+ "source": "Message from the grants-list session (local_4a1b912b), Dec 23.",
+ "status": "open",
+ "supersedes": [
+  {
+   "kind": "main-sentence",
+   "ref": "docs/decisions/claude-md-change-is-flagged.md: the Oct 16 ruling \"report only, no hold\""
+  }
+ ]
+}
