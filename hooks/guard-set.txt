@@ -41,7 +41,6 @@ route_match.py
 route_rows.json
 ruling_home.py
 send_text.py
-session_setup.py
 shared_names.py
 stale_install.py
 stall_watch.py
