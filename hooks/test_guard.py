@@ -492,7 +492,7 @@ def run_parts(jobs):
                 part.out.close()
                 running.remove(part)
         if running:
-            time.sleep(0.1)
+            time.sleep(0.1)  # time-pinned-ok: how often the parts' output is read; it stops no run
     if signalled:
         return 128 + signalled[0]
     return parts_summary(parts, repeats)
