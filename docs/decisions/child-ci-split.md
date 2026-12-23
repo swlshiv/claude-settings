@@ -50,7 +50,7 @@ Until D lands, a banchi draft differs from claude-settings' draft.
 - A lone copy of `ci-scope.sh` cannot use constant defaults. Its fallback still reads `EVENT` and `DRAFT`.
 - A green draft run means: the newest earlier pull request run of the same head is completed and concluded success, and its jobs `scope` and `all-jobs-passed` concluded success (`.github/scripts/green-head.sh`). A run of another head never counts. An older green run never counts when a newer run is not green.
 
-### Cost, measured
+### Effect on banchi, measured once
 
 The lane measured this on banchi with REST, on 2026-12-23. This repo did not re-read the figures.
 
