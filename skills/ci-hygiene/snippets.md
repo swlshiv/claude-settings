@@ -104,7 +104,7 @@ already in the form is left alone. The script never reads or writes classic prot
 `merge.requiredChecks` in `.github/stamp.json` needs no edit for this write. It says `"protection"` for a repo that names its checks there, and `"none"` on claude-settings `main`, which names none. A repo that
 pins a list there edits it too. The write needs an admin login. Push rights are not enough on the
 classic write, and the ruleset write is unmeasured (decision `main-branch-protection`). Do not write
-the rule with `gh api` by hand: a PUT to a ruleset replaces its rules. Ask the owner. With `"protection"`, merge refuses a base that names no required check, so the code change must land before any repo moves to the no-check form. With `"none"`, merge does not stop.
+the rule with `gh api` by hand: a PUT to a ruleset replaces its rules. Ask the owner, except to add a merge queue under the standing grant "Switch on merge queues". With `"protection"`, merge refuses a base that names no required check, so the code change must land before any repo moves to the no-check form. With `"none"`, merge does not stop.
 
 ## 4. Cancel superseded runs
 
