@@ -2429,29 +2429,11 @@ class CrossMeasure(LaneFixture):
                 self.assertEqual(pass_lines(text), [], "a lane PR on branch %s printed a PASS line: %s" % (branch, text))
                 self.assertEqual(lints, 0, "the ci-job lint ran past the FAIL on branch %s: %s" % (branch, text))
 
-    LOCK_LOSS = (1, "error: cannot lock ref 'refs/remotes/origin/main': is at %s but expected %s" % ("a" * 40, "b" * 40))  # git's text when another fetch moved the ref
     REFUSED = (1, "fatal: the remote end hung up unexpectedly")  # a failed fetch that is no lock loss
 
     def script_all_refs_fetch(self, replies):
-        """Each `git fetch` of every branch head (the refspec fetch_branch_heads runs) takes the next of `replies`: a (rc, text) pair is
-        that fetch's answer, and a fetch past the list, or a reply of None, runs for real. Every other git call runs for real, and a
-        retry pause is not waited for. -> the argv of each such fetch, in order."""
-        real_git = merge.git
-        all_heads = "+refs/heads/*:refs/remotes/origin/*"
-        fetches = []
-
-        def scripted(cwd, *a, input=None):
-            if a[:2] == ("fetch", "-q") and all_heads in a:
-                fetches.append(list(a))
-                reply = replies[len(fetches) - 1] if len(fetches) <= len(replies) else None
-                if reply is not None:
-                    return reply
-            return real_git(cwd, *a, input=input)
-
-        for patch in (unittest.mock.patch.object(merge, "git", scripted), unittest.mock.patch.object(time, "sleep", lambda seconds: None)):
-            patch.start()
-            self.addCleanup(patch.stop)
-        return fetches
+        """script_git (test_merge.Env) on each fetch of every branch head, the refspec fetch_branch_heads runs."""
+        return self.script_git(lambda words: words[:2] == ["fetch", "-q"] and "+refs/heads/*:refs/remotes/origin/*" in words, replies)
 
     def own_lane_with_one_more_pr(self):
         """The lane's head and PR 8 of the same lane: the cross-measure picks PR 8, so it fetches every branch head."""
@@ -2464,7 +2446,7 @@ class CrossMeasure(LaneFixture):
         """The cross-measure's fetch of every branch head loses the ref lock to another lint's fetch. That one error is retried once,
         and the lint goes on to its ci-job run."""
         self.own_lane_with_one_more_pr()
-        fetches = self.script_all_refs_fetch([self.LOCK_LOSS, None])
+        fetches = self.script_all_refs_fetch([tm.LOCK_LOSS, None])
         rc, text, lints, _, _ = self.measured("--lane-lint", "7")
         self.assertGreaterEqual(len(fetches), 1, "precondition: the fetch of every branch head never ran, so the lock loss was not injected: " + text)
         self.assertEqual(rc, 0, "a lock loss on the fetch of every branch head refused the lane instead of a retry: " + text)
@@ -2485,7 +2467,7 @@ class CrossMeasure(LaneFixture):
 
     def test_a_ref_lock_loss_on_every_try_of_the_fetch_of_every_branch_head_stops_unknown_after_one_retry(self):
         self.own_lane_with_one_more_pr()
-        fetches = self.script_all_refs_fetch([self.LOCK_LOSS, self.LOCK_LOSS])
+        fetches = self.script_all_refs_fetch([tm.LOCK_LOSS, tm.LOCK_LOSS])
         rc, text, lints, _, _ = self.measured("--lane-lint", "7")
         self.assertGreaterEqual(len(fetches), 1, "precondition: the fetch of every branch head never ran, so the lock loss was not injected: " + text)
         self.assertEqual(len(fetches), 2, "the fetch of every branch head ran %d time(s) against two lock losses, want 2: one retry, then a stop" % len(fetches))

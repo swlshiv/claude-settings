@@ -72,6 +72,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import merge  # noqa: E402  the git wrapper (merge.merge_tree) and the one ci-job run (merge.ci_job_run); merge.CI_JOB is its tool path
+import git_reads  # noqa: E402  the one home of the fetch retry on a ref-lock loss (hooks/git_reads.py); merge.py puts hooks/ on sys.path
 import own_session  # noqa: E402  the one reader of a body's session line (hooks/own_session.py), which --own judges by
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import _nowindow  # noqa: E402  the one home of a child start with no console window (hooks/_nowindow.py); merge.py puts hooks/ on sys.path
@@ -104,8 +105,10 @@ class ReadError(Exception):
 def git(root, *args):
     """-> (exit code, stdout, stderr) of one git call in `root`. The identity and signing are pinned so `commit-tree` needs no user config."""
     cmd = ["git", "-C", root, "-c", "user.name=combine-train", "-c", "user.email=combine-train@invalid", "-c", "commit.gpgsign=false", *args]
-    r = _nowindow.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")  # an OSError (no git on PATH) goes to main
-    return r.returncode, r.stdout.strip(), r.stderr.strip()
+    def once():
+        r = _nowindow.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")  # an OSError (no git on PATH) goes to main
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+    return git_reads.retry_lock_loss(args, once)
 
 
 def read_queue(path):

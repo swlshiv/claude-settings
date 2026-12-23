@@ -10,6 +10,7 @@ network. Roster removal is not built.
 """
 import argparse
 import getpass
+import glob
 import hashlib
 import importlib.util
 import inspect
@@ -2509,6 +2510,31 @@ class CompileHangTest(CompileCase):
         self.assertFalse(alive(pid), "the stopped child is still running")
         after = self.spawn("S-after", ["--wait", "1"], self.touch_cmd("S-after"))
         self.assertEqual(self.finish(after), 0, "the slot was not given back after the hang stop: " + self.text("S-after"))
+
+    def test_a_run_whose_own_tree_goes_during_the_wait_keeps_its_hang_stop(self):
+        """An install removes the live folder this queue runs from while the run waits (merge/install_from_main.sh prune_trees). The
+        window and the check are then gone from the disk, and the run still stops its silent child."""
+        self.need_queue()
+        self.slots(1)
+        tree = os.path.join(self.base, "live")
+        for folder, names in (("hooks", ("*.py", "*.json")), ("bin", ("verdict",))):
+            os.makedirs(os.path.join(tree, folder))
+            for name in names:
+                for path in glob.glob(os.path.join(ROOT, folder, name)):
+                    shutil.copy(path, os.path.join(tree, folder))
+        body = (host_body("Darwin") + "\nimport os, shutil\n_wait = q.wait_for_cpu\n"
+                "def _gone(wait_s):\n"
+                "    left = _wait(wait_s)\n"
+                "    shutil.rmtree(%r)\n"
+                "    return left\n"
+                "q.wait_for_cpu = _gone\n" % tree)
+        argv = ["run", "--repo-dir", self.remote, "--remote", ".", "--", *self.child_cmd("G", "time.sleep(%d)" % self.LONG_S)]
+        code = MAIN_LAUNCH % {"hooks": os.path.join(tree, "hooks"), "body": body, "argv": argv}
+        rc = self.finish(self.launch("G", code, {"VERDICT_HANG_SECONDS": str(self.WINDOW_S)}))
+        self.assertFalse(os.path.exists(tree), "scope: the tree was still there after the wait: " + self.text("G"))
+        self.assertTrue(self.text("G", "pid"), "scope: the child never started: " + self.text("G"))
+        self.assertFalse(self.end_mark("G"), "the run lost its hang stop with its tree: " + self.text("G"))
+        self.assertNotEqual(rc, 0, "a silent child was not stopped: the run exited 0")
 
     def test_a_child_that_prints_is_not_stopped(self):
         asked, latch = os.path.join(self.base, "P.asked"), self.latch_path("P")

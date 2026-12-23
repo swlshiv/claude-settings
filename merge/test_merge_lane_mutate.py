@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Mutation test cases of `merge --lane-lint` (decision merge-split-by-family): classes MutateReportReader, MutateLoadCap, MutateLegVerdictDir,
 BatchHeadMutation and LaneLintMutation (the test_mutation_test_* cases of LaneLint), moved out of merge/test_lane_lint.py. Their bodies are unchanged.
+CloudLaneLint holds the cases of a cloud session, which runs no lane lint where CI can prove the head.
 
 Run: python3 merge/test_merge_lane_mutate.py
 One class: python3 merge/test_merge_lane_mutate.py LaneLintMutation
@@ -28,6 +29,7 @@ Cost of the process: that of test_lane_lint.py, with its import-time setup.
 """
 import contextlib
 import io
+import json
 import os
 import re
 import shutil
@@ -1002,6 +1004,148 @@ class LaneLintMutation(tl.LaneFixture):
         after_end = [ln for ln in lines[ends[0] + 1:] if tl.shard_events(ln) == [(2, 8, "running")]]
         self.assertEqual(after_end, [], "a heartbeat line of shard 2/8 printed after its end line: " + out)
         self.assertEqual(tl.live_heartbeat_threads(), [], "a heartbeat thread was alive when the call returned, with no join from the test: " + out)
+
+
+CLOUD_CI_WORKFLOW_REL = ".github/workflows/ci.yml"  # not a file of LINT_TREE_FILES, so it changes nothing about the lint tree
+JOB_WORKFLOW = "on: pull_request\njobs:\n  %s:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+COMMENT_WORKFLOW = "on: pull_request\n# %s\njobs:\n  build:\n    # %s:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo %s\n"
+
+
+class CloudLaneLint(tl.LaneFixture):
+    """A cloud session runs no lane lint where CI can prove the head: it stops before the CPU wait, with no lint, no tree and no comment (owner,
+    01:04 CST Dec 23 2026, ruling own-cloud-lint-goes-to-ci). CI can prove the head under merge.requiredChecks "first-proof", under a list that
+    holds the rollup job, and under the default "protection" when a workflow of the checkout defines that job. Every other value lints, and so does
+    a computer under each value. The case test_a_cloud_lane_session_with_no_merge_role_may_run_lane_lint is the control for "protection" with no
+    workflow at all."""
+
+    push_sharded_lane = LaneLintMutation.push_sharded_lane  # the lane that touches a mutation test file: one home, LaneLintMutation
+
+    def set_required(self, value):
+        tm.put_base_config(self, tl.config_on_main(self, requiredChecks=value))
+        self.assertEqual(json.loads(tl.main_config_text(self))["merge"]["requiredChecks"], value, "scope: origin/main's stamp does not hold the value")
+
+    def protection_with(self, workflow):
+        self.assertNotIn("requiredChecks", json.loads(tl.main_config_text(self))["merge"], "scope: the stamp is not on the default protection")
+        self.push_lane({CLOUD_CI_WORKFLOW_REL: workflow})
+
+    def cloud_run(self, *argv, cloud=True):
+        """-> (rc, output, the CPU wait and tree events) of one lane lint."""
+        events, real_tree = [], merge.add_lane_lint_worktree
+
+        def tree(*args, **kwargs):
+            events.append("tree")
+            return real_tree(*args, **kwargs)
+
+        with cpu_wait.patched(cpu_wait.Recorder(events)), unittest.mock.patch.object(merge, "add_lane_lint_worktree", tree):
+            rc, out = self.run_lane(*argv, cloud=cloud)
+        return rc, out, events
+
+    def assert_nothing_ran(self, rc, out, events):
+        self.assertEqual(events, [], "a cloud session waited for the CPU or cut a lint tree, though CI proves this head: " + out)
+        self.assertEqual(self.lint_calls(), [], "a cloud session ran ci-job, though CI proves this head: " + out)
+        self.assertEqual(self.host.posted, [], "a cloud session posted a lint comment with no lint: " + out)
+        self.assertNotEqual(rc, 0, "a cloud run with no lint read as a success: " + out)
+        self.assertEqual(tl.pass_lines(out), [], "a cloud run with no lint claimed a PASS: " + out)
+
+    def assert_sent_to_ci(self, *argv):
+        rc, out, events = self.cloud_run(*argv)
+        self.assert_nothing_ran(rc, out, events)
+        text = " ".join(out.split()).lower()
+        self.assertIn("a cloud session runs no lane lint", text, "the refusal does not say a cloud session runs no lane lint: " + out)
+        self.assertRegex(text, r"ci run\b.*\bverdict", "the refusal does not say the CI run of this head is its verdict: " + out)
+        self.assertIn("nothing was run or posted", text, "the refusal does not say nothing was run or posted: " + out)
+        return text
+
+    def assert_linted(self, cloud=True):
+        rc, out, _ = self.cloud_run("--lane-lint", "7", cloud=cloud)
+        self.assertEqual(len(self.lint_calls()), 1, "the lint did not run, though it is the only proof here: " + out)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(tl.pass_lines(out)), 1, out)
+
+    def test_cloud_under_first_proof_sends_a_pull_request_to_ci_and_names_the_next_steps_in_order(self):
+        self.use_ci_job(tl.PASSING, 0)
+        self.set_required("first-proof")
+        text = self.assert_sent_to_ci("--lane-lint", "7")
+        read = text.find("draft run")
+        self.assertGreaterEqual(read, 0, "the refusal does not say to read the draft run: " + text)
+        review = text.find("review", read)
+        self.assertGreaterEqual(review, 0, "the refusal does not put the review after the draft run: " + text)
+        self.assertGreater(text.find("merge 7 --ready", review), review, "the refusal does not put merge 7 --ready after the review: " + text)
+        self.assertIn("conflict", text, "the refusal does not say a pull request that conflicts with its base starts no run: " + text)
+
+    def test_cloud_under_first_proof_is_not_lifted_by_the_unknown_or_touched_tests_flags(self):
+        self.use_ci_job(tl.PASSING, 0)
+        self.set_required("first-proof")
+        self.assert_sent_to_ci("--lane-lint", "7", "--lint-unknown-ok", "shellcheck is not on this box", "--touched-tests")
+
+    def test_cloud_under_first_proof_sends_a_ref_target_to_a_draft_pull_request(self):
+        self.use_ci_job(tl.PASSING, 0)
+        self.set_required("first-proof")
+        text = self.assert_sent_to_ci("--lane-lint", "origin/feat")
+        self.assertIn("open a draft pull request", text, "the refusal of a ref does not say to open a draft pull request: " + text)
+
+    def test_cloud_under_first_proof_sends_a_mutation_test_diff_to_ci(self):
+        self.use_ci_job(tl.PASSING, 0)
+        self.set_required("first-proof")
+        self.push_sharded_lane(tl.shard_jobs())
+        self.assert_sent_to_ci("--lane-lint", "7")
+        self.assertEqual(self.mutation_test_calls(), [], "a cloud session ran the mutation test")
+
+    def test_cloud_under_a_list_that_holds_the_rollup_job_sends_the_head_to_ci(self):
+        self.use_ci_job(tl.PASSING, 0)
+        self.set_required([merge.ROLLUP_JOB])
+        self.assert_sent_to_ci("--lane-lint", "7")
+
+    def test_cloud_under_protection_with_the_rollup_job_defined_sends_the_head_to_ci(self):
+        self.use_ci_job(tl.PASSING, 0)
+        self.protection_with(JOB_WORKFLOW % merge.ROLLUP_JOB)
+        self.assert_sent_to_ci("--lane-lint", "7")
+
+    def assert_unknown(self):
+        rc, out, events = self.cloud_run("--lane-lint", "7")
+        self.assert_nothing_ran(rc, out, events)
+        self.assertRegex(out, r"(?i)\bunknown\b", "a read that failed is not said to be unknown: " + out)
+        self.assertNotRegex(out, r"(?i)its verdict", "a read that failed claims the CI run is the verdict: " + out)
+
+    def test_cloud_with_a_config_that_cannot_be_read_says_unknown_and_lints_nothing(self):
+        self.use_ci_job(tl.PASSING, 0)
+        tm.put_base_config(self, "{not json")
+        self.assert_unknown()
+
+    def test_cloud_with_a_workflow_that_cannot_be_read_says_unknown_and_lints_nothing(self):
+        self.use_ci_job(tl.PASSING, 0)
+        bad = os.path.join(self.co, *CLOUD_CI_WORKFLOW_REL.split("/"))
+        os.makedirs(os.path.dirname(bad), exist_ok=True)
+        with open(bad, "wb") as f:
+            f.write(b"\xff\xfe\xff")  # no UTF-8 text, so no reader can tell whether it defines the rollup job
+        self.assert_unknown()
+
+    def test_cloud_under_none_or_a_list_without_the_rollup_job_still_lints(self):
+        self.use_ci_job(tl.PASSING, 0)
+        for value in ("none", ["build"]):
+            with self.subTest(requiredChecks=value):
+                self.set_required(value)
+                self.forget_saved_passes()
+                if os.path.exists(self.log):
+                    os.remove(self.log)
+                self.assert_linted()
+
+    def test_cloud_under_protection_with_the_job_named_only_in_a_comment_still_lints(self):
+        self.use_ci_job(tl.PASSING, 0)
+        self.protection_with(COMMENT_WORKFLOW % ((merge.ROLLUP_JOB,) * 3))
+        self.assert_linted()
+
+    def test_a_computer_lints_under_every_value(self):
+        self.use_ci_job(tl.PASSING, 0)
+        self.protection_with(JOB_WORKFLOW % merge.ROLLUP_JOB)
+        for value in (None, "first-proof", [merge.ROLLUP_JOB], "none"):
+            with self.subTest(requiredChecks=value or "protection"):
+                if value is not None:
+                    self.set_required(value)
+                self.forget_saved_passes()
+                if os.path.exists(self.log):
+                    os.remove(self.log)
+                self.assert_linted(cloud=False)
 
 
 if __name__ == "__main__":

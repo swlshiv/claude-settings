@@ -183,6 +183,7 @@ class MergeRoleCheck(tm.CloudSession):
     def test_the_confirm_refusal_names_the_lane_lint_step(self):
         err = self.assert_refused()
         self.assertIn("merge --lane-lint", err, "the --confirm refusal does not name merge --lane-lint")
+        tm.assert_shared_proof_wording(self, err)
 
     # ---- the role check lets through
     # decision session-tiers: a role record that names coordinator proves nothing, since a coordinator's merge right is its hat lease (ruling own-tiny-fixes-b)
@@ -318,6 +319,7 @@ class MergeRoleCheck(tm.CloudSession):
     def test_the_role_refusal_names_the_lane_lint_step(self):
         err = self.assert_writer_refused("--role", "lane")
         self.assertIn("merge --lane-lint", err, "the --role refusal does not name merge --lane-lint")
+        tm.assert_shared_proof_wording(self, err)
         self.assertNotIn("--confirm", err, "the --role refusal names the confirm flag")
         with self.subTest("says who merges"):
             self.assertIn(merge.LEAVE_THE_MERGE, err, "the --role refusal does not say who merges")
