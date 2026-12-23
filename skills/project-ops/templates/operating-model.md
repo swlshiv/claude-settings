@@ -7,12 +7,12 @@ Paste this into the project instructions. Replace each `<placeholder>`. The rost
 
 A spawner is a session that starts its own agents. Each session role is a set of jobs, worn as a hat.
 
-- **Coordinator.** One per repo. It starts other sessions. Any session that loads the start-lane mod may also start one (decision `start-lane-mod`). It starts
+- **Coordinator.** One per repo. When the owner asks it for a standing build, it picks coordinator from that request and says the pick in one line before it starts. It starts other sessions. Any session that loads the start-lane mod may also start one (decision `start-lane-mod`). It starts
   triage before any lane. It holds lane state
   and writes each lane brief. It starts each lane in roadmap order, with `~/.claude/bin/lane-start`, which prints
   the start's fields (the helper holds the model, effort, title and tags). Its whole brief is the first prompt, and it opens with the Grant line. It talks with the owner. Before a fix lane for a red CI case, it runs
   `~/.claude/bin/merge --touches --run <run id>` and reads each open PR named (decision `session-tiers`, "Who starts which session"). On a local session, the load
-  brake, not a number, decides how many lanes run at once. It does not rotate (see below).
+  brake, not a number, decides how many lanes run at once. It compacts in place, does not rotate and has no successor. It rotates a standing session only when that session goes stale or breaks ("Rotation of standing sessions" below).
   It archives each finished session it started at its next wake, once it has read the report (ruling R46), and each pull-request lane it started once its PR has merged or closed (decision `session-tiers`, Archive). It sends each lane that triage flags one line: reply if you are stuck and nobody picked it up (ruling R56 point 3).
   End the turn with no reply on an ack-only note.
   A note from triage that asks for one send is done in the wake that brings it; the reply carries the result, with no ack first.
@@ -22,19 +22,28 @@ A spawner is a session that starts its own agents. Each session role is a set of
   (`coordinator`, `triage`, `arbiter` or `lane`), so another coordinator can find it. A tag is a label for finding a session, not proof of a role: a standing session (coordinator, triage or consultant) proves its role with the lease of its hat, taken with `lease take <hat>` at start and after each resume, local or cloud (ruling 992a).
   The consultant is not a tier: the owner starts it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`.
   A lane also gets `cs-topic:<topic slug>`, its one topic, and a `cs-step:<step id>` for each step it takes, so triage can see each step is live.
-  It plans, briefs, verifies and reports, and builds only as rule `roles-orchestrator-never-builds` allows. It builds what the owner asks of it and lands it on main. Of the work, it keeps only lane state, the briefs and the talk with the owner. It hands the rest to agents (on their rows, with the ceiling of decision `agent-model-cap`):
+  It plans, briefs, verifies and reports, and builds only as rule `roles-orchestrator-never-builds` allows. It builds what the owner asks of it, with no line cap, and lands it on main. Of the work, it keeps only lane state, the briefs and the talk with the owner. It hands the rest to agents (on their rows, with the ceiling of decision `agent-model-cap`):
   - Any read over a few files, such as a red-run read or each `merge --touches` read of an open PR: one agent per read.
   - Any log or page scan: one agent per scan.
   - Any check, and each audit: one agent per check.
   - Brief forms: a record-writer agent for each record write; a plain read-only Explore agent (no marker) for each read and scan; an Explore agent with `Audit:` as the first line of its brief only for an audit or a judgment of meaning, such as the proof for a close. An Agent spawn needs no `Prior work:` line: the guard adds the search hits to its brief. Before a lane start, a lane brief or a Workflow `agent()` build spawn, run `~/.claude/bin/item-search --prior-work <words>` and write the `Prior work:` line from its result (guard `spawn-searches-existing-builds`).
   Ad hoc lane. When the owner asks for a lane that has no step yet, the coordinator sends the new step to triage first, with the owner's words attached (Filing: only triage writes steps; owner, 2026-12-06 17:48 CST, typed in the question box). Then it starts the lane with `~/.claude/bin/lane-start`. If the app refuses a `start_session` call on a turn the owner did not type, the coordinator proposes the start card to the owner with `source_branch` and `branch_name` set. It never falls back to a start without them (decision `lanes-start-as-agents`; incident 2026-11-02 11:18 CST, three cards dropped both).
+  It merges any ready pull request under the standing merge grant, and a draft only its own (decision `standing-merge-grant`; ruling `own-tiny-fixes-b`). It runs no `merge --role` call. Each lane merges its own PR, and a session batches only PRs it opened. The owner grants and withdraws that grant. A grant from the owner lands in the repo's CLAUDE.md or the merge tool's config.
+  It starts an arbiter only on the owner's grant. It does not start a consultant; the owner does. It may talk to another coordinator to share a scarce machine, such as an iPhone simulator under load. It writes lane briefs as "Briefs" below says.
+  A coordinator's work in another repo is compliance only, by handoff or by its own lane PR in that repo
+  (claude-settings decision `session-tiers`, the session roles decision, bullet "A coordinator in another repo"). Before it acts,
+  it checks whether that repo has an active coordinator: a live session tagged both
+  `cs-repo:<other owner>/<other name>` and `cs-build:coordinator`. It reads every page of
+  `list_sessions` and filters the tags itself. If one is active, it coordinates with it.
+  If none is active, it proceeds. It does not wait for a reply.
 - **Triage.** A standing session. It writes the roadmap. Only triage writes a new step, merges two steps, changes the work order, or closes a step. It never marks the repo rolled out.
+  At each wake it reads the outbox, `roadmap/outbox/` ("Messages between sessions" below), and files by "Filing" below.
   The record branch, which holds the roadmap, the briefs and the role handoff notes, is never merged into main. Triage is its only writer: a guard refuses a push to it from any other session.
   Triage finds parallel work for the coordinator to start and sends it the ready list.
   Triage compacts in routine use. When it hands over to a successor, it writes a role handoff note (`templates/role-handoff.md`) in the record branch's `handoffs/` folder.
   The page writer is whoever holds `lease/triage` (decision `lease`, "The page writer holds the triage lease"). The standing triage session keeps it. A lane takes `lease/triage` only when no Triage runs; in a run with one lane, the lane wears triage's hat and writes the page.
   A lane sends its question to its parent in the same turn. Triage files a lane's question on the page (skill `waiting-page`).
-  At triage start, when the repo has no waiting page, triage makes it, with no separate grant (skill
+  At triage start, when the repo has no waiting page, triage makes it, with no separate grant: the coordinator and triage setup is the grant (skill
   `waiting-page`, "Make a repo's page").
   At each publish, triage builds the roadmap block from the head of the record branch, with `--block`
   and `--live`. The `--live` file carries a `sessions` key: each `list_sessions` row (every page) with
@@ -91,7 +100,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   It compacts in place. Each ruling it makes goes to the page writer, which
   adds a closed item with an Overturn choice (decision `session-tiers`, Arbiter).
 - **Consultant.** A session the owner starts on demand, in claude-settings. The consultant is not a tier: the owner starts
-  it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`. It talks with the owner and runs read-only audits. It sends an item-by-item loop to one read-only Explore for the whole list (claude-settings decision `session-tiers`, Delegation duties). It keeps one plan file, rewritten in place. It sends
+  it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`. It talks with the owner, to help the owner decide the topic its brief names, and runs read-only audits. It sends an item-by-item loop to one read-only Explore for the whole list (claude-settings decision `session-tiers`, Delegation duties). It keeps one plan file, rewritten in place. It sends
   each ruling to triage. A finding about another repo goes to that repo's triage. It builds what the owner asks of it and
   merges pull requests under the standing merge role, any ready one and a draft only its own. Its rulings count with the owner's authority, but they are not owner rulings: each is marked `consultant, <ISO date> <time> CST: <plain statement>`, never `owner` (decision `session-tiers`, Consultant). It ends when its plan lands. The name
   "advisor" is not used, since the built-in advisor (`advisorModel`) has it (decision `session-tiers`, Consultant).
@@ -99,13 +108,6 @@ A spawner is a session that starts its own agents. Each session role is a set of
 
 When the owner names the wrong session, or brings work that belongs to another session, the session
 says in one line whose job it is, then routes it.
-
-A coordinator's work in another repo is compliance only, by handoff or by its own lane PR in that repo
-(claude-settings decision `session-tiers`, the session roles decision, bullet "A coordinator in another repo"). Before it acts,
-it checks whether that repo has an active coordinator: a live session tagged both
-`cs-repo:<other owner>/<other name>` and `cs-build:coordinator`. It reads every page of
-`list_sessions` and filters the tags itself. If one is active, it coordinates with it.
-If none is active, it proceeds. It does not wait for a reply.
 
 ## Rotation of standing sessions
 

@@ -638,7 +638,6 @@ class Reachable(unittest.TestCase):
 
 LEASE_RULE = re.compile(r"a lane (?:may take|takes) `lease/triage` only when no triage runs", re.IGNORECASE)
 LANE_QUESTION = re.compile(r"triage files (?:a lane's question|it) on the page", re.IGNORECASE)
-TRIAGE_BRIEF = TEMPLATES + "/brief-triage.md"
 
 
 LOOK_PHRASES = (r"look: true", r"designs", r"docs/design/page-item-", r"drawn width", r"\bmix\b")
@@ -662,7 +661,6 @@ CAN_DO_PHRASES = (
     r"(?i)\bcommit\b[^.;]*\bpush\b",
     r"(?i)\bread\b[^.;]*\b(?:PRs?|pull requests?)\b",
 )
-BRIEF_PHRASES = (r"(?i)\bstrategic\b", JUDGMENT_RE)
 # Each pair binds a word the live text already holds (count, routing, audit, measured) to its partner in one clause,
 # so the pin stays red until the new claim is written.
 UNFILED_PHRASES = (
@@ -707,13 +705,9 @@ def assert_each(case, text, phrases, where):
 
 
 class TriageHat(unittest.TestCase):
-    """The Triage bullet in operating-model.md and brief-triage.md, read from the real repo; no fixture. The bullet holds the
-    lease rule, the receive side of a lane question and the duties the brief held. The brief holds the lease rule, its
-    Done-check and Report cap, and no Task section or role text. Each pin reads one file's live text, so a fenced or
-    commented-out line does not count."""
-
-    def read(self, rel):
-        return repo_live(self, rel)
+    """The Triage bullet in operating-model.md, read from the real repo; no fixture. The bullet holds the lease rule, the
+    receive side of a lane question and Triage's duties. HatBriefs pins that brief-triage.md repeats none of them. Each
+    pin reads the live text, so a fenced or commented-out line does not count."""
 
     def bullet(self):
         return role_bullet_live(self, "triage")
@@ -740,25 +734,6 @@ class TriageHat(unittest.TestCase):
     def test_triage_bullet_says_triage_writes_a_role_handoff_note(self):
         self.assertRegex(self.bullet(), r"role handoff note", "the Triage bullet does not name the role handoff note")
 
-    def test_triage_brief_carries_the_lease_sentence(self):
-        self.assertRegex(one_line(self.read(TRIAGE_BRIEF)), LEASE_RULE,
-                         "%s lacks the lease rule: a lane takes `lease/triage` only when no Triage runs" % TRIAGE_BRIEF)
-
-    def test_triage_brief_has_no_task_section(self):
-        self.assertIsNone(re.search(r"^## Task[ \t]*$", self.read(TRIAGE_BRIEF), re.MULTILINE),
-                          "%s still has a `## Task` section; the role text belongs in the bullet" % TRIAGE_BRIEF)
-
-    def test_triage_brief_has_no_only_triage_writes_sentence(self):
-        self.assertNotIn("only triage writes", one_line(self.read(TRIAGE_BRIEF)).lower(),
-                         "%s still says `Only triage writes`" % TRIAGE_BRIEF)
-
-    def test_triage_brief_keeps_its_done_check_and_report_cap(self):
-        brief = self.read(TRIAGE_BRIEF)
-        for heading in ("Done-check", "Report cap"):
-            with self.subTest(heading=heading):
-                self.assertIsNotNone(re.search(r"^## %s[ \t]*$" % heading, brief, re.MULTILINE),
-                                     "%s has no `## %s` section" % (TRIAGE_BRIEF, heading))
-
     def test_triage_bullet_holds_a_look_question_until_each_option_has_a_design_entry(self):
         # Pins the look rule: a question about how something looks waits on a designs entry for each option.
         assert_each(self, self.bullet(), LOOK_PHRASES, "the Triage bullet")
@@ -774,10 +749,6 @@ class TriageHat(unittest.TestCase):
     def test_triage_bullet_names_its_brief_forms_and_the_prior_work_pre_step(self):
         # Pins each delegation's brief form (record-writer, Explore audit) and its item-search --prior-work step.
         assert_each(self, self.bullet(), FORM_PHRASES, "the Triage bullet")
-
-    def test_triage_brief_keeps_only_its_work_and_hands_the_rest_to_agents(self):
-        # Pins the same delegation shape in the brief, so the brief and the bullet agree.
-        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), SHAPE_PHRASES, TRIAGE_BRIEF)
 
     def test_triage_bullet_splits_strategic_work_from_mundane_process_work(self):
         # Pins the split: Triage keeps the strategic work, and the mundane process work goes to agents.
@@ -799,39 +770,22 @@ class TriageHat(unittest.TestCase):
         # Pins what a triage agent can do: run the export, commit and push, and read PRs.
         assert_each(self, self.bullet(), CAN_DO_PHRASES, "the Triage bullet")
 
-    def test_triage_brief_carries_the_strategic_split_and_the_judgment(self):
-        # Pins the same split in the brief, so the brief and the bullet agree.
-        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), BRIEF_PHRASES, TRIAGE_BRIEF)
-
     def test_triage_bullet_counts_unfiled_answers_at_each_wake(self):
         # Pins the unfiled count in the first line, and the filing split across agents. The sentence that splits
         # the filing holds no fixed count or time limit, since either would change a run.
         assert_each(self, self.bullet(), UNFILED_PHRASES, "the Triage bullet")
 
-    def test_triage_brief_counts_unfiled_answers_at_each_wake(self):
-        # Pins the same count in the brief, so the brief and the bullet agree.
-        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), UNFILED_PHRASES, TRIAGE_BRIEF)
-
     def test_triage_bullet_audits_routing_after_each_filing_batch(self):
         # Pins the routing audit: after each filing batch one agent lists each saved answer, its owner and its transcript line.
         assert_each(self, self.bullet(), ROUTING_PHRASES, "the Triage bullet")
-
-    def test_triage_brief_audits_routing_after_each_filing_batch(self):
-        # Pins the same routing audit in the brief, so the brief and the bullet agree.
-        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), ROUTING_PHRASES, TRIAGE_BRIEF)
 
     def test_triage_bullet_measures_a_tool_or_agent_claim_once_or_marks_it_unmeasured(self):
         # Pins the untested-claim rule: a claim about what a tool or agent can do is measured once, or marked unmeasured.
         assert_each(self, self.bullet(), MEASURE_PHRASES, "the Triage bullet")
 
-    def test_triage_brief_measures_a_tool_or_agent_claim_once_or_marks_it_unmeasured(self):
-        # Pins the same rule in the brief, so the brief and the bullet agree.
-        assert_each(self, one_line(self.read(TRIAGE_BRIEF)), MEASURE_PHRASES, TRIAGE_BRIEF)
-
-
 class CoordinatorHat(unittest.TestCase):
-    """The Coordinator bullet in operating-model.md and brief-coordinator.md, read from the real repo; no fixture.
-    The bullet and the brief carry the same delegation shape and brief forms as the Triage bullet and brief."""
+    """The Coordinator bullet in operating-model.md, read from the real repo; no fixture. It carries the same
+    delegation shape and brief forms as the Triage bullet."""
 
     def test_coordinator_bullet_keeps_only_its_work_and_hands_the_rest_to_agents(self):
         assert_each(self, role_bullet_live(self, "coordinator"), SHAPE_PHRASES, "the Coordinator bullet")
@@ -839,9 +793,118 @@ class CoordinatorHat(unittest.TestCase):
     def test_coordinator_bullet_names_its_brief_forms_and_the_prior_work_pre_step(self):
         assert_each(self, role_bullet_live(self, "coordinator"), FORM_PHRASES, "the Coordinator bullet")
 
-    def test_coordinator_brief_keeps_only_its_work_and_hands_the_rest_to_agents(self):
-        path = TEMPLATES + "/" + brief_name("coordinator")
-        assert_each(self, one_line(repo_live(self, path)), SHAPE_PHRASES, path)
+# The duties a hat brief held alone, or that sit below the bullets and bind one role. A take prints the role's bullet
+# only, so the bullet holds each one, or names the section that does. Each row: (label, a regex on the printed bullet).
+BULLET_DUTIES = {
+    "coordinator": (
+        ("says its role pick before it starts", r"(?i)\bpick\w*\b[^.]*\bbefore\b|\bbefore\b[^.]*\bpick\b"),
+        ("merges a draft only its own", r"(?i)\bdraft\b[^.;]*\bits own\b"),
+        ("runs no batch merge", r"(?i)\bno batch merge\b"),
+        ("runs no merge --role call", r"merge --role"),
+        ("an owner grant lands in CLAUDE.md or the merge config", r"(?i)\bmerge tool's config\b"),
+        ("starts an arbiter only on the owner's grant", r"(?i)\barbiter\b[^.;]*\bonly on the owner's grant\b"),
+        ("starts no consultant",
+         r"(?i)\b(?:not|never)\b[^.;]*\bstart\w*\b[^.;]*\bconsultant\b|\bowner\b[^.;]*\bstarts\b[^.;]*\bconsultant\b"
+         r"|\bconsultant\b[^.;]*\bowner does\b"),
+        ("shares a scarce machine with another coordinator", r"(?i)\bscarce machine\b"),
+        ("compliance only in another repo", r"(?i)\banother repo\b"),
+        ("when it rotates a standing session", r"Rotation of standing sessions|(?i:goes stale)"),
+        ("where its lane briefs go", r'briefs/<step>-<slug>\.md|"Briefs"|## Briefs'),
+    ),
+    "triage": (
+        ("reads the outbox at each wake", r"roadmap/outbox/|Messages between sessions"),
+        ("the filing rules", r"\bFiling\b"),
+    ),
+    "batch runner": (
+        ("holds no grant of its own", r"(?i)\bno grant of its own\b"),
+        ("the combine train", r"(?i)\bcombine train\b"),
+        ("builds the combined branch", r"combine_train(?:\.py)?`? --build"),
+        ("runs the revert PR", r"(?i)\brevert PR\b"),
+        ("confirms again once a queued PR is merged", r"\bMERGED\b[^.;]*--confirm[^.;]*\bagain\b"),
+        ("a lane-lint PASS does not count at a merge queue", r"(?i)\blane-lint PASS\b[^.;)]*\bnot count\b"),
+        ("refuses a red lane", r"(?i)\bred lane\b"),
+        ("archives a lane whose PR a replacement closed", r"(?i)\barchiv\w+[^.;]*\breplac"),
+        ("reads a listed idle lane first", r"get_session"),
+        ("skips unpushed work", r"(?i)\bunpushed work\b"),
+        ("skips records on another head", r"(?i)\brecords on another head\b"),
+        ("skips a lane waiting on the owner", r"(?i)\bwaiting on the owner\b"),
+        ("archiving stays its own act", r"(?i)\barchiv\w+[^.;]*\bown act\b|\bkeeps\b[^.;]*\barchiv"),
+        ("merges no PR whose own run is red", r"(?i)\bown run is red\b"),
+        ("reruns a red main first", r"(?i)\brerun\b"),
+        ("merges nothing while main is unknown", r"\bUNKNOWN\b"),
+        ("the grant covers the merge act only", r"(?i)\bmerge act only\b"),
+        ("net value still applies", r"(?i)\bnet[- ]value\b"),
+        ("writes a role handoff note", r"(?i)\brole handoff note\b"),
+    ),
+}
+
+
+class BulletDuties(unittest.TestCase):
+    """Each duty in BULLET_DUTIES is in the bullet that `lease take` prints (hooks/lease.py _bullet). Real repo."""
+
+    def test_each_hat_bullet_holds_the_duties_its_brief_held(self):
+        lease = Reachable().lease()
+        for role, duties in BULLET_DUTIES.items():
+            lines = lease._bullet(os.path.join(ROOT, *MODEL.split("/")), "- **%s.**" % role.capitalize())
+            self.assertTrue(lines, "a take prints no %s bullet" % role)
+            bullet = one_line(" ".join(lines))
+            for label, phrase in duties:
+                with self.subTest(role=role, duty=label):
+                    self.assertTrue(re.search(phrase, bullet), "the printed %s bullet lacks the duty: %s (%r)"
+                                    % (role, label, phrase))
+
+
+HAT_SECTIONS = ["Files", "Rulings", "Done-check", "Report cap"]
+
+
+class HatBriefs(unittest.TestCase):
+    """The brief of each hat holds only the grant, the fill-ins, the start step, the done-check and the report cap
+    (decision session-tiers, Role text in a brief). A take prints the bullet, so the brief repeats none of it."""
+
+    def briefs(self):
+        hats = Reachable().lease().HATS
+        self.assertTrue(hats, "lease names no hat")
+        for hat in hats:
+            yield hat, repo_live(self, brief_path(hat.replace("-", " ")))
+
+    def test_no_hat_brief_has_a_task_section_or_any_extra_section(self):
+        for hat, brief in self.briefs():
+            with self.subTest(hat=hat):
+                self.assertEqual(re.findall(r"(?m)^## (.*?)[ \t]*$", brief), HAT_SECTIONS,
+                                 "the %s brief has other sections than %s" % (hat, HAT_SECTIONS))
+
+    def test_no_hat_brief_holds_role_text_above_its_sections(self):
+        # The first paragraph is the grant and the fill-ins. After it, only the start step and the cs- tag sentences stay.
+        for hat, brief in self.briefs():
+            name = hat.replace("-", " ").capitalize()
+            paragraphs = [p for p in re.split(r"\n[ \t]*\n", brief.split("\n## ")[0]) if p.strip()]
+            with self.subTest(hat=hat):
+                self.assertTrue(paragraphs, "the %s brief has nothing above its sections" % hat)
+                extra = [line[:60] for line in paragraphs[0].splitlines()
+                         if not line.startswith(("Grant:", name + " brief:"))]
+                for paragraph in paragraphs[1:]:
+                    if paragraph.startswith(("Start step", "If `lease take`")):
+                        continue
+                    extra += [sentence[:60] for sentence in re.split(r"(?<=\.)\s+", one_line(paragraph))
+                              if not re.search(r"cs-|\btag", sentence)]
+                self.assertEqual(extra, [], "the %s brief has text that is no grant, fill-in, start step or tag" % hat)
+                self.assertIsNone(LEASE_RULE.search(one_line(" ".join(paragraphs))),
+                                  "the %s start step repeats the bullet's lease rule" % hat)
+
+    def test_each_hat_brief_still_names_its_build_tag(self):
+        for hat, brief in self.briefs():
+            with self.subTest(hat=hat):
+                self.assertIn("cs-build:%s" % hat, brief, "the %s brief lost its cs-build tag line" % hat)
+
+    def test_each_hat_brief_keeps_its_fill_ins_done_check_and_report_cap(self):
+        for hat, brief in self.briefs():
+            with self.subTest(hat=hat):
+                parts = re.split(r"(?m)^## (.*?)[ \t]*$", brief)
+                bodies = {name: body.strip() for name, body in zip(parts[1::2], parts[2::2])}
+                self.assertEqual(bodies.get("Files"), "{{files}}", "the %s brief's Files is not the fill-in" % hat)
+                self.assertEqual(bodies.get("Rulings"), "{{rulings}}", "the %s brief's Rulings is not the fill-in" % hat)
+                self.assertTrue(bodies.get("Done-check"), "the %s brief has no done-check" % hat)
+                self.assertTrue(bodies.get("Report cap"), "the %s brief has no report cap" % hat)
 
 
 class LaneBrief(unittest.TestCase):

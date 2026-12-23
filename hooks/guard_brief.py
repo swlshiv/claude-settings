@@ -4,7 +4,8 @@ guard.py is the only entry point, and it calls these checks in its fixed order. 
 scan (rule brief-claim-has-probe), the prior-work search check on a spawn (rule spawn-searches-existing-builds), the
 destructive-git scan of a brief (rule brief-destructive-git), and the reader the brief printer shares
 (spawn_brief_hits).
-Other files reach these names through `guard`. The rule index stays in guard.py's header.
+Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
