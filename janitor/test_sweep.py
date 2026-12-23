@@ -6007,15 +6007,22 @@ class AgentEndReapTests(unittest.TestCase):
     def same(self, a, b):
         self.assertEqual(os.path.normcase(os.path.realpath(a)), os.path.normcase(os.path.realpath(b)))
 
-    def stop_in_wf(self, *transcript_folders):
-        """The SubagentStop payload of an agent whose cwd is the `wf_` folder and whose own transcript lies
-        in TRANSCRIPT_FOLDERS under the session's `subagents` folder, in the shape the harness sends."""
+    def stop_in_wf(self, *transcript_folders, cwd=None, own=True):
+        """The SubagentStop payload of an agent whose cwd is CWD (default: its `wf_` folder) and whose own
+        transcript lies in TRANSCRIPT_FOLDERS under the session's `subagents` folder, in the shape the
+        harness sends. The `.meta.json` beside the transcript names the `wf_` folder as the agent's
+        `worktreePath`, or (OWN false) no worktree."""
         session = os.path.join(ROOT, "projects", "wf-session")
         agent_id = "a0123456789abcdef"
-        return {"hook_event_name": "SubagentStop", "agent_id": agent_id, "cwd": self.wf,
+        folder = os.path.join(session, "subagents", *transcript_folders)
+        os.makedirs(folder, exist_ok=True)
+        meta = {"agentType": "workflow-subagent", "spawnDepth": 1}
+        if own:
+            meta.update(spawnedWithWorktree=True, worktreePath=self.wf)
+        write(os.path.join(folder, "agent-%s.meta.json" % agent_id), json.dumps(meta))
+        return {"hook_event_name": "SubagentStop", "agent_id": agent_id, "cwd": cwd or self.wf,
                 "transcript_path": session + ".jsonl",
-                "agent_transcript_path": os.path.join(session, "subagents", *transcript_folders,
-                                                      "agent-%s.jsonl" % agent_id)}
+                "agent_transcript_path": os.path.join(folder, "agent-%s.jsonl" % agent_id)}
 
     def decision_for(self, target, pid):
         reason, decisions = self.reap.decide(target)
@@ -6054,7 +6061,20 @@ class AgentEndReapTests(unittest.TestCase):
         # A `wf_` cwd alone is not proof: an agent a workflow helper started stands in its folder too.
         for folders in ((), ("workflows", "wf_ffffffff-fff")):
             with self.subTest(transcript_under=folders):
-                self.assertIsNone(self.reap.target_worktree(self.stop_in_wf(*folders)))
+                self.assertIsNone(self.reap.target_worktree(self.stop_in_wf(*folders, own=False)))
+        # The run's own helper, standing in a sibling's folder of the same run: never the sibling's tree.
+        sibling = os.path.join(self.repo, ".claude", "worktrees", WF_RUN + "-13")
+        run_vcs(self.repo, "worktree", "add", "-q", sibling, "-b", "lane-wf-sibling")
+        require(os.path.isdir(sibling), "worktree %s was not created" % sibling)
+        with self.subTest(cwd="a sibling's folder", meta="names no worktree"):
+            self.assertIsNone(self.reap.target_worktree(
+                self.stop_in_wf("workflows", WF_RUN, cwd=sibling, own=False)),
+                "the end of an agent with no tree of its own targeted a sibling's wf_ folder")
+        with self.subTest(cwd="a sibling's folder", meta="names the agent's own folder"):
+            target = self.reap.target_worktree(self.stop_in_wf("workflows", WF_RUN, cwd=sibling))
+            if target is not None:  # nothing, or the folder the meta names
+                self.assertEqual(_norm_path(target), _norm_path(self.wf),
+                                 "the end targeted a sibling's wf_ folder, not the agent's own")
 
     def test_the_primary_checkout_is_never_a_target(self):
         self.assertEqual(self.reap.decide(self.repo)[0], "primary-checkout")
