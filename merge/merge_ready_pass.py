@@ -663,7 +663,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
         read_rows = draft_ready_read(host, info, checks)
         if read_rows[1]:  # an unfinished run refuses at once: the lane is free, and no poll reads GitHub again. A head with no `checks` run at all is not this: its rows run here
             text = (READY_BUSY_UNFINISHED_FMT.format(sha=info["head"][:9], busy=ready_busy_text(load), n=n) if load.word == "ci" else  # an unread load has no number for ready_busy_text
-                    f"merge: the `checks` run of the draft on {info['head'][:9]} is not finished, so #{n} stays a draft and nothing was pushed. Run this again when it ends: "
+                    f"merge: the `checks` run of the draft on {info['head'][:9]} is not finished on GitHub, so #{n} stays a draft and nothing was pushed. Run this again when it ends: "
                     "a ready row the run did not cover runs here then (no tree and no ci-job run started here).")
             raise _m.Stop(f"{text} {READY_CHECKS_CITE}")
     sent = False  # this run pushed a page commit
