@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 5d9148f58d63563dc17cbcba85503639286535fc
+Built from commit 27cfe45095eccfad4e1ea36f047d09daa64dc629
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -772,7 +772,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `push-skips-full-lint` | On PR 4964 a lane pushed fix after fix while running only the suites it touched, and CI then found a different lint failure each time: four pushes, four red runs, about 25 minutes each. | [`docs/debts/push-skips-full-lint.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/push-skips-full-lint.md) |
 | `pycache-rm-false-alarm` | `rm -rf tests/__pycache__` and `rm -rf tests/.pytest_cache` are refused for a builder, because the path sits in a test folder. | [`docs/debts/pycache-rm-false-alarm.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pycache-rm-false-alarm.md) |
 | `queue-claim-dup-record-number` | Under a merge queue, two queued runs can claim the same record number. | [`docs/debts/queue-claim-dup-record-number.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-claim-dup-record-number.md) |
-| `queue-drop-wakes-no-one` | A queued or backgrounded `merge N --confirm` closes its PR's wait, so the Stop asks for no check-in. | [`docs/debts/queue-drop-wakes-no-one.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-drop-wakes-no-one.md) |
 | `queue-era-speech-stale` | While the merge queue is on, only a green run of the live head counts as a merge proof. | [`docs/debts/queue-era-speech-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-era-speech-stale.md) |
 | `queue-output-reorders-stderr` | Under `compile-queue run -- <command> 2>&1`, the command's stderr arrives at once and its stdout up to 0.5 s later, so the lines of the two arrive out of order. | [`docs/debts/queue-output-reorders-stderr.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-output-reorders-stderr.md) |
 | `queue-refuses-make-kit-test` | A `make` call reads as a build, so `make kit-test` is refused though its recipe already runs under `compile-queue run`. | [`docs/debts/queue-refuses-make-kit-test.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-refuses-make-kit-test.md) |
