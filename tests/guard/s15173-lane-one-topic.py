@@ -255,6 +255,9 @@ step_allow("a brief for topic colors to a lane in a checkout with no origin remo
 # The target's leases on other steps (step session-tags-retired-readers-rest). The brief names step icon-b, which has no lease,
 # and the target's live lease is on icon-a. Each target record carries step icon-b, so the tags and the lease on the brief's
 # step pass the brief, and only the target's own leases can refuse it.
+LEASE_OTHER_TOPIC = ("names a topic the lane's step lease does not hold",)  # BRIEF_LEASE_TOPIC_REASON's opening, no other reason's
+
+
 def lease_other_step(name, topic, cwd, transcript="lease-old-lane", target=LEASE_BRIEF_LANE, refuse=False, carries=()):
     """A brief for step icon-b on `topic`, refused under lane-one-topic when `refuse`, else allowed."""
     message = "Lane brief: icon-b. Topic: %s." % topic
@@ -272,11 +275,13 @@ LEASE_BRIEF_UNLISTABLE = lt_lease_clone("brief-unlistable", holder=LEASE_BRIEF_L
                                         act_elsewhere=step_lease_name("icon-z"))
 
 lease_other_step("a brief on another step is refused when its topic is not the one the target's step lease holds",
-                 "colors", LEASE_BRIEF_HELD, refuse=True)
+                 "colors", LEASE_BRIEF_HELD, refuse=True, carries=LEASE_OTHER_TOPIC)
 lease_other_step("a brief on another step to a lane with no lane tag is refused when its topic is not its step lease's",
-                 "colors", LEASE_BRIEF_UNTAGGED_HELD, transcript="lease-untagged-lane", target=LEASE_BRIEF_UNTAGGED, refuse=True)
+                 "colors", LEASE_BRIEF_UNTAGGED_HELD, transcript="lease-untagged-lane", target=LEASE_BRIEF_UNTAGGED, refuse=True,
+                 carries=LEASE_OTHER_TOPIC)
 lease_other_step("a brief on another step to a desktop lane is refused when its topic is not that of the lease naming its local id",
-                 "colors", LEASE_BRIEF_DESK_HELD, transcript="lease-desk-lane", target=LEASE_BRIEF_DESK, refuse=True)
+                 "colors", LEASE_BRIEF_DESK_HELD, transcript="lease-desk-lane", target=LEASE_BRIEF_DESK, refuse=True,
+                 carries=LEASE_OTHER_TOPIC)
 # The listing of step leases fails, on an act's lease from another host, while the read of the brief's own step succeeds. The
 # brief's topic is the target lease's, so only the failed listing can refuse it.
 lease_other_step("a brief on another step is refused when the step leases cannot be listed",
