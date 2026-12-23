@@ -1,0 +1,12 @@
+{
+ "id": "mail-send-no-retry-on-ref-lock",
+ "title": "mail send gives up on a ref lock refusal",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T17:22:36-06:00",
+ "why": "A message is lost to one busy moment.",
+ "note": "Debt candidate after a real incident Dec 23 (cloud session mail 714d5b989165, relayed, unchecked): 'mail send' failed once on '[remote rejected] ... (cannot lock ref 'refs/heads/mail')'; hooks/mail.py retries only '[rejected]'. The lane found no record on origin/main. A related line reached triage at 17:10 CST from the mail hook: 'mail unknown: cannot lock ref'. The fix lane writes the debt record on main or fixes it in one change.",
+ "source": "Message from local_7759d757-3e03-459a-b062-6869b6771aec to triage, 17:19 CST Dec 23."
+}
