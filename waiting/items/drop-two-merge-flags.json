@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T00:28:52-06:00",
+  "closed": "2026-12-23T00:37:17-06:00",
   "context": "Goal: the merge tool holds only options that still do something for you.\nProblem (rule): should two options that no longer make sense go, which only you can say?\nBased on (read): merge/merge.py:791 says the undo-check option is the way out when that check cannot run, and the asking session says that now means only very old git.\nBased on (read): merge/merge.py:3057 shows the express option only adds a refusal, and it was written for the batch runner you removed.\nDeparts from: main has both options \u2014 option a removes both and the express batch record.\nWaiting on: the merge tool cleanup; the grants-list session acts next.",
   "home": "step grants-list-rulings-dec21",
   "id": "drop-two-merge-flags",
@@ -28,6 +29,8 @@
   "rank": 103,
   "rankWhy": "The grants interview is asking it now.",
   "recommended": "a",
+  "replied": "2026-12-23T00:37:17-06:00",
+  "reply": "Filed: in the grants-list chat you chose \"a) Remove both\". A builder there adds it to the flag-removal pull request.",
   "repo": "swlshiv/claude-settings",
   "short": "Two merge flags",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "Keep undo flag"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should two merge tool options be removed: the undo-check one and the express one?",
   "why": "Neither does much for you now."
 }
