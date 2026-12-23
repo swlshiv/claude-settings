@@ -16920,6 +16920,24 @@ test("hosted writes: a sent answer that another device withdraws does not stay a
   assert.ok(await answerIs(phone, W1, null), "the withdrawn answer came back as sent over a reload");
 });
 
+test("hosted writes: a send dropped on a wrong gone shows as sent again once its mail is listed open", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [W1] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  await takePick(page, W1); await send(page);
+  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+  await confirmed(page, a);
+  const sent = await cardLabel(page, W1), open = store.mail;
+  store.mail = [];
+  assert.ok(await poll(page), "no poll while the mail reads gone");
+  assert.ok(await answerIs(page, W1, null), "setup: the send was not dropped on gone");
+  assert.equal(JSON.parse(store.asked[0].body).state, "gone", "setup: /mail did not reply gone");
+  store.mail = open;
+  assert.ok(await poll(page), "no poll of the mail listed again");
+  assert.equal(store.seen.at(-1).status, 200, "setup: the /state read with the mail back was not a new one");
+  assert.ok(await answerIs(page, W1, "a"), "the open mail stays hidden after a wrong gone");
+  assert.equal(await cardLabel(page, W1), sent, "the card does not show the pick as sent again");
+});
+
 test("hosted writes: a sent ask and read mark whose mail is taken back elsewhere are dropped, over a reload", async (t) => {
   const store = hostStore({ view: viewOf({ items: [W1], asks: { [AP_ASK.id]: AP_ASK } }) });
   const page = await openHost(t, store, { timers: true, keepStorage: true, storage: { "waiting.key": HOST_KEY, ...RPL_NEW } }); if (!page) return;
