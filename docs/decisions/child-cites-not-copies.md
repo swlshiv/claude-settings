@@ -12,7 +12,7 @@ Incident: on 2026-11-01, from 19:19 to 21:34 CST, the owner rewrote the merge gr
 
 ## The check
 
-Probe group `restates` in `lint/compliance_probes.py`: `python3 lint/compliance_probes.py restates <child root>`. Child CI runs it through the shared action `actions/claude-md-cites`, pinned like the other shared actions. The action runs four steps, in order: `restates` (step 1), `aligned` (step 2, on `pull_request` runs), `facts` (step 3) and `supersede` (step 4, on the caller's checkout; a probe exit 1 fails the job). Step 4 is the probe of decision `compliance-defined`, where a claude-settings rule wins over a child repo's text.
+Probe group `restates` in `lint/compliance_probes.py`: `python3 lint/compliance_probes.py restates <child root>`. Child CI runs it through the shared action `actions/claude-md-cites`, pinned like the other shared actions. The action runs six steps, in order: `restates` (step 1), `aligned` (step 2, on `pull_request` runs), `facts` (step 3), `supersede` (step 4, on the caller's checkout; a probe exit 1 fails the job), then `slugs` and `hookpaths` (steps 5 and 6, report-only). Step 4 is the probe of decision `compliance-defined`, where a claude-settings rule wins over a child repo's text.
 
 - It reads every rule file the child keeps: `CLAUDE.md` files, `.claude/**/*.md`, `docs/rules/**/*.md`, each shared rule file (`rule_audit.RULE_FILES`), the two ci-hygiene skill files (`CI_SKILL_FILES`) and the layout's rules folder, in the same paragraph and list-item units as probe group `supersede`. It never reads a fenced code block. A rule file it cannot read, or a layout it cannot read, makes the group unknown (exit 2), never clear.
 - It reads the record text from the decisions folder of the claude-settings checkout it runs from, found through `lint/layout.py`. It keeps no copy (`building-allow-list-is-the-constant`).
@@ -44,6 +44,14 @@ Probe group `aligned`: `python3 lint/compliance_probes.py aligned <root>`. It is
 - The `-U0` hunk parser is local to `compliance_probes.py`, not the one in `lint/stale_cites.py`. That one (`added_markdown_lines`) keeps added `.md` lines only, reads its own `git diff -M --raw -z` start, and imports the hooks modules. `aligned` also needs removed lines (a deleted record's old `Home:` line, and the base side of a rule file), from its one read. Like the stale_cites parser, it reads each hunk by its counts.
 
 Cost: one git diff read per PR, pinned by `AlignedCost` in `lint/test_compliance_probes.py`, which asserts one git call and no file written. It starts one python process per run (unmeasured). It writes no file, no log, no timer and no long-lived process. The `restates` step costs one python start per child CI run, and one per run of skill `compliance-check` (unmeasured). It reads files and writes none. It starts no timer and no long-lived process.
+
+### Report-only steps
+
+Steps 5 and 6 run `compliance_probes.py slugs` and `hookpaths` on the caller's checkout with `--report-only`. They check no copied text. They share this action so that a child gets them with no new pin.
+
+- A gap or an unknown is one `::warning::` on the run that holds the probe's lines, and the step exits 0. They never fail a child's run. An unknown says `unknown`, so it never reads as clear or as a gap. Decision `ci-unknown-is-red` covers lints, and these two steps are no gate.
+- They run last, so a failed earlier step skips them.
+- Cost: one python start each per child CI run. They write no file and start no timer or long-lived process.
 
 ## Not mechanized
 
