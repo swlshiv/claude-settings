@@ -421,6 +421,27 @@ class SessionStartTierLineTests(SessionStartAgentWorktreeNoticeTests):
         self.assertEqual(self.role_lines(lines), [], "a tier line printed with an empty session id: %r" % lines)
 
 
+class SessionStartSelfLineTests(SessionStartAgentWorktreeNoticeTests):
+    """The "your own session" line prints once in every session, cloud or local, in a git tree or not, and does not
+    depend on the tier line (decision session-self-line)."""
+
+    # The 51-worktree case builds 51 worktrees; this class does not repeat it.
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None
+
+    def test_every_session_gets_the_self_line_once(self):
+        outside = self.outside_a_git_tree()
+        for name, kwargs in (("local", {}), ("cloud", {"remote": "true"}),
+                             ("local outside git", {"session_cwd": outside}),
+                             ("cloud outside git", {"remote": "true", "session_cwd": outside})):
+            with self.subTest(name):
+                lines = self.run_hook(**kwargs)
+                found = [line for line in lines if line.startswith("your own session:")]
+                self.assertEqual(len(found), 1, "not printed once: %r" % lines)
+                self.assertIn('session_id "self"', found[0])
+                self.assertIn("get_session takes no session_id", found[0])
+                self.assertEqual(self.last_stderr, "")
+
+
 class SessionStartSessionHomeTests(SessionStartAgentWorktreeNoticeTests):
     """Rule session-home: a resumed session whose recorded worktree is gone gets one line that says
     so and names EnterWorktree, before any write. The record is `<primary>/.git/session-homes/<session_id>`.

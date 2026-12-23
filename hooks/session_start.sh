@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. It prints the grant lines first, so a killed hook delivers them. On resume it says when the recorded worktree is gone. Names the clone to cd to when the checkout is the live pin. Also warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; more than 50 agent worktrees; a check or fetch that could not run; a waiting page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level, or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
-# Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr.
+# Outside a git tree or without git, prints only the tier line and the own-session line. Always exits 0, nothing on stderr.
 
 # A cloud install links this script through .cs-current. Run its real file, so each sibling read below belongs to the
 # generation this process started in (decision install-hooks-whole). The re-run sees its own real path, so it runs once.
@@ -55,7 +55,14 @@ tier_line() {
   fi
 }
 
-command -v git >/dev/null 2>&1 || { tier_line; exit 0; }
+# self_line: every session, how to address itself (decision session-self-line). Its own function, so no change to
+# the tier line's condition can drop it. No raw id: the payload's session_id is not shown to be the desktop's id.
+# Cost: one builtin printf per start; no process, no file.
+self_line() {
+  printf '%s\n' 'your own session: in the desktop app, get_session, set_session_title and archive_session take session_id "self"; in a cloud session, get_session takes no session_id. send_message never takes "self". Never type your own id by hand.'
+}
+
+command -v git >/dev/null 2>&1 || { tier_line; self_line; exit 0; }
 
 # bounded_run <dir> <outfile> <errfile> <command and args...>: runs the command in <dir>, stdout to <outfile>, stderr to
 # <errfile>, killed after CLAUDE_SETTINGS_FETCH_TIMEOUT seconds (default 2). When the bound hits, the watchdog kills the
@@ -300,7 +307,7 @@ case "$ss_rp" in
     ;;
 esac
 ptr_store=""
-[ -n "$toplevel" ] || { tier_line; exit 0; }
+[ -n "$toplevel" ] || { tier_line; self_line; exit 0; }
 
 # One temp folder for the run, made only inside a git tree and removed on a normal end and on TERM (what the harness and the
 # watchdog send). Each step below names its file inside it; the first is bf_ls, in bounded_fetch, called after this point. A
@@ -322,6 +329,7 @@ n=$(cd "$cwd" 2>/dev/null && git status --porcelain 2>/dev/null | wc -l | tr -d 
 
 printf 'checkout %s on %s, %s dirty files\n' "$toplevel" "$branch" "$n"
 tier_line
+self_line
 
 # main_ref_line: one line when the main-ref hook copy is missing or behind main, taken from the installer's own --check
 # (githooks/main-ref/install.sh). It installs nothing and sets no core.hooksPath. Only an installer that carries the
