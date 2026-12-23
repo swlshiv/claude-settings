@@ -325,6 +325,7 @@ LINUX_SUITES = {
     "python3 janitor/test_install_schtasks.py": (LINUX_CODE, None),
     "python3 actions/ste-lint/test_action.py": (SCOPE_DOC_ANY, None),
     "python3 actions/playwright-setup/test_action.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 actions/phone-install/test_phone_install.py": (NO_MD_SCOPE_CONDITION, None),
     "node actions/stamp/test_stamp.mjs": (None, None),
     "node lint/test_scanner_traps.mjs": (None, None),
     "bash actions/stamp/test_action.sh": (None, "bash"),
