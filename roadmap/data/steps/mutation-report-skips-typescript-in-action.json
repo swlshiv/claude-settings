@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T06:12:53-06:00",
+ "id": "mutation-report-skips-typescript-in-action",
+ "title": "The shared mutation report skips every TypeScript file and still passes",
+ "why": "In banchi run 51311096090 every TypeScript file was skipped and the job ended green, so a child repo gets no mutation check while reading clear.",
+ "note": "actions/mutation-report cannot load the typescript package from the action checkout (lane report; a second agent confirmed). Fix it in the action, not in banchi.",
+ "source": "Banchi design pass lane (local_f59ea19b), 06:12 CST Dec 23; lane report, not rechecked by triage."
+}

@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T06:12:53-06:00",
+ "id": "hang-stop-no-shared-form-for-child-repos",
+ "title": "The hang stop cannot be used by another repo, so banchi keeps time caps",
+ "why": "bin/hang-shell also needs bin/verdict, hooks/_nowindow.py and utf8_streams.",
+ "note": "Banchi keeps its time caps for this reason. Whether the Dec 12-13 ruling covers banchi is on the lane's list for the owner, beside banchi page item 302; no claude-settings card yet.",
+ "source": "Banchi design pass lane (local_f59ea19b), 06:12 CST Dec 23; lane report, not rechecked by triage."
+}
