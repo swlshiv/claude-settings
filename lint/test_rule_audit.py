@@ -3590,7 +3590,7 @@ class FamilyRebindTests(unittest.TestCase):
 
     def test_a_nested_def_passed_to_a_family_def_is_read_at_its_own_calls(self):
         # confirm passes its nested fail to enqueue_step, which lives in another file: the callee is the family def,
-        # so fail is no hidden helper, and its calls in merge.py are read with their text.
+        # so fail is no hidden helper, and its calls in confirm are read with their text.
         rebind = '_q = load_family("merge/merge_queue.py")\nenqueue_step = _q.enqueue_step\n'
         src = body_src('    def fail(why):\n        raise Stop(why)\n    enqueue_step(b, fail)\n    fail("no cite")\n', rebind)
         self.assertEqual(status_of(src, "merge:go", extra={"merge_queue": 'def enqueue_step(b, fail):\n    fail("see decision alpha")\n'},

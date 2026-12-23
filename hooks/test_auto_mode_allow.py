@@ -606,7 +606,7 @@ class MergeReviewLogIsAllowed(unittest.TestCase):
 
     def test_record_flags_come_from_argparse(self):
         self.assertTrue(review_log_flags(),
-                        "merge/merge.py's argparse names no flag whose help starts 'with --review-record'")
+                        "the parser in merge/merge_args.py names no flag whose help starts 'with --review-record'")
 
     def test_covers_quotes_both_command_orders(self):
         covers = entry_part(self, MERGE_REVIEW_LOG)
@@ -623,12 +623,12 @@ class MergeReviewLogIsAllowed(unittest.TestCase):
     def test_covers_names_each_record_flag(self):
         covers = entry_part(self, MERGE_REVIEW_LOG)
         flags = review_log_flags()
-        self.assertTrue(flags, "merge/merge.py's argparse names no record flag")
+        self.assertTrue(flags, "the parser in merge/merge_args.py names no record flag")
         listed = flag_list(covers)
         self.assertIsNotNone(listed, "Covers text has no 'only these flags besides it:' list")
         extra = sorted(set(listed) - set(flags))
         missing = sorted(set(flags) - set(listed))
-        self.assertEqual(listed, sorted(flags), "the flag list differs from merge/merge.py: extra %r, missing %r"
+        self.assertEqual(listed, sorted(flags), "the flag list differs from merge/merge_args.py: extra %r, missing %r"
                          % (extra, missing))
         for flag in MERGE_REVIEW_NEVER_FLAGS:
             with self.subTest(flag=flag):
@@ -704,7 +704,7 @@ class MergeToolReadChecksIsAllowed(unittest.TestCase):
         names = merge_flag_names()
         for flag in READ_CHECKS_FLAGS:
             with self.subTest(flag=flag):
-                self.assertIn(flag, names, "merge/merge.py's argparse has no flag %s" % flag)
+                self.assertIn(flag, names, "the parser in merge/merge_args.py has no flag %s" % flag)
                 self.assertRegex(covers, r"(?<![\w-])%s(?![\w-])" % re.escape(flag),
                                  "Covers text does not name the flag %s" % flag)
         for name, pattern in MERGE_TOOL_NAMES:
@@ -715,7 +715,7 @@ class MergeToolReadChecksIsAllowed(unittest.TestCase):
                 self.assertRegex(covers, pattern, "Covers text does not say %r" % name)
         for flag in READ_CHECKS_REFUSED_FLAGS:
             with self.subTest(flag=flag):
-                self.assertIn(flag, names, "merge/merge.py's argparse has no flag %s" % flag)
+                self.assertIn(flag, names, "the parser in merge/merge_args.py has no flag %s" % flag)
         for name, pattern in READ_CHECKS_REFUSED:
             with self.subTest(act=name):
                 self.assertRegex(clause, pattern, "Never covers does not name %r" % name)
@@ -730,7 +730,7 @@ class MergeToolReadChecksIsAllowed(unittest.TestCase):
     def test_names_the_background_verdict_lane_lint_call(self):
         entry = allow_entry(MERGE_TOOL_READ)
         self.assertIsNotNone(entry, "need exactly one '%s' entry in autoMode.allow" % MERGE_TOOL_READ)
-        self.assertIn("--lane-lint", merge_flag_names(), "merge/merge.py's argparse has no flag --lane-lint")
+        self.assertIn("--lane-lint", merge_flag_names(), "the parser in merge/merge_args.py has no flag --lane-lint")
         outside = outside_never_covers(entry)
         for name, pattern in READ_CHECKS_BACKGROUND:
             with self.subTest(term=name):
@@ -1087,7 +1087,7 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
 
     def test_covers_quotes_the_merge_with_the_head_flag(self):
         flag = head_flag()
-        self.assertIsNotNone(flag, "merge/merge.py must add exactly one argparse flag typed head_arg, the head the CI ran on")
+        self.assertIsNotNone(flag, "merge/merge_args.py must add exactly one argparse flag typed head_arg, the head the CI ran on")
         self.assertIn("%s <sha>" % flag, self.lane_own_covers(),
                       "Covers text does not quote the merge with %s <sha>" % flag)
 
@@ -1095,7 +1095,7 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
         clause = never_covers(self.lane_own_entry(), flags=0)
         flag = head_flag()
         self.assertIsNotNone(clause, "need a capitalised 'Never covers' sentence in the Lane Own Merge entry")
-        self.assertIsNotNone(flag, "merge/merge.py must add exactly one argparse flag typed head_arg, the head the CI ran on")
+        self.assertIsNotNone(flag, "merge/merge_args.py must add exactly one argparse flag typed head_arg, the head the CI ran on")
         self.assertIn("a merge with no `%s`" % flag, clause, "Never covers does not name a merge with no `%s`" % flag)
 
     def test_never_covers_has_no_other_lane_limit(self):
