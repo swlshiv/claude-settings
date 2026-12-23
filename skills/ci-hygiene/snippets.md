@@ -230,7 +230,7 @@ jobs:
 
 - `scope-skips` names exactly the jobs whose `if:` has the `pr_full` clause.
 - `scope-skips` also lets the rollup pass the lint jobs that `draft_proven` skips.
-- A child with a `mutation-report` job does not take this form yet. Its `if:` ends in the `pr_full` clause, so a draft and a ready run skip it. In a queue run its action runs the known-defect replay and not the catch share, once the child's `@stable` pin carries part M. Before that, the job does nothing in a queue run.
+- A `mutation-report` job takes the `pr_full` clause too. A draft and a ready run skip it. A queue run replays the known defects and runs no catch share.
 
 ### Child's edited-tests job
 
@@ -259,6 +259,7 @@ jobs:
           profile: <REPLAY_PROFILES name>
 ```
 
+- This is a workflow file of its own. Its `types:` leave out `ready_for_review`, so they never replace those of the main CI file.
 - The job runs on a draft only, as `lane-touched-tests.yml` does. The edited tests belong to the draft stage, and a ready run would run them again.
 - The default checkout of a pull request is its merge commit. `fetch-depth: 2` keeps its two parents. A depth-1 checkout is red.
 - No `secrets:` and no secret in `env:`.
