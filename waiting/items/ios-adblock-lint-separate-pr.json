@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-22T22:56:19-06:00",
+  "context": "Goal: ios-adblock moves its records page off its main branch like your other repos.\nProblem (goal): should a lane fix lint problems in another repo that its change did not touch, which needs your OK?\nBased on (assumed): the records-page change is blocked by 41 lint problems it did not cause, from the lane's report, not checked.\nDeparts from: ios-adblock main \u2014 option a adds a separate pull request that fixes its lint problems.\nWaiting on: the records-page change in ios-adblock; the ready-stage lane acts next.",
+  "home": "step generated-pages-off-pr-branches",
+  "id": "ios-adblock-lint-separate-pr",
+  "kind": "decision",
+  "n": 1278,
+  "options": [
+    {
+      "gain": "The blocked records-page change can move.",
+      "how": "The lane fixes the lint problems in their own pull request in ios-adblock, before the records-page one.",
+      "id": "separate-pr",
+      "key": "a",
+      "label": "Yes",
+      "lose": "One more change lands in that repo."
+    },
+    {
+      "gain": "No work goes into that repo now.",
+      "how": "Nothing changes in ios-adblock.",
+      "id": "leave",
+      "key": "b",
+      "label": "No",
+      "lose": "ios-adblock keeps its records page on its main branch."
+    }
+  ],
+  "owner": "local_dbfc785b-dcad-42fe-97f8-9589fff0a5e4",
+  "port": false,
+  "rank": 94,
+  "rankWhy": "One child repo change waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "ios-adblock lint",
+  "shown": [
+    {
+      "id": "separate-pr",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "leave",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should a lane fix the old lint problems in ios-adblock in a separate change?",
+  "why": "It lets the waiting change move and can be undone."
+}

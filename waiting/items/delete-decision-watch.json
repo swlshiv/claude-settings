@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-22T23:11:35-06:00",
+  "closed": "2026-12-22T23:13:39-06:00",
+  "context": "Goal: keep only the mods that earn their cost.\nProblem (money): should the decision-watch mod be deleted, since its verdicts show only as a passing toast and you once ruled to keep it?\nBased on (assumed): in its last 500 log lines it judged 156 turns with 10 Haiku calls, 6 flags and 3 passes, from the mods lane's report, and nobody checked whether the flags were right.\nBased on (ruling): r41 (2026-11-11 13:36), may be stale: you said keep all mods, before anyone measured what this one catches.\nDeparts from: main \u2014 option a removes the decision-watch mod and leaves hooks/decision_watch.py for its other callers.\nWaiting on: the mods lane's next step; that lane acts next.",
+  "home": "step mods-earn-their-cost",
+  "id": "delete-decision-watch",
+  "kind": "decision",
+  "n": 1279,
+  "options": [
+    {
+      "gain": "No Haiku calls after turns and no passing toasts.",
+      "how": "The decision-watch mod is removed, and the hook file its other callers use stays.",
+      "id": "delete",
+      "key": "a",
+      "label": "Yes",
+      "lose": "No live check of a record or guard rewrite against chat approval, and no notices of merges into main or config edits."
+    },
+    {
+      "gain": "That check stays.",
+      "how": "The mod stays as it is.",
+      "id": "keep",
+      "key": "b",
+      "label": "No",
+      "lose": "Tokens keep going on verdicts that are easy to miss."
+    }
+  ],
+  "owner": "local_0d731ff2-f5c2-42f3-9d26-84000d144fa9",
+  "port": false,
+  "rank": 95,
+  "rankWhy": "The mods lane waits on this one point.",
+  "recommended": "a",
+  "replied": "2026-12-22T23:13:39-06:00",
+  "reply": "Filed: you said \"Delete it\" in the mods lane. The lane removes the mod. One of its 6 flags was checked and was false; the other 5 are unchecked.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Delete decision-watch",
+  "shown": [
+    {
+      "id": "delete",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "keep",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "closed",
+  "title": "Should the decision-watch mod be deleted?",
+  "why": "The lane leans to delete it."
+}
