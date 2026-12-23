@@ -1,9 +1,9 @@
-# Child repos keep their own copies of draft and queue CI logic
+# No shared action tells a child whether a base has a merge queue
 
-**What.** Draft and queue logic lives in each child repo's `.github/scripts/ci-scope.sh`. The deferred plan is one lane, `child-ci-shared-actions`, which has not started. It moves that logic into one shared action. It also adds `slugs` and `hookpaths` checks to `actions/claude-md-cites`, in report-only mode. No roadmap step holds this lane. A search of the roadmap branch found none.
+**What.** Only joyous has a `.github/scripts/ci-scope.sh`, and it holds no draft or queue code. No child holds code that asks whether a base has a merge queue. Children skip drafts with `if:` lines in their own workflow files. Not every child does: tile-windows skips drafts in `ci.yml`, and rea, shiv-mac and sillage have no draft skip in `checks.yml`. `actions/queue-scope` holds the merge queue rule read; no child repo calls it yet. It has one output: does this base have a merge queue. Banchi's pilot comes first. The merge tools run a lone copy of `ci-scope.sh` (`merge/combine_train.py`, `merge/merge.py` `--express`), so that script cannot depend on a file beside it. No roadmap step holds this work.
 
-**Where.** `.github/scripts/ci-scope.sh` in each child repo, and `actions/claude-md-cites` in this repo.
+**Where.** `.github/scripts/ci-scope.sh` in this repo, and `actions/`.
 
 **Decision.** `shared-savings-mandate` (one shared home for each job across the owner's repos).
 
-**Retire.** Closed when the child repos call the shared action and no copy of the draft and queue logic remains. No test file yet.
+**Retire.** Closed when the `queue-scope` action is in `actions/` and banchi calls it. No test file yet.

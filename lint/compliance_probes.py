@@ -17,11 +17,16 @@
     python3 lint/compliance_probes.py facts <child root>
     python3 lint/compliance_probes.py hookpaths <child root>
     python3 lint/compliance_probes.py ci <child root>
+    python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
 
 Each group reads only: tracked files (`git ls-files`), and the files it names. One line per item,
 then one verdict line. Exit 0: in shape, not rolled out, or n/a. Exit 1: a gap. Exit 2: the probe
 cannot run, so the group is unknown.
+
+`<group> <child root> --report-only` prints the same lines, then turns a gap or an unknown into one
+`::warning::` line of a CI run and exits 0. A usage error still exits 2. The claude-md-cites action
+runs `slugs` and `hookpaths` this way.
 
 layout: lint/layout.json through lint/layout.py, plus the child's extras file. It names each
   folder that is neither a layout kind nor an extra, and each core kind the child lacks. A child
@@ -163,19 +168,28 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   env or a script is unknown, since the shell may guard it, and so is a script's bare `$GITHUB_BASE_REF`. Exit 1 on
   any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
   reads itself, rulesets and branch protection.
+test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
+  of that check, on the child and grades its report. It runs the child's own `select` command. Out: a
+  `missing-test` line or a `no-rule` line. Partial: a `shared` line, or no judged change that skips a test.
+  Unknown: any other non-zero exit, a failed `select`, a hang, or no report, such as a repo with no profile or
+  a stale checkout. A `whole-tree` line is shown and not graded. Each item line holds one kind: three of its
+  lines and their total. pick_check.py prints them all.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
   for the STE lint's gap on UI files, a known gap.
 """
 import bisect
+import contextlib
 import difflib
 import http.client
+import io
 import itertools
 import json
 import os
 import posixpath
 import re
 import shlex
+import subprocess
 import sys
 import time
 import urllib.error
@@ -206,6 +220,8 @@ SHOOT_CONFIG = ".claude/shoot.json"
 IOS_RUNNER = "macos-26"
 # The one CI exemption form of the iOS standard (skills/ios-apps): an app that needs a newer SDK than any macOS image holds.
 IOS_CI_EXEMPTION = "tools/ios-ci-exemption.json"
+# The one home of the test-pick check (skill ci-hygiene, step 22).
+PICK_CHECK = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene", "pick_check.py")
 # The account values bin/ios-ship reads from ~/.config/ios-ship/account.json. A test pins them to bin/ios-ship.
 ACCOUNT_KEYS = ("team_id", "device_udid", "asc_key_path", "asc_key_id", "asc_issuer_id")
 # Claude Code's own folders in .claude. Claude Code fixes their names, so no repo chooses them.
@@ -2095,6 +2111,39 @@ def ci_list(inline, body):
     return words if all(re.fullmatch(r"[\w-]+", word) for word in words) else None
 
 
+def ci_group_types(value, lines):
+    """The `types` of a `merge_group` event, from its inline `value` and its body `lines`: a list, None when it names none,
+    False when unreadable."""
+    if value:
+        if lines:
+            return False
+        if value in ("{}", "null", "~"):
+            return None
+        pair = r"""[ \t]*([\w-]+):[ \t]*(\[[^][{}]*\]|[^][{},]+)[ \t]*"""
+        if not re.fullmatch(r"\{%s(,%s)*\}" % (pair, pair), value):
+            return False
+        types = dict(re.findall(pair, value[1:-1])).get("types")
+        if types is None:
+            return None
+        names = ci_list(types.strip(), [])
+        return False if names is None else names
+    types, at = None, 0
+    depth = len(lines[0]) - len(lines[0].lstrip()) if lines else 0
+    while at < len(lines):
+        entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", lines[at].strip())
+        if not entry or len(lines[at]) - len(lines[at].lstrip()) != depth:
+            return False
+        under = list(itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth or line.lstrip().startswith(("- ", "]")),
+                                         lines[at + 1:]))
+        if entry.group(1) == "types":
+            flow = " ".join([entry.group(2), *(line.strip() for line in under)]).strip()  # a flow list may run over several lines
+            types = ci_list(flow, []) if flow.startswith("[") else ci_list(entry.group(2), under)
+            if types is None or (entry.group(2) and under and not flow.startswith("[")):
+                return False
+        at += 1 + len(under)
+    return types
+
+
 def ci_triggers(text):
     """{event: its `types` list, or None when it names none}. None when `on:` has a shape this does not read."""
     found = ci_block(text, "on")
@@ -2105,19 +2154,24 @@ def ci_triggers(text):
         names = ci_list(inline, body)
         return None if names is None else dict.fromkeys(names)
     indent = len(body[0]) - len(body[0].lstrip())
-    events, event = {}, None
+    events, values, event = {}, {}, None
     for line in body:
         if len(line) - len(line.lstrip()) == indent:
             entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", line.strip())
             if not entry or (entry.group(1) == "pull_request" and entry.group(2).startswith(("{", "*", "&"))):
                 return None
             event = entry.group(1)
-            events[event] = []
+            events[event], values[event] = [], entry.group(2)
         elif event is None:
             return None
         else:
             events[event].append(line)
     for name, lines in events.items():
+        if name == "merge_group":
+            events[name] = ci_group_types(values[name], lines)
+            if events[name] is False:
+                return None
+            continue
         types = None
         for at, line in enumerate(lines):
             entry = re.fullmatch(r"(\s*)types:[ \t]*(.*?)[ \t]*", line)
@@ -2513,10 +2567,66 @@ def probe_ci(root):
     return finish("ci", lines, "in shape", 0)
 
 
+def probe_test_pick(root):
+    try:
+        code, output, hung = _nowindow.run_until_hang([sys.executable, PICK_CHECK, "--root", root],
+                                                      stdin=subprocess.DEVNULL)
+    except OSError as err:
+        raise CannotRun("pick_check.py: %s" % err)
+    if hung:
+        raise CannotRun("pick_check.py hung")
+    found = {}  # the kind of a report line -> the rest of each such line
+    for line in output.splitlines():
+        kind, colon, rest = line.partition(": ")
+        if colon:
+            found.setdefault(kind, []).append(rest)
+    # A missing test or a no-rule line is a finding even beside a failed select.
+    # A Python traceback also exits 1, so 1 alone is no report.
+    if not found.keys() & {"missing-test", "no-rule"} and (code != 0 or "changes" not in found):
+        errors = [line for line in output.splitlines() if line.startswith(("ERROR ", "select-failed: "))]
+        raise CannotRun("pick_check.py exited %d: %s" % (code, cut_list.joined(errors, 3) if errors else "no report"))
+    skips = found.get("skip-any", [""])[0]
+    lines = []
+    for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),
+                        ("shared", "partial"), ("whole-tree", None)):
+        hits = [hit for hit in found.get(kind, []) if not hit.startswith("none known")]  # a profile with no whole-tree list
+        if hits:
+            detail = "%s (pick_check.py)" % cut_list.joined(hits, 3)
+            lines.append("  %s: %s%s" % (kind, grade + " - " if grade else "", detail))
+    if "missing-test" in found or "no-rule" in found:
+        verdict, code = "out", 1
+    elif "shared" in found or skips.startswith("0 of "):
+        verdict, code = "partial", 1
+    else:
+        verdict, code = "in shape", 0
+    return finish("test-pick", lines, "%s - %s (pick_check.py)" % (verdict, "skip-any: " + skips if skips else "no score"), code)
+
+
 GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanecap, "playwright": probe_playwright,
           "ios": probe_ios, "excel": probe_excel, "words": probe_words, "supersede": probe_supersede, "slugs": probe_slugs,
           "restates": probe_restates, "aligned": probe_aligned, "hooks": probe_hooks, "facts": probe_facts,
-          "hookpaths": probe_hookpaths, "ci": probe_ci, "scorecard": scorecard}
+          "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "scorecard": scorecard}
+
+
+def report_only(group, root):
+    """Run `group` and never fail the caller: a gap or an unknown is one GitHub warning that says which, and exit 0."""
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            code = GROUPS[group](root)
+    except CannotRun as err:
+        out.write("%s: unknown - %s\n" % (group, err))
+        code = 2
+    except Exception as err:  # a crash exits 1, which would fail the caller's run
+        out.write("%s: unknown - the probe crashed: %r\n" % (group, err))
+        code = 2
+    text = out.getvalue()
+    sys.stdout.write(text)
+    if code:
+        # A workflow command is one line: GitHub reads these three escapes back.
+        data = text.rstrip("\n").replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print("::warning title=%s (report only)::%s" % (group, data))
+    return 0
 
 
 def main_lines(argv):
@@ -2542,11 +2652,16 @@ def main(argv):
     utf8_streams.force_utf8_streams()
     if argv and argv[0] == "lines":
         return main_lines(argv[1:])
+    warn_only = len(argv) == 3 and argv[2] == "--report-only"
+    if warn_only:
+        argv = argv[:2]
     # A root that is an option or no folder is refused: scorecard would write under the cwd.
     if len(argv) != 2 or argv[0] not in GROUPS or argv[1].startswith("-") or not os.path.isdir(argv[1]):
-        print("usage: compliance_probes.py {%s} <child root>" % ",".join(GROUPS), file=sys.stderr)
+        print("usage: compliance_probes.py {%s} <child root> [--report-only]" % ",".join(GROUPS), file=sys.stderr)
         return 2
     root = os.path.abspath(argv[1])
+    if warn_only:
+        return report_only(argv[0], root)
     try:
         return GROUPS[argv[0]](root)
     except CannotRun as err:
