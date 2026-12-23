@@ -29,7 +29,7 @@ while a handle to its pid stays open). A read that cannot tell counts as live. A
 SIGKILL is recovered at the next take.
 Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once.
 No-op: CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows (`uname -s`), or Windows with COMPILE_SLOTS unset or not a positive
-integer (`queue_off` and `compile_slots`). Also a cloud session (CLAUDE_CODE_REMOTE is `true`). CMD runs at once, nothing is taken, no store is
+integer (`queue_off` and `compile_slots`). Also a cloud session (CLAUDE_CODE_REMOTE is `true`), which may first wait for the CPU (CPU wait, below). CMD then runs, nothing is taken, no store is
 made or touched, and the log says kind=skip. The CPU of CMD is still timed and logged on every one of those paths. Gap: nothing sets COMPILE_SLOTS
 on a Windows machine yet (a later step's count), so the Windows queue stays off until it is set by hand.
 Simulator: a command that boots a simulator (`simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination;
