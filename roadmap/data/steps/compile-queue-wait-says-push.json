@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T01:56:53-06:00",
+ "id": "compile-queue-wait-says-push",
+ "title": "A suite that waits for the busy Mac should be pushed to CI, not left in the queue",
+ "why": "A lane's suites waited in compile-queue from 00:32 to 01:06 CST Dec 23 instead of a push to CI. The wait line offers \"Push and let GitHub CI run it, or wait\" and keeps waiting.",
+ "note": "Possible fix (lane suggestion, not ruled): compile-queue stops after a short wait and says to push. That wait would be a time limit, which the owner dislikes; weigh a load or queue-position trigger. See ruling own-offload-lint-to-ci-when-mac-busy.",
+ "source": "Message from lane role-review (local_3bb83f1b), 01:56 CST Dec 23."
+}

@@ -1,11 +1,11 @@
 {
  "title": "A mutant row file whose ROWS is not a literal passes the PR runs and fails only in the merge queue",
- "status": "todo",
+ "status": "done",
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-22T18:47:55-06:00",
+ "updatedAt": "2026-12-23T01:56:53-06:00",
  "why": "PR 5371 was dropped from the queue once. The draft run runs the new rows but not hooks/test_mutate_ci.py, and the ready PR run defers heavy jobs to the queue.",
- "note": "Likely fix: lint/check_mutant_anchors.py reads each row file in hooks/mutants/ with mutate_guard._literal_assign. A debt candidate; no debt file on main yet and nothing built. The owner was asked whether lane commit-message-guard-stdin-gap adds the check. Lane report, not rechecked.",
+ "note": "Done: PR 5449 merged (35ce2d71e, 01:53 CST Dec 23, read by REST). The row loader reads ROWS literally, so a bad row file fails on the PR runs (lane report). No debt file.",
  "source": "message from lane commit-stdin (local_4c6755fb), 18:47 CST Dec 22 (relayed)"
 }
