@@ -539,7 +539,9 @@ def sh_until_hang(args, cwd, env, hang, stderr=None):
     return code, text.strip()
 
 def git(cwd, *a, input=None):
-    return sh(["git", "-C", cwd, *a], input=input)
+    """-> (code, output) of `git -C cwd <a>`. A fetch that loses the ref lock runs once more (git_reads.retry_lock_loss), so no caller can skip that."""
+    import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
+    return git_reads.retry_lock_loss(a, lambda: sh(["git", "-C", cwd, *a], input=input))
 
 def merge_dates(wt, *shas):
     """The environment for a commit made of `shas`: author and committer dates both the latest committer date among them, so a rerun of one head and one
@@ -668,7 +670,7 @@ def deepen_shallow(wt):
     """Fetch the history a shallow clone lacks, so the silent-undo check can read it (it raises Unknown on a shallow clone).
     Two bounded `--deepen` fetches (DEEPEN_STEPS), each ending the loop once the clone is whole; a clone still shallow then gets `--unshallow`.
     A failed fetch stops the loop and leaves the clone shallow: the check then reads unknown and refuses. A failed fetch is never clear.
-    A full clone, or a read of the probe that fails, runs no fetch. Cost: one `git rev-parse` start, and per fetch one `git fetch` start (two on a ref-lock loss, git_fetch_retry_lock) and one
+    A full clone, or a read of the probe that fails, runs no fetch. Cost: one `git rev-parse` start, and per fetch one `git fetch` start (two on a ref-lock loss, git_reads.retry_lock_loss) and one
     `git rev-parse` start; the fetches write objects and the `shallow` file."""
     import git_reads  # hooks/git_reads.py: the one shallow probe
     refs = ("-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
@@ -1349,22 +1351,13 @@ def parse_with(value, own):
         numbers[int(item)] = None
     return list(numbers)
 
-FETCH_LOCK_LOSS = "cannot lock ref"  # git's text when another fetch into the same checkout moved a ref between this fetch's read and its write
-FETCH_LOCK_PAUSE = 2  # seconds before the one retry of a fetch that lost the ref lock
-
 def git_fetch_retry_lock(root, *args):
-    """-> (code, output) of `git -C root fetch <args>`, run once more after FETCH_LOCK_PAUSE seconds when the first run failed with "cannot lock ref".
-    The one home of that retry: a fetch that two lints run at once into one checkout collides on a ref lock. Any other failure, and a second lock loss, return as they are.
-    Cost: at most one more `git fetch` start, and one pause, a run."""
-    c, out = git(root, "fetch", *args)
-    if c and FETCH_LOCK_LOSS in out:
-        time.sleep(FETCH_LOCK_PAUSE)
-        c, out = git(root, "fetch", *args)
-    return c, out
+    """-> git(root, "fetch", *args), by name for the callers whose fetches a test records. The retry is git()'s."""
+    return git(root, "fetch", *args)
 
 def fetch_branch_heads(root):
     """-> (code, output) of one `git fetch origin` of every branch head into origin/*: the one home of that fetch (cross_measure, merge_state).
-    A ref-lock loss is retried once (git_fetch_retry_lock)."""
+    A ref-lock loss is retried once (git)."""
     return git_fetch_retry_lock(root, "-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
 
 def missing_commits(root, *shas):

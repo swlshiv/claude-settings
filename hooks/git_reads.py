@@ -146,6 +146,22 @@ def rev_input(revs, excluded=()):
     return "".join(["%s\n" % rev for rev in revs] + ["^%s\n" % rev for rev in excluded])
 
 
+FETCH_LOCK_LOSS = "cannot lock ref"  # git's text when another fetch into the same checkout moved a ref between this fetch's read and its write
+FETCH_LOCK_PAUSE = 2  # seconds before the one retry of a fetch that lost the ref lock
+
+
+def retry_lock_loss(args, run):
+    """-> run(), a tuple (exit code, *output texts) of the git call whose words are `args`. A fetch that fails with "cannot lock ref" (another session
+    fetching into the same checkout) runs once more after FETCH_LOCK_PAUSE seconds. No other git call does: a push that says the same is not safe to
+    repeat. Any other failure, and a second lock loss, return as they are. The one home of that retry.
+    Cost: none on a run that loses no lock; else one more `git fetch` start and one pause."""
+    result = run()
+    if args[:1] == ("fetch",) and result[0] and FETCH_LOCK_LOSS in "".join(result[1:]):
+        time.sleep(FETCH_LOCK_PAUSE)
+        result = run()
+    return result
+
+
 # Flags that keep the fetch to tracking refs only: no tags, no FETCH_HEAD, no background gc. All three need git 2.29.
 _FETCH_QUIET_FLAGS = ("--no-tags", "--no-write-fetch-head", "--no-auto-maintenance")
 _GIT_USAGE_EXIT = 129
