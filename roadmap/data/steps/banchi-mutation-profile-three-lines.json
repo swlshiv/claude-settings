@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T10:35:18-06:00",
+ "id": "banchi-mutation-profile-three-lines",
+ "title": "Banchi mutation report reads 0 caught: the profile lacks three lines",
+ "why": "The report is empty for a repo that runs it, so it proves nothing there.",
+ "note": "In hooks/mutate_guard.py (lane report, runs 51338905515 and 51343518283): BANCHI_MODULE_RUNNER should put the folder of sys.executable first on PATH before the isolated_home import; the banchi py part sparse_skip leaves out demo-assets, which three suites need (keep vendor only); the runner should set BANCHI_HARNESS=1. Twelve harness suites fail on clean source without these. Risk: suites then run per surviving edit and may pass the 60-minute cap all-jobs-passed needs; the action --budget option is the likely companion, untried. Also the action calls limit Mutants in all, false for a profile with parts. Report: banchi-design-review/fixes/mutation-suites-cause.md on the Mac.",
+ "source": "Banchi design pass lane (local_f59ea19b), 10:33 CST Dec 23; not rechecked."
+}
