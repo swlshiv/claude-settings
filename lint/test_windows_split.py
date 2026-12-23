@@ -41,7 +41,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
-from workflow_steps import CHECKS_SUITE_JOBS, drop_comment, gating_text, job_block, job_names, lint_family, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser, and of the map from a job id to its check name
+from workflow_steps import CHECKS_SUITE_JOBS, LINUX_HOOK_JOBS, drop_comment, gating_text, job_block, job_names, lint_family, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser, and of the map from a job id to its check name
 from test_install_src_shards import list_cases  # noqa: E402  the one home of the install suite's case selection (--list)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 CHECKS = os.environ.get("CHECKS_YML") or os.path.join(HERE, "..", ".github", "workflows", "checks.yml")
@@ -922,7 +922,7 @@ def unwrap(raw):
 #   such as a doc step or a lint check, takes none. Every suite step of the three lint jobs reads the skip (SuiteStepsTakeTheRecordsOnlySkip).
 RECORDS_ONLY_CONDITION = "needs.scope.outputs.records_only_skip != 'true'"
 CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + WINDOWS_REST_JOBS
-SUITE_CONDITIONED_JOBS = ("checks", "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2")
+SUITE_CONDITIONED_JOBS = ("checks", *LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2")
 SPEC_JOBS = CONDITIONED_JOBS + SUITE_CONDITIONED_JOBS
 # The records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026). A run whose diff turns no test flag on gets the scope output
 # SHORT_RUN_OUTPUT, true. Its heavy jobs (short_run_heavy_jobs) skip on it, and the lint family and the debt retire job still run.
@@ -2617,6 +2617,20 @@ class SplitJobs(unittest.TestCase):
                         repeat.append(name)
                     seen.add(name)
         self.assertEqual(repeat, [])
+
+    def test_the_linux_hook_jobs_are_exactly_the_listed_ones(self):
+        # Named failure: a hook job in no list, so the pins that read LINUX_HOOK_JOBS skip it.
+        found = [name for name in job_names(self.text) if name == "checks-hooks" or name.startswith("checks-hooks-")]
+        self.assertEqual(sorted(found), sorted(LINUX_HOOK_JOBS), "checks.yml's hook jobs are not LINUX_HOOK_JOBS (lint/workflow_steps.py)")
+
+    def test_the_never_raise_suite_shares_its_job_only_with_its_reach_suite(self):
+        # Named failure: the merge queue waits for the sum of the longest hook suite and each suite beside it.
+        from test_ci_scope import suite_paths  # lazy: test_ci_scope imports this module
+        longest, reach = "hooks/test_checks_never_raise.py", "hooks/test_checks_never_raise_reach.py"
+        held = {name: [p for step in step_blocks(job_block(self.text, name)) for p in suite_paths(step)] for name in job_names(self.text)}
+        holders = [name for name, paths in held.items() if longest in paths]
+        self.assertEqual(len(holders), 1, f"scope: {longest} runs in {holders}, want one job")
+        self.assertEqual([p for p in held[holders[0]] if p not in (longest, reach)], [], f"{holders[0]} runs these beside {longest}")
 
     def test_each_macos_suite_runs_once_in_its_split_and_the_guard_slice_in_checks_macos(self):
         self.assertEqual(macos_split_problems(self.text), [])
