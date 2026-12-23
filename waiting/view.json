@@ -1911,6 +1911,8 @@
       "rank": 92,
       "rankWhy": "Your grants interview waits on it.",
       "recommended": "a",
+      "replied": "2026-12-22T23:57:23-06:00",
+      "reply": "Filed from the grants-list chat: \"main changes only through a pull request\" stays (\"correct\"). Your questions on the other lines are being answered there; they are not filed as rulings, so this card stays open.",
       "repo": "swlshiv/claude-settings",
       "short": "Nine merge limits",
       "shown": [
