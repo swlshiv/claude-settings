@@ -3264,54 +3264,6 @@
       ],
       "title": "Rotate your GitHub command line token"
     },
-    "shared-hook-time-budgets": {
-      "added": "2026-12-22T14:10:47-06:00",
-      "context": "Goal: a slow machine never cuts good work, and a stuck hook never holds you for minutes.\nProblem (rule): fourteen hook checks share a total time budget with no recorded basis, and your only-hangs ruling would remove it, which needs your word because some sums could then reach the app's 600 s cut.\nBased on (assumed): a reader's audit of main found the fourteen, among them the merge guard's 25 s, the review check's 70 s and nine git reads that could reach 845 s.\nBased on (ruling): decisions/time-limits-end-hangs-only (time unknown), may be stale: it asks when a run may stop on time and does not settle these fourteen shared totals.\nDeparts from: main leaves each budget an unrecorded number \u2014 option a records each sum as your number.\nWaiting on: nothing stopped; the hang helper lane acts next.",
-      "home": "step time-limits-end-hangs-only",
-      "id": "shared-hook-time-budgets",
-      "kind": "decision",
-      "n": 1265,
-      "options": [
-        {
-          "gain": "A stuck hook still ends as fast as it does today.",
-          "how": "Each read inside stops on a hang, and the total budget of each check stays, recorded as yours.",
-          "id": "keep",
-          "key": "a",
-          "label": "Keep each sum as your number",
-          "lose": "A very slow machine can still cut one of these checks."
-        },
-        {
-          "gain": "A slow machine never cuts a good check.",
-          "how": "No total budgets, only a stop after 60 s of silence on each read.",
-          "id": "move",
-          "key": "b",
-          "label": "Move all fourteen",
-          "lose": "One stuck check can hold your tool call or turn for minutes, up to 600 s."
-        }
-      ],
-      "owner": "local_79c7c475-3897-4880-8765-44f3c9660fcb",
-      "port": false,
-      "rank": 60,
-      "rankWhy": "No lane is stopped on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Hook time budgets",
-      "shown": [
-        {
-          "id": "keep",
-          "key": "a",
-          "label": "Keep each sum as your number"
-        },
-        {
-          "id": "move",
-          "key": "b",
-          "label": "Move all fourteen"
-        }
-      ],
-      "status": "open",
-      "title": "Keep the fourteen shared hook time budgets, or move them to the hang stop?",
-      "why": "The hang helper lane's lean: stuck hooks still end as fast as today."
-    },
     "start-fast-forward-or-drop": {
       "added": "2026-12-09T15:58:16-06:00",
       "context": "Goal: your Nov 12 request and your cleanup rule for session start stop pulling against each other.\nProblem (rule): you asked that a session bring its own clean checkout up to date at start, which was never merged, and the session start lane may now only trim what start does.\nBased on (ruling): your 21:59 CST Nov 12 request that a session fast-forward its own clean checkout at start.\nBased on (read): the start command at settings.json:242 already brings the claude-settings copy's own main up to date, and only reports other checkouts as behind.\nDeparts from: main \u2014 a session's own stale checkout is only reported \u2014 option a withdraws the Nov 12 request and archives the unmerged branch, option b builds it so start pulls clean checkouts.\nWaiting on: nothing stopped; the session start lane acts next.",

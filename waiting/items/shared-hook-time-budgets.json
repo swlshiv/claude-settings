@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T14:10:47-06:00",
+  "closed": "2026-12-23T03:45:08-06:00",
   "context": "Goal: a slow machine never cuts good work, and a stuck hook never holds you for minutes.\nProblem (rule): fourteen hook checks share a total time budget with no recorded basis, and your only-hangs ruling would remove it, which needs your word because some sums could then reach the app's 600 s cut.\nBased on (assumed): a reader's audit of main found the fourteen, among them the merge guard's 25 s, the review check's 70 s and nine git reads that could reach 845 s.\nBased on (ruling): decisions/time-limits-end-hangs-only (time unknown), may be stale: it asks when a run may stop on time and does not settle these fourteen shared totals.\nDeparts from: main leaves each budget an unrecorded number \u2014 option a records each sum as your number.\nWaiting on: nothing stopped; the hang helper lane acts next.",
   "home": "step time-limits-end-hangs-only",
   "id": "shared-hook-time-budgets",
@@ -28,6 +29,8 @@
   "rank": 60,
   "rankWhy": "No lane is stopped on it.",
   "recommended": "a",
+  "replied": "2026-12-23T03:45:08-06:00",
+  "reply": "Recorded from the hang-helper chat (03:38 CST): \"B, remove all 14\", then \"approved\". That lane builds it.",
   "repo": "swlshiv/claude-settings",
   "short": "Hook time budgets",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "Move all fourteen"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep the fourteen shared hook time budgets, or move them to the hang stop?",
   "why": "The hang helper lane's lean: stuck hooks still end as fast as today."
 }
