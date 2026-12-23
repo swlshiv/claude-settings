@@ -107,11 +107,13 @@ def report(args):
 
     def is_test(part, path):
         """`path` matches the part's `tests`, and its `suite_filter` does not drop it. A deleted path has no text to read."""
+        if not re.search(part["tests"], path):
+            return False
         try:
-            return bool(re.search(part["tests"], path)) and (
-                path not in known or mutate_shared._is_suite(args.root, "HEAD", part, path))
-        except KeyError as error:  # `_is_suite` looks up the filter's keys and its `keep` name
-            raise Unread("the profile is malformed: its suite_filter has a missing key or an unknown filter: %s" % error)
+            return path not in known or mutate_shared._is_suite(args.root, "HEAD", part, path)
+        except (KeyError, TypeError) as error:  # `_is_suite` reads the filter's keys, value types and `keep` name
+            raise Unread("the profile is malformed: its suite_filter has a missing key, a wrong type or an unknown filter: %s"
+                         % error)
 
     every = {path for path in tracked if any(is_test(part, path) for part in parts)}
     if not every:
