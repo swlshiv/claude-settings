@@ -63,10 +63,11 @@ Owner, 2026-11-18 19:03 CST: "if i say haiku it should work, there shouldnt be a
 
 Naming no model is no reason (ruling `own-drop-no-model-start-flag`, in decision `start-session-not-pretooluse`). The first-prompt block judges the started session's real model.
 
-The PostToolUse audit, `start_session_audit.py` (`reasons`), is flag-only. After a `start_session` call, it flags a start for one of two reasons:
+The PostToolUse audit, `start_session_audit.py` (`reasons`), is flag-only. After a `start_session` call, it flags a start for one of three reasons:
 
 - It is a lane start that names Opus or Fable with no owner grant.
 - The calling session had not read its handoff.
+- It is a cloud lane start in claude-settings whose brief gives no lane branch.
 
 Its remedy tells the caller to stop the new session with the interrupt or archive tool. It never refuses.
 
