@@ -8804,7 +8804,7 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
         path = self.tree(name)
         write(os.path.join(path, name + ".txt"), name + "\n")
         require(run_vcs(path, "add", "-A").returncode == 0, "add failed in %s" % name)
-        require(run_vcs(path, "commit", "-q", "-m", name).returncode == 0, "commit failed in %s" % name)
+        require(run_vcs(path, *IDENT, "commit", "-q", "-m", name).returncode == 0, "commit failed in %s" % name)
         _age_admin_files(path, 31 * 60)
         return path
 
