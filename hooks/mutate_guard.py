@@ -4386,6 +4386,8 @@ GUARD_MODULE_DROPPED_SUITES = {
 }
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
+    "hooks/guard_zsh_var.py": "its cases are in hooks/test_guard_zsh_var.py, which runs guard.py whole; no family of test_guard.py "
+                              "holds a case of its rule",
 }
 # The gold standard: the guard's own suite against the same mechanical mutants, so the comparison is
 # one engine to one engine. The hand-written MUTATIONS above kill 100% by construction (any survivor
