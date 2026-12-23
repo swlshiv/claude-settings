@@ -1125,7 +1125,7 @@ case6() {
   elif [ "$errsize" != "0" ]; then
     bad "$name" "wrote to stderr"
   elif [ "$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')" != 1 ] || [ "${out#your own session: }" = "$out" ]; then
-    # owner, 2026-12-22 23:35 CST (decision session-self-line): every session gets that line.
+    # decision session-self-line: every session gets that line.
     bad "$name" "unexpected output: $out"
   else
     ok "$name"
@@ -3983,7 +3983,7 @@ caseF5() {
   elif [ "$errsize" != "0" ]; then
     bad "$name" "wrote to stderr"
   elif [ "$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')" != 1 ] || [ "${out#your own session: }" = "$out" ]; then
-    # owner, 2026-12-22 23:35 CST (decision session-self-line): every session gets that line.
+    # decision session-self-line: every session gets that line.
     bad "$name" "unexpected output: $out"
   else
     ok "$name"
