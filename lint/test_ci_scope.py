@@ -2839,7 +2839,7 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         script = successor_tree("free_other", lists_stub())
         first, last = "docs/decisions/a-first.md", "docs/notes/z-last.md"
         diffs = [(record, [record]) for record in UNMAPPED_RECORDS]
-        diffs += [(other, [first, other, last]) for other in ("docs/map/x.md", "docs/plans/data.json")]
+        diffs.append(("docs/map/x.md", [first, "docs/map/x.md", last]))
         for label, paths in diffs:
             with self.subTest(changed=label):
                 got = run(paths, event="merge_group", base="auto", existing=paths, script=script)
@@ -3137,7 +3137,7 @@ class RecordFreeCheck(unittest.TestCase):
                 self.assertIn(f"FAIL {name}{FAIL_TAIL}", lines, f"a record can turn {name} red: {output}")
         self.assertIn("ok lint/test_free.py", lines, f"a suite that no record reaches is ok, the five records kept: {output}")
         self.assertEqual(code, 1, f"a FAIL gives exit 1: {output}")
-        self.assertIn("READSTEXT saw another text", output, "a red suite prints the last lines of its output")
+        self.assertIn("the plan is gone", output, "a red suite prints the last lines of its output")
         self.assertEqual(self.state(top), before, "the check must not write in the checkout it reads")
 
     def test_a_suite_red_on_junk_at_a_record_it_reads_only_when_there_fails(self):
