@@ -1167,12 +1167,18 @@ LINKS_MADE = False  # set by build_fixtures; True only where os.symlink works
 NO_LINK_HERE = "this host gives no symlink, so the link case does not run here"
 
 
+import functools  # noqa: E402
+import posixpath  # noqa: E402
+
 # Lazy fixtures. A block that runs git or builds a repo is a builder, run the first time a case
-# names one of its paths (`materialize_for`, from decide). A path is matched as text, after slash(),
-# in the fields the guard reads: cwd, env_path, config, transcript, raw and the tool_input values.
+# names one of its paths (`materialize_for`, from decide), in the fields the guard reads: cwd,
+# env_path, config, transcript, raw, scratchpad_dir and the env and tool_input values. A path is named
+# in full, or by a relative word from a folder the case names (`lazy_named`).
 # A log check builds its own fixtures in its own code, so `materialize_all` runs before the logs.
 # A builder's paths are every path it creates. Keep the list whole, or a case reads a missing folder.
 LAZY = {}  # slash(path) -> the once() that builds its builder
+LAZY_WORD = re.compile(r"""[^\s'"`;&|()<>{}\[\]=,]+""")  # not ":" (a drive) or "#" (a fixture name)
+LAZY_ABSOLUTE = re.compile(r"/|[A-Za-z]:/")
 
 
 def lazy_fixture(paths, build):
@@ -1195,14 +1201,70 @@ def materialize(path):
         once()
 
 
+def path_and_above(path):
+    """`path`, then each folder above it."""
+    while path:
+        yield path
+        parent = posixpath.dirname(path)
+        if parent == path:
+            return
+        path = parent
+
+
+@functools.lru_cache(maxsize=4)
+def lazy_tree(keys):
+    """{each LAZY key and each folder above one: the names directly in it that lead to a key}, for the keys `keys`."""
+    tree = {}
+    for key in keys:
+        below = None
+        for folder in path_and_above(key):
+            names = tree.setdefault(folder, set())
+            if below:
+                names.add(posixpath.basename(below))
+            below = folder
+    return tree
+
+
+def lazy_named(cwd, text):
+    """The LAZY keys that a relative word of `text` names, from `cwd` or an absolute path in `text`."""
+    tree = lazy_tree(tuple(LAZY))
+    absolute, odd, by_first = set(), [], {}  # odd: a word with a `.` or `..` part, whose first name says nothing
+    for word in dict.fromkeys(LAZY_WORD.findall(text)):
+        if LAZY_ABSOLUTE.match(word):
+            absolute.add(posixpath.normpath(word))
+        elif ".." in word or word.startswith("./"):
+            odd.append(word)
+        else:
+            by_first.setdefault(word.split("/", 1)[0], []).append(word)
+    if cwd:
+        absolute.add(posixpath.normpath(slash(str(cwd))))
+    found, seen, todo = set(), set(absolute), list(absolute)
+    while todo:
+        folder = todo.pop()
+        # A plain word can reach a key only when its first name is in this folder of the fixture tree.
+        words = [word for name in by_first.keys() & tree.get(folder, set()) for word in by_first[name]]
+        for word in words + odd:
+            path = posixpath.normpath(posixpath.join(folder, word))
+            found.update(above for above in path_and_above(path) if above in LAZY)
+            # A folder reached this way is named too (`cd a && cd b`). Only one inside the fixture tree
+            # can lead to a key, and that set is finite, so the walk ends.
+            if path in tree and path not in seen:
+                seen.add(path)
+                todo.append(path)
+    return found
+
+
 def materialize_for(case):
     """Build every lazy fixture that a case's own fields name, before the case runs."""
-    fields = [case.get(k) for k in ("cwd", "env_path", "config", "transcript", "raw", "guard")]
+    fields = [case.get(k) for k in ("cwd", "env_path", "config", "transcript", "raw", "guard", "scratchpad_dir")]
     fields += list(case.get("tool_input", {}).values())
+    fields += list((case.get("env") or {}).values())
     text = slash(" ".join(str(f) for f in fields if f is not None))
     for key, once in list(LAZY.items()):
         if key in text:
             once()
+    for key in lazy_named(case.get("cwd"), text):
+        LAZY[key]()
 
 
 def materialize_all():
