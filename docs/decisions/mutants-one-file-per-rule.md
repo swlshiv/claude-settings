@@ -9,10 +9,10 @@ slug: mutants-one-file-per-rule
 
 A new mutant row goes in `hooks/mutants/<rule-slug>.py`, one file per rule. The literal `MUTATIONS` table in `hooks/mutate_guard.py` takes deletes only. This is the consultant's reading of the owner's question of 2026-11-25 10:07 CST, which asked whether agents can work on one area from different angles without conflicts. It is not an owner ruling.
 
-- Each row file defines `ROWS`, a list of 5- or 6-field tuples in the table's row shape. The file name is a rule slug. The loader does not check that the slug names a real rule.
+- Each row file assigns `ROWS` one time, as a literal list of 5- or 6-field tuples in the table's row shape. The file is parsed and never run, so a row joins no name or call. `hooks/mutate_shared.py` `literal_assign` is the one reader, for the loader and for the `MUTATE_SINCE` base. The file name is a rule slug. The loader does not check that the slug names a real rule.
 - The loader reads each `*.py` directly in the folder, in sorted slug order. A subfolder adds no rows. A missing or empty folder leaves the list equal to the table.
 - The list every reader gets is the table, then each file's rows in file order. `hooks/mutate_guard.py` fills `MUTATIONS` in place after its one literal table. So the census and the single-mutant run (`MUTATE_ONLY`) see the file rows.
-- Any of these fails the run and names the file: a file that does not load, a file with no `ROWS` list, a row of the wrong shape, or a label that repeats one in the table or in an earlier file. A repeat names both places.
+- Any of these fails the run and names the file: a file that does not parse, a file with no `ROWS` list, a `ROWS` that is not a literal or that the file names a second time, a row of the wrong shape, or a label that repeats one in the table or in an earlier file. A repeat names both places.
 - A test-author writes a row file. The guard refuses a builder's write (`hooks/guard.py` `MUTANT_FILE_REL`, `is_mutation_test_rel`). A workflow step that runs a row file is a test run (`hooks/guard.py` `workflow_runs_test`), so a builder cannot delete it or make it ignore failure.
 
 ## Why and harm
@@ -21,7 +21,7 @@ Mistake, reported: two lanes each added a mutant to the one long list and confli
 
 Harm: a conflict in that list stops the lane at its merge until someone resolves it by hand.
 
-Cost: unmeasured, not pinned. The folder is listed, and each row file is compiled and run, when `mutate_guard` loads. The census loads it the same way. No process starts, and no bytecode is written beside a row file.
+Cost: unmeasured, not pinned. The folder is listed, and each row file is parsed, when `mutate_guard` loads. The census loads it the same way. No process starts, and no bytecode is written beside a row file.
 
 ## Not built
 

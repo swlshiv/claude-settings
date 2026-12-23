@@ -3,7 +3,8 @@
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the start-call brake
 (load_hit), the running-agent and lane-session brakes, the background-lint brake, the load readings, and the cleanup
 form that the owed compaction audit lets through while a full disk refuses the audit spawn.
-Other files reach these names through `guard`. The rule index stays in guard.py's header.
+Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 

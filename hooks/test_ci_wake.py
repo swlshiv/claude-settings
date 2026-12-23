@@ -3166,6 +3166,40 @@ def case_push_to_a_draft_pr_watches_the_pushed_head_not_the_prs_old_one():
                    extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
     expect_verdict("push, PR read on the old head: green on the pushed head", res, "green")
     expect_watch("push, PR read on the old head", res, ["901"])
+    # A git read of the push that goes silent is stopped on a hang, so it ends as Unknown. It still starts the git that
+    # shutil.which finds, which is how a Windows git.cmd launcher is reached.
+    mod = ci_wake_module()
+    sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+    import _nowindow
+    import silent_child as stand_in  # a silent, idle child that a hang stop must end (testing/silent_child.py)
+    programs = []
+
+    def picks(argv):
+        if "rev-list" not in argv:
+            return False
+        programs.append(argv[0])
+        return True
+
+    import limits
+    real, windows = _nowindow.run, []
+
+    def run(argv, *args, **kwargs):
+        windows.append((kwargs.get("hang"), kwargs.get("timeout")))
+        return real(argv, *args, **kwargs)
+
+    with mock.patch.object(_nowindow, "run", run):
+        mod.git_read(["rev-parse", "--git-dir"], os.path.dirname(os.path.abspath(__file__)), "git dir read")
+    check("git read in the hook: the hook's silence window and no total limit",
+          windows == [(limits.limit("hook-read-silence-seconds"), None)], windows)
+    with stand_in.silent_child(_nowindow, picks, SHA + "\n") as reached:
+        try:
+            read = mod.local_commit("HEAD", os.getcwd(), "git tip read")
+        except mod.Unknown as e:
+            read = e
+    check("silent git read: scope, the rev-list start was picked", bool(reached), "no start was picked")
+    check("silent git read: stopped on a hang and raised Unknown", isinstance(read, mod.Unknown), read)
+    check("silent git read: it starts the git that shutil.which finds", programs == [shutil.which("git")], programs)
 
 
 def case_rejected_push_of_a_draft_pr_branch_starts_no_watch():
