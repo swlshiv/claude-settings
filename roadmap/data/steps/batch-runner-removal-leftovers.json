@@ -1,12 +1,12 @@
 {
- "repo": "swlshiv/claude-settings",
- "phase": "next",
- "blockedBy": [],
- "status": "todo",
- "updatedAt": "2026-12-23T11:49:36-06:00",
- "id": "batch-runner-removal-leftovers",
- "title": "Lines and dead code left after the batch runner removal",
- "why": "Stale usage text and a missing instruction can leave a reviewed pull request sitting.",
- "note": "After PR 5488, read in code by the lane: merge/merge.py lines 37 and 197 and merge/combine_train.py line 12 still say a batch leaves out the front PR; --build --own does not. hooks/shared_names.py LEAVE_THE_MERGE says to leave the merge but not to tell that session. skills/project-ops/templates/brief.md misses the private-repo hold of decision standing-merge-grant line 56. Dead code: mutate_run and MUTATE_SKIPPED in merge/merge_lane_lint.py, and the Batch runner brief marker in hooks/guard_merge.py (guard case s43501 pins it). docs/debts/notes.md still holds notes about the retired role. PR 5526 already drops three moot debts. Round 2 nits of PR 5254: merge/combine_train.py:678 cloud_session() copies guard_core.is_cloud(); unchecked: the lane hint shows --own to cloud lanes, a test half in merge/test_combine_train.py repeats a BuildOwn case, own_refusal docstring may miss a parenthesis.",
- "source": "Batch-runner removal lane (local_197ccf93), 09:26 CST Dec 23; not rechecked by triage."
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-23T12:39:38-06:00",
+  "id": "batch-runner-removal-leftovers",
+  "title": "Lines and dead code left after the batch runner removal",
+  "why": "Stale usage text and a missing instruction can leave a reviewed pull request sitting. After PR 5488, read in code by the lane: merge/merge.py lines 37 and 197 and merge/combine_train.py line 12 still say a batch leaves out the front PR; --build --own does not. hooks/shared_names.py LEAVE_THE_MERGE says to leave the merge but not to tell that session. skills/project-ops/templates/brief.md misses the private-repo hold of decision standing-merge-grant line 56. Dead code: mutate_run and MUTATE_SKIPPED in merge/merge_lane_lint.py, and the Batch runner brief marker in hooks/guard_merge.py (guard case s43501 pins it). docs/debts/notes.md still holds notes about the retired role. PR 5526 already drops three moot debts. Round 2 nits of PR 5254: merge/combine_train.py:678 cloud_session() copies guard_core.is_cloud(); unchecked: the lane hint shows --own to cloud lanes, a test half in merge/test_combine_train.py repeats a BuildOwn case, own_refusal docstring may miss a parenthesis.",
+  "note": "Lane local_197ccf93-9cc2-4212-b7af-4f1d37d3844c holds it since 12:20 CST Dec 23, on the owner's \"correct this as well\" typed in that lane chat (relayed).",
+  "source": "Batch-runner removal lane (local_197ccf93), 09:26 CST Dec 23; not rechecked by triage."
 }
