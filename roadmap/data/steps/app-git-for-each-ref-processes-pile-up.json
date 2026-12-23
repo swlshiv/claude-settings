@@ -1,12 +1,12 @@
 {
  "id": "app-git-for-each-ref-processes-pile-up",
- "title": "The Claude app leaves git for-each-ref processes alive on the Mac",
- "status": "doing",
+ "title": "Git processes seen piling up were Claude Code file watchers; no fix needed",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "updatedAt": "2026-12-23T15:07:07-06:00",
- "why": "69 such processes alive, oldest about 14 hours, no CPU. Parents are Claude app sessions (31 under one, 14 under another) and the flags are the app's own. The app's, not our hooks': a note, nothing of ours to build.",
- "note": "Lane local_23febb26 holds it since 15:05 CST Dec 23; start no other lane. Owner (relayed): \"investigate further\". \"Nothing of ours to build\" is unproven until the lane reports.",
+ "updatedAt": "2026-12-23T15:13:15-06:00",
+ "why": "First report (14:40 CST Dec 23): 69 git for-each-ref processes. Wrong: the match caught words in a long config list.",
+ "note": "Closed, no fix. Lane local_23febb26, about 15:10 CST Dec 23: they are live git fsmonitor--daemon processes that Claude Code starts, one per checkout: 93 for 93 folders, 0.001 of a core and 190 MB in all.",
  "source": "lane local_23febb26, Mac load survey the owner asked for, 14:38 to 14:42 CST Dec 23"
 }
