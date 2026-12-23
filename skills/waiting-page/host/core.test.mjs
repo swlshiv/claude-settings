@@ -846,6 +846,16 @@ test("GET / serves page.html of branch stable, with a doctype and the address's 
   assert.ok((await getPage(w)).text.includes("<p>edited</p>"), "GET /: a page edit on stable is not served a day later");
 });
 
+test("GET / puts the page under the same base style as tests/host-wrapper.txt", async () => {
+  const wrapper = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../tests/host-wrapper.txt"), "utf8");
+  const styleOf = (html) => (/<style>([\s\S]*?)<\/style>/.exec(html) || [])[1];
+  const want = styleOf(wrapper);
+  assert.ok(want, "setup: tests/host-wrapper.txt holds no style");
+  // The first style of the reply is the one the Worker adds before the file.
+  const { text } = await getPage(world());
+  assert.equal(styleOf(text), want, "GET /: the style is not the one in tests/host-wrapper.txt");
+});
+
 test("GET / puts the CSP's nonce on the page's two real script tags, and on no script tag inside a string or comment", async () => {
   const w = world();
   const { res, text } = await getPage(w);
@@ -928,6 +938,59 @@ for (const [what, set] of [
     for (const secret of ["ghs_test_1", "half a page"]) assert.ok(!text.includes(secret), `GET / on a page read ${what}: the reply holds ${secret}`);
   });
 }
+
+/* ---------- page.html's own markup: nothing the served policy blocks ---------- */
+
+/* Python's HTML tokenizer reads the markup, so a comment, a script or style body and a quoted value are never read as
+   tags. It prints the ids it saw, and each `tag attribute` that is an inline handler or a javascript: link. Markup that a
+   script builds from strings is not read. */
+const INLINE_PY = `
+import html.parser, json, re, sys
+ids, hits = [], []
+class Scan(html.parser.HTMLParser):
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            url = re.sub("[\\x00-\\x20]", "", value or "").lower()
+            if name == "id":
+                ids.append(value)
+            if re.match("on[a-z]", name) or (name in ("href", "src", "action", "formaction", "xlink:href") and url.startswith("javascript:")):
+                hits.append(tag + " " + name)
+scan = Scan(convert_charrefs=True)
+scan.feed(sys.stdin.read())
+scan.close()
+print(json.dumps({"ids": ids, "hits": hits}))
+`;
+function inlineScan(markup) {
+  const py = spawnSync("python3", ["-I", "-c", INLINE_PY], { input: markup, timeout: 20000, encoding: "utf8", maxBuffer: 1 << 24 });
+  assert.equal(py.status, 0, `python3 exited ${py.status}: ${py.stderr}`);
+  return JSON.parse(py.stdout);
+}
+
+test("the inline-handler scan finds handlers and javascript: links in markup, and none in comments, strings or text", () => {
+  const markup = `<p>Don't</p>
+<!-- <i onclick="a()"> -->
+<script>
+const a = '<i onclick="a()">', b = "/*", c = "// <a href='javascript:a()'>";
+const t = \`
+<i onclick="a()">
+\`;
+</script>
+<style>.a::after{content:"<i onclick=a()>"}</style>
+<p>write onclick="a()" or href="javascript:a()"</p>
+<i title="<i onclick=a()>" data-on="1">/* // #</i>
+<button ONCLICK="a()"></button>
+<img src=x onerror=a()>
+<a href=" JavaScript:a()">x</a>
+<form action="java&#9;script&#58;a()"></form>
+`;
+  assert.deepEqual(inlineScan(markup).hits, ["button onclick", "img onerror", "a href", "form action"]);
+});
+
+test("page.html's markup holds no inline handler and no javascript: link, which the served policy blocks", () => {
+  const { ids, hits } = inlineScan(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../page.html"), "utf8"));
+  assert.ok(ids.includes("askForm"), "setup: the scan did not reach page.html's ask form");
+  assert.deepEqual(hits, [], "page.html's markup holds an inline handler or a javascript: link");
+});
 
 /* ---------- GET /form: the bare form, its CSP and its nonce ---------- */
 
