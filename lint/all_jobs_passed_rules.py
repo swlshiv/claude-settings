@@ -13,7 +13,6 @@ Stdlib only, no PyYAML. Check a child workflow with:
 python3 lint/all_jobs_passed_rules.py --workflow PATH
 It prints each problem. It exits 1 on any problem, 0 when clean, and 2 when the file cannot be read.
 """
-import itertools
 import json
 import os
 import re
@@ -23,7 +22,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the repo owner, stdlib only
-from test_windows_split import (SUITES_OUTPUT, ALL_JOBS_PASSED_JOB, CHECKS_DEBT_JOB, CHECKS_JOB, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, QUEUE_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of, queue_shard_ok,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
+from test_windows_split import (ALL_JOBS_PASSED_JOB, CHECKS_DEBT_JOB, CHECKS_JOB, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, QUEUE_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of, queue_shard_ok,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
                                 job_if_without_records, push_guard_only, push_off_only, short_run_heavy_jobs, shard_base, shard_push_off, unwrap, yaml_scalar)  # NIGHTLY_SKIP_JOB and PUSH_SKIP_JOB are read from here by actions/push-skip/push-skip.py
 from workflow_steps import job_block, job_names, step_blocks, step_key  # noqa: E402,F401  the one home of the step parser, and of the map from a job id to its check name
 
@@ -62,6 +61,12 @@ CHECKOUT_PIN = re.compile(r"actions/checkout@[0-9a-f]{40}")
 STEP_KEYS_BARRED = ("if", "continue-on-error")  # either one lets a failed needed job leave the action step green
 REMOTE_ACTION = SETTINGS_REPO + "/actions/all-jobs-passed"  # how a child repo names the shared action
 ACTION_REF = "stable"  # the one ref a child repo may pin the shared action at (ruling 68b)
+# All that a child's rollup if may hold, so eval_value reads it as GitHub does. GitHub binds `!` tighter than `==`, so no `!` stands before a comparison.
+ROLLUP_ATOMS = ("always()", "github.event_name == or != 'pull_request', 'merge_group', 'push', 'schedule' or 'workflow_dispatch'",
+                "github.event.pull_request.draft", "needs.scope.outputs.draft_unqueued == 'false'")
+ROLLUP_TOKENS = re.compile(r"(?:\s|&&|\|\||[()]|!(?!\s*(?:github\.event_name|needs\.))|always\(\)|github\.event\.pull_request\.draft"
+                           r"|github\.event_name\s*[!=]=\s*'(?:pull_request|merge_group|push|schedule|workflow_dispatch)'"
+                           r"|needs\.scope\.outputs\.draft_unqueued\s*==\s*'false')*")
 
 
 def job_key(block, key):
@@ -379,6 +384,8 @@ def skips_value(step):
     m = re.search(r"""^          (["']?)scope-skips\1[ \t]*:[ \t]*(.*?)[ \t]*$""", step, re.M)
     if m:
         value = m.group(2)
+        if re.fullmatch(r"[>|][-+0-9]*", yaml_scalar(value)):  # a block: its deeper lines are the value, a `#` in them included
+            return re.match(r"(?:\n(?: {11,}.*| *)(?=\n|$))*", step[m.end():]).group(0).strip() or UNREAD_SKIPS
         if not value or value.startswith("#"):
             lines = (ln for ln in step[m.end():].split("\n")[1:] if ln.strip() and not ln.lstrip().startswith("#"))
             line = next(lines, "")
@@ -482,43 +489,44 @@ def triggers_on(text, event):
     return True if re.search(rf"\b{event}\b", "\n".join([inline, *body])) else None
 
 
-def arm_values(expr, event, draft):
-    """The value of a rollup if on `event`, once for each mix of the scope outputs it reads. Bound: each output is true, false or
-    empty (suites also "all"), and the outputs a hand-written if reads are its own bound on the mixes. A draft reads draft_unqueued
-    only as "true" or empty, since "false" may start the rollup."""
-    names = sorted(set(re.findall(r"needs\.scope\.outputs\.(\w+)", expr)))
-    pools = [("true", "") if draft and name == "draft_unqueued"
-             else ("true", "false", "", "all") if name == SUITES_OUTPUT else ("true", "false", "") for name in names]
-    for mix in itertools.product(*pools):
-        yield bool(eval_value(expr, event, "true", draft=draft, values=dict(zip(names, mix))))
-
-
 def child_if_problems(block, queued=False, pushed=True):
-    """A child's all-jobs-passed if, judged by meaning: true on a ready PR, false on a draft PR whose draft_unqueued is not
-    false, true on a merge_group when `queued` (the workflow has that trigger), false on a push when `pushed`, each whatever the
-    scope outputs read, and holds always(). Without always() GitHub skips the job when a needed job fails, and a skipped required
-    check reads green. For the same reason the if never reads the needed jobs' results, directly or through a status function."""
+    """A child's all-jobs-passed if: on one line, only ROLLUP_ATOMS, and judged by meaning. It holds always(), since without it
+    GitHub skips the job when a needed job fails, and a skipped required check reads green. It is true on a ready PR, and on a
+    merge_group when `queued` (the workflow has that trigger). It is false on a draft PR unless draft_unqueued is 'false', and on
+    a push when `pushed`."""
+    name = f"{ALL_JOBS_PASSED_JOB} if"
+    line = re.search(r"^    if:[ \t]*(.*)$", block, re.M)
+    if line:
+        after = next((ln for ln in block[line.end():].split("\n")[1:] if ln.strip() and not ln.lstrip().startswith("#")), "")
+        if line.group(1).startswith((">", "|")) or after.startswith(" " * 5):
+            return [f"{name} runs over more than one line, and GitHub reads each one: write it on one line"]
     raw = job_key(block, "if")
     if not raw:
         return [f"{ALL_JOBS_PASSED_JOB} has no if: without always() a red needed job would skip it, and a skip reads green"]
+    expr = raw[3:-2] if raw.startswith("${{") and raw.endswith("}}") else raw
+    if not ROLLUP_TOKENS.fullmatch(expr):
+        return [f"{name} holds more than the rules read: {raw}. Only these may stand there: {'; '.join(ROLLUP_ATOMS)}. Join them "
+                "with &&, ||, ! and parentheses, and put a comparison that follows ! in parentheses"]
     problems = []
-    if not re.search(r"\balways\(\)", raw):
-        problems.append(f"{ALL_JOBS_PASSED_JOB} if lacks always(): GitHub skips it when a needed job fails, and a skip reads green")
-    if re.search(r"needs\s*\.\s*\*\s*\.\s*result|\b(?:success|failure|cancelled)\s*\(", raw):
-        return problems + [f"{ALL_JOBS_PASSED_JOB} if reads the needed jobs' results: it can skip when one fails, and a skip reads green"]
-    expr = readable(raw)
+    if "always()" not in expr:
+        problems.append(f"{name} lacks always(): GitHub skips it when a needed job fails, and a skip reads green")
+
+    def runs(event, unqueued, draft=False):
+        return bool(eval_value(expr, event, "", draft=draft, values={"draft_unqueued": unqueued}))
+
+    outputs = ("true", "false", "")  # draft_unqueued: the one scope output the atoms read
     try:
-        if not all(arm_values(expr, "pull_request", draft=False)):
-            problems.append(f"{ALL_JOBS_PASSED_JOB} if is false on a ready pull_request")
-        if any(arm_values(expr, "pull_request", draft=True)):
-            problems.append(f"{ALL_JOBS_PASSED_JOB} if is true on a draft pull_request "
+        if not all(runs("pull_request", out) for out in outputs):
+            problems.append(f"{name} is false on a ready pull_request")
+        if any(runs("pull_request", out, draft=True) for out in outputs if out != "false"):
+            problems.append(f"{name} is true on a draft pull_request "
                             "(only needs.scope.outputs.draft_unqueued == 'false' may start it on one)")
-        if pushed and eval_if(expr, "push", "false"):
-            problems.append(f"{ALL_JOBS_PASSED_JOB} if is true on a push")
-        if queued and not all(arm_values(expr, "merge_group", draft=False)):
-            problems.append(f"{ALL_JOBS_PASSED_JOB} if is false on a merge_group, which the workflow triggers on: the queue would read a skip as green")
+        if pushed and any(runs("push", out) for out in outputs):
+            problems.append(f"{name} is true on a push")
+        if queued and not all(runs("merge_group", out) for out in outputs):
+            problems.append(f"{name} is false on a merge_group, which the workflow triggers on: the queue would read a skip as green")
     except Exception as ex:
-        problems.append(f"{ALL_JOBS_PASSED_JOB} if is unreadable ({ex!r}): {raw}")
+        problems.append(f"{name} is unreadable ({ex!r}): {raw}")
     return problems
 
 
