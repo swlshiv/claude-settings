@@ -36,13 +36,13 @@ import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py;
 import cut_list  # the one home of a cut list's total line (hooks/cut_list.py)
 from hook_catalog import (CONCEPT_BEGIN, CONCEPT_END, CONCEPT_MEMBER, ConceptError,  # the one home of a concept page
                           is_concept_page, lines_outside_fences, recorded_commit)  # its markers, members and commit
+from stale_cites import RECORDS_PAGE  # the generated page, which CI writes from the renamed sources (records-index-at-merge)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SELF = "lint/check_retired_names.py"
 GLOSSARY = "GLOSSARY.md"
 TABLE_HEADING = "## Retired names"
 TABLE_HEAD = ("Old name", "New name", "Old name may stay in")
-RECORDS_PAGE = "docs/records.md"  # generated; CI writes it from the renamed sources (records-index-at-merge)
 DECISIONS = layout.layout()["kinds"]["decisions"]["path"] + "/"  # the decision records' folder, as the layout names it
 LISTED_CAP = 10  # lines of detail printed under one name  # time-pinned-ok: a print length, no wait or outsider limit
 

@@ -32,7 +32,7 @@ from test_merge import (  # noqa: E402
     OWN_SESSION_LINK, PAGE_SUBJECT, READY_SHA, REAL_CPU_WAIT, ReadyRunsHost, _test_temp, aligned,
     check_run_reads, complete_config, concept_page_text, concept_store, cpu_wait, disk_floor, draft_row, fake_generator, gh_case_setup,
     guard_load_brake, hook_catalog, install_model_guard, job_link, load_stand_in, merge, merge_guard, names_kind, no_sleep, put,
-    put_base_config, put_lf, ready_workflow, rest_err, run_steps, sh, stamp,
+    put_base_config, ready_workflow, rest_err, run_steps, sh, stamp,
 )
 
 

@@ -26,8 +26,8 @@ purpose, since reading them from their family file would check that file against
   (k) every name a family file binds, other than its view `_m`, is rebound on merge as `name = <handle>.name`, so merge.<name> exists;
   (l) merge.py binds each name it rebinds from the main-run handle `_mr` only that way, so no main-run name has a second bind.
   (m) merge.py loads the queue family through its handle `_q`, and binds each queue name only from `_q`.
-  (n) merge.py loads the ready pass family, merge/merge_ready_pass.py, as `_rp`; that file defines each of its 55 names; merge.py rebinds
-      exactly those 58 from `_rp` and binds none of them any other way.
+  (n) merge.py loads the ready pass family, merge/merge_ready_pass.py, as `_rp`; that file defines each of its 56 names; merge.py rebinds
+      exactly those 56 from `_rp` and binds none of them any other way.
   (o) merge.py loads the review log parser family as `_rl`, rebinds exactly its 18 names from it, and binds none of them any other way.
   (p) merge.py loads the review log reader family, merge/merge_review_read.py, as `_rr`, rebinds exactly its 34 names from it, and binds none
       of them any other way.
@@ -88,8 +88,8 @@ QUEUE_MOVED = ("queue_hint", "take_out_refusal", "take_out", "queue_section_clas
                "QUEUED_LINE", "AUTO_MERGE_LINE", "AUTO_MERGE_CALL")  # the names that family takes from merge.py: the move set is the claim kept here
 READY_PASS_FAMILY = "merge/merge_ready_pass.py"  # the seventh family: the ready pass, `merge N --ready` and the code only it calls (decision merge-split-by-family)
 READY_PASS_HANDLE = "_rp"  # the handle merge.py binds that family to: `_rp = load_family("merge_ready_pass.py")`
-READY_PASS_MOVE_SET = (  # the 55 names the ready pass cut moves out of merge.py (decision merge-split-by-family), in merge.py's rebind order
-    "DRAFT_CITE", "PRE_READY_CLASH_SCOPE", "PRE_READY_REPORT_LINES", "READY_CHECKS_CITE", "READY_PASS_FMT",
+READY_PASS_MOVE_SET = (  # the 56 names the ready pass cut moves out of merge.py (decision merge-split-by-family), in merge.py's rebind order
+    "DRAFT_CITE", "PRE_READY_CLASH_SCOPE", "PRE_READY_REPORT_LINES", "READY_CHECKS_CITE", "READY_PASS_FMT", "READY_HEAD_FMT",
     "READY_PASS_SKIPPED_FMT", "READY_NO_CHECKS_LINE", "READY_DRY_FMT", "READY_UNCHECKED_FMT", "READY_RECORDS_CURRENT_FMT",
     "READY_RECORDS_PUSHED_FMT", "READY_MERGED_FMT", "READY_CLAIM_STOP_FMT", "READY_LINE_FIELDS",
     "ready_line_pattern", "RECORDS_STEP", "READY_JOB_PREFIX", "ACTION_NOT_RUN_DETAIL", "SCOPE_SKIP_DETAIL", "READY_CHEAP_FLAGS",
@@ -541,7 +541,7 @@ class MainRunFamilyBinds(unittest.TestCase):
 
 
 class ReadyPassFamilyMoveSet(unittest.TestCase):
-    # The 55 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
+    # The 56 names are pinned here, not derived: the family file and merge.py cannot say which names the cut moves.
     def test_merge_py_loads_the_ready_pass_family_as_rp(self):
         bound = family_handles(parse(MERGE_PY)).get(READY_PASS_HANDLE)
         self.assertEqual(bound, READY_PASS_FAMILY,
@@ -556,9 +556,9 @@ class ReadyPassFamilyMoveSet(unittest.TestCase):
 
     def test_merge_py_rebinds_exactly_the_moved_names_from_rp(self):
         # Exact equality, not a subset: a name merge.py rebinds that the cut did not move, or a moved name it drops, both fail here.
-        self.assertEqual(len(READY_PASS_MOVE_SET), 55, "the pinned move set holds %d names, not the 55 the cut moves" % len(READY_PASS_MOVE_SET))
+        self.assertEqual(len(READY_PASS_MOVE_SET), 56, "the pinned move set holds %d names, not the 56 the cut moves" % len(READY_PASS_MOVE_SET))
         self.assertEqual(sorted(rebound(parse(MERGE_PY), READY_PASS_HANDLE)), sorted(READY_PASS_MOVE_SET),
-                         "merge.py does not rebind exactly the 55 ready pass names from %s" % READY_PASS_HANDLE)
+                         "merge.py does not rebind exactly the 56 ready pass names from %s" % READY_PASS_HANDLE)
 
     def test_merge_py_binds_each_moved_name_only_from_rp(self):
         # Named failure: merge.py binds a ready pass name itself as well as from _rp, so the name has two binds and a patch reaches only one.
