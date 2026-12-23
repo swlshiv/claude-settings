@@ -20,8 +20,8 @@ Fail open. Unreadable input, a payload that is not an object, or a missing key
 all allow the call. A guard defect must never brick a session.
 
 The rules below are the owner's global CLAUDE.md made mechanical. Each refusal and each note
-logs its rule name. This index lists every rule name that `refuse()` or `record()` writes,
-in the order `judge_shell` and `judge` check them. The first match wins, unless an override
+logs its rule name. A rule added to a family module is indexed in that module's `Rule index:`
+header section, not here (decision guard-split-by-family). The rule names here are listed in the order `judge_shell` and `judge` check them. The first match wins, unless an override
 lifts it: then the call is allowed and no later rule runs, so `never_lifted` checks the acts no
 override lifts first. The reason text of a
 rule is the constant it emits. Its limits are in its decision, or in the comment above its code.

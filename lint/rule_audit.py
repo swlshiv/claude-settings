@@ -10,10 +10,12 @@ the enforcement". Nothing measured that statement. This is the measurement. It r
 never at Stop: the map does not change turn to turn, so there is nothing to gain from paying
 its cost on every reply.
 
-`--base REF` is a second, separate check: hooks/guard.py gains no rule id over its merge base with REF, and
-every rule id in it is a string literal (the `code, why` table excepted). A rule belongs in a hooks/guard_<family>.py
-(decision guard-split-by-family). Accepted gap: a new refusal under an id guard.py already holds is not caught.
-Cost: one run per pull request in CI, two git starts, no file written.
+`--base REF` is a second, separate check on where a rule is placed (decision guard-split-by-family), against the merge
+base with REF. hooks/guard.py gains no rule id, and every rule id in it is a string literal (the `code, why` table
+excepted). A rule id a hooks/guard_<family>.py gains has a line in the `Rule index:` section of that module's header, and
+no other family's section lists it unless that family emits it too. Accepted gaps: a new refusal under an id the module
+already holds, a family module's rule id that is no string literal, and a new rule listed in the wrong family's file are
+not caught. Cost: one run per pull request in CI, two git starts, no file written.
 
 WHAT COUNTS AS A RULE. Each prescriptive sentence in a rule file carries an inline anchor,
 `<!-- rule:<slug> -->`, placed right after the sentence it names. The anchor is the stable
@@ -1015,24 +1017,87 @@ def unlisted_rule_calls(text: str):
     return sorted(found)
 
 
+# A family module's header section: a line that holds "rule index" and ends with a colon, up to the next line at column 0.
+# An entry is indented two spaces and starts with its id, or with ids joined by ", ". Deeper lines continue an entry.
+RULE_INDEX_HEAD = re.compile(r"(?i)\brule index\b.*:\s*$")
+RULE_INDEX_ENTRY = re.compile(r"^ {2}([a-z0-9][a-z0-9-]*(?:, [a-z0-9][a-z0-9-]*)*)(?=\s|$)")
+
+
+def rule_index_ids(text: str) -> set:
+    """The rule ids that the `Rule index:` section of a module's docstring lists."""
+    ids, inside = set(), False
+    for line in (ast.get_docstring(ast.parse(text), clean=False) or "").split("\n"):
+        if not inside:
+            inside = bool(RULE_INDEX_HEAD.search(line))
+        elif line[:1].strip():
+            break
+        else:
+            entry = RULE_INDEX_ENTRY.match(line)
+            if entry:
+                ids.update(entry.group(1).split(", "))
+    return ids
+
+
+def placement_problems(heads: dict, before: dict) -> list:
+    """One problem per rule id a family module gains that is placed wrong. `heads` and `before` map each
+    hooks/guard_<family>.py path to its text now and at the merge base; a module new since then has no `before`."""
+    emitted, listed, problems = {}, {}, []
+    for rel, text in heads.items():
+        try:
+            emitted[rel] = guard_rule_names(text, rel)
+        except ValueError as e:  # an f-string id, named with its path:line
+            emitted[rel] = set()
+            problems.append(str(e))
+        listed[rel] = rule_index_ids(text)
+    for rel in sorted(heads):
+        old = guard_rule_names(before[rel], "merge base " + rel) if rel in before else set()
+        for rule in sorted(emitted[rel] - old):
+            others = [m for m in sorted(heads) if m != rel and rule in listed[m] and rule not in emitted[m]]
+            if others:
+                problems.append(
+                    "%s gains the rule id `%s`, but the `Rule index:` of %s lists it. Move the rule to the family that "
+                    "lists it. If the rule's family changed, move its index line too; a rule that fits no family takes a "
+                    "new module. (decision guard-split-by-family)" % (rel, rule, ", ".join(others)))
+            elif rule not in listed[rel]:
+                problems.append(
+                    "%s gains the rule id `%s`, but its `Rule index:` header section has no line for it. Add the line "
+                    "`  %s  <what it refuses>` under `Rule index:` in that module's docstring, and make the section if "
+                    "there is none. If the rule belongs to another family, move it to that module, or make a new one. "
+                    "(decision guard-split-by-family)" % (rel, rule, rule))
+    return problems
+
+
 NEW_RULE_REMEDY = (
     "Rules pile up in guard.py, and then many open PRs edit that one file and meet in it. Put the rule in a family "
     "module, hooks/guard_<family>.py, as `hit(call)`, `shell_hit(call)` or `early_hit(call)` with a string literal "
-    "rule id. (decision guard-split-by-family)")
+    "rule id, and list the id under `Rule index:` in that module's docstring. (decision guard-split-by-family)")
 
 
 def run_range(base: str, root: str = ROOT) -> int:
-    """Judge hooks/guard.py against its merge base with `base`: 0 pass, 1 a new or unlistable rule id, 2 unknown."""
+    """Judge where each new rule id is placed, against the merge base with `base`: 0 pass, 1 a new or unlistable id in
+    hooks/guard.py or a family id placed wrong, 2 unknown."""
     import check_comment_narration as narration  # beside this file; imported here, so the plain audit never needs it
+    import check_silent_undo as objects  # the one home of a `git cat-file --batch` reader
 
     rel = "hooks/guard.py"
     try:
         fork = narration.git("merge-base", base, "HEAD", cwd=root).strip()
-        before = guard_rule_names(narration.git("show", "%s:%s" % (fork, rel), cwd=root), "merge base " + rel)
-        text = read(os.path.join(root, rel))
+        heads = {p: read(os.path.join(root, p))
+                 for p in (os.path.relpath(full, root).replace(os.sep, "/") for full in guard_paths(root))}
+        old_texts = {}
+        with objects.borrowed(root, None) as blobs:  # one git process for every read at the merge base
+            for path in sorted(set(heads) | {rel}):
+                got = blobs.ask("%s:%s" % (fork, path), path)
+                if got is not None:
+                    old_texts[path] = got[2].decode("utf-8", "replace")
+        if rel not in old_texts:
+            raise narration.Unread("the merge base %s has no %s" % (fork[:12], rel))
+        before = guard_rule_names(old_texts.pop(rel), "merge base " + rel)
+        text = heads.pop(rel) if rel in heads else read(os.path.join(root, rel))
         unlisted = unlisted_rule_calls(text)
-    except (narration.Unread, OSError, UnicodeError, SyntaxError, ValueError) as e:
-        print("rule_audit: UNKNOWN\n - %s was not judged against %s: %s" % (rel, base, " ".join(str(e).split())))
+        placed = placement_problems(heads, old_texts)
+    except (narration.Unread, objects.Unknown, OSError, UnicodeError, SyntaxError, ValueError) as e:
+        print("rule_audit: UNKNOWN\n - hooks/guard*.py was not judged against %s: %s" % (base, " ".join(str(e).split())))
         return 2
     problems = ["%s:%d: %s() takes a rule id that is no string literal, so it cannot be listed. %s"
                 % (rel, line, name, NEW_RULE_REMEDY) for line, name in unlisted]
@@ -1041,6 +1106,7 @@ def run_range(base: str, root: str = ROOT) -> int:
     except ValueError as e:  # an f-string id: the line above names it
         added, problems = [], problems or [str(e)]
     problems += ["%s gains the rule id `%s`. %s" % (rel, rule, NEW_RULE_REMEDY) for rule in added]
+    problems += placed
     if problems:
         print("rule_audit: FAIL")
         for p in problems:
@@ -1052,7 +1118,7 @@ def run_range(base: str, root: str = ROOT) -> int:
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--base", help="judge only hooks/guard.py's new rule ids against the merge base with this ref")
+    ap.add_argument("--base", help="judge only where new guard rule ids are placed, against the merge base with this ref")
     ap.add_argument("--root", default=ROOT, help="the repo --base reads (default: this one)")
     args = ap.parse_args(argv)
     if args.base:
