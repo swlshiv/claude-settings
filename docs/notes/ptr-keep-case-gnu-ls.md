@@ -1,1 +1,0 @@
-- ptr-keep-case-gnu-ls: The case `ptr_keep` in the install suite (hooks/test_install_src.sh:10274) reads a file's time with `ls --time-style`, which macOS lacks. Both readings are empty there, so the case fails on every Mac run (run 51311325888, job 158511844552: "mtime  -> "). No pull request runs that job; the daily run and a manual run do. Seen: 2026-12-23 x1

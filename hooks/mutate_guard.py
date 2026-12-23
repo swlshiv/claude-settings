@@ -4386,6 +4386,8 @@ GUARD_MODULE_DROPPED_SUITES = {
 }
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
+    "hooks/guard_zsh_var.py": "its cases are in hooks/test_guard_zsh_var.py, which runs guard.py whole; no family of test_guard.py "
+                              "holds a case of its rule",
 }
 # The gold standard: the guard's own suite against the same mechanical mutants, so the comparison is
 # one engine to one engine. The hand-written MUTATIONS above kill 100% by construction (any survivor
@@ -4773,7 +4775,7 @@ def known_defects_main(argv) -> int:
     parser.add_argument("--log", default=None, metavar="PATH", help="write the results as one JSON file")
     args = parser.parse_args(argv)
     if not os.path.exists(args.list_path):
-        print("UNKNOWN %s: the known-defects list is missing, so no planted defect was replayed" % args.list_path)
+        print("UNKNOWN %s: the known-defects list is missing, so no planted defect was replayed; a repository with no known defect commits an empty list []" % args.list_path)
         return 1
     try:
         with open(args.list_path, encoding="utf-8") as handle:
