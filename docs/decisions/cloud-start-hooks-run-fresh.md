@@ -37,7 +37,7 @@ So `hooks/daily_note.py` ran the snapshot's stale `hooks/precompact_handoff.py` 
   A stale line can show beside the fresh one until the environment's snapshot is rebuilt.
 - The setup script (`cloud-setup.sh`) runs `install.sh --cloud` with no hook input, so the startup entries also run once at snapshot build. `daily_note.py` then stamps that Central day, and a session on the same day skips its guard.log note. Note: cloud-setup-runs-start-hooks.
 - An entry that fires on resume but not on startup (matcher `resume`) is neither dropped nor run, so it still runs stale. The repo has none. Note: cloud-resume-only-hook-stale.
-- Cost: no new process type. The startup hooks start once per session start, as before, from inside the refresh hook (unmeasured). Each compact, clear or fork also starts `session_start.sh` and, for `session_gh_login.py`, one more Python, and on a mirror one fetch bounded at 2 s.
+- Cost: no new process type. The startup hooks start once per session start, as before, from inside the refresh hook (unmeasured). Each compact, clear or fork also starts `session_start.sh` (`hooks/test_install_src.sh`, `cloud_settings1`). It starts at most one more Python, for `session_gh_login.py`, not pinned. On a mirror it adds at most one fetch, bounded at 2 s.
 - Not proven: that a running cloud session picks up a new `settings.json`, and that the mirror's fetch ends within 2 s there. A fetch that does not end prints "freshness unknown".
 
 Kind: build
