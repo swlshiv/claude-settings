@@ -236,26 +236,23 @@ any, bumps them is set per repo.
 15. **Split the slowest job for wall time.** Use it where minutes are free, as in a public repo.
     Step 13 saves money, not time. Split the slowest serial job into parallel jobs. Try these in
     order, and measure after each (step 1):
-    (1) Fix a case that is slow for no reason. Read the case times from the runner. `snippets.md`,
-    section 21, writes one per case, and pytest's `pytest --durations=0` prints each case's time.
-    Decision `per-case-times` is the claude-settings recorder: it times every case only when
-    `CASE_TIMES=1` is set.
+    (1) Fix a case that is slow for no reason. Read the case times from the runner, such as
+    `pytest --durations=0`.
     (2) Move a step off the longest job to a job with room. A move adds no setup.
     (3) Add shards. Each shard repeats the checkout and the setup. Shards past the account's
     concurrent-job limit queue, so count both first.
     List when each job ends, not only the longest one. Jobs that end close together are one group.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
-    tests the change does not touch instead (step 3). Balance the shards by measured
-    seconds: each case, longest first, goes into the lightest shard. A stale time may unbalance the
-    shards, and must never drop a case. With no time table, split by turns, and read each shard's
-    time. Measure again after the merge, and say so when no saving shows. A split check proves that
-    each suite runs in exactly one job, for the Windows, Linux and macOS splits. The repo's CI rule
-    names its check. `snippets.md`, section 21, has the matrix, the balancer and the exactly-once check.
+    tests the change does not touch instead (step 3). Use the runner's
+    own shard flag first (`snippets.md`, section 21). Balance the shards by measured seconds, not by
+    case count. Measure again after the merge, and say so when no saving shows. A split check proves
+    that each suite runs in exactly one job, for the Windows, Linux and macOS splits. The repo's CI
+    rule names its check.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
-    `!cancelled()`, and no env that overrides the scope. The case list is built from the test tree at
-    run time, never from a committed list, so a new test is planned with no edit. The guard proves
-    that each case runs in exactly one shard, that the shard total equals the number of jobs, and that
-    the rollup needs every shard job.
+    `!cancelled()`, and no env that overrides the scope. The rollup needs
+    every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
+    that each case runs in exactly one shard, and that the shard total equals the number of jobs. A
+    runner's shard flag, or every n-th file of the tree, needs no such guard.
     A bad or missing shard value fails. It never runs zero cases in silence. A repo that found such a
     gap records the case in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
     event (step 19).
@@ -466,8 +463,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     (step 21).
 17. Did this run of the skill run `pick_check.py` on the repo (step 22), with each finding fixed or
     recorded? A `missing-test` line is a finding. Any other non-zero exit is unknown.
-18. Does a guard prove that each sharded suite runs each case exactly once (step 16)? n/a with no
-    shards. A sharded suite with no such guard is a no.
+18. Does each sharded suite use its runner's shard flag, or every n-th file of the tree, or a guard
+    that proves each case runs in exactly one shard (step 16)? n/a with no shards.
 19. For each run kind (draft, ready, merge queue, daily), is the longest job measured over several
     runs (step 1, `snippets.md`, section 1), and is it split (step 15) or explained? A longest job
     with one run as its sample, or with no split and no reason, is a no.
