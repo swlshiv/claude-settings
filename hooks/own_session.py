@@ -370,17 +370,13 @@ def lease_held_by(where, hat, holders):
 
 def _asked_leases(where):
     """_live_leases as origin holds them now: lease take and give back write no tracking ref, so the fetched refs can name a
-    hat that was given back and miss one just taken. None when origin cannot be read, so a caller says nothing. A checkout
-    with no origin has nothing to ask: its own refs answer. Cost: lease.records; on a failed read, one `git remote` more."""
+    hat that was given back and miss one just taken. None when origin cannot be read, a checkout with no origin included, so
+    a caller says nothing. Cost: lease.records."""
     import lease
     try:
         records = lease.records(where, "origin", [hat for hat, _role in LEASE_ROLE_WORDS])
     except lease.Unknown:
-        from git_reads import _git
-        shown = _git(where, "remote")
-        if shown is None or shown.returncode != 0 or "origin" in shown.stdout.split():
-            return None
-        return _live_leases(where)
+        return None
     return _standing(LEASE_ROLE_WORDS, records)
 
 
