@@ -5,17 +5,18 @@ Home: actions/queue-scope/action.yml
 
 ## The ruling
 
-- Owner, 2026-12-23 01:56 CST: child repos copy the way claude-settings splits tests between draft, ready and merge queue runs. The word "copy" is open (see Input Needed).
-- Owner, 2026-12-23 (time not on record): banchi is the pilot. His words: "sure banchi is allowed to be ur playtest".
+- Owner, 2026-12-23 01:56 CST, relayed: "child repos should just copy what claude-settings has divied up tests as between draft/ready/merge queue run".
 - Lane's reading, not his words: each child's CI takes this repo's split and adds no split of its own. It does not turn on CI that starts by hand only.
+- Owner, 2026-12-22 18:48 CST, decision `main-branch-protection`: "but with the banchi pilot you can prob set that one on itself first". Banchi is the merge queue pilot.
+- He has not yet said yes to a CI change in banchi. Pull requests B and D wait for that yes.
 
-Source: ruled store entry `own-child-repos-copy-test-split` on the roadmap branch.
+Source: ruled store entry `own-child-repos-copy-test-split` on the roadmap branch. Roadmap step `test-map-design` names it.
 
 ## The design
 
 A session's pick, not his words. A refuter read the plan at 06:11 CST Dec 23, 2026.
 
-Each child calls the shared actions at `@stable`, the pin that decision `all-jobs-passed-pins-stable` sets. A child keeps its own job names and its own `if:` lines.
+Each child calls the shared actions at `@stable`, the pin that decision `all-jobs-passed-pins-stable` sets. A child keeps its own job names and its own `if:` lines. Calling a shared action instead of copying workflow text is this session's pick, under decision `child-cites-not-copies`.
 
 ### Stages
 
@@ -32,9 +33,9 @@ Heavy checks are the test checks that a queue run narrows.
 ### Pull requests, in order
 
 - A, claude-settings: move the stage rules from `.github/scripts/ci-scope.sh` into `actions/queue-scope`. The script calls the action. New outputs: `pr_full`, `draft_unqueued`, `queued_ready`, `draft_proven`.
-- B, banchi: the draft and ready stages, in one pull request. It waits for A on `stable` and for banchi pull requests 1261 and 1262.
-- C, claude-settings: a shared action that runs only the test files a pull request edits.
-- D, banchi: calls C from `lane-touched-tests.yml`, under the job names the merge tool reads (`touched`, `run (ubuntu`, `run (macos`, `run (windows`).
+- B, banchi: the draft and ready stages, in one pull request. It waits for A on `stable`, for banchi pull requests 1261 and 1262, and for his yes to a CI change in banchi.
+- C, claude-settings: a shared action that runs only the test files a pull request edits. This work builds it. The test-map lane may later change the pick inside it.
+- D, banchi: calls C from `lane-touched-tests.yml`, under the job names the merge tool reads (`touched`, `run (ubuntu`, `run (macos`, `run (windows`). It waits for his yes to a CI change in banchi.
 
 Until D lands, a banchi draft differs from claude-settings' draft.
 
@@ -63,7 +64,7 @@ The lane measured this on banchi with REST, on 2026-12-23. This repo did not re-
 ## Built and not built
 
 - Built on main: `actions/queue-scope` has one output, `queued`. `ci-scope.sh` holds the stage answers.
-- Not built: A to D.
+- Not built: A to D. This work builds all four. B and D wait for his yes to a CI change in banchi.
 - Debt `child-ci-shared-actions` tracks the shared action. It closes when banchi calls the action.
 
 Related: decision `draft-until-reviewed` (what a draft runs in this repo). Decision `child-cites-not-copies` (a child names a record and does not copy its text).
