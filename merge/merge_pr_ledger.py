@@ -32,14 +32,8 @@ def pr_waits_item(notes):
 
 def pr_next_round(rec, earlier=()):
     """-> the round an open record owes next (review_next_round: also after a failed fix verifier), or None when no round is left, which pr_next_act reads as a new pull request.
-    `earlier` is the pull request's earlier parsed records: a record with only a Fix check line stands on their rounds.
-    A record with a Grant line parses only with its granted round recorded, so review_next_round finds no round past it; its open act stays that granted round
-    (the row's last plus one), until a failed fix verifier says no round is left."""
-    last = _m.review_policy()[1]
-    nxt = _m.review_next_round(rec, earlier, last)
-    if nxt is None and rec.get("grant") and not (rec.get("fix") and rec["fix"][3] != "PASS"):
-        return last + 1
-    return nxt
+    `earlier` is the pull request's earlier parsed records: a record with only a Fix check line stands on their rounds."""
+    return _m.review_next_round(rec, earlier, _m.review_policy()[1])
 
 def pr_event_label(row):
     """-> the label whose events date the act of `row`, or None when its act reads no label events: only a pull request that reaches the hold rule, with a
@@ -172,7 +166,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                     why = f"{why}; lint skipped: {_m.ROLLUP_JOB} is green on {sha[:9]}, so CI already proved this head"
                 elif lint != "pass":  # a done record is not ready without the lane's lint at this head (decision lanes-run-no-full-ci-job)
                     row["lint"], lint_words[n] = False, lint
-                    state, why = _m.LINT_NOT_READY[lint][0], f"{_m.LINT_NOT_READY[lint][1]}. Run `merge --lane-lint {n}`"
+                    state, why = _m.LINT_NOT_READY[lint][0], f"{_m.LINT_NOT_READY[lint][1]}. {_m.PROOF_WAYS.format(n=n)}"
             ci = "draft, no run" if d.get("draft") else "not read" if getattr(h, "hint_days", None) else h.head_state(n, sha=sha)  # the queue hint prints no line, so it reads no CI
             if facts is not None and bodies:
                 facts[n] = (log_state, rows[n][-1][1])

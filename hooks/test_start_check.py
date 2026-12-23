@@ -12,7 +12,8 @@ hooks/guard.py, then runs the hook file, so no case reads the real machine load.
 checks that the same reading at startup prints one flag, so a hook that never ran cannot pass as silent.
 
 It also covers hooks/start_session_audit.py, the PostToolUse audit of a start_session call. It flags a start when the
-calling session's handoff is unread, or when a lane start names Opus or Fable with no owner grant. The cases here pin that
+calling session's handoff is unread, when a lane start names Opus or Fable with no owner grant, or when a cloud lane's brief
+gives no lane branch (CloudLaneBriefBranch). The cases here pin that
 a Haiku start gets no flag for its model in either hook, and that the audit does not stop such a start when the handoff
 is read.
 
@@ -38,9 +39,11 @@ sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 RUN_FOLDER = _test_temp.run_folder()
 sys.path.insert(0, HERE)
+import git_reads  # noqa: E402  the one home of the layout extras path
 import guard  # noqa: E402  the one home of the load reading, the cloud check and the model floor (hooks/guard.py)
 import precompact_handoff  # noqa: E402  the one home of the handoff and re-read flag paths
 import start_check  # noqa: E402  the one home of the remedy text the flag emits (hooks/start_check.py)
+import shared_names  # noqa: E402  the one home of the repo name and the lane switch line
 import override  # noqa: E402  the one reader of a model name in an owner turn (model_mentions, latest_owner_text)
 
 START_TOOL = "mcp__ccd_session__start_session"  # the tool a caller starts a session with
@@ -799,6 +802,58 @@ class StartSessionAudit(unittest.TestCase):
         subject = audit_run(SONNET, "Run the model audit.", unread=False)
         self.assertEqual(audit_text(self, subject, "audit of a start on %s" % SONNET), "",
                          "audit of a start on %s printed a flag" % SONNET)
+
+
+def cloud_start_run(prompt, unread=False, **keys):
+    """The audit's run on a start_session call with `prompt`, for the cloud in claude-settings unless `keys` say otherwise."""
+    case = new_case()
+    if unread:
+        leave_handoff_unread(case)
+    body = json.loads(audit_payload_text(case, SONNET, owner_transcript(case, "Start it.")))
+    given = {"prompt": prompt, "target": "cloud", "repository": shared_names.SETTINGS_REPO, **keys}
+    body["tool_input"] = {key: value for key, value in given.items() if value is not ABSENT}
+    if keys.get("repository") is ABSENT:   # the caller's own folder names the repo then, in its layout extras: the driver lets no git start
+        extras = os.path.join(body["cwd"], *git_reads.LAYOUT_EXTRAS)
+        os.makedirs(os.path.dirname(extras), exist_ok=True)
+        with open(extras, "w", encoding="utf-8") as handle:
+            json.dump({"roadmap": {"github": shared_names.SETTINGS_REPO}}, handle)
+    return run_hook(case, json.dumps(body), hook=AUDIT)
+
+
+class CloudLaneBriefBranch(unittest.TestCase):
+    """The audit flags a cloud start in claude-settings whose brief makes the session a lane and gives no switch to a `lane/` branch:
+    guard rule merge-role-proof proves a cloud lane by that branch alone (decision start-session-not-pretooluse)."""
+
+    LANE = "Brief: cloud test. You are a lane for step `cloud-parity`. Open a draft and mark it ready."
+
+    def flagged(self, cause, prompt, **keys):
+        text = audit_text(self, cloud_start_run(prompt, **keys), cause)
+        self.assertIn("git switch -c lane/", text, "%s: no flag that gives the line to add: %r" % (cause, text))
+
+    def silent(self, cause, prompt, **keys):
+        # The same start with an unread handoff is flagged, so a dead audit cannot pass as silent.
+        control = audit_text(self, cloud_start_run(prompt, unread=True, **keys), "scope: " + cause)
+        self.assertIn("handoff", control, "scope: %s: the audit did not run: %r" % (cause, control))
+        self.assertEqual(audit_text(self, cloud_start_run(prompt, **keys), cause), "", "%s: flagged" % cause)
+
+    def test_a_cloud_lane_brief_with_no_lane_branch_is_flagged(self):
+        self.flagged("a cloud lane brief with no branch", self.LANE)
+        self.flagged("the Lane brief line with no branch", "Lane brief: cloud-parity. Topic: cloud.\nOpen a draft.")
+        self.flagged("a role line with no branch", "Do the test.\nRole: lane for step cloud-parity.")
+        self.flagged("another lane's branch is only named", self.LANE + " Another lane pushed lane/phone-install today.")
+        self.flagged("the repo is read from the caller's folder", self.LANE, repository=ABSENT)
+
+    def test_a_brief_with_a_lane_branch_switch_passes(self):
+        self.silent("the lane start's own switch line", self.LANE + "\n" + shared_names.lane_switch_line("cloud-parity"))
+        self.silent("a switch with a base", self.LANE + " Run `git switch -c lane/cloud-parity origin/main` first.")
+        self.silent("a checkout -b", self.LANE + " Run `git checkout -b lane/cloud-parity` first.")
+
+    def test_a_start_that_is_no_cloud_lane_of_this_repo_passes(self):
+        self.silent("a local lane", self.LANE, target="local")
+        self.silent("a start with no target", self.LANE, target=ABSENT)
+        self.silent("a cloud session that is no lane", "Read the docs and report. The lane that asked waits for you.")
+        self.silent("a cloud session told that it is no lane", "You are not a lane. Read the docs and report.")
+        self.silent("a cloud lane of another repo", self.LANE, repository="swlshiv/degen")
 
 
 class StartedSessionFirstPrompt(unittest.TestCase):

@@ -39,7 +39,7 @@
                           clashes with this one (`git merge-tree`) is named. A failed read, a failed fetch of heads for the clash read, or a merge-tree answer of unknown prints one line saying so. A hint only: no verdict and no exit code changes. Cost: one GET, and on a non-empty queue one ready-list read, up to four reads for the verdict's measures plus the base's rules and, under a merge_queue rule, one GraphQL queue read (combine_train.read_measures; the open pull list is the ready-list read's) and, on a fold, the member runs.
   merge --unlock [branch] remove the merge lock on the branch (default: the default branch). Never checks the holder. A cloud run reads the lock first and skips one already released.
   ~/.claude/bin/merge <pr> --review-record --head SHA [--kind docs-only] [--round N:ROLE:MODEL:VERDICT ...]
-                          [--fix-check HEAD:reviewer:MODEL:PASS|FAIL] [--net-value V] [--grant "#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT"] [--post]
+                          [--fix-check HEAD:reviewer:MODEL:PASS|FAIL] [--net-value V] [--post]
                           print the review record for the head SHA that was reviewed. --kind docs-only (omitted: a normal change) prints a `Kind: docs-only` line and owes no round; it refuses (exit 1) a diff that touches a file that is not a doc. Stops (exit 1) when the PR's live head is another
                           sha. Posts nothing without --post. --fix-check adds the optional `Fix check:` line after
                           the rounds; HEAD is the reviewed head the fix diff starts from, and differs from SHA. It refuses (exit 2)
@@ -191,7 +191,10 @@
                           --lint-unknown-ok gives a reason; it is then logged and no `PASS:` line prints. A lint that ran no lint
                           CI step is an unknown. The `PASS:` line names the CI steps skipped, as a count and names. Takes no lock and merges
                           no pull request. A PASS on a PR number posts one comment on it, as the account that runs it
-                          (the join and --reviewed count only an owner's); any session may run it, cloud included. Cost per call: one
+                          (the join and --reviewed count only an owner's); any session may run it. A cloud session runs no lint where CI can
+                          prove the head (merge.requiredChecks "first-proof", a list that holds all-jobs-passed, or "protection" with a
+                          workflow that defines that job): it exits non-zero, posts nothing and says to read the CI run; a config or
+                          workflow it cannot read is unknown and lints nothing (ruling own-cloud-lint-goes-to-ci). Cost per call: one
                           ci-job run (about 550 s, measured once on one PR head), one worktree, and on a PASS one comment post.
                           When another lane lint of this clone is running (a live pid in a locked merge-wt- tree marked `lane lint`), it first prints one line:
                           the ready PRs with passing records (the `lane lint` rows of --reviewed on main, the heads with no proof yet, the front PR left out) and the command `combine_train.py --build --own`
@@ -447,7 +450,10 @@ UNKNOWN_CITE = "(rule verification-report-unknown-reads, a read that could not r
 # The two role cites name no tier: a lane must not learn which tier may claim a merge.
 ROLE_CITE = "(decision session-tiers, a session's tier decides whether it may merge)"
 BUDGET_CITE = "(decision gh-api-budget, a bulk read stops below a tenth of the GitHub API budget)"
-LANE_LINT_CITE = "(decision lanes-run-no-full-ci-job, a lane hands off only a head that passes `merge --lane-lint`)"
+LANE_LINT_CITE = "(decision lanes-run-no-full-ci-job, a lane hands off only a head with proof)"
+CLOUD_LINT_CITE = "(decision cloud-lint-goes-to-ci, a cloud session reads its lint verdict from CI)"
+# The one home of how a head gets its proof, for each refusal that names the lane lint: true in the cloud and on a computer, with a queue and without.
+PROOF_WAYS = "A green CI run of this head is the proof. With no merge queue, on a computer, there is another way: Run `merge --lane-lint {n}`. Where no CI run can prove the head, the lane lint is the proof, in the cloud too."
 WORKFLOW_READ_CITE = "(decision private-repos-no-ci, the workflow files on the base set the wait, so a file the tool cannot read stops the merge)"
 HEAD_STAMP_CITE = "(decision private-repos-no-ci, a setup PR's own stamp that turns CI off is read and checked in full, so a broken one stops the merge)"
 HEAD_CONFIG_CITE = "(decision config-lands-after-its-reader, a merge config change that needs new tool code lands in a second pull request, after the stable branch holds that code)"
@@ -539,7 +545,9 @@ def sh_until_hang(args, cwd, env, hang, stderr=None):
     return code, text.strip()
 
 def git(cwd, *a, input=None):
-    return sh(["git", "-C", cwd, *a], input=input)
+    """-> (code, output) of `git -C cwd <a>`. A fetch that loses the ref lock runs once more (git_reads.retry_lock_loss), so no caller can skip that."""
+    import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
+    return git_reads.retry_lock_loss(a, lambda: sh(["git", "-C", cwd, *a], input=input))
 
 def merge_dates(wt, *shas):
     """The environment for a commit made of `shas`: author and committer dates both the latest committer date among them, so a rerun of one head and one
@@ -668,7 +676,7 @@ def deepen_shallow(wt):
     """Fetch the history a shallow clone lacks, so the silent-undo check can read it (it raises Unknown on a shallow clone).
     Two bounded `--deepen` fetches (DEEPEN_STEPS), each ending the loop once the clone is whole; a clone still shallow then gets `--unshallow`.
     A failed fetch stops the loop and leaves the clone shallow: the check then reads unknown and refuses. A failed fetch is never clear.
-    A full clone, or a read of the probe that fails, runs no fetch. Cost: one `git rev-parse` start, and per fetch one `git fetch` start (two on a ref-lock loss, git_fetch_retry_lock) and one
+    A full clone, or a read of the probe that fails, runs no fetch. Cost: one `git rev-parse` start, and per fetch one `git fetch` start (two on a ref-lock loss, git_reads.retry_lock_loss) and one
     `git rev-parse` start; the fetches write objects and the `shallow` file."""
     import git_reads  # hooks/git_reads.py: the one shallow probe
     refs = ("-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
@@ -1349,22 +1357,13 @@ def parse_with(value, own):
         numbers[int(item)] = None
     return list(numbers)
 
-FETCH_LOCK_LOSS = "cannot lock ref"  # git's text when another fetch into the same checkout moved a ref between this fetch's read and its write
-FETCH_LOCK_PAUSE = 2  # seconds before the one retry of a fetch that lost the ref lock
-
 def git_fetch_retry_lock(root, *args):
-    """-> (code, output) of `git -C root fetch <args>`, run once more after FETCH_LOCK_PAUSE seconds when the first run failed with "cannot lock ref".
-    The one home of that retry: a fetch that two lints run at once into one checkout collides on a ref lock. Any other failure, and a second lock loss, return as they are.
-    Cost: at most one more `git fetch` start, and one pause, a run."""
-    c, out = git(root, "fetch", *args)
-    if c and FETCH_LOCK_LOSS in out:
-        time.sleep(FETCH_LOCK_PAUSE)
-        c, out = git(root, "fetch", *args)
-    return c, out
+    """-> git(root, "fetch", *args), by name for the callers whose fetches a test records. The retry is git()'s."""
+    return git(root, "fetch", *args)
 
 def fetch_branch_heads(root):
     """-> (code, output) of one `git fetch origin` of every branch head into origin/*: the one home of that fetch (cross_measure, merge_state).
-    A ref-lock loss is retried once (git_fetch_retry_lock)."""
+    A ref-lock loss is retried once (git)."""
     return git_fetch_retry_lock(root, "-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
 
 def missing_commits(root, *shas):
@@ -1540,7 +1539,8 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
         stop = "\n".join([f"the cross-measure of {head[:9]} is unknown, not a pass:", *unfetched, *unknown,
                           f"Ask the owner of that head to push it to origin, or compare it with this head by hand. {LANE_LINT_CITE}"])
     elif unknown:
-        stop = "\n".join([f"the cross-measure of {head[:9]} is unknown, not a pass:", *unknown, "Run again. " + LANE_LINT_REMEDY])
+        stop = "\n".join([f"the cross-measure of {head[:9]} is unknown, not a pass:", *unknown,
+                          "Run again. Do not hand this head on to merge, or join it to a batch, without proof. " + PROOF_WAYS.format(n=n) + " " + LANE_LINT_CITE])
     return fails, reports, stop
 
 def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, script=None):
@@ -2050,7 +2050,7 @@ def wait_head_green(host, n, sha, minutes, needs_proof):
             said = True
         host.pause(host.minute)
 
-FIRST_PROOF_REMEDY = " Run `merge --lane-lint {n}` to prove the head, or wait for its run to finish, then run again."  # a pending proof under "first-proof": the two ways to a proof
+FIRST_PROOF_REMEDY = " While the CI run of this head goes on, wait for it to finish, then run again. " + PROOF_WAYS  # a pending proof under "first-proof"
 QUEUE_PROOF_REMEDY = " A merge queue takes a green run of the live head {sha}, and a lane-lint PASS is no proof there: wait for its run to finish, then run again."  # a pending proof under "first-proof" and a queue: the one way to a proof
 
 def proof_kw(needs_proof):
@@ -2096,7 +2096,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         if expected_head and not relayed_head_holds(root, info["branch"], expected_head, info["head"], base, lambda: heal):  # moved between main's read and the lock: still before any claim
             raise Stop(HEAD_MOVED.format(n=n))
         if linted_head and info["head"] != linted_head:  # the lane-lint PASS names linted_head; a push since then was not linted
-            raise Stop(f"the head of #{n} moved from {linted_head[:9]} to {info['head'][:9]} after {linted_head[:9]} was checked. Run `merge --lane-lint {n}` on the new head, then join again. {LANE_LINT_CITE} Nothing was claimed or pushed.")
+            raise Stop(f"the head of #{n} moved from {linted_head[:9]} to {info['head'][:9]} after {linted_head[:9]} was checked. {PROOF_WAYS.format(n=n)} Then join again. {LANE_LINT_CITE} Nothing was claimed or pushed.")
         if info["base"] != base:
             raise Stop(f"the base of #{n} changed from {base} to {info['base']} while the lock was taken {BASE_CITE}. Nothing was claimed or pushed.")
         host.take_base = base
@@ -2446,7 +2446,6 @@ LANE_LINT_COLLABORATOR = "COLLABORATOR"  # the association the owner's login rea
 
 REVIEW_ROLES, REVIEW_VERDICTS = ("reviewer", "design-reviewer"), ("PASS", "FAIL", "PARTIAL")
 REVIEW_LAST_ROUND = 3  # rule roles-review-cap-three: at most three rounds. The cap no review row may pass (the guard's REVIEW_POLICY_CAP; this file does not load the guard at import). A change's own last round is its review row's.
-REVIEW_GRANTED_FLOOR = "haiku"  # the lowest model a granted round past REVIEW_LAST_ROUND may run beside its row's (ruling own-1043-haiku-fine-round-4-three-fresh-rounds)
 REVIEW_SHA = r"[0-9a-f]{40}"
 REVIEW_FIX_ROW = "fix verifier"  # the round cell of a fix verifier's row in the model record's round rows (decision agent-model-cap)
 
@@ -2479,7 +2478,7 @@ def round_three_refusal(a, earlier):
     def done(rec):
         return review_state(rec, rec["head"])[0] == "done"
     if min(r[0] for r in a.round) < REVIEW_LAST_ROUND:  # the record repeats the earlier rounds before its last one
-        shown = {"head": a.head, "kind": a.kind or "normal", "net": a.net_value, "rounds": rounds, "fix": None, "grant": None}
+        shown = {"head": a.head, "kind": a.kind or "normal", "net": a.net_value, "rounds": rounds, "fix": None}
         return "round 3 follows a passed round 2, and a pass ends the review." if rounds and done(shown) else ""
     if any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"]):
         return "this pull request already holds a round 3. A head that moved after a passed round 3 takes the full form: rounds 1-3 in one record, with no Fix check line."
@@ -2772,12 +2771,6 @@ def round_arg(text):
         raise argparse.ArgumentTypeError(f"{text!r} is not N:ROLE:MODEL:VERDICT, with ROLE {'|'.join(REVIEW_ROLES)} and VERDICT {'|'.join(REVIEW_VERDICTS)}")
     return (int(m.group(1)), *m.group(2, 3, 4))
 
-def grant_arg(text):
-    """argparse type of --grant TEXT -> the text, when grant_pr accepts it."""
-    if not grant_pr(text):
-        raise argparse.ArgumentTypeError(f"{text!r} is not `#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT`, with x one lowercase letter, or `#PR, own-PR-letters`, a ruling of that pull request")
-    return text
-
 def fix_verifier_arg(text):
     """argparse type of --fix-check REVIEWED_HEAD:reviewer:MODEL:PASS|FAIL -> (head, role, model, verdict)."""
     m = re.fullmatch(rf"({REVIEW_SHA}):({REVIEW_ROLES[0]}):({REVIEW_MODEL}):({'|'.join(REVIEW_FIX_VERDICTS)})", text, re.ASCII)
@@ -2902,7 +2895,7 @@ def build_parser():
     p.add_argument("-C", "--repo-dir", default=None, metavar="PATH", help="act in the checkout at PATH, not the one the process stands in; the last value wins")
     p.add_argument("--confirm", action="store_true")
     p.add_argument("--express", action="store_true", help="with --confirm: merge a prose-only PR whose body names a ruling in origin/roadmap's store; any other PR refuses")
-    p.add_argument("--lane-lint", action="store_true", help="lint the head of a lane (PR number, commit or ref); takes no lock, merges no pull request; a PR on main behind main's tip is linted as the merge of its head and the tip, which is not pushed; a pass on a PR number posts one comment")
+    p.add_argument("--lane-lint", action="store_true", help="lint the head of a lane (PR number, commit or ref); takes no lock, merges no pull request; a PR on main behind main's tip is linted as the merge of its head and the tip, which is not pushed; a pass on a PR number posts one comment; a cloud session runs none where CI can prove the head, and reads the CI run instead")
     p.add_argument("--base", default="", metavar="BRANCH", help="with --lane-lint on a commit or ref: the base branch to lint against (default main)")
     p.add_argument("--lint-unknown-ok", default="", metavar="REASON", help="with --lane-lint: go on when a lint step is unknown (never when one FAILs); logged")
     p.add_argument("--with", dest="with_prs", default=None, metavar="PR,PR,...", help="with --lane-lint on a PR number: also check the head against each named open PR (a comma list), even one of another session")
@@ -2942,8 +2935,7 @@ def build_parser():
     p.add_argument("--kind", choices=("docs-only",), help="with --review-record: docs-only for a change whose every file is a doc, which owes no round; omit it for any other change")
     p.add_argument("--round", action="append", type=round_arg, default=[], metavar="N:ROLE:MODEL:VERDICT", help="with --review-record: one reviewer line; repeat it")
     p.add_argument("--fix-check", type=fix_verifier_arg, metavar="HEAD:reviewer:MODEL:VERDICT", help="with --review-record: the `Fix check:` line, after the rounds; HEAD is the reviewed head the fix diff starts from; the review log that names HEAD (the newest, or an older one under older_start_record's guards) has no Fix check line or a PASS one; after a PASS one, a head that is a merge must have a second parent on the base or heading another open pull request, or two parents that both descend from that Head, with no edit beyond git's own merge")
-    p.add_argument("--grant", type=grant_arg, metavar="TEXT", help="with --review-record: the owner's grant of round 4, `#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT`, with PR the pull request's own number; the rounds must then reach round 4")
-    p.add_argument("--net-value", choices=REVIEW_NETS, default="not owed", help="with --review-record: the net value of a change after the final round (round 3, or 4 with --grant) when that round failed; a passing round, or a passing fix verifier after any round, owes none")
+    p.add_argument("--net-value", choices=REVIEW_NETS, default="not owed", help="with --review-record: the net value of a change after the final round (round 3) when that round failed; a passing round, or a passing fix verifier after any round, owes none")
     p.add_argument("--touches", action="store_true", help="list the open pull requests that touch a failing case or a named file; takes no lock, merges and posts nothing")
     p.add_argument("--run", default=None, metavar="RUN", help="a workflow run, by its id or its Actions run URL. With --touches: the run whose failing log lines name the cases")
     p.add_argument("--main-run", type=main_run_arg, default=None, metavar="SHA", help="judge the push run of commit SHA on main against the push run before it and print one line, `main run <sha9>: <outcome>. <detail>`; stands alone; takes no lock, merges and writes nothing")
@@ -2991,9 +2983,8 @@ def run_main(argv, host=None, lock=None, hosts=None):
     UNDO_MEMO.clear()  # one merge run owns the memo: equal shas in another run (or test) must not reuse its verdict
     if a.post and not a.review_record:
         p.error("--post goes with --review-record")
-    if ((a.head and not a.confirm) or a.kind or a.round or a.fix_check or a.grant or a.net_value != "not owed") and not a.review_record:
-        p.error("--head, --kind, --round, --fix-check, --net-value and --grant go with --review-record (--head also goes with --confirm)" if a.grant
-                else "--head, --kind, --round, --fix-check and --net-value go with --review-record (--head also goes with --confirm)")
+    if ((a.head and not a.confirm) or a.kind or a.round or a.fix_check or a.net_value != "not owed") and not a.review_record:
+        p.error("--head, --kind, --round, --fix-check and --net-value go with --review-record (--head also goes with --confirm)")
     if a.main_run is not None and any(v != p.get_default(k) for k, v in vars(a).items() if k not in ("main_run", "repo_dir")):  # -C names the checkout, not a second mode
         p.error("--main-run stands alone")
     if a.run is not None and not a.touches:
@@ -3107,12 +3098,6 @@ def run_main(argv, host=None, lock=None, hosts=None):
             p.error("--review-record takes no --confirm and no --unlock")
         if a.head is None:
             p.error("--review-record needs --head")
-        if a.grant and grant_pr(a.grant)[0] != int(a.pr):
-            p.error("--grant: the PR in the grant must be the pull request number")
-        if a.grant and re.fullmatch(REVIEW_GRANT_RULING, grant_pr(a.grant)[1], re.ASCII):  # a ruling cite must name an open, checked ruling of this pull request
-            said = ruling_cite_unproven(a.repo_dir, int(a.pr), grant_pr(a.grant)[1])
-            if said:
-                p.error(f"--grant: {said}")
         if a.fix_check and a.fix_check[0] == a.head:
             p.error("--fix-check: the reviewed head must differ from --head, or the fix diff is empty")
         # The reviewer row (decision agent-model-cap): every fix verifier, and every reviewer round after the first, runs its row's model,
@@ -3121,19 +3106,18 @@ def run_main(argv, host=None, lock=None, hosts=None):
             fix_model = review_round_model(REVIEW_FIX_ROW)
             if a.fix_check[2].lower() != fix_model:
                 p.error(f"--fix-check: every fix verifier runs on {fix_model}, so give {fix_model} as MODEL, not {a.fix_check[2]}")
-        for n, role, model, _verdict in a.round:  # parse_review below refuses any fourth round with no --grant
-            if role == REVIEW_ROLES[0] and n >= 2:
+        for n, role, model, _verdict in a.round:  # parse_review below refuses a round above REVIEW_LAST_ROUND
+            if role == REVIEW_ROLES[0] and 2 <= n <= REVIEW_LAST_ROUND:
                 want = review_round_model(n)
-                if want not in model.lower() and not (n > REVIEW_LAST_ROUND and REVIEW_GRANTED_FLOOR in model.lower()):  # a round past the last needs a grant, which parse_review checks below
+                if want not in model.lower():
                     p.error(f"--round {n}: a reviewer's round {n} runs {want}, not {model!r}; no round runs another model (decision agent-model-cap, the round rows)")
             elif role == REVIEW_ROLES[0] and n == 1:  # the first round is flagged, not refused: the lane may not know its reviewer's model
                 import guard as hook_guard
                 want, got = review_round_model(1), hook_guard.role_model_rank(model)
                 if want and got is not None and got < hook_guard.role_model_rank(want):  # no row for the first round leaves nothing to flag against
                     print(f"merge: round 1 ran {model}, below its row's {want} (decision agent-model-cap, the round rows)", file=sys.stderr)
-        if parse_review(review_body(a.pr, a.head, a.round, a.net_value, fix=a.fix_check, grant=a.grant, kind=a.kind or "normal")) is None:
-            p.error("--round: the rounds must start at 1, rise by one at a time and stop at 3; a record may open at round 3 after a failed round 2; give round 1 with its real model, or unknown if not known" if not a.grant
-                    else "--round: with --grant the rounds must start at 1, rise by one at a time and end at 4; a record may open at round 3; give round 1 with its real model, or unknown if not known")
+        if parse_review(review_body(a.pr, a.head, a.round, a.net_value, fix=a.fix_check, kind=a.kind or "normal")) is None:
+            p.error("--round: the rounds must start at 1, rise by one at a time and stop at 3 (there is no round 4); a record may open at round 3 after a failed round 2; give round 1 with its real model, or unknown if not known")
     elif (a.unlock is None) == (a.pr is None) or (a.unlock is not None and a.confirm):
         p.error("give a pull request number, --unlock, --reviewed, or --role TIER")
     try:
@@ -3206,7 +3190,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
             say(*lines)
             return 0 if ok else 1
         if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not read_merge_role(a.repo_dir):  # before any host read or lock
-            raise Stop("this session may not merge. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request. Once the review passes: " + LEAVE_THE_MERGE + " " + ROLE_CITE)
+            raise Stop("this session may not merge. " + PROOF_WAYS.format(n="<pr>") + " Then post the review record on the pull request. Once the review passes: " + LEAVE_THE_MERGE + " " + ROLE_CITE)
         if a.confirm and not a.head and read_merge_role(a.repo_dir) in MERGE_ROLES - {STANDING_ROLE}:  # before the lock, a claim or any write
             raise Stop(CONFIRM_NEEDS_HEAD)
         if a.confirm and not a.head and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:
@@ -3240,12 +3224,12 @@ def run_main(argv, host=None, lock=None, hosts=None):
             if misfits:
                 raise Stop(f"Kind: the diff breaks --kind {a.kind} at " + ", ".join(misfits) + ". Write the record with no --kind, since the diff holds more than docs. " + REVIEW_CITE)
             earlier = [e for e in (parse_review(b) for b in h.review_comments(info.get("created") or "1970-01-01T00:00:00Z").get(a.pr, [])) if not (e and e["n"] != a.pr)]  # a record for another PR is no earlier record here, as --reviewed reads it
-            body = review_body(a.pr, a.head, a.round, a.net_value, fix=a.fix_check, grant=a.grant, kind=a.kind or "normal")
+            body = review_body(a.pr, a.head, a.round, a.net_value, fix=a.fix_check, kind=a.kind or "normal")
             if a.post and earlier and earlier[-1] and earlier[-1] == parse_review(body):  # before the refusals below: a re-run of a posted review log would read as a restarted review, or as a fix verifier from its own head
                 say(body.rstrip("\n"))
                 print(f"merge: #{a.pr} already holds this review log as its newest, so nothing was posted.", file=sys.stderr)
                 return 0
-            earlier_top = max((r[0] for e in earlier if e for r in e["rounds"]), default=0)
+            earlier_top = min(max((r[0] for e in earlier if e for r in e["rounds"]), default=0), REVIEW_LAST_ROUND)  # an old record may hold a round above the last one; rounds 1-3 may follow it
             new_top = max((r[0] for r in a.round), default=0)
             # a new record may not lower the top round an earlier record holds, and below REVIEW_LAST_ROUND it may not repeat that top round without a fix verifier of its own (a head moved after the last round posts rounds 1..REVIEW_LAST_ROUND again, and a granted round past it is above).
             # The cap is REVIEW_LAST_ROUND for every change, not its review row's last round: a row that owes one round would let a repeat of the first round pass with no fix verifier. A record with no round line and a fix verifier is no restart
@@ -3415,6 +3399,7 @@ _ll = load_family("merge_lane_lint.py")  # the lane lint family: lane_lint and t
 lane_head_and_base = _ll.lane_head_and_base
 no_github_env = _ll.no_github_env
 refuse_unstacked_head = _ll.refuse_unstacked_head
+refuse_cloud_lint = _ll.refuse_cloud_lint
 carried_count = _ll.carried_count
 HEAD_COPY_JOB = _ll.HEAD_COPY_JOB
 CI_JOB_REL = _ll.CI_JOB_REL
@@ -3803,7 +3788,6 @@ ready_load_word = _rp.ready_load_word
 ready_busy_text = _rp.ready_busy_text
 records_body_covered = _rp.records_body_covered
 draft_ready_read = _rp.draft_ready_read
-draft_ready_covered = _rp.draft_ready_covered
 head_has_draft_workflow = _rp.head_has_draft_workflow
 closes_a_debt = _rp.closes_a_debt
 queue_judges_close = _rp.queue_judges_close
@@ -3861,7 +3845,6 @@ fetch_main_once = _rr.fetch_main_once
 carries_by_tree = _rr.carries_by_tree
 carry_source = _rr.carry_source
 restart_remedies = _rr.restart_remedies
-ruling_cite_unproven = _rr.ruling_cite_unproven
 REVIEW_SURVIVAL_UNKNOWN = _rr.REVIEW_SURVIVAL_UNKNOWN
 live_review_state = _rr.live_review_state
 lint_carried = _rr.lint_carried

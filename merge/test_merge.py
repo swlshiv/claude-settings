@@ -48,7 +48,7 @@ import test_build as roadmap  # noqa: E402  the roadmap fixture: STEP, session_r
 import test_rule_audit as audit  # noqa: E402  the cite pattern and the exempt list, one home (lint/test_rule_audit.py)
 import test_compliance_probes as aligned  # noqa: E402,F401  merge/test_merge_ready_pass.py reads it from here: the aligned group's record and citing-unit fixture text, one home (lint/test_compliance_probes.py)
 from test_windows_split import check_row_name  # noqa: E402  the one home of the map from a job id to the name its check row carries (checks.yml, through job_names)
-import ruled_store  # noqa: E402,F401  the one reader of the ruling store (lint/ruled_store.py); merge/test_merge_grant.py fakes it as tm.ruled_store
+import ruled_store  # noqa: E402,F401  the one reader of the ruling store (lint/ruled_store.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: no hook module shadows one this suite imports
 import guard as hook_guard  # noqa: E402  is_test_rel, the one home of what a test path is (hooks/guard.py)
 import guard_merge as merge_guard  # noqa: E402,F401  merge/test_merge_ready_pass.py reads it from here: _ready_stood_shas, the merge guard's reader of a ready line (hooks/guard_merge.py)
@@ -632,7 +632,32 @@ class RepoTemplate(unittest.TestCase):
         for when, folder in (("before the write", before), ("after the write", after)):
             self.assertEqual(refs_of(folder), "", f"a push into one copy's origin reached the origin of the copy made {when}")
 
+LOCK_LOSS = (1, "error: cannot lock ref 'refs/remotes/origin/main': is at %s but expected %s" % ("a" * 40, "b" * 40))  # git's text when another fetch moved the ref
+BASE_REFSPEC = "+refs/heads/main:refs/remotes/origin/main"
+
+
 class Env(unittest.TestCase):
+    def script_git(self, wanted, replies):
+        """Each git child whose words after `git -C <root>` satisfy `wanted` takes the next of `replies`: a (rc, text) pair is that child's
+        answer, and a start past the list, or a reply of None, runs for real. Every other child runs for real, and a retry pause is not
+        waited for. The stand-in sits under merge.sh, so a retry inside any git helper is still seen. -> the words of each such start, in order."""
+        real_run = merge._nowindow.run
+        starts = []
+
+        def scripted(args, *rest, **kwargs):
+            words = list(args[3:]) if len(args) > 3 and args[1] == "-C" else []
+            if words and wanted(words):
+                starts.append(words)
+                reply = replies[len(starts) - 1] if len(starts) <= len(replies) else None
+                if reply is not None:
+                    return subprocess.CompletedProcess(args, reply[0], "", reply[1])
+            return real_run(args, *rest, **kwargs)
+
+        for patch in (unittest.mock.patch.object(merge._nowindow, "run", scripted), unittest.mock.patch.object(time, "sleep", lambda seconds: None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return starts
+
     def setUp(self):
         self.new_repos()
         self.addCleanup(lambda: os.environ.pop("MERGE_TEST_HOOK", None))
@@ -1189,6 +1214,31 @@ class Flow(Env):
         out = ff(behind)
         self.assertIn(f"already holds {behind[:9]}", out, "a local main past the commit did not say it already holds it")
         self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "the local main moved back to an older commit")
+
+    def test_a_ref_lock_loss_on_ff_main_s_fetch_is_retried_and_the_local_main_moves(self):
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "checkout", "-q", "-B", "main", "origin/main")
+        sh(self.other, "git", "merge", "-q", "--no-ff", "-m", "merge #7", "origin/feat")
+        sh(self.other, "git", "push", "-q", "origin", "main")
+        merged = sh(self.other, "git", "rev-parse", "HEAD")
+        self.assertNotEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "scope: origin's main did not move past the local main")
+        fetches = self.script_git(lambda words: words == ["fetch", "-q", "origin"], [LOCK_LOSS])
+        stopped = None
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                merge.ff_main(self.co, "main", merged)
+        except merge.Stop as e:
+            stopped = str(e)
+        self.assertGreaterEqual(len(fetches), 1, "precondition: ff_main's fetch never ran, so the lock loss was not injected")
+        self.assertIsNone(stopped, "one ref lock loss on ff_main's fetch stopped the run instead of a retry")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "the local main did not move after the retried fetch")
+        self.assertEqual(len(fetches), 2, "ff_main's fetch did not run exactly twice after one lock loss")
+
+    def test_a_push_that_says_cannot_lock_ref_is_not_retried(self):  # the control: only a fetch is safe to run again
+        pushes = self.script_git(lambda words: words[0] == "push", [LOCK_LOSS])
+        code, out = merge.git(self.co, "push", "-q", "origin", "HEAD:refs/heads/only-once")
+        self.assertEqual(len(pushes), 1, "a push that lost a ref lock was run again")
+        self.assertEqual((code, out), LOCK_LOSS, "a push that lost a ref lock did not return git's own answer")
 
     def test_config_without_merge_method_takes_the_default_and_says_so(self):
         put_base_config(self, json.dumps(dict(CONFIG, merge={"deadlineMinutes": 5})))  # the base leaves out method
@@ -10488,6 +10538,7 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertEqual(rc, 1, out)
         self.assertIn("--lane-lint", out, "the refusal does not say to run the lint")
         self.assertIn("wait", out, "the refusal does not say to wait for the run")
+        assert_shared_proof_wording(self, out)
         self.assert_remedy_is_clean(out)
 
     def test_a_pending_run_under_a_merge_queue_names_a_green_run_of_the_live_head_not_the_lint(self):
@@ -10768,7 +10819,7 @@ REVIEW_HEAD = "a1b2c3d4" * 5  # 40 hex characters
 REVIEW_OLD_HEAD = "0f" * 20
 REVIEW_PASS = ("Round 1: reviewer, sonnet, PASS",)
 REVIEW_FAILED_THREE = ("Round 1: reviewer, sonnet, FAIL", "Round 2: reviewer, sonnet, FAIL", "Round 3: reviewer, opus, FAIL")
-REVIEW_GRANT_TEXT = "#7, item 1 a, owner, 2026-11-08 06:08 CST"  # a valid Grant text: the fixtures' own pull request, and a real cite time
+REVIEW_GRANT_TEXT = "#7, item 1 a, owner, 2026-11-08 06:08 CST"  # the Grant text of an old log with a fourth review pass: the fixtures' own pull request, and a real cite time
 REVIEW_FLAGS = ("--round", "1:reviewer:sonnet:PASS")  # the record's own flags: no --kind (normal is the default) and no --guard (the one review path has none)
 REVIEW_FOOTER = "\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"  # the footer a GitHub post carries, a lane's or the server's
 
@@ -10843,6 +10894,19 @@ def lint_body(head, verdict="PASS", n=7):
     """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict."""
     return "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}", f"Result: {verdict}"]) + "\n"
 
+def assert_shared_proof_wording(test, out):
+    """A remedy that names the lane lint says first that a green CI run of the head is the proof, and that with no merge queue, on a computer,
+    the lint is another way (ruling own-cloud-lint-goes-to-ci). It also says that where no CI run can prove the head the lane lint is the proof,
+    in the cloud too: that repo has no other. One home: every refusal case that reads such a remedy asks it."""
+    text = " ".join(out.split()).lower()
+    test.assertIn("green ci run of this head", text, "the remedy does not name a green CI run of this head as the proof: " + out)
+    test.assertIn("no merge queue", text, "the remedy does not say the lint is a way only with no merge queue: " + out)
+    test.assertIn("on a computer", text, "the remedy does not say the lint is a way only on a computer: " + out)
+    only = [s for s in re.split(r"(?<=\.)\s+", text) if re.search(r"where no ci run can prove (the|this) head", s)]
+    test.assertTrue(only, "the remedy does not say what proves a head where no CI run can prove the head: " + out)
+    test.assertTrue(any("lint" in s and "on a computer" not in s for s in only),
+                    "the sentence for a head that no CI run can prove does not name the lane lint, or limits it to a computer: " + out)
+
 def lint_comment(cid, head, verdict="PASS", n=7, by=OWNER):
     """A comment on pull request n as the repo-wide issue comment list gives it: its body and its author."""
     return {"id": cid, "created_at": "2026-10-02T00:00:00Z", "issue_url": f"https://api.github.com/repos/o/r/issues/{n}",
@@ -10875,8 +10939,13 @@ def fix_state(test, fix, **kw):
     rec["fix"] = fix
     return review_fn(test, "review_state")(rec, REVIEW_HEAD)
 
+def reprint(test, rec):
+    """review_body of a parsed record. The parser's `grant` key is left out: review_body prints no Grant line, so the record must hold none."""
+    test.assertIsNone(rec["grant"], "a record with a Grant line cannot be printed again")
+    return review_fn(test, "review_body")(**{k: v for k, v in rec.items() if k != "grant"})
+
 def body_of(test, rounds, net, **fields):
-    """review_body for pull request 7 at REVIEW_HEAD, with `fields` (kind, fix, grant) and no guard. A merge.py that still takes a guard
+    """review_body for pull request 7 at REVIEW_HEAD, with `fields` (kind, fix) and no guard. A merge.py that still takes a guard
     argument fails here by name, before any call that would pass it one."""
     fn = review_fn(test, "review_body")
     test.assertNotIn("guard", inspect.signature(fn).parameters, "merge.review_body still takes a guard argument, so it prints the old form")
@@ -11187,6 +11256,9 @@ class ReviewArgs(ReviewEnv):
     def test_head_needs_review_record(self):
         _out, err = self.assert_usage_error("7", "--head", REVIEW_HEAD)
         self.assertIn("go with --review-record", err)
+        messages = [line.split(": error: ", 1)[1] for line in err.splitlines() if ": error: " in line]
+        self.assertTrue(any("go with --review-record" in m and "--head" in m for m in messages), "the usage line does not name --head with --review-record:\n" + err)
+        self.assertFalse(any("--guard" in m for m in messages), "the usage line still names --guard, which --review-record no longer takes:\n" + err)
         _out, err = self.assert_usage_error("7", "--post")
         self.assertIn("--review-record", err, "--post alone is refused, but the refusal does not name --review-record")
         rc, out, err = self.run_args("7")
@@ -11405,7 +11477,7 @@ class ReviewRecordWrite(ReviewEnv):
         body = posted_body(self, out)
         rec = parse_text(self, body)
         self.assertEqual((rec["n"], rec["head"], rec["kind"], rec["net"]), (7, self.head(), "normal", "not owed"))
-        self.assertEqual(review_fn(self, "review_body")(**rec).splitlines(), body.splitlines())
+        self.assertEqual(reprint(self, rec).splitlines(), body.splitlines())
         self.assertEqual(self.refs(), before, "the write pushed")
         self.assertEqual(self.lock_ref(), locked, "the write took the lock")
         self.assertEqual(self.host.posted, [], "a run without --post posted a comment")
@@ -12654,35 +12726,23 @@ class ReviewRoundModel(ReviewEnv):
         self.assertIn("unknown", err, "the refusal of rounds that start at 2 does not say unknown when the model is not known:\n" + err)
         self.assertNotIn("Traceback", err)
 
-    # A fourth review pass needs a grant (--grant). With a grant, its model may be the round row's model or the haiku floor; without one,
-    # the pass is refused on any model. The model check reads the round rows through the guard (decision agent-model-cap, the round rows).
-    THREE_SONNET_FAILS = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL")
-
-    def round_four_run(self, model, *grant):
-        """-> (rc, out, err) of --review-record for the three failed sonnet passes, then a fourth pass on `model`, with `grant` (the --grant flag, or nothing)."""
-        return self.run_args("7", "--review-record", *self.round_flags(*self.THREE_SONNET_FAILS, f"4:reviewer:{model}:PASS"), *grant)
-
-    def test_a_granted_round_four_on_haiku_is_accepted(self):
-        rc, out, err = self.round_four_run("haiku", "--grant", REVIEW_GRANT_TEXT)
-        self.assertEqual(rc, 0, "a granted round 4 on haiku was refused, though a granted round past 3 takes the haiku floor:\n" + out + err)
-        self.assertNotIn("Traceback", err)
-        parse_text(self, posted_body(self, out))
-
-    def test_a_granted_round_four_on_sonnet_is_accepted(self):
-        # Control: the row's model, sonnet, prints a record with the same grant and the same three failed passes.
-        rc, out, err = self.round_four_run("sonnet", "--grant", REVIEW_GRANT_TEXT)
-        self.assertEqual(rc, 0, "a granted round 4 on sonnet was refused:\n" + out + err)
-        self.assertNotIn("Traceback", err)
-        parse_text(self, posted_body(self, out))
-
-    def test_a_round_four_without_a_grant_is_refused_on_haiku_and_on_sonnet(self):
-        # Control: without the grant a fourth pass is refused on any model, so the haiku floor never lifts an ungranted pass.
-        for model in ("haiku", "sonnet"):
+    def test_a_round_four_is_refused_on_every_model_and_the_grant_flag_is_gone(self):
+        # There is no fourth round (decision hold-unsafe-after-round-3). Control: the three failed rounds alone print a record.
+        three = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL")
+        rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*three))
+        self.assertEqual(rc, 0, "the three-round control was refused:\n" + out + err)
+        for model in ("haiku", "sonnet", "opus"):
             with self.subTest(model=model):
-                rc, out, err = self.round_four_run(model)
-                self.assertEqual(rc, 2, f"an ungranted round 4 on {model} was accepted:\n" + out + err)
-                self.assertNotIn(REVIEW_MARKER, out, f"a refused ungranted round 4 on {model} still printed a record")
+                rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*three, f"4:reviewer:{model}:PASS"))
+                self.assertEqual(rc, 2, f"a round 4 on {model} was accepted:\n" + out + err)
+                self.assertIn("there is no round 4", err, f"the refusal of a round 4 on {model} does not say there is no round 4:\n" + err)
+                self.assertNotIn(REVIEW_MARKER, out, f"a refused round 4 on {model} still printed a record")
                 self.assertNotIn("Traceback", err)
+        with self.subTest("--grant"):
+            rc, out, err = self.run_args("7", "--review-record", *self.round_flags(*three), "--grant", REVIEW_GRANT_TEXT)
+            self.assertEqual(rc, 2, "the --grant flag was accepted:\n" + out + err)
+            self.assertIn("unrecognized arguments: --grant", err, "the refusal is not for the unknown flag:\n" + err)
+            self.assertNotIn(REVIEW_MARKER, out, "a run with --grant still printed a record")
 
 class ReviewNoRestart(ReviewEnv):
     """`merge <pr> --review-record` refuses a record whose rounds restart on a pull request that already holds rounds (decision pr-review-record;
@@ -12697,21 +12757,18 @@ class ReviewNoRestart(ReviewEnv):
     so it is accepted beside one. Each accepted case is a control: it prints a record on main and after the change."""
 
     EARLIER_FIX_FROM = "1e" * 20  # the head a fix check's fix diff started from: a fix check line never names its own record's Head
-    GRANT = REVIEW_GRANT_TEXT  # the owner's grant of a fourth review pass, bound to this pull request
     THREE_FAILED_ARGV = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL")  # the --round values of rounds 1-3, all FAIL
 
     def host_with(self, *bodies):
         """A host whose pull request 7 is at the live head, with the review comments `bodies`, oldest first."""
         return self.record_host(*(review_comment(i, 7, body) for i, body in enumerate(bodies, 1)), head=self.head())
 
-    def review_argv(self, *rounds, fix=None, grant=None):
-        """The argv of `--review-record` for the live head: the --round values in order, then --fix-check and --grant when given. No --kind: a normal change."""
+    def review_argv(self, *rounds, fix=None):
+        """The argv of `--review-record` for the live head: the --round values in order, then --fix-check when given. No --kind: a normal change."""
         argv = ["7", "--review-record", "--head", self.head()]
         argv += [flag for r in rounds for flag in ("--round", r)]
         if fix is not None:
             argv += ["--fix-check", fix]
-        if grant is not None:
-            argv += ["--grant", grant]
         return argv
 
     def assert_refused(self, rc, out, err):
@@ -12778,14 +12835,10 @@ class ReviewNoRestart(ReviewEnv):
         rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=self.host_with(broken))
         self.assert_accepted(rc, out, err)
 
-    def test_rounds_below_a_granted_round_four_are_refused(self):
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=(*REVIEW_FAILED_THREE, "Round 4: reviewer, opus, PASS"), grant=(f"Grant: {self.GRANT}",))
+    def test_rounds_one_to_three_are_accepted_after_an_old_log_with_a_round_four(self):
+        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=(*REVIEW_FAILED_THREE, "Round 4: reviewer, opus, PASS"), grant=(f"Grant: {REVIEW_GRANT_TEXT}",))
+        parse_text(self, earlier)
         rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV), host=self.host_with(earlier))
-        self.assert_refused(rc, out, err)
-
-    def test_a_granted_round_four_after_an_earlier_round_three_is_accepted(self):
-        earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE)
-        rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV, "4:reviewer:sonnet:PASS", grant=self.GRANT), host=self.host_with(earlier))
         self.assert_accepted(rc, out, err)
 
     def test_an_equal_top_below_round_three_with_no_fix_verifier_is_refused(self):
@@ -12890,27 +12943,21 @@ class ReviewNoRestart(ReviewEnv):
 
     def test_replacement_8d_after_rounds_one_to_three_and_a_failed_fix_verifier_no_round_is_left_and_the_new_pull_request_has_its_own_rounds(self):
         # The earlier record holds rounds 1 to 3 and a failed fix verifier, and the trees differ: the last round is spent, so the refusal says no round is
-        # left and names a new pull request with its own three rounds. It names neither the next round nor the last resort. The second row runs
-        # a fourth pass under the owner's grant on the same earlier record: the grant leaves that pass, so the record is accepted.
+        # left and names a new pull request with its own three rounds. It names neither the next round nor the last resort.
         failed_fix = fix_verifier_line(verdict="FAIL", head="1e" * 20)
         earlier = record_text(head=REVIEW_OLD_HEAD, rounds=REVIEW_FAILED_THREE, fix=(failed_fix,))
-        with self.subTest("no round is left after round 3"):
-            host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, earlier)
-            rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
-            self.assertEqual(rc, 2, "the restart after rounds 1 to 3 was accepted:\n" + out + err)
-            self.assertEqual(out, "", "a refused record printed to stdout")
-            self.assertNotIn("Traceback", err)
-            self.assertGreaterEqual(self.at(err, "no round is left"), 0, "the restart refusal after rounds 1 to 3 does not say no round is left:\n" + err)
-            self.assertGreaterEqual(self.at(err, r"a new pull request with its own three rounds"), 0,
-                                    "the restart refusal after rounds 1 to 3 does not name a new pull request with its own three rounds:\n" + err)
-            self.assertEqual(self.at(err, "the next round"), -1,
-                             "the restart refusal after rounds 1 to 3 names the next round, which no round is left to take:\n" + err)
-            self.assertEqual(self.at(err, "last resort"), -1,
-                             "the restart refusal after rounds 1 to 3 names the last resort, which the spent round chain does not give:\n" + err)
-        with self.subTest("a granted round four is accepted"):
-            host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, earlier)
-            rc, out, err = self.run_args(*self.review_argv(*self.THREE_FAILED_ARGV, "4:reviewer:sonnet:PASS", grant=self.GRANT), host=host)
-            self.assert_accepted(rc, out, err)
+        host = self.host_with_trees({REVIEW_OLD_HEAD: SOURCE_TREE, self.head(): OTHER_TREE}, earlier)
+        rc, out, err = self.run_args(*self.review_argv("1:reviewer:sonnet:PASS"), host=host)
+        self.assertEqual(rc, 2, "the restart after rounds 1 to 3 was accepted:\n" + out + err)
+        self.assertEqual(out, "", "a refused record printed to stdout")
+        self.assertNotIn("Traceback", err)
+        self.assertGreaterEqual(self.at(err, "no round is left"), 0, "the restart refusal after rounds 1 to 3 does not say no round is left:\n" + err)
+        self.assertGreaterEqual(self.at(err, r"a new pull request with its own three rounds"), 0,
+                                "the restart refusal after rounds 1 to 3 does not name a new pull request with its own three rounds:\n" + err)
+        self.assertEqual(self.at(err, "the next round"), -1,
+                         "the restart refusal after rounds 1 to 3 names the next round, which no round is left to take:\n" + err)
+        self.assertEqual(self.at(err, "last resort"), -1,
+                         "the restart refusal after rounds 1 to 3 names the last resort, which the spent round chain does not give:\n" + err)
 
     def test_replacement_8e_after_a_failed_fix_verifier_with_no_round_line_the_restart_refusal_names_the_round_the_earlier_records_give(self):
         # The newest earlier record holds only a failed fix verifier and no round line, and the trees differ. The next round stands on the rounds the
@@ -13989,11 +14036,12 @@ class DraftReady(CloudSession):
         sh(self.other, "git", "push", "-q", "origin", f"origin/main:refs/heads/{name}")  # a base other than the default, at main's tip
         self.host.batch_pulls[101]["base"] = name
 
-    def busy_wait_with_quick_checks(self, checks_state="pass", touched="in_progress", checks_read=None, base=None):
+    def busy_wait_with_quick_checks(self, checks_state="pass", touched="in_progress", checks_read=None, base=None, per_cpu=9.0):
         """wait_with_quick_checks on a Mac over the Busy limit: the load reads 9.0 per CPU against a limit of 4.0, and the CPU wait is a
         recorder. `touched` is the status of the lane-touched-tests row (in_progress: the draft run is not finished; completed: it passed).
         `checks_read` replaces the host's read of the `checks` run (Host.draft_ready_rows), for a case that names its answer.
         `base` names another base for the lane's pull request, for a case that runs on one (point_lane_at_base).
+        `per_cpu` under the limit of 4.0 makes it an idle Mac.
         -> (rc, text in print order, the ready checks' ci-job calls, the caller of each CPU wait, the events of the run)."""
         self.ready_checks_on_main()
         self.draft_run_rows_on_lane_draft([draft_row("touched", status=touched)], workflow=True)
@@ -14005,7 +14053,7 @@ class DraftReady(CloudSession):
             self.host.draft_ready_rows = checks_read
         events = []
         waits = cpu_wait.Recorder(events)
-        load_stand_in(self, per_cpu=9.0, limit=4.0)
+        load_stand_in(self, per_cpu=per_cpu, limit=4.0)
         with cpu_wait.patched(waits), self.ready_check_answers(checks_state, events=events) as ran:
             rc, out = self.ready_text()
         return rc, out, ran, waits.callers, events
@@ -14273,7 +14321,7 @@ def unit_failed_line(name):
     return f"FAIL: {name} (merge.test_merge.TouchesRead.{name})"
 
 
-READY_SHA = "e" * 40  # the head the draft_ready_rows and draft_ready_covered cases read
+READY_SHA = "e" * 40  # the head the draft_ready_rows and draft_ready_read cases read
 
 class ReadyRunsHost(merge.Host):
     """The real Host with the reads the ready rows make scripted: `runs` answers the workflow runs of a head (`runs_of`: sha -> runs),

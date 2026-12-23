@@ -12,6 +12,7 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 - record: ci-cut-in-steps
 - record: ci-unknown-is-red
 - record: ci-pins-newest-interpreter
+- record: cloud-lint-goes-to-ci
 - record: hang-stop
 - record: lanes-run-no-full-ci-job
 - record: push-skip-on-proven-tree
