@@ -35,6 +35,8 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
 
 Departs from: the rule in "What it means" that a family's tests move with it. The eleventh family moved without its tests; `ReviewedList`, `ReleaseCheck` and `ReviewedRoots` followed to `merge/test_merge_pr_ledger.py`. `UnparsedRecordStanding` stays in `merge/test_merge.py`, because the code it tests has not moved. `ReviewedRoots` tests `reviewed_roots`, which stays in `merge/merge.py`.
 
+Departs from: the rule in "What it means" that a family's tests move with it. The after-land, trees and freeze families moved without their tests. Of the heal family's tests, only `RecordsHeal` moved, to `merge/test_merge_records.py`. `StaleMergeTrees` and `AfterMergeLock` stay in `merge/test_merge.py`.
+
 ## Why flat
 
 - `merge/launch.py` runs `merge/merge.py` from a detached temporary worktree (`launch.py` line 4), and `bin/merge` starts `launch.py`. Line 34 of `launch.py` runs `import merge` with `sys.path[0]` set to that tree's `merge` folder (launch.py run). So a sibling module imports with no change.
@@ -72,7 +74,7 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
   - `merge/merge_records.py`, `_rc`, 36 names: the record claim and the generated pages. Tests: `merge/test_merge_records.py` and `merge/test_merge_claim.py`.
   - `merge/merge_config.py`, `_cf`, 17 names: the config and the job limits read from the base. Tests: `merge/test_merge_config.py`.
   - `merge/merge_freeze.py`, `_fz`, 10 names: the freeze lines and the replaced pull requests. Its tests stay in their files.
-- Built in PR 5473, tests with no new code family: `merge/test_merge_host.py` and `merge/test_merge_head_runs.py`; `CloudProxy`, `Race` and `Unlock` joined `merge/test_merge_lock.py`; `merge/test_merge_lane_touched.py`, `merge/test_merge_lane_tree.py` and `merge/test_merge_lane_ready_checks.py` left `merge/test_lane_lint.py`. Windows time of the new files is unmeasured.
+- Built in PR 5473, tests with no new code family: `merge/test_merge_host.py` and `merge/test_merge_head_runs.py`; `CloudProxy`, `Race` and `Unlock` joined `merge/test_merge_lock.py`; `merge/test_merge_lane_touched.py`, `merge/test_merge_lane_tree.py` and `merge/test_merge_lane_ready_checks.py` left `merge/test_lane_lint.py`. Windows time of the new files is unmeasured. On Windows, the claim, net, config and host files also run in the merge queue, which their cases did not do before; the added queue time is unmeasured.
 - Next, in this order: the role code with its tests and the lane mutate, resume and pass tests; then the arguments, the review-record tests and the confirm code. `combine_hint` and `run_main` stay in `merge/merge.py`.
 
 ## Related
