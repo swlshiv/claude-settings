@@ -7,7 +7,8 @@ Rule index:
   zsh-var-modifier
       deny. In a zsh session, a typed shell command that holds an unbraced `$NAME:` followed by a letter zsh reads
       as a modifier, which changes the value. Text zsh does not expand passes: single quotes, an escaped `$`, a
-      comment, and the script of `bash -c` or `eval`. `${NAME}:` passes. A heredoc body is not read. An owner override lifts it.
+      comment, and the script of `bash -c` or `eval`. `${NAME}:` passes. Of a heredoc body, only the `$( )` and
+      backtick substitutions under an unquoted delimiter are read. An owner override lifts it.
       Decision `zsh-var-modifier`, which lists what is not read.
 """
 # INSTALL_ID = "uninstalled"
@@ -15,7 +16,7 @@ Rule index:
 import os
 import re
 
-from guard_core import _drop_heredoc_bodies, split_segments, walk_quotes
+from guard_core import _split_heredocs, split_segments, walk_quotes
 from guard_env import substitution_commands
 import guard_core  # attribute call keeps `refuse` readable by rule_audit
 
@@ -64,7 +65,9 @@ def first_shell_hit(call):
     if dollar < 0 or raw.find(":", dollar) < 0 or not session_shell_is_zsh():
         return
     # Every heredoc body goes, a shell's too: another shell reads it. An unquoted body's substitutions come back below.
-    stripped = _drop_heredoc_bodies(raw) if "<<" in raw else raw
+    # The lane's walk alone: it reads `\EOF` and `'END-X'` as quoted delimiters, as zsh does. `strip_heredoc_bodies`
+    # also keeps the lines of main's narrower walk, for rules that judge what a later command may run.
+    stripped = "\n".join(_split_heredocs(raw)[0]) if "<<" in raw else raw
     stripped = NAME_BEFORE_SUBSTITUTION.sub(r"\1 ", stripped)
     hits = {}
     # Each substitution is a text of its own, so a quote inside `"$( )"` reads as the shell reads it.

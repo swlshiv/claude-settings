@@ -28,7 +28,8 @@ Single quotes, `$'...'`, an escaped `$`, a comment, `${NAME}:`, a colon before a
 
 ## Named limits
 
-- Not read: a heredoc body, although zsh expands one with an unquoted delimiter.
+- Not read: the plain text of a heredoc body, although zsh expands a bare `$NAME:` there under an unquoted delimiter. A `$( )` or backtick substitution in that body is read.
+- A delimiter quoted only after its first character, such as `E'OF'`, counts as unquoted, so a substitution in its body is read although zsh leaves it as it is (`heredoc_delimiter`).
 - Not read: the script of `bash -c`, `zsh -c` or `eval`, inline `python -c` code, and script files.
 - Not read: the delimiter forms of `F` and `W`.
 
