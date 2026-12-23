@@ -16656,8 +16656,8 @@ test("hosted writes: Undo of an added message names the message's time and puts 
   await mustHave(page, `#keptreply-${it.id}`, "Reply on the kept pick");
   await page.click(`#keptreply-${it.id}`);
   await page.fill(`#add-${it.id}`, "Blue would also do.");
-  await page.click(`#add-send-${it.id}`);
-  const [added] = await mailed(store, "answer", 1, "Send reply wrote no answer mail");
+  await send(page);
+  const [added] = await mailed(store, "answer", 1, "Send wrote no answer mail");
   const said = added.record.messages.at(-1);
   assert.equal(said.text, "Blue would also do.", "the answer mail does not hold the added message");
   store.take(added.id);
