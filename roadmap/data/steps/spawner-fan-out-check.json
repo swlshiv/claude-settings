@@ -1,12 +1,12 @@
 {
-  "id": "spawner-fan-out-check",
-  "title": "a spawner did independent work one step after another instead of fanning out to agents",
-  "status": "todo",
-  "phase": "next",
-  "blockedBy": [],
-  "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
-  "why": "a spawner did independent work one step after another instead of fanning out to agents; no check exists (decision session-tiers lines 167-174, 'Not built: a check'; roles-orchestrator-never-builds, parallelism-each-own-checkout, parallelism-keep-going unmechanized; the...",
-  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
-  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 181, row id step:spawner-fan-out-check"
+ "id": "spawner-fan-out-check",
+ "title": "a spawner did independent work one step after another instead of fanning out to agents",
+ "status": "done",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-23T02:45:28-06:00",
+ "why": "a spawner did independent work one step after another instead of fanning out to agents; no check exists (decision session-tiers lines 167-174, 'Not built: a check'; roles-orchestrator-never-builds, parallelism-each-own-checkout, parallelism-keep-going unmechanized; the...",
+ "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none. Done 02:45 CST Dec 23: PR 5406 merged a script that counts the calls a role should hand to agents (lane report). It counts; it refuses nothing.",
+ "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 181, row id step:spawner-fan-out-check"
 }

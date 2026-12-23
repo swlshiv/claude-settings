@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T02:45:28-06:00",
+ "id": "role-overhaul-leftovers",
+ "title": "Review nits and a one-week check left after the role overhaul",
+ "why": "The role overhaul merged with small review findings unfixed, and its result is not yet checked in use.",
+ "note": "Nits: a take on compaction reads leases from origin once per hat ref; no test pins the removed no-origin fallback; the count script gives no count of skipped bad lines; two hat bullets still ask for a Prior work line in every brief, though brief.md asks only when the guard finds no hits. For the batch runner removal: operating-model.md still grants the runner a merge, and the project-ops roles test requires runner text. After one week of use (from Dec 30): check each start, resume and compaction showed current role text, and that the handed-off share changed.",
+ "source": "Lane role review (local_3bb83f1b), 02:44 CST Dec 23; lane report, not rechecked."
+}
