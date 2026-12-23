@@ -118,7 +118,6 @@ NO_MD = [
     'Simulator boot-record fixture suite',
     'Start check suite',
     'Quiet child report suite',
-    'Lease file suite',
     'Directory before a segment suite',
     'Push closing paren suite',
     'Refusal settle fixture suite',
@@ -266,6 +265,7 @@ DOC_STEPS = {
     'Landed-directory manifest agreement': ("skills",),
     'project-ops skill scaffold suite': ("skills",),
     'ios-apps skill starter suite': ("skills",),
+    'Lease file suite': ("skills",),  # hooks/test_lease.py reads skills/project-ops/templates/operating-model.md
     # Several groups.
     'Agent brief fixture suite': ("rules", "agents"),
     'Blind brief fixture suite': ("skills", "agents"),
