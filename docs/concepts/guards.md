@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 0672baad3c584625876d5feadffc06cae4f44fb9
+Built from commit 9e48da917498cc0ed90ddc6aa7bdd1ed99220d54
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -143,13 +143,14 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: rerun-after-body-edit-guard
 - record: run-cancel
 - record: waiting-raw-commit
+- record: zsh-var-modifier
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 4c908a19e3e20295f500955813de5f4ea1d9da21
+Built from store commit c03d0806c3d90ac1e6e27d3f226cda6f857e3e2a
 
-Built from records commit 0672baad3c584625876d5feadffc06cae4f44fb9
+Built from records commit 9e48da917498cc0ed90ddc6aa7bdd1ed99220d54
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -339,5 +340,6 @@ Built from records commit 0672baad3c584625876d5feadffc06cae4f44fb9
 - record, no date: A re-run after a pull request body edit reads the old body, ruling text: `Question: may a session re-run a CI run after it edits the pull request body, with no push between?` — rerun-after-body-edit-guard, no step
 - record, no date: A session's cancel of a moving CI run is refused, ruling text: `Question: who may cancel a CI run?` — run-cancel, no step
 - record, 2026-11-13: A hand-made change to the waiting store is refused, ruling text: `` Owner, 2026-11-13 13:20 CST, typed "565 a": a guard refuses a session write to `waiting/answers/**`. `` — waiting-raw-commit, no step
+- record, no date: A bare `$NAME:` that zsh reads as a modifier is refused, ruling text: `No.` — zsh-var-modifier, no step
 - unknown: record guard-reads-turn-guard-on has no ruling section
 <!-- concept-rulings:end -->
