@@ -12573,6 +12573,36 @@ class FastSweepTests(unittest.TestCase):
         self.assertEqual(_removals_of(self.calls, self.root), [])
 
 
+class FastSweepOneMergedReadTests(unittest.TestCase):
+    """`--fast` settles every tree that is not in main with one read. A tree that is not in main costs no git process of
+    its own: `git cherry` reads every commit main gained since."""
+
+    def test_trees_not_in_main_are_kept_with_no_read_of_their_own(self):
+        root = _fast_repo("one-read")
+        unmerged = [_add_tree(root, "u%d" % i, "unmerged") for i in range(3)]
+        control = _add_tree(root, "control")
+        refused, results, calls = _run_main(root, ["--fast", "--confirm"], 30)
+        self.assertIsNone(refused, REFUSED % refused)
+        self.assertFalse(os.path.isdir(control), "the merged control was not removed, so the keeps prove nothing")
+        self.assertEqual([c for c in calls if _git_command(c) == "cherry"], [])
+        reasons = {_norm_path(d["path"]): (d["action"], d["reason"]) for d in results[0]["worktrees"]}
+        for path in unmerged:
+            self.assertEqual([c for c in calls if _aimed_at(path, c, None)], [], "a read was aimed at %s" % path)
+            self.assertEqual(reasons[_norm_path(path)], ("keep", sweep.UNMERGED_REASON))
+            self.assertTrue(os.path.isdir(path) and _listed(root, path))
+
+    def test_a_primary_checkout_on_unmerged_work_gets_no_decision(self):
+        root = _fast_repo("primary-ahead")
+        control = _add_tree(root, "control")
+        write(os.path.join(root, "ahead.txt"), "x\n")
+        require(run_vcs(root, "add", "-A").returncode == 0 and
+                run_vcs(root, *IDENT, "commit", "-q", "-m", "ahead").returncode == 0, "the commit on the primary failed")
+        refused, results, _calls = _run_main(root, ["--fast", "--confirm"], 30)
+        self.assertIsNone(refused, REFUSED % refused)
+        self.assertFalse(os.path.isdir(control), "the merged control was not removed")
+        self.assertEqual([_norm_path(d["path"]) for d in results[0]["worktrees"]], [_norm_path(control)])
+
+
 class FastSweepUnreadableTests(unittest.TestCase):
     """A tree `--fast` cannot prove safe is kept: less checking fails toward keeping, never toward
     deleting."""
