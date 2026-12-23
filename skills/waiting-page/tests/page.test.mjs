@@ -1278,14 +1278,17 @@ test("a question whose picture has no sample marker shows no samples/mockup badg
   await need(card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic iframe.dframe`), "the option's picture is not on its card");
 });
 
-// A wide picture on a phone fits its card width. The phone slide that kept it at reading size is split out of this change (owner, 11:18 CST Dec 13).
-test("a picture drawn wider than the phone fits its card width, and the page does not scroll sideways, at 390 wide", async (t) => {
+// Pick 4 (owner, 16:12 CST Dec 11, "a"; approved again, 23:59 CST Dec 22): a wide picture on a phone keeps its text at reading size and slides sideways.
+test("a picture drawn wider than the phone keeps reading size and slides sideways in its box, at 390 wide", async (t) => {
   const it = wideItem("wide-pic", 57);
   const page = await open(t, { items: [it], designData: { ...PICS, "price-a": WIDE_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
   await frameSettled(page, 300);
   const s = await scaleOf(page, it.id);
-  const boxW = await page.locator(boxSel(it.id)).evaluate((w) => w.clientWidth);
-  assert.ok(s !== null && 900 * s <= boxW + 1, `the wide picture is drawn ${Math.round(900 * (s ?? 0))} px wide in a ${boxW} px box, so it does not fit its card`);
+  assert.ok(s !== null && s >= READING, `the wide picture is drawn at scale ${s}, under the ${READING} reading size`);
+  const ov = await page.locator(boxSel(it.id)).evaluate((w) => getComputedStyle(w).overflowX);
+  assert.match(ov, /^(auto|scroll)$/, `the wide picture's box does not slide sideways (overflow-x ${ov})`);
+  const slid = await page.locator(boxSel(it.id)).evaluate((w) => { w.scrollLeft = 40; return w.scrollLeft; });
+  assert.ok(slid > 0, "the wide picture's box holds no more of the picture to slide to");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the page scrolls sideways");
 });
 
@@ -1317,12 +1320,12 @@ test("a picture keeps its drawn colours in light mode, at 390 wide", async (t) =
   assert.equal(await f.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(255, 255, 255)", "the picture is not drawn in its own colours in light mode");
 });
 
-// A part that crosses the fold draws as its part. The fold's "open to read" is split out of this change (owner, 11:18 CST Dec 13).
-test("a two-screen shot whose part crosses the fold draws that part, at 390 wide", async (t) => {
+// The fold pick (owner, 15:36 CST Dec 11, "approved"; approved again, 23:59 CST Dec 22): a two-screen shot on a phone card shows the part when it fits one half; otherwise it says "open to read".
+test("a two-screen shot says open to read when its part crosses the fold, at 390 wide", async (t) => {
   const it = duoItem("duo-across", 60, "#across");
   const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DUO_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
   await frameSettled(page, 600);
-  assert.match(await page.locator(boxSel(it.id)).evaluate((w) => w.querySelector("iframe").style.transform), /translate\(/, "the part across the fold is not drawn: the whole shot is");
+  await need(card(page, it).locator(`label.opt[for="o-${it.id}-a"]`).getByText(/open to read/i), "a part across the fold does not say open to read");
 });
 
 test("a two-screen shot shows its part when the part fits one half, at 390 wide", async (t) => {
