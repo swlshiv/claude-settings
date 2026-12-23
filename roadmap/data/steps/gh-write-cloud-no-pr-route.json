@@ -1,12 +1,12 @@
 {
  "id": "gh-write-cloud-no-pr-route",
  "title": "gh-write-cloud can leave a cloud session with no way to open a pull request",
- "status": "todo",
+ "status": "doing",
  "phase": "next",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
  "why": "A refusal whose remedy is missing stops the work; the owner asked why the rule exists.",
- "note": "Session finding, not owner words: the remedy is the GitHub MCP tools, and a Banchi cloud session on Dec 22 found no mcp__github__create_pull_request by ToolSearch; its three PRs were opened from the Mac. The sender found no reason for the rule in GH_WRITE_CLOUD_REASON, commit 5e4e3aa7736 or PR 2498. Not checked by triage.",
+ "note": "Session finding, not owner words: the remedy is the GitHub MCP tools, and a Banchi cloud session on Dec 22 found no mcp__github__create_pull_request by ToolSearch; its three PRs were opened from the Mac. The sender found no reason for the rule in GH_WRITE_CLOUD_REASON, commit 5e4e3aa7736 or PR 2498. Not checked by triage. Taken: owner, 23:46 CST Dec 22 (relayed): \"sounds like a big gap, ensure that the child session you spawned runs a prior work scan first on this\". Lane local_be3576f6 scans, then takes it if unowned; start no second lane.",
  "source": "Session \"Banchi cloud session capabilities\" to triage, 23:44 CST Dec 22.",
- "updatedAt": "2026-12-22T23:46:18-06:00"
+ "updatedAt": "2026-12-22T23:47:38-06:00"
 }
