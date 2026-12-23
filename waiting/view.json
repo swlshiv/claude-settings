@@ -4088,6 +4088,55 @@
       "title": "What should happen to the hand-set time rows that have no stated basis?",
       "why": "It settles each row once and matches your ban; the other two leave hand-set numbers running."
     },
+    "token-fix-drops-powershell-login": {
+      "added": "2026-12-23T08:24:43-06:00",
+      "context": "Goal: nothing that lists processes on this Mac can read your GitHub token.\nProblem (risk): the fix replaces your approval of a plain token line, which is how PowerShell gets each session's own login, so may it be dropped?\nBased on (read): docs/debts/gh-login-shared-by-sessions.md:28 records your approval of plain lines so that PowerShell gets the login too.\nBased on (read): docs/debts/gh-login-shared-by-sessions.md:7 records that PowerShell reads no other line form.\nBased on (notes): PowerShell was 2.4 percent of shell calls, as that record counts it.\nDeparts from: main \u2014 PowerShell gets each session's own login by itself; yes makes a PowerShell call fetch it when it needs GitHub.\nWaiting on: the token fix; this triage session gets it reviewed and merged.",
+      "holds": "The fix for your exposed token cannot merge.",
+      "home": "step gh-token-out-of-process-arguments",
+      "id": "token-fix-drops-powershell-login",
+      "kind": "decision",
+      "n": 1302,
+      "options": [
+        {
+          "gain": "Your token stops showing in process listings.",
+          "how": "The fix merges now, a PowerShell call fetches the login itself when it needs GitHub, and an automatic way is built after.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A PowerShell call that skips that step uses the active account, which may be the wrong one."
+        },
+        {
+          "gain": "PowerShell keeps the right account by itself.",
+          "how": "The token line stays as it is until a way is built that serves both.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "Anything on this Mac that lists processes can read your token until then."
+        }
+      ],
+      "owner": "local_0103ac24-c4b3-41b1-a738-dbeed00fec6b",
+      "port": false,
+      "rank": 1,
+      "rankWhy": "Your token is readable until this merges.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Token fix vs PowerShell",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "May the token fix stop setting the GitHub login in PowerShell by itself?",
+      "why": "A wrong account is a nuisance, a readable token is a risk, and no one line serves both."
+    },
     "trust-card-guard-without-tags": {
       "added": "2026-12-22T07:39:31-06:00",
       "context": "Goal: remove the old session tags with no guard getting weaker.\nProblem (rule): once tags go, who may open a trust card, which blocks every message into that session, when the guard now proves who is building by a tag?\nBased on (read): the guard lets the call through only when the session's own record shows no build tag, at hooks/guard_merge.py:3986.\nDeparts from: main lets a session with no build tag open the card \u2014 option a refuses every session.\nWaiting on: the tag removal step; the session-tags lane acts next.",
