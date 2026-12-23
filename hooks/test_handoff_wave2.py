@@ -1085,6 +1085,7 @@ def sibling_dir(c, tag, sibling):
     `sibling` (text). `sibling` None leaves the sibling out. The one home of these copies."""
     d = c.dir("sib_" + tag)
     shutil.copy(READ_CHECK, os.path.join(d, "reread_check.py"))
+    shutil.copy(os.path.join(os.path.dirname(READ_CHECK), "utf8_streams.py"), d)  # its main block switches the streams first
     if sibling is not None:
         put(os.path.join(d, "swlshiv_precompaction.py"), sibling)
     return d
