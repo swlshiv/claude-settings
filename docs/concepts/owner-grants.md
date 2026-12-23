@@ -1,6 +1,6 @@
 # Concept: owner-grants
 
-Built from commit c80d40c98661b35df37761ec6a7719acfba26435
+Built from commit 03da6aaf2475e43c2a58bd5112374bee18d04f32
 
 Owner grants covers the permissions the owner gives, the owner's typed overrides, and auto mode. A ruling or record belongs here when its subject is a permission the owner gives (standing, one-act or relayed; its scope, holder, head binding or expiry), a typed override (word, length, reach), or an auto-mode allow entry or prompt. Role powers go to roles, guard refusals to guards, and merge flow to merging. Each member below is a ruling by its id in the ruled store or a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -87,9 +87,9 @@ Owner grants covers the permissions the owner gives, the owner's typed overrides
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit c78d7341c6d1aa2d3a90b1b32c865612f1307ae9
+Built from store commit b8666a6767fb14d75bc08f883e7d48815668b021
 
-Built from records commit c80d40c98661b35df37761ec6a7719acfba26435
+Built from records commit 03da6aaf2475e43c2a58bd5112374bee18d04f32
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
