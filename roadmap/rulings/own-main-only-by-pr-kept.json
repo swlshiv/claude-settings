@@ -1,0 +1,10 @@
+{
+ "id": "own-main-only-by-pr-kept",
+ "at": "2026-12-22T23:56:00-06:00",
+ "title": "Main changes only by pull request stays as a limit",
+ "ruling": "Owner, 23:56 CST Dec 22, in the grants-list chat (relayed), on card 1275, line \"main changes only through a pull request\": \"correct\". Kept as is (rule git-main-only-by-pr).",
+ "quote": "correct",
+ "source": "Message from the grants-list session (local_4a1b912b), 23:56 CST Dec 22.",
+ "status": "open",
+ "supersedes_none": "keeps a rule already on main"
+}
