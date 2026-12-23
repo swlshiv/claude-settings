@@ -753,8 +753,7 @@ def refuse_closing_reason(reason):
 
 
 def record_lift(lifts, flag, reason):
-    """Keep a reason flag that lifted a check in `lifts` ({flag: reason}), so the merge can carry it. `reason` is what the check returned: None when it passed with no lift.
-   """
+    """Keep a reason flag that lifted a check in `lifts` ({flag: reason}), so the merge can carry it. `reason` is what the check returned: None when it passed with no lift."""
     if reason:
         lifts[flag] = " ".join(reason.split())
 
