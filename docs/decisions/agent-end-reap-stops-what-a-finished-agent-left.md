@@ -63,6 +63,12 @@ read returns None, which means keep. The batch read has no bound of ours. On a h
 
 Scratchpad orphans are reaped at session end by `janitor/session_end_sweep.py`, not at agent end (owner ruling, 2026-10-26). Reason: the session and its agents share one scratchpad, and no agent marker existed then. An agent-end reap would stop live servers of the session or of a sibling lane. The session-end reap stops a process only when its parent is init, its exec environment holds exactly `CLAUDE_CODE_SESSION_ID=<payload session_id>`, and its cwd is inside the realpath of the payload `scratchpad_dir`. No `scratchpad_dir` stops nothing. A failed read keeps. The agent-end reap keeps the reads above and covers the ending agent's tree only.
 
+## The worktree stage
+
+After the process stop, the stage judges the repo's other agent trees (`when-a-worktree-may-be-removed`, "Agent-end reap"). One stage runs per repo: a second agent end skips it and still stops its own processes. It writes its cursor after each kept tree, so the app's hook limit loses no place, and it runs no patch read. A squash-merged tree on no live remote head waits for the daily run.
+
+Cost per agent end: that record states it (one lock file per repo, one push-state read per stage, one cursor write per kept tree).
+
 ## The payload log
 
 The payload log is `state/agent-end-payloads.jsonl` under the config dir. Each agent end writes a `started` row, then a `done` row. The `done` row replaces the `started` row when that row is still the last line. Writes take the lock file `<log>.lock`. Measured on b0c87cb (PR 322 review): 13 of 120 rows were lost at 3 writers with a shared temp name and no lock.
