@@ -950,6 +950,10 @@ class SplitChild(unittest.TestCase):
     # the lint job and the queue-deferred marker (`== 'false'`) carry no fast-PR clause.
     def test_the_split_child_passes(self):
         self.assert_accepted(split_child(), "the split child")
+        # The line the action's description gives a child to copy is the accepted if.
+        with open(os.path.join(os.path.dirname(HERE), "actions", "all-jobs-passed", "action.yml"), encoding="utf-8") as handle:
+            copied = [ln.strip() for ln in handle if ln.strip().startswith("if: ")]
+        self.assertEqual(copied, ["if: " + unwrap(ROLLUP_IF)], "action.yml's line to copy differs from ALL_JOBS_PASSED_IF")
         text = split_child()
         line = next(ln for ln in text.splitlines(keepends=True) if ln.startswith("          scope-skips: "))
         for style in (">-", "|"):
@@ -996,7 +1000,9 @@ class SplitChild(unittest.TestCase):
         # The if holds only the four known atoms, so no term is left for the rules to misread. The refusal lists them.
         for extra in ("needs.scope.outputs.code != 'False'", "needs.scope.outputs.mode != 'docs'",
                       "!contains(needs.scope.outputs.mode, 'docs')", "needs.push-skip.outputs.skip != 'true'",
-                      "needs.scope.outputs.draft_unqueued != 'true'", "github.actor != 'x'", "github.event_name == 'Pull_Request'"):
+                      "needs.scope.outputs.draft_unqueued != 'true'", "github.actor != 'x'", "github.event_name == 'Pull_Request'",
+                      # GitHub reads this as (!a) == 'push', the evaluator as !(a == 'push').
+                      "!github.event_name == 'push'"):
             with self.subTest(term=extra):
                 widened = ROLLUP_IF.replace("always() && ", "always() && %s && " % extra)
                 self.assertNotEqual(widened, ROLLUP_IF, "the case changes nothing in the rollup's if")
@@ -1005,9 +1011,10 @@ class SplitChild(unittest.TestCase):
                 self.assertNotIn("Traceback", out, "%s: a crash also exits 1" % extra)
                 self.assertIn("all-jobs-passed if", out, "%s: the output does not name the rollup's if: %s" % (extra, out))
                 self.assertNotIn("unreadable", out, "%s: refused as a crash of the evaluator: %s" % (extra, out))
+                listed = out.replace(widened, "").replace(widened[len("${{ "):-len(" }}")], "")  # the echoed if holds the atoms too
                 for atom in ("always()", "github.event_name", "github.event.pull_request.draft",
                              "needs.scope.outputs.draft_unqueued == 'false'"):
-                    self.assertIn(atom, out, "%s: the refusal does not say %s may stand there: %s" % (extra, atom, out))
+                    self.assertIn(atom, listed, "%s: the refusal does not say %s may stand there: %s" % (extra, atom, out))
 
     # The other scope outputs take mixed values here: a draft run with code false and docs true must not start the rollup.
     def test_a_draft_arm_on_two_mixed_scope_outputs_is_refused(self):
