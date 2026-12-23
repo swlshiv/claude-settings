@@ -229,8 +229,34 @@ jobs:
 ```
 
 - `scope-skips` names exactly the jobs whose `if:` has the `pr_full` clause.
-- A child with a `mutation-report` job does not take this form yet. The job would be skipped on draft and ready, and its action does nothing in a queue run, so nothing would run it.
 - `scope-skips` also lets the rollup pass the lint jobs that `draft_proven` skips.
+- A child with a `mutation-report` job does not take this form yet. Its `if:` ends in the `pr_full` clause, so a draft and a ready run skip it. In a queue run its action runs the known-defect replay and not the catch share, once the child's `@stable` pin carries part M. Before that, the job does nothing in a queue run.
+
+### Child's edited-tests job
+
+The child runs the test files that a pull request edits in one job, `touched`. The action is `actions/touched-tests`. Its one input is `profile`, a `REPLAY_PROFILES` name.
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  touched:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<full-sha>  # v4.x.x
+        with: {fetch-depth: 2, persist-credentials: false}
+      - uses: swlshiv/claude-settings/actions/touched-tests@stable
+        with:
+          profile: <REPLAY_PROFILES name>
+```
+
+- No draft guard: a draft runs this job.
+- The default checkout of a pull request is its merge commit. `fetch-depth: 2` keeps its two parents. A depth-1 checkout is red.
+- No `secrets:` and no secret in `env:`.
+- A hosted runner. Never `pull_request_target`: it runs the pull request's code with the base repo's secrets.
 
 ## 5b. Prove the head after `gh pr ready`
 
