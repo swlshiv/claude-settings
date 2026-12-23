@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T03:03:33-06:00",
+  "closed": "2026-12-23T03:27:36-06:00",
   "context": "Goal: a private repo runs CI only when you allow it.\nProblem (money): frag-head-beta is private, runs CI and has four gaps against claude-settings, so it needs your word.\nBased on (ruling): own-private-repo-compliance-meaning (2026-12-22 23:34), may be stale: the list of named exceptions for a strict run is not built yet.\nBased on (assumed): the four gaps and the blocked merges are the lane's report.\nDeparts from: main \u2014 allows CI only in a compliant private repo; option a lets this one run while it is fixed.\nWaiting on: nothing stopped; the generated-pages lane acts next.",
   "home": "step generated-pages-off-pr-branches",
   "id": "frag-head-beta-ci-before-compliance",
@@ -28,6 +29,8 @@
   "rank": 107,
   "rankWhy": "A private repo is running CI now.",
   "recommended": "a",
+  "replied": "2026-12-23T03:27:36-06:00",
+  "reply": "Closed on your words to the generated-pages chat (03:27 CST): \"I archived frag head dw about it\". You picked neither option, so no rule is recorded and nothing changes in the repo; its CI stays as it is. Say so if you want it off.",
   "repo": "swlshiv/claude-settings",
   "short": "frag CI early",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "Turn CI off"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "frag-head-beta runs CI before it is in compliance: keep it on while it is fixed, or turn it off?",
   "why": "Turning it off would block merges there."
 }
