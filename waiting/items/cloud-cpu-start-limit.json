@@ -1,9 +1,11 @@
 {
   "added": "2026-12-23T15:37:22-06:00",
+  "closed": "2026-12-23T17:03:14-06:00",
   "context": "Goal: a cloud session does not slow itself down by starting too much at once.\nProblem (rule): the cloud processor brake has no limit set, and only you can set its number.\nBased on (ruling): you said on Dec 23, \"cpu brake was intended to be built on cloud\".\nBased on (notes): the cloud lane reports one 4-CPU cloud session running three long test files at 1.0 per CPU, all passing, the two long ones about 1.7 and 2 times their CI time.\nDeparts from: main \u2014 adds a CPU start limit for cloud sessions; today they have none.\nWaiting on: the cloud brake stays off; the cloud setup lane sets the number you pick.",
   "home": "step cloud-cpu-gating-measure",
   "id": "cloud-cpu-start-limit",
   "kind": "decision",
+  "lane": "local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5",
   "n": 1318,
   "options": [
     {
@@ -36,6 +38,8 @@
   "rank": 110,
   "rankWhy": "A cloud brake is off until this is set.",
   "recommended": "a",
+  "replied": "2026-12-23T17:03:14-06:00",
+  "reply": "You picked c, 4.0 per CPU, in the cloud lane's chat at 15:50. It is in a draft pull request, not yet merged.",
   "repo": "swlshiv/claude-settings",
   "short": "Cloud CPU limit",
   "shown": [
@@ -55,7 +59,7 @@
       "label": "4.0 per CPU"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "At what CPU load should a cloud session stop starting new work?",
   "why": "It acts at the one load that was measured to slow tests."
 }

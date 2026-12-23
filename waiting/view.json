@@ -1193,67 +1193,6 @@
       "title": "Will you click the four waiting lane cards in the Windows app so their lanes start?",
       "why": "Four clicks start four lanes; the cost to you is small and each lane is already briefed."
     },
-    "cloud-cpu-start-limit": {
-      "added": "2026-12-23T15:37:22-06:00",
-      "context": "Goal: a cloud session does not slow itself down by starting too much at once.\nProblem (rule): the cloud processor brake has no limit set, and only you can set its number.\nBased on (ruling): you said on Dec 23, \"cpu brake was intended to be built on cloud\".\nBased on (notes): the cloud lane reports one 4-CPU cloud session running three long test files at 1.0 per CPU, all passing, the two long ones about 1.7 and 2 times their CI time.\nDeparts from: main \u2014 adds a CPU start limit for cloud sessions; today they have none.\nWaiting on: the cloud brake stays off; the cloud setup lane sets the number you pick.",
-      "home": "step cloud-cpu-gating-measure",
-      "id": "cloud-cpu-start-limit",
-      "kind": "decision",
-      "n": 1318,
-      "options": [
-        {
-          "gain": "New work waits as soon as every CPU is busy.",
-          "how": "A cloud session holds new work once every CPU is busy.",
-          "id": "one",
-          "key": "a",
-          "label": "1.0 per CPU",
-          "lose": "A fourth heavy job waits even when it might fit."
-        },
-        {
-          "gain": "Short overlaps run without a wait.",
-          "how": "A cloud session holds new work at twice as much work as CPUs.",
-          "id": "two",
-          "key": "b",
-          "label": "2.0 per CPU",
-          "lose": "The heaviest load measured today stays under it, so it may rarely act."
-        },
-        {
-          "gain": "One number covers every machine.",
-          "how": "The cloud takes the number the lane reports for the Mac.",
-          "id": "four",
-          "key": "c",
-          "label": "4.0 per CPU",
-          "lose": "It would probably never act on a 4-CPU cloud machine."
-        }
-      ],
-      "owner": "local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5",
-      "port": false,
-      "rank": 110,
-      "rankWhy": "A cloud brake is off until this is set.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Cloud CPU limit",
-      "shown": [
-        {
-          "id": "one",
-          "key": "a",
-          "label": "1.0 per CPU"
-        },
-        {
-          "id": "two",
-          "key": "b",
-          "label": "2.0 per CPU"
-        },
-        {
-          "id": "four",
-          "key": "c",
-          "label": "4.0 per CPU"
-        }
-      ],
-      "status": "open",
-      "title": "At what CPU load should a cloud session stop starting new work?",
-      "why": "It acts at the one load that was measured to slow tests."
-    },
     "cloud-setup-installs-plugins": {
       "added": "2026-12-22T23:33:36-06:00",
       "context": "Goal: cloud sessions get the same plugins as your computer.\nProblem (goal): should the cloud setup script install plugins, which needs your word because it changes how every cloud session starts?\nBased on (read): cloud-setup.sh:1 opens a script that has no plugin or marketplace line.\nDeparts from: main \u2014 option a adds plugin installs to the cloud setup script.\nWaiting on: the cloud part of the mods cleanup; the mods lane acts next.",
@@ -3542,54 +3481,6 @@
         "Restart any session you started before this, so it drops the old token."
       ],
       "title": "Rotate your GitHub command line token"
-    },
-    "shard-agents-over-load": {
-      "added": "2026-12-23T15:02:04-06:00",
-      "context": "Goal: get the faster tests merged, so the merge queue waits less.\nProblem (rule): only you can lift the load brake, so should the shard lane start two agents while the Mac is over its limit?\nBased on (notes): the lane reports the brake refused an agent at 17 per CPU against a limit of 10, about 14:52 on Dec 23.\nDeparts from: main \u2014 the brake refuses agents above the limit; yes starts two now.\nWaiting on: two agents; that lane reads CI runs meanwhile.",
-      "home": "step shard-draft-mac-leg",
-      "id": "shard-agents-over-load",
-      "kind": "decision",
-      "n": 1313,
-      "options": [
-        {
-          "gain": "A reviewer and a test writer for the faster tests start now.",
-          "how": "In the shard lane's chat you send the line override load-brake.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "The Mac gets slower for your other sessions."
-        },
-        {
-          "gain": "No extra load.",
-          "how": "Both wait for the load to drop.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "The faster tests land later."
-        }
-      ],
-      "owner": "local_d8ecd140-203a-4c69-b1a8-fb90afe7e7b9",
-      "port": false,
-      "rank": 103,
-      "rankWhy": "It stops mattering once the load drops.",
-      "recommended": "b",
-      "repo": "swlshiv/claude-settings",
-      "short": "Two agents on a full Mac",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should two agents start for the faster tests while the Mac is over its load limit?",
-      "why": "The Mac is already far over its limit."
     },
     "stall-watch-reads-less": {
       "added": "2026-12-23T15:22:19-06:00",
