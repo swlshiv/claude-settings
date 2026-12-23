@@ -5,10 +5,16 @@
 The Stop guardrail is never a `type: agent` hook. Reason: an agent hook reads `transcript_path` through
 the permission system. In the desktop app's `auto` permission mode the sandbox denied it `Read` and
 `Bash`, and it blocked with "unable to verify", which cost a turn and resolved nothing. Its judge is the
-script `hooks/decision_watch.py`, which takes the same Stop JSON with no permission check. The mod
-`mods/decision-watch` runs the script on every Stop and makes the model call itself
-(`decision-watch-mod-limits`). A direct run of the script with no split flag runs `claude -p`, isolated,
-as below.
+script `hooks/decision_watch.py`, which takes the same Stop JSON with no permission check. No Stop row
+and no mod runs the script, so no turn-end watch and none of its config notices run (owner, 23:13 CST
+Dec 22, 2026, ruling `own-delete-decision-watch`: "Delete it"). A direct run of the script with no split
+flag runs `claude -p`, isolated, as below.
+
+- **The script's two callers' routes.** `invoke_model(prompt, model, timeout, shape)` keeps its signature
+  and return shape: the other judges call it. The split flags (`--emit-prompt`, `--model-text`,
+  `--model-error`) leave the model call to the caller and print `verdict` and `notices` as separate JSON
+  fields. A bad flag combination falls back to `invoke_model`, which can start a 120 s `claude -p` call.
+  The fallback is pinned on purpose.
 
 - **The trigger is an ACTUAL on-disk change to a protected path.** `git status` against HEAD, scoped to this
   turn by mtime, gives the files this turn touched. A broad keyword net

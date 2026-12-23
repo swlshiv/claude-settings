@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. Grant lines print first, so a killed hook delivers them. On resume it says if the recorded worktree is gone, and tells a hat holder to retake its hat. Names the clone to cd to from the live pin. Warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; over 50 agent worktrees; a check or fetch that could not run; a page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
-# Outside a git tree or without git, prints only the tier line. Always exits 0, nothing on stderr.
+# With no git tree, prints the role and self lines only. Always exits 0, nothing on stderr.
 
 # A cloud install links this script through .cs-current. Run its real file, so each sibling read below belongs to the
 # generation this process started in (decision install-hooks-whole). The re-run sees its own real path, so it runs once.
@@ -55,6 +55,14 @@ tier_line() {
   fi
 }
 
+# self_line: every session, how to address itself (decision session-self-line). Its own function, so no change to
+# the session role line's condition can drop it. No raw id: the payload's session_id is not shown to be the desktop's id.
+# Cost: one builtin printf per start; no process, no file.
+self_line() {
+  printf '%s\n' 'your own session: in the desktop app, get_session, set_session_title and archive_session take session_id "self"; in a cloud session, pass get_session no session_id for your own record. send_message never takes "self". Copy your own id from get_session, never from memory.'
+}
+
+command -v git >/dev/null 2>&1 || self_line
 command -v git >/dev/null 2>&1 || { tier_line; exit 0; }
 
 # bounded_run <dir> <outfile> <errfile> <command and args...>: runs the command in <dir>, stdout to <outfile>, stderr to
@@ -300,6 +308,7 @@ case "$ss_rp" in
     ;;
 esac
 ptr_store=""
+[ -n "$toplevel" ] || self_line
 [ -n "$toplevel" ] || { tier_line; exit 0; }
 
 # One temp folder for the run, made only inside a git tree and removed on a normal end and on TERM (what the harness and the
@@ -322,6 +331,7 @@ n=$(cd "$cwd" 2>/dev/null && git status --porcelain 2>/dev/null | wc -l | tr -d 
 
 printf 'checkout %s on %s, %s dirty files\n' "$toplevel" "$branch" "$n"
 tier_line
+self_line
 
 # main_ref_line: one line when the main-ref hook copy is missing or behind main, taken from the installer's own --check
 # (githooks/main-ref/install.sh). It installs nothing and sets no core.hooksPath. Only an installer that carries the
@@ -675,9 +685,28 @@ sys.exit(0 if json.load(sys.stdin) == json.load(open(sys.argv[1])) else 1)' sett
   #
   # CLAUDE_SETTINGS_FETCH_TIMEOUT overrides the 2 second bound, for tests.
   #
-  # A clone install.sh made (claude-settings.cloudMirror) is refreshed by install.sh in the same
-  # session start, so a behind count on it is a false alarm. The check skips it.
+  # A clone install.sh made (claude-settings.cloudMirror) is depth 1, so a behind count across its shallow edge is
+  # false, and at startup and resume install.sh refreshes it anyway. The check skips it.
   cloud_mirror=$(cd "$d" 2>/dev/null && git config --get claude-settings.cloudMirror 2>/dev/null)
+  # No refresh hook runs on compact, clear or fork, and hooks/stale_install.py reinstalls on the next prompt only
+  # once the mirror's followed ref has moved. So fetch that one ref at --depth 1. bounded_fetch names no depth, and
+  # would pull the history into this shallow clone. A mirror with no origin/stable follows main.
+  if [ "$pointer_branch" = "main" ] && [ "$cloud_mirror" = "true" ]; then
+    case $source in
+      compact|clear|fork)
+        mirror_ref=main
+        if [ "${CLAUDE_SETTINGS_REF:-stable}" != main ] && (cd "$d" 2>/dev/null && git rev-parse --verify -q refs/remotes/origin/stable >/dev/null 2>&1); then
+          mirror_ref=stable
+        fi
+        if ! bounded_git "$d" /dev/null fetch --quiet --no-tags --depth 1 origin "+refs/heads/$mirror_ref:refs/remotes/origin/$mirror_ref" \
+           && ! fetch_was_reported "$d"; then
+          printf 'claude-settings: cannot check %s against origin/%s, the fetch did not run; freshness unknown\n' \
+            "$d" "$mirror_ref"
+          fetch_mark_reported "$d"
+        fi
+        ;;
+    esac
+  fi
   if [ "$pointer_branch" = "main" ] && [ "$cloud_mirror" != "true" ]; then
     if bounded_fetch "$d" "$ptr_store"; then
       # The pin follows origin/stable (decision merge-reinstalls-from-main); a clone with no origin/stable is

@@ -2604,7 +2604,9 @@ class CompileStaleTicketTest(CompileCase):
         self.assertTrue(os.path.exists(self.mark("N")), "control: the newcomer's command did not run")
 
     def test_control_a_wait_with_every_slot_held_says_so(self):
-        """Control: two slots, both held by live runs. The newcomer waits out --wait and its `waiting:` line says every slot is held."""
+        """Control: two slots, both held by live runs. The newcomer waits out --wait and its `waiting:` line says every slot is held.
+        The wait also gives the offer a CPU wait gives for a run the web CI can do (guard_load_brake.CPU_PUSH_OFFER)."""
+        import guard_load_brake
         self.need_queue()
         self.slots(2)
         self.seed({
@@ -2616,6 +2618,8 @@ class CompileStaleTicketTest(CompileCase):
         err = self.text("N")
         self.assertEqual(rc, 1, "control: a newcomer with every slot held did not wait out --wait: rc=%s %s" % (rc, err))
         self.assertRegex(err, r"(?i)every slot is held", "control: the wait line does not say every slot is held: " + err)
+        self.assertNotIn("the CPU is over", err, "scope: a CPU wait also spoke, so its offer could stand in for the slot wait's: " + err)
+        self.assertIn(guard_load_brake.CPU_PUSH_OFFER, err, "the wait for a compile slot does not offer the push to CI: " + err)
 
 
 class CompileSkipTest(CompileCase):
