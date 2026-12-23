@@ -29,7 +29,7 @@ reading the lean as the plan for a pick:
 2. Simpler route. Name any route that reaches the same outcome with fewer acts, fewer files, or no new
    guard, check or role. Say what it gives up.
 3. Gaps. Name each act the task needs that the plan omits, and each act the plan adds that the task
-   does not need.
+   does not need. For a plan, also name each new helper that already has a home in this repo or in claude-settings (rule `building-one-home-per-capability`; read `docs/map/homes.md` where the repo has one), and each new helper the plan puts in one caller's file while other files would use it. A helper with no home elsewhere, used by one file, is not named.
 
 Never guess an answer the code should give you. Say "unknown" for what you could not find.
 
