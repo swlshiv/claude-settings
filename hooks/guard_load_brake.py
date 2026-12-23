@@ -411,8 +411,8 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
         now = time.monotonic()
         if now - last_said >= CPU_SAY_EVERY_S:
             last_said = now
-            tell("still waiting: the CPU is over the load brake's limit (%s%s), %.0f s so far"
-                 % (_cpu_text(per_cpu, platform), mode_note(judged["mode"]), now - start))
+            tell("still waiting: the CPU is over the load brake's limit (%s%s), %s has waited %.0f s so far"
+                 % (_cpu_text(per_cpu, platform), mode_note(judged["mode"]), caller, now - start))
 
 
 def override_offer():
