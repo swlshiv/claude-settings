@@ -1,7 +1,8 @@
 """The guard's agent-tree-scratch family: an agent's scratch file written inside a git checkout.
 
 guard.py is the only entry point, and it calls this check in its fixed order. Decision `agent-tree-scratch`
-holds the incident and the ruling. The rule index stays in guard.py's header.
+holds the incident and the ruling. This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 
 An agent's throwaway files (a PR body, a one-off script) belong in the session scratchpad. Written into a
 checkout they leave the tree dirty, and a sweep that refuses a dirty tree then stops on them.

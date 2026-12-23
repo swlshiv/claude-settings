@@ -1648,6 +1648,65 @@ class HookPaths(unittest.TestCase):
         self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py hookpaths`")
 
 
+class ReportOnly(unittest.TestCase):
+    """`<group> <root> --report-only` prints the group's lines, turns a gap or an unknown into one warning, and exits 0."""
+
+    @staticmethod
+    def report(probe, probes=None):
+        """(exit code, stdout) of the flag run in this process, with `probe` standing in for the hookpaths group."""
+        probes = probes or load_probes()
+        out = io.StringIO()
+        with mock.patch.dict(probes.GROUPS, {"hookpaths": probe}), contextlib.redirect_stdout(out):
+            code = probes.main(["hookpaths", RUN_FOLDER, "--report-only"])
+        return code, out.getvalue()
+
+    @staticmethod
+    def warnings(out):
+        return [line for line in out.split("\n") if line.startswith("::warning")]
+
+    def test_a_gap_prints_the_probes_lines_and_one_warning_and_exits_zero(self):
+        repo = Repo(self)
+        repo.write("scripts/x.py").write(HookPaths.SETTINGS, HookPaths.settings({"PreToolUse": ["python3 scripts/x.py"]}))
+        code, plain = repo.run("hookpaths")
+        self.assertEqual(code, 1, plain)  # without the flag, a gap still fails
+        done = subprocess.run([sys.executable, PROBES, "hookpaths", repo.root, "--report-only"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(done.stdout.startswith(plain), done.stdout)
+        added = done.stdout[len(plain):].splitlines()
+        self.assertEqual(len(added), 1, done.stdout)
+        self.assertEqual(self.warnings(done.stdout), added, done.stdout)
+        self.assertIn("scripts/x.py", added[0])
+
+    def test_an_unknown_says_unknown_in_the_warning_and_exits_zero(self):
+        probes = load_probes()
+        for name, error in (("cannot run", probes.CannotRun), ("crash", ValueError)):
+            with self.subTest(name):
+                code, out = self.report(mock.Mock(side_effect=error("boom-reason")), probes)
+                self.assertEqual(code, 0, out)
+                found = self.warnings(out)
+                self.assertEqual(len(found), 1, out)
+                self.assertIn("hookpaths: unknown - ", found[0])
+                self.assertIn("boom-reason", found[0])
+
+    def test_a_clean_probe_prints_no_warning(self):
+        def clean(root):
+            print("hookpaths: in shape")
+            return 0
+
+        self.assertEqual(self.report(clean), (0, "hookpaths: in shape\n"))
+
+    def test_the_warning_escapes_percent_carriage_return_and_newline(self):
+        def gap(root):
+            sys.stdout.write("50% %0A one\rtwo\nthree\n")
+            return 1
+
+        code, out = self.report(gap)
+        self.assertEqual(code, 0, out)
+        found = self.warnings(out)
+        self.assertEqual(len(found), 1, out)
+        self.assertEqual(found[0].split("::", 2)[2], "50%25 %250A one%0Dtwo%0Athree")
+
+
 class ChildCi(unittest.TestCase):
     """`ci <child>` judges the workflow that holds all-jobs-passed, and only the jobs that job needs, from tracked files."""
 
@@ -3803,9 +3862,9 @@ class BadRoot(unittest.TestCase):
     """A root that is an option, or is no folder, is refused with the usage line and exit 2, for every group, and nothing
     is written: the scorecard group would otherwise write `--help/docs/health/compliance.md` under the cwd."""
 
-    def refused(self, group, root, folder):
+    def refused(self, group, root, folder, *flags):
         before = listing(folder)
-        done = subprocess.run([sys.executable, PROBES, group, root], cwd=folder, input="", capture_output=True, text=True)
+        done = subprocess.run([sys.executable, PROBES, group, root, *flags], cwd=folder, input="", capture_output=True, text=True)
         self.assertEqual(done.returncode, 2, (group, root, done.stdout, done.stderr))
         self.assertIn("usage:", done.stderr, (group, root))
         self.assertEqual(listing(folder), before, "%s %s made a file or folder" % (group, root))
@@ -3820,6 +3879,13 @@ class BadRoot(unittest.TestCase):
             for root in ("--help", "-h", "-x", "no-such-folder", "a.txt"):
                 with self.subTest(group=group, root=root):
                     self.refused(group, root, folder)
+
+    def test_report_only_still_refuses_a_bad_group_or_root(self):
+        folder = tempfile.mkdtemp(prefix="badroot-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        for group, root in (("no-such-group", "."), ("slugs", "no-such-folder"), ("hookpaths", "-x")):
+            with self.subTest(group=group, root=root):
+                self.refused(group, root, folder, "--report-only")
 
     def test_a_folder_given_as_dot_or_dot_slash_name_is_still_read(self):
         # The refusal must not catch the way probes.md passes a root (`.`) or a folder whose name starts with `-`.
@@ -4825,10 +4891,10 @@ class AlignedWrapped(AlignedSteps, unittest.TestCase):
 ACTION_YML = os.path.join(os.path.dirname(HERE), "actions", "claude-md-cites", "action.yml")
 
 
-def one_line_run(group):
-    """The one run line of the action's step that runs probe `group` on the workspace."""
+def one_line_run(group, flag=""):
+    """The one run line of the action's step that runs probe `group` on the workspace, with `flag` after it."""
     return re.compile((r'^python3 "\$\{\{ github\.action_path \}\}/\.\./\.\./lint/compliance_probes\.py" %s '
-                       r'"\$GITHUB_WORKSPACE"$') % group)
+                       r'"\$GITHUB_WORKSPACE"%s$') % (group, flag and " " + flag))
 
 
 def probe_steps(text, group):
@@ -5078,6 +5144,13 @@ class ClaudeMdCitesAction(unittest.TestCase):
     def test_a_supersede_step_has_no_continue_on_error(self):
         self.assertNotIn("continue-on-error", self.step("supersede"),
                          "the supersede step has continue-on-error, so a probe exit 1 would not fail the job")
+
+    def test_the_slugs_and_hookpaths_steps_are_one_report_only_line_each(self):
+        for group in ("slugs", "hookpaths"):
+            with self.subTest(group):
+                runs = re.findall(r"(?m)^      run:(.*)$", self.step(group))
+                self.assertEqual(len(runs), 1, "the %s step has %d run lines, not one" % (group, len(runs)))
+                self.assertRegex(runs[0].strip(), one_line_run(group, "--report-only"))
 
     def test_step_two_has_no_export(self):
         self.assertNotIn("export", self.step(), "step two still exports a variable")
@@ -5708,6 +5781,128 @@ class PrBodyHash(unittest.TestCase):
         code, out = self.printed(event=path)
         self.assertEqual((code, out.strip()), (0, "body-sha256:" + self.FULL_SHA),
                          "the printed hash does not cover the whole 65536-character description: %r" % out[:80])
+
+
+class TestPick(unittest.TestCase):
+    """The test-pick group: it runs the real skills/ci-hygiene/pick_check.py on the child and grades the report. The child's
+    origin name picks the claude_settings profile, so pick_check runs the child's own fake hooks/mutate_guard.py as
+    `select`. A case that stubs pick_check or its run does so only for a report a child cannot produce on demand."""
+
+    TESTS = ["t/test_%s.py" % letter for letter in "abcd"]
+    # An int in the map is the exit code of the select of that path.
+    SELECT = ("import sys\n"
+              "answer = %r.get(sys.argv[-1], [])\n"
+              "if isinstance(answer, int):\n"
+              "    sys.exit(answer)\n"
+              "print('\\n'.join(answer))\n")
+
+    def child(self, picks, *changes, origin="claude-settings"):
+        """A child whose first change holds TESTS and the select (it skips no test), then one commit for each of
+        `changes`, a list of paths. origin's default branch is the last commit."""
+        repo = Repo(self)
+        repo.git("symbolic-ref", "HEAD", "refs/heads/main")
+        repo.git("remote", "add", "origin", "https://example.invalid/o/%s.git" % origin)
+        for path in self.TESTS:
+            repo.write(path)
+        repo.write("hooks/mutate_guard.py", self.SELECT % dict(picks, **{"hooks/mutate_guard.py": self.TESTS[:1]})).commit()
+        for number, paths in enumerate(changes):
+            for path in paths:
+                repo.write(path, "# %d\n" % number)
+            repo.commit()
+        repo.git("update-ref", "refs/remotes/origin/main", "main")
+        return repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    def graded(self, repo, code, head_line):
+        """The item lines of the probe's output, less the whole-tree line, which every claude_settings report holds."""
+        got, out, err = repo.probe("test-pick")
+        self.assertEqual((got, head(out)), (code, head_line), out + err)
+        return [line for line in out.splitlines()[1:] if not line.startswith("  whole-tree: ")]
+
+    def unknown(self, out, code, *named):
+        self.assertEqual(code, 2, out)
+        self.assertTrue(head(out).startswith("test-pick: unknown - "), out)
+        for word in named:
+            self.assertIn(word, head(out))
+        self.assertEqual(len(out.splitlines()), 1, out)
+
+    def test_a_listed_test_that_is_missing_is_out(self):
+        repo = self.child({"src/one.py": [self.TESTS[0], "t/test_gone.py"]}, ["src/one.py"])
+        self.assertEqual(self.graded(repo, 1, "test-pick: out - skip-any: 1 of 2 (pick_check.py)"),
+                         ["  missing-test: gap - src/one.py: t/test_gone.py; total: 1 (pick_check.py)"])
+
+    def test_a_path_with_no_rule_is_out(self):
+        repo = self.child({}, ["src/bare.py"])
+        self.assertEqual(self.graded(repo, 1, "test-pick: out - skip-any: 0 of 2 (pick_check.py)"),
+                         ["  no-rule: gap - src/bare.py; total: 1 (pick_check.py)"])
+
+    def test_a_shared_file_is_partial(self):
+        repo = self.child({"src/hub.py": self.TESTS[:3]}, ["src/hub.py"])
+        self.assertEqual(self.graded(repo, 1, "test-pick: partial - skip-any: 1 of 2 (pick_check.py)"),
+                         ["  shared: partial - src/hub.py 3/4; total: 1 (pick_check.py)"])
+
+    def test_no_change_that_skips_a_test_is_partial(self):
+        repo = self.child({"src/one.py": self.TESTS[:2], "src/two.py": self.TESTS[2:]}, ["src/one.py", "src/two.py"])
+        self.assertEqual(self.graded(repo, 1, "test-pick: partial - skip-any: 0 of 2 (pick_check.py)"), [])
+
+    def test_in_shape_shows_the_whole_tree_suites_and_does_not_grade_them(self):
+        repo = self.child({"src/one.py": self.TESTS[:1]}, ["src/one.py"])
+        code, out = repo.run("test-pick")
+        self.assertEqual((code, head(out)), (0, "test-pick: in shape - skip-any: 1 of 2 (pick_check.py)"), out)
+        items = out.splitlines()[1:]
+        self.assertEqual(len(items), 1, out)
+        self.assertTrue(items[0].startswith("  whole-tree: "), out)
+        self.assertIsNone(load_probes().ITEM_LINE.match(items[0]), "a whole-tree line holds no grade: " + items[0])
+
+    def test_a_missing_test_beside_a_failed_select_is_out_and_the_scorecard_keeps_each_line(self):
+        repo = self.child({"src/one.py": [self.TESTS[0], "t/test_gone.py"], "src/bad.py": 37, "src/hub.py": self.TESTS[:3]},
+                          ["src/one.py", "src/bad.py", "src/hub.py"])
+        code, out = repo.run("test-pick")
+        self.assertEqual((code, head(out)), (1, "test-pick: out - no score (pick_check.py)"), out)
+        self.assertIn("\n  missing-test: gap - src/one.py: t/test_gone.py; total: 1 (pick_check.py)\n", out)
+        self.assertIn("\n  select-failed: unknown - src/bad.py exited 37: ", out)
+        _, body = Scorecard.run_card(self, Repo(self), out)  # the scorecard step, from its one home
+        for row in ("| test-pick | out |", "| test-pick: missing-test | gap |", "| test-pick: select-failed | unknown |",
+                    "| test-pick: shared | partial |", "| test-pick: whole-tree | finding |"):
+            self.assertIn(row, body)
+        self.assertNotIn("## Notes", body)
+
+    def test_a_repo_with_no_profile_is_unknown(self):
+        code, out = self.child({}, origin="nobody-home").run("test-pick")
+        self.unknown(out, code, "exited 2: ERROR no profile named nobody_home")
+
+    def test_a_failed_select_is_unknown(self):
+        code, out = self.child({"src/one.py": 37}, ["src/one.py"]).run("test-pick")
+        self.unknown(out, code, "exited 1: select-failed: src/one.py exited 37")
+
+    def stubbed(self, script=None, run=None):
+        """(exit code, stdout) of the group, in this process, with pick_check.py or its run replaced."""
+        repo = Repo(self)
+        probes = load_probes()
+        out = io.StringIO()
+        if script is not None:
+            repo.write("stub.py", script)
+            swap = mock.patch.object(probes, "PICK_CHECK", os.path.join(repo.root, "stub.py"))
+        else:
+            swap = mock.patch.object(probes._nowindow, "run_until_hang", return_value=run)
+        with swap, contextlib.redirect_stdout(out):
+            code = probes.main(["test-pick", repo.root])
+        return code, out.getvalue()
+
+    def test_a_crash_that_exits_1_with_no_report_is_unknown(self):
+        code, out = self.stubbed("raise RuntimeError('boom')\n")
+        self.unknown(out, code, "exited 1: no report")
+
+    def test_an_exit_0_with_no_report_is_unknown(self):
+        code, out = self.stubbed("pass\n")
+        self.unknown(out, code, "exited 0: no report")
+
+    def test_a_hang_is_unknown(self):
+        code, out = self.stubbed(run=(1, "changes: 2\nskip-any: 1 of 2\n", "hung"))
+        self.unknown(out, code, "pick_check.py hung")
+
+    def test_a_profile_with_no_whole_tree_list_shows_no_item(self):
+        code, out = self.stubbed("print('changes: 2\\nskip-any: 1 of 2\\nwhole-tree: none known for this profile')\n")
+        self.assertEqual((code, out), (0, "test-pick: in shape - skip-any: 1 of 2 (pick_check.py)\n"))
 
 
 def tearDownModule():

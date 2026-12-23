@@ -786,7 +786,6 @@ const INTERCOM_IN = /^in\s+(\d{1,4})\s*(minutes?|mins?|m|hours?|hrs?|h)(?=\s|$)/
 const INTERCOM_BAD_TIME = ['Time not understood.', '', 'Use one of:', '/intercom at 7am <text>', '/intercom at 19:30 <text>', '/intercom in 30m <text>']
 // The filter words, one per row, for a refusal.
 const FILTER_ROWS = ['working', 'waiting', 'repo:<name>', 'active:<N>m or active:<N>h', 'skip:<4 hex digits>']
-const FILTER_MAX = 200
 const FILTER_USE = ['Use these, joined by commas:', ...FILTER_ROWS, '', 'Example:', '/intercom to repo:a,waiting <text>', '', 'A message cannot start with the word to.']
 const filterBad = (word, head = 'Filter word not understood: ' + (clean(word, 30) || '(empty)')) => ({ ok: false, why: [head, '', ...FILTER_USE] })
 // A filtered message reaches only the sessions that matched when it was written.
@@ -799,7 +798,6 @@ export function parseFilter(token) {
   const f = { ok: true, repos: [], states: [], windows: [], skips: [] }
   const t = String(token ?? '')
   if (!t) return filterBad('', 'Add a filter after to.')
-  if (Array.from(t).length > FILTER_MAX) return filterBad(t.slice(0, 30))
   for (const w of t.split(',')) {
     let m
     if (/^(working|waiting)$/i.test(w)) f.states.push(w.toLowerCase())
@@ -922,12 +920,14 @@ export const intercomDue = (due, from, offsetMin) =>
 export const INTERCOM_CHECK_ROW = `Each open session checks every ${HEARTBEAT_MS / 1000} s.`
 
 // 'queued' and 'refused' are the receiving mod's own word on its submit. An ack still at 'sending' means the mod claimed the
-// message and the submit may have run, but its result was not saved. No ack after the due time is not reached.
+// message and the submit may have run, but its result was not saved. No ack after the due time is not taken yet for one beat,
+// counted from the later of the saved and due time, and not reached after that.
 // The mod cannot see whether the session acted, so no state here says so.
 export function intercomState(msg, ack, now) {
   if (ack && (ack.state === 'queued' || ack.state === 'refused')) return ack.state
   if (ack && ack.state === 'sending') return 'may be queued'
-  return now < msg.due ? 'not due yet' : 'not reached'
+  if (now < msg.due) return 'not due yet'
+  return now - Math.max(msg.at, msg.due) <= HEARTBEAT_MS ? 'not taken yet' : 'not reached'
 }
 
 // The pane's mark for each state, worst first: a shape of its own and a ThemeKey, so colour is never the only sign. Queued is
@@ -937,6 +937,7 @@ export const INTERCOM_STATES = [
   { state: 'not reached', glyph: '○', color: 'warning' },
   { state: 'may be queued', glyph: '◐', color: 'warning' },
   { state: 'queued', glyph: '●', color: 'suggestion' },
+  { state: 'not taken yet', glyph: '◔', color: 'subtle' },
   { state: 'not due yet', glyph: '◌', color: 'subtle' },
 ]
 
@@ -955,7 +956,7 @@ export function readIntercom(raw) {
     action: raw.action === 'wind down' ? 'wind down' : 'message',
     text: raw.text,
     recipients: raw.recipients.filter(r => typeof r === 'string').slice(0, MAX_KEYS),
-    filter: typeof raw.filter === 'string' ? raw.filter.slice(0, FILTER_MAX) : '',
+    filter: typeof raw.filter === 'string' ? raw.filter : '',
   }
 }
 
@@ -964,7 +965,7 @@ export function readIntercomDraft(raw) {
   const at = num(raw.at, 0, 8.64e15)
   const due = num(raw.due, 0, 8.64e15)
   if (at === null || due === null || typeof raw.text !== 'string' || !raw.text) return null
-  return { at, due, action: raw.action === 'wind down' ? 'wind down' : 'message', text: raw.text, filter: typeof raw.filter === 'string' ? raw.filter.slice(0, FILTER_MAX) : '' }
+  return { at, due, action: raw.action === 'wind down' ? 'wind down' : 'message', text: raw.text, filter: typeof raw.filter === 'string' ? raw.filter : '' }
 }
 
 // Greedy wrap: each row is `width` characters or fewer with its indent. A word longer than a row is cut.
