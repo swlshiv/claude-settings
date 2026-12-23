@@ -72,7 +72,7 @@ HOST_WRAP = (  # the text a host adds around a started session's first prompt: t
 )  # %s is the prompt the caller's start_session call holds
 MODEL_DECISION = "agent-model-cap"
 LOAD_DECISION = "machine-load-brake"
-LANE_LINE = "Lane brief:"  # a lane is a session whose first message holds a line that opens with this
+LANE_LINE = "Lane brief:"  # a lane is a session whose task opens with this line
 NO_WORK = ("no work", "do nothing", "not do any work")
 OWNER_WITHOUT_LINE = ("without the line", "without that line", "no such line", "lacks the line")
 OWNER_GOES_ON = ("goes on", "carries on", "may go on", "continues")
