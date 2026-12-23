@@ -1,0 +1,12 @@
+{
+ "id": "own-cloud-session-tag-check-runs",
+ "at": "2026-12-23T13:24:00-06:00",
+ "title": "One cloud session reads its own record and one session list row, then stops",
+ "ruling": "Owner, 13:24 CST Dec 23, typed in the session-tags lane's chat (relayed), Yes on page card 1301: he quoted \"Yes (my pick). The session reads its own record and one row of the session list, reports what they hold, and stops.\" and typed \"yes\".",
+ "quote": "Yes (my pick). The session reads its own record and one row of the session list, reports what they hold, and stops. yes",
+ "source": "Message from lane local_4d0f1382-d02e-4d1a-a7f9-f735ce855bb1 to triage, 13:24 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "session-tags-retired-readers-rest"
+}

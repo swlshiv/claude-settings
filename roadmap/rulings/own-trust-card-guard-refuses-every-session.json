@@ -1,0 +1,12 @@
+{
+ "id": "own-trust-card-guard-refuses-every-session",
+ "at": "2026-12-23T13:24:00-06:00",
+ "title": "The trust-card guard refuses every session",
+ "ruling": "Owner, 13:24 CST Dec 23, typed in the session-tags lane's chat (relayed), option a on page card 1260: he quoted \"A. Refuse every session (my pick).\" and typed \"approved\".",
+ "quote": "A. Refuse every session (my pick). approved",
+ "source": "Message from lane local_4d0f1382-d02e-4d1a-a7f9-f735ce855bb1 to triage, 13:24 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "session-tags-retired-readers-rest"
+}
