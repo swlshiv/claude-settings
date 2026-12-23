@@ -1256,7 +1256,9 @@ def lazy_named(cwd, text):
 
 def materialize_for(case):
     """Build every lazy fixture that a case's own fields name, before the case runs."""
-    fields = [case.get(k) for k in ("cwd", "env_path", "config", "transcript", "raw", "guard", "scratchpad_dir")]
+    fields = [case.get(k) for k in ("cwd", "env_path", "config", "transcript", "guard", "scratchpad_dir")]
+    if case.get("raw"):  # a JSON payload, where a Windows path's backslashes are doubled
+        fields.append(case["raw"].replace("\\\\", "\\"))
     fields += list(case.get("tool_input", {}).values())
     fields += list((case.get("env") or {}).values())
     text = slash(" ".join(str(f) for f in fields if f is not None))

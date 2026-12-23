@@ -57,12 +57,15 @@ def lazy_named_built(keys, case):
 
 
 def lazy_named_check():
-    root, drive = "/lz-check", "D:/lz-check"  # no such folders: the stand-ins build nothing
+    root, drive = "/lz-check", "D:/lz-drive"  # no such folders: the stand-ins build nothing
     x, deep, on_drive, name = root + "/x", root + "/a/b", drive + "/x", root + "/name"
     keys = (x, deep, on_drive, name)
 
     def shell(cwd, command, **fields):
         return dict(fields, cwd=cwd, tool_input={"command": command})
+
+    def payload(**fields):  # a `raw` JSON payload from Windows: json.dumps doubles each backslash
+        return {"raw": json.dumps(fields)}
 
     rows = (  # (what the case does, the case, the entries it must build and no other)
         ("control: the full path", shell("/lz-other", "tool " + x), {x}),
@@ -76,7 +79,11 @@ def lazy_named_check():
         ("cd a && cd b", shell(root, "cd a && cd b"), {deep}),
         ("an env value", shell("/lz-other", "tool", env={"LZ": x, "UNSET": None}), {x}),
         ("scratchpad_dir", shell("/lz-other", "tool", scratchpad_dir=x), {x}),
-        ("a drive path cwd with backslashes", shell("D:\\lz-check\\sib", "cd ..\\x"), {on_drive}),
+        ("a drive path cwd with backslashes", shell("D:\\lz-drive\\sib", "cd ..\\x"), {on_drive}),
+        ("control: a URL", shell(root, "tool https://x"), set()),
+        ("a full drive path in raw JSON", payload(transcript_path="D:\\lz-drive\\x\\t.jsonl"), {on_drive}),
+        ("control: a relative drive path in raw JSON", payload(cwd="D:\\lz-drive\\sib", tool_input={"command": "cd ..\\x"}),
+         {on_drive}),
     )
     wrong = []
     for what, case, want in rows:
