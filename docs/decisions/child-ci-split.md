@@ -16,7 +16,7 @@ Source: ruled store entry `own-child-repos-copy-test-split` on the roadmap branc
 
 A session's pick, not his words. A refuter read the plan at 06:11 CST Dec 23, 2026.
 
-Each child calls the shared actions at `@stable`, the pin that decision `all-jobs-passed-pins-stable` sets. A child keeps its own job names and its own `if:` lines. A shared action cannot set a job's `if:`, so each child's `if:` lines stay in the child. `lint/all_jobs_passed_rules.py` checks the wiring. Calling a shared action instead of copying workflow text is this session's pick, under decision `child-cites-not-copies`.
+Each child calls the shared actions at `@stable`. Decision `all-jobs-passed-pins-stable` sets that pin for the `all-jobs-passed` action only. A child keeps its own job names and its own `if:` lines. A shared action cannot set a job's `if:`, so each child's `if:` lines stay in the child. `lint/all_jobs_passed_rules.py` checks the wiring. Calling a shared action instead of copying workflow text is this session's pick. Decision `child-cites-not-copies` covers the text of rules and records, not workflow text, so it does not decide this.
 
 ### Stages
 
@@ -28,13 +28,13 @@ Each child calls the shared actions at `@stable`, the pin that decision `all-job
 | Queue run | heavy checks, narrowed to the diff. `mutation-report` does no work (part M changes this) | every check in full, not narrowed (until part E) |
 | Ready, no queue, or a failed read | everything | everything |
 
-Heavy checks are the test checks that a queue run narrows. `mutation-report` is a heavy check: its job `if:` ends in the `pr_full` clause, so a draft and a ready run with a queue skip it.
+Heavy checks are the test checks that a queue run narrows to the diff. `mutation-report` is not one of them: a queue run does not narrow it. Its job `if:` still ends in the `pr_full` clause, so a draft and a ready run with a queue skip it.
 
 ### Parts, in order
 
-- M, claude-settings: the known-defect replay runs in each queue run. Today the job `mutation-report` does no work in a queue run. Its steps gate on the `mutation_report` output of the `scope` job, which `.github/scripts/ci-scope.sh` sets false on a `merge_group` run. Session pick, 2026-12-23 08:00 CST, after a refuter read a daily-only plan and named this route. The catch share then runs only when someone starts it by hand, as in claude-settings today.
+- M, claude-settings: the known-defect replay runs in each queue run. Today the job `mutation-report` does no work in a queue run. Its steps gate on the `mutation_report` output of the `scope` job, which `.github/scripts/ci-scope.sh` sets false on a `merge_group` run. The action itself also skips on `merge_group` (both run steps exit 0). M opens the replay step there and leaves the catch-share step shut. Session pick, 2026-12-23 08:00 CST, after a refuter read a daily-only plan and named this route. M is built by this PR, not on stable yet.
 - A, claude-settings: move the stage rules from `.github/scripts/ci-scope.sh` into `actions/queue-scope`. The script calls the action. New outputs: `pr_full`, `draft_unqueued`, `queued_ready`, `draft_proven`.
-- B, banchi: the draft and ready stages, in one pull request. It waits for M, for A on `stable`, and for banchi pull requests 1261 and 1262. `mutation-report` copies claude-settings' rule: it runs only in a queue run. B ships no exception, so nothing in it needs the owner's grant. B leaves banchi's queue run as it is today, every check in full.
+- B, banchi: the draft and ready stages, in one pull request. It waits for M, for A on `stable`, and for banchi pull requests 1261 and 1262. `mutation-report` copies claude-settings' queue rule: in a queue run it runs the replay and not the catch share. Banchi's job already starts on `merge_group`, but its action does nothing there. The stage table decides its other runs. B ships no exception, so nothing in it needs the owner's grant. B leaves banchi's queue run as it is today, every check in full.
 - C, claude-settings: a shared action that runs only the test files a pull request edits. This work builds it. The test-map lane may later change the pick inside it.
 - D, banchi: calls C from `lane-touched-tests.yml`, under the job names the merge tool reads (`touched`, `run (ubuntu`, `run (macos`, `run (windows`).
 - E, banchi: its queue run narrows to the diff, as claude-settings' does. Later. A partial browser run earns no pass record yet.
@@ -60,7 +60,8 @@ The lane measured this on banchi with REST, on 2026-12-23. This repo did not re-
 ## Built and not built
 
 - Built on main: `actions/queue-scope` reads the merge queue rule. `ci-scope.sh` holds the stage answers.
-- Not built: M and A to E. B and D run under the grant named in The ruling.
+- Built by this PR, not on stable yet: M.
+- Not built: A to E. B and D run under the grant named in The ruling.
 - Debt `child-ci-shared-actions` tracks the shared action. It closes when banchi calls the action.
 
 Related: decision `draft-until-reviewed` (what a draft runs in this repo). Decision `child-cites-not-copies` (a child names a record and does not copy its text).
