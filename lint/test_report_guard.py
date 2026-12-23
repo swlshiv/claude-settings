@@ -269,7 +269,8 @@ BLOCK_IMPORTS_CODE = (
 # The same run with subprocess.Popen refused, so a process start inside the hook fails the run instead of
 # passing silently. The cost case reads it (refuse_process).
 NO_PROCESS_CODE = (
-    "import runpy, subprocess, sys\n"
+    "import os, runpy, subprocess, sys\n"
+    "sys.path.insert(0, os.path.dirname(sys.argv[1]))\n"
     "def _refuse(*args, **kwargs):\n"
     "    raise RuntimeError('the hook tried to start a process: %r' % (args,))\n"
     "subprocess.Popen = _refuse\n"
@@ -302,7 +303,8 @@ def run_guard(guard, hook, raw_stdin=None, env=None, block=(), refuse_process=Fa
 # imported. The hook's own output comes first, and the PROBE line last.
 GUARD_FAMILY = ("guard", "decision_watch", "ste_lint")
 IMPORT_PROBE = (
-    "import json, runpy, sys\n"
+    "import json, os, runpy, sys\n"
+    "sys.path.insert(0, os.path.dirname(sys.argv[1]))\n"
     "try:\n"
     "    runpy.run_path(sys.argv[1], run_name='__main__')\n"
     "except SystemExit:\n"
