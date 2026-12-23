@@ -41,7 +41,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
-from workflow_steps import CHECKS_SUITE_JOBS, drop_comment, gating_text, job_block, job_names, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser, and of the map from a job id to its check name
+from workflow_steps import CHECKS_SUITE_JOBS, drop_comment, gating_text, job_block, job_names, lint_family, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser, and of the map from a job id to its check name
 from test_install_src_shards import list_cases  # noqa: E402  the one home of the install suite's case selection (--list)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 CHECKS = os.environ.get("CHECKS_YML") or os.path.join(HERE, "..", ".github", "workflows", "checks.yml")
@@ -63,23 +63,12 @@ def check_row_name(job):
     return check_row_names().get(job, job)
 
 
-def read_lint_family(path):
-    """merge.lintJobs of the stamp at `path`: the checks.yml jobs of the lint family, as bin/ci-job reads them. A stamp with no list
-    names the one job `checks`, as bin/ci-job's LINT_JOBS_DEFAULT does. So does no stamp at all: a pinned copy that holds lint/ but no
-    .github/stamp.json (actions/push-skip/test_action.sh imports this module from one) reads the default, as bin/ci-job's lint_jobs does."""
-    if not os.path.exists(path):
-        return ("checks",)
-    with open(path, encoding="utf-8") as f:
-        jobs = json.load(f).get("merge", {}).get("lintJobs")
-    return tuple(jobs) if isinstance(jobs, list) and jobs else ("checks",)
-
-
-LINT_FAMILY = read_lint_family(MERGE_CONFIG)
+LINT_FAMILY = lint_family(MERGE_CONFIG)  # the checks.yml jobs of the lint family
 
 # The shard count of each split suite: the one home of the counts. A family is its base job and `<base>-2` to `<base>-<n>`, one job
 # per shard, each full step carrying its shard value (`<VAR>: <i>/<n>`, i = 1..n). Adding a shard means bumping its count here and
 # adding the job: ShardFamilies fails until checks.yml holds both.
-SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 6, "checks-guard": 4, "checks-install-checkout": 3, "shell-macos": 2,
+SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 6, "checks-guard": 4, "checks-install-checkout": 4, "shell-macos": 2,
                 "checks-merge-git": 2}
 
 # The 28 jobs of checks.yml that held timeout-minutes 75. The 75-minute job cap is removed from each (decision ci-job-caps).
@@ -148,6 +137,12 @@ REQUIRED = [
     "python merge/test_merge_queue.py",
     "python merge/test_merge_ready_pass.py",
     "python merge/test_merge_lock.py",
+    "python merge/test_merge_records.py",
+    "python merge/test_merge_claim.py",
+    "python merge/test_merge_net.py",
+    "python merge/test_merge_config.py",
+    "python merge/test_merge_host.py",
+    "python merge/test_merge_head_runs.py",
     "python merge/test_merge_review_log.py",
     "python merge/test_merge_review_read.py",
 ]
@@ -346,11 +341,20 @@ LINUX_SUITES = {
     "python3 merge/test_lane_lint.py": (LINUX_CODE, None),
     "python3 merge/test_merge_split_loader.py": (LINUX_CODE, None),
     "python3 merge/test_merge_lane_lint.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_lane_touched.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_lane_tree.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_lane_ready_checks.py": (LINUX_CODE, None),
     "python3 merge/test_merge_audit_prs.py": (LINUX_CODE, None),
     "python3 merge/test_merge_pr_ledger.py": (LINUX_CODE, None),
     "python3 merge/test_merge_queue.py": (LINUX_CODE, None),
     "python3 merge/test_merge_ready_pass.py": (LINUX_CODE, None),
     "python3 merge/test_merge_lock.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_records.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_claim.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_net.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_config.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_host.py": (LINUX_CODE, None),
+    "python3 merge/test_merge_head_runs.py": (LINUX_CODE, None),
     "python3 merge/test_merge_review_log.py": (LINUX_CODE, None),
     "python3 merge/test_merge_review_read.py": (LINUX_CODE, None),
     "python3 merge/test_idle_lanes.py": (LINUX_CODE, None),
@@ -669,7 +673,8 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 # A suite step of a base job that is a whole-file step, not a shard: the audit cases (merge/test_merge_audit_prs.py), the PR list and
 # release cases (merge/test_merge_pr_ledger.py), the queue cases (merge/test_merge_queue.py), the ready
 # pass cases (merge/test_merge_ready_pass.py), the lock cases
-# (merge/test_merge_lock.py), the review log parser cases (merge/test_merge_review_log.py), the review state cases
+# (merge/test_merge_lock.py), the records, claim, transport, config, host read and head-run cases (merge/test_merge_records.py,
+# test_merge_claim.py, test_merge_net.py, test_merge_config.py, test_merge_host.py, test_merge_head_runs.py), the review log parser cases (merge/test_merge_review_log.py), the review state cases
 # (merge/test_merge_review_read.py) and the cloud allow rules cases (merge/test_cloud_allow.py) carry no windows-slice mark, so the
 # ready-PR slice never ran them, and their steps are off on a ready pull_request like the base job's full step. Each value is the
 # tuple of the run commands of those steps.
@@ -677,6 +682,9 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py",
                                           "python merge/test_merge_queue.py", "python merge/test_merge_lock.py",
                                           "python merge/test_merge_ready_pass.py",
+                                          "python merge/test_merge_records.py", "python merge/test_merge_claim.py",
+                                          "python merge/test_merge_net.py", "python merge/test_merge_config.py",
+                                          "python merge/test_merge_host.py", "python merge/test_merge_head_runs.py",
                                           "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py",
                                           "python merge/test_cloud_allow.py")}
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
@@ -2513,16 +2521,17 @@ class StepConservation(unittest.TestCase):
 
 class LintToolSplit(unittest.TestCase):
     """The "CI and lint tool suites" job was the long pole of a draft and a merge queue run (owner, 14:55 CST Dec 21, 2026), so
-    its steps run in two lint-family jobs, checks-3 and checks-5."""
+    its steps run in two lint-family jobs, checks-3 and checks-5. The three lint jobs of a draft run then nearly tied, so checks-6, checks-7
+    and checks-8 were split off them. Each split-off job is a job of checks.yml in the lint family."""
 
-    def test_the_ci_and_lint_tool_suites_run_in_two_lint_family_jobs(self):
+    def test_each_split_off_lint_job_is_a_lint_family_job(self):
         from all_jobs_passed_rules import needs_of  # imported here: all_jobs_passed_rules imports this module
         with open(CHECKS, encoding="utf-8") as f:
             text = f.read()
         jobs = all_jobs(text)
-        halves = ("checks-3", "checks-5")
-        self.assertEqual([name for name in halves if name not in jobs], [], "a half of the split is not a job of checks.yml")
-        for name in halves:
+        split_off = ("checks-3", "checks-5", "checks-6", "checks-7", "checks-8")
+        self.assertEqual([name for name in split_off if name not in jobs], [], "a split-off lint job is not a job of checks.yml")
+        for name in split_off:
             with self.subTest(job=name):
                 self.assertIn(name, LINT_FAMILY, f"{name} is not in merge.lintJobs, so bin/ci-job runs no step of it")
                 self.assertIn(name, CHECKS_SUITE_JOBS, f"{name} is not in CHECKS_SUITE_JOBS, so no split check reads its suites")
@@ -2552,7 +2561,7 @@ class SplitJobs(unittest.TestCase):
 
     def test_an_install_shard_step_takes_verdict_log_and_no_other_extra_key(self):
         # Named failure: the install shard pin takes every env key a shard step sets, so a stray key beside INSTALL_SRC_SHARD passes.
-        anchor = "          INSTALL_SRC_SHARD: 1/3\n"
+        anchor = f"          INSTALL_SRC_SHARD: 1/{len(INSTALL_JOBS)}\n"
         self.assertEqual(self.text.count(anchor), 1, "checks.yml does not hold the install shard 1 step's INSTALL_SRC_SHARD line once")
         problems = install_shard_problems(self.text.replace(anchor, anchor + "          STRAY_KEY: \"1\"\n", 1))
         self.assertTrue(any("STRAY_KEY" in p for p in problems), f"a stray env key beside INSTALL_SRC_SHARD passes the install shard pin: {problems}")

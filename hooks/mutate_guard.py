@@ -4386,6 +4386,8 @@ GUARD_MODULE_DROPPED_SUITES = {
 }
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
+    "hooks/guard_zsh_var.py": "its cases are in hooks/test_guard_zsh_var.py, which runs guard.py whole; no family of test_guard.py "
+                              "holds a case of its rule",
 }
 # The gold standard: the guard's own suite against the same mechanical mutants, so the comparison is
 # one engine to one engine. The hand-written MUTATIONS above kill 100% by construction (any survivor
@@ -5344,7 +5346,8 @@ WHOLE_TREE_SUITES = (
     "lint/test_retired_names.py", "lint/test_retired_repos.py", "lint/test_ruled_store.py",
     "lint/test_scope_differential.py", "lint/test_stale_cites.py", "lint/test_touched_tests.py", "lint/test_windows_split.py",
     "merge/test_combine_train.py", "merge/test_lane_lint.py", "merge/test_launch.py", "merge/test_ledger_out.py",
-    "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_review_tally.py",
+    "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_merge_lane_ready_checks.py",
+    "merge/test_merge_lane_touched.py", "merge/test_merge_lane_tree.py", "merge/test_review_tally.py",
     "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
     "skills/project-ops/tests/test_scaffold.py",
 )
@@ -5854,6 +5857,13 @@ GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "mer
                     os.path.join("merge", "merge_host.py"),
                     os.path.join("merge", "merge_pr_ledger.py"),
                     os.path.join("merge", "merge_pace.py"),
+                    os.path.join("merge", "merge_records.py"),
+                    os.path.join("merge", "merge_heal.py"),
+                    os.path.join("merge", "merge_trees.py"),
+                    os.path.join("merge", "merge_after_land.py"),
+                    os.path.join("merge", "merge_net.py"),
+                    os.path.join("merge", "merge_config.py"),
+                    os.path.join("merge", "merge_freeze.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
                     os.path.join("hooks", "shared_names.py"),

@@ -7,7 +7,8 @@ Question: which `gh` writes may a cloud session make? Ruling: one, a REST call t
 - The allowed form: `gh api repos/<owner>/<repo>/pulls` as a POST, with `draft` true as a typed field (`-F draft=true`), or with `--input` a JSON file whose `draft` is `true`. `gh pr create` stays refused: the cloud proxy answers it with a 403, because it uses GraphQL.
 - The body passes the same checks as a pull request opened by the GitHub MCP tool: it is not blank (decision `blank-pr-body-refused`) and it names the session (decision `pr-create-session-link`).
 - A create is judged on the words as the command holds them. The endpoint, the method, the field names, the `draft` value, the body value, the body file path and the `--input` path are written out. A variable or a substitution there is refused, even one the same call sets. `title`, `head` and `base` may hold one, inside double quotes.
-- Also refused: stdin, a file that the same call may write, a file path that starts with `~`, and a relative file path where the guard cannot tell the folder, as after a `cd` that may not run.
+- A file that another command in the same call names is refused too. It passes when the guard knows that command as a reader.
+- Also refused: stdin, a file path that starts with `~`, and a relative file path where the guard cannot tell the folder, as after a `cd` that may not run.
 - Every other write stays refused: `gh pr` and `gh issue` writes, and `gh api` with a write method or a field on any other route. A read passes. A local session keeps `gh`.
 - The refusal of a create names the allowed form, with its exact flags. The refusal of any other write names the GitHub MCP tools, and for a session without them it names a session on the owner's computer.
 - An override lifts it (decision `owner-override`).
