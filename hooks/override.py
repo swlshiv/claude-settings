@@ -1806,8 +1806,7 @@ def _take_step(session_id, spawn_role, cwd, family="opus"):
     if lint not in sys.path:
         sys.path.insert(0, lint)
     import ruled_store  # lint/ruled_store.py, the one reader of the step folder
-    import ruling_home  # hooks/ruling_home.py, the one home of the git read timeout
-    records, state, bad = ruled_store.step_records(cwd, ruling_home.GIT_TIMEOUT)
+    records, state, bad = ruled_store.step_records(cwd)
     if state != "ok":
         return None  # no ref, no repository, no steps folder or a git error: no lift
     bound = []
