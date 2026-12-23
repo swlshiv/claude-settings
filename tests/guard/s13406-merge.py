@@ -315,7 +315,7 @@ lazy_fixture([GH_DRAFT_DIR], _build_gh_draft)
 
 def gh_draft_scope():
     """The file rows name their files by what is on disk. A missing file would refuse a deny row for the wrong cause."""
-    materialize(gh_file("body.md"))
+    materialize(GH_DRAFT_DIR)  # the name the fixture is registered under
     for name, want in GH_DRAFT_FILES.items():
         try:
             with open(gh_file(name), encoding="utf-8") as handle:
