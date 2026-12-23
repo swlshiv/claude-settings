@@ -532,6 +532,23 @@ def _gh_mark(segment: str):
     return "".join(chars), loose
 
 
+def _gh_only_reads(segment: str) -> bool:
+    """True when the segment changes no file it names: a plain `NAME=value`, a read command, or `git add` and the git
+    reads. A redirect onto the file is read by `shell_write_hit`. An expansion may run anything, so it is no read."""
+    from guard_checkout import READ_ONLY_COMMAND_WORDS, READ_ONLY_GIT_WORDS  # a later family, read at call time
+    from guard_env import ENV_EXISTENCE_COMMANDS
+    if _gh_expansion(segment):
+        return False
+    tokens = segment_tokens(strip_redirections(segment)) or []
+    if tokens and all(ASSIGNMENT.match(token) for token in tokens):
+        return True
+    git = git_call_of(segment)
+    if git:
+        return git[0] in READ_ONLY_GIT_WORDS + ("add",) and not any(arg.startswith("--output") for arg in git[1])
+    index = resolve_command(tokens) if tokens else None
+    return index is not None and basename(tokens[index]) in READ_ONLY_COMMAND_WORDS + ENV_EXISTENCE_COMMANDS + ("wc",)
+
+
 def _gh_call_file(name: str, what: str, folder, call):
     """(text, "") of a file the create reads, else (None, why). `call` is (raw command, cwd, earlier segments). A file
     that an earlier segment names, or that the command writes, may change before gh reads it. `what` names the file by
@@ -547,13 +564,11 @@ def _gh_call_file(name: str, what: str, folder, call):
     name = os.path.expanduser(name)
     given = os.path.basename(name)
     if folder is None and not os.path.isabs(name):
-        return None, "the folder of %s cannot be told" % what
+        return None, "the folder of %s cannot be told, so give its absolute path" % what
     path = os.path.realpath(_absolute(name, folder))
     if path.startswith(("/dev/", "/proc/")) or not os.path.isfile(path):
         return None, "%s does not exist as a plain file" % what
-    # A plain `NAME=value` segment writes nothing, though it may spell the name.
-    named = [part for part in earlier
-             if _gh_expansion(part) or not all(ASSIGNMENT.match(token) for token in segment_tokens(part) or [""])]
+    named = [part for part in earlier if not _gh_only_reads(part)]
     if (any(spelled in part for part in named for spelled in (given, os.path.basename(path)))
             or shell_write_hit(raw, cwd, lambda p, c: os.path.realpath(_absolute(p, c)) == path, follow_cd=True)):
         return None, "this call may write %s" % what
@@ -630,6 +645,8 @@ def _gh_api_judged(args, loose: bool, segment: str, folder, call) -> str:
         why = "a wrapper adds words the guard cannot read"
     else:
         why = _gh_draft_create(values, folder, call)
+    if why and _gh_expansion(segment):   # a substitution with its own quotes and spaces is read as several words
+        why += "; put the value of a substitution or variable in a variable in an earlier call, or write it out"
     return "api create, " + why if why else ""
 
 
@@ -654,7 +671,9 @@ def gh_cloud_reason(label: str) -> str:
     """The refusal text for a label of gh_write_of."""
     if label.startswith(("pr create", "api create")):
         cause = label.partition(", ")[2]
-        return GH_CREATE_CLOUD_REASON + (" This call: %s." % cause if cause else "")
+        line = own_session.own_session_line()
+        body = " The body holds the line `%s` on its own line." % line if line else ""
+        return GH_CREATE_CLOUD_REASON + body + (" This call: %s." % cause if cause else "")
     return GH_WRITE_CLOUD_REASON
 
 
