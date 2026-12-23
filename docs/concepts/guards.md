@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 7d97e39ccd90bda3660f1c4c591eaed5b700b08f
+Built from commit 8e67b544fb295e3bd54f67f94670243849e570e5
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -148,9 +148,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit d161f3b35ccba2dbfeff4cb28516696f8a3edf6e
+Built from store commit ec827aaf6cbbd436545d6ef7119c53cd3be718c1
 
-Built from records commit 7d97e39ccd90bda3660f1c4c591eaed5b700b08f
+Built from records commit 8e67b544fb295e3bd54f67f94670243849e570e5
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -319,7 +319,7 @@ Built from records commit 7d97e39ccd90bda3660f1c4c591eaed5b700b08f
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
 - record, no date: "The cause." — start-session-not-pretooluse, no step
 - record, no date: "The proof." — start-session-not-pretooluse, no step
-- record, no date: "The audit." — start-session-not-pretooluse, no step
+- record, 2026-12-23: "The audit." — start-session-not-pretooluse, no step
 - record, no date: "The test." — start-session-not-pretooluse, no step
 - record, 2026-11-02: A reply line that says "answered" cites its source, ruling text: `` The answered-source check, in the Stop hook `lint/report_guard.py` (rule `answered-needs-source`), refuses a reply when a line of it says "answered" and cites n… `` — answered-needs-source, no step
 - record, 2026-11-08: A reply holds no notification markup as an opening tag, ruling text: `` The notification-markup check, in the Stop hook `lint/report_guard.py` (rule `no-self-written-notification`), refuses a reply when a line of it holds notificati… `` — no-self-written-notification, no step

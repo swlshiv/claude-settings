@@ -1,6 +1,6 @@
 # Concept: child-repos
 
-Built from commit 7d97e39ccd90bda3660f1c4c591eaed5b700b08f
+Built from commit 8e67b544fb295e3bd54f67f94670243849e570e5
 
 Child repos covers what child repos inherit from claude-settings and how they sync. Each member says what a child repo's tree or CI must hold, or how a child departs from or catches up to claude-settings. A ruling that only names a child is not a member. Each ruling or record that governs this is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -44,9 +44,9 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit d161f3b35ccba2dbfeff4cb28516696f8a3edf6e
+Built from store commit ec827aaf6cbbd436545d6ef7119c53cd3be718c1
 
-Built from records commit 7d97e39ccd90bda3660f1c4c591eaed5b700b08f
+Built from records commit 8e67b544fb295e3bd54f67f94670243849e570e5
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T19:23:00-06:00: `"ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too"` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos

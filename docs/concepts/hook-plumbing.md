@@ -1,6 +1,6 @@
 # Concept: hook-plumbing
 
-Built from commit 7d97e39ccd90bda3660f1c4c591eaed5b700b08f
+Built from commit 8e67b544fb295e3bd54f67f94670243849e570e5
 
 Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and judges. A record or ruling is a member when its subject is how a hook is wired (event, matcher, filter, type, input fields, exit code, hook-file install), the shared modules hook checks import, the hook catalog, or how a model judge is wired, fed, authed, batched or fails. What a judge or guard refuses goes to its own concept. Each ruling or record that governs this subject is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -45,9 +45,9 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit d161f3b35ccba2dbfeff4cb28516696f8a3edf6e
+Built from store commit ec827aaf6cbbd436545d6ef7119c53cd3be718c1
 
-Built from records commit 7d97e39ccd90bda3660f1c4c591eaed5b700b08f
+Built from records commit 8e67b544fb295e3bd54f67f94670243849e570e5
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
@@ -72,7 +72,7 @@ Built from records commit 7d97e39ccd90bda3660f1c4c591eaed5b700b08f
 - record, 2026-10-20: "First sight." — config-watch-fast-exit, no step
 - record, no date: "The cause." — start-session-not-pretooluse, no step
 - record, no date: "The proof." — start-session-not-pretooluse, no step
-- record, no date: "The audit." — start-session-not-pretooluse, no step
+- record, 2026-12-23: "The audit." — start-session-not-pretooluse, no step
 - record, no date: "The test." — start-session-not-pretooluse, no step
 - record, 2026-12-04: The start checks run in the started session, ruling text: `Every started session runs two checks on itself.` — start-checks-after-call, no step
 - record, 2026-11-08: Checks share the clause parser, ruling text: `` The checks that read prose by sentence and clause use one module, `lint/_clause.py`. `` — checks-share-the-clause-parser, no step
