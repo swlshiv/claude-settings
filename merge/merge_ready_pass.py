@@ -476,9 +476,10 @@ def ready_load_word():
     return ReadyLoad(judged["action"], per_cpu, limit, judged["mode"])
 
 def ready_busy_text(load):
-    """The clause that names a busy Mac: the 5-minute load, the limit and the brake mode, as the brake's own lines give them."""
+    """The clause that names a busy host (a Mac, or a cloud session): the 5-minute load, the limit and the brake mode, as the brake's own lines give them."""
     import guard_load_brake
-    return f"the Mac is over the load brake's limit (5-minute load {load.per_cpu:.2f} per CPU, limit {load.limit if load.limit is not None else '?'}{guard_load_brake.mode_note(load.mode)})"
+    host = "this cloud session" if guard_load_brake.is_cloud() else "the Mac"
+    return f"{host} is over the load brake's limit (5-minute load {load.per_cpu:.2f} per CPU, limit {load.limit if load.limit is not None else '?'}{guard_load_brake.mode_note(load.mode)})"
 
 def records_body_covered(host, info):
     """-> (verdict, link) for the records row from the body-edit workflow's commit status on the head, or None (the row runs here). Covered only when the status is by RECORDS_BODY_CREATOR and its

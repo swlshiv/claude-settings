@@ -307,9 +307,14 @@ def judge_cpu(per_cpu, caller, platform=None) -> dict:
     return _judge(per_cpu, limit, caller, mode)
 
 
+def push_note():
+    """What a push needs in a cloud session, for a text that offers the CI run; else ""."""
+    return CPU_CLOUD_PUSH_NOTE if is_cloud() else ""
+
+
 def push_offer():
-    """CPU_PUSH_OFFER, with what a push needs in a cloud session."""
-    return CPU_PUSH_OFFER.replace("run it", "run it" + CPU_CLOUD_PUSH_NOTE) if is_cloud() else CPU_PUSH_OFFER
+    """CPU_PUSH_OFFER, with push_note."""
+    return CPU_PUSH_OFFER.replace("run it", "run it" + push_note())
 
 
 class CpuWaitTimeout(Exception):
@@ -835,8 +840,7 @@ def cpu_shell_hit(tool: str, tool_input) -> tuple:
                                                                     mode_note(reading.get("brake_mode")))
     except Exception:
         return "", ""
-    note = CPU_CLOUD_PUSH_NOTE if is_cloud() else ""
-    return (LOAD_CPU_CI_JOB_REASON if ci_only else LOAD_CPU_SHELL_REASON) % (text, heavy, note), text
+    return (LOAD_CPU_CI_JOB_REASON if ci_only else LOAD_CPU_SHELL_REASON) % (text, heavy, push_note()), text
 
 
 # THE AUDIT'S DISK CLEANUP (decision machine-load-brake, with precompact-handoff). The owed audit refuses every shell call
