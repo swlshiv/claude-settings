@@ -139,7 +139,7 @@ class QueueClash(tm.RecordsEnv):
         self.assertEqual(self.host.queue_lock, [True], "the queue was not read once, under the merge lock: the clash read belongs in the enqueue span:\n" + out)
 
     def test_a_conflict_only_in_generated_pages_is_labelled(self):
-        # The head and the entry ahead both write the records page. A generated page is rebuilt, not merged by hand, and the refusal says so.
+        # The head and the entry ahead both write the records page. The generator writes a generated page, so either side can be taken, and the refusal says so.
         head = self.head()
         rc, out = self.run_merge("7", "--confirm", "--head", head)  # the control: with no entry ahead, the head enqueues
         self.assertEqual(self.host.enqueued, [(7, head)], "scope: the head did not enqueue with no entry ahead:\n" + out)
