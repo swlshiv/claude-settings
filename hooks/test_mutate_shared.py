@@ -300,6 +300,40 @@ class GuardTreeTests(unittest.TestCase):
         self.assertEqual(read_file(self.dest, "guard.py"), "dup dup\n")
 
 
+class DropCheckoutLinkTests(unittest.TestCase):
+    """_drop_checkout unlinks each dependency link before any recursive delete (link_dir's contract), and deletes nothing when one stays."""
+
+    def setUp(self):
+        self.run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, self.run, True)
+        self.deps = os.path.join(self.run, "deps")
+        os.makedirs(os.path.join(self.deps, "node_modules"))
+        self.marker = os.path.join(self.deps, "node_modules", "marker")
+        with open(self.marker, "w") as handle:
+            handle.write("x")
+        self.dest = os.path.join(self.run, "checkout")
+        os.makedirs(self.dest)
+        mutate_shared._link_deps(self.dest, self.deps, {})
+        self.link = os.path.join(self.dest, "node_modules")
+        self.assertTrue(os.path.lexists(self.link), "scope: _link_deps made no link")
+
+    def drop(self):
+        with mock.patch.object(mutate_shared, "_git", side_effect=ValueError("not a worktree")):
+            mutate_shared._drop_checkout(self.run, self.dest)
+
+    def test_a_link_that_goes_lets_the_checkout_go_and_keeps_the_install(self):
+        self.drop()
+        self.assertFalse(os.path.lexists(self.dest), "the checkout stayed although its link went")
+        self.assertTrue(os.path.isfile(self.marker), "dropping the checkout emptied the shared install")
+
+    def test_a_link_that_will_not_go_leaves_the_checkout_and_the_install(self):
+        import tree_export
+        with mock.patch.object(tree_export, "unlink_dir", return_value=False):
+            self.drop()
+        self.assertTrue(os.path.isdir(self.dest), "the checkout was deleted while a link stayed")
+        self.assertTrue(os.path.isfile(self.marker), "the shared install lost a file while a link stayed")
+
+
 class GuardTreeImportsTests(unittest.TestCase):
     """The copy a mutation test runs must import and must read what its modules read: config_watch.py and guard_core.py
     need shared_names, and a copy without it dies on the import, a kill with no bearing on the mutation. limits.py reads
