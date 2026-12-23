@@ -501,25 +501,14 @@ GH_PULLS_ROUTE = re.compile(r"/?repos/[^/]+/[^/]+/pulls/?")
 GH_PULLS_PLAIN = re.compile(r"/?repos/(?!\.\.?/)(\{owner\}|[\w.-]+)/(?!\.\.?/)(\{repo\}|[\w.-]+)/pulls")
 # What bash expands after a `$`. `$'...'` is a quoted string, which segment_tokens decodes.
 _GH_EXPANDS = re.compile(r"\$[A-Za-z0-9_({@*#?$!\[-]|`")
-_GH_REDIRECT = re.compile(r"(\d*(>>?|<<?<?-?)|&>>?)(.*)", re.S)
+# A field name bash and gh read one way: a brace word such as `{x=1,-Fdraft=false}` is no such name.
+_GH_FIELD_NAME = re.compile(r"[A-Za-z_]+")
 
 
 def _gh_expansion(segment: str) -> bool:
     """True when the segment holds a `$` expansion or a backtick outside single quotes."""
     return any(quote not in ("'", "$'") and _GH_EXPANDS.match(segment, index)
                for index, _char, quote in walk_quotes(segment))
-
-
-def _gh_without_redirects(args):
-    """`args` without each redirect and its target."""
-    out, skip = [], False
-    for arg in args:
-        found = _GH_REDIRECT.fullmatch(arg)
-        if skip or found:
-            skip = bool(not skip and found and not found.group(3))
-            continue
-        out.append(arg)
-    return out
 
 
 def _gh_call_file(name: str, folder, call):
@@ -534,6 +523,7 @@ def _gh_call_file(name: str, folder, call):
     if not name or guard_env.is_env(name):
         return None, "the guard does not open the file %r" % name
     name = os.path.expanduser(name)
+    given = os.path.basename(name)
     if folder is None and not os.path.isabs(name):
         return None, "the folder of %s cannot be told" % name
     path = os.path.realpath(_absolute(name, folder))
@@ -542,7 +532,7 @@ def _gh_call_file(name: str, folder, call):
     # A plain `NAME=value` segment writes nothing, though it may spell the name.
     named = [part for part in earlier
              if _gh_expansion(part) or not all(ASSIGNMENT.match(token) for token in segment_tokens(part) or [""])]
-    if (any(os.path.basename(path) in part for part in named)
+    if (any(spelled in part for part in named for spelled in (given, os.path.basename(path)))
             or shell_write_hit(raw, cwd, lambda p, c: os.path.realpath(_absolute(p, c)) == path, follow_cd=True)):
         return None, "this call may write %s" % name
     text = guard_cite._read_message(path)
@@ -557,7 +547,7 @@ def _gh_draft_create(values, folder, call) -> str:
         return "the guard does not know %r" % odd[0]
     fields = [(kind,) + value.partition("=")[::2] for kind, value in values if kind != "input"]
     for _kind, key, _value in fields:
-        if key == "issue" or key.startswith(("draft[", "body[")):
+        if key == "issue" or not _GH_FIELD_NAME.fullmatch(key):
             return "the field %s is not allowed" % key
     drafts = [(kind, value) for kind, key, value in fields if key == "draft"]
     inputs = [value for kind, value in values if kind == "input"]
@@ -596,7 +586,6 @@ def _gh_draft_create(values, folder, call) -> str:
 def _gh_api_judged(args, segment: str, folder, call) -> str:
     """The label of a refused `gh api` call, else "": a read, and a draft create that reads whole, pass."""
     values = []
-    args = _gh_without_redirects(args)
     parts = gh_api_parts(args, values)
     if parts is None:
         return ""
@@ -638,7 +627,7 @@ def gh_write_of(segment: str, raw: str = "", cwd: str = "", folder=None, earlier
             if label:
                 return label
         return ""
-    rest = gh_call_of(segment)
+    rest = gh_call_of(strip_redirections(segment))
     if not rest or "-h" in rest or "--help" in rest:
         return ""
     if rest[0] == "api":

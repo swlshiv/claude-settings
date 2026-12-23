@@ -1941,15 +1941,15 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # refused form.
     if is_cloud():
         # The command as written shows each substitution in its place; the cut texts show what one runs, in a folder
-        # this walk cannot tell.
-        texts = [stripped] + [text for text, _in_message in _substitutions(stripped)[0]]
-        for text in dict.fromkeys(texts):
+        # this walk cannot tell. The last cut text is the command itself, so its folders are read.
+        *inner, outer = [text for text, _in_message in _substitutions(stripped)[0]]
+        for text in dict.fromkeys([stripped, *inner, outer]):
             ends = []
             segments = split_segments(text, ends)
             for number, seg in enumerate(segments):
                 if not seg.strip():
                     continue
-                folder = dir_before_segment(segments, number, cwd, ends) if text == stripped else None
+                folder = dir_before_segment(segments, number, cwd, ends) if text in (stripped, outer) else None
                 label = gh_write_of(segment_with_vars(segments, number, ends), raw, cwd, folder, segments[:number])
                 if label:
                     refuse(tool, "deny", "gh-write-cloud", gh_cloud_reason(label), "gh " + label)
