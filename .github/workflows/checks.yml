@@ -4405,57 +4405,9 @@ jobs:
           MERGE_SHARD: 1/10
         run: python merge/test_merge.py
 
-      - name: Merge audit and status-label cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_audit_prs.py
-
-      - name: Merge PR list and release cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_pr_ledger.py
-
-      - name: Merge queue cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_queue.py
-
-      - name: Merge ready pass cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_ready_pass.py
-
       - name: Merge lock cases suite (Windows)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_lock.py
-
-      - name: Merge records cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_records.py
-
-      - name: Merge claim cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_claim.py
-
-      - name: Merge transport cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_net.py
-
-      - name: Merge config cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_config.py
-
-      - name: Merge host read cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_host.py
-
-      - name: Merge head-run cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_head_runs.py
-
-      - name: Merge review log parser cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_review_log.py
-
-      - name: Merge review state cases suite (Windows)
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_review_read.py
 
       - name: Merge prose judge cases suite (shard 1 of 10)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
@@ -4489,6 +4441,118 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-windows-merge
+
+  # Whole-file merge suites, apart from checks-windows-merge so that a merge queue run waits for one job and not for the sum.
+  checks-windows-merge-state:
+    name: "Windows: merge queue and review state suites"
+    runs-on: windows-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    permissions:
+      contents: read
+      pull-requests: write
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+
+      - name: Merge queue cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_queue.py
+
+      - name: Merge ready pass cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_ready_pass.py
+
+      - name: Merge review log parser cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_review_log.py
+
+      - name: Merge review state cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_review_read.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the watching session (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-windows-merge-state
+
+  # The other whole-file merge suites, apart for the same reason as checks-windows-merge-state.
+  checks-windows-merge-reads:
+    name: "Windows: merge audit, list and read suites"
+    runs-on: windows-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
+    permissions:
+      contents: read
+      pull-requests: write
+    defaults:
+      run:
+        shell: python -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+    steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          persist-credentials: false
+
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+
+      - name: Merge audit and status-label cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_audit_prs.py
+
+      - name: Merge PR list and release cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_pr_ledger.py
+
+      - name: Merge records cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_records.py
+
+      - name: Merge claim cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_claim.py
+
+      - name: Merge transport cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_net.py
+
+      - name: Merge config cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_config.py
+
+      - name: Merge host read cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_host.py
+
+      - name: Merge head-run cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_head_runs.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the watching session (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-windows-merge-reads
 
   checks-windows-merge-2:
     name: "Windows: merge tool git half (2 of 10)"
@@ -5601,6 +5665,8 @@ jobs:
       - checks-windows-guard
       - checks-windows-guard-6
       - checks-windows-merge
+      - checks-windows-merge-state
+      - checks-windows-merge-reads
       - checks-windows-rest
       - checks-windows-rest-2
       - checks-windows-rest-3
@@ -5624,7 +5690,7 @@ jobs:
           # The fast-PR form: every suite job (the lint family and the debt retire job keep running) skips on a pull request whose base has a merge queue (scope's pr_full is false), and the
           # queue's merge_group run runs them, with the flags of its own diff. check.sh passes a named skip only when pr_full is exactly "false". The map also opts in to its records-only and draft_proven reads
           # (draft_proven: a queued base's ready run, where the lint family and the debt retire job skip too).
-          scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-hooks-3":["pr_full"],"checks-hooks-4":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-install-checkout-4":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-guard-6":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-rest-6":["pr_full"],"checks-windows-rest-7":["pr_full"],"checks-windows-rest-8":["pr_full"],"checks-windows-rest-9":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"]}'
+          scope-skips: '{"checks-hooks":["pr_full"],"checks-hooks-2":["pr_full"],"checks-hooks-3":["pr_full"],"checks-hooks-4":["pr_full"],"checks-rest":["pr_full"],"checks-rest-2":["pr_full"],"checks-merge-install":["pr_full"],"checks-install-checkout":["pr_full"],"checks-install-checkout-2":["pr_full"],"checks-install-checkout-3":["pr_full"],"checks-install-checkout-4":["pr_full"],"checks-merge-git":["pr_full"],"checks-merge-git-2":["pr_full"],"checks-guard":["pr_full"],"checks-guard-2":["pr_full"],"checks-guard-3":["pr_full"],"checks-guard-4":["pr_full"],"checks-guard-progress":["pr_full"],"checks-fixtureless":["pr_full"],"checks-shoot":["pr_full"],"checks-waiting-page":["pr_full"],"pointer-windows":["pr_full"],"checks-windows":["pr_full"],"checks-mutate-guard":["pr_full"],"checks-mutate-guard-b":["pr_full"],"checks-mutate-guard-c":["pr_full"],"checks-mutate-guard-d":["pr_full"],"checks-mutate-guard-e":["pr_full"],"checks-mutate-guard-f":["pr_full"],"checks-mutate-guard-g":["pr_full"],"checks-mutate-guard-h":["pr_full"],"mutation-report":["pr_full"],"checks-windows-guard":["pr_full"],"checks-windows-guard-6":["pr_full"],"checks-windows-merge":["pr_full"],"checks-windows-merge-state":["pr_full"],"checks-windows-merge-reads":["pr_full"],"checks-windows-rest":["pr_full"],"checks-windows-rest-2":["pr_full"],"checks-windows-rest-3":["pr_full"],"checks-windows-rest-4":["pr_full"],"checks-windows-rest-5":["pr_full"],"checks-windows-rest-6":["pr_full"],"checks-windows-rest-7":["pr_full"],"checks-windows-rest-8":["pr_full"],"checks-windows-rest-9":["pr_full"],"checks-windows-sweep":["pr_full"],"checks-windows-sweep-2":["pr_full"]}'
 
   # Marks a pull request run that started the fast form (scope's pr_full is false): the merge tool reads this job's check row as
   # "this head had no full run" (merge/merge.py QUEUE_DEFERRED_JOB). A docs-only scope also skips suite jobs, but with pr_full true, so it never runs this job.
@@ -5715,6 +5781,8 @@ jobs:
       - checks-windows-guard-5
       - checks-windows-guard-6
       - checks-windows-merge
+      - checks-windows-merge-state
+      - checks-windows-merge-reads
       - checks-windows-merge-2
       - checks-windows-merge-3
       - checks-windows-merge-4
