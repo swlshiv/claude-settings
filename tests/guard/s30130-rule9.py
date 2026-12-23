@@ -487,75 +487,118 @@ def merge_import_exits_case():
     return True, "a merge tool that exits at import denies the merge: " + reason[:80]
 
 
-def guard_merge_read_timeout():
-    """MERGE_READ_TIMEOUT of the guard under test, parsed from the guard_merge.py beside it (an import
-    would run the module). None when the file or the assignment is not there or is not a plain number."""
-    path = os.path.join(os.path.dirname(os.path.realpath(GUARD)), "guard_merge.py")
-    try:
-        with open(path, encoding="utf-8") as handle:
-            tree = ast.parse(handle.read())
-    except (OSError, SyntaxError, ValueError):
-        return None
-    for node in tree.body:
-        if (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "MERGE_READ_TIMEOUT" for t in node.targets)
-                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, (int, float))
-                and not isinstance(node.value.value, bool)):
-            return float(node.value.value)
-    return None
-
-
 def merge_hang_timeout_case():
-    """A `gh` that never answers must still end in a deny, and that deny must not depend on the
-    hook's timeout being outlived first.
-
-    The "denies as unknown" half holds on every OS: THAT is the subject (git-wait-for-required-
-    checks), and this is pinned everywhere.
-
-    The wall-time half -- the read must finish well inside the guard hook's timeout -- is bounded in two
-    parts. The read ends within MERGE_READ_TIMEOUT (read from the guard under test) plus
-    HANG_MARGIN_S, so a read that outlives its own budget fails. And that budget plus its margin
-    stays under HANG_CEILING_S, on every OS, so a bound that follows the constant cannot bless a
-    budget that nears the hook's timeout. The first part is asserted on POSIX only. On
-    Windows, GHHANG is a `.cmd` fake, and subprocess.run's kill on timeout only reaches the
-    cmd.exe it directly spawned, never the
-    ping it wraps for the wait -- Windows hands that ping an inherited duplicate of the real
-    captured pipe regardless of its own `>nul 2>&1` redirection, so communicate() blocks until
-    ping's FULL configured wait elapses, not until the kill. That is a fixture artifact of
-    faking `gh` as a batch file on this one platform, not a fact about guard.py or merge.py: a
-    real `gh.exe` is a single process, killed cleanly (confirmed directly against `ping.exe`
-    itself: a bare, unwrapped call is killed at the nominal timeout, not its full duration). No
-    `.cmd` fake can be killed on time here, so there is nothing truthful left to assert for wall
-    time on Windows; skip it there, loudly, rather than fake a shorter wait or a looser bound.
-    """
-    budget = guard_merge_read_timeout()
-    if budget is None:
-        return False, "MERGE_READ_TIMEOUT cannot be read as a number from the guard_merge.py beside the guard under test"
-    bound = budget + HANG_MARGIN_S
-    if bound > HANG_CEILING_S:   # no run: a read budget this long is not inside the hook's timeout, whatever the fake does
-        return False, ("MERGE_READ_TIMEOUT %gs plus %gs of margin is over %gs: a hung gh could outlive the hook's timeout"
-                       % (budget, HANG_MARGIN_S, HANG_CEILING_S))
-    started = time.time()
+    """A `gh` silent past the hook's silence window is stopped, and the merge is refused as unknown (git-wait-for-required-checks).
+    The guard copy's window is 1 s (section 16449) and the fake answers green after 4.5 s of silence, so a guard that waits
+    for the answer allows the merge. The verdict carries the claim: no clock is read."""
+    # copy-of: hooks/test_guard.py: add() builds this case and registers it; this check calls decide() on its own.
     got, reason = decide({
-        "raw": None, "tool": "Bash", "cwd": NOGIT, "session": None,
-        "env_path": GHHANG + os.pathsep + PY_PATH, "config": MERGECFG,
+        "raw": None, "tool": "Bash", "cwd": NOGIT, "session": None, "guard": RPR_SHORT_WINDOW_GUARD,
+        "env_path": GHHANG + os.pathsep + GIT_PATH + os.pathsep + PY_PATH, "config": MERGECFG,
         "tool_input": {"command": "gh pr merge 12 --squash"},
     })
-    elapsed = time.time() - started
-    problems = []
     if got != "deny":
-        problems.append("expected deny, got %s" % got)
-    elif "could not run" not in reason:
-        problems.append("expected the could-not-run reason, got %r" % reason[:120])
-    if os.name != "nt" and elapsed >= bound:
-        problems.append("the judgement took %.1fs, at or past the %gs bound (MERGE_READ_TIMEOUT %gs plus %gs)"
-                        % (elapsed, bound, budget, HANG_MARGIN_S))
-    if problems:
-        return False, "; ".join(problems)
-    note = ("denied as unknown in %.1fs; the wall-time bound is skipped on Windows, a `.cmd` "
-            "fake gh cannot be killed on time here (see this case's docstring)" % elapsed
-            if os.name == "nt" else
-            "denied as unknown in %.1fs, inside the %gs bound and the command-hook-timeout row" % (elapsed, bound))
-    return True, note
+        return False, "a gh silent past the window was waited for: expected deny, got %s" % got
+    if "could not run" not in reason:
+        return False, "expected the could-not-run reason, got %r" % reason[:120]
+    return True, "a gh silent past the window was stopped and denied as unknown"
+
+
+# Inside a hook the merge tool the guard loads takes the hook's ways: its ancestry reads stop at the hook's silence window, and it
+# retries nothing. Both are judged on the guard's own load (merge_module), with a plain load of the same file as the control.
+def _plain_merge_load(path):
+    """merge.py at `path`, loaded as a process outside a hook loads it: no guard sets anything on it."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("merge_tool_outside_a_hook", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def hook_ancestry_window_case():
+    """A hook's `ancestor` and `ancestry` read stops at the row hook-read-silence-seconds, not at the 600 s of a lint step. The row
+    is patched to 7, so a window that does not come from the row is told apart. git_reads is not run: the case reads the `hang` it gets."""
+    import limits as _hw_limits
+    row, want = "hook-read-silence-seconds", 7
+    real = _hw_limits.limit
+    real(row)  # scope: a renamed row raises here
+    seen = []
+
+    def read(*answer):
+        def record(cwd, base, tip, hang=None):
+            seen.append(git_reads_used.silence_window() if hang is None else hang)
+            return answer[0]
+        return record
+
+    with mock.patch.object(_hw_limits, "limit", lambda name, *a: want if name == row else real(name, *a)):
+        tool = _load_guard_merge().merge_module()
+        if tool is None:
+            return False, "scope: the guard loaded no merge tool"
+        git_reads_used = sys.modules["git_reads"]
+        with mock.patch.object(git_reads_used, "branch_is_ancestor", read(None)), \
+                mock.patch.object(git_reads_used, "branch_ancestry", read((None, "x"))):
+            tool.ancestor(ROOT, "tip", "base")
+            tool.ancestry(ROOT, "tip", "base")
+            hooked, seen[:] = list(seen), []
+            _plain_merge_load(tool.__file__).ancestor(ROOT, "tip", "base")
+    if seen != [tool._nowindow.HANG_SECONDS_DEFAULT]:
+        return False, "control: a load outside a hook read ancestry with the window %r, want the default stop" % (seen,)
+    if hooked != [want, want]:
+        return False, "a hook's ancestor and ancestry reads took the windows %r, want the row's %d for both" % (hooked, want)
+    return True, "both ancestry reads of a hook took the row's window"
+
+
+def hook_reads_retry_nothing_case():
+    """A network error in a read of the guard's merge tool is one gh call: no retry and no wait, with no deadline around the read.
+    Both retry sites a hook reaches are read: Host.gh and host_default_branch."""
+    tool = _load_guard_merge().merge_module()
+    if tool is None:
+        return False, "scope: the guard loaded no merge tool"
+
+    def calls_of(module, said="error connecting to api.github.com"):
+        calls = []
+
+        def down(args, **kwargs):
+            calls.append(args)
+            return 1, said
+        counts = []
+        with mock.patch.object(module, "sh", down), mock.patch.object(module.time, "sleep", lambda seconds: None):
+            host = module.Host(repo="o/r", cwd=ROOT)
+            host.pause = lambda seconds: None
+            for read in (lambda: host.gh(["api", "repos/o/r/pulls/12"]), lambda: module.host_default_branch(ROOT)):
+                del calls[:]
+                try:
+                    read()
+                except module.Stop:  # NetStop is a Stop
+                    pass
+                counts.append(len(calls))
+        return counts
+
+    outside = calls_of(_plain_merge_load(tool.__file__))
+    if min(outside) < 2:
+        return False, "control: outside a hook a network error made %r calls, want a retry at each site" % (outside,)
+    inside = calls_of(tool)
+    if inside != [1, 1]:
+        return False, "inside a hook a network error made %r gh calls at Host.gh and host_default_branch, want 1 at each" % (inside,)
+    limited = "gh: API rate limit exceeded for user ID 1. (HTTP 403)"
+    waited = calls_of(tool, limited)
+    if waited != [1, 1]:
+        return False, "inside a hook a rate limit made %r gh calls at the two sites, want 1 at each" % (waited,)
+    with tool.patient_reads():
+        patient = calls_of(tool, limited)
+    if min(patient) < 2:
+        return False, "control: patient reads made %r gh calls on a rate limit, want a retry at each site" % (patient,)
+    seen = []
+    with mock.patch.dict(tool.main_run_judged.__globals__,
+                         {"main_run_verdict": lambda host, sha: seen.append(tool.no_retry()) or ("x", "x")}):
+        tool.main_run_judged("a" * 40, ROOT, host=tool.Host(repo="o/r", cwd=ROOT), ignore=[])
+    if seen != [False]:
+        return False, "the CI watch's verdict reads (main_run_judged) are not patient: no_retry read %r" % (seen,)
+    return True, "inside a hook each site made one gh call, the CI watch's verdict reads retry; outside, %r" % (outside,)
+
+
+LOG_CHECKS_EXTRA.append(("merge-checks: a hook's ancestry reads stop at the hook's silence window", hook_ancestry_window_case))
+LOG_CHECKS_EXTRA.append(("merge-checks: inside a hook the merge tool retries no network error", hook_reads_retry_nothing_case))
 
 
 def carried(fragment, reason):
