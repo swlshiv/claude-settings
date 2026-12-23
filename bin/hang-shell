@@ -51,6 +51,14 @@ def main(args):
     script = args[-1]
     argv = command(args[0] if len(args) == 2 else None, script)
     argv[0] = _nowindow.resolve_program(argv[0])
+    # Probe only: run the step under strace. The variable is popped, so a test that starts this file starts no tracer inside the tracer.
+    traced = os.environ.pop("TRACE_READS_DIR", None)
+    if traced and os.path.exists("/usr/bin/strace") and os.path.exists(traced + "/tracked"):
+        root, name = os.environ["GITHUB_WORKSPACE"], "%s/out/%d" % (traced, time.time_ns())
+        with open(script, "rb") as src, open(name + ".sh", "wb") as dst:
+            dst.write(src.read())
+        argv = ["/usr/bin/strace", "-f", "--seccomp-bpf", "-qq", "-y", "-s", "200", "-e", "trace=%file,getdents64", "-e", "signal=none", "-o",
+                "|exec python3 -I %s/.github/trace/filter.py %s %s/tracked %s.json %s.sh" % (root, root, traced, name, name), *argv]
     hang = verdict.hang_seconds() if "VERDICT_HANG_SECONDS" in os.environ else _nowindow.HANG_SECONDS_DEFAULT
     if hang:
         _nowindow.warm_job_api()
