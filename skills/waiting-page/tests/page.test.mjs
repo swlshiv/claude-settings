@@ -13003,7 +13003,7 @@ const ACT_PULLS = [
 ];
 const ACT_ROWS = [
   { number: 7, act: "lane round 2", owner: "lane", ageHours: 3, red: false, blockedOn: null },
-  { number: 8, act: "batch", owner: "batch runner", ageHours: 48, red: true, blockedOn: null },
+  { number: 8, act: "batch", owner: "author", ageHours: 48, red: true, blockedOn: null },
   { number: 9, act: "lane round 1", owner: "lane", ageHours: 2, red: false, blockedOn: null },
 ];
 const actsOver = () => ({ pulls: ACT_PULLS, ledger: { readAt: new Date().toISOString(), rows: ACT_ROWS } });
@@ -13021,7 +13021,7 @@ test("the Status tab shows each open pull request's act, owner and age in the mo
   assert.match(seven, /owner lane/, "the row of #7 shows no owner 'lane': " + seven);
   assert.match(seven, /waited 3 hours/, "the row of #7 shows no age 'waited 3 hours': " + seven);
   assert.match(eight, /batch/, "the row of #8 shows no act 'batch': " + eight);
-  assert.match(eight, /owner batch runner/, "the row of #8 shows no owner 'batch runner': " + eight);
+  assert.match(eight, /owner author/, "the row of #8 shows no owner 'author': " + eight);
   assert.match(eight, /waited 2 days/, "the row of #8 shows no age 'waited 2 days': " + eight);
 });
 
@@ -13129,7 +13129,7 @@ test("the Open pull requests heading counts each owner's pull requests", async (
   assert.equal(await heading.count(), 1, "scope: the Status tab has no Open pull requests heading");
   const text = (await heading.textContent()).replace(/\s+/g, " ");
   assert.ok(countedAs(text, "lane", 2), "the Open pull requests heading does not count 2 lane pull requests: " + text);
-  assert.ok(countedAs(text, "batch runner", 1), "the Open pull requests heading does not count 1 batch runner pull request: " + text);
+  assert.ok(countedAs(text, "author", 1), "the Open pull requests heading does not count 1 author pull request: " + text);
 });
 
 test("the Live work header shows when the acts were read", async (t) => {
@@ -13160,15 +13160,15 @@ async function openRoadmap(t, html) {
 test("the roadmap page and this page draw one open pull request's act row with the same text", async (t) => {
   const over = {
     pulls: [{ number: 8, title: "Pull eight", branch: "feat-eight" }],
-    ledger: { readAt: new Date().toISOString(), rows: [{ number: 8, act: "batch", owner: "batch runner", ageHours: 30, red: true, blockedOn: null }] },
+    ledger: { readAt: new Date().toISOString(), rows: [{ number: 8, act: "batch", owner: "author", ageHours: 30, red: true, blockedOn: null }] },
   };
   const waiting = await liveStatus(t, over); if (!waiting) return;
   const plan = await openRoadmap(t, builtRoadmapHtml(liveFile(over))); if (!plan) return;
   assert.equal(await actRow(waiting, "Pull eight").count(), 1, "scope: this page draws no row for open pull request #8");
   assert.equal(await plan.locator("#live li", { hasText: "Pull eight" }).count(), 1, "scope: the roadmap page draws no row for open pull request #8");
   const here = await rowText(actRow(waiting, "Pull eight")), there = await rowText(plan.locator("#live li", { hasText: "Pull eight" }));
-  assert.match(here, /batch runner/, "this page's row for #8 shows no act owner: " + here);
-  assert.match(there, /batch runner/, "the roadmap page's row for #8 shows no act owner: " + there);
+  assert.match(here, /owner author/, "this page's row for #8 shows no act owner: " + here);
+  assert.match(there, /owner author/, "the roadmap page's row for #8 shows no act owner: " + there);
   assert.equal(there, here, "the roadmap page and this page draw #8's row with different text:\n  roadmap: " + there + "\n  waiting: " + here);
 });
 

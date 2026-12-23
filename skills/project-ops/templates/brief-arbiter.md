@@ -15,7 +15,7 @@ Limits:
 - It starts only read-only agents (Explore, refuter), to gather evidence.
 - It runs its `arbiter session` row (decision `agent-model-cap`, the model per role). It grants no Opus to any agent.
 - Its grants and rulings reach its own repo only.
-- Batch checks go to the batch runner, not to it.
+- Batch checks are not its job.
 - It compacts in place. It is not replaced in routine use.
 
 ## Files

@@ -27,7 +27,7 @@ from git_reads import github_repo, origin_slug  # the one home of a checkout's G
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, LEAVE_THE_MERGE, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -3025,11 +3025,10 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 
 
 # ---- merge --role: the role is read from this session's own get_session record
-ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
-LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/lease.py, the one home of the hat names)
+ROLE_TIERS = ("lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by the checkout being on one of that step's lane branches (_lane_branch_proves)
 # copy-of: merge/merge.py: the guard loads the merge tool only on the paths that need it, never for one constant at import
-STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges through the merge tool
+STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session merges through the merge tool
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_BRANCH_PREFIX = lane_head_refs("")[1]  # `lane/`, from the one home of the head refs; a bare slug branch is no proof of a lane
 STEP_LEASE_PREFIX = step_lease_name("")  # the name prefix of a lane's step lease (hooks/shared_names.py, the one home)
@@ -3037,10 +3036,9 @@ LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge 
 ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
     "merge-role-proof: this session does not prove the merge role it claims. "
-    "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
+    "Only a lane records a role. The merge tool reads any other right to merge by itself. "
     "A lane proves its role by its checkout: be on the lane's own branch, `lane/<slug>` for step <slug> (create it when it does not exist, else switch to it), in a claude-settings checkout, "
-    "name that step with --step, then retry; or post the review log on the PR for your branch and, once the review passes, message the active batch runner "
-    "(list_sessions, tag cs-build:batch-runner, same cs-repo, names the runner; get_session on a listed session shows its tags). "
+    "name that step with --step, then retry; or post the review log on the PR for your branch. Once the review passes: " + LEAVE_THE_MERGE + " "
     "(ruling own-998-b-lane-branch-proof, a lane proves itself by its branch)"
 )
 
@@ -3243,18 +3241,15 @@ def _lane_branch_proves(step, root):
 
 
 def _lease_names_for(role: str):
-    """The lease names whose live hold by this session proves the merge role `role`: the batch runner's lease alone for the batch role (the
-    one lease that proves the batch merge), any role lease for the standing role (the STANDING_HOLDERS leases and the batch runner's;
-    ruling 96b), none for any other role. The confirm lease arm reads the standing role's names (ruling 992a), since merge.py judges all four."""
-    if role == LEASE_BATCH:
-        return (LEASE_BATCH,)
-    return STANDING_HOLDERS + (LEASE_BATCH,) if role == STANDING_ROLE else ()
+    """The lease names whose live hold by this session proves the merge role `role`: any lease of STANDING_HOLDERS for the standing role
+    (ruling 96b), none for any other role. The confirm lease arm reads the standing role's names (ruling 992a)."""
+    return STANDING_HOLDERS if role == STANDING_ROLE else ()
 
 
 def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     """Return the matched call when a segment runs the merge tool with a role the own record does not prove, else ''. Fails closed inside the
     clause: any error in the reads is a refusal, because the allow rule has no classifier behind it and the guard-wide crash path fails open.
-    Only the lane role is recorded now (ruling 992a): a batch runner's or a standing session's role is the hat lease it holds, which merge/merge.py
+    Only the lane role is recorded now (ruling 992a): a standing session's role is the hat lease it holds, which merge/merge.py
     reads, so the role flag is refused for every other tier whatever tag or lease the session has. A lane's call is proved by its checkout (ruling
     own-998-b-lane-branch-proof): a cloud session with an id whose checkout is on one of the lane branches of its --step, in LANE_MERGE_REPO
     (_lane_branch_proves). The checkout is the one the call acts in, read as _unproved_confirm reads it: the directory in force where the segment runs
@@ -3290,8 +3285,7 @@ REPO_REASON = (
     "A cloud merge is allowed only from a checkout that proves the session: a lane's own branch (`lane/<slug>` for step <slug>) in a claude-settings checkout, "
     "or a checkout whose origin holds a live hat lease of this session (the lease tool takes it by hand). A tag of the session's record proves nothing. "
     "If this session is a lane: be on its lane branch `lane/<slug>` in the checkout the merge acts in (create it when it does not exist, else switch to it), then retry. "
-    "Otherwise hand the pull request to a batch runner "
-    "(list_sessions, tag cs-build:batch-runner). "
+    "Otherwise: " + LEAVE_THE_MERGE + " "
     "(decision merge-confirm-repo, a cloud merge acts only from a checkout that proves the session)"
 )
 
@@ -3357,7 +3351,7 @@ def repo_proof_hit(stripped: str, cwd: str, transcript: str, session_id: str = "
     else one parse; the lane arm adds one origin read and one `symbolic-ref` (and one small read of the lane role file when the call names no --role), and the lease arm one lease read.
     `transcript` is kept for the callers' signature.
 
-    A local session is not judged here: its confirm is judged by the merge tool, from the batch-runner lease the session holds
+    A local session is not judged here, and the merge tool reads no merge role for it
     (merge.py read_merge_record).
 
     A redirection (`2>&1`, `> run.log`) belongs to the shell, not to the merge tool, so the parser reads the segment without them
@@ -3416,7 +3410,7 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
                 step = ((module.lane_role_record() or {}).get("step") or "") if module is not None else ""
             if own_id and _lane_branch_proves(step, target):
                 continue
-            # The lease arm: a live lease of any standing hat or of the batch runner that this session holds on the origin of the target checkout proves the
+            # The lease arm: a live lease of any standing hat that this session holds on the origin of the target checkout proves the
             # confirm (ruling 992a). No record is needed, and a set_session_tags call does not void it: a tag proves nothing.
             if own_id and _lease_proves(_lease_names_for(STANDING_ROLE), own_id, _checkout_top(target)):
                 continue
@@ -3429,7 +3423,7 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
 LANE_READY_REASON = (
     "merge-role-proof: this session's own record is a claude-settings lane's. A lane marks only its own pull request ready, once, "
     "through the merge tool: the tool's role flag with its own step, then the pull request number and the ready flag, on a pull request whose head is that step's branch. "
-    "Any other ready mark waits for the batch runner (list_sessions, tag cs-build:batch-runner, same cs-repo). "
+    "A lane makes no other ready mark. " + LEAVE_THE_MERGE + " "
     "(decision session-tiers, a session's role decides which merge acts it may run)"  # glossary-ok: session-tiers is the decision's file name
 )
 
@@ -3437,7 +3431,7 @@ LANE_READY_REASON = (
 def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
     """Return a label when a cloud session that is a claude-settings lane (_own_record_is_lane: the tags of its own newest get_session record, or the checkout `folder`
     shows it) runs the merge tool's ready mark, else ''. A call is let through only when it names the lane role and a --step, and the pull
-    request it names has a head that is one of lane_head_refs of that step (_lane_ready_own_pr). A batch runner, a lane of another repo or with no cs-repo tag, a session with another or no cs-build tag, and a
+    request it names has a head that is one of lane_head_refs of that step (_lane_ready_own_pr). A lane of another repo or with no cs-repo tag, a session with another or no cs-build tag, and a
     session with no readable record are not judged here: the repo proof
     (repo_proof_hit) still judges each. A script a wrapper hands on is read as a top-level call is (_nested_segments); one nested deeper
     than MERGE_NEST_DEPTH that holds the flag counts as a call. Cost: one parse per merge-tool segment, one transcript read when a ready flag is found,
@@ -3493,12 +3487,11 @@ def _own_step_lease_held(root) -> bool:
         return True
 
 
-def _checkout_is_lane(folder: str, own_id: str, read_lease: bool = True) -> bool:
+def _checkout_is_lane(folder: str, read_lease: bool = True) -> bool:
     """True when the checkout at `folder` shows this session is a claude-settings lane, whatever its record's tags say: its origin is LANE_MERGE_REPO and one of three holds.
-    The branch is `lane/<x>`, unless this session holds the batch runner's lease (_lease_proves: a batch runner is no lane); or the lane role file's step proves by
+    The branch is `lane/<x>`; or the lane role file's step proves by
     _lane_branch_proves (the step is the file's, never the branch name's); or the session holds a step lease (_own_step_lease_held), read last and only when `read_lease`.
-    No folder, no checkout (no `.git` above it), no GitHub origin and another repo are False; a checkout whose origin git cannot name is True (_lease_checkout). Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`; the merge tool loads only when the lane role file exists; a `lane/` branch adds
-    one batch lease read; a lease read adds one `ls-remote`. A lease read that fails is True."""
+    No folder, no checkout (no `.git` above it), no GitHub origin and another repo are False; a checkout whose origin git cannot name is True (_lease_checkout). Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`; the merge tool loads only when the lane role file exists; a lease read adds one `ls-remote`. A lease read that fails is True."""
     try:
         root, repo = _lease_checkout(folder)   # the one reader of a checkout and its origin: it raises when git cannot name the origin
     except Exception:
@@ -3508,7 +3501,7 @@ def _checkout_is_lane(folder: str, own_id: str, read_lease: bool = True) -> bool
     if not repo or repo.lower() != LANE_MERGE_REPO.lower():
         return False
     branch = _lane_branch_of(root) or ""
-    if branch.startswith(LANE_BRANCH_PREFIX) and not _lease_proves((LEASE_BATCH,), own_id, root):
+    if branch.startswith(LANE_BRANCH_PREFIX):
         return True
     # The role file exists only in a session that was given a lane role; without it the merge tool's load (a heavy import) would find no step.
     module = merge_module() if os.path.isfile(merge_role_file()) else None
@@ -3534,7 +3527,7 @@ def _own_record_is_lane(transcript: str, folder: str = "", read_lease: bool = Tr
         return False
     if tags is not None and LANE_TAG in tags and _tags_name_lane_merge_repo(tags):
         return True
-    return bool(folder) and _checkout_is_lane(folder, own_id, read_lease)
+    return bool(folder) and _checkout_is_lane(folder, read_lease)
 
 
 _AGENT_REF = re.compile(r"\s*\[[^\]]*\]\s*$")  # a SendMessage reply address ends in ` [ref]`; the bare id is what stays
@@ -4317,7 +4310,7 @@ ARCHIVE_SELF_REASON = (
 )
 ARCHIVE_NO_PR_REASON = (
     "a branch of the lane is ahead of its repo's default branch and has no pull request that covers it, so closing "
-    "the lane now strands that work. Either open a pull request for that branch and hand it to the batch runner, or "
+    "the lane now strands that work. Either open a pull request for that branch, or "
     "push an archive copy of it under archive/, then retry. If the branch was archived under another name, push one "
     "more copy under the stranded branch's own name, archive/<branch> (archive/<branch>-<n> when that is taken), at the branch tip, then retry. "
     + ARCHIVE_CITE
@@ -4635,7 +4628,7 @@ ARCHIVE_DESKTOP_OPEN_REASON = (
 )
 ARCHIVE_DESKTOP_NO_PR_REASON = (
     "a branch of the lane has no pull request on its desktop record and is not shown to be in origin/main, so closing "
-    "the lane now can strand that work. Open a pull request for that branch and hand it to the batch runner. Once it has "
+    "the lane now can strand that work. Open a pull request for that branch. Once it has "
     "merged or closed, run get_session on the target again and retry. If the branch's work is already on main, or it has "
     "no commit of its own, run git fetch origin in the lane's worktree, then retry. An archive copy, under another name "
     "or under the stranded branch's own name, does not clear this refusal: the guard compares only the local branch with "
