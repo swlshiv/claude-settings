@@ -1037,8 +1037,8 @@ def short_run_off(raw):
 def condition_problem(name, st):
     """None when run step `st` of job `name` ends in the condition: `(E) && RECORDS_ONLY_CONDITION`, `success() && RECORDS_ONLY_CONDITION`
     (no if:), or RECORDS_ONLY_CONDITION alone (a step that reads no scope flag). checks' keep-running guard comes off first
-    (keep_running_off), since a checks step carries it. Else the problem, named."""
-    raw = drop_suites_term(unwrap(keep_running_off(st.get("if")) if name == CHECKS_JOB else st.get("if")))  # a suite step's term is last
+    (keep_running_off), since a checks step carries it, and so does a step of checks-9, cut from checks. Else the problem, named."""
+    raw = drop_suites_term(unwrap(keep_running_off(st.get("if")) if name in (CHECKS_JOB, "checks-9") else st.get("if")))  # a suite step's term is last
     if raw in (RECORDS_ONLY_CONDITION, f"success() && {RECORDS_ONLY_CONDITION}") or re.fullmatch(rf"\(.+\) && {re.escape(RECORDS_ONLY_CONDITION)}", raw or ""):
         return None
     return f"{name} / {st.get('name') or st.get('run')}: the if: does not end in the records-only condition: {raw!r}"
@@ -1423,11 +1423,12 @@ def hardening_problems(text):
         problems.append(f"MERGE_TESTS appears {n} times in checks.yml, in {merge_homes}, want 1 in checks-windows-merge (the slice's env)")
     # A shard value outside a full step's own env (job, workflow or $GITHUB_ENV) would cut that suite's cases in every run.
     # The Linux shard steps (each LINUX_SHARDED command) and the Windows sharded family steps are homes too: each sets its own MERGE_SHARD in its env.
-    for var in SHARD_VAR.values():
+    for var in (*SHARD_VAR.values(), "REPORT_GUARD_SHARD"):
         homes = sum(1 for j in all_jobs(text).values() for st in j["steps"]
                     if isinstance(st.get("env"), dict) and var in st["env"]
                     and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS))
-        mentions = sum(strip_comment(line).count(var) for line in text.splitlines())  # a comment that names the var is no home
+        # The whole name only: REPORT_GUARD_SHARD holds GUARD_SHARD. A comment that names the var is no home.
+        mentions = sum(len(re.findall(rf"(?<!\w){var}(?!\w)", strip_comment(line))) for line in text.splitlines())
         if mentions != homes:
             problems.append(f"{var} appears {mentions} times in checks.yml, want {homes} (once per shard step's env)")
     for name, job in windows_jobs(text).items():
@@ -1938,7 +1939,7 @@ class WindowsSplit(unittest.TestCase):
         self.assertEqual(checks_run_problems(self.text), [])
         # The other lint family jobs (checks-2, checks-3) need scope and run on the same condition, each read with its own delta
         # clauses off (delta_off names the job's clauses). Named failure: a family job's if lets it run on a failed scope or on the
-        # records-only skip. checks-3 carries the comment-delta clause, so this reading is what covers its if.
+        # records-only skip. A job that carries the comment-delta clause has its if covered by this reading.
         for job in LINT_FAMILY:
             if job == CHECKS_JOB:
                 continue
@@ -2507,6 +2508,7 @@ class StepConservation(unittest.TestCase):
 # dropped test file, but no other read names a dropped check step: merge.lintJobs and merge.readyChecks are edited by the same
 # change as checks.yml, so they cannot be the source. Keyed by (old job, the job its tail moves to).
 LINT_CHECK_STEPS = {
+    # copy-of: .github/workflows/checks.yml: the step names as they stood before the cuts; lint_check_step_problems reads them against the workflow, so a dropped step goes red, which a list read from the workflow cannot do
     ("checks", "checks-9"): (
         "Workflow supply-chain audit (zizmor)", "Code-check tools", "Code check", "Plan refuter line", "Artifact cite check",
         "Layout readers hold no record path", "Glossary homes and avoided names", "Retired names, one word per meaning",
@@ -2519,6 +2521,7 @@ LINT_CHECK_STEPS = {
         "Decisions on a concept page", "Record slug length", "Cost line pins", "Prompt rule-id lint", "Mutant anchor census",
     ),
     ("checks-2", "checks-10"): ("Map check",),
+    # copy-of: .github/workflows/checks.yml: the step names as they stood before the cuts; lint_check_step_problems reads them against the workflow, so a dropped step goes red, which a list read from the workflow cannot do
     ("checks-3", "checks-11"): (
         "Rule mechanization audit", "all-jobs-passed job list check", "Tests set config check", "Time-pinned new-finding check",
         "Hook stub check", "Cut list check", "Hook dup-name check",
@@ -2553,6 +2556,8 @@ class LintToolSplit(unittest.TestCase):
         ("checks-8", "Scope detector fixture suite", "checks-13", "Touched-test selector fixture suite"),
         ("checks-5", "Job runner fixture suite (bin/ci-job)", "checks-14", "Compliance probes fixture suite"),
     )
+    # New jobs that took their old job's only comment lint: they keep the comment-delta clause, and the old job has none.
+    DELTA_MOVES = ("checks-11",)
     # checks-10 runs the zero-case runs suite, which needs the pinned tsc on PATH, as checks-2 sets it up
     TSC_STEP_LINES = ("          npm ci --ignore-scripts --prefix actions/code-check/tools\n",
                       '          echo "$PWD/actions/code-check/tools/node_modules/.bin" >> "$GITHUB_PATH"\n')
@@ -2563,7 +2568,7 @@ class LintToolSplit(unittest.TestCase):
         self.assertEqual(lint_check_step_problems(text), [])
 
     def test_each_late_cut_moves_the_tail_of_its_old_job_to_a_new_job_set_up_alike(self):
-        from all_jobs_passed_rules import COMMENT_DELTA_JOBS  # imported here: all_jobs_passed_rules imports this module
+        from all_jobs_passed_rules import COMMENT_DELTA_CLAUSE, COMMENT_DELTA_JOBS  # imported here: all_jobs_passed_rules imports this module
         with open(CHECKS, encoding="utf-8") as f:
             text = f.read()
         jobs = all_jobs(text)
@@ -2576,12 +2581,17 @@ class LintToolSplit(unittest.TestCase):
                 self.assertIn(new, jobs, f"{new} is not a job of checks.yml")
                 self.assertEqual(named(old)[-1:], [last], f"{old} does not end at the cut")
                 self.assertEqual(named(new)[:1], [first], f"{new} does not start at the cut")
+                moved = new in self.DELTA_MOVES
                 for key in ("os", "if", "needs"):
-                    self.assertEqual(jobs[new][key], jobs[old][key], f"{new} has another {key} than {old}")
+                    want = jobs[new][key]
+                    if moved and key == "if":
+                        want = want.replace(f"({RECORDS_ONLY_CONDITION} || {COMMENT_DELTA_CLAUSE})", RECORDS_ONLY_CONDITION)
+                    self.assertEqual(jobs[old][key], want, f"{old} has another {key} than the cut to {new} gives it")
                 self.assertEqual(jobs[new]["steps"][:2], jobs[old]["steps"][:2], f"{new} has another checkout or setup-python than {old}")
                 self.assertIn(f"\n          job: {new}\n", job_block(text, new), f"{new} has no wake step that names it")
-                self.assertEqual(new in COMMENT_DELTA_JOBS, old in COMMENT_DELTA_JOBS,
-                                 f"COMMENT_DELTA_JOBS holds one of {old} and {new}, not both")
+                self.assertEqual((old in COMMENT_DELTA_JOBS, new in COMMENT_DELTA_JOBS),
+                                 (False, True) if moved else (new in COMMENT_DELTA_JOBS,) * 2,
+                                 f"COMMENT_DELTA_JOBS does not hold {old} and {new} as the cut gives them")
                 if new == "checks-10":
                     for line in self.TSC_STEP_LINES:
                         self.assertIn(line, job_block(text, new), "checks-10 does not put the pinned tsc on PATH")
@@ -2686,6 +2696,8 @@ class SplitJobs(unittest.TestCase):
         self.assertEqual(hardening_problems(self.text), [])
         self.assertEqual(condition_problems(self.text), [], "a run step does not carry the records-only condition the spec gives it")
         self.assertTrue([p for p in hardening_problems(leak) if "GUARD_SHARD appears" in p])
+        report_leak = self.text.replace("    steps:\n", "    env:\n      REPORT_GUARD_SHARD: 1/2\n    steps:\n", 1)
+        self.assertTrue([p for p in hardening_problems(report_leak) if p.startswith("REPORT_GUARD_SHARD appears")])
 
     def test_checker_sees_the_linux_split_defects(self):
         rows = [(c, doc_suite_scope(i, c.split()[-1]), s, {}) for c, (i, s) in LINUX_SUITES.items()]  # each row's if: as CI writes it
