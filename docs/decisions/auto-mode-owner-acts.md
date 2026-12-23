@@ -80,7 +80,7 @@ Owner, 2026-11-07 13:27 CST, typed in lane session relayed-yes-allow: `go runner
 
 Coordinator, 2026-11-08 12:55 CST: in a session that recorded the batch-runner role, the merge tool refuses `merge <pr> --confirm` with no `--head`. The batch runner merges the head its CI ran on. The coordinator names that head in every merge go.
 
-Departs from: main, which lets `--confirm` through with no `--head`. Now a session that recorded the batch-runner role must pass `--head`.
+Departs from: main, which lets `--confirm` through with no `--head`. Now a session with a merge role (lane or standing) must pass `--head`.
 
 The entry quoted the `--head <sha>` form: `~/.claude/bin/merge <pr> --confirm --head <sha>`.
 
