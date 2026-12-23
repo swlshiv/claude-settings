@@ -5,8 +5,8 @@
  "phase": "next",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-22T04:09:48-06:00",
+ "updatedAt": "2026-12-23T00:46:25-06:00",
  "why": "PR 5256 (narrow the test run for a data-file change) is an open draft held on the owner's drop-or-keep answer (card 1226).",
- "note": "Waits on card 1226. The CI and tests session asks in its chat.",
+ "note": "Waits on card 1226. The CI and tests session asks in its chat. PR 5256 passed to local_d8ecd140 (step test-map-design). Owner, 00:45 CST Dec 23 (relayed): \"just pass it on to the 'shard the windows draft test job - c1' session and disown it yourself\". He did not say drop or keep.",
  "source": "CI and tests session message to triage, 04:09 CST Dec 22."
 }
