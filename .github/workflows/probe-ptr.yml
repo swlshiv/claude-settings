@@ -1,0 +1,22 @@
+name: Probe ptr keep
+on:
+  push:
+    branches: [probe-ptr-keep]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+        side: [new, old]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - if: matrix.side == 'old'
+        run: git checkout origin/main -- hooks/test_install_src.sh
+      - run: sh hooks/test_install_src.sh ptr_keep
