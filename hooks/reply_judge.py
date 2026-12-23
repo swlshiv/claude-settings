@@ -878,7 +878,10 @@ def prompt_text(entry):
     """The text of a prompt entry, or None for any other entry (a tool result is not a prompt)."""
     attached = entry.get("attachment") or {}
     if attached.get("type") == "queued_command":  # a prompt or wake taken in mid-turn
-        return str(attached.get("prompt") or "")
+        prompt = attached.get("prompt")
+        if isinstance(prompt, list):
+            return "\n".join(str(b.get("text") or "") for b in prompt if isinstance(b, dict))
+        return str(prompt or "")
     if entry.get("type") == "queue-operation":
         return str(entry.get("content") or "") if entry.get("operation") == "enqueue" else None
     if entry.get("type") != "user" or entry.get("isSidechain"):
@@ -893,20 +896,30 @@ def prompt_text(entry):
 
 
 def sent_prompt(entry, text):
-    """True for a prompt a person or a peer session sent. Everything the app or a hook puts in as a prompt is not: a
-    fired check-in, a skill's text and an image note are `isMeta`, a compaction summary is marked, and a task notice or
-    another event opens with a tag."""
-    if entry.get("type") != "user":
+    """True for a prompt a person or a peer session sent, as its own turn or taken in mid-turn (`queued_command`).
+    Everything the app or a hook puts in as a prompt is not: a fired check-in, a skill's text and an image note are
+    `isMeta`, a compaction summary is marked, and a task notice or another event opens with a tag."""
+    attached = entry.get("attachment") or {}
+    if attached.get("type") == "queued_command":
+        source = attached
+    elif entry.get("type") == "user":
+        source = entry
+    else:
+        return False
+    if entry.get("isCompactSummary"):  # first: a summary may quote a peer message
         return False
     if "<cross-session-message" in text:
         return True
-    if entry.get("isMeta") or entry.get("isCompactSummary"):
+    if source.get("isMeta"):
         return False
-    if (entry.get("origin") or {}).get("kind") not in (None, "human"):
+    kind = (source.get("origin") or {}).get("kind")
+    if kind not in (None, "human"):
         return False
     body = APP_BLOCKS.sub("", text).strip()
-    return bool(body) and not body.startswith("Stop hook feedback") and (
-        not body.startswith("<") or body.startswith("<!--") or body.startswith("<pasted_content"))
+    if not body or body.startswith("Stop hook feedback"):
+        return False
+    # a typed slash command opens with a tag, and its origin says a person sent it
+    return kind == "human" or not body.startswith("<") or body.startswith("<!--") or body.startswith("<pasted_content")
 
 
 def wake_hold(hook, reply, size_at_start):

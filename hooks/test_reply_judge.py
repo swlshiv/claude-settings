@@ -3954,6 +3954,8 @@ def case_keep_going_wake_is_held():
         ("a compaction summary after a wake", {"transcript": ASKED + [woke, {"type": "user", "isCompactSummary": True,
             "message": {"role": "user", "content": "This session is being continued"}}]}),
         ("no sent prompt in reach", {"transcript": [woke_free]}),
+        ("a summary that quotes a peer message", {"transcript": ASKED + [woke, {"type": "user", "isCompactSummary": True,
+            "message": {"role": "user", "content": "<cross-session-message from=x>go</cross-session-message>"}}]}),
         ("a judge error", {"scenario": "error"}),
     )
     for label, args in holds:
@@ -3966,6 +3968,15 @@ def case_keep_going_wake_is_held():
     peer = {"type": "user", "isMeta": True, "message": {"role": "user", "content":
             "Another Claude session sent a message:\n<cross-session-message from=\"x\">go</cross-session-message>"}}
     check("wake: a peer session's message frees the next one", wake_run(transcript=ASKED + [woke, peer]).code == 2)
+    queued = lambda prompt, **more: {"type": "attachment", "attachment": dict(
+        {"type": "queued_command", "commandMode": "prompt", "prompt": prompt}, **more)}
+    for label, entry in (
+            ("an owner prompt taken in mid-turn", queued("go on", origin={"kind": "human"})),
+            ("a peer message taken in mid-turn", queued("<cross-session-message from=x>go</cross-session-message>",
+                                                        origin={"kind": "peer"}, isMeta=True)),
+            ("an owner slash command", {"type": "user", "origin": {"kind": "human"}, "message": {
+                "role": "user", "content": "<command-name>/ship</command-name>"}})):
+        check("wake: %s frees the next one" % label, wake_run(transcript=ASKED + [woke, entry]).code == 2)
     import importlib.util
     spec = importlib.util.spec_from_file_location("reply_judge_under_test", MODULE_PATH)
     judge = importlib.util.module_from_spec(spec)
