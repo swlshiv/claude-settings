@@ -138,6 +138,9 @@ TGT_QUOTED = [
     role_result("r1", tgt_tag(ROSTER_LANE) + "\n" + tgt_peer(ROSTER_LANE)),  # a file that was read
     tgt_peer("session_OTHERPEER01", body=tgt_tag(ROSTER_LANE) + "\n" + tgt_peer(ROSTER_LANE)),  # another peer's body
     tgt_peer(ROSTER_LANE, kind="task-notification"),  # an origin that is not a peer
+    tgt_peer(ROSTER_LANE).replace('"isMeta": true', '"isMeta": false'),  # a peer record without the harness's mark
+    tgt_queued(ROSTER_LANE).replace('"kind": "peer"', '"kind": "task-notification"'),  # the same two on a queued message
+    tgt_queued(ROSTER_LANE).replace('"isMeta": true', '"isMeta": false'),
     json.dumps({"type": "user", "isMeta": True, "origin": "peer", "message": {"role": "user", "content": "x"}}),
     tgt_peer(7),
     json.dumps([ROSTER_LANE]),
