@@ -102,10 +102,8 @@ A spawner is a session that starts its own agents. Each session role is a set of
   The merge grant covers the merge act only. Green CI, a fresh review and the net-value rule (a part with negative net value does not land) still apply.
   It compacts in routine use. When it hands over to a successor, it writes a role handoff note (`templates/role-handoff.md`) in the record branch's `handoffs/` folder.
   It runs `merge <pr> --confirm --head <sha>` on the integration PR while it is a draft, with the head
-  its CI ran on. That step rebuilds the
-  records page and pushes it. A repo that lists the page in `.gitignore` has none to push (claude-settings does: CI writes its page to the `pages` branch). When the draft run of the pushed head shows, the batch runner marks
-  the PR ready, so the branch is final at ready (claude-settings
-  record `records-index-at-merge`). Then it runs `--confirm --head <sha>` again to merge, with the head
+  its CI ran on. That step pushes nothing: CI writes the records page to the `pages` branch (claude-settings
+  record `records-index-at-merge`). The batch runner then marks the PR ready. Then it runs `--confirm --head <sha>` again to merge, with the head
   the ready run ran on. Batches overlap. Once
   batch N's ready run starts, the batch runner builds batch N+1 on N's head at ready, as a PR on
   the same base, and runs it. N may merge while N+1's run goes on, because N+1's head contains

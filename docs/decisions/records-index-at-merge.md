@@ -8,13 +8,7 @@ CI writes them to the orphan branch `pages` after each push to main. Each page n
 
 Main tracks no page with text. Claude-settings lists `docs/records.md` and `docs/catalog.md` in `.gitignore`. Each concept page keeps its title, hand text and `## Members` on main, with its generated block empty (owner ruling 111c, 2026-12-04 about 23:16 CST: move all three kinds off pull request branches now, at the price of the largest build, which reaches child repos). Owner, 2026-12-05 01:27 CST (ruling 108a): CI rebuilds after every merge to main, so the copy is behind main only for the few minutes CI takes.
 
-Owner, 2026-12-19 19:24 CST: child repos run the same job. Child repos mimic claude-settings' practices.
-
 Owner, 2026-12-19 19:24 CST, picking "Run the pages job: I build a shared action first, then change four files in each child repo", and typing: "This. Child repos are supposed to mimic claude-settings' practices". Child repos run the same job.
-
-Owner ruling 22e (2026-12-01 11:02 CST, typed "approved"): repair and keep the proof. The tool takes main's index, merges main in, rebuilds the index, and keeps the existing proof. Gain: no lost pass and no extra CI run. Lose: the repaired head has no CI run of its own; a clean merge of main already carries proof that way today.
-
-Owner, 2026-12-03 23:38 and 23:40 CST ("for sure approved" and "agreed"), and 2026-12-04 01:38 CST (question 88, Mac key 89e, approved "do both, in order. 89a lands now: the tool rebuilds all three pages during the ready pass, each proven, so misses stop this week").
 
 Owner, 2026-10-31 14:12 CDT, repeated 2026-11-01 20:51 CST: asked to stop the double CI run.
 
@@ -55,7 +49,7 @@ The picks inside those rulings are not the owner's words:
 - Each child is to call `actions/pages`. The files each child needs are: the tracked copy of the page deleted, the page listed in `.gitignore`, a workflow that calls the action, and `pages` in `keepBranches` and `ignoreChecks` of `.github/stamp.json`. A checkout with no `settings.json` gets the records page alone, with no catalog (the lane's pick, not the owner's words).
 - Session pick, not the owner's ruling, 2026-12-22 23:41 CST, under rule `parallelism-keep-going`, after a refuter agreed: land slice F's records part without waiting for the child repos that still track the page (banchi, q_max). The guard removals ship in the same change as the merge-tool removals.
 - Cost of that pick: such a repo gets no page rebuild until its own removal PR merges. Its docs check can go red when a listed record is deleted or renamed. The hand fix is to run the generator, or to drop the dead row.
-- Still owed: the child repos (no child repo calls the action yet).
+- Calls the action (2026-12-23): degen, joyous, home, mailaudit, ios-adblock. Still owed: banchi and q_max. frag-head-beta keeps no records, so it needs none.
 
 ## Reason
 
