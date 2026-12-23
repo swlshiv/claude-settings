@@ -1119,7 +1119,7 @@ CODE_CHECK = "Code check"
 REAL_CHECKS = os.path.join(ROOT, ".github", "workflows", "checks.yml")
 REAL_CONFIG = os.path.join(ROOT, ".github", "stamp.json")
 # What the step reads from the tree: its action, the tool table and the ruff config (the set LintTools in lint/test_ci_job.py copies).
-CODE_FILES = ("actions/code-check", "lint/code_check_standard.json", "ruff.toml")
+CODE_FILES = ("actions/code-check", "hooks/utf8_streams.py", "lint/code_check_standard.json", "ruff.toml")  # hooks/utf8_streams.py: code_check.py switches its streams through it
 CODE_BASE = "def check():\n    return 1\n"  # origin/main's a.py: clean
 CODE_CLEAN = "def check():\n    return 1\n\n\ndef other():\n    return 2\n"  # a lane's a.py that adds a second, differently named def
 CODE_DUPLICATE = "def check():\n    return 1\n\n\ndef check():\n    return 2\n"  # ruff's F811: a function defined twice

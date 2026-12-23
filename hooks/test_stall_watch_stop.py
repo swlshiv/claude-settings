@@ -1077,6 +1077,7 @@ def stop_lists_quiet_job_without_notes_when_guard_stream_is_missing():
     shutil.copy(os.path.join(HERE, "shared_names.py"), lone)
     # stall_watch imports own_session with no guard, so the copy needs it; guard_stream is the one left out
     shutil.copy(os.path.join(HERE, "own_session.py"), lone)
+    shutil.copy(os.path.join(HERE, "utf8_streams.py"), lone)  # its main block switches the streams first
     rc, out, err = run_stop(path, base, module=os.path.join(lone, "stall_watch.py"))
     problems = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
     msg = system_message(out, problems)
