@@ -6,15 +6,15 @@
 The rule refuses a Bash command of a zsh session that holds an unbraced `$NAME:<modifier>` zsh would expand, and its
 remedy names `${NAME}:`.
 
-HOW THE LETTERS WERE MEASURED (2026-12-23, zsh 5.9, arm64 macOS, `zsh -fc`). For each ASCII letter, digit and
-punctuation mark after `$V:`, bare and inside double quotes, over four values of V and six following texts, the
-output of `print -r -- $V:<c><text>` was compared with the value followed by `:<c><text>`. Bare and quoted agree.
+THE LETTER LIST: what zsh does with `$V:<c>`. To check a character, run `zsh -fc` with `V` set and compare the output
+of `print -r -- $V:<c><text>`, bare and inside double quotes, with the value followed by `:<c><text>`. Use several
+values of V and several following texts.
 - Always changes: a c e h l q r s t u A P Q (the `:<letter>` is eaten even when the value looks the same).
 - f g w are prefixes: they change the text only when a modifier follows (`:from`, `:gh`), not `:force`, `:go`, `:wip`.
 - F and W take delimiters. `:Force` is left as it is; their delimiter forms are not pinned here.
 - Every other letter, every digit and `/` leave the text as it is.
 - `$1 $0 $@ $* $# $? $$ $! $- $_` and `$V[1]` are cut the same way.
-The cases run no zsh: CI legs need not have it. The tables below hold the measurement.
+The cases run no zsh: CI legs need not have it. The tables below hold the list.
 
 The session's shell is read from the guard process's environment: CLAUDE_CODE_SHELL when set, else SHELL. Each case
 sets both or removes them, so no case reads the caller's shell. A PowerShell call is never zsh.
