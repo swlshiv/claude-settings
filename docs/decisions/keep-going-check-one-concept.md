@@ -41,6 +41,7 @@ A finding wakes only when all of these hold (`wake_hold` in `hooks/reply_judge.p
 
 Limits:
 
+- A wake is freed only by a prompt the app marks as typed or sent by a session. A terminal or cloud session whose prompts carry no mark is not woken.
 - A Stop that follows another hook's refusal is not judged (`stop_hook_active`), so a turn with a refused report gets no wake.
 - Any background task or check-in holds the wake, a `mail wait` included.
 - Whether a running CI watcher is listed in `background_tasks` is unmeasured.

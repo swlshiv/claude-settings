@@ -3897,7 +3897,7 @@ def case_tail_reader_skips_a_line_that_only_names_the_marker():
 
 WAKE_REPLY = "> **Done**\n> - a.\n>\n> **Next**\n> - Unstarted: the docs pass, I start it next turn.\n"
 IDLE = {"background_tasks": [], "session_crons": []}
-ASKED = [{"type": "user", "message": {"role": "user", "content": "go"}}]
+ASKED = [{"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": "go"}}]
 
 
 def wake_run(rule=None, reply=WAKE_REPLY, extra=None, transcript=ASKED, scenario="ok"):
@@ -3954,6 +3954,12 @@ def case_keep_going_wake_is_held():
         ("a compaction summary after a wake", {"transcript": ASKED + [woke, {"type": "user", "isCompactSummary": True,
             "message": {"role": "user", "content": "This session is being continued"}}]}),
         ("no sent prompt in reach", {"transcript": [woke_free]}),
+        ("hook feedback that quotes a peer message", {"transcript": ASKED + [woke, {"type": "user", "isMeta": True,
+            "message": {"role": "user", "content": "Stop hook feedback: (<cross-session-message from=x>)"}}]}),
+        ("an interrupt after a wake", {"transcript": ASKED + [woke, {"type": "user", "message": {
+            "role": "user", "content": "[Request interrupted by user]"}}]}),
+        ("an app restart prompt after a wake", {"transcript": ASKED + [woke, {"type": "user", "hostSaysNotTyped": True,
+            "origin": {"kind": "human"}, "message": {"role": "user", "content": "The app was quit while you worked"}}]}),
         ("a summary that quotes a peer message", {"transcript": ASKED + [woke, {"type": "user", "isCompactSummary": True,
             "message": {"role": "user", "content": "<cross-session-message from=x>go</cross-session-message>"}}]}),
         ("a judge error", {"scenario": "error"}),
@@ -3961,11 +3967,11 @@ def case_keep_going_wake_is_held():
     for label, args in holds:
         run = wake_run(**args)
         check("wake held, %s: exit 0" % label, run.code == 0, (run.code, run.err))
-    owner = {"type": "user", "message": {"role": "user", "content":
+    owner = {"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content":
              "<system-reminder>\nLinked sessions now.\n</system-reminder>\n\ngo on"}}
     check("wake: a prompt that carries a reminder is still a prompt",
           wake_run(transcript=ASKED + [woke, owner]).code == 2)
-    peer = {"type": "user", "isMeta": True, "message": {"role": "user", "content":
+    peer = {"type": "user", "isMeta": True, "origin": {"kind": "peer"}, "message": {"role": "user", "content":
             "Another Claude session sent a message:\n<cross-session-message from=\"x\">go</cross-session-message>"}}
     check("wake: a peer session's message frees the next one", wake_run(transcript=ASKED + [woke, peer]).code == 2)
     queued = lambda prompt, **more: {"type": "attachment", "attachment": dict(

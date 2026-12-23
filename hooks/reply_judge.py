@@ -896,9 +896,9 @@ def prompt_text(entry):
 
 
 def sent_prompt(entry, text):
-    """True for a prompt a person or a peer session sent, as its own turn or taken in mid-turn (`queued_command`).
-    Everything the app or a hook puts in as a prompt is not: a fired check-in, a skill's text and an image note are
-    `isMeta`, a compaction summary is marked, and a task notice or another event opens with a tag."""
+    """True only for a prompt the app marks as typed by a person (origin `human`) or sent by another session (origin
+    `peer`, or a message that opens with the peer frame), as its own turn or taken in mid-turn (`queued_command`).
+    An entry with no such mark does not count, so anything new the app or a hook puts in holds the wake."""
     attached = entry.get("attachment") or {}
     if attached.get("type") == "queued_command":
         source = attached
@@ -906,20 +906,14 @@ def sent_prompt(entry, text):
         source = entry
     else:
         return False
-    if entry.get("isCompactSummary"):  # first: a summary may quote a peer message
-        return False
-    if "<cross-session-message" in text:
-        return True
-    if source.get("isMeta"):
+    if entry.get("isCompactSummary") or source.get("hostSaysNotTyped"):
         return False
     kind = (source.get("origin") or {}).get("kind")
-    if kind not in (None, "human"):
-        return False
-    body = APP_BLOCKS.sub("", text).strip()
-    if not body or body.startswith("Stop hook feedback"):
-        return False
-    # a typed slash command opens with a tag, and its origin says a person sent it
-    return kind == "human" or not body.startswith("<") or body.startswith("<!--") or body.startswith("<pasted_content")
+    if kind == "peer":
+        return True
+    if kind == "human":
+        return not text.lstrip().startswith("[Request interrupted")
+    return kind is None and APP_BLOCKS.sub("", text).lstrip().startswith("<cross-session-message")
 
 
 def wake_hold(hook, reply, size_at_start):
