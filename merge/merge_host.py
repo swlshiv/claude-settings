@@ -39,6 +39,7 @@ class Host:
         self.head_rows = {}  # head sha -> the check rows of head_state's newest read of it, so confirm reads whether a job ran without a second read (ran_job)
 
     commit_message = None  # set by confirm just before the merge: one line per reason flag that lifted a check. None leaves GitHub's default message
+    merged_at = None  # the pull request's merged_at, set by merge from its read after the PUT; None when that read did not show this head merged
     branch = "<branch>"  # the head branch of the last pr() read: the remedy of a "no check ran" red names it
     before_wait = None  # lock.extend_for, set by confirm once the lock is held: runs before each rate wait. No gh call has one before
 
@@ -323,7 +324,7 @@ class Host:
         return self.info(_m.json.loads(out))
 
     def pr(self, n):
-        """-> {head, branch, base, state, mergeable, merge_state, draft, body, created, changed_files, head_repo, base_repo}"""
+        """-> {head, branch, base, state, mergeable, merge_state, draft, body, created, merged_at, changed_files, head_repo, base_repo}"""
         info = self.read_pr(n)
         self.base = info["base"]  # the PR's own base drives required_names
         self.branch = info["branch"]
@@ -336,6 +337,7 @@ class Host:
                 "state": "MERGED" if d.get("merged") else d["state"].upper(),
                 "mergeable": cls.MERGEABLE[d.get("mergeable")], "merge_state": (d.get("mergeable_state") or "unknown").upper(),
                 "draft": bool(d.get("draft")), "body": d.get("body") or "", "created": d.get("created_at"),
+                "merged_at": d.get("merged_at"),  # when GitHub landed it; None until then
                 "labels": [x["name"] for x in d.get("labels") or []],  # the names the REST object already holds, a list row too: no extra call
                 "merge_commit": d.get("merge_commit_sha"),  # set on an open pull request too: it names the merge only when the state reads MERGED
                 "changed_files": d.get("changed_files"),  # only --review-record reads the count; pr_files stops on a missing one
@@ -1370,6 +1372,7 @@ class Host:
                           f"If it is merged, do the after-merge steps by hand (move the local {self.base}, run merge.afterMerge, cut the branch). If it is open, run again {_m.REFUSED_CITE}.\n{out}\n{e if isinstance(e, _m.NetStop) else view}")
         if state == "MERGED":
             if head == sha:
+                self.merged_at = d.get("merged_at")
                 return oid, ""
             raise _m.Stop(f"#{n} is merged at {str(head)[:9]}, not at the proven head {sha[:9]}: not this run's merge. Nothing was reverted {_m.REFUSED_CITE}.\n{out}")
         if state == "OPEN":

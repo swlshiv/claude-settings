@@ -309,7 +309,7 @@ INSTRUCTIONS_OLDER = (
     "questions-go-to-owner: flag an Input Needed item whose pick can be undone, such as now or later, "
     "a branch, a draft, a file edit or a folder move; before the session takes that pick, it asks the consultant "
     "when one is reachable, else a refuter, then takes the pick and names it under Done. "
-    "Never flag a pick that cannot be undone, such as a merge, a deploy, a delete with no copy, spend or a message to a person"
+    "Never flag a pick that cannot be undone, such as a merge, a delete with no copy, spend or a message to a person"
     + UNDOABLE_GRANT_SLOT + ". "
     + GRANT_FLAG_SLOT +
     "Never flag a pick that changes the owner's goal: what to build, a product's scope, or what the owner wants. "

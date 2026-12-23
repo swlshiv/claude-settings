@@ -16,6 +16,8 @@ Rule for every slice: a new key refuses at least what the tag read refuses. Each
 6. The remaining docs. Leave the two stale sentences of `session-tiers` that have their own roadmap step. Fold the true parts of #4639's plan first, then close #4639 and #4650.
 7. Remove the tags, once one command prints nothing over non-test code in `hooks lint merge skills bin`: the literals `cs-(build|step|repo|topic|archive-ready)`, `set_session_tags`, `COORDINATOR_TAG` and the reads of a record's `tags` field. The consultant tag waits for step `consultant-tag-retired-readers`.
 
+Lands before slice 7: the lease command fetches a hat's tracking ref after its own take, give back or lift (decision `lease`).
+
 ## Picks that keep what main does
 
 - The load brake's tag check runs only where a local session holds a cloud session id in its env, which is unmeasured. Measure it; if none does, delete the check. Local lanes get no new brake.

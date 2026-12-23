@@ -92,7 +92,6 @@ Rules:
 
 Due before cutover:
 
-- The page sends no `undo` mail (`skills/waiting-page/page.html` makes no call to the Worker), though the Worker takes it (`skills/waiting-page/host/core.mjs` `SEND_KINDS` and `isUndo`). After a capture, `POST /undo` gets 409, because the mail has left `mail/` (`core.mjs` `deleteOpenMail`).
 - The page writer must take page mail only after a 10-second wait, and in send order. Skill waiting-page (`SKILL.md`) does not state either for page mail yet. An undo taken before its answer writes nothing, and the answer then lands. Capture enforces neither: `store_write.py` `capture` takes the one mail it is given.
 
 ### The hosted page's reads
@@ -100,15 +99,33 @@ Due before cutover:
 `hostDb` in `skills/waiting-page/page.html` is the data layer of the hosted page. It answers the calls the page makes on `window.claude.use("db")`, so the artifact page takes its old path.
 
 - Config block: `<script type="application/json" id="hostConfig">{"addr":"repo/<owner>-<repo>"}</script>`, before the page's scripts. The Worker does not inject it yet: it has no route that serves the page (`route` in `skills/waiting-page/host/core.mjs`).
-- Device key: `localStorage["waiting.key"]`, sent as `Authorization: Bearer <key>`. The page has no screen that stores it yet.
+- Device key: `localStorage["waiting.key"]`, sent as `Authorization: Bearer <key>`. The page has no screen that stores it yet. Cite: `hostDb` in `skills/waiting-page/page.html` (`localStorage.getItem("waiting.key")`); the file has no `setItem` for that key.
 - Read: `GET /state?addr=<addr>` (`readRoute` in `skills/waiting-page/host/core.mjs`) at load, every 30 s while the page is visible, and on focus. `If-None-Match` carries the ETag of the last read the page applied.
-- A failed or unreadable read changes nothing on the page. With no good read yet, the page stays on its loading line.
-- One read is applied in the order meta, groups, receipts, items, answers, asks.
-- The last Send is the view's `meta.lastSend`, or a later answer in the open mail (`freezeSeen`).
-- Open mail is laid over the view by `overlayMail`. It is a second copy of `capture` and `captured_writes` in `skills/waiting-page/store_write.py`, because the page cannot import Python. `skills/waiting-page/tests/overlay_cases.json` runs against both and holds them equal for `answer`, `ask` and `read` mail. `overlayMail` ignores `undo` mail until the writes step. The page does not run capture's private-data scan, address check or lease check.
+- A failed or unreadable read changes nothing on the page. With no good read yet, the page stays on its loading line. Cite: `hostDb` `read` in `skills/waiting-page/page.html`; `renderList` shows the loading line while `state.loaded` is false, and `state.loaded` turns true only on the first items snapshot.
+- One read is applied in the order meta, groups, receipts, items, answers, asks. Cite: `ORDER` in `hostDb`, `skills/waiting-page/page.html`.
+- The last Send is the view's `meta.lastSend`, or a later answer in the open mail (`freezeSeen`). Cite: `freezeSeen` and `hostDb` in `skills/waiting-page/page.html` (`feed.lastSend = view.meta.lastSend`); `overlayMail` puts open answers into `view.answers`, which `freezeSeen` reads.
+- Open mail is laid over the view by `overlayMail`. It is a second copy of `capture` and `captured_writes` in `skills/waiting-page/store_write.py`, because the page cannot import Python. `skills/waiting-page/tests/overlay_cases.json` runs against both and holds them equal for `answer`, `ask`, `read` and `undo` mail. The page does not run capture's private-data scan, address check or lease check.
 - Mail that capture refuses as `private` stays open, so the page still shows it as answered. Cite: `skills/waiting-page/store_write.py` `capture` (`private_scan`); `overlayMail` in `skills/waiting-page/page.html` runs no scan.
-- Read marks apply in mail file order, not by their `at`. Cite: `readMail` in `skills/waiting-page/host/core.mjs` (the tree's entry order) and `overlayMail`.
-- It reads only: every write call rejects with `read-only`.
+- Read marks apply in mail file order, not by their `at`. A mail id the page makes sorts by its send time. Cite: `readMail` in `skills/waiting-page/host/core.mjs` (the tree's entry order), and `mailId` and `laid` in `hostDb`, `skills/waiting-page/page.html`.
+
+### The hosted page's writes
+
+`hostDb` maps each database write onto the Worker (`skills/waiting-page/host/README.md`), so the page functions that write are the artifact page's own. Cite for each rule: `hostDb` in `skills/waiting-page/page.html`, and the "hosted writes" cases in `skills/waiting-page/tests/page.test.mjs`.
+
+- A `set` of an answer or an ask sends mail of that kind, and a read mark sends `read` mail. Each send has a new mail id.
+- A lost reply (no reply, or a 5xx) is sent once more at once, with the same id and body. Any other refusal is not sent again, and the write rejects. Cite: `post`.
+- Undo calls `POST /undo` first. A mail already taken gets `undo` mail. A 404 on the retry counts as done.
+- `delete` of an answer is a Withdraw when the record was read first, else an Undo. Withdraw takes the item's open answer mails back oldest first. It sends `withdraw` mail for the answer the store holds before the next take-back, and again when a mail already taken changes that answer. A failed Withdraw takes its own `withdraw` mail back, when that call succeeds. Cite: `docRef` and `withdraw`.
+- Undo of a Withdraw first sends a withdrawn answer that was open mail again, as `answer` mail, unless a `withdraw` mail names that same record. It then takes back each open `withdraw` mail, and sends `unwithdraw` mail when one is already taken. Cite: `undoWrite`.
+- What the page sent stays laid over the view, over a reload, in `localStorage["waiting.sent.<addr>"]`. A kept send is checked once its mail is no longer open, and is let go as follows. Cite: `settled` and `prune`.
+  - `answer`: the view's answer or the item's `lastAnswer` is at least as new, or the view dropped the item.
+  - `ask`: the view holds the ask.
+  - `read`: the view's record shows the mark or a later value, or the view dropped the item.
+  - `undo` of an answer: the view dropped the item. Or, for `unwithdraw`, the view's answer or `lastAnswer` is at least as new as the restored record. Or, for an Undo or a Withdraw, the view's answer is newer than the one taken back. A view that only lacks the record does not let it go.
+  - `undo` of an ask: never.
+- Gap: a kept send whose mail another device took back stays. `/state` lists open mail only, so this device cannot tell that mail from one the writer has taken.
+- The page also keeps each receipt an Undo deleted, which no mail kind carries, until the view has another. Cite: `settled` and `prune`.
+- The comment calls are a stand-in: the mail wakes the session, and the page says a wake was sent. Cite: `comments` in `hostDb`.
 
 ### Slices
 
@@ -123,7 +140,7 @@ Each slice names the grant it needs. A slice with no grant line is landed.
   2. Worker core with POST `/send` only: a device-key check (a bad key gives 401 and no upstream call), the App-token PUT with the 409 retry, and a bare send form to a test address. The artifact's Send stays live, so one live Send per repo holds. Grant: own-1094-a for the code, no deploy; his deploy grant for the deploy.
   3. His hand acts (below): the GitHub App, the Cloudflare login, the device key. Grant: each is his act, under the deploy grant.
 - page_grant mail mode: `page_grant.py --mail`, with `mail.committer_of` as the one home of the committer read. It counts a mail answer only when `from` starts with `page/` and the committer is the App's bot name. Rules 3 to 9 still apply. It follows the App step, because the bot name exists only then. Grant: his build grant. Until the Q3 reword, a mail answer is not a grant. The Relayed Grant entry in `settings.json` (line 109) counts only answers fetched with ArtifactData and checked by `page_grant --fetched`, and it refuses "a change to the Relayed Grant entry itself".
-- Slice 2, the store writer. It owns the generated view file `waiting/view.json`, the shared hit list, the raw-commit guard, `mail take` capture, and Worker GET for items and Status. It also ports the page's data layer (`hostDb`, which polls GET `/state` every 30 s and on focus; the 30 s is ruling `own-565-a-poll-30s`). That port is under The hosted page's reads. The store writer takes the ArtifactData batch shape, so it needs no `as_artifact_data`. Each write it makes is one commit (own-1164-a). Grant: own-1097-a (slice 2 build, no deploy, 17:22 CST Dec 11, 2026). A Worker code change needs his deploy grant. A page edit does not. Owner ruling, the answers-and-comments ruling `own-1143-a-answers-comments-slice-two` (2026-12-11 17:05 CST): slice 2 holds answers and comments. It lands later than an answers-only slice would. Landed on main so far: PR 4652 (raw-commit guard), PR 4667 (Worker GET /state and /status), PR 4668 (view builder), as merge commits a59363e71f, 0483c95d07 and 6f54c9004f on origin/main. The store writer is under The store writer, and `mail take` capture under Capture.
+- Slice 2, the store writer. It owns the generated view file `waiting/view.json`, the shared hit list, the raw-commit guard, `mail take` capture, and Worker GET for items and Status. It also ports the page's data layer (`hostDb`, which polls GET `/state` every 30 s and on focus; the 30 s is ruling `own-565-a-poll-30s`). That port is under The hosted page's reads and The hosted page's writes. The store writer takes the ArtifactData batch shape, so it needs no `as_artifact_data`. Each write it makes is one commit (own-1164-a). Grant: own-1097-a (slice 2 build, no deploy, 17:22 CST Dec 11, 2026). A Worker code change needs his deploy grant. A page edit does not. Owner ruling, the answers-and-comments ruling `own-1143-a-answers-comments-slice-two` (2026-12-11 17:05 CST): slice 2 holds answers and comments. It lands later than an answers-only slice would. Landed on main so far: PR 4652 (raw-commit guard), PR 4667 (Worker GET /state and /status), PR 4668 (view builder), as merge commits a59363e71f, 0483c95d07 and 6f54c9004f on origin/main. Cite: `git log origin/main`, which shows each merge commit with its PR number. The store writer is under The store writer, and `mail take` capture under Capture.
 - Slice 3, cutover of claude-settings. Freeze the artifact's Send, empty its answers once, rewrite `SKILL.md` "Read the answers", and apply the retirements. It also retires `export_page.py`, with the export check (Q4). One live Send per repo at any time. Grant: the Q3 reword must be typed first, because freezing the Send is the cutover for grants. Each retirement needs his word (Q4).
 - Slice 4, other repos: banchi and mailaudit, then degen and home. One PR per repo. Older mockups that exist only in `designData` move out. Each repo gets its own device key. Grant: his grant per repo.
 
@@ -151,7 +168,7 @@ No App credentials are on this Mac. The saved wrangler login's file (`~/Library/
 - Phone: about 3 REST reads each time the page opens or regains focus, and 1 write per Send. Both unmeasured.
 - Worker: Cloudflare's Workers Free limits (read 2026-12-09 at developers.cloudflare.com/workers/platform/limits) are up to 100,000 requests a day, up to 10 ms CPU per request, and up to 50 subrequests per request.
 - Per Send: 1 request, at most 4 subrequests, and 1 commit on the mail ref. CPU per request is unmeasured (U2).
-- Per visible page hour: at most 120 `/state` polls (one per 30 s), plus one request at load and one at each focus. Two visible hours a day: 240 polls, plus load reads, focus reads and Sends. Each `/state` request spends one REST call (the view) and one GraphQL query (the mail) from the App installation's rate limits. The share used is unmeasured.
+- Per visible page hour: at most 120 `/state` polls (one per 30 s), plus one request at load and one at each focus. Cite: `HOST_POLL_MS` and `subscribe` in `hostDb`, `skills/waiting-page/page.html` (the poll skips a hidden page). Two visible hours a day (unmeasured): 240 polls, plus load reads, focus reads and Sends. Each `/state` request spends one REST call (the view, `readStoreFile` in `skills/waiting-page/host/core.mjs`) and one GraphQL query (the mail, `readMail` in the same file) from the App installation's rate limits. The share used is unmeasured.
 - New processes of ours: 0. The `ArtifactComments` watch retires at cutover.
 
 ### Probe 0 result

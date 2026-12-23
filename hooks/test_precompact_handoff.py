@@ -772,7 +772,7 @@ def tracked_record(c, hat):
 def case_reorient_tells_a_hat_holder_to_take_again():
     """After a compaction, a session that holds a hat lease on origin reads one line that says to take it again, whether
     or not a digest was written. A session that holds none reads none, and so does one whose origin cannot be read."""
-    for hat in ("coordinator", "triage", "consultant", "batch-runner"):
+    for hat in ("coordinator", "triage", "consultant"):
         c = Case("held_%s" % hat)
         try:
             other = "triage" if hat != "triage" else "coordinator"
@@ -809,13 +809,16 @@ def case_reorient_tells_a_hat_holder_to_take_again():
     try:
         make_origin(c)
         code, out = lease_command(c, "take", "coordinator", "--holder", c.session_id)
-        check("held hat (real take): scope: the take landed and wrote no tracking ref",
+        _git(c.repo, "update-ref", "-d", lease_fixture.lease_ref("coordinator"))  # a missing ref, built by hand
+        check("held hat (real take): scope: the take landed and the checkout has no tracking ref",
               code == 0 and tracked_record(c, "coordinator") == "", "take: %d %r" % (code, out[:300]))
         proc = c.run_reorient()
         check("held hat (real take): one take line though no ref was fetched",
               held_lines(proc) == [held_line("coordinator")], "stdout: %r" % (proc.stdout or "")[-300:])
         _git(c.repo, "fetch", "-q", "origin", "refs/heads/lease/coordinator:" + lease_fixture.lease_ref("coordinator"))
+        held = _git(c.repo, "rev-parse", lease_fixture.lease_ref("coordinator")).stdout.strip()
         code, out = lease_command(c, "give", "coordinator", "--holder", c.session_id)
+        _git(c.repo, "update-ref", lease_fixture.lease_ref("coordinator"), held)  # a stale ref, built by hand
         check("held hat (given back): scope: the give landed and the tracking ref still names the holder",
               code == 0 and "holder: " + c.session_id in tracked_record(c, "coordinator"), "give: %d %r" % (code, out[:300]))
         proc = c.run_reorient()
@@ -866,11 +869,11 @@ def case_reorient_held_hat_git_starts():
     """What a compaction adds in git starts over the same reorient of another source, per decision lease: one ls-remote,
     then one fetch and one log for each hat whose lease ref origin holds (git 2.41 or newer); a failed read adds at most one
     `git remote`."""
-    hats = ("coordinator", "triage", "consultant", "batch-runner")
+    hats = ("coordinator", "triage", "consultant")
     full = dict({hat: lease_fixture.lease_text(hat, "sess-other-holder") for hat in hats},
                 coordinator=lease_fixture.lease_text("coordinator", "sess-held_starts_full"))
     for name, label, leases, unreadable, want in (
-            ("held_starts_full", "a ref for each of the four hats", full, False, {"ls-remote": 1, "fetch": 4, "log": 4}),
+            ("held_starts_full", "a ref for each of the three hats", full, False, {"ls-remote": 1, "fetch": 3, "log": 3}),
             ("held_starts_one", "one ref", {"coordinator": lease_fixture.lease_text("coordinator", "sess-held_starts_one")},
              False, {"ls-remote": 1, "fetch": 1, "log": 1}),
             ("held_starts_none", "no ref", {}, False, {"ls-remote": 1}),
@@ -3889,6 +3892,33 @@ def case_owner_waits_lease_holder_is_coordinator():
         c.cleanup()
 
 
+def case_owner_waits_lease_command_moves_the_coordinator_verdict():
+    """A coordinator hat taken or given back mid-session with the real command changes the Stop verdict at once, with no
+    session start between: no tag, only the tracking ref the command keeps."""
+    coordinator_scope(coord_refusal)
+    c = Case("ow_lease_cmd")
+    try:
+        make_origin(c)
+
+        def stop():
+            return stop_reason(owner_stop(c, refused_act("tu-r", REFUSED_CMD), handoff=owner_handoff(None),
+                                          extra={"cwd": c.repo}))
+
+        check("owner waits lease command: scope: a Stop before the take stays quiet", stop() is None, "it blocked")
+        code, out = lease_command(c, "take", "coordinator", "--holder", c.session_id)
+        check("owner waits lease command: scope: the take landed", code == 0, "take: %d %r" % (code, out[:300]))
+        check("owner waits lease command: a Stop right after the take blocks on a handoff with no heading",
+              stop() is not None, "no block: the take left no tracking ref that names the holder")
+        _git(c.repo, "fetch", "-q", "origin", "+refs/heads/lease/coordinator:" + lease_fixture.lease_ref("coordinator"))
+        check("owner waits lease command: scope: with a fetched ref the holder's Stop blocks", stop() is not None, "no block")
+        code, out = lease_command(c, "give", "back", "coordinator", "--holder", c.session_id)
+        check("owner waits lease command: scope: the give back landed", code == 0, "give: %d %r" % (code, out[:300]))
+        check("owner waits lease command: a Stop right after the give back stays quiet",
+              stop() is None, "blocked: the tracking ref still names the holder")
+    finally:
+        c.cleanup()
+
+
 def case_owner_waits_lease_rows_read_from_a_copy_with_no_bin():
     """An installed guard loads its modules from a folder with no bin/ beside it (hooks/guard.d/<id>/), and the guard reads
     the lease rows there, so the read may need no file outside the copy."""
@@ -5885,6 +5915,7 @@ def main() -> int:
     case_owner_waits_agent_payload_stays_quiet()
     case_owner_waits_non_coordinator_stays_quiet()
     case_owner_waits_lease_holder_is_coordinator()
+    case_owner_waits_lease_command_moves_the_coordinator_verdict()
     case_owner_waits_lease_rows_read_from_a_copy_with_no_bin()
     case_owner_waits_lease_read_cost_of_a_plain_stop()
     case_owner_waits_no_handoff_stays_quiet()
