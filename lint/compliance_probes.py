@@ -2536,8 +2536,9 @@ def probe_test_pick(root):
         kind, colon, rest = line.partition(": ")
         if colon:
             found.setdefault(kind, []).append(rest)
-    # A missing test is a finding even beside a failed select. A Python traceback also exits 1, so 1 alone is no report.
-    if "missing-test" not in found and (code != 0 or "changes" not in found):
+    # A missing test or a no-rule line is a finding even beside a failed select.
+    # A Python traceback also exits 1, so 1 alone is no report.
+    if not found.keys() & {"missing-test", "no-rule"} and (code != 0 or "changes" not in found):
         errors = [line for line in output.splitlines() if line.startswith(("ERROR ", "select-failed: "))]
         raise CannotRun("pick_check.py exited %d: %s" % (code, cut_list.joined(errors, 3) if errors else "no report"))
     skips = found.get("skip-any", [""])[0]

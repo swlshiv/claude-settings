@@ -2,7 +2,7 @@
 
 Run each from the child's root. `$P` is the parent clone. `$PY` is the Python to use: set it
 first with `PY=$(command -v python3 || command -v python)`, since macOS has no `python` and some
-hosts have no `python3`. A probe that cannot run is `unknown`. Every probe reads only.
+hosts have no `python3`. A probe that cannot run is `unknown`. Every probe reads only, except `test-pick`, which runs the child's own `select`.
 
 ## Parent lints that accept a child path
 

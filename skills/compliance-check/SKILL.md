@@ -51,6 +51,8 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
   Supersede). A claude-settings rule wins over it. The fix goes in the child.
 - `CI`: the child's workflow with an `all-jobs-passed` job, graded on its pull request run, draft skip and merge
   queue readiness (`probes.md`, CI).
+- `Test-pick`: the `ci-hygiene` test-pick check on the child, which runs the child's own `select` (`probes.md`,
+  Test pick). A repo it cannot grade is `unknown`.
 - `Caution`: listing only, for the owner to prune. It has no grade. Run `python3 <parent>/lint/layout.py caution <child>`
   and print the level it resolves. Then list each rule in the child's `CLAUDE.md` and `.claude/rules/` that
   restricts what Claude does with a password, a token, a login, a secret or a private datum, as

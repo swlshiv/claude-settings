@@ -294,13 +294,6 @@ any, bumps them is set per repo.
     - No test covers it. A test-author extends or writes one, or you record the gap.
     - Never print an unrelated test to clear the line.
 
-    Worked example: the `select` tool of the `q_max` profile. It starts at each test file and reads the code with
-    the language's own parser. It follows each import, and each file or folder that the code names as a path, so a
-    test that only reads a data file still reaches it. A changed path picks each test that reaches it or a folder
-    above it. Where it cannot narrow safely (a config file, a file most tests reach, a path it does not know), it
-    prints every test and a line that says why. A computed import that it cannot resolve also prints a line. A
-    deleted file stays in the graph, so its readers are still picked.
-
 ## Public repos
 
 Fork PRs run code you did not write. Apply these to a public repo. See `snippets.md`, section 11.
