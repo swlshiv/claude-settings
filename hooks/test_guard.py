@@ -1302,7 +1302,9 @@ def run_cases():
     if RULE_EXACT not in RULE_EXACT_MODES:
         say("GUARD_RULE_EXACT=%r: want unset, 'report' or 'exact'. Nothing ran." % RULE_EXACT)
         return 2
-    problems = macos_arm_problems() if not os.environ.get("GUARD_SECTION_DIR") else []  # its rows name the repo's own sections
+    # its rows name the repo's own sections. A run of one named case (MUTATE_ONLY) does not need it.
+    checks_arms = not (os.environ.get("GUARD_SECTION_DIR") or os.environ.get("MUTATE_ONLY"))
+    problems = macos_arm_problems() if checks_arms else []
     if problems:
         for problem in problems:
             say("macos arm check FAIL: " + problem)
