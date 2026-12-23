@@ -3663,9 +3663,9 @@ class RecordsOnlyEveryJob(unittest.TestCase):
                         self.assertTrue(job_runs(expr, got, event),
                                         f"{job} does not start on a comment-only {event} run, so its lint steps do not run; its job-level if is {expr}")
 
-    # The three lint jobs. A comment-only run starts `checks` (its lint steps read the text); the cases below check every suite step
-    # in all three.
-    SUITE_JOBS = ("checks", "checks-hooks", "checks-rest")
+    # `checks`, each hook job and `checks-rest`. A comment-only run starts `checks` (its lint steps read the text); the cases below
+    # check every suite step in each of these jobs.
+    SUITE_JOBS = ("checks", *workflow_steps.LINUX_HOOK_JOBS, "checks-rest")
 
     # One suite file per runner form the lint jobs run. The case reads each form's command lines from checks.yml, so a form that
     # leaves the workflow fails it, and the case holds no copy of those command lines.
@@ -3716,7 +3716,7 @@ class RecordsOnlyEveryJob(unittest.TestCase):
                                                            f"its job if is {expr or 'absent'}, its step if is {cond or 'absent'}")
 
     # Named failure: a decision-only delta after a green head skips the suite that reads the decision. hooks/test_session_start.py
-    # reads docs/decisions/session-tiers.md, and its step runs on a decisions-only run through doc_decisions (checks-hooks). The
+    # reads docs/decisions/session-tiers.md, and its step runs on a decisions-only run through doc_decisions (a hook job). The
     # earlier head is empty (green=[]), so the PR diff is the one file, and the reference is that same PR with no earlier head.
     def test_a_decisions_only_delta_keeps_each_suite_step_its_pr_diff_runs(self):
         text = self.workflow()
@@ -3731,7 +3731,10 @@ class RecordsOnlyEveryJob(unittest.TestCase):
                                      f"records_only_skip is on for the {event} delta {path}, so its suite steps do not run: {got}")
                     ref = run([path], event=event)
                     if path == "docs/decisions/session-tiers.md":
-                        cond = dict(suite_steps(text, "checks-hooks")).get("Session start notice suite")
+                        found = [cond for job in workflow_steps.LINUX_HOOK_JOBS for name, cond in suite_steps(text, job)
+                                 if name == "Session start notice suite"]
+                        self.assertEqual(len(found), 1, f"scope: {len(found)} hook job steps run the session start suite, want one")
+                        cond = found[0]
                         self.assertTrue(step_runs(cond, ref, event), f"the reference PR diff does not run the session start suite: {cond}")
                     for job in self.SUITE_JOBS:
                         with self.subTest(job=job):
