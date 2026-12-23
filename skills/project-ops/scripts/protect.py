@@ -117,10 +117,10 @@ def queue_refusal(repo, branch, gh):
                     ready = True
     except Exception as e:  # any failed read or parse is a refusal, never a pass
         return 1, f"cannot read the workflows of {repo}: {type(e).__name__}: {e}"
+    if unread:  # one unread rollup refuses, whatever another file reads
+        return 1, "; ".join(unread)
     if ready:
         return None
-    if unread:
-        return 1, "; ".join(unread)
     return 2, "; ".join(why) or f"no workflow on {default} has an {REQUIRED_CHECK} job"
 
 
