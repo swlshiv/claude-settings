@@ -16,13 +16,13 @@ same vetting as the first eight mods (desktop support first). No row authorizes 
 | replay-theater | Skip | The plain-English diff covers the need (plain-diff-mod-limits). |
 | blast-radius | Skip | The guard hook covers it. |
 | fleet | Skip | It wraps `claude agents`. |
-| LeakStop | Pass | Owner decision. |
-| Secret-warning mod | Pass for now | No real key in 25 sessions. |
 
-Parked, not built, flag to the owner as later items:
+Parked, flag to the owner as a later item:
 
-- An `agent.spawn` hook sets an agent's model. It would replace the guard refusal for the step-up rule (reviewer rounds 2 and 3 on Sonnet) with correct spawns.
-- A `$.audio` sound when a session starts waiting on the owner. No community mod uses `$.audio`.
+- An `agent.spawn` mod hook that sets an agent's model. Its main aim is met without it: the
+  spawn hook (`spawn_fill`, commit `c91b7882e99`, the model fill) sets the model and effort of an
+  Agent or Task call that names none, reviewer rounds 2 and 3 included. A call that names the
+  wrong model is still refused. A Workflow `agent()` call is not filled.
 
 ## Unvetted candidates
 
