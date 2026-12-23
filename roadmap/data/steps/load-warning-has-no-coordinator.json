@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T11:53:13-06:00",
+ "id": "load-warning-has-no-coordinator",
+ "title": "A load warning found no Coordinator to reach",
+ "why": "Lanes were not told of the load.",
+ "note": "At 05:21 CST Dec 23 the Resource Manager load warning to local_072434c6 failed as not found, and ListAgents showed no claude-settings Coordinator, so its lanes were not told then.",
+ "source": "Resource Manager (local_cfb9b242), 11:50 CST Dec 23."
+}

@@ -1,0 +1,9 @@
+{
+ "id": "own-queued-test-run-goes-to-ci-by-hand",
+ "at": "2026-12-23T11:49:00-06:00",
+ "title": "Until the queue does it, a queued test-file run goes to CI by hand when the Mac is busy",
+ "ruling": "Owner, 11:49 CST Dec 23, typed in several lane chats (relayed): \"The Mac is busy. If you are waiting in the compile queue for a test-file run in claude-settings, stop waiting: commit your work, push it to your draft PR (open one as a draft if you have none), and read the lane-touched-tests run on GitHub for the result. Write the commit's line as \"Verified: none: sent to CI, the Mac is busy\" and name the run in your report once it is green. This is my grant for that, until the queue does it by itself. Keep waiting here for three things: a red run for a Red-run trailer, a build, and a Mac-only test (GitHub runs these tests on Linux and Windows only). If the GitHub run does not list your test file, run it here after all.\"",
+ "quote": "The Mac is busy. If you are waiting in the compile queue for a test-file run in claude-settings, stop waiting: commit your work, push it to your draft PR (open one as a draft if you have none), and read the lane-touched-tests run on GitHub for the result. Write the commit's line as \"Verified: none: sent to CI, the Mac is busy\" and name the run in your report once it is green. This is my grant for that, until the queue does it by itself. Keep waiting here for three things: a red run for a Red-run trailer, a build, and a Mac-only test (GitHub runs these tests on Linux and Windows only). If the GitHub run does not list your test file, run it here after all.",
+ "source": "Relayed by sessions local_7759d757, local_34501ec4 and local_197ccf93, 11:50 to 11:51 CST Dec 23. Home: decision machine-load-brake, the compile queue bullet.",
+ "status": "open"
+}
