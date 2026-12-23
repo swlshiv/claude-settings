@@ -4,7 +4,6 @@
 // scanner's defect must still flag the defect. Cases that test something else stay here in their own
 // blocks, labelled with the scanner. A new scanner joins with one entry in SCANNERS.
 // Run: node lint/test_scanner_traps.mjs  (exit 1 on any FAIL). LIST_TESTS=1 prints each name as LISTED <JSON>.
-// The decision-watch mod test imports machinePaths and codeNouns from this file.
 import "./_test_git.mjs";  // test-run signing opt-out (lint/_test_git.mjs)
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -251,7 +250,7 @@ test("guard shell quote reading: a deny text inside echo's quotes is data, and b
   same(shellDecision("echo 'git push -f origin main'"), "allow", "quoted data in echo");
   same(shellDecision("bash -c 'git push -f origin main'"), "deny", "bash -c runs the quoted text");
 });
-// ---- run. Only when this file is the entry point: the decision-watch mod test imports two scanners from it.
+// ---- run. Only when this file is the entry point.
 if (isMain) {
   // The stamp fixture repo reads CI branch variables. This lint clears them, as the stamp suite does.
   delete process.env.GITHUB_REF;

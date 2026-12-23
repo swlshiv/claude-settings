@@ -1032,23 +1032,17 @@ class Scope(FlagAsserts, unittest.TestCase):
     def test_a_docs_only_diff_leaves_the_mods_flag_off(self):
         self.assertEqual(run(["README.md", "decisions/some-record.md"]).get("mods"), "false")
 
-    # mods/decision-watch/decision-watch.test.mjs imports lint/test_scanner_traps.mjs,
-    # and the mod-tests.sh step runs that test. The lint/* rule sets `code` only, so a diff naming only the lint
-    # file would skip its test.
-    def test_a_scanner_trap_lint_change_sets_the_mods_flag(self):
-        self.assertFlags(run(["lint/test_scanner_traps.mjs"]), want_true=["mods", "code"] + self.MOD_JOBS)
-
     # Each arm that turns `mods` on starts both mod jobs, as a new file and as an edit. An edit leaves every
     # other job flag off, so the set is exact. A new file under lint/ or skills/ is in a landed dir, which adds
     # shell_macos and guard by its own rule, so a new file is checked for the jobs it must not start.
     # `.gitignore` is an arm too: skills/plain-english-map/tests/typescript-home.test.mjs reads it, so a .gitignore-only
     # pull request must run the CI step. It keeps `code`, which its lint suites read.
-    MOD_ARMS = ["mods/zz-new/a.mjs", "lint/test_scanner_traps.mjs", "skills/plain-english-map/README.md", ".gitignore"]
+    MOD_ARMS = ["mods/zz-new/a.mjs", "skills/plain-english-map/README.md", ".gitignore"]
 
     def test_each_mods_arm_starts_the_windows_and_macos_jobs(self):
         for p in self.MOD_ARMS:
             with self.subTest(path=p, edit=True):
-                code_arm = p.startswith("lint/") or (p.startswith("mods/") and not p.endswith(".md")) or p == ".gitignore"
+                code_arm = (p.startswith("mods/") and not p.endswith(".md")) or p == ".gitignore"
                 want = {"mods", "checks_windows", "checks_macos"} | ({"code"} if code_arm else set())
                 self.assertEqual(self.true_set(run([p], existing=[p])), want,
                                  msg=f"{p}: the mods arm must start the CI step and both mod jobs, and keep code")

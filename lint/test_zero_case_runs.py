@@ -5,7 +5,7 @@ A hand runner prints its own `PASS: N of N` line and exits 0 when its case list 
 that lost every case still passes when run directly. CI runs most steps without bin/verdict, the one
 place that fails a run of zero tests. So each hand runner here runs with its case lists emptied, and
 must exit non-zero without a traceback. Each mods test collector (token-weather, session-board,
-decision-watch, plain-diff) runs with every `await test(` disabled, and must exit non-zero too.
+plain-diff) runs with every `await test(` disabled, and must exit non-zero too.
 
 The runner's case lists are emptied by a driver in the run folder: it loads the runner file as a module
 (not as __main__), sets each case list it finds to an empty one of the same type, then calls main().
@@ -45,7 +45,6 @@ RUNNERS = [
 ]
 MODS_TEST = os.path.join("mods", "token-weather", "token-weather.test.mjs")
 SESSION_BOARD = os.path.join("mods", "session-board", "session-board.test.mjs")
-DECISION_WATCH = os.path.join("mods", "decision-watch", "decision-watch.test.mjs")
 PLAIN_DIFF = os.path.join("mods", "plain-diff", "plain-diff.test.mjs")
 SUMMARY = re.compile(r"fail of 0\b")  # every collector ends with "<name>: N pass, M fail of T"
 REWRITER_NAME = "rewrite_variant.cjs"
@@ -196,8 +195,6 @@ class ModsCollectorsWithNoTests(unittest.TestCase):
     def test_session_board_exits_nonzero_when_every_test_is_disabled(self):
         zero_test_exit(self, SESSION_BOARD)
 
-    def test_decision_watch_exits_nonzero_when_every_test_is_disabled(self):
-        zero_test_exit(self, DECISION_WATCH)
 
     def test_plain_diff_exits_nonzero_when_every_test_is_disabled(self):
         zero_test_exit(self, PLAIN_DIFF)
