@@ -692,6 +692,11 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .dcue .dmore { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; background: var(--pic-cue); color: var(--on-pic-cue); box-shadow: 0 0 0 1px var(--on-pic-cue); font: 600 12px/1 var(--body); white-space: nowrap; }
 /* A wide picture on a phone keeps reading size and slides sideways in its box (fitFrame, READING). */
 .dfitwrap.slide, .dfitwrap.scroll.slide { overflow-x: auto; overscroll-behavior-x: contain; }
+.dfitwrap.slide:not(.scroll) { overflow-y: hidden; }
+/* A 28px fade at the right edge while more lies there. The mask reaches 2px past the box, so the picked card's ring stays. */
+.dfitwrap.slide:not(.at-right) { -webkit-mask: linear-gradient(90deg, #000 calc(100% - 30px), transparent calc(100% - 2px)) -2px -2px / calc(100% + 4px) calc(100% + 4px) no-repeat no-clip; mask: linear-gradient(90deg, #000 calc(100% - 30px), transparent calc(100% - 2px)) -2px -2px / calc(100% + 4px) calc(100% + 4px) no-repeat no-clip; }
+/* The top shade and the More cue stay in view while the picture slides. */
+.dfitwrap.slide .dtop, .dfitwrap.slide .dcue { left: 0; }
 .opt .opic .ofold { justify-self: center; font-size: 13.5px; color: var(--muted); }
 .samptag { padding: 0 8px; border-radius: 999px; background: var(--chip); color: var(--ink); font: 600 12px/22px var(--body); white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) { .dfitwrap.scroll .dcue, .dfitwrap.scroll .dtop { transition: opacity 150ms linear; } }
@@ -2975,7 +2980,7 @@ function buildCard(it) {
     h("button", { class: "btn alt", type: "button", id: "keptkeep-" + it.id, onclick: () => keepPick(it) }, it.kind === "task" ? "Keep it done" : "Keep my pick"), ...cardSend(it));
   if (it.kind === "decision") {
     // data-d names each option's pictures, so a pick keeps the frames already drawn (see syncOpts).
-    const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : " rows") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "")).join("+")).join() : null });
+    const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : " rows") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "") + "~" + (d.device || "")).join("+")).join() : null });
     (it.options || []).forEach((o) => opts.append(optCard(it, o, d.choice)));
     const rec = recLine(it);
     if (rec) put(rec);
@@ -5149,14 +5154,16 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
   // A capped picture draws in a sizer, so a taller one scrolls inside its box. Its wrap is no tab stop of its own; the button round it is.
   const sizer = maxH ? h("div", { class: "dsizer" }, f) : null;
   const wrap = h("div", { class: "dfitwrap" + (inert ? " inert" : ""), ...(maxH ? { tabindex: "-1", "aria-hidden": "true" } : {}) }, ...(maxH ? [h("div", { class: "dtop" }), sizer, scrollCue()] : [f]));
-  if (maxH) { f.inert = true; wrap.addEventListener("scroll", () => picEdges(wrap), { passive: true }); }
+  if (maxH) f.inert = true;
+  wrap.addEventListener("scroll", () => picEdges(wrap), { passive: true });
   let po;
   const fit = () => {
     if (head) head();
     const c = FIT[key], ww = maxH ? (wrap.parentElement ? Math.max(wrap.parentElement.clientWidth - 2, 1) : Infinity) : wrap.clientWidth || DW; // a capped picture sizes to its card; before it is placed, to its own cap
     let box = focus ? (c && c.f) || (size ? { x: 0, y: 0, w: size.w, h: size.h } : null) : null;
     // A two-screen shot on a phone card shows its part only when the part fits one half. Else the card says to open it, and draws the whole shot.
-    const folded = !!maxH && !!c && onPhone() && twoScreen(device) && crossesFold(box, DW);
+    const crosses = !!c && onPhone() && twoScreen(device) && crossesFold(box, DW);
+    const folded = !!maxH && crosses;
     if (folded) box = null;
     // The viewer's Whole screen drops the part; a wipe gives both its pictures one box.
     if (wrap.pair) box = unionBox(wrap.pair.map((k) => FIT[k] && FIT[k].f).filter(Boolean));
@@ -5165,12 +5172,15 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
     const bw = box ? Math.max(box.w, 1) : DW;
     let sc = Math.min(maxScale || 1, ww / bw, maxH ? Math.max(maxH / Math.max(box ? box.h : ht, 1), MIN_PIC / bw) : Infinity);
     // On a phone, a card picture drawn wider than a phone keeps reading size and slides, where its width alone would take it under. Height never decides this.
+    // The full-screen view of a shot the card says to open does the same, unless it shows the Whole screen.
     // The design check sets __noSlide, so its floor judges each picture as fitted to the card width.
-    const slide = !window.__noSlide && !!maxH && !folded && DW > FIT_W && onPhone() && ww / bw < READING;
+    const slide = (maxH ? !window.__noSlide && !folded && DW > FIT_W && onPhone() : crosses && !wrap.whole) && ww / bw < READING;
     if (slide) sc = READING;
     // A box more than 4 times as tall as it is wide would pass maxH. It keeps its scale and scrolls in a maxH box. A pass of 1px or less counts as fitting.
     const scroll = !!maxH && Math.ceil(Math.max(box ? box.h : ht, 1) * sc) > maxH + 1;
-    if (maxH) { wrap.classList.toggle("scroll", scroll); wrap.classList.toggle("slide", slide); }
+    if (maxH) wrap.classList.toggle("scroll", scroll);
+    wrap.classList.toggle("slide", slide);
+    if (!slide) wrap.scrollLeft = 0;
     const g = scroll && wrap.isConnected ? Math.max(wrap.offsetWidth - wrap.clientWidth - 2, 0) : 0; // the scrollbar's gutter, plus any border past 1px; the box grows by it so the scrollbar takes none of the picture's width
     // At the floor scale a tall picture is too narrow to read, so it widens to a phone picture's width. The column is floored, as clientWidth rounds up and the box would pass it.
     const room = scroll && !slide && wrap.parentElement ? Math.max(Math.floor(wrap.parentElement.getBoundingClientRect().width) - 2 - g, 1) : Infinity;
@@ -5180,10 +5190,10 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
     if (maxH) {
       wrap.style.width = (slide ? ww + 2 : pw + 2 + g) + "px";
       sizer.style.width = pw + "px"; sizer.style.height = Math.ceil((box ? box.h : ht) * sc) + "px";
-      if (slide && wrap.isConnected) bar = Math.max(wrap.offsetHeight - wrap.clientHeight - 2, 0);
       const o = wrap.closest(".opic"); if (o) { foldNote(o, folded); picHint(o); }
       if (!po && wrap.parentElement && window.ResizeObserver) { po = new ResizeObserver(fit); po.observe(wrap.parentElement); }
     }
+    if (slide && wrap.isConnected) bar = Math.max(wrap.offsetHeight - wrap.clientHeight - 2, 0);
     f.style.height = ht + "px";
     // The viewer centres a part narrower than its stage.
     const mid = box && !maxH ? Math.max((ww - box.w * sc) / 2, 0) : 0;
@@ -5195,7 +5205,7 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
       const dw = focus ? size.w : DW;
       wrap.style.height = ""; wrap.style.aspectRatio = dw + " / " + size.h; wrap.style.maxHeight = Math.min(maxH || Infinity, Math.ceil(size.h * (maxScale || 1))) + "px";
     }
-    if (scroll) picEdges(wrap);
+    if (scroll || slide) picEdges(wrap);
   };
   wrap.fitKey = key;
   FITS.push({ f, key, fit });
@@ -5216,8 +5226,8 @@ function foldNote(o, on) {
   if (!on) { if (old) old.remove(); } else if (!old && view) view.before(h("span", { class: "ofold", "aria-hidden": "true" }, FOLD_HINT));
 }
 function scrollCue() { return h("div", { class: "dcue", "aria-hidden": "true" }, h("span", { class: "dmore" }, "↓ More")); }
-// Marks a box that scrolls: a picture's shade at the top shows once it is scrolled, and the cue (a picture's or the rail's) goes at its end.
-function picEdges(w) { w.classList.toggle("scrolled", w.scrollTop > 0); w.classList.toggle("at-end", w.scrollTop + w.clientHeight >= w.scrollHeight - 1); }
+// Marks a box that scrolls or slides: a picture's shade at the top shows once it is scrolled, the cue (a picture's or the rail's) goes at its end, and the right edge's fade goes once slid to the end.
+function picEdges(w) { w.classList.toggle("scrolled", w.scrollTop > 0); w.classList.toggle("at-end", w.scrollTop + w.clientHeight >= w.scrollHeight - 1); w.classList.toggle("at-right", w.scrollLeft + w.clientWidth >= w.scrollWidth - 1); }
 // While the picture's button has focus, the arrow, page and end keys scroll a picture that scrolls. At an end the key is left to the page.
 function picKeys(e, w) {
   const across = w.classList.contains("slide") && { ArrowLeft: -40, ArrowRight: 40 }[e.key];
@@ -5246,7 +5256,7 @@ const openStateLabel = (d) => "Open the " + stateWords(stateOf(d)) + " state of 
 let dWhole = false, dWipe = false, wipeAt = 0.5;
 const wideView = window.matchMedia("(min-width: 961px)");
 const stageHead = () => { capFit(); requestAnimationFrame(wipeSize); };
-function stageFrame(d) { const k = d.slug + "|" + stateOf(d) + "|" + (d.part || "") + "|" + d.label; if (!STAGE[k]) { STAGE[k] = fitFrame(d.slug, designTitle(d), false, d.part || "", 2, null, d.drawn, stageHead, stateOf(d)); $("dStage").append(STAGE[k]); } return STAGE[k]; }
+function stageFrame(d) { const k = d.slug + "|" + stateOf(d) + "|" + (d.part || "") + "|" + d.label + "|" + (d.device || ""); if (!STAGE[k]) { STAGE[k] = fitFrame(d.slug, designTitle(d), false, d.part || "", 2, null, d.drawn, stageHead, stateOf(d), undefined, d.device); $("dStage").append(STAGE[k]); } return STAGE[k]; }
 // The design a wipe compares with: the next option's, at the same width where it has one. Only the viewer of one item knows its options.
 function wipeOther(d) {
   const keys = [...new Set(dList.map((x) => x.optKey).filter(Boolean))];

@@ -45,12 +45,15 @@ The guard runs `check_designs.mjs` on the published page at each item write that
      so the first paint does not jump.
    - A design may carry `drawn` (a number, the width in mockup pixels it is laid out at; default `FIT_W` in `page.html`).
      The page draws the mockup that wide and scales it to the width it has. Set it on any design wider
-     than a phone. On a phone, such a picture is never scaled under reading size on its card: it slides
-     sideways. On a wider screen it shows whole. The one exception is a two-screen shot that says to open
-     it (see `device`): its card draws it whole, fitted.
+     than a phone. On a phone, where the card's width alone would take such a picture under reading size,
+     it keeps reading size and slides sideways, with a fade at its right edge until slid to the end. The
+     card's 480px height limit can still scale a tall part under reading size. On a wider screen it shows
+     whole. The one exception is a two-screen shot that says to open it (see `device`): its card draws it
+     whole, fitted.
    - A design may carry `device`, the name of the device it is drawn on. A two-screen device (an open
      Duo) has its fold at half of `drawn`. On a phone card, a part that fits one half shows as usual.
-     Else the card draws the whole shot and says "Open to read across the fold".
+     Else the card draws the whole shot and says "Open to read across the fold", and its full-screen
+     view on a phone keeps reading size and pans sideways. "Whole screen" there shows the shot fitted.
    - A design may carry `option` (an option's `key`) and `width` (a name such as `Wide`). Each extra
      width of an option is one more design with that `option`. The first design of an option is its
      picture on the card.
