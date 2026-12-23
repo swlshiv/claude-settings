@@ -302,7 +302,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   gh-write-cloud       deny. In a cloud session, a gh write: `gh pr` create, merge, comment, edit, close, review or
                        ready; `gh issue` create, comment, edit or close; `gh api` with a write method, or with a field
                        or input flag and no method. Judged per segment from the command word. A read, `gh api` with an
-                       explicit GET and the merge tool pass. A local session skips it. An override lifts it.
+                       explicit GET, the merge tool and a `gh api` POST that opens a draft pull request, read whole, with a
+                       body that names the session, pass. A local session skips it. An override lifts it. (gh-write-cloud)
   records-page-ready   deny. Marking a pull request ready (MCP update_pull_request with draft false, or the shell
                        `gh pr ready` without --undo) while its head's records page is stale, or when that read cannot run, in
                        a repo that uses the merge tool. A base that is not the default branch, a head holding a
@@ -740,7 +741,7 @@ while True:
             command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
             norm,
             _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
-            segment_tokens, split_segments, strip_heredoc_bodies,
+            segment_tokens, segment_with_vars, split_segments, strip_heredoc_bodies,
             amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts, nested_shell_texts,
         )
         _loading = "guard_branch_worktree"
@@ -772,7 +773,7 @@ while True:
         from guard_merge import (
             gh_call_of, git_call_of,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BARE_MERGE_REASON, CONFLICT_MARKERS_CD_REASON, CONFLICT_MARKERS_CHAIN_REASON, CONFLICT_MARKERS_PUSH_REASON, CONFLICT_MARKERS_REASON,
-            DRAFT_PR_REASON, drops_lines_reason, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
+            DRAFT_PR_REASON, drops_lines_reason, gh_cloud_reason, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, case_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
@@ -1939,11 +1940,19 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # It runs before steps 6 and 6b so a cloud pr merge or pr create gets the MCP remedy, not one that names the
     # refused form.
     if is_cloud():
-        for text, _in_message in _substitutions(stripped)[0]:
-            for seg in split_segments(text):
-                label = gh_write_of(seg) if seg.strip() else ""
+        # The command as written shows each substitution in its place; the cut texts show what one runs, in a folder
+        # this walk cannot tell.
+        texts = [stripped] + [text for text, _in_message in _substitutions(stripped)[0]]
+        for text in dict.fromkeys(texts):
+            ends = []
+            segments = split_segments(text, ends)
+            for number, seg in enumerate(segments):
+                if not seg.strip():
+                    continue
+                folder = dir_before_segment(segments, number, cwd, ends) if text == stripped else None
+                label = gh_write_of(segment_with_vars(segments, number, ends), raw, cwd, folder, segments[:number])
                 if label:
-                    refuse(tool, "deny", "gh-write-cloud", GH_WRITE_CLOUD_REASON, "gh " + label)
+                    refuse(tool, "deny", "gh-write-cloud", gh_cloud_reason(label), "gh " + label)
 
     # 5c. A command that prints other processes' full arguments (rule process-args). Judged per
     # command word from the parsed segments, so quoted text and a heredoc body never fire it.

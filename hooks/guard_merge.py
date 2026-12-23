@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from guard_core import (
     COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
     REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
-    is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
+    is_cloud, lint_dir, segment_with_vars, shell_abs, strip_heredoc_bodies, strip_redirections, walk_quotes,
 )
 import cut_list  # the one home of a cut list's total line
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
@@ -400,10 +400,20 @@ def undrafted_pr_create(segment: str) -> bool:
 # command word, so quoted text and heredoc bodies never fire. The caller applies it only when is_cloud().
 GH_WRITE_CLOUD_REASON = (
     "Rule (GitHub): in a cloud session a pull request write, an issue write and an API write made with gh are "
-    "refused. A GitHub write goes through the GitHub MCP tools, and the merge tool merges. "
+    "refused; the one exception is a REST call that opens a draft pull request. A GitHub write goes through the GitHub "
+    "MCP tools, and the merge tool merges. "
     "Remedy: open a draft PR with mcp__github__create_pull_request, comment with mcp__github__add_issue_comment, "
     "edit or close with mcp__github__update_pull_request or mcp__github__issue_write, review with "
-    "mcp__github__pull_request_review_write, and merge with `merge <pr> --confirm`. "
+    "mcp__github__pull_request_review_write, and merge with `merge <pr> --confirm`. A session without those tools "
+    "asks a session on the owner's computer. "
+    "(rule gh-write-cloud, a GitHub write in a cloud session goes through the MCP tools)"
+)
+GH_CREATE_CLOUD_REASON = (
+    "Rule (GitHub): in a cloud session gh opens a pull request only as a draft, through the REST API, in a form the "
+    "guard can read whole. Remedy: `gh api repos/<owner>/<repo>/pulls -f title=<title> -f head=<branch> "
+    "-f base=<base> -F draft=true -F body=@<file>`, or `gh api repos/<owner>/<repo>/pulls --input <file.json>` whose "
+    "draft is true. The body file or JSON file exists before the call runs, and no value holds a variable the call "
+    "does not set, a substitution or stdin. mcp__github__create_pull_request with draft true does the same. "
     "(rule gh-write-cloud, a GitHub write in a cloud session goes through the MCP tools)"
 )
 GH_WRITE_VERBS = {"pr": ("create", "merge", "comment", "edit", "close", "review", "ready"),
@@ -412,6 +422,7 @@ GH_API_WRITE_METHODS = ("POST", "PATCH", "PUT", "DELETE")
 # `gh api` flags whose next token is data, never a flag.
 GH_API_VALUE_FLAGS = {"-H", "--header", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview",
                       "--hostname", "-R", "--repo"}
+GH_API_BOOL_FLAGS = ("-i", "--include", "--paginate", "--silent", "--slurp", "--verbose")
 
 
 # `gh api` flags that add a field or a request body, so a call with no method is a POST. The long forms and the short
@@ -419,12 +430,14 @@ GH_API_VALUE_FLAGS = {"-H", "--header", "-q", "--jq", "-t", "--template", "--cac
 GH_API_FIELD_FLAGS = ("-f", "-F", "--field", "--raw-field", "--input")
 
 
-def gh_api_parts(args):
+def gh_api_parts(args, values=None):
     """(method, fields, route, repo) of a `gh api` call's tokens after `api`, or None for help. `method` is the last method
     flag, upper case, "" when none; `fields` is True when a field or input flag is present; `route` is the first token that
     is no flag and no flag's value, else None; `repo` is the -R or --repo value, else "". gh reads a call with fields and no
     method as a POST, so a caller that needs the effective method reads `method or ("POST" if fields else "GET")`. Every flag
-    that takes a separate value is skipped with it, so a header, a jq filter or a field never reads as the route."""
+    that takes a separate value is skipped with it, so a header, a jq filter or a field never reads as the route.
+    `values`, a list, gets one ("raw", "typed" or "input", value) pair for each field or input flag, in call order, and
+    ("odd", token) for each token this reader does not know."""
     method, fields, route, repo, index = "", False, None, "", 0
     while index < len(args):
         arg = args[index]
@@ -434,6 +447,8 @@ def gh_api_parts(args):
             index += taken
             continue
         index += 1
+        while arg.startswith("-i") and len(arg) > 2:   # `-iF x` is `-i -F x`
+            arg = "-" + arg[2:]
         if arg in ("-h", "--help"):
             return None   # help writes and cancels nothing
         if arg in ("-X", "--method"):
@@ -447,12 +462,25 @@ def gh_api_parts(args):
             index += 1
         elif arg in GH_API_FIELD_FLAGS:
             fields = True
+            if values is not None:
+                values.append((_gh_field_kind(arg), args[index] if index < len(args) else ""))
             index += 1
         elif arg.startswith(("-f", "-F")) and not arg.startswith("--") or arg.startswith(("--field=", "--raw-field=", "--input=")):
             fields = True
+            if values is not None:
+                flag, value = (arg.split("=", 1) if arg.startswith("--")
+                               else (arg[:2], arg[3:] if arg[2] == "=" else arg[2:]))
+                values.append((_gh_field_kind(flag), value))
         elif route is None and not arg.startswith("-"):
             route = arg
+        elif values is not None and not (arg in GH_API_BOOL_FLAGS or arg[:2] in GH_API_VALUE_FLAGS
+                                         or arg.split("=", 1)[0] in GH_API_VALUE_FLAGS):
+            values.append(("odd", arg))
     return method, fields, route, repo
+
+
+def _gh_field_kind(flag: str) -> str:
+    return "input" if flag == "--input" else "typed" if flag in ("-F", "--field") else "raw"
 
 
 def _gh_api_write(args) -> str:
@@ -463,19 +491,150 @@ def _gh_api_write(args) -> str:
         return ""
     method, fields = parts[0], parts[1]
     if method:
-        return "api " + method if method in GH_API_WRITE_METHODS else ""
+        return "api " + method if method in GH_API_WRITE_METHODS or "$" in method or "`" in method else ""
     return "api with fields" if fields else ""
 
 
-def gh_write_of(segment: str) -> str:
-    """The label of a gh write in the segment (or in a `sh -c` script it holds), else "": gh pr create,
+# The one write allowed: a POST that opens a draft pull request. `GH_PULLS_ROUTE` finds a create, `GH_PULLS_PLAIN`
+# holds the route names the allowed form takes.
+GH_PULLS_ROUTE = re.compile(r"/?repos/[^/]+/[^/]+/pulls/?")
+GH_PULLS_PLAIN = re.compile(r"/?repos/(?!\.\.?/)(\{owner\}|[\w.-]+)/(?!\.\.?/)(\{repo\}|[\w.-]+)/pulls")
+# What bash expands after a `$`. `$'...'` is a quoted string, which segment_tokens decodes.
+_GH_EXPANDS = re.compile(r"\$[A-Za-z0-9_({@*#?$!\[-]|`")
+_GH_REDIRECT = re.compile(r"(\d*(>>?|<<?<?-?)|&>>?)(.*)", re.S)
+
+
+def _gh_expansion(segment: str) -> bool:
+    """True when the segment holds a `$` expansion or a backtick outside single quotes."""
+    return any(quote not in ("'", "$'") and _GH_EXPANDS.match(segment, index)
+               for index, _char, quote in walk_quotes(segment))
+
+
+def _gh_without_redirects(args):
+    """`args` without each redirect and its target."""
+    out, skip = [], False
+    for arg in args:
+        found = _GH_REDIRECT.fullmatch(arg)
+        if skip or found:
+            skip = bool(not skip and found and not found.group(3))
+            continue
+        out.append(arg)
+    return out
+
+
+def _gh_call_file(name: str, folder, call):
+    """(text, "") of a file the create reads, else (None, why). `call` is (raw command, cwd, earlier segments). A file
+    that an earlier segment names, or that the command writes, may change before gh reads it."""
+    import guard_cite  # later families, read at call time: the one reader of a message file
+    import guard_env
+    from guard_frozen import shell_write_hit
+    raw, cwd, earlier = call
+    if name == "-":
+        return None, "it reads stdin"
+    if not name or guard_env.is_env(name):
+        return None, "the guard does not open the file %r" % name
+    name = os.path.expanduser(name)
+    if folder is None and not os.path.isabs(name):
+        return None, "the folder of %s cannot be told" % name
+    path = os.path.realpath(_absolute(name, folder))
+    if path.startswith(("/dev/", "/proc/")) or not os.path.isfile(path):
+        return None, "%s is not a file that exists" % name
+    # A plain `NAME=value` segment writes nothing, though it may spell the name.
+    named = [part for part in earlier
+             if _gh_expansion(part) or not all(ASSIGNMENT.match(token) for token in segment_tokens(part) or [""])]
+    if (any(os.path.basename(path) in part for part in named)
+            or shell_write_hit(raw, cwd, lambda p, c: os.path.realpath(_absolute(p, c)) == path, follow_cd=True)):
+        return None, "this call may write %s" % name
+    text = guard_cite._read_message(path)
+    return (None, "%s cannot be read" % name) if text is None else (text, "")
+
+
+def _gh_draft_create(values, folder, call) -> str:
+    """"" when the field and input flags of a POST to the pulls route open a draft whose body passes, else why not.
+    Without --input the fields are the body of the request; with it the file is, and the fields go to the query string."""
+    odd = [value for kind, value in values if kind == "odd"]
+    if odd:
+        return "the guard does not know %r" % odd[0]
+    fields = [(kind,) + value.partition("=")[::2] for kind, value in values if kind != "input"]
+    for _kind, key, _value in fields:
+        if key == "issue" or key.startswith(("draft[", "body[")):
+            return "the field %s is not allowed" % key
+    drafts = [(kind, value) for kind, key, value in fields if key == "draft"]
+    inputs = [value for kind, value in values if kind == "input"]
+    if (drafts or not inputs) and drafts[-1:] != [("typed", "true")]:
+        return "draft is not true as a typed field (-F draft=true)"
+    bodies = []
+    if inputs:
+        text, why = _gh_call_file(inputs[-1], folder, call)
+        if why:
+            return why
+        try:
+            data = json.loads(text)
+        except (ValueError, RecursionError):
+            return "%s is not JSON" % inputs[-1]
+        if not isinstance(data, dict) or data.get("draft") is not True or "issue" in data:
+            return "%s does not set draft true for a new pull request" % inputs[-1]
+        bodies.append(data.get("body"))
+    else:
+        found = [(kind, value) for kind, key, value in fields if key == "body"]
+        # gh sets every raw field before any typed one, so the last in the call and the one gh sends may differ.
+        # Both are judged.
+        for kind, value in dict.fromkeys(found[-1:] + sorted(found, key=lambda pair: pair[0])[-1:]):
+            if kind == "typed" and value.startswith("@"):
+                value, why = _gh_call_file(value[1:], folder, call)
+                if why:
+                    return why
+            bodies.append(value)
+    if any(isinstance(body, str) and _blank_body(body) for body in bodies):
+        return "the body is blank (decision blank-pr-body-refused)"
+    line = own_session.own_session_line()
+    if line and not (bodies and all(own_session.own_session_link(body) for body in bodies)):
+        return "the body does not name this session, so add the line `%s` (decision pr-create-session-link)" % line
+    return ""
+
+
+def _gh_api_judged(args, segment: str, folder, call) -> str:
+    """The label of a refused `gh api` call, else "": a read, and a draft create that reads whole, pass."""
+    values = []
+    args = _gh_without_redirects(args)
+    parts = gh_api_parts(args, values)
+    if parts is None:
+        return ""
+    method, route = parts[0] or ("POST" if parts[1] else "GET"), parts[2] or ""
+    if method != "POST" or not GH_PULLS_ROUTE.fullmatch(route):
+        return _gh_api_write(args)
+    if _gh_expansion(segment):
+        why = "it holds a variable or a substitution"
+    elif not GH_PULLS_PLAIN.fullmatch(route):
+        why = "the route %s is not repos/<owner>/<repo>/pulls" % route
+    elif any(basename(token) == "xargs" for token in segment_tokens(segment) or []):
+        why = "xargs adds words the guard cannot read"
+    else:
+        why = _gh_draft_create(values, folder, call)
+    return "api create, " + why if why else ""
+
+
+def gh_cloud_reason(label: str) -> str:
+    """The refusal text for a label of gh_write_of."""
+    if label.startswith(("pr create", "api create")):
+        cause = label.partition(", ")[2]
+        return GH_CREATE_CLOUD_REASON + (" This call: %s." % cause if cause else "")
+    return GH_WRITE_CLOUD_REASON
+
+
+def gh_write_of(segment: str, raw: str = "", cwd: str = "", folder=None, earlier=()) -> str:
+    """The label of a refused gh write in the segment (or in a `sh -c` script it holds), else "": gh pr create,
     merge, comment, edit, close, review or ready; gh issue create, comment, edit or close; gh api with
-    a write method, or with a field or input flag and no method."""
+    a write method, or with a field or input flag and no method. A draft create by the pulls route passes
+    (`_gh_draft_create`). `segment` has its variables read. `raw` is the whole command, `cwd` the shell's folder,
+    `folder` the folder this segment runs in (None when unknown) and `earlier` the segments ahead of it."""
     tokens = segment_tokens(segment) or []
     script = inline_script(tokens) if tokens else ""
     if script:
-        for part in split_segments(script):
-            label = gh_write_of(part) if part.strip() else ""
+        parts = split_segments(script)
+        for number, part in enumerate(parts):
+            label = gh_write_of(segment_with_vars(parts, number), raw or segment, cwd, folder,
+                                list(earlier) + parts[:number]) if part.strip() else ""
             if label:
                 return label
         return ""
@@ -483,7 +642,7 @@ def gh_write_of(segment: str) -> str:
     if not rest or "-h" in rest or "--help" in rest:
         return ""
     if rest[0] == "api":
-        return _gh_api_write(rest[1:])
+        return _gh_api_judged(rest[1:], segment, folder, (raw or segment, cwd, earlier))
     if len(rest) > 1 and rest[1] in GH_WRITE_VERBS.get(rest[0], ()):
         return rest[0] + " " + rest[1]
     return ""
@@ -3629,7 +3788,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
 # ---- a pull request created with no line that names its session (rule pr-create-session-link, decision pr-create-session-link)
 # Every pull request names the session that opened it, in any repo and folder, and the agent that opens it is the one that can add the line, so the
 # refusal comes at creation. The line and its reader live in hooks/own_session.py, which merge.py shares. Judged: the MCP create tool from any
-# session with a known id, and a shell `gh pr create` from a desktop session (a cloud one is refused by gh-write-cloud). A session with no id
+# session with a known id, and a shell `gh pr create` from a desktop session (gh-write-cloud judges a cloud one). A session with no id
 # passes. Cost: env reads, and for a shell create a parse of the call and a read of its body file. No gh call.
 CREATE_PR_MCP_TOOL = "mcp__github__create_pull_request"
 PR_SESSION_LINK_REASON = (
