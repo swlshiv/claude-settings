@@ -44,6 +44,9 @@ The "cases selected to run" count and the "case N of M" beat count the cases lef
 GUARD_SHARD, that count is the shard's share of the named cases, and a shard that holds none of them fails with
 `ran 0 cases`.
 
+A named GUARD_FAMILY whose every check skips on this system (a POSIX-only family on Windows) exits 77, the code
+of a test that could not run here, and not 1.
+
 GUARD_SECTION_DIR=<folder> reads the section files from that folder instead of tests/guard/. A folder with no
 section file, or with a set that lint/_guard_sections.py faults (two files that share a `# section <n>` number,
 or a name whose number disagrees with its header), stops the run before any case.
@@ -295,6 +298,7 @@ if GUARD_FAMILY and GUARD_FAMILY not in FAMILIES:
              % (GUARD_FAMILY, ", ".join(sorted(FAMILIES))))
 # An opt-in family runs only when GUARD_FAMILY names it. An unfiltered run and every shard skip it, with one SKIP row
 # that gives the command which runs it, so its minutes of checks are never paid by a run that did not ask for them.
+CANNOT_RUN = 77  # the exit code of a test that could not run on this machine (lint/check_debt_retire.py reads it as unknown)
 OPT_IN = {"fixtureless": "GUARD_FAMILY=fixtureless python3 hooks/test_guard.py"}
 # Unset or exact: a deny or ask case passes only when its printed rule (the text before the reason's first ": ") is its
 # rule, and a case with no rule fails. report: the same report lines print, and no rule check fails a case.
@@ -1437,6 +1441,10 @@ def run_cases():
         say("GUARD_SECTIONS: every check of %s skips on this system (%d skipped, none ran), so this passes"
             % (", ".join(names), skipped))
         return 0
+    if fam and not ran and not failed and skipped:  # a named family whose every check skips here could not run here
+        say("test_guard: every check of GUARD_FAMILY=%s skips on this system (%d skipped, none ran): exit %d, could not run here"
+            % (fam, skipped, CANNOT_RUN))
+        return CANNOT_RUN
     if (mode or fam or only or GUARD_SHARD != (1, 1) or names is not None) and not ran:
         say("test_guard FAIL: ran 0 cases (GUARD_TESTS=%s, GUARD_FAMILY=%s, MUTATE_ONLY=%s, "
             "GUARD_SHARD=%d/%d matched none, or matched only skips: %d skipped)" % (
