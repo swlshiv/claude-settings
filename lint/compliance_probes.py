@@ -179,7 +179,8 @@ scorecard: not a probe. It reads the group lines from stdin and rewrites the lay
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
   for the STE lint's gap on UI files, a known gap.
 strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision `strict-run`).
-  `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value, and HEAD_SHA is unset.
+  `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. HEAD_SHA, PR_BODY and
+  GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child.
   It judges each printed score and item grade, never an exit code. `in shape`, `pass`, `n/a` and `parent-covered`
   pass. `not rolled out`, `partial`, `out`, `gap` and `known gap` are misses, and so are `ci: n/a`, a copy, a
   `known exemption` line and a valid iOS exemption file. `unknown`, a crash, a probe's own hang stop, no group
@@ -2751,8 +2752,8 @@ def main_strict(argv):
         rows.append(("unknown", "base: unknown - the child has no origin/main to read added lines against"))
     before = dict(os.environ)
     try:
-        os.environ.pop("HEAD_SHA", None)
-        os.environ.pop("BASE_SHA", None)
+        for name in ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH"):
+            os.environ.pop(name, None)
         if base:
             os.environ["BASE_SHA"] = base
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree

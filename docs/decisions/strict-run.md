@@ -11,7 +11,12 @@ Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hoste
 
 ## Status
 
-Not built. No `strict` subcommand is on main. Nothing can pass a strict run until lane 3 lands. Lane 1 never prints pass.
+Lane 1, the command, is built. It never prints pass. Nothing can pass a strict run until lane 3 lands.
+
+Limits of lane 1:
+
+- A hang in a probe other than `words` and `test-pick` stalls the command.
+- A child's `known exemption` text counts as a miss only where the supersede probe prints it.
 
 ## Picks
 
@@ -29,10 +34,10 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
 - Runs every probe in `GROUPS` except `scorecard`, plus `lint/find_copies.py`. `hooks` runs on the parent.
 - Sets its base from the child's origin/main. An uncommitted child tree is unknown.
 - Judges printed scores and item grades, never exit codes.
-- Passes: `in shape`, `pass`, `n/a`, `parent-covered`. Misses: `not rolled out`, `partial`, `out`, `gap`, `known gap`. Unknown: `unknown`, a crash, a hang, or no verdict.
+- Passes: `in shape`, `pass`, `n/a`, `parent-covered`. Misses: `not rolled out`, `partial`, `out`, `gap`, `known gap`. Unknown: `unknown`, a crash, a probe's own hang stop, or no verdict.
 - `ci: n/a` for a repo with no workflow is a miss.
 - A child's own exemption is a miss: `known exemption` text, or `tools/ios-ci-exemption.json`. No list grants it yet.
-- Prints one line per miss, unknown and exception used. Last line: `strict: <pass|fail|unknown> - child <sha>, parent <sha>`. Exit 0 pass, 1 fail, 2 unknown.
+- Prints one line per miss, unknown and exception used. Last line: `strict: <pass|fail|unknown> - <counts or reason>; child <sha>, parent <sha>`. Exit 0 pass, 1 fail, 2 unknown.
 - Lane 1 prints `unknown - hand rows and audit not read` when no miss is found.
 - Reads no stdin. Writes no file.
 
