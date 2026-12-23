@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit a815aa77d79f516f817966d86e0a2e0e6641036a
+Built from commit c77f71b79c4790f248433e42f4b6dff7a2d0396d
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -30,7 +30,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `shared-trees-delete-names-absolute-path` | A delete names its target as an absolute or quoted-variable path, never after a cd. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `git-main-only-by-pr` | Move main only by pull request. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `git-never-merge-failing-ci` | Never merge a PR whose own run is red. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
-| `gh-write-cloud` | In a cloud session, a `gh` pr, issue or `gh api` write is refused (read hooks/guard.py): write through the GitHub MCP tools or the merge tool. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
+| `gh-write-cloud` | In a cloud session, a `gh` pr, issue or `gh api` write is refused, save a `gh api` draft pull request (read hooks/guard.py): write through the GitHub MCP tools or the merge tool. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `git-red-main-reverts` | A PR may merge onto a red main. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `git-ci-wait-checks-in` | The watcher wakes a session on red or green. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `git-never-discard-output` | Keep git write output. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
@@ -436,6 +436,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `cloud-start-hooks-run-fresh` | In a cloud session, `install.sh --cloud` runs the repo's startup hooks itself, after it has copied them into `~/.claude`. | [`docs/decisions/cloud-start-hooks-run-fresh.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/cloud-start-hooks-run-fresh.md) |
 | `compliance-defined` | Owner, 2026-10-31 15:04 CDT, waiting-page item 104: a claude-settings rule wins over a child repo's text on the same question, unless that text names the rule as a known exemption. | [`docs/decisions/compliance-defined.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/compliance-defined.md) |
 | `desktop-statusline-mod-limits` | The desktop-statusline mod (`mods/desktop-statusline`) shows a band on the desktop surface. | [`docs/decisions/desktop-statusline-mod-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/desktop-statusline-mod-limits.md) |
+| `gh-write-cloud` | Question: which `gh` writes may a cloud session make? | [`docs/decisions/gh-write-cloud.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/gh-write-cloud.md) |
 | `grant-reaches-lanes` | Owner, Cockpit item 152 (grant-plan-signoff), saved 2026-11-03 18:21 CST: pick a, sign off the plan `docs/plans/grant-reaches-lanes.md` as written. | [`docs/decisions/grant-reaches-lanes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/grant-reaches-lanes.md) |
 | `guard-reads-wrapped-commands` | The guards judge the command a wrapper runs, not the raw text. | [`docs/decisions/guard-reads-wrapped-commands.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/guard-reads-wrapped-commands.md) |
 | `hook-catalog-page` | `docs/catalog.md` lists every hook, judge, mod and skill. | [`docs/decisions/hook-catalog-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/hook-catalog-page.md) |
