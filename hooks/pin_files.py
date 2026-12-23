@@ -6,7 +6,7 @@ The pinned files are LINT_HAND plus each lint/ and hooks/ file the walk reaches 
 the linter starts to import joins the pin with no edit.
 
 pin_files() builds the list from the two tuples. The tuples are read from the source of bin/ste-changed, which runs its own
-start-up on import. from_source() walks the imports. bin/ci-job and the lane lint (merge/merge_lane_lint.py) call hand_files(),
+start-up on import. from_source() walks the imports (import_closure, the one import walk of the repo: the scope tests and the fixture copy in testing/tracked_tree.py use it too). bin/ci-job and the lane lint (merge/merge_lane_lint.py) call hand_files(),
 which reads LINT_HAND alone and walks nothing: their keys hash the lint/ and hooks/ folders whole. Reads and parses files; starts
 no process. Standard library only.
 """
@@ -16,26 +16,56 @@ import os
 WALK_DIRS = ("lint", "hooks")  # the folders the linter's sys.path reaches: only a module found there is a repo file
 
 
-def imports(root, rel):
-    """The lint/ and hooks/ files that the module at `rel` (under `root`) imports, as repo-relative paths, in any statement at any depth.
+def imported_names(tree):
+    """Each module name the tree imports, at any depth: `import a.b` (`a` and `a.b`); `from a import b` (`a`, and `a.b` in case `b` is a
+    module); a string literal given to importlib.import_module or __import__. A relative import (`from . import x`) names nothing."""
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names = [node.module] + [node.module + "." + alias.name for alias in node.names]
+        elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant) \
+                and isinstance(node.args[0].value, str):
+            fn = node.func
+            if (isinstance(fn, ast.Name) and fn.id == "__import__") or \
+                    (isinstance(fn, ast.Attribute) and fn.attr == "import_module"
+                     and isinstance(fn.value, ast.Name) and fn.value.id == "importlib"):
+                names = [node.args[0].value]
+        for name in names:
+            parts = name.split(".")
+            for end in range(1, len(parts) + 1):  # python loads each package on the way to `a.b`
+                yield ".".join(parts[:end])
+
+
+def repo_module(root, name, folders):
+    """The repo file a module name stands for in `folders`, or None: a/b.py, or a/b/__init__.py for a package."""
+    rel = name.replace(".", "/")
+    for folder in folders:
+        for cand in ("%s/%s.py" % (folder, rel), "%s/%s/__init__.py" % (folder, rel)):
+            if os.path.isfile(os.path.join(root, cand)):
+                return cand
+    return None
+
+
+def imports(root, rel, folders=WALK_DIRS):
+    """The files in `folders` that the module at `rel` (under `root`) imports, as repo-relative paths, in any statement at any depth.
     An OSError (an absent or unreadable file) and a SyntaxError are the caller's."""
     with open(os.path.join(root, *rel.split("/")), encoding="utf-8") as f:
         tree = ast.parse(f.read())
-    mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-    mods |= {n.module.split(".")[0] for n in ast.walk(tree)
-             if isinstance(n, ast.ImportFrom) and n.module and not n.level}
-    return sorted("%s/%s.py" % (d, m) for m in mods for d in WALK_DIRS
-                  if os.path.exists(os.path.join(root, d, m + ".py")))
+    return sorted({hit for hit in (repo_module(root, name, folders) for name in imported_names(tree)) if hit})
 
 
-def import_closure(root, entries):
-    """The set of repo-relative files that `entries` reach through imports, at any depth, with the entries."""
+def import_closure(root, entries, folders=WALK_DIRS):
+    """The set of repo-relative files that `entries` reach through imports, at any depth, with the entries. A name counts only when it
+    resolves under `folders`, the folders the caller's sys.path reaches; any other name (a stdlib module, a function) counts nothing.
+    The one import walk of the repo: the pin, the scope tests, and testing/tracked_tree.py copy_closure all call it."""
     seen, todo = set(), list(entries)
     while todo:
         rel = todo.pop()
         if rel not in seen:
             seen.add(rel)
-            todo.extend(imports(root, rel))
+            todo.extend(imports(root, rel, folders))
     return seen
 
 

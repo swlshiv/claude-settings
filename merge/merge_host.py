@@ -444,7 +444,7 @@ class Host:
     def post_comment(self, n, body):
         """Post `body` as a comment on pull request n (REST POST issues/n/comments, through gh). A failed post is a Stop.
         With `post_as` set, the post carries that login's token in its own environment alone. A token that cannot be read, or that GitHub rejects (HTTP 401),
-        posts once under the active login and says so: only the owner's two logins count as a lane-lint PASS (LANE_LINT_MEMBER). A 404 under the default
+        posts once under the active login and says so: only the owner's two logins count as a lane-lint PASS (LANE_LINT_MEMBER, LANE_LINT_COLLABORATOR). A 404 under the default
         login, which cannot see an org it is not in, posts once more as the fallback login. Nothing new refuses."""
         token = None
         if self.post_as:

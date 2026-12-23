@@ -9,10 +9,13 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { needEnv } from "../../../testing/skip-locally-fail-in-ci.mjs";
 import { runFolder, removeRunFolder } from "../../plain-english-map/tests/temp-root.mjs";
+import { route } from "../host/core.mjs";
+import { buildMessage } from "../host/message.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = process.env.PAGE_UNDER_TEST || path.join(HERE, "..", "page.html");
@@ -135,7 +138,7 @@ after(async () => { if (browser) await browser.close(); });
 // clock: a fixed browser time (an ISO string), so a case reads the page's clock without the real one. keepStorage: each storage key is set
 // only when absent, so a reload keeps what the page wrote on the earlier load (a reload that resets storage would undo it).
 // timers: the page's timers run on a fake clock, installed before load, so a case moves time on with clock.runFor and never waits on it.
-async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null } = {}) {
+async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null } = {}) {
   browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
   if (!browser) return null;
   // hasTouch: a touch device, so the page's pointer: coarse rules apply.
@@ -149,15 +152,25 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   const body = designData ? pageHtml.replace(DESIGN_SLOT, `<script type="application/json" id="designData">${JSON.stringify(designData).replace(/</g, "\\u003c")}</script>`) : pageHtml;
   // The page is served from a stand-in origin, so the init script and localStorage both apply.
   // Every other request (the fonts) is refused.
-  await page.route("**/*", (r) => (r.request().url() === ORIGIN ? r.fulfill({ contentType: "text/html; charset=utf-8", body }) : r.abort()));
+  // host (hostStore): the page as the Worker serves it, with its config block, no window.claude, and GET /state answered
+  // by the Worker's own route.
+  const served = host && host.config ? `<script type="application/json" id="hostConfig">${JSON.stringify(host.config)}</script>\n${body}` : body;
+  await page.route("**/*", (r) => {
+    const url = r.request().url();
+    if (url === ORIGIN) return r.fulfill({ contentType: "text/html; charset=utf-8", body: served });
+    if (host && url.startsWith(ORIGIN + "state")) return host.answer(r);
+    return r.abort();
+  });
   await page.addInitScript(() => { new MutationObserver(() => { const w = document.querySelector(".dfitwrap"); if (w && window.__firstFit === undefined) window.__firstFit = w.getBoundingClientRect().height; }).observe(document, { childList: true, subtree: true }); });
-  await page.addInitScript(stubDb, { items, rawItems, answers, failDelete, failDeleteIn, failSet, failSetText, failUpdate, comments, meta, groups, receipts, holdReceipts, holdAsks, dbExtra, noStore, hold, keepItems });
+  if (!host) await page.addInitScript(stubDb,{ items, rawItems, answers, failDelete, failDeleteIn, failSet, failSetText, failUpdate, comments, meta, groups, receipts, holdReceipts, holdAsks, dbExtra, noStore, hold, keepItems });
   await page.addInitScript(({ kv, keep }) => { for (const k in kv) { if (keep && localStorage.getItem(k) !== null) continue; localStorage.setItem(k, kv[k]); } }, { kv: storage, keep: keepStorage });
   // platform: the OS a browser reports, as navigator.platform with no userAgentData (a Windows or a Mac browser).
   if (platform) await page.addInitScript((p) => { Object.defineProperty(navigator, "platform", { get: () => p }); Object.defineProperty(navigator, "userAgentData", { get: () => undefined }); }, platform);
   if (clock) await page.clock.setFixedTime(new Date(clock));
   if (timers) await page.clock.install();
   await page.goto(ORIGIN);
+  // A hosted page is loaded once its first read has settled; a case then asserts what it drew.
+  if (host) { await page.waitForFunction("state.loaded"); return page; }
   // With no store there are no items to wait for: the page is loaded once its empty state is drawn.
   if (noStore) { await page.waitForFunction("state.loaded"); return page; }
   await page.waitForFunction("state.items.length > 0"); // the stub database has delivered the items
@@ -16326,3 +16339,156 @@ test("a case that passes", () => {});
   assert.equal(r.status, 0, "the passing fixture exits 0");
   assert.deepEqual(skipLines(r.out), [], `the reporter printed a SKIP line for a case that ran: ${JSON.stringify(skipLines(r.out))}`);
 });
+
+// ---------------------------------------------------------------- the hosted page: the data layer reads GET /state
+
+// The interface these cases pin, for the Worker that serves the page and for page.html:
+//   <script type="application/json" id="hostConfig">{"addr":"repo/<owner>-<repo>"}</script>, before the page's scripts
+//   localStorage "waiting.key"          the device key, sent as `Authorization: Bearer <key>`
+//   GET /state?addr=<addr>              again every 30 s and on the window's focus event, with If-None-Match once an ETag came back
+const HOST_ADDR = "repo/acme-widgets", HOST_KEY = "phone-key-7f3a", HOST_POLL_MS = 30000;
+const APP_KEY = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } }).privateKey;
+const HOST_ENV = { DEVICE_KEY_HASHES: "phone:" + createHash("sha256").update(HOST_KEY).digest("hex"), ALLOWED_ADDRS: HOST_ADDR,
+  MAILBOX_REPO: "acme/mailbox", APP_ID: "1", INSTALLATION_ID: "2", APP_PRIVATE_KEY: APP_KEY };
+
+// The view file view.py writes, from the collections given.
+const viewOf = ({ items = [], answers = {}, asks = {}, parked = null, lastSend = null, docs = null } = {}) => ({
+  v: 1, items: Object.fromEntries(items.map((i) => [i.id, i])), answers, asks, groups: {}, receipts: {}, ...docs,
+  meta: { page: docs ? docs.meta.page : { writer: "triage", ...(parked ? { parked } : {}) }, lastSend },
+});
+// One open mail file, as the Worker writes it. body is an object, or raw text.
+const mailFile = (id, { kind, body, re = null, from = "page/phone" }) => ({ id, text: buildMessage(id, from, HOST_ADDR, kind, re, 1, typeof body === "string" ? body : JSON.stringify(body)) });
+
+// The store behind a hosted page. A case sets .view, .mail and .fail ("" | "502" | "offline" | "garbled") at any time.
+// .seen lists each /state request: its address, key, If-None-Match, and the status and ETag it got. config null: no block.
+function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } = {}) {
+  const store = { view, mail, config, fail: "", seen: [] };
+  const github = async (url) => {
+    if (String(url).endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "t", expires_at: "2999-01-01T00:00:00Z" }), { status: 201 });
+    const entries = store.mail.map((m) => ({ name: m.id + ".md", type: "blob", object: { oid: m.id, text: m.text, isTruncated: false } }));
+    const oid = createHash("sha256").update(JSON.stringify(store.mail)).digest("hex");
+    return new Response(JSON.stringify({ data: { repository: { object: { oid, entries }, ref: { target: { history: { nodes: [{ author: { name: "app[bot]" } }] } } } } } }), { status: 200 });
+  };
+  const readView = async () => {
+    if (store.fail === "502") throw new Error("down");
+    return store.fail === "garbled" ? '{"items":' : JSON.stringify(store.view);
+  };
+  store.answer = async (r) => {
+    const req = r.request(), headers = await req.allHeaders();
+    const seen = { method: req.method(), addr: new URL(req.url()).searchParams.get("addr"), key: headers.authorization, match: headers["if-none-match"] || null, status: 0, etag: null };
+    store.seen.push(seen);
+    if (store.fail === "offline") return r.abort();
+    const res = await route(new Request(req.url(), { method: req.method(), headers }), HOST_ENV, { fetch: github, readView });
+    seen.status = res.status; seen.etag = res.headers.get("etag");
+    return r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+  };
+  return store;
+}
+const openHost = (t, store, opts = {}) => open(t, { host: store, storage: { "waiting.key": HOST_KEY }, ...opts });
+const drawn = (page, it) => holds(page, (id) => !!document.getElementById("item-" + id), it.id);
+// Moves the page's clock on, past one poll by default, and waits until the page has had that read's reply (or its failure), so a case
+// does not assert on a screen the reply has not reached. The second request is a round trip after the reply landed.
+async function poll(page, ms = HOST_POLL_MS + 1000) {
+  const state = (r) => r.url().startsWith(ORIGIN + "state");
+  const ended = (event) => page.waitForEvent(event, { predicate: state, timeout: 3000 }).then(() => true, () => false);
+  const done = Promise.race([ended("requestfinished"), ended("requestfailed")]);
+  await page.clock.runFor(ms);
+  const had = await done;
+  await page.evaluate(() => fetch("/turn").catch(() => {}));
+  return had;
+}
+
+test("hosted page: with the config block the page reads GET /state for its address, and with none it reads nothing", async (t) => {
+  const bare = hostStore({ view: viewOf({ items: [DECISION] }), config: null });
+  const without = await openHost(t, bare); if (!without) return;
+  assert.match(await without.locator("#empty-top").textContent(), /This view cannot reach the page's store\./, "a page with no config block and no window.claude lost its own words");
+  assert.equal(bare.seen.length, 0, "a page with no config block read /state");
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store);
+  assert.ok(await drawn(page, DECISION), "a page with the config block draws no item from GET /state");
+  const first = store.seen[0];
+  assert.deepEqual([first.method, first.addr, first.key, first.status], ["GET", HOST_ADDR, "Bearer " + HOST_KEY, 200], "the first read is not a GET for the block's address with the stored key");
+});
+
+test("hosted page: reads again after 30 s and on focus, with If-None-Match, and a 304 keeps the screen", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  assert.ok(await drawn(page, DECISION), "setup: the first read drew no item");
+  await page.clock.runFor(HOST_POLL_MS - 10000);
+  assert.equal(store.seen.length, 1, "the page read again before 30 s");
+  assert.ok(await poll(page, 11000), "no second read after 30 s");
+  assert.equal(store.seen[1].match, store.seen[0].etag, "the second read does not send the first ETag in If-None-Match");
+  assert.equal(store.seen[1].status, 304, "setup: the unchanged store did not answer 304");
+  assert.ok(await drawn(page, DECISION), "a 304 emptied the screen");
+  const later = mk("host-later", 41);
+  store.view = viewOf({ items: [DECISION, later] });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  assert.ok(await drawn(page, later), "a focus did not read the store again and draw its new item");
+});
+
+test("hosted page: a failed read keeps the last good state, and the next good read is drawn", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION], answers: SAVED_A }) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  assert.ok(await holds(page, (id) => !!state.answers[id], DECISION.id), "setup: the first read gave no answer");
+  for (const fail of ["502", "offline", "garbled"]) {
+    store.fail = fail;
+    assert.ok(await poll(page), `no read 30 s on, at the ${fail} failure`);
+    const kept = await page.evaluate((id) => [state.items.map((x) => x.id), !!state.answers[id], state.db !== false], DECISION.id);
+    assert.deepEqual(kept, [[DECISION.id], true, true], `a ${fail} read changed what the page holds`);
+    assert.equal(await card(page, DECISION).count(), 1, `a ${fail} read took the card off the screen`);
+  }
+  const later = mk("host-later", 41);
+  store.fail = ""; store.view = viewOf({ items: [DECISION, later] });
+  await page.clock.runFor(HOST_POLL_MS + 1000);
+  assert.ok(await drawn(page, later), "the good read after the failures was not drawn");
+});
+
+test("hosted page: a routed parked line stays on screen when its entry and its answer leave the view", async (t) => {
+  const record = { parked: true, id: PARK_A.id, act: "unpark", ref: PARK_A.ref, note: PARK_A.note, at: "2026-11-01T17:42:00.000Z" };
+  const store = hostStore({ view: viewOf({ items: [DECISION], parked: [PARK_A, PARK_B], answers: { [parkKey(PARK_A)]: record } }) });
+  const page = await openHost(t, store, { timers: true, viewport: { width: 1280, height: 1600 } }); if (!page) return;
+  assert.ok(await holds(page, (k) => !!state.answers[k], parkKey(PARK_A)), "setup: the first read gave no parked answer");
+  assert.equal(await parkLine(page, PARK_A).count(), 1, "setup: the parked line is not drawn");
+  // The writer routed line A: view.py lists neither the line nor its answer.
+  store.view = viewOf({ items: [DECISION], parked: [PARK_B] });
+  await page.clock.runFor(HOST_POLL_MS + 1000);
+  assert.ok(await holds(page, (id) => state.meta.parked.every((p) => p.id !== id), PARK_A.id), "setup: the second read was not applied");
+  assert.equal(await parkLine(page, PARK_A).count(), 1, "the routed line left the screen: the page's meta was not fed before its answers");
+  // Control: line B had no answer, so it goes as the writer removed it.
+  store.view = viewOf({ items: [DECISION] });
+  await page.clock.runFor(HOST_POLL_MS + 1000);
+  assert.ok(await holds(page, () => !(state.meta.parked || []).length), "setup: the third read was not applied");
+  assert.equal(await parkLine(page, PARK_B).count(), 0, "a removed line with no answer stayed");
+});
+
+test("hosted page: the last Send is the view's meta.lastSend, and a later answer in the open mail moves it", async (t) => {
+  const old = mk("send-old", 50, { added: "2026-10-26T00:00:00Z" }), fresh = mk("send-new", 51, { added: "2026-10-30T00:00:00Z" });
+  const lastSend = "2026-10-28T00:00:00Z";
+  const seenState = (page) => page.evaluate(() => [state.sendAt, [...(state.seen || [])]]);
+  const page = await openHost(t, hostStore({ view: viewOf({ items: [old, fresh], lastSend }) })); if (!page) return;
+  assert.ok(await drawn(page, fresh), "setup: the read drew no item");
+  assert.ok(await holds(page, () => state.sendAt !== null), "setup: the read gave no answers, so no last Send was worked out");
+  assert.deepEqual(await seenState(page), [Date.parse(lastSend), [old.id]], "the last Send is not the view's meta.lastSend");
+  const at = "2026-10-31T00:00:00Z";
+  const sent = mailFile("m1", { kind: "answer", re: old.id, body: { item: old.id, n: old.n, at, choice: "a", note: "" } });
+  const second = await openHost(t, hostStore({ view: viewOf({ items: [old, fresh], lastSend }), mail: [sent] }));
+  assert.ok(await drawn(second, fresh), "setup: the second read drew no item");
+  assert.ok(await holds(second, () => state.sendAt !== null), "setup: the second read worked out no last Send");
+  assert.equal((await seenState(second))[0], Date.parse(at), "an answer still in the mail did not move the last Send");
+});
+
+// One list of cases for the rules capture writes by (store_write.py) and the page lays mail over the view by.
+const OVERLAY = JSON.parse(fs.readFileSync(path.join(HERE, "overlay_cases.json"), "utf8"));
+for (const c of OVERLAY.cases) {
+  test(`hosted page: open mail over the view: ${c.name}`, async (t) => {
+    const control = OVERLAY.control;
+    const mail = [mailFile("m-control", control), ...c.mail.map((m, i) => mailFile("m-case-" + i, m))];
+    const page = await openHost(t, hostStore({ view: viewOf({ docs: OVERLAY.docs }), mail })); if (!page) return;
+    assert.ok(await holds(page, (id) => !!state.answers[id] && !!askState.map && !!state.meta, control.re), "a good page mail was not laid over the view");
+    const got = await page.evaluate(({ coll, id, field }) => {
+      const doc = coll === "items" ? state.items.find((x) => x.id === id) : coll === "asks" ? askState.map[id] : state.answers[id];
+      return (field ? doc && doc[field] : doc) ?? null;
+    }, c);
+    assert.deepEqual(got, c.want, `the page holds the wrong ${c.coll}/${c.id}`);
+  });
+}
