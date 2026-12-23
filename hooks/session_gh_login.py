@@ -9,6 +9,8 @@ the env file's lines into each shell's command line, which a process listing sho
 The PowerShell tool ignores an env file with a non-plain line, so a PowerShell call gets neither variable and its gh
 uses gh's own active login. Older lines of this hook, and any line with the old `# claude-settings-gh-login` marker, are
 dropped on a rewrite; every other line stays. Cost: one `cat` per Bash call, one token file per session.
+A `export GH_TOKEN=<value>` line with a literal value (no `$` or backtick) is removed before anything else, so no early
+exit leaves a token in the command line. The login line goes with it when no other `export GH_TOKEN=` line remains.
 
 Claude Code runs this file at session start (settings.json wires SessionStart only; the login comes from the event's cwd):
 
@@ -16,10 +18,10 @@ Claude Code runs this file at session start (settings.json wires SessionStart on
   stdout : nothing, and never the token
   exit   : always 0
 
-It does nothing when CLAUDE_ENV_FILE is unset or empty, when GH_TOKEN or GITHUB_TOKEN is already set (cloud, or the
-owner's own token), or when gh is not on PATH. A CLAUDE_GH_LOGIN that names neither login writes nothing and prints
-one line on stderr. A token that is empty, holds a character outside letters, digits, `_`, `.` and `-`, or comes from a
-failed or hung gh writes nothing. It never switches gh's active login and never reads gh's config file. It sets no
+It does nothing when CLAUDE_ENV_FILE is unset or empty. Apart from that removal, it writes nothing when GH_TOKEN or
+GITHUB_TOKEN is already set (cloud, or the owner's own token) or when gh is not on PATH. A CLAUDE_GH_LOGIN that names
+neither login adds nothing and prints one line on stderr. A token that is empty, holds a character outside letters, digits, `_`, `.` and `-`, or comes from a
+failed or hung gh adds nothing. It never switches gh's active login and never reads gh's config file. It sets no
 CLAUDE_GH_OWNER, which would step the gh shim aside.
 """
 import json
@@ -88,7 +90,7 @@ def write_token(path, token):
     if os.path.exists(temp):
         os.remove(temp)
     try:
-        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="ascii") as handle:
+        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="ascii", newline="\n") as handle:
             handle.write(token + "\n")
         os.replace(temp, path)
     finally:
@@ -112,13 +114,35 @@ def with_lines(current, lines):
     return None if updated == current else updated
 
 
-def replace(path, current, lines):
-    """Rewrite this hook's lines of the env file at `path`, which read as `current`. The new text goes to a temp file beside it
+def without_literal(current):
+    """`current` without the `export GH_TOKEN=` lines that hold a literal value, or None when it has none. The login line
+    goes too when no `export GH_TOKEN=` line is left: bin/gh reads it as "this hook set GH_TOKEN"."""
+    token_prefix, login_prefix = OWN_PREFIXES
+    rows = current.splitlines(keepends=True)
+    kept = [row for row in rows if not row.startswith(token_prefix) or "$" in row or "`" in row]
+    if len(kept) == len(rows):
+        return None
+    if not any(row.startswith(token_prefix) for row in kept):
+        kept = [row for row in kept if not row.startswith(login_prefix)]
+    return "".join(kept)
+
+
+def read_env(path):
+    """The env file's text with its line endings, or "" when there is no file."""
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape", newline="") as handle:
+            return handle.read()
+    except FileNotFoundError:
+        return ""
+
+
+def replace(path, current, rewrite):
+    """Rewrite the env file at `path`, which read as `current`, to `rewrite(current)`; None means no change. The new text goes to a temp file beside it
     and `os.replace` swaps it in, so a Bash call never sources half a file. If another hook changed the file since the read,
     the text is built again from the new content, up to three times; a write between that last check and the swap is the one
     case left, and the next run of this hook restores the lines."""
     for _ in range(3):
-        updated = with_lines(current, lines)
+        updated = rewrite(current)
         if updated is None:
             return
         temp = "%s.%d.tmp" % (path, os.getpid())
@@ -147,7 +171,13 @@ def main():
     except (ValueError, AttributeError):  # empty or broken input, or JSON that is not an object
         folder = None
     path = os.environ.get("CLAUDE_ENV_FILE", "")
-    if not path or os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or not shutil.which("gh"):
+    if not path:
+        return 0
+    try:
+        replace(path, read_env(path), without_literal)  # before every exit below, so none leaves a token in the file
+    except OSError as err:
+        print("session_gh_login: cannot update the env file: %s" % err, file=sys.stderr)
+    if os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or not shutil.which("gh"):
         return 0
     asked = os.environ.get("CLAUDE_GH_LOGIN", "")
     login = pick_login(asked) if asked else folder_login(folder)
@@ -163,17 +193,13 @@ def main():
     lines = [token_line(token_path), "export CLAUDE_GH_SESSION_LOGIN=" + login]
     try:
         write_token(token_path, token)
-        try:
-            with open(path, encoding="utf-8", errors="surrogateescape", newline="") as handle:
-                current = handle.read()
-        except FileNotFoundError:
-            current = ""
+        current = read_env(path)
         if not any(row.startswith(OWN_PREFIXES) or OLD_MARK in row for row in current.splitlines()):
             # No older lines to drop: an append never loses a line another SessionStart hook writes at the same time.
             with open(path, "a", encoding="utf-8", errors="surrogateescape", newline="") as handle:
                 handle.write(("" if not current or current.endswith("\n") else "\n") + "".join(l + "\n" for l in lines))
             return 0
-        replace(path, current, lines)
+        replace(path, current, lambda text: with_lines(text, lines))
     except OSError as err:
         print("session_gh_login: cannot update the env file: %s" % err, file=sys.stderr)
     return 0
