@@ -216,6 +216,102 @@ def ovl_brake_offer_check():
     return True, "load-brake refusal that ends with its offer line"
 
 
+def ovl_two_brakes_check():
+    """A lane session's `pytest -q` at a Full reading meets two load-brake refusals in one call: the lane's own brake, then
+    the queue-required rule. A one-act blanket `override` passes it, and the lift line names load-brake once. Scope: with
+    no grant the lane's brake refuses it at Full, and on a darwin host the queue rule refuses it at a normal reading."""
+    config, session = ov_config("brake-two"), "ovl-brake-two"
+    transcript = os.path.join(config, "lane.jsonl")
+    write(transcript, "".join(line + "\n" for line in LB_LANE))
+    env = dict(ROLE_ENV, CI=None, GITHUB_ACTIONS=None)
+
+    def call(seconds, reading):
+        return ovl_call("Bash", {"command": "pytest -q"}, NOGIT, config, session, seconds, load=reading, env=env,
+                        transcript=transcript)
+
+    got, reason, _stdout, _stderr = call(0, OVL_FULL)
+    problem = ov_want(got, reason, "deny", "load-brake")
+    if problem or "end your turn" not in reason:
+        return False, "scope: the lane's own brake does not refuse at Full: %s" % (problem or reason[:120])
+    if sys.platform == "darwin":
+        got, reason, _stdout, _stderr = call(10, LB_NORMAL)
+        problem = ov_want(got, reason, "deny", "load-brake")
+        if problem or "compile-queue" not in reason:
+            return False, "scope: the queue rule does not refuse at a normal reading: %s" % (problem or reason[:120])
+    note = ov_type(config, session, "override", seconds=20)
+    if note:
+        return False, note
+    got, reason, stdout, _stderr = call(60, OVL_FULL)
+    problem = ov_want(got, reason, "allow", "load-brake")
+    if problem:
+        return False, problem
+    if len(stdout.splitlines()) != 1 or stdout.count("load-brake") != 1:
+        return False, "stdout is not one lift line that names load-brake once: %r" % stdout[:160]
+    return True, "allow, with one lift line that names load-brake once"
+
+
+def ovl_veto_crash_check():
+    """A guard copy whose never_lifted raises. Under a live `override load-brake` at a Full reading, an agent's echo stays
+    refused by load-brake: a veto that cannot be read keeps the brake. Scope: the intact guard passes the same call."""
+    folder = ca_copy("veto-crash", drop_layout=False)
+    guard_file = os.path.join(folder, "hooks", "guard.py")
+    with open(guard_file, encoding="utf-8") as handle:
+        source = handle.read()
+    head = "def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:\n"
+    if source.count(head) != 1:
+        return False, "setup: guard.py does not hold one never_lifted definition line"
+    crashing = source.replace("\ndef judge(payload)",
+                              "\ndef never_lifted(*_args):\n    raise RuntimeError(\"veto read\")\n\n\ndef judge(payload)")
+    if crashing == source:
+        return False, "setup: guard.py holds no judge definition to put the crashing veto before"
+    write(guard_file, crashing)
+    config, session = ov_config("brake-veto-crash"), "ovl-brake-veto-crash"
+    note = ov_type(config, session, OVL_LIFT)
+    if note:
+        return False, note
+    case = ov_case("Bash", {"command": "echo hi"}, NOGIT, config, session, 60, load=OVL_FULL, **OVL_AGENT_WHO)
+    got, reason = decide(dict(case, guard=guard_file))
+    problem = ov_want(got, reason, "deny", "load-brake")
+    if problem or not reason.startswith("load-brake: "):
+        return False, "with a veto that raises: %s" % (problem or "not a load-brake refusal: %s" % reason[:120])
+    got, reason = ov_call("Bash", {"command": "echo hi"}, NOGIT, config, session, 70, load=OVL_FULL, **OVL_AGENT_WHO)
+    problem = ov_want(got, reason, "allow", "load-brake")
+    if problem:
+        return False, "scope, the intact guard under the same grant: %s" % problem
+    return True, "a veto that raises keeps the load-brake refusal"
+
+
+def ovl_audit_lift_check():
+    """A background Audit: spawn that the brake refuses, lifted by the owner's `override load-brake`: stdout holds one
+    object that names the lift once, and the audit flag reads `sent`. Scope: with no grant the brake refuses the spawn
+    and the audit stays owed."""
+    folder = ca_copy("intact", drop_layout=False)
+    cfg = ca_config("brake-audit", None)
+    flag, why = ca_owed(folder, cfg)
+    if why:
+        return False, why
+    spawn = dict(CA_AUDIT, run_in_background=True)
+    got, reason = _decision(ca_call(folder, cfg, "Agent", spawn, load=LB_BUSY, seconds=0))
+    problem = ov_want(got, reason, "deny", "load-brake")
+    if problem:
+        return False, "scope, with no grant: %s" % problem
+    if ca_sent_why(flag) == "":
+        return False, "scope: the refused spawn marked the audit flag sent"
+    note = ov_type(cfg, CA_SID, OVL_LIFT, seconds=10)
+    if note:
+        return False, note
+    run = ca_call(folder, cfg, "Agent", spawn, load=LB_BUSY, seconds=60)
+    stdout = run.stdout.strip()
+    if len(stdout.splitlines()) != 1 or not ov_names_lift(stdout, "load-brake"):
+        return False, "stdout is not one lift line that names load-brake: %r" % stdout[:200]
+    if stdout.count("override lifted: load-brake") != 1 or stdout.count("load-brake") != 1:
+        return False, "the lift notice is not printed exactly once: %r" % stdout[:200]
+    why = ca_sent_why(flag)
+    if why:
+        return False, "after the lifted Audit: spawn, %s" % why
+    return True, "one lift line, and the audit flag reads sent"
+
+
 OVL_CHECKS = (
     ("override notice: brake lift: an agent's frozen-path shell write is refused by frozen-path",
      ovl_later_rule_check("brake-frozen", "frozen-path", ovl_frozen_shell, OVL_AGENT_WHO)),
@@ -233,6 +329,11 @@ OVL_CHECKS = (
     ("override notice: brake lift: control, a one-act blanket override passes a heavy command", ovl_blanket_heavy_check),
     ("override notice: brake lift: control, with no grant and no veto the brake refuses with its offer line",
      ovl_brake_offer_check),
+    ("override notice: brake lift: a one-act blanket override passes a call that two load-brake refusals meet",
+     ovl_two_brakes_check),
+    ("override notice: brake lift: a veto that cannot be read keeps the brake under a live grant", ovl_veto_crash_check),
+    ("override notice: brake lift: a lifted Audit: spawn prints the notice once and marks the audit sent",
+     ovl_audit_lift_check),
     ("in service notice: a grant lifts a kill, and stdout holds one context line that reads in service: <rule>",
      ovl_service_check),
     ("override notice: a timed override lifts a kill, and stdout names the rule in a context line", ovl_timed_check),
