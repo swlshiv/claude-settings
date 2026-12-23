@@ -68,7 +68,7 @@ COMMENT_ONLY = "lint/comment_only.py"
 # The files the script reads in SCOPE_FILES mode (guard-inputs.txt is read only by a diff run, and the skip rule keeps it anyway).
 SCOPE_INPUTS = ("hooks/guard-set.txt", "landed-dirs.txt", "lint/layout.json", GUARD_INPUTS)
 # The script runs this file on every run for its stage answers (`bash "$root/actions/queue-scope/queue-scope.sh" stage`).
-# FIXTURE_FILES does not copy it, so a fixture built from that list takes the script's no-sibling answers.
+# FIXTURE_FILES copies it, so a fixture runs this file and not the script's no-sibling answers.
 QUEUE_SCOPE = "actions/queue-scope/queue-scope.sh"
 # A file the block loads through an import, not by a name in its code: NOWINDOW's load_verdict loads bin/verdict when
 # VERDICT_HANG_SECONDS is in the environment (hang_seconds_default). Each entry names the module that loads it.
@@ -523,7 +523,7 @@ def replace_once(text, old, new):
     return text.replace(old, new)
 
 
-FIXTURE_FILES = (SCRIPT, WORKFLOW, SELECTOR, GREEN_HEAD, COMMENT_ONLY) + SCOPE_INPUTS
+FIXTURE_FILES = (SCRIPT, QUEUE_SCOPE, WORKFLOW, SELECTOR, GREEN_HEAD, COMMENT_ONLY) + SCOPE_INPUTS
 
 
 # ---- the cases -------------------------------------------------------------------------------------------------------------------
@@ -889,8 +889,8 @@ class FixtureFailureClasses(unittest.TestCase):
 
     def test_a_changed_non_flag_output_is_f6(self):
         base, head = fixture_sides("f6", FIXTURE_FILES,
-                                   mutate=lambda rel, text: replace_once(text, "\npr_full=true\n", "\npr_full=false\n")
-                                   if rel == SCRIPT else text)
+                                   mutate=lambda rel, text: replace_once(text, "queue=false pr_full=true ", "queue=false pr_full=false ")
+                                   if rel == QUEUE_SCOPE else text)
         verdict = differential(base, head, ["bin/ci-job"])
         self.assertEqual(verdict.problems, ["F6 non-flag output pr_full changed on bin/ci-job: base 'true', head 'false'"])
 
