@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T04:29:41-06:00",
+ "id": "owner-stake-words-after-live-ruling",
+ "title": "The report guard still treats \"deploy\" and \"live\" as reasons to leave an act to the owner",
+ "why": "The owner ruled that live changes are generally allowed and a deploy can be undone, so the guard words are stale.",
+ "note": "lint/report_guard.py:4499-4501 OWNER_STAKE_RE still counts \"deploy\", \"live\", \"device\" and \"production\"; docs/decisions/cant-claim-needs-probe.md:32 lists the same words. The grants-list lane takes this as its own small lane after PR 5484 merges. Whether \"device\" and \"production\" change is not ruled.",
+ "source": "Grants-list lane (local_4a1b912b), 04:29 CST Dec 23."
+}

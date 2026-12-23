@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T04:29:41-06:00",
+ "id": "round-4-old-log-remedy",
+ "title": "An old review log with a round 4 is told to repost a round the tool now refuses",
+ "why": "The review of PR 5446 found the remedy text would send a lane into a refusal.",
+ "note": "merge/merge_review_read.py:392-393 restart_remedies: an old log that holds a round 4, opens at round 1 and has no failed fix verifier says to post the earlier rounds again with --fix-check, round 4 included, which PR 5446 refuses. Rare: old logs only. Read in code, not run.",
+ "source": "Grants-list lane (local_4a1b912b), 04:29 CST Dec 23."
+}
