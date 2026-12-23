@@ -3,9 +3,9 @@
 #   per job: checks_guard (set when code and guard are both set, or directly by a path the checks-guard job installs from: actions/playwright-setup, .github/shoot), checks_windows checks_windows_merge checks_windows_rest checks_windows_sweep (the janitor sweep suites, set with checks_windows_rest, except for the waiting-page files that only a rest suite reads and the .py files whose one source of checks_windows_rest is the whole-tree case below) checks_macos shell_macos pointer_windows, and shoot (below)
 #   per suite: code (any non-docs file changed), mods (a path under mods/, or a .md path under skills/plain-english-map/: the mod tests and the
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
-#   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`; checks-install-checkout and -2 and -3 also read install_pr, below). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
+#   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`; checks-install-checkout and -2 to -4 also read install_pr, below). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
 #   pr_full (the fast-PR form): false on a draft pull request (env DRAFT=true: its run keeps the lint family, so the ready checks run on GitHub), on a pull request whose base has a merge_queue rule, true on any other event and on a failed rules read. In the base-rule case the queue's run runs the heavy jobs, with the flags of its own diff. checks.yml reads it in each heavy job's if and in the rollup's scope-skips.
-#   install_pr: true only on a ready pull request whose `code` flag is on, or that deletes a file under a landed dir (or whose diff is unreadable or empty); false on a draft, a push and a merge group. The suite tars every tracked file, so no path list is complete. checks.yml reads it in the if of the three checks-install-checkout jobs.
+#   install_pr: true only on a ready pull request whose `code` flag is on, or that deletes a file under a landed dir (or whose diff is unreadable or empty); false on a draft, a push and a merge group. The suite tars every tracked file, so no path list is complete. checks.yml reads it in the if of the four checks-install-checkout jobs.
 #   draft_unqueued: true only on a draft pull request whose base is not known to have a merge_queue rule; checks.yml reads it in the if of all-jobs-passed, queue-deferred and ci-done.
 #   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   suites (not a flag): the padded list of test suites this run runs (" a/test_x.py b/test_y.py "), or `all`. Each suite step of the split jobs names its own suite in its if: (decision push-skip-on-proven-tree). The comment above the `suites=all` line says when it picks.
@@ -240,7 +240,7 @@ if [ -n "$files" ]; then
     # that start their steps. A case of its own: the flags each path sets above stay as they are, and a non-.py path of a shared
     # arm gains nothing. lint/test_ci_scope.py (DerivedRows) fails on a file missing here.
     case "$f" in
-      .github/scripts/cancel_closed_pr_runs.py|skills/project-ops/scripts/brief_from_step.py|skills/project-ops/scripts/check_handoff.py|skills/project-ops/scripts/check_runner_state.py|skills/project-ops/scripts/count_handoffs.py|skills/project-ops/scripts/protect.py|skills/project-ops/scripts/scaffold.py|skills/waiting-page/export_page.py|skills/waiting-page/page_check.py|skills/waiting-page/page_grant.py|skills/waiting-page/question_source.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py|skills/waiting-page/store_write.py|skills/waiting-page/view.py) on="$on $M $R guard windows_guard " ;;
+      .github/scripts/cancel_closed_pr_runs.py|skills/project-ops/scripts/brief_from_step.py|skills/project-ops/scripts/check_handoff.py|skills/project-ops/scripts/count_handoffs.py|skills/project-ops/scripts/protect.py|skills/project-ops/scripts/scaffold.py|skills/waiting-page/export_page.py|skills/waiting-page/page_check.py|skills/waiting-page/page_grant.py|skills/waiting-page/question_source.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py|skills/waiting-page/store_write.py|skills/waiting-page/view.py) on="$on $M $R guard windows_guard " ;;
     esac
     # shoot also covers the files the waiting page export suite (skills/waiting-page/test_export_page.py) imports, lazy
     # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py, lint/check_red_run.py, which imports lint/comment_only.py, which imports lint/check_comment_narration.py and lint/diff_moves.py, and, lazily, lint/check_silent_undo.py, which lazy-imports lint/check_debt_retire.py; guard_stream.py imports merge_options.py; guard_search_claim.py lazy-imports lint/check_plan_refuter.py and lint/pace_numbers.py; guard_merge.py lazy-imports lint/hook_catalog.py, which imports lint/check_skill_model_rows.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py and lint/search_claims.py;
@@ -252,6 +252,8 @@ if [ -n "$files" ]; then
     # The cost per start: the suite ran 57 s, the browser install adds to it, and the job
     # runs beside the others on its own runner, so it adds billed minutes and no wall time (the job has no time cap).
     case "$f" in
+      # The message hook loads title_status.py, so the export suite reaches it.
+      hooks/title_status.py) on="$on shoot " ;;
       # The guard loads compile_queue.py, so the export suite reaches it.
       hooks/compile_queue.py) on="$on shoot " ;;
       hooks/guard_test_*) ;;
@@ -627,33 +629,23 @@ esac
 [ "$skip" = true ] && v=false
 echo "mutation_report=$v" >> "$GITHUB_OUTPUT"
 echo "suites=$suites" >> "$GITHUB_OUTPUT"
-# The queue rule read is actions/queue-scope/queue-scope.sh, which child repos run through that action.
-# pr_full: false on a draft pull_request (DRAFT=true; the fast-PR form: checks.yml skips the heavy jobs, and the lint family runs the ready checks, decision draft-until-reviewed),
-# and on a pull_request whose base has a merge_queue rule (the queue's merge_group run runs the heavy jobs, with the flags of its own diff). The daily skips nothing on a queue run's pass:
-# it is the full run that feeds stable (owner, 01:18 CST Dec 14 2026). One REST read of the base's rules on each pull_request run, draft or ready;
-# a push, a merge_group, a schedule, a dispatch, a ready pull_request with no queue rule or a failed or unreadable read all write true, so a heavy job is never turned off
-# on a ready pull request without knowing a queue runs it. Needs GH_TOKEN and REPO; BASE_REF is the pull request's base branch.
-# draft_unqueued: true only on a draft pull_request whose base is not known to have a merge_queue rule (a failed read included). checks.yml passes the rollup, the queue-deferred
-# marker and ci-done on a draft only when it is "false": on a queued base the draft run is the one run before the queue (owner, 18:49 CST Dec 13, 2026), and elsewhere a draft proves nothing.
-pr_full=true
-draft_unqueued=false
-queued=false
-if [ "${EVENT:-}" = pull_request ]; then
-  # A lone copy of this script (merge/merge.py --express, merge/combine_train.py) has no sibling file: the call prints nothing, which reads as no queue.
-  if [ -n "${REPO:-}" ] && [ "$(BASE_REF="${BASE_REF:-main}" bash "$root/actions/queue-scope/queue-scope.sh" 2>/dev/null)" = true ]; then
-    queued=true
-    pr_full=false
-  fi
-  if [ "${DRAFT:-}" = true ]; then
-    pr_full=false
-    [ "$queued" = true ] || draft_unqueued=true
-  fi
+# pr_full and draft_unqueued, then queued_ready and draft_proven below: the rules are actions/queue-scope/queue-scope.sh, which child repos run
+# through that action. checks.yml reads pr_full in each heavy job's if and in the rollup's scope-skips, and passes the rollup, the queue-deferred
+# marker and ci-done on a draft only when draft_unqueued is "false": on a queued base the draft run is the one run before the queue (owner, 18:49 CST
+# Dec 13, 2026). The daily skips nothing on a queue run's pass: it is the full run that feeds stable (owner, 01:18 CST Dec 14 2026).
+# A lone copy of this script (merge/merge.py --express, merge/combine_train.py) has no sibling file, and the case below answers for no queue.
+if ! stage=$(BASE_REF="${BASE_REF:-main}" bash "$root/actions/queue-scope/queue-scope.sh" stage 2>/dev/null); then
+  case "${EVENT:-}:${DRAFT:-}" in
+    pull_request:true) stage=$'pr_full=false\ndraft_unqueued=true' ;;
+    *) stage=$'pr_full=true\ndraft_unqueued=false' ;;
+  esac
+  stage+=$'\nqueued_ready=false\ndraft_proven=false'
 fi
-echo "pr_full=$pr_full" >> "$GITHUB_OUTPUT"
-echo "draft_unqueued=$draft_unqueued" >> "$GITHUB_OUTPUT"
+# `queued` is the action's own output, not one of this script's.
+grep -v '^queued=' <<< "$stage" >> "$GITHUB_OUTPUT"
 # install_pr: true only on a ready pull_request whose `code` flag is in the on set, or that deletes a file under a landed dir (install_del) (or whose diff is unreadable or empty), so a failure in the install.sh checkout-detection suite shows on the pull request's own run, before
 # the queue's run. No path list: the suite tars every tracked file (hooks/test_install_src.sh), so no list of its inputs is complete, and a code change is the cheap stand-in for "may change what it reads".
-# checks.yml reads it in the if of checks-install-checkout and -2 and -3, beside pr_full. It reads no queue rule: on a base with no queue pr_full is true
+# checks.yml reads it in the if of checks-install-checkout and -2 to -4, beside pr_full. It reads no queue rule: on a base with no queue pr_full is true
 # and the jobs run anyway. False on a draft and on any other event. An unreadable or empty diff writes true: a heavy job is never skipped on a diff this script could not read.
 install_pr=false
 if [ "${EVENT:-}" = pull_request ] && [ "${DRAFT:-}" != true ]; then
@@ -665,17 +657,6 @@ if [ "${EVENT:-}" = pull_request ] && [ "${DRAFT:-}" != true ]; then
   fi
 fi
 echo "install_pr=$install_pr" >> "$GITHUB_OUTPUT"
-# queued_ready: true only on the run of marking a draft ready while the base has a merge queue.
-# draft_proven: true only on such a run when the newest earlier run of this very head passed scope and all-jobs-passed (green-head.sh, BEFORE_RUN). checks.yml then starts no lint
-# job, and all-jobs-passed passes the skips. A red, running, missing or unreadable earlier run writes false, so the lint jobs run and decide. Cost: two REST reads on each such run.
-queued_ready=false
-draft_proven=false
-if [ "$queued" = true ] && [ "${DRAFT:-}" != true ] && [ "${PR_ACTION:-}" = ready_for_review ]; then
-  queued_ready=true
-  [ -n "$(HEAD_SHA="${PR_HEAD:-}" BEFORE_RUN="${GITHUB_RUN_ID:-}" bash "$(dirname "$0")/green-head.sh")" ] && draft_proven=true
-fi
-echo "queued_ready=$queued_ready" >> "$GITHUB_OUTPUT"
-echo "draft_proven=$draft_proven" >> "$GITHUB_OUTPUT"
 # records_only_skip: true exactly when the skip above forced the 14 flags off; checks.yml reads it in job-level `if:` to skip the test jobs themselves.
 echo "records_only_skip=$skip" >> "$GITHUB_OUTPUT"
 # skip_comment_delta: a skip whose delta holds a comment-only code file. Its changed text is what the lint steps read, so the `checks` job starts on it.

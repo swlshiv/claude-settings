@@ -645,7 +645,6 @@ HOT_PATH_ROWS = (
     (".github/scripts/cancel_closed_pr_runs.py", "checks_windows_merge checks_windows_rest checks_windows_sweep code guard checks_guard"),  # hooks/test_nowindow.py names it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("tests/lift_line.py", "checks_windows checks_windows_rest checks_windows_sweep checks_macos code guard checks_guard"),  # hooks suites and tests/guard import it
     ("skills/project-ops/scripts/scaffold.py", "checks_windows_merge checks_windows_rest code guard checks_guard"),  # skills/project-ops/tests/test_scaffold.py runs it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
-    ("skills/project-ops/templates/runner-state.json", "code"),  # skills/project-ops/tests/test_runner_state.py reads it
     ("skills/waiting-page/stale_pages.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # export_page.py loads it lazily (its parse_utc import), and janitor/sweep.py loads export_page.py (sweep, checks_windows_sweep); hooks/test_session_start.py loads it, and hooks/test_question_form.py reaches it through question_form.py: both in checks-windows-rest steps; tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/waiting-page/splice.py", "checks_windows_merge checks_windows_rest checks_windows_sweep sweep code shoot guard checks_guard shell_macos"),  # stale_pages.py imports it (the two rest suites above), and export_page.py imports it: janitor/test_sweep.py (sweep, checks_windows_sweep) and test_export_page.py (shoot); tests/guard/s25539 copies it; a whole-tree suite reads every non-test .py file (DerivedRows check 1)
     ("skills/waiting-page/page.html", "checks_windows_rest code shoot guard checks_guard"),  # hooks/test_question_form.py reads it (checks-windows-rest); tests/guard/s25539 copies it; skills/waiting-page/tests/page.test.mjs (shoot)
@@ -2627,6 +2626,9 @@ CENSUS_BLIND_SUITES = frozenset((
     "merge/test_review_tally.py",  # imports test_merge, whose top level calls audit.cite_homes() (test_merge.py:48): lists output-styles/
     "merge/test_lost_work.py",  # the same import-time listing, through test_merge.py:48
     "merge/test_lane_lint.py",  # lane_lint, tool_key and tool_files walk the tool tree (merge_lane_lint.py, `_m.os.walk`) via load_family
+    "merge/test_merge_lane_ready_checks.py",  # the same walk: its cases left merge/test_lane_lint.py
+    "merge/test_merge_lane_touched.py",  # the same walk: its cases left merge/test_lane_lint.py
+    "merge/test_merge_lane_tree.py",  # the same walk: its cases left merge/test_lane_lint.py
     "merge/test_ledger_out.py",  # kept: no in-process listing in a full run; child processes are not traced
     "merge/test_merge_beat.py",  # kept: no in-process listing in a full run; its child job is not traced
     "merge/test_combine_train.py",  # kept: no in-process listing in a full run (109 tests); its child merge runs are not traced
@@ -4991,9 +4993,9 @@ class ReadyRunOnTheQueue(unittest.TestCase):
 class InstallPrFlag(unittest.TestCase):
     """install_pr (ci-scope.sh): true on a ready pull_request whose run sets the code flag, and on one whose diff is empty or unreadable.
     False on a draft pull_request and on every other event. It reads no path list and no queue rule, so the same run gives the same value on
-    a base with a merge queue (checks.yml's checks-install-checkout, -2 and -3 read it beside pr_full)."""
+    a base with a merge queue (checks.yml's checks-install-checkout, -2, -3 and -4 read it beside pr_full)."""
 
-    # Named failure: a ready run that changes a code file outside any list leaves the three install-checkout jobs to the queue, so the suite
+    # Named failure: a ready run that changes a code file outside any list leaves the four install-checkout jobs to the queue, so the suite
     # first runs on the merge group. The first assert proves the run sets `code`, so the case tests the code flag, not a path. Both rule sets:
     # a base with a queue is the case the flag exists for.
     def test_a_ready_pull_request_changing_code_outside_any_list_sets_install_pr_true(self):

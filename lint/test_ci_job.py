@@ -1934,10 +1934,10 @@ class NotRunLines(Job):
     def test_a_failure_only_step_is_not_run_and_never_unknown(self):
         # The red-job wake step (`if: failure()`, a local action) runs only after a red job. A green local lint run
         # never reaches it, so it reads `not run`, not `unknown` (decision ci-wait-reads-run-status).
-        wake = step("Wake the batch runner (red job)", uses="$/actions/ci-done-comment",
+        wake = step("Wake the watching session (red job)", uses="$/actions/ci-done-comment",
                     **{"if": "${{ failure() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}"})
         rc, lines, out = self.run_job(self.DEGEN[2], wake, args=("--lint",))
-        self.assertEqual(by_step(lines)["Wake the batch runner (red job)"], "not run", out)
+        self.assertEqual(by_step(lines)["Wake the watching session (red job)"], "not run", out)
         self.assertEqual(rc, 0, out)
 
     def test_plan_under_lint_prints_the_same_not_run_lines_with_would_run_counts(self):
@@ -3094,12 +3094,14 @@ class Shallow(Job):
         self.assertIn("silent-undo: UNKNOWN", step_output, "the exit 2 has no silent undo UNKNOWN line in the step's log, so another cause made it\n" + step_output)
 
 
-def checks_step(name, job="checks"):
-    """The step of this name in `job` of checks.yml (the checks job by default), as text, so a pin is read from the workflow, never copied."""
+def checks_step(name, job="checks", prefix=False):
+    """The step of this name in `job` of checks.yml (the checks job by default), as text, so a pin is read from the workflow, never copied.
+    With prefix, the first step whose name starts with `name`: for a shard step, whose name ends in the shard count."""
     sys.path.insert(0, HERE)
     from workflow_steps import job_block, step_blocks, step_key
     with open(CHECKS, encoding="utf-8") as f:
-        return next(st for st in step_blocks(job_block(f.read(), job)) if step_key(st, "name") == name) + "\n"
+        return next(st for st in step_blocks(job_block(f.read(), job))
+                    if (str(step_key(st, "name")).startswith(name) if prefix else step_key(st, "name") == name)) + "\n"
 
 
 # Windows names the tool pipx.exe, so a PATH folder that holds that file goes too.
@@ -5918,7 +5920,7 @@ class ScopeLint(Job):
     PARK_SUITE = ("skills/waiting-page/test_skill_park_relay.py", "open('ran-park-relay.txt', 'w').close()\n")
     NODE_SUITE = ("lint/test_scanner_traps.mjs",  # a node suite with no *_UNDER_TEST default, so only a change to its own file reaches it
                   "import { writeFileSync } from 'node:fs';\nwriteFileSync('ran-scanner-traps.txt', '');\n")
-    INSTALL_STEP = checks_step("install.sh checkout-detection suite (shard 1 of 3)", job="checks-install-checkout")  # gated on code
+    INSTALL_STEP = checks_step("install.sh checkout-detection suite (shard 1 of ", job="checks-install-checkout", prefix=True)  # gated on code
     STALE_STEP = checks_step("Waiting page staleness fixture suite", job="checks-rest")  # gated on code and records_only_skip
     PARK_STEP = checks_step("Waiting page park relay prose suite", job="checks-rest")  # gated on code, doc_skills or doc_other
     NODE_STEP = step("Scanner trap suite", "node lint/test_scanner_traps.mjs",  # the real run line; the gate is this fixture's

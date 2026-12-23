@@ -39,6 +39,7 @@ import ast
 import atexit
 import collections
 import contextlib
+import functools
 import importlib.util
 import io
 import json
@@ -1195,6 +1196,7 @@ class ResolveTests(StaleCase):
                 self.assertEqual(self.stale.resolves(rev), expected, "%s does not resolve as pinned" % rev)
 
 
+@functools.lru_cache(maxsize=None)  # reads ROOT alone, which no case changes, and the walk parses every file
 def pinned_set():
     """The files bin/ste-changed pins: hooks/pin_files.py reads LINT_ENTRIES and LINT_HAND from that source and walks the imports,
     the one home of the walk. Imported here, not at the top, so an old commit without the module fails on an assert."""
@@ -1202,7 +1204,7 @@ def pinned_set():
     if hooks not in sys.path:
         sys.path.insert(0, hooks)
     import pin_files  # noqa: E402  the one home of the pinned set (hooks/pin_files.py)
-    return set(pin_files.from_source(os.path.join(ROOT, "bin", "ste-changed"), ROOT))
+    return frozenset(pin_files.from_source(os.path.join(ROOT, "bin", "ste-changed"), ROOT))
 
 
 class PinTests(unittest.TestCase):
@@ -1222,8 +1224,9 @@ class PinTests(unittest.TestCase):
 
 # The pin check in bin/ste-changed hashes the files in LINT_FILES. A module the linter imports that the list leaves out
 # drifts no CI pin of ste-lint, so a lane that adds an import ships unpinned. These cases run the command on a fixture
-# repo, a copy of this tree at a pinned commit, and read what it reports for one change. None reads the list, so the
-# list can move to a derived form, with one home for the import walk, without these cases moving.
+# repo, a copy of this tree at a pinned commit, and read what it reports. The case that covers every import runs it once
+# and reads, from the git trace, the paths its pin diff compares. No case reads the list, so the list can move to a
+# derived form, with one home for the import walk, without these cases moving.
 PIN_ENTRIES = ("lint/ste_lint.py", "lint/layout.py")  # where the linter's import walk starts, as actions/ste-lint/test_action.py starts it
 PIN_FOLDERS = ("bin", "hooks", "lint", "actions/ste-lint", "actions/zizmor",
                "skills/plain-english-map/scripts/lib")  # what the command and its linter run from, py-facts.py among them
@@ -1288,11 +1291,14 @@ runpy.run_path(command, run_name="__main__")
 """
 
 
-def run_pin(repo, args=("main",), count=None):
+def run_pin(repo, args=("main",), count=None, trace=None):
     """bin/ste-changed main (or `args`), run from the fixture's root with the step's env stripped: (exit code, output).
-    With `count`, a file path, the number of files the import walk read is written there."""
+    With `count`, a file path, the number of files the import walk read is written there.
+    With `trace`, a file path, GIT_TRACE writes the run's git calls there."""
     env = {k: v for k, v in os.environ.items() if k not in PIN_STEP_ENV}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    if trace:
+        env["GIT_TRACE"] = trace
     command = os.path.join(repo, "bin", "ste-changed")
     counter = [] if count is None else ["-c", PIN_COUNTER, count]
     done = subprocess.run([sys.executable, *counter, command, *args], cwd=repo, env=env,
@@ -1378,17 +1384,25 @@ class PinnedSetTests(unittest.TestCase):
                         "(bin/ste-changed exit %d):\n%s" % (rc, out))
 
     def test_every_module_the_linter_imports_drifts_the_pin(self):
+        # One run, judged by the path list of its pin diff. A change and a run per file proves only the first one:
+        # the pin stays put, so each later run reports the drift of the earlier commits.
         repo, pinned = pin_repo("closure")
         closure = linter_closure(repo)
-        self.assertGreater(len(closure), len(PIN_ENTRIES), "scope: the linter imports no module past its entries")
-        unpinned = []
-        for rel in closure:
-            change_commit(repo, rel)
-            rc, out = run_pin(repo)
-            if not pin_drifted(rc, out, pinned):
-                unpinned.append(rel)
-        self.assertEqual(unpinned, [], "bin/ste-changed does not pin these modules the linter imports: "
-                                       "a change to each drifts no CI pin of ste-lint")
+        past = [f for f in closure if f not in PIN_ENTRIES]
+        self.assertTrue(past, "scope: the linter imports no module past its entries")
+        change_commit(repo, past[0])
+        trace = repo + ".trace"
+        rc, out = run_pin(repo, trace=trace)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "%s, which the linter imports, drifts no CI pin of ste-lint (bin/ste-changed exit %d):\n%s"
+                        % (past[0], rc, out))
+        lead = ["diff", "--quiet", pinned, "HEAD", "--"]
+        calls = [words for words in map(shlex.split, git_commands(trace)) if words[:len(lead)] == lead]
+        self.assertEqual(len(calls), 1, "scope: the run did not start exactly one pin diff")
+        compared = set(calls[0][len(lead):])
+        self.assertEqual([f for f in closure if f not in compared], [],
+                         "bin/ste-changed does not pin these modules the linter imports: "
+                         "a change to each drifts no CI pin of ste-lint")
 
     def test_the_layout_data_file_the_linter_reads_drifts_the_pin(self):
         repo, pinned = pin_repo("layout-data")

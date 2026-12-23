@@ -25,8 +25,8 @@ ROWS = [
      "    if not repo:\n        return False\n    branch = ",
      "guard", "an untagged record holding the step lease in another repo: an MCP ready mark is allowed"),
     ("merge-role-proof: _checkout_is_lane drops the lane/ prefix, so any branch of claude-settings is judged a lane",
-     "    if branch.startswith(LANE_BRANCH_PREFIX) and not",
-     "    if branch and not",
+     "    if branch.startswith(LANE_BRANCH_PREFIX):",
+     "    if branch:",
      "guard", "an untagged record on the bare step slug with no role file: an MCP ready mark is allowed"),
     ("merge-role-proof: _own_step_lease_held passes on a failed lease read, so an unread lease proves no lane",
      "    except Exception:\n        return True\n\n\ndef _checkout_is_lane",
@@ -37,8 +37,4 @@ ROWS = [
      '    if _own_record_is_lane(transcript, folder):\n        return "deny", "SendMessage to a bare agent id"\n'  # glossary-ok: "deny" is the hook API's decision value, which the guard emits
      '    if (spawn_kinds(transcript) or {}).get(target) != "named":\n        return None\n',
      "guard", "an unreadable step lease and a send to an unnamed spawn's bare id: allowed, the lease is read last"),
-    ("merge-role-proof: _checkout_is_lane drops the batch runner's exemption, so a batch runner on lane/<step> is judged a lane",
-     "    if branch.startswith(LANE_BRANCH_PREFIX) and not _lease_proves((LEASE_BATCH,), own_id, root):",
-     "    if branch.startswith(LANE_BRANCH_PREFIX):",
-     "guard", "a batch runner on lane/<step> in claude-settings with its batch lease: an MCP ready mark is allowed"),
 ]

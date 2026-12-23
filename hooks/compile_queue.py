@@ -28,8 +28,10 @@ Liveness: a holder is live when its pid is alive and its start time is the one i
 while a handle to its pid stays open). A read that cannot tell counts as live. A slot whose holder is dead is taken over, and the log says so.
 SIGKILL is recovered at the next take.
 Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once.
+No slot: a CMD that is no compile (`needs_no_slot`: `cheap-lints`, or `sim-test --hold` with no build or test after its `--`, after an optional `verdict`) runs at once, with no CPU
+wait, no slot and no hang stop, and logs slot=- kind=noslot; `waits` leaves it out of the wait counts. The disk floor still refuses it and the disk stop still ends it.
 No-op: CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows (`uname -s`), or Windows with COMPILE_SLOTS unset or not a positive
-integer (`queue_off` and `compile_slots`). Also a cloud session (CLAUDE_CODE_REMOTE is `true`). CMD runs at once, nothing is taken, no store is
+integer (`queue_off` and `compile_slots`). Also a cloud session (CLAUDE_CODE_REMOTE is `true`), which may first wait for the CPU (CPU wait, below). CMD then runs, nothing is taken, no store is
 made or touched, and the log says kind=skip. The CPU of CMD is still timed and logged on every one of those paths. Gap: nothing sets COMPILE_SLOTS
 on a Windows machine yet (a later step's count), so the Windows queue stays off until it is set by hand.
 Simulator: a command that boots a simulator (`simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination;
@@ -61,11 +63,11 @@ run's exit, after its slot is given back. --repo-dir or --remote names another g
 Wait: no default wait, so a run waits as long as the CPU and the slots need (decision machine-load-brake). --wait, else COMPILE_QUEUE_WAIT_S, is a caller's own cap in seconds. The store is read again every 5 s.
 CPU wait: before it asks for a slot, a queued run waits while the load brake judges the CPU over (hooks/guard_load_brake.py wait_for_cpu,
 this queue's word is `wait`; its limit is the Busy row load-per-cpu-darwin of hooks/limits.json, not the Full row load-per-cpu-full-darwin; decision machine-load-brake),
-re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait; CI and cloud runs never wait. Past a caller's cap: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
+re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait. A cloud run takes no slot and waits by the row of platform `cloud`. CI runs never wait. Past a caller's cap: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
-`t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped|error> exit=<code>
+`t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|noslot|skip|timeout|refused|stopped|error> exit=<code>
 work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<seconds CMD ran>` and, on Windows, `cpu_src=job` (the job total,
 and no process outside the job was seen), `cpu_src=child` (the direct child only: the join failed, or CMD sits outside the job) or
 `cpu_src=floor` (a descendant ran outside the job, as the WindowsApps `python3` alias's program does; its CPU is added as far as the run
@@ -543,7 +545,7 @@ def totals_line(title, runs):
 
 
 def cmd_waits():
-    waited, skipped, work, progs = [], 0, {}, {}
+    waited, skipped, no_slot, work, progs = [], 0, 0, {}, {}
     try:
         with open(log_path(), encoding="utf-8") as handle:
             for line in handle:
@@ -552,6 +554,8 @@ def cmd_waits():
                     continue
                 if found.group(2) == "skip":
                     skipped += 1
+                elif found.group(2) == "noslot":
+                    no_slot += 1
                 else:
                     waited.append(int(found.group(1)))
                 label = re.search(r"\bwork=([\w.-]+) cpu_s=(\S+) wall_s=(\S+)", line)
@@ -569,6 +573,8 @@ def cmd_waits():
     print("median wait: %s s" % ("%g" % statistics.median(waited) if waited else "0"))
     print("longest wait: %d s" % (max(waited) if waited else 0))
     print("skipped (no queue on this host): %d" % skipped)
+    if no_slot:
+        print("ran with no slot (no compile): %d" % no_slot)
     for kind, totals in (("work", work), ("prog", progs)):
         for name in sorted(totals):
             print(totals_line("%s %s" % (kind, name), totals[name]))
@@ -1349,6 +1355,40 @@ def boots_a_simulator(cmd):
     return False
 
 
+def needs_no_slot(cmd):
+    """True when CMD, after an optional `verdict` wrapper, is no compile: `cheap-lints`, a lint (`--diff` answers at once, the full form
+    waits for the CPU itself), or `sim-test --hold`, which itself runs no xcodebuild. --hold counts only among sim-test's own flags: they are
+    double-dash, come first, end at `--`, and a bare word after one is its value (bin/sim-test's header). A hold whose command after
+    `--` is heavy or queue-required (a build or a test, `-c` text included) is a compile and queues."""
+    text = " ".join(cmd).lower()
+    if "cheap-lints" not in text and "sim-test" not in text:  # the cheap first pass, so other runs load no guard_stream
+        return False
+    import guard_core
+    import guard_stream
+    at = guard_core.resolve_command(cmd)
+    if at is None:
+        return False
+    program = guard_stream.program_name(cmd[at])
+    script = guard_stream.program_name(guard_stream._script_run(cmd, at))
+    if {program, script} & set(guard_stream.CHEAP_LINTS_WORDS):
+        return True
+    if program != "sim-test":
+        return False
+    hold, flagged = False, False
+    for i in range(at + 1, len(cmd)):
+        word = cmd[i]
+        if word == "--":
+            after = shlex.join(cmd[i + 1:])
+            return hold and not (guard_stream.cpu_heavy_hits([after]) or guard_stream.queue_required_hits([after]))
+        if word == "--hold":
+            hold, flagged = True, False
+        elif word.startswith("--") or flagged:
+            flagged = word.startswith("--")
+        else:
+            break
+    return hold
+
+
 def cmd_run(args):
     cmd = args.cmd
     wait_s = args.wait if args.wait is not None else float(os.environ.get("COMPILE_QUEUE_WAIT_S") or DEFAULT_WAIT_S)
@@ -1364,9 +1404,11 @@ def cmd_run(args):
         cloud = guard_core.is_cloud()
         noop = noop or cloud
         kind = "skip" if noop else "nested" if held else None
-        if kind == "skip" and not held and not cloud and "true" not in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
+        no_slot = kind != "nested" and needs_no_slot(cmd)
+        if kind == "skip" and not no_slot and not held and "true" not in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
             # A host with no slots (Linux, Windows with no COMPILE_SLOTS) still judges the CPU by the brake's row: a platform with no
-            # row, or no load reading, judges ok, so only a stand-in (COMPILE_QUEUE_PLATFORM) waits there. CI and cloud runs never wait.
+            # row, or no load reading, judges ok, so only a stand-in (COMPILE_QUEUE_PLATFORM) waits there. A cloud run is judged by
+            # the "cloud" row (guard_load_brake.cpu_platform). CI runs never wait.
             try:
                 wait_for_cpu(wait_s)
             except Timeout as err:
@@ -1384,6 +1426,11 @@ def cmd_run(args):
             say("refused: the disk is full (%s). Free space (the machine load brake reads the same floor), then retry." % full)
             write_log("", 0, "refused", 2, args.work, cmd=cmd)
             return 2
+        if no_slot:  # no CPU wait, no slot and no hang stop: a hold, and a lint in its own CPU wait, are silent and idle by design
+            cost = dict(NO_COST)
+            code = run_cmd(cmd, None, cost, watch)
+            write_log("", 0, "noslot", code, args.work, cost, cmd)
+            return code
         return queued(args, cmd, wait_s, watch)
 
 

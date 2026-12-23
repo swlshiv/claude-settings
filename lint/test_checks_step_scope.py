@@ -170,6 +170,7 @@ NO_MD = [
     'Hook platform exit fixture suite',
     'Hook dup-name fixture suite',
     'Stand-in signature fixture suite',
+    'Stand-in signature check',  # walks the repo and parses .py files only: no .md at run time
     'Test temp helper fixture suite',  # reads lint/_test_temp.py and lint/test_test_temp.py only: no .md at run time
     'Tests set config fixture suite',  # reads lint/check_tests_set_config.py and .py test files only: no .md at run time
     'Merge config layout fixture suite',  # reads .github/stamp.json and its own file only: no .md at run time
@@ -535,6 +536,7 @@ MAIN_STEPS = [
     'Hook stub fixture suite',
     'Hook dup-name fixture suite',
     'Stand-in signature fixture suite',
+    'Stand-in signature check',
     'Test temp helper fixture suite',
     'Tests set config fixture suite',
     'Merge config layout fixture suite',
@@ -1769,9 +1771,10 @@ class SuiteStepsTakeTheRecordsOnlySkip(unittest.TestCase):
 # The long CI steps the hang stop wraps (decision hang-stop): (job, step name, the command the
 # step runs today, the env it keeps). The wrap keeps each command and each env value, so no shard or slice is lost.
 HANG_WRAP = (
-    ("checks-install-checkout", "install.sh checkout-detection suite (shard 1 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/3"}),
-    ("checks-install-checkout-2", "install.sh checkout-detection suite (shard 2 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/3"}),
-    ("checks-install-checkout-3", "install.sh checkout-detection suite (shard 3 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "3/3"}),
+    ("checks-install-checkout", "install.sh checkout-detection suite (shard 1 of 4)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/4"}),
+    ("checks-install-checkout-2", "install.sh checkout-detection suite (shard 2 of 4)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/4"}),
+    ("checks-install-checkout-3", "install.sh checkout-detection suite (shard 3 of 4)", INSTALL_CMD, {INSTALL_SHARD_VAR: "3/4"}),
+    ("checks-install-checkout-4", "install.sh checkout-detection suite (shard 4 of 4)", INSTALL_CMD, {INSTALL_SHARD_VAR: "4/4"}),
     ("shell-macos", "install.sh checkout-detection suite (shard 1 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/2"}),
     ("shell-macos-2", "install.sh checkout-detection suite (shard 2 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/2"}),
     ("checks-macos", "Guard fixture suite (macOS slice)", MACOS_GUARD, MACOS_SLICE_ENV),
@@ -2230,11 +2233,13 @@ READY_LIST_SKIPS = {
     ("checks-windows", "Mod and map-skill tests"): "a test suite with an install step, about 62 s here; CI runs it on the ready pull request",
     ("checks-windows-rest-2", "Unknown-read contract (guard + session_start)"): "its command is bare python, written for the Windows runner, "
                                                                                  "which this Mac lacks; the checks job runs the same script as python3",
-    ("checks-install-checkout", "Case verdicts (shard 1 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+    ("checks-install-checkout", "Case verdicts (shard 1 of 4)"): "prints the install suite's per-case lines from its log; the suite step "
                                                                  "above decides the verdict, and this step fails on CI when the log is lost",
-    ("checks-install-checkout-2", "Case verdicts (shard 2 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+    ("checks-install-checkout-2", "Case verdicts (shard 2 of 4)"): "prints the install suite's per-case lines from its log; the suite step "
                                                                    "above decides the verdict, and this step fails on CI when the log is lost",
-    ("checks-install-checkout-3", "Case verdicts (shard 3 of 3)"): "prints the install suite's per-case lines from its log; the suite step "
+    ("checks-install-checkout-3", "Case verdicts (shard 3 of 4)"): "prints the install suite's per-case lines from its log; the suite step "
+                                                                   "above decides the verdict, and this step fails on CI when the log is lost",
+    ("checks-install-checkout-4", "Case verdicts (shard 4 of 4)"): "prints the install suite's per-case lines from its log; the suite step "
                                                                    "above decides the verdict, and this step fails on CI when the log is lost",
 }
 SETUP_USES = ("actions/checkout", "actions/setup-", "actions/cache/")  # setup, and the CI cache steps that keep state between runs
