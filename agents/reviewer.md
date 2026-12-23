@@ -48,6 +48,7 @@ Check for:
   and each phrase replaceable with one word. Give file:line, current text, and shorter text.
   Judgment, not blocking. Tag each one Nit.
 - Guard rule placement: judge each new `Rule index:` line in a `hooks/guard_<family>.py` against that module's header. Flag a rule that does not fit its family.
+- Shared helper placement: flag a new helper that already has a home in this repo or in claude-settings (rule `building-one-home-per-capability`), even when one file uses the copy. Also flag a new helper that sits in one caller's file while other files use it. A helper with no home elsewhere, used by one file only, is not flagged.
 - Silent failure: flag an empty catch, a bare `except:`, `set +e`, or `|| true` with no log,
   when the caller needs to know the failure happened. Skip a documented fail-open, one with a
   recorded decision, such as hooks/guard.py's docstring.
