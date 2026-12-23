@@ -1476,7 +1476,8 @@ LB_NOT_LAST_COMMITS = ("git add notes.txt && echo hi", "echo hi; git commit -m x
                        "git commit -m x | tee log", "git commit -m x & echo hi", "git commit -m \"$(echo hi)\"",
                        "git commit -m \"`echo hi`\"", "git commit -m x > log", "git commit -F <(echo hi)",
                        "git -c alias.commit=!sh commit -m x", "PAGER=sh git commit -m x", "git status", "git push",
-                       "git commit -m \"don't $(echo hi)\"", "git commit -m 'x", "")
+                       "git commit -m \"don't $(echo hi)\"", "git commit -m 'x", "",
+                       "git commit -m $'\\'' & echo hi -m \\'", "git commit -m $'\\'' -m \"$(echo hi)\" -m \\'")
 for _command in LB_LAST_COMMITS:
     lb_add("an agent's last commit %r, memory 97.2%%: allowed, one read" % _command,
            lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": _command}, agent=LB_AGENT))

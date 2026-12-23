@@ -682,14 +682,15 @@ def load_hit(tool: str, tool_input) -> tuple:
 # so the session that frees the disk is never braked by the full disk. A lane session (a session whose own record
 # carries the lane tag, lane_session_hit) is braked the same way on its own calls, since it is a lane too.
 RUNNING_AGENT_TOOLS = ("Bash", "PowerShell") + WRITE_TOOLS
-LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. First keep your work: one Bash call of only "
-                           "`git add <paths> && git commit -m '<message>'` passes. Then end your turn and report the reading "
+LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you changed files, first keep your work: one Bash call of only "
+                           "`git add <paths> && git commit -m '<message>'` passes (in another folder, `git -C <dir>` on each). Then end your turn and report the reading "
                            "and the commit to your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
 
 
 def _runs_a_substitution(text: str) -> bool:
-    """True when `text` holds a backtick or `$(` that bash runs, or a quote left open. Both run inside double quotes, and
-    neither runs inside single quotes or after a backslash."""
+    """True when `text` holds a backtick or `$(` that bash runs, a `$'` string, or a quote left open. The first two run inside
+    double quotes, and neither runs inside single quotes or after a backslash. A `$'` string can hold an escaped quote, which this
+    reader and shlex would take for its end, so it is never read."""
     quote, at = "", 0
     while at < len(text):
         char = text[at]
@@ -697,7 +698,7 @@ def _runs_a_substitution(text: str) -> bool:
             quote = "" if char == "'" else quote
         elif char == "\\":
             at += 1
-        elif char == "`" or text.startswith("$(", at):
+        elif char == "`" or text.startswith("$(", at) or (not quote and text.startswith("$'", at)):
             return True
         elif char == quote:
             quote = ""
