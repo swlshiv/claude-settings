@@ -675,9 +675,28 @@ sys.exit(0 if json.load(sys.stdin) == json.load(open(sys.argv[1])) else 1)' sett
   #
   # CLAUDE_SETTINGS_FETCH_TIMEOUT overrides the 2 second bound, for tests.
   #
-  # A clone install.sh made (claude-settings.cloudMirror) is refreshed by install.sh in the same
-  # session start, so a behind count on it is a false alarm. The check skips it.
+  # A clone install.sh made (claude-settings.cloudMirror) is depth 1, so a behind count across its shallow edge is
+  # false, and at startup and resume install.sh refreshes it anyway. The check skips it.
   cloud_mirror=$(cd "$d" 2>/dev/null && git config --get claude-settings.cloudMirror 2>/dev/null)
+  # No refresh hook runs on compact, clear or fork, and hooks/stale_install.py reinstalls on the next prompt only
+  # once the mirror's followed ref has moved. So fetch that one ref at --depth 1. bounded_fetch names no depth, and
+  # would pull the history into this shallow clone. A mirror with no origin/stable follows main.
+  if [ "$pointer_branch" = "main" ] && [ "$cloud_mirror" = "true" ]; then
+    case $source in
+      compact|clear|fork)
+        mirror_ref=main
+        if [ "${CLAUDE_SETTINGS_REF:-stable}" != main ] && (cd "$d" 2>/dev/null && git rev-parse --verify -q refs/remotes/origin/stable >/dev/null 2>&1); then
+          mirror_ref=stable
+        fi
+        if ! bounded_git "$d" /dev/null fetch --quiet --no-tags --depth 1 origin "+refs/heads/$mirror_ref:refs/remotes/origin/$mirror_ref" \
+           && ! fetch_was_reported "$d"; then
+          printf 'claude-settings: cannot check %s against origin/%s, the fetch did not run; freshness unknown\n' \
+            "$d" "$mirror_ref"
+          fetch_mark_reported "$d"
+        fi
+        ;;
+    esac
+  fi
   if [ "$pointer_branch" = "main" ] && [ "$cloud_mirror" != "true" ]; then
     if bounded_fetch "$d" "$ptr_store"; then
       # The pin follows origin/stable (decision merge-reinstalls-from-main); a clone with no origin/stable is
