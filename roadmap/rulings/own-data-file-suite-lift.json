@@ -1,0 +1,10 @@
+{
+ "id": "own-data-file-suite-lift",
+ "at": "2026-12-21T15:08:00-06:00",
+ "title": "Provable data files may stop running every suite",
+ "ruling": "Owner, 15:08 CST Dec 21, to lifting `all` for data files the selector can prove: \"granted\". Recorded in decision push-skip-on-proven-tree on branch picker-data-hop (PR 5256), not on main.",
+ "quote": "granted",
+ "source": "Branch picker-data-hop, docs/decisions/push-skip-on-proven-tree.md:21; asked to be filed by local_d8ecd140, Dec 23.",
+ "status": "open",
+ "supersedes_none": "a grant not yet on main"
+}
