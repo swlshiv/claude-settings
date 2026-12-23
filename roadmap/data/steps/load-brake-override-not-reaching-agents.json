@@ -1,0 +1,12 @@
+{
+ "id": "load-brake-override-not-reaching-agents",
+ "title": "A typed load-brake override does not reach the session's agents",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T14:52:53-06:00",
+ "why": "Owner typed override load-brake 4h in the Mac triage chat at 13:33 CST Dec 23. A test-author agent of that session was refused by load-brake at about 14:17 (disk) and 14:52 (CPU load 20.1 per CPU, limit 10). Reported by the agent; the guard code is not yet read to confirm it.",
+ "note": "Check whether the override is read by session id in an agent's hook run.",
+ "source": "agent report to triage, 14:52 CST Dec 23"
+}
