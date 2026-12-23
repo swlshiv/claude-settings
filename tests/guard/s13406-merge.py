@@ -340,6 +340,10 @@ for _name, _command in (
     ("a body with comment openers and a lone quote", GH_DRAFT_PULLS + " -F draft=true -f body=\"Don't # /* stop\n// here "
      "%s\"" % GH_DRAFT_BODY),
     ("a sh -c wrapper", "sh -c \"%s\"" % GH_DRAFT_OK),
+    # Only an unreadable draft, body or input file refuses a create: head, title and base may be unread.
+    ("an unread part: a substitution in head", GH_DRAFT_OK.replace("head=h", 'head="$(git branch --show-current)"')),
+    ("an unread part: an unset variable in title", GH_DRAFT_OK.replace("title=t", 'title="$TITLE"')),
+    ("an unread part: an unset variable in base", GH_DRAFT_OK.replace("base=main", 'base="$BASE"')),
 ):
     sh("gh-write-cloud: a draft create with %s is allowed in a cloud session" % _name, _command, "allow", cwd=NOGIT,
        env=GH_DRAFT_ENV)
@@ -396,6 +400,7 @@ for _name, _command in (
     ("a POST to pulls/<n>/comments", GH_DRAFT_OK.replace("/pulls ", "/pulls/1/comments ")),
     ("a POST to issues", GH_DRAFT_OK.replace("/pulls ", "/issues ")),
     ("graphql", GH_DRAFT_OK.replace("repos/o/r/pulls", "graphql")),
+    ("an unread part: a substitution in head that holds a gh write", GH_DRAFT_OK.replace("head=h", 'head="$(gh pr merge 5)"')),
     ("an allowed create chained with a refused write", GH_DRAFT_OK + " && gh api -X DELETE repos/o/r/issues/comments/1"),
     ("a sh -c of an allowed create and a refused write", "sh -c \"%s; gh pr comment 12 --body hi\"" % GH_DRAFT_OK),
 ):
