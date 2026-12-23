@@ -1,0 +1,12 @@
+{
+ "id": "pr-5440-text-nits",
+ "title": "Three text nits from PR 5440",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "Records that no longer match the files mislead the next author.",
+ "note": "(1) docs/decisions/guard-split-by-family.md, \"What it means\": says rulings are quoted above except the Dec 21 and 22 ones; the Oct 12 and 13 ruling is not quoted either. (2) Same file, \"Accepted limit\": says the reviewer judges against the family's opening sentence; agents/reviewer.md now says the module's header. (3) .claude/rules/hooks.md:34 tells authors to replace a sentence no hooks file holds any more. Lane report, not checked by triage.",
+ "source": "Shrink-rules lane (local_9783a05e) to triage, 23:54 CST Dec 22.",
+ "updatedAt": "2026-12-22T23:54:41-06:00"
+}
