@@ -16442,7 +16442,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
   store.hold = (path) => {
     const h = {};
     h.seen = new Promise((resolve) => { h.arrived = resolve; });
-    h.gate = new Promise((resolve) => { h.release = resolve; });
+    h.sent = new Promise((resolve) => { h.release = resolve; });
     holds[path] = h;
     return h;
   };
@@ -16452,7 +16452,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
     if (!h) return r.fulfill(reply);
     delete holds[path];
     h.arrived();
-    await h.gate;
+    await h.sent;
     return r.fulfill(reply).catch(() => {});
   };
   const waiters = new Set();
