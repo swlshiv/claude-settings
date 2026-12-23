@@ -15,7 +15,7 @@ An entry fires on a source when its matcher is `""`, `*` or missing, or when the
 - A failing entry is logged and never fails the install. Matchers are anchored, so `startup` does not fire on `resume`, and `startup_x` does not fire on `startup`. If `install.sh` cannot read the entries, it logs a WARNING and runs none.
 - Without `jq`, `settings.json` is copied whole, nothing is dropped, and nothing runs here.
 - Entries for other sources stay in `settings.json`. No refresh runs on `compact`, `clear` or `fork`, so those hooks run the installed generation.
-- On those three sources `hooks/session_start.sh` fetches a cloud mirror's followed ref at depth 1, and the next prompt reinstalls (decision stale-install-cost). The refresh hook's matcher stays `startup|resume`: a refresh beside the start hooks would run old ones.
+- On those three sources `hooks/session_start.sh` fetches a cloud mirror's followed ref at depth 1 when the session's folder is in a git tree, and the next prompt reinstalls (decision stale-install-cost). The refresh hook's matcher stays `startup|resume`: a refresh beside the start hooks would run old ones.
 - Local installs are unchanged. Their `settings.json` links to the clone, so the hooks are never stale.
 
 Ruled by: the claude-settings coordinator, lane cc-facts-unknown-cloud, 2026-11-03 (coordinator brief: fix the cause, never mute a real unknown).
