@@ -1189,6 +1189,54 @@
       "title": "Will you click the four waiting lane cards in the Windows app so their lanes start?",
       "why": "Four clicks start four lanes; the cost to you is small and each lane is already briefed."
     },
+    "cloud-setup-installs-plugins": {
+      "added": "2026-12-22T23:33:36-06:00",
+      "context": "Goal: cloud sessions get the same plugins as your computer.\nProblem (goal): should the cloud setup script install plugins, which needs your word because it changes how every cloud session starts?\nBased on (read): cloud-setup.sh:1 opens a script that has no plugin or marketplace line.\nDeparts from: main \u2014 option a adds plugin installs to the cloud setup script.\nWaiting on: the cloud part of the mods cleanup; the mods lane acts next.",
+      "home": "step mods-earn-their-cost",
+      "id": "cloud-setup-installs-plugins",
+      "kind": "decision",
+      "n": 1281,
+      "options": [
+        {
+          "gain": "Cloud designers and builders get the frontend-design skill.",
+          "how": "The setup script installs the same plugins at every cloud start.",
+          "id": "install",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A slower cloud start, not measured, and the install command may not exist at setup time."
+        },
+        {
+          "gain": "No change to cloud start.",
+          "how": "The script stays as it is.",
+          "id": "leave",
+          "key": "b",
+          "label": "No",
+          "lose": "Cloud sessions keep reading the skill file by hand."
+        }
+      ],
+      "owner": "local_0d731ff2-f5c2-42f3-9d26-84000d144fa9",
+      "port": false,
+      "rank": 97,
+      "rankWhy": "The mods lane asks while you are answering it.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Cloud plugins",
+      "shown": [
+        {
+          "id": "install",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "leave",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should the cloud setup script install the plugins your computer has?",
+      "why": "Your computer and the cloud then match."
+    },
     "comment-only-check-red-run": {
       "added": "2026-12-22T14:59:59-06:00",
       "context": "Goal: a lint check change carries proof without busywork.\nProblem (rule): should a comment-only change to a lint check pass with no Red-run line, since only your word changes the rule?\nBased on (read): main fails such a change with no `Red-run: none:` line, at docs/decisions/red-run-trailer-on-test-commits.md:20.\nDeparts from: main asks a comment-only change to a lint check for that line \u2014 option a drops the need.\nWaiting on: nothing stopped; the judged-by-main lane acts next.",
@@ -2837,6 +2885,54 @@
       "status": "open",
       "title": "Should the plain-diff pane show files Claude just created that git does not track yet?",
       "why": "c shows what was created; pair it with closing the secret filter's known gaps, because it sends more files to Haiku."
+    },
+    "private-repo-compliance-meaning": {
+      "added": "2026-12-22T23:33:36-06:00",
+      "context": "Goal: every repo, private ones too, gets a merge queue.\nProblem (rule): your words let a private repo run CI only once it is brought to compliance, and only you can say what that means.\nBased on (read): docs/decisions/private-repos-no-ci.md:39 says the words do not define it.\nDeparts from: main leaves it undefined \u2014 either option defines it.\nWaiting on: merge queues for the private repos; the compliance session acts next.",
+      "home": "step child-merge-queue-required-check",
+      "id": "private-repo-compliance-meaning",
+      "kind": "decision",
+      "n": 1282,
+      "options": [
+        {
+          "gain": "Sessions bring each private repo through on their own.",
+          "how": "A repo counts once its compliance check passes, with the CI and queue items set aside.",
+          "id": "checklist",
+          "key": "a",
+          "label": "A checklist",
+          "lose": "You do not look at each repo."
+        },
+        {
+          "gain": "You choose each one.",
+          "how": "A repo counts only after you name it.",
+          "id": "by-name",
+          "key": "b",
+          "label": "You name each",
+          "lose": "Each repo waits on you."
+        }
+      ],
+      "owner": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",
+      "port": false,
+      "rank": 98,
+      "rankWhy": "Private repos get no merge queue until this is defined.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Compliance meaning",
+      "shown": [
+        {
+          "id": "checklist",
+          "key": "a",
+          "label": "A checklist"
+        },
+        {
+          "id": "by-name",
+          "key": "b",
+          "label": "You name each"
+        }
+      ],
+      "status": "open",
+      "title": "What makes a private repo brought to compliance, so it may run CI?",
+      "why": "Sessions can finish the queues without waiting on you per repo."
     },
     "question-costs-read-from-code": {
       "added": "2026-12-06T02:29:00-06:00",

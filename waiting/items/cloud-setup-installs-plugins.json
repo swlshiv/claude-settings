@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-22T23:33:36-06:00",
+  "context": "Goal: cloud sessions get the same plugins as your computer.\nProblem (goal): should the cloud setup script install plugins, which needs your word because it changes how every cloud session starts?\nBased on (read): cloud-setup.sh:1 opens a script that has no plugin or marketplace line.\nDeparts from: main \u2014 option a adds plugin installs to the cloud setup script.\nWaiting on: the cloud part of the mods cleanup; the mods lane acts next.",
+  "home": "step mods-earn-their-cost",
+  "id": "cloud-setup-installs-plugins",
+  "kind": "decision",
+  "n": 1281,
+  "options": [
+    {
+      "gain": "Cloud designers and builders get the frontend-design skill.",
+      "how": "The setup script installs the same plugins at every cloud start.",
+      "id": "install",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A slower cloud start, not measured, and the install command may not exist at setup time."
+    },
+    {
+      "gain": "No change to cloud start.",
+      "how": "The script stays as it is.",
+      "id": "leave",
+      "key": "b",
+      "label": "No",
+      "lose": "Cloud sessions keep reading the skill file by hand."
+    }
+  ],
+  "owner": "local_0d731ff2-f5c2-42f3-9d26-84000d144fa9",
+  "port": false,
+  "rank": 97,
+  "rankWhy": "The mods lane asks while you are answering it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Cloud plugins",
+  "shown": [
+    {
+      "id": "install",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "leave",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should the cloud setup script install the plugins your computer has?",
+  "why": "Your computer and the cloud then match."
+}
