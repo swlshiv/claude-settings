@@ -4058,8 +4058,8 @@ def _lease_proves(names, holder: str, root) -> bool:
     """True when one of the leases `names` (a name or a tuple of names) on the checkout's origin is live and held by `holder`. The caller
     names the holder: the hook payload's id for the triage proof, the environment's cloud id for the merge role. A lease held under another
     id proves nothing. Any failed read (lease.Unknown), no name, no id or no checkout is False. Cost: one name is lease.holds, at most 4 git
-    starts (ls-remote, fetch and its one retry, log); several names are one ls-remote plus at most 3 starts for each lease present, and the
-    whole read is inside one 10 s budget."""
+    starts (ls-remote, fetch and its one retry, log); several names are one ls-remote plus at most 3 starts for each lease present. No time
+    limit: each git call is stopped only on a hang (hooks/lease.py)."""
     names = (names,) if isinstance(names, str) else tuple(names)
     if not names or not holder or not root or not os.path.isdir(root):
         return False
@@ -4067,12 +4067,11 @@ def _lease_proves(names, holder: str, root) -> bool:
         import lease
         if len(names) == 1:
             return lease.holds(root, LEASE_REMOTE, names[0], holder)
-        deadline = time.monotonic() + lease.READ_BUDGET_S
-        present = lease.listed(root, LEASE_REMOTE, "", deadline - time.monotonic())
+        present = lease.listed(root, LEASE_REMOTE, "")
         for name in names:
             if name not in present:
                 continue
-            record = lease.record_of(root, LEASE_REMOTE, name, present[name], max(deadline - time.monotonic(), 0))
+            record = lease.record_of(root, LEASE_REMOTE, name, present[name])
             if not record.released and record.fields.get("holder") == holder:
                 return True
         return False
@@ -4678,7 +4677,7 @@ def _target_step_leases(root, target):
 def _archive_lease_lanes(target, cwd):
     """([(slug, repo)], unread) for the live step leases of this checkout's origin whose send id (own_session.record_send_id) is
     `target`: the lanes that the target's own tags may not name. `unread` is True when the leases cannot be read, or one that names
-    the target holds no usable repo. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, all inside lease.READ_BUDGET_S."""
+    the target holds no usable repo. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, each stopped only on a hang (hooks/lease.py)."""
     prefix = step_lease_name("")
     try:
         root, _repo = _lease_checkout(cwd)
@@ -4875,7 +4874,7 @@ def _brief_lease_hit(first: str, target, tags, cwd):
     with no topic on any of them the leases give no verdict. Judged only when this checkout's origin is the repo of the target's
     cs-repo tags (any one of them; a target with none is judged by its leases alone). A lease whose send id names no one, or another
     session, and a lease with no topic, are no verdict: the tags decide. A failed lease read refuses. Cost: one `ls-remote`, and for
-    a record new to this process one fetch and one log (lease.READ_BUDGET_S), plus one local start to name the checkout's repo
+    a record new to this process one fetch and one log (each stopped only on a hang, hooks/lease.py), plus one local start to name the checkout's repo
     (_lease_checkout, which raises when git gives no answer)."""
     found = _BRIEF_LINE.match(first)
     if found is None or not isinstance(target, str) or not target:
