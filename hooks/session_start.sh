@@ -55,6 +55,15 @@ tier_line() {
   fi
 }
 
+# A cloud Bash call does not get the PATH line install.sh writes to an rc file. Claude Code runs CLAUDE_ENV_FILE before
+# each Bash command, so the line goes there, before any exit below. First on PATH, as in a local session: bin/rm then
+# runs ahead of the system rm. The leading newline covers a file with no final one. Cost per cloud start: one grep, and
+# one append the first time.
+if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  path_line='export PATH="$HOME/.claude/bin:$PATH"'
+  grep -qxF "$path_line" "$CLAUDE_ENV_FILE" 2>/dev/null || { printf '\n%s\n' "$path_line" >>"$CLAUDE_ENV_FILE"; } 2>/dev/null
+fi
+
 command -v git >/dev/null 2>&1 || { tier_line; exit 0; }
 
 # bounded_run <dir> <outfile> <errfile> <command and args...>: runs the command in <dir>, stdout to <outfile>, stderr to
