@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 80dd9c5b1e86814b0b8d72141bdaedabb01009e7
+Built from commit 4d70b3b5b5037e14edb5227d39d21969177929ed
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -694,7 +694,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `list-lines-check-unwired` | The list-lines check runs in CI only as its own fixture suite. | [`docs/debts/list-lines-check-unwired.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/list-lines-check-unwired.md) |
 | `live-lane-tree-removed-untraced` | A live lane in the home repo (lane tv-spotify, session record 22196) ran in a worktree that was removed under it. | [`docs/debts/live-lane-tree-removed-untraced.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/live-lane-tree-removed-untraced.md) |
 | `local-triage-tier-proof` | The guard takes a session's tier only from its cloud tags, read from its own get_session record. | [`docs/debts/local-triage-tier-proof.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/local-triage-tier-proof.md) |
-| `local-whole-suite-no-guard` | Nothing stops a lane from running whole test files on the Mac when the load is high, though the ruling sends those runs to CI. | [`docs/debts/local-whole-suite-no-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/local-whole-suite-no-guard.md) |
+| `local-whole-suite-no-guard` | Nothing stops a lane session's own call from running whole test files on the Mac when the load is high, though the ruling sends those runs to CI. | [`docs/debts/local-whole-suite-no-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/local-whole-suite-no-guard.md) |
 | `long-lived-head-lost-in-batch` | `cut_branch` deletes the merged pull request's own origin branch. | [`docs/debts/long-lived-head-lost-in-batch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/long-lived-head-lost-in-batch.md) |
 | `long-replay-tests-slow-mac` | Three cases in `lint/test_report_guard.py` took 401 s on the Mac. | [`docs/debts/long-replay-tests-slow-mac.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/long-replay-tests-slow-mac.md) |
 | `lowercase-pick-no-send-passes` | A reply whose Input Needed offers a pick in lowercase shapes the pick check does not read passes with no send to the page writer: `a.` lines, `**a**)` lines, a lowercase `a:` list (not read as a pick either; the gap is named here, not closed), or one line `a) x; b) y`. | [`docs/debts/lowercase-pick-no-send-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lowercase-pick-no-send-passes.md) |
