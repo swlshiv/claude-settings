@@ -52,7 +52,6 @@ catcher suite: `CAUGHT`, `MISS` or `UNKNOWN` per defect. With `--base`, each id 
 with a family row also prints its `hooks/test_guard.py::<family>` lines beside the suites that import it.
 """
 
-import ast
 import contextlib
 import fnmatch
 import functools
