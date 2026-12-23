@@ -1247,9 +1247,9 @@ def linter_closure(root, entries=PIN_ENTRIES):
     return sorted(found)
 
 
-def pin_repo(name, edit=None):
+def pin_repo(name, edit=None, action="ste-lint"):
     """A fixture repo under RUN_FOLDER: PIN_FOLDERS of this tree, with `edit(root)` applied first, committed as the pinned
-    tree. Then a commit adds .github/workflows/checks.yml, which pins that tree's ste-lint. Branch main is that commit.
+    tree. Then a commit adds .github/workflows/checks.yml, which pins that tree's `action`, or no action for None. Branch main is that commit.
     Returns (repo, pinned sha)."""
     repo = tempfile.mkdtemp(prefix=name + "-", dir=RUN_FOLDER)
     tracked_tree.copy_tracked(repo, *PIN_FOLDERS)
@@ -1258,8 +1258,8 @@ def pin_repo(name, edit=None):
     git(repo, "init", "-q", "-b", "main")
     commit(repo)
     pinned = git(repo, "rev-parse", "HEAD")
-    write(repo, ".github/workflows/checks.yml", "jobs:\n  checks:\n    steps:\n"
-          "      - uses: swlshiv/claude-settings/actions/ste-lint@%s\n" % pinned)
+    step = "run: true" if action is None else "uses: swlshiv/claude-settings/actions/%s@%s" % (action, pinned)
+    write(repo, ".github/workflows/checks.yml", "jobs:\n  checks:\n    steps:\n      - %s\n" % step)
     commit(repo)
     git(repo, "update-ref", "refs/remotes/origin/main", "main")  # the step diffs against origin/main; the fixture has no origin
     return repo, pinned
@@ -1274,11 +1274,28 @@ def change_commit(repo, rel):
     return git(repo, "rev-parse", "HEAD")
 
 
-def run_pin(repo):
-    """bin/ste-changed main, run from the fixture's root with the step's env stripped: (exit code, output)."""
+# Runs the command with a counter on the walk's one file read: argv is the count file, the command, then its arguments.
+PIN_COUNTER = """
+import atexit, os, runpy, sys
+report, command = sys.argv[1], sys.argv[2]
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(command)), "hooks"))
+import pin_files
+calls, real = [], pin_files.imports
+pin_files.imports = lambda root, rel: calls.append(rel) or real(root, rel)
+atexit.register(lambda: open(report, "w").write(str(len(calls))))
+sys.argv = sys.argv[2:]
+runpy.run_path(command, run_name="__main__")
+"""
+
+
+def run_pin(repo, args=("main",), count=None):
+    """bin/ste-changed main (or `args`), run from the fixture's root with the step's env stripped: (exit code, output).
+    With `count`, a file path, the number of files the import walk read is written there."""
     env = {k: v for k, v in os.environ.items() if k not in PIN_STEP_ENV}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    done = subprocess.run([sys.executable, os.path.join(repo, "bin", "ste-changed"), "main"], cwd=repo, env=env,
+    command = os.path.join(repo, "bin", "ste-changed")
+    counter = [] if count is None else ["-c", PIN_COUNTER, count]
+    done = subprocess.run([sys.executable, *counter, command, *args], cwd=repo, env=env,
                           capture_output=True, text=True, timeout=PIN_TIMEOUT)
     return done.returncode, done.stdout + done.stderr
 
@@ -1307,6 +1324,22 @@ class PinnedSetTests(unittest.TestCase):
         self.assertTrue(pin_drifted(rc, out, pinned),
                         "lint/probe_sibling.py, which lint/ste_lint.py imports, drifts no CI pin of ste-lint "
                         "(bin/ste-changed exit %d):\n%s" % (rc, out))
+
+    def test_a_run_that_reads_no_lint_files_walks_no_import(self):
+        # Named failure: every start of bin/ste-changed parses each file the linter imports, pin or no pin.
+        for label, action, args, code, said in (
+                ("a start that stops at the usage line", None, (), 1, "usage: ste-changed <base>"),
+                ("a lint of a repo that pins no action", None, ("main",), 0, "ste-lint: no markdown changed"),
+                ("a lint of a repo that pins zizmor alone", "zizmor", ("main",), 0, "the same zizmor run as this copy")):
+            with self.subTest(label):
+                repo, _ = pin_repo("no-walk", action=action)
+                report = repo + ".walk"
+                rc, out = run_pin(repo, args, report)
+                self.assertEqual((rc, said in out), (code, True),
+                                 "scope: the run did not reach %r (exit %d):\n%s" % (said, rc, out))
+                with open(report) as f:
+                    walked = int(f.read())
+                self.assertEqual(walked, 0, "the run reads no LINT_FILES, and the import walk read %d files" % walked)
 
     def test_a_module_the_linter_does_not_import_drifts_no_pin(self):
         def add_unrelated(root):

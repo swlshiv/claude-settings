@@ -44,4 +44,10 @@ def main():
 
 
 if __name__ == "__main__":
+    try:  # this hook fails open: a missing helper must not stop the send
+        import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    except ImportError:
+        pass
+    else:
+        utf8_streams.force_utf8_streams()
     sys.exit(main())

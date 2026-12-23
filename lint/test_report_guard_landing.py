@@ -287,6 +287,20 @@ class LandingToolTests(unittest.TestCase):
         self.assertEqual(run.stdout.strip(), "", "a blob copy of an old commit landed a turn that ran nothing")
 
 
+def stop_context():
+    """The records a Stop hook's added context leaves after a reply, in the shape a real transcript stores them: the
+    attachment, the summary, and the thinking record that opens the answer."""
+    attachment = {"type": "hook_additional_context", "content": ["note the open work"], "hookName": "Stop",
+                  "toolUseID": "stop-1", "hookEvent": "Stop", "hookKinds": ["command"]}
+    thinking = {"type": "assistant", "isSidechain": False,
+                "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "one more line"}]}}
+    return ({"type": "attachment", "isSidechain": False, "attachment": attachment},
+            dict(trg.RewriteAfterMissingReportTests.summary_record(), hookErrors=[]), thinking)
+
+
+CORRECTION = "Correction: the builder ran sonnet."
+
+
 class ReportAlreadyGivenTests(unittest.TestCase):
     """The calls that owe no report: a landing an accepted report already covered, a call refused before it
     ran, and a fast-forward to origin's default branch."""
@@ -311,8 +325,24 @@ class ReportAlreadyGivenTests(unittest.TestCase):
 
     def test_lt_red_a_reported_landing_asks_for_no_second_report(self):
         # Catches: a landing the accepted report covers keeps asking for a report on every later reply.
-        reason = self.stop(self.after_report(trg.assistant_text(QUIET_REPLY)))
-        self.assertNotIn(MISSING_REPORT, reason, "the landing came before the accepted report: %r" % reason)
+        # Catches: a Stop hook's added context and a text reply, or a refused report the session answered, reading as
+        # no report given.
+        feedback = trg.RewriteAfterMissingReportTests.feedback_record()
+        answered = (feedback, trg.assistant_text(CORRECTION))
+        rows = (("an accepted report", ()),
+                ("hook context, then a text reply", (*stop_context(), trg.assistant_text(QUIET_REPLY))),
+                ("a refused report, then a correction with no label", answered),
+                ("a refused report, then a tool call and a correction",
+                 (feedback, *self.bash("ls", n=2), trg.assistant_text(CORRECTION))))
+        for label, between in rows:
+            with self.subTest(case=label):
+                reason = self.stop(self.after_report(trg.assistant_text(QUIET_REPLY), between=between))
+                self.assertNotIn(MISSING_REPORT, reason, "the landing came before the report given: %r" % reason)
+        with self.subTest(case="hook context, judged in the same turn"):
+            reason = self.stop([trg.human("land it"), *self.bash("git commit -m x"),
+                                trg.assistant_text(trg.GOOD_REPORT), *stop_context(),
+                                trg.assistant_text(QUIET_REPLY)])
+            self.assertNotIn(MISSING_REPORT, reason, "the report was given before the added context: %r" % reason)
 
     def test_lt_green_a_reported_turn_still_counts_as_landed(self):
         # Catches: the whole turn read as unlanded after a report, which drops the report's other checks.
@@ -321,10 +351,15 @@ class ReportAlreadyGivenTests(unittest.TestCase):
 
     def test_lt_green_a_landing_after_the_report_or_after_a_refused_report_blocks(self):
         later = self.after_report(*self.bash("git push", n=1), trg.assistant_text(QUIET_REPLY))
-        feedback = {"type": "user", "isMeta": True, "isSidechain": False,
-                    "message": {"role": "user", "content": "Stop hook feedback:\nfix the report"}}
+        feedback = trg.RewriteAfterMissingReportTests.feedback_record()
         refused = self.after_report(trg.assistant_text(QUIET_REPLY), between=(feedback,))
-        for label, records in (("a push after the report", later), ("a refused report", refused)):
+        sidechain = dict(trg.assistant_text(CORRECTION), isSidechain=True)
+        aside = self.after_report(trg.assistant_text(QUIET_REPLY), between=(feedback, sidechain))
+        pushed = self.after_report(trg.assistant_text(QUIET_REPLY),
+                                   between=(feedback, *self.bash("git push", n=1), trg.assistant_text(CORRECTION)))
+        for label, records in (("a push after the report", later), ("a refused report with no answer", refused),
+                               ("a push between the refusal and the correction", pushed),
+                               ("a refused report that only a sidechain text follows", aside)):
             with self.subTest(case=label):
                 self.assertIn(MISSING_REPORT, self.stop(records), "%s must still ask for the report" % label)
 
@@ -332,9 +367,12 @@ class ReportAlreadyGivenTests(unittest.TestCase):
         # Catches: a report-shaped text that a tool call follows counts as accepted, though no Stop judged it.
         written = [trg.human("land it"), *self.bash("git commit -m x"),
                    trg.assistant_text("> **Done** BUILT the guard\n> **Next** ship it"), *self.bash("ls", n=1)]
-        for label, later in (("the same turn", ()), ("after a notice", (trg.peer_msg("the agent ended"),))):
+        context = [*written[:-2], *stop_context(), trg.assistant_text("Noted."), *written[-2:]]
+        for label, records, later in (
+                ("the same turn", written, ()), ("after a notice", written, (trg.peer_msg("the agent ended"),)),
+                ("after hook context and a text reply", context, ())):
             with self.subTest(case=label):
-                reason = self.stop([*written, *later, trg.assistant_text("done")])
+                reason = self.stop([*records, *later, trg.assistant_text("done")])
                 self.assertIn(MISSING_REPORT, reason, "no Stop judged that text, so the report is still owed")
 
     def test_lt_red_a_call_refused_before_it_ran_lands_nothing(self):

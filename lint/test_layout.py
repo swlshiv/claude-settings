@@ -2086,6 +2086,7 @@ class ConstantCheck(Tree):
         shutil.copyfile(os.path.join(REPO, "hooks", "guard.py"), os.path.join(self.tree, "hooks", "guard.py"))
         shutil.copyfile(os.path.join(REPO, "hooks", "guard_cite.py"), os.path.join(self.tree, "hooks", "guard_cite.py"))  # RECORD_LAYOUT_FILE
         shutil.copyfile(os.path.join(REPO, "hooks", "git_reads.py"), os.path.join(self.tree, "hooks", "git_reads.py"))
+        shutil.copyfile(os.path.join(REPO, "hooks", "utf8_streams.py"), os.path.join(self.tree, "hooks", "utf8_streams.py"))  # check_layout.py switches its streams through it
         for name in ("layout.py", "layout.json", "check_layout.py"):  # the files under test, from LINT
             shutil.copyfile(os.path.join(LINT, name), os.path.join(self.tree, "lint", name))
 
@@ -2245,6 +2246,7 @@ class Identity(Tree):
         for name in ("layout.py", "layout.json"):
             self.copy(os.path.join(LINT, name), "lint/" + name)
         self.copy(os.path.join(REPO, "hooks", "guard_cite.py"), "hooks/guard_cite.py")
+        self.copy(os.path.join(REPO, "hooks", "utf8_streams.py"), "hooks/utf8_streams.py")  # check_layout.py switches its streams through it
         if installed:
             self.copy(os.path.join(LINT, "check_layout.py"), "lint/check_layout.py")
 

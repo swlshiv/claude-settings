@@ -64,7 +64,7 @@
   "hooks/test_reply_judge.py": {"s": 127},
   "merge/test_merge.py::SupersededRuns": {"s": 115},
   "merge/test_merge.py::LintCleanMainMergeCarry": {"s": 111},
-  "merge/test_merge.py::ReleaseCheck": {"s": 110},
+  "merge/test_merge_pr_ledger.py": {"s": 110},
   "merge/test_merge.py::NoneRequiredChecks": {"s": 98},
   "hooks/test_call_judge.py": {"s": 96}
  }

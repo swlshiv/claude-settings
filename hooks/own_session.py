@@ -548,6 +548,8 @@ def roster_session_lines(where, printed="", share=1):
 if __name__ == "__main__":
     # `own_session.py roster-lines <checkout> [<share>]`: the SessionStart roster block. With a share, stdin holds the text
     # already printed (hook_text.fit printed=, share=). Silent on any failure.
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     if len(sys.argv) in (3, 4) and sys.argv[1] == "roster-lines":
         try:
             if len(sys.argv) == 4:

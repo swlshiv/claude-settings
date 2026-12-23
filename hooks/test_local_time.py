@@ -314,6 +314,7 @@ CLI_BLOCKED = (
     "sys.modules['tzdata'] = None\n"
     "path = sys.argv[1]\n"
     "sys.argv = [path]\n"
+    "import os; sys.path.insert(0, os.path.dirname(os.path.abspath(path)))  # as a script launch does: its siblings import\n"
     "runpy.run_path(path, run_name='__main__')\n"
 )
 

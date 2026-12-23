@@ -1088,6 +1088,8 @@ class LintBase(Job):
                     "hooks/_nowindow.py", "lint/code_check_standard.json"):
             os.makedirs(os.path.join(self.root, os.path.dirname(rel)), exist_ok=True)
             shutil.copy(os.path.join(HERE, "..", rel), os.path.join(self.root, rel))
+        os.makedirs(os.path.join(self.root, "hooks"), exist_ok=True)  # the narration check switches its streams through hooks/utf8_streams.py
+        shutil.copy(os.path.join(HERE, "..", "hooks", "utf8_streams.py"), os.path.join(self.root, "hooks", "utf8_streams.py"))
         self.git("add", ".")
         self.git("commit", "-qm", "base")
         if origin:
@@ -3139,6 +3141,8 @@ class LintTools(Job):
         shutil.copyfile(os.path.join(CHECKOUT, "lint", "code_check_standard.json"),
                         os.path.join(self.root, "lint", "code_check_standard.json"))
         shutil.copyfile(os.path.join(CHECKOUT, "ruff.toml"), os.path.join(self.root, "ruff.toml"))
+        os.makedirs(os.path.join(self.root, "hooks"), exist_ok=True)  # code_check.py switches its streams through hooks/utf8_streams.py, beside actions/ in a pinned checkout
+        shutil.copyfile(os.path.join(CHECKOUT, "hooks", "utf8_streams.py"), os.path.join(self.root, "hooks", "utf8_streams.py"))
 
     def git(self, *a):
         subprocess.run(["git", "-C", self.root, *a], check=True, env=ENV, capture_output=True)

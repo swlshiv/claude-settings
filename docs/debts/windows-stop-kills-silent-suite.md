@@ -1,0 +1,8 @@
+# On Windows a stop does not end a silent suite's group
+
+- **What.** Measured 2026-12-22 17:56 CST on Windows 11, main 326d6402e8: `python3 -m unittest hooks.test_mutate_shared.GuardTimeoutTests.test_a_stop_during_a_silent_suite_kills_its_group_and_returns` fails with "request_stop let the silent suite run to its end: its group was not killed". A test-author on PR 5418 saw the same failure on its base 01bfdb3 and on its head. Linux CI: unmeasured. The last push run on main, `checks` 51199226359 on 326d6402e8, skipped every Linux suite job, so it says nothing about this test.
+  Harm: a Windows session that runs `hooks/test_mutate_shared.py` sees a red it did not cause and may chase it.
+  Cause: not read from a run. Read from code at 326d6402e8: `request_stop` (`hooks/mutate_shared.py` line 970) calls `_kill_group(pid)` with no process handle. On Windows `_kill_group` ends a child only when it has the handle (lines 963-964), so the call ends nothing there. This fits the failure but no run has confirmed it.
+- **Where.** `hooks/mutate_shared.py`: `request_stop` (line 970), `_kill_group` (line 959), `run_in_group` (line 913, which registers the group). The test is `GuardTimeoutTests.test_a_stop_during_a_silent_suite_kills_its_group_and_returns` in `hooks/test_mutate_shared.py` (line 1285).
+- **Decision.** `time-limits-end-hangs-only` (a run stops on time only on a hang, a named event or a fixed limit). The test's silent suite runs under a hang stop set past its silence, so only the stop can end it early.
+- **Retire.** Closes when the test is green on Windows: `hooks/test_mutate_shared.py::GuardTimeoutTests.test_a_stop_during_a_silent_suite_kills_its_group_and_returns`.

@@ -148,6 +148,7 @@ from shared_names import step_lease_name  # noqa: E402  the step lease name's on
 
 LEASE_BRIEF_LANE = "session_1BRIEFLANE01"    # the target lane, a cloud lane that holds the step lease
 LEASE_BRIEF_OTHER = "session_1BRIEFOTHER01"  # another lane, which holds a lease on the step that the target does not
+LEASE_BRIEF_DESK_OTHER = "local_6b2f1c20-0000-4000-8000-00000000e602"  # a second desktop lane, which the lease does not name
 LEASE_BRIEF_BARE = "0f3c2b1a-0000-4000-8000-00000000b701"  # a bare uuid holder: no send id names it
 LEASE_BRIEF_DESK = "local_6b2f1c20-0000-4000-8000-00000000e601"  # a desktop lane: its take runs under this host id
 LEASE_BRIEF_STEP = step_lease_name("icon-a")
@@ -162,6 +163,7 @@ LEASE_BRIEF_NOGIT_PATH = ARCHCLOSED
 LEASE_BRIEF_LINES = {
     "lease-old-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
     "lease-desk-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK, wrapped=True),
+    "lease-desk-other-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK_OTHER, wrapped=True),
     "lease-other-repo-lane": role_target_call("t0", LEASE_BRIEF_OTHER_REPO_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
     # No lane tag, but its own step: a brief for that step then runs only the topic check, not the step-duplicate read.
     "lease-untagged-lane": role_target_call("t0", ["cs-step:icon-a", "cs-repo:o/r"], target=LEASE_BRIEF_UNTAGGED, wrapped=True),
@@ -195,6 +197,15 @@ step_refuse("a brief for topic colors to a lane whose step lease holds topic ico
 step_refuse("a brief for topic colors to a desktop lane whose step lease names its local id on topic icons is refused",
             role_path("lease-desk-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_DESK, cwd=LEASE_BRIEF_DESK_HELD,
             lacks=("lease lift", LEASE_BRIEF_DESK), env_path=LEASE_BRIEF_PATH)
+# Passes: the lease's `local:` line is the target, so the target is the holder, though the `holder:` line is a bare uuid.
+step_allow("a brief for topic icons to the desktop lane whose local id the step lease names is allowed",
+           role_path("lease-desk-lane"), "Lane brief: icon-a. Topic: icons.", target=LEASE_BRIEF_DESK, cwd=LEASE_BRIEF_DESK_HELD,
+           env_path=LEASE_BRIEF_PATH)
+# Refused, under lane-step-dup: the lease's `local:` line names another desktop session than the target.
+add("lane-one-topic: a brief to a desktop lane is refused while the step lease names another local id",
+    "deny", rule="lane-step-dup", tool=SEND_MESSAGE, cwd=LEASE_BRIEF_DESK_HELD, transcript=role_path("lease-desk-other-lane"),
+    env=ROLE_ENV, session_id=LEASE_BRIEF_DESK_OTHER, message="Lane brief: icon-a. Topic: icons.",
+    carries=("lease show " + LEASE_BRIEF_STEP,), lacks=("lease lift",), env_path=LEASE_BRIEF_PATH)
 # Passes, the green control beside the refusal: the brief's topic is the lease's topic.
 step_allow("a brief for topic icons to a lane whose step lease holds topic icons is allowed",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: icons.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD,
@@ -202,9 +213,12 @@ step_allow("a brief for topic icons to a lane whose step lease holds topic icons
 # Passes: a bare uuid holder names no send id. The lease is read, and the send-id compare finds no target in it, so the record's tags decide.
 step_allow("a brief for topic colors to a lane whose step lease a bare uuid holds is allowed: no send id, the record decides",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_BARE_HELD, env_path=LEASE_BRIEF_PATH)
-# Passes: the step lease is held by another session, so its topic is not the target's.
-step_allow("a brief for topic colors to a lane whose step lease another session holds is allowed: the record decides",
-           role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_OTHER_HELD, env_path=LEASE_BRIEF_PATH)
+# Refused, under lane-step-dup: the step lease is held by another session, so the step is that session's. The target's record
+# carries the step and the brief names the lease's topic, so the tags and the topic pass it and only the holder refuses it.
+add("lane-one-topic: a brief to a lane whose step lease another session holds is refused, though the tags pass it",
+    "deny", rule="lane-step-dup", tool=SEND_MESSAGE, cwd=LEASE_BRIEF_OTHER_HELD, transcript=role_path("lease-old-lane"),
+    env=ROLE_ENV, session_id=LEASE_BRIEF_LANE, message="Lane brief: icon-a. Topic: icons.",
+    carries=("lease show " + LEASE_BRIEF_STEP,), lacks=("lease lift",), env_path=LEASE_BRIEF_PATH)
 # Passes: a given-back lease holds nothing, so the record's tags decide.
 step_allow("a brief for topic colors to a lane whose step lease was given back is allowed: the record decides",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_GIVEN, env_path=LEASE_BRIEF_PATH)
