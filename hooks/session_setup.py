@@ -159,12 +159,17 @@ def read_steps(top):
         raise BadSteps("unreadable: %s" % error)
     if not isinstance(data, dict) or set(data) != {"steps"} or not isinstance(data["steps"], list):
         raise BadSteps('the file is {"steps": [...]} and nothing else')
-    seen = set()
+    seen, folders = set(), {}  # folders: (kind, clone folder) -> the step that names it
     for step in data["steps"]:
         _check_step(step)
         if slug(step["name"]) in seen:
             raise BadSteps("two steps share the name %r" % slug(step["name"]))
         seen.add(slug(step["name"]))
+        for kind in set(step["kinds"]) if "clone" in step else ():
+            # the second step would take the first one's folder for a person's own install, and never run
+            first = folders.setdefault((kind, normal(step["clone"])), step["name"])
+            if first != step["name"]:
+                raise BadSteps("steps %r and %r name one `clone` folder" % (first, step["name"]))
     return data["steps"]
 
 
@@ -225,11 +230,13 @@ def state(tree, step):
         target = os.path.join(tree.top, done)
         if holds(target, digest) if source else os.path.isfile(target):
             return "complete", None
+    why = unignored(tree, step)  # ahead of the own install: a tracked file makes the folder in every new tree
+    if why:
+        return "refused", why
     if clone and not started and os.path.isdir(os.path.join(tree.top, clone)) \
             and not os.path.lexists(os.path.join(tree.top, done)):
         return "complete", None  # a person's own install
-    why = unignored(tree, step)
-    return ("refused", why) if why else ("owed", digest)
+    return "owed", digest
 
 
 def unignored(tree, step):

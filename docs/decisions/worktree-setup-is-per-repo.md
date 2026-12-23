@@ -31,7 +31,7 @@ The tree is the top level of the payload's `cwd`, else of `--tree`. With neither
 - `clone`: a folder to copy from the main checkout in place of the run, copy-on-write only. It needs `input` equal in both trees, a matching `done` in main and no started marker there. The copy goes to a temporary folder in the tree's git dir, `session-setup/<slug>.clone`, then one rename. A rename across volumes falls back to the run. The command removes what is left there at the step's next run, and deletes no folder in the tree.
 - `background`: true puts the step in the detached runner.
 
-An unknown field, a wrong type or unreadable JSON runs no step and says so. A `clone` folder that is a link refuses the step (decision `guard-linked-node-modules`). A `clone` folder with no `done` file and no started marker is a person's own install: it counts as complete, with no line printed. `done` and `clone` must be paths that git ignores: a step that is owed is refused, and writes nothing in the tree, when git does not ignore one or tracks it. A `done` equal to `input` makes the steps file invalid.
+An unknown field, a wrong type or unreadable JSON runs no step and says so. A `clone` folder that is a link refuses the step (decision `guard-linked-node-modules`). A `clone` folder with no `done` file and no started marker is a person's own install: it counts as complete, with no line printed. `done` and `clone` must be paths that git ignores: a step that is owed, or that would count a person's own install, is refused, and writes nothing in the tree, when git does not ignore one or tracks it. A `done` equal to `input` makes the steps file invalid, and so do two steps of one kind that name one `clone` folder.
 
 ## A killed run
 
@@ -53,7 +53,7 @@ A runner holds an OS file lock in the tree's git dir, and each child inherits it
 
 ## The cost
 
-One Python start and a few `git rev-parse` reads for each call. Each check of an owed step that names `done` adds one `git check-ignore`, and one `git ls-files` with `clone`. With a background step owed, one detached runner that ends with its steps. Files: one lock, one marker and one log per step, in the tree's git dir. No timer. Nothing runs in a repo that does not call it.
+One Python start and a few `git rev-parse` reads for each call. Each check of a step with no matching `done`, where it names one, adds one `git check-ignore`, and one `git ls-files` with `clone`. With a background step owed, one detached runner that ends with its steps. Files: one lock, one marker and one log per step, in the tree's git dir. No timer. Nothing runs in a repo that does not call it.
 
 Kind: build
 Plan: docs/decisions/worktree-setup-is-per-repo.md#the-ruling (all)
