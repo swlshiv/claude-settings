@@ -1489,7 +1489,7 @@ class ReplayStepTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, said(proc, summary))
 
     @unittest.skipUnless(os.name == "posix", "the fake npm is a shell script")
-    def test_a_queue_run_whose_install_fails_passes_and_says_so(self):
+    def test_a_queue_run_whose_install_fails_stays_red_and_names_the_install(self):
         repo = base_list_repo([KEEP])
         put(repo, {"package-lock.json": "{}\n", "package.json": "{}\n"})
         commit(repo, "Add a lockfile")
@@ -1505,23 +1505,30 @@ class ReplayStepTests(unittest.TestCase):
                                  path_first=shims)
         self.assertRegex(summary, r"(?m)^UNKNOWN kb-keep.*install",
                          "the queue run does not say that the install failed: " + said(proc, summary))
-        self.assertIn("::warning", proc.stdout, "no warning says the replay is unknown: " + said(proc, summary))
-        self.assertEqual(proc.returncode, 0, "a failed install reads as a red replay: " + said(proc, summary))
+        self.assertEqual(proc.returncode, 1, "a failed install is UNKNOWN, and UNKNOWN is red: " + said(proc, summary))
 
-    def test_a_queue_run_of_a_repository_with_no_list_passes_and_says_so(self):
+    def test_a_queue_run_with_no_list_stays_red_and_says_to_commit_an_empty_one(self):
         repo = defect_repo()
         base_sha = rev(repo, "HEAD")
         git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
         git(repo, "commit", "--allow-empty", "-q", "-m", "Queued change")
         proc, summary = run_step(REPLAY_STEP, "merge_group", repo, base_sha=base_sha)
-        self.assertIn(KNOWN_DEFECTS_FILE, summary, "the summary does not name the absent list: " + said(proc, summary))
-        self.assertEqual(proc.returncode, 0, said(proc, summary))
-
-    def test_a_queue_run_that_deletes_the_list_fails(self):
-        repo, base_sha = queued_repo(None, "Delete the list")
+        self.assertRegex(summary, r"(?m)^UNKNOWN .*known-defects\.json.*\[\]",
+                         "the UNKNOWN line does not say to commit an empty list `[]`: " + said(proc, summary))
+        self.assertEqual(proc.returncode, 1, said(proc, summary))
+        head_list(repo, [], "List no known defect")
         proc, summary = run_step(REPLAY_STEP, "merge_group", repo, base_sha=base_sha)
-        self.assertIn(KNOWN_DEFECTS_FILE, summary, said(proc, summary))
-        self.assertEqual(proc.returncode, 1, "a queue run passes a deleted list: " + said(proc, summary))
+        self.assertIn("no known defects listed", summary, "an empty list was not read: " + said(proc, summary))
+        self.assertEqual(proc.returncode, 0, "an empty list, with a base that names no entry, passes: " + said(proc, summary))
+
+    def test_the_logs_are_uploaded_on_a_queue_run(self):
+        from test_windows_split import eval_if  # the one home of reading an `if:` (lint/test_windows_split.py)
+        found = re.search(r"(?m)^      if: (.*)$", action_step("Upload the logs"))
+        self.assertTrue(found, "the upload step has no if:")
+        for event, want in (("pull_request", True), ("schedule", False), ("merge_group", True)):
+            with self.subTest(event=event):
+                self.assertEqual(eval_if(found.group(1), event, "true"), want,
+                                 "the upload step on %s: %s" % (event, found.group(1)))
 
 
 CATCH_STEP = "Report the catch share of the changed lines"
