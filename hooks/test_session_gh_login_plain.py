@@ -39,6 +39,9 @@ PLAIN_LINE = re.compile(r"^export [A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.-]*$")
 ODD_TOKENS = {"slash": "gho_ab/cd", "backslash": "gho_ab\\cd", "space": "gho_ab cd", "quote": 'gho_ab"cd',
               "dollar": "gho_ab$cd", "hash": "gho_ab#cd", "semicolon": "gho_ab;cd"}
 FOREIGN = "export OTHER_HOOK=1\n"  # another SessionStart hook's plain line: it must stay
+LOGIN_LINE = "export CLAUDE_GH_SESSION_LOGIN=%s\n" % GH_DEFAULT_LOGIN
+LITERAL_LINE = "export GH_TOKEN=gho_FakeLiteral0123456789\n"
+CAT_LINE = 'export GH_TOKEN="$(command cat /fake/envfile.gh-token 2>/dev/null)"\n'
 GH_SH = """#!/bin/sh
 here=${0%/*}
 printf 'argv: %s\\n' "$*" >> "$here/log.txt"
@@ -99,6 +102,10 @@ class Sandbox:
             env["CLAUDE_ENV_FILE"] = self.env_file
         env.update(extra or {})
         return subprocess.run([sys.executable, HOOK], input="{}", capture_output=True, text=True, env=env, timeout=60)
+
+    def seed(self, text):
+        with open(self.env_file, "w", newline="") as f:
+            f.write(text)
 
     def env_text(self):
         try:
@@ -279,6 +286,38 @@ def token_already_set_writes_nothing():
         problems += expect(sb.env_text() == "" and sb.gh_log() == "" and sb.token_files() == [],
                            "%s already set: the hook wrote or ran gh" % var)
     return problems
+
+
+@case
+def literal_line_is_removed_before_every_early_exit():
+    """The literal line and its login line go also when the hook ends early; another hook's line stays."""
+    rows = (("failed token read", {}, {}, "gh gave no usable token"),
+            ("failed token-file write", None, {}, "cannot update the env file"),
+            ("GH_TOKEN preset", None, {"GH_TOKEN": "owner-own"}, ""),
+            ("GITHUB_TOKEN preset", None, {"GITHUB_TOKEN": "owner-own"}, ""))
+    problems = []
+    for number, (label, tokens, extra, said) in enumerate(rows):
+        sb = Sandbox("earlyexit-%d" % number, tokens)
+        if label == "failed token-file write":
+            os.makedirs(sb.token_path())  # a folder where the token file goes: the write cannot replace it
+        sb.seed(FOREIGN + LITERAL_LINE + LOGIN_LINE)
+        res = sb.run(extra)
+        problems += exit_zero(res)
+        problems += expect(said in res.stderr and (not extra or sb.gh_log() == ""),
+                           "%s: the hook did not take that early exit, so the row proves nothing" % label)
+        problems += expect(sb.env_text() == FOREIGN, "%s: the env file is not just the other hook's line" % label)
+    return problems
+
+
+@case
+def cat_line_and_login_line_stay_after_a_failed_read():
+    """A line that reads the token file holds no token, so the removal of literal lines leaves it and its login line."""
+    sb = Sandbox("keepcat", {})
+    sb.seed(FOREIGN + CAT_LINE + LOGIN_LINE)
+    res = sb.run()
+    return (exit_zero(res)
+            + expect("gh gave no usable token" in res.stderr, "the token read did not fail, so the case proves nothing")
+            + expect(sb.env_text() == FOREIGN + CAT_LINE + LOGIN_LINE, "a failed read changed the earlier token or login line"))
 
 
 @case
