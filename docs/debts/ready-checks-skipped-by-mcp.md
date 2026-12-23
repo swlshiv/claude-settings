@@ -4,7 +4,7 @@
 
 Still open: `READY_ROUTES` names the MCP and `gh pr ready` routes and names no ready pass first. A session that follows it without a ready pass meets a refusal, then reruns.
 
-**Where.** `hooks/guard_merge.py`: `ready_mark_hit`, and the records-page-ready section. `merge/merge.py`: `READY_ROUTES`. `merge/merge_ready_pass.py`: `draft_step`, whose Record-claim remedy names `READY_ROUTES` after it runs the ready checks. `.github/stamp.json` `merge.readyChecks` in the repo that declares it.
+**Where.** `hooks/guard_merge.py`: `ready_mark_hit`. `merge/merge.py`: `READY_ROUTES`. `merge/merge_ready_pass.py`: `draft_step`, whose Record-claim remedy names `READY_ROUTES` after it runs the ready checks. `.github/stamp.json` `merge.readyChecks` in the repo that declares it.
 
 **Decision.** `lanes-run-no-full-ci-job` (a lane runs no full CI job; the ready checks), and `ready-mcp-mark-guard` (a ready mark needs a ready pass on the head, for the calls the guard judges).
 
