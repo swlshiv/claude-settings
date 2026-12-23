@@ -3823,7 +3823,7 @@ class GhHalf(Env):
         self.set(base_runs=[main_run(901, "failure")], base_jobs={"901": [main_job("scope", "success"), main_job("checks", "failure", 20)]})
         with contextlib.ExitStack() as stack:
             if unreadable:
-                stack.enter_context(unittest.mock.patch.object(merge, "base_workflows", side_effect=OSError("the read timed out")))
+                stack.enter_context(unittest.mock.patch.object(merge.Host, "base_state", return_value=("unknown", "the read timed out")))
             rc, out = self.run_merge("7", "--confirm", *flags, host=self.gh_host())
         return rc, out, self.gh_state("merge_fields") or []
 
