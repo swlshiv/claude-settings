@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T04:21:20-06:00",
+ "id": "merge-flag-removal-leftovers",
+ "title": "Stale text and records left after the two merge flags are removed",
+ "why": "The review of PR 5451 found lines and records that will be stale when it merges.",
+ "note": "After PR 5451 merges. (1) Stale flag text: docs/notes/express-path-ignores-pr-full.md, notes/never-covers-flags-ignored.md, debts/notes.md:418 and :1731, plans/refusal-vs-rule.md:140 and :178. (2) Rulings r55 and r65: the express list loses its home on main while operating-model.md:68 and roadmap/build.py:2572 point to it; close or re-home. (3) lint/ruled_store.py:163 has_ruling loses its last caller: a test-author removes its tests first. (4) Record claude-md-change-is-flagged: its \"Asked with:\" quote is said not to match its ruling entry. (5) The red-run push check read a merge of main as a plain commit when commit and push ran in one call (logged false alarm).",
+ "source": "Grants-list lane (local_4a1b912b), 04:21 CST Dec 23; review report, not rechecked."
+}
