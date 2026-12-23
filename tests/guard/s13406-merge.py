@@ -2115,13 +2115,13 @@ def trust_refuse(name, tool, transcript, env=ROLE_ENV):
 for _trust_tool in TRUST_TOOLS:
     _trust_word = _trust_tool.rsplit("__", 1)[1]
     trust_refuse(_trust_word + " in a coordinator session is refused", _trust_tool, role_path("coordinator"))
-    trust_refuse(_trust_word + " in a lane session is refused", _trust_tool, role_path("lane"))
+    trust_refuse(_trust_word + " in a lane is refused", _trust_tool, role_path("lane"))
     trust_refuse(_trust_word + " in a session whose record has no cs-build tag is refused", _trust_tool,
                  role_path("untagged"))
     trust_refuse(_trust_word + " with no get_session record is refused", _trust_tool, role_path("no-record"))
     trust_refuse(_trust_word + " with a payload with no transcript_path is refused", _trust_tool, None)
     trust_refuse(_trust_word + " with no session id in the env is refused", _trust_tool, role_path("untagged"), env=None)
-add("trust-card-in-build: an unrelated remote tool (list_sessions) in a lane session allows", "allow", tool=LIST_SESSIONS,
+add("trust-card-in-build: an unrelated remote tool (list_sessions) in a lane allows", "allow", tool=LIST_SESSIONS,
     cwd=NOGIT, silent=True, transcript=role_path("lane"), env=ROLE_ENV)
 
 

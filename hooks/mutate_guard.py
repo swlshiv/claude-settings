@@ -3467,7 +3467,7 @@ MUTATIONS = [
     ("load-brake: a set_session_tags call with no id list is ignored, so the lane record stands",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if isinstance(ids, list) and own_id in ids:', "guard",
-     "a lane session whose record is followed by a tag call that names no sessions"),
+     "a lane whose record is followed by a tag call that names no sessions"),
     ("roadmap-one-writer: HEAD as a destination is not resolved to the current branch",
      '    if target in ("HEAD", "@"):\n        return _push_current_branch(cwd)',
      '    if False:\n        return _push_current_branch(cwd)', "guard",

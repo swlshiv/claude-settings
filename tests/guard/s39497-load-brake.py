@@ -2435,7 +2435,7 @@ lb_add("a lane session whose record is tagged on another session after it, memor
        lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
                          own_env=LB_OWN, transcript=LB_LANE + role_tag_call("t1", session=ROLE_OTHER)))
 # A tag call that names no sessions may have named this one, so the lane record is stale after it.
-lb_add("a lane session whose record is followed by a tag call that names no sessions, memory 97.2%: full, allowed, "
+lb_add("a lane whose record is followed by a tag call that names no sessions, memory 97.2%: full, allowed, "
        "the reader runs once",
        lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN,
                          transcript=LB_LANE + role_tag_call("t1", ids=False)))
