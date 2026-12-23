@@ -567,6 +567,99 @@ class CpuWaitTest(CompileCpuCase):
                          "timeout" % proc.returncode)
 
 
+# Writes the marker STUB_MARKER names, so a case reads whether the command ran.
+MARK_SRC = "import os\nopen(os.environ['STUB_MARKER'], 'w').close()\n"
+# A stand-in for bin/verdict: the queue reads only the argv, so this one runs the rest of it and passes the exit code on.
+VERDICT_SRC = "import subprocess, sys\nsys.exit(subprocess.run(sys.argv[1:]).returncode)\n"
+BUSY_LOAD = "9.0"  # over the darwin row's 4.0: a run that judges the CPU waits out COMPILE_QUEUE_WAIT_S and never starts
+
+
+class CheapLintsRunTest(CompileCpuCase):
+    """`compile-queue run -- [verdict] cheap-lints ...` runs at once, with no CPU wait and no slot: cheap-lints is a lint, not a
+    compile (decision machine-load-brake). It answers at once on --diff and waits by itself in the full form. A command that only
+    mentions cheap-lints still waits, and the disk floor still refuses. cheap-lints and verdict are stubs on this run's folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.bin = os.path.join(self.config, "stubs")
+        os.mkdir(self.bin)
+        for name, src in (("cheap-lints", MARK_SRC), ("cheap-lints.cmd", MARK_SRC), ("verdict", VERDICT_SRC)):
+            path = os.path.join(self.bin, name)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("#!%s\n%s" % (sys.executable, src))
+            os.chmod(path, 0o755)
+
+    def stub(self, name):
+        return os.path.join(self.bin, name)
+
+    def run_marked(self, cmd, per_cpu, **extra):
+        """`run -- CMD` under a darwin load of `per_cpu`, with the granted path set up. -> (process, whether a stub or CMD marked)."""
+        marker = os.path.join(self.config, "ran")
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(marker)
+        proc = self.run_queue([], cmd, COMPILE_QUEUE_LOAD_PER_CPU=per_cpu, COMPILE_QUEUE_WAIT_S="0.5", COMPILE_QUEUE_CPUS="4",
+                              COMPILE_SLOTS="3", STUB_MARKER=marker,
+                              PATH=self.bin + os.pathsep + os.environ.get("PATH", ""), **extra)
+        return proc, os.path.exists(marker)
+
+    def cheap_lints_forms(self):
+        """The command words that run cheap-lints: by script path, and on POSIX also as an executable, bare or through verdict."""
+        script = [sys.executable, self.stub("cheap-lints")]
+        forms = {"python on the script, --diff": script + ["--diff", "main"], "python on the script, the full form": script}
+        if os.name != "nt":
+            forms.update({"the bare word, --diff": ["cheap-lints", "--diff", "main"],
+                          "the bare word, the full form": ["cheap-lints"],
+                          "a path to it": [self.stub("cheap-lints"), "--diff", "main"],
+                          "cheap-lints.cmd": [self.stub("cheap-lints.cmd"), "--diff", "main"],
+                          "through verdict": ["verdict", "cheap-lints", "--diff", "main"],
+                          "through a path to verdict": [self.stub("verdict"), self.stub("cheap-lints"), "--diff", "main"]})
+        return forms
+
+    def test_cheap_lints_runs_with_no_cpu_wait(self):
+        for form, cmd in self.cheap_lints_forms().items():
+            with self.subTest(form=form):
+                proc, ran = self.run_marked(cmd, BUSY_LOAD)
+                self.assertTrue(ran, "%s: cheap-lints waited for the CPU and did not run: %s" % (form, proc.stderr.strip()))
+                self.assert_exit(proc, 0)
+
+    @unittest.skipUnless(sys.platform in ("darwin", "win32"), "only the granted path takes a slot; Linux takes the skip path")
+    def test_cheap_lints_takes_no_slot(self):
+        for form, cmd in self.cheap_lints_forms().items():
+            with self.subTest(form=form):
+                proc, ran = self.run_marked(cmd, QUIET_LOAD)
+                self.assertTrue(ran, "scope: %s did not run at a quiet CPU: %s" % (form, proc.stderr.strip()))
+                slot = self.last_run(form).get("slot")
+                self.assertEqual(slot, "-", "%s: cheap-lints took a slot (slot=%s)" % (form, slot))
+
+    def test_control_a_command_that_only_mentions_cheap_lints_still_waits(self):
+        mark = [sys.executable, "-c", MARK_SRC]
+        forms = {"an argument": mark + ["cheap-lints"],
+                 "a quoted text": [sys.executable, "-c", MARK_SRC + "# cheap-lints --diff main\n"]}
+        if os.name != "nt":
+            forms.update({"an argument after verdict": ["verdict"] + mark + ["cheap-lints", "--diff"],
+                          "cheap-lints, then more, in sh -c": ["sh", "-c", "cheap-lints; %s -c %s"
+                                                               % (shlex.quote(sys.executable), shlex.quote(MARK_SRC))],
+                          "an echoed text in sh -c": ["sh", "-c", "echo '# cheap-lints'; %s -c %s"
+                                                      % (shlex.quote(sys.executable), shlex.quote(MARK_SRC))]})
+        for form, cmd in forms.items():
+            with self.subTest(form=form):
+                proc, ran = self.run_marked(cmd, BUSY_LOAD)
+                self.assertFalse(ran, "%s: the command ran over the CPU limit, as if it were cheap-lints" % form)
+                self.assert_exit(proc, 1)
+
+    @unittest.skipUnless(sys.platform in ("darwin", "win32"), "the take's disk refusal is on the granted path")
+    def test_control_a_full_disk_still_refuses_cheap_lints(self):
+        marker = os.path.join(self.config, "ran")
+        env = clean_env(self.config, COMPILE_SLOTS="3", COMPILE_QUEUE_CPUS="4", STUB_MARKER=marker,
+                        **disk_floor.stand_in_env([(4.0, 100.0)], (), None))
+        env.pop(disk_floor.NEST_ENV, None)
+        proc = subprocess.run([sys.executable, "-c", disk_floor.LAUNCHER, QUEUE_CMD, "run", "--", sys.executable,
+                               self.stub("cheap-lints"), "--diff", "main"], env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+        self.assertFalse(os.path.exists(marker), "cheap-lints ran on a full disk: the queue's disk floor was skipped")
+        self.assert_exit(proc, 2)
+
+
 # The wait's stand-ins for one session and one clock. SYNTH is LOCAL_TIME_NOW: the owner's grant's `at`, the lift's `now` and the
 # guard.log row stamps all read it, so no case reads the real date.
 SESSION = "lift-test-session-1"  # CLAUDE_CODE_SESSION_ID, the session id the wait and the owner's grant share
