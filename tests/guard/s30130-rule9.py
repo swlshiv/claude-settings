@@ -491,10 +491,13 @@ def merge_hang_timeout_case():
     """A `gh` silent past the hook's silence window is stopped, and the merge is refused as unknown (git-wait-for-required-checks).
     The guard copy's window is 1 s (section 16449) and the fake answers green after 12 s of silence, so a guard that waits
     for the answer allows the merge. The verdict carries the claim: no clock is read."""
+    # The hang check reads `ps` from PATH, and with no `ps` it never stops a read. macOS keeps it in /bin, which holds neither git nor Python.
+    ps_tool = None if os.name == "nt" else shutil.which("ps")
+    path = [GHHANG, GIT_PATH, PY_PATH] + ([os.path.dirname(ps_tool)] if ps_tool else [])
     # copy-of: hooks/test_guard.py: add() builds this case and registers it; this check calls decide() on its own.
     got, reason = decide({
         "raw": None, "tool": "Bash", "cwd": NOGIT, "session": None, "guard": RPR_SHORT_WINDOW_GUARD,
-        "env_path": GHHANG + os.pathsep + GIT_PATH + os.pathsep + PY_PATH, "config": MERGECFG,
+        "env_path": os.pathsep.join(path), "config": MERGECFG,
         "tool_input": {"command": "gh pr merge 12 --squash"},
     })
     if got != "deny":
