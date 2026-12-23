@@ -67,7 +67,7 @@ Scratchpad orphans are reaped at session end by `janitor/session_end_sweep.py`, 
 
 After the process stop, the stage judges the repo's other agent trees (`when-a-worktree-may-be-removed`, "Agent-end reap"). One stage runs per repo: a second agent end skips it and still stops its own processes. It writes its cursor after each kept tree, so the app's hook limit loses no place, and it runs no patch read. A squash-merged tree on no live remote head waits for the daily run.
 
-Cost per agent end: that record states it (one lock file per repo, one push-state read per stage, one cursor write per kept tree).
+Cost per agent end: that record states it (at most one lock file per repo, at most one push-state read per stage, at most one cursor write per kept tree).
 
 ## The payload log
 
