@@ -583,11 +583,12 @@ def _start_act(cmd):
 
 def _refresh_hat_ref(repo, remote, name):
     """Fetch a hat's lease ref from origin into its tracking ref, which local readers of a hat read (own_session.LEASE_TRACKING).
-    No other name and no other remote writes one. It never raises: a failure is one stderr line."""
+    No other name and no other remote writes one. It starts no auto maintenance, which would outlive the command. It never raises: a
+    failure is one stderr line."""
     if name not in HATS or remote != "origin":
         return
     try:
-        code, out, err = _git(repo, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "--refmap=", remote,
+        code, out, err = _git(repo, ["fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--refmap=", remote,
                                      "+%s:%s%s" % (ref_of(name), own_session.LEASE_TRACKING, name)], READ_BUDGET_S)
         why = (err or out or "git exited %d" % code) if code else ""
     except Unknown as unknown:
