@@ -70,8 +70,8 @@ shows a ref moved (`stall_watch.pushed_refs`, stdout and stderr), a `gh pr creat
 URL, and an MCP `create_pull_request` with `draft` true. A foreground push reads the PR once, by the pushed branch; a ready
 or absent PR is silent. It watches the sha the push printed, made full by the PR's head or a local `git rev-list`
 (`pushed_head`). The rollup job is skipped on a draft, so any run that ran settles the wait: green when every one completed
-and none is red. Its lock is per PR and sha, so a later push gets its own watch. A cancelled verdict for a head the PR no
-longer has prints nothing. Cost: one python start per matched call, one REST read per pushed branch, then the ready watch's
+and none is red, and unknown (no checks ran) when every one is a dynamic run. Its lock is per PR and sha, so a later
+push gets its own watch. A cancelled verdict for a head the PR no longer has prints nothing. Cost: one python start per matched call, one REST read per pushed branch, then the ready watch's
 reads; one lock file per PR and sha.
 
 Merge watch. `merge <N> --confirm` (the one recogniser is stall_watch `ci_events`) starts a watch of the merge's own push
@@ -154,6 +154,7 @@ DETAIL_WIDTH = 200        # characters of one failing line
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 ESCAPE_FLAG = "--allow-escape-sequences"   # gh 2.105 refuses a response with terminal escapes, naming this flag; an older gh rejects it as unknown
 RUN_FIELDS = "databaseId,name,status,conclusion,workflowName,headSha,event"
+DYNAMIC_EVENT = "dynamic"   # a run GitHub starts itself (code review, pages, Dependabot): no workflow file of the head ran
 QUEUE_WINDOW = 120        # seconds a foreground confirm's merge_group run may take to show before the watch gives up, unless the PR's events show it queued (a background one waits to the deadline)
 QUEUE_ADDED, QUEUE_REMOVED = "added_to_merge_queue", "removed_from_merge_queue"   # the queue's PR issue events
 REMOVAL_SETTLE = 5        # seconds: a merge writes the removed event too, up to a second before the PR reads merged
@@ -730,7 +731,7 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
                 break   # a job failed in a run that goes on: no other run is waited on, each is only read once below
             failed_early = bool(watch_run(r["databaseId"], cwd, deadline, repo, early=not push))
         try:
-            got = [gh_json(["run", "view", str(r["databaseId"]), *extra, "--json", "databaseId,name,status,conclusion,jobs"], cwd, deadline=deadline)
+            got = [gh_json(["run", "view", str(r["databaseId"]), *extra, "--json", "databaseId,name,status,conclusion,jobs"], cwd, deadline=deadline) | {"event": r.get("event")}
                    for r in fresh]
         except Unknown:
             if viewed and judged_red(viewed):
@@ -762,6 +763,8 @@ def verdict(sha, runs):
     if pending and not early:   # a red run stays red, whatever else still runs
         raise Unknown("still running: " + ", ".join(pending))
     if not red:
+        if runs and all(r.get("event") == DYNAMIC_EVENT for r in runs):
+            raise Unknown("no checks ran, only dynamic runs: the PR may conflict with its base")
         return "CI green on %s: no failing jobs" % sha[:7]
     names, cancelled = [], True
     for text in red:
