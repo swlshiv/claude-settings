@@ -10270,6 +10270,10 @@ winlink_force1() {
 }
 
 # ---- Pointer write cases: a local run rewrites ~/.claude/CLAUDE.md only when its content must change ----
+# ptr_mtime: a file's modification time in epoch seconds, empty when unreadable. GNU stat (Linux, Git Bash) is tried first,
+# since GNU reads -f as file system status; BSD stat (macOS) has no -c.
+ptr_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+
 ptr_case_keep() {
   name="ptr_keep: a second local install leaves an unchanged pointer file untouched"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/ptr-keep-checkout"
@@ -10278,17 +10282,21 @@ ptr_case_keep() {
 
   out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
   before=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
-  touch -d '2001-01-01 00:00:00' "$cfg/CLAUDE.md"
-  old=$(ls -l --time-style=+%s "$cfg/CLAUDE.md" 2>/dev/null | awk '{print $6}')
+  touch -t 200101010000 "$cfg/CLAUDE.md"; rct=$?
+  old=$(ptr_mtime "$cfg/CLAUDE.md")
   out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
   after=$(cat "$cfg/CLAUDE.md" 2>/dev/null)
-  new=$(ls -l --time-style=+%s "$cfg/CLAUDE.md" 2>/dev/null | awk '{print $6}')
+  new=$(ptr_mtime "$cfg/CLAUDE.md")
 
   if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
     bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
   elif [ -z "$before" ] || [ "$before" != "$after" ]; then
     bad "$name" "pointer content changed between runs: [$before] -> [$after]"
-  elif [ -z "$old" ] || [ "$old" != "$new" ]; then
+  elif [ $rct -ne 0 ]; then
+    bad "$name" "scope: touch could not set an old time on the pointer file (exit $rct)"
+  elif [ -z "$old" ] || [ -z "$new" ]; then
+    bad "$name" "scope: could not read the pointer file's modification time: before [$old], after [$new]"
+  elif [ "$old" != "$new" ]; then
     bad "$name" "unchanged pointer file was rewritten: mtime $old -> $new"
   else
     ok "$name"
