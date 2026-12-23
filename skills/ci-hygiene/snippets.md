@@ -552,4 +552,5 @@ above these:
         wait-all:  # no `if:` here: GitHub refuses the whole file
 ```
 
-A red suite turns the wait step red. A step after the wait needs `!cancelled()` in its `if:` to run then.
+A normal step between two background steps does not wait for them, so it still runs beside them. A red
+suite turns the wait step red. A step after the wait needs `!cancelled()` in its `if:` to run then.
