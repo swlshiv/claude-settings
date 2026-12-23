@@ -1635,7 +1635,16 @@ def run_reorient(payload):
     if _from_agent(payload):   # an agent shares its parent's session_id: the handoff and its orders are the parent's
         return 0
     try:
-        return _run_reorient(payload)
+        code = _run_reorient(payload)
+        if payload.get("source") == "compact":  # a resume's line is session_start.sh's; clear and fork change the session id
+            try:
+                import own_session
+                sys.stdout.flush()   # the read below waits on origin: the lines above must be out first
+                for line in own_session.held_hat_lines(payload.get("cwd") or os.getcwd(), payload.get("session_id", ""), ask=True):
+                    print(line)
+            except Exception as e:
+                sys.stderr.write("swlshiv_precompaction: held hat error: %s\n" % e)
+        return code
     finally:
         try:
             sweep(payload.get("cwd") or os.getcwd())
