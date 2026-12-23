@@ -338,7 +338,8 @@ def main_run_judged(sha, cwd, host=None, ignore=None):
             if ignore is None:
                 return RUN_UNKNOWN, line
         host.ignore = ignore
-    return main_run_verdict(host, sha)
+    with _m.patient_reads():  # the watch waits, so a network blip or a rate limit is no verdict
+        return main_run_verdict(host, sha)
 
 def red_beside(root, host, base, verdict):
     """True when a red base reads unknown for the merge: a merged revert would lift the red but for a cancelled or running run beside it, and unknown never reads clear.
