@@ -1,1 +1,17 @@
-- chat-form-unread-option-forms: Limit of the chat-form check, found in the review rounds of PR #4947 (decision `guard-remedy-not-to-owner`, pick guard chat form). A cited reply passes when its options are numbered (`1.`), are bullets with no letter, or use capital `A)`. The check reads only lines that open with a letter and then `)`, `.`, `:` or a dash (`CHAT_OPTION_LINE`, hooks/question_form.py). Numbered and letterless lines are never options, so they pass. Capital letters match the same pattern, so a capital list is read and passes too, though the record names only the lowercase form. Cost: none per reply; the owner gets a list outside the named form. Low. The check is new in PR #4947, and main has none, so main passes these forms too. Fix: in `on_page_form_problem` (lint/report_guard.py), refuse a numbered line under a cite (`OPTION_NUM_RE`), and refuse a listed option line whose letter is capital. Seen: 2026-12-17 x1
+zz hostile junk, no title here	 
+
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

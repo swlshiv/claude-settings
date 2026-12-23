@@ -1,1 +1,17 @@
-- send-text-heredoc-var-read: A `$` in an unquoted heredoc body is read as text. `cat > f <<EOF` with `$X` in the body reads `$X`, though the shell writes its value, so a Grant line held in a variable is not judged. Anchor: the heredoc branch of `_segments` in hooks/send_text.py. Seen: 2026-12-20 x1
+zz hostile junk, no title here	 
+
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

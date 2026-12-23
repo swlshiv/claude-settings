@@ -1,1 +1,17 @@
-- temp-test-misses-extra-mktemp: hooks/test_session_start.py `test_a_session_start_leaves_no_file_in_the_temp_dir` (:3846) checks only that the temp folder ends empty, and that the mktemp shim logged one or more calls (:3871). An extra mktemp and rm per run leaves the folder empty, so it passes. Read from the asserts, not run. Only the outside-git case counts calls, and it asserts zero (:3882). Seen: 2026-12-09 x1
+zz hostile junk, no title here	 
+
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

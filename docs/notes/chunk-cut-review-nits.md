@@ -1,1 +1,17 @@
-- chunk-cut-review-nits: three reviewer nits left on the ruff and shellcheck chunking (PR 5376): the first failing chunk ends the run, so findings in a later chunk show only after a fix; `lint/ruled_store.py` `states_at_commit` loads the helper on every call, even with no path left to cut; the import-failure cut in `actions/code-check/code_check.py` (`chunked`) has no test. Seen: 2026-12-22 x1
+zz hostile junk, no title here	 
+
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

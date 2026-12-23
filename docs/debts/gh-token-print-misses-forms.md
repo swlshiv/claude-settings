@@ -1,8 +1,17 @@
-# The gh-token-print rule refuses some legitimate calls and passes some forms that print the token
+zz hostile junk, no title here	 
 
-- **What.** Rule `gh-token-print` refuses session Bash and PowerShell calls that print the token or the environment. Round 3 review of PR 5037 found two kinds of gap. False alarms: it does not read a backslash before `$(` or a backtick, so `git commit -m "Fix \`gh auth token\` handling"` and `"..\$(gh auth token).."` are refused, as are `gh auth token -u X >/dev/null && ..`, `[ -n "$(gh auth token -u X)" ]`, `env | wc -l`, and `\$GH_TOKEN` in an unquoted heredoc. Misses: `_auth_token_hit` is a regex, so these pass although they print the token: `GH_HOST=github.com gh auth token`, `/usr/bin/gh auth token`, `"gh" auth token`, `if gh auth token -u X; then :; fi`, `timeout 5 gh auth token`, `cmd /c "echo %GH_TOKEN%"`, `declare -px`. The `gh auth status -t` check refuses `GH_HOST=x gh auth status -t`, so the two checks disagree. A refusal of `env | grep -i proxy` names the token test only, not `env -u GH_TOKEN | ..`. A call through `python -c` is not guarded. Round 1 review of PR 5214 added: a token placed in a git remote URL (`git clone https://x:$GH_TOKEN@github.com/a/b.git`, `git remote set-url origin https://$GH_TOKEN@github.com/a/b`) passes, and git then stores it in `.git/config` where `git remote -v` prints it; a function body (`f() { echo "$GH_TOKEN"; }; f`) and a case arm (`case x in x) echo $GH_TOKEN;; esac`) print the token and pass; a quoted heredoc that only writes a script whose body is `echo $GH_TOKEN` is refused, so the heredoc line below is wrong for that form; `awk` with `ENVIRON`, `compgen -v`, `readonly -p`, `gh auth git-credential get` and `git credential fill` are not read. `hooks/session_gh_login.py` imports `shared_names` outside its guard, so a missing `shared_names.py` exits 1, not 0, while the `settings.json` wrapper tests only that `session_gh_login.py` exists. Time cost of a false alarm: unmeasured.
-- **Where.** `hooks/guard_gh_token_print.py` (`_auth_token_hit`, `_strip_wrap`), `hooks/guard_core.py` (`prints_environment`, `gh_auth_shows_token`).
-- **Decision.** none. Related: `act-in-place` (handed blocks) and the debt `gh-login-shared-by-sessions` (the hook that puts the token in the environment).
-- **Retire.** Each form above gets a case in the gh-token-print family and the rule reads command words with the shell reader, as `gh-login-switch` does. The runnable test file is `tests/guard/s26810-gh-token-print.py`.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
 
-Seen: 2026-12-17 x1
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

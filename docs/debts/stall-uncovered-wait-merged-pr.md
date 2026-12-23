@@ -1,6 +1,17 @@
-# A PR merged outside its own wait keeps the Stop blocked
+zz hostile junk, no title here	 
 
-- **What.** The Stop blocks on a CI wait whose PR was merged by another route: a PR merged inside a combined PR (PR 4854 inside PR 5121, closed and merged), or a merge made in the GitHub UI, which closes no wait (this entry moved from the old notes file, `ci-wait-ui-merge-closes-nothing`). The block repeats on every Stop. A second symptom came from the coordinator on 2026-12-20 07:29 CST: `merge N --confirm` on PR 4854 (closed, merged) ran the ready checks, posted a label, tried `gh pr ready`, and reported "stays a draft ... closed" instead of reading the PR as merged. The coordinator ties it to the same cause. That link is not confirmed.
-- **Where.** `hooks/stall_watch.py`, `stop()` (origin/main 2e8c4d95, lines 2545-2566). The PR state is read only when a check-in that has not fired is kept or an Auto-fix ask names the PR (`unfired or asked`). A wait with no check-in set is never read. A merged read clears only cancel lines and asks, never `pr`, which `scan_ci_wait` sets as `open_pr` (line 2327). Merge tool: `merge/merge.py` on the same SHA. `confirm()` sends a draft to `draft_step` before the queue check (lines 6669-6671). `draft_step` (in `merge/merge_ready_pass.py`; at SHA 2e8c4d95 in `merge/merge.py`) ends with the "stays a draft (...)" line (lines 6192-6198 there). The reported path matches that tail. The dispatcher calls `refuse_bad_pr` for a PR that is not open (line 9541) unless the base has a queue rule. The code predicts "the pull request is MERGED" for PR 4854, so which path ran is unmeasured. The merge checkout the coordinator used may be behind main.
-- **Decision.** `ci-wait-reads-run-status` (CI waits read the run status; a merge closes its wait only when it reads as merged).
-- **Retire.** A case in `hooks/test_stall_watch_stop.py` shows that a wait on a PR merged outside its own call, with no check-in set, prints no block at Stop. The merge-tool symptom closes with a case in `merge/test_merge.py` that `merge N --confirm` on a PR reading closed and merged does not run the ready checks.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

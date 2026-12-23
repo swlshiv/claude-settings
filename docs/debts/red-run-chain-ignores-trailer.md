@@ -1,6 +1,17 @@
-# The push chain ignores a Red-run line in the chained commit's own message
+zz hostile junk, no title here	 
 
-- **What.** The red-run push guard lane (slug red-run-push-guard, PR #3400) covers it. When a commit runs earlier in the same call, the push chain reads its own `-m` text, so a valid Red-run line there counts. Covering case: the call named "add a test file, commit with a Red-run line, then a push of a fresh branch" in tests/guard/s43400-red-run-push.py. The heredoc form is the call named "a heredoc commit message with a Red-run trailer in its body, then a push" in the same file. Frequency unmeasured.
-- **Where.** `hooks/guard_merge.py`: `_commit_paragraphs` and `_note_commit` (the message read), fed by `conflict_markers_hit` (the chain walk).
-- **Decision.** `red-run-trailer-on-test-commits` (red-run trailer on test commits), item 9 (push time). The red-run push guard lane (slug red-run-push-guard, PR #3400) builds item 9.
-- **Retire.** Close this debt with a Retire-run cite in the PR body (`Retire-run: <slug> -- <passing CI run URL>`) naming a green CI run of the guard suite on the PR head. The covering case is the call named "add a test file, commit with a Red-run line, then a push of a fresh branch" in tests/guard/s43400-red-run-push.py.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

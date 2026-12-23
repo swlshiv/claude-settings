@@ -1,8 +1,17 @@
-# Two glossary symlink cases fail on Windows
+zz hostile junk, no title here	 
 
-- **What.** Two cases in `lint/test_check_glossary.py` class `UncommittedTests` failed on Windows with `core.symlinks=false`. The status showed ` M` where the fixture expects ` T`.
-- **Where.** `lint/test_check_glossary.py`, class `UncommittedTests` (line 928).
-- **Decision.** None names this gap.
-- **Retire.** Closes when a green Windows run of the Glossary fixture suite can be cited with `Retire-run:`.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
 
-The fixture fix landed in this PR: `lint/test_check_glossary.py` sets `core.symlinks=true` in the fixture repo when a link was made. On this PC, the cases `test_clean_symlink_to_file_type_change_is_read_without_unknown_in_ci`, `test_tracked_symlink_replaced_by_a_file_with_an_avoided_slug_fails` and `test_clean_file_to_symlink_type_change_is_read_without_unknown_in_ci` pass on Windows. The whole Glossary fixture suite ran 140 tests at d218d05b84: 139 passed, 1 skipped, 0 failed.
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

@@ -1,6 +1,17 @@
-# A close and reopen of a pull request leaves a red check, and no guard says so
+zz hostile junk, no title here	 
 
-- **What.** A close and reopen of the same pull request leaves a red `cancel-on-close` check on the head. No guard refuses it, and no line in the remedy of `rerun-after-body-edit-guard` warns of it: that remedy names a new commit only. It is a debt on one real incident. On Dec 17 2026 the messaging lane's session closed and reopened its draft, PR 4947, to make CI read a rewritten body. The red check made `merge N --ready` refuse ("the head of #N has a red check"), and only a new head cleared it. The harm is a wasted ready attempt and a new head, which needs a fix verifier and a fresh review log (decision `pr-review-record`). Unmeasured: one incident, relayed in a lane brief.
-- **Where.** `hooks/guard_run_cancel.py`, `RERUN_CONTEXT`: the remedy text of rule `rerun-after-body-edit-guard`. A fix adds a line there, or adds a guard on `gh pr close` of an open pull request the session pushed to, in the same module, which already reads body edits and pushes from the transcript. `hooks/guard_merge.py` lists `close` in `GH_WRITE_VERBS`, but refuses it only in a cloud session. The script is the root; a remedy line here would be a bandaid. `.github/scripts/cancel_closed_pr_runs.py` reads both names of the return-to-draft event, so a return to draft cancels as designed (pull request 5263). A reopened draft with no such event, one opened as a draft and never returned to it, still takes the draft path, raises a read error and exits 1.
-- **Decision.** `rerun-after-body-edit-guard` (a re-run after a body edit reads the old body; its remedy names a new commit, not a close and reopen). `lanes-run-no-full-ci-job` (a lane's proof of its change is its draft pull request's CI run). `ci-speed-no-time-targets` (step `ci-cancel-on-close`: a close or a return to draft cancels the pull request's unfinished runs).
-- **Retire.** Closes when a case in `hooks/test_guard.py` shows that a close of an open pull request the session pushed to, or a re-run after a close and reopen, gets a line or a refusal that names the red `cancel-on-close` check and the new commit that clears it. No case covers a close now, so the case is red on today's code.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

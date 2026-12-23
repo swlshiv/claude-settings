@@ -1,9 +1,17 @@
-# The ci probe grades ordinary workflows unknown
+zz hostile junk, no title here	 
 
-**What.** The compliance `ci` probe in PR #5353 (open) reads a detect step as unknown when the step uses `set -euo pipefail`, `|| true` or `while read`. So an ordinary workflow gets no verdict. On claude-settings, the reported run read 46 needed jobs as unknown for draft-skip and queue-ready. The scope job's output guesses disagree, and each job that needs scope inherits the unknown. The probe also reads a merge_group diff base as unknown when a script reads `GITHUB_BASE_REF` or the base is empty unless a script guards it, so queue-ready inherits the unknown. Read at origin/main e79ef8e91d, not run.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
 
-**Where.** PR #5353, branch `child-ci-probe`, which is not on main yet: the `ci` probe in `lint/compliance_probes.py`. Its detect-step rule leaves a step unexcused when the step uses a command the probe does not know as light, such as `set`. The job then reads unknown. Its `if:` rule reads an answer that changes with the guessed output values as unknown (`ci_items`, the draft-skip item). Its diff-base rule (`queue_bases` and `ci_base_values`) reads a base that a script reads, or that is empty on merge_group unless a script guards it, as unknown.
-
-**Decision.** `none`
-
-**Retire.** Closed when the `ci` probe gives a verdict for a workflow whose detect step uses `set -euo pipefail`, `|| true` or `while read`, when no needed job on claude-settings reads unknown for draft-skip or queue-ready because of scope output guesses, and when a merge_group diff base that a script guards reads pass. The closing PR adds one case to `lint/test_compliance_probes.py` for each symptom, and the file must run green with all of them. No such case is written yet.
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

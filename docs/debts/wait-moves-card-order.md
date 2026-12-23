@@ -1,6 +1,17 @@
-# A wait change moves a card in its tier
+zz hostile junk, no title here	 
 
-- **What.** The page orders cards inside a tier by latest activity, and counts the writer's `replied` time as activity (ruling `page-newest-first`, owner, 2026-12-11 13:35 CST: comment times count). The writer also sets `replied` to now when it sets or drops `waits`. So on an item that already carries comment text, a wait change with no new comment moves its card inside its tier. A bare `replied` on an item with no comment text moves no card, and the page handles that case. Harm: the owner's order shifts on a change that adds no comment. Found when the test for a bare `replied` was split (commit 9cbb86ea5a on `build/page-last-activity`).
-- **Where.** `skills/waiting-page/page.html`, `activityOf`: it reads `replied` as an activity time. `skills/waiting-page/SKILL.md`: the `replied` bullet (about line 157) and the `waits` bullet (about line 178) set `replied` on a wait change.
-- **Decision.** `none`. The ruling this breaks is `page-newest-first` (owner, 2026-12-11 13:35 CST).
-- **Retire.** Closing it needs a writer change: a wait change stops setting `replied`, or the wait gets its own time that the page does not read as activity. Then a test in `skills/waiting-page/tests/page.test.mjs`, red on the current code first, gives an item with comment text (a `reply` with `replied`, and a `lastAnswer`), writes a later `waits` change with no new reply, and expects the card to keep its place in its tier.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

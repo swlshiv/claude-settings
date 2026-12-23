@@ -1,1 +1,0 @@
-- moved-list-reads-as-copy: lint/check_copied_lists.py fails a list that a split moves into a new file when `_m.` is added on its line or the line above; a credit fix was tried in PR 5345 and dropped, since a moved and edited list let a copy through. Seen: 2026-12-22 x1

@@ -1,1 +1,0 @@
-- role-model-row-not-needed: The role-model row added to the guard_rule9.py mutant family is not needed; drop it (#4727 review). Seen: 2026-12-12 x1

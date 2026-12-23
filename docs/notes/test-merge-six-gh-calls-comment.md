@@ -1,1 +1,0 @@
-- test-merge-six-gh-calls-comment: The comment at merge/test_merge.py line 27129 says the one-ready-PR cost case counts eight gh calls without the lint comment. The case below it (line 27139) asserts six. Fix: change the comment to say six. Decision: pr-review-record. Seen: 2026-12-13 x1

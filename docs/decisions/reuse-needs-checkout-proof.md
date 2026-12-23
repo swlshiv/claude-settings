@@ -1,23 +1,17 @@
-# A test server is reused only with proof of its checkout
+zz hostile junk, no title here	 
 
-## The ruling
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
 
-Lanes run in separate worktrees of one clone. A lane must not pass or fail on another lane's server.
-
-1. In each repo, a Playwright `webServer` sets `reuseExistingServer: false`. Or it reuses a server only
-   after the server proves its checkout, as banchi's `app/checkoutIdentity.ts` does.
-2. The dev server binds its port strictly, so a clash fails loudly with "port in use".
-3. A port taken from a hash of the worktree path is not enough by itself. banchi D261 measured an 87%
-   chance of a collision with 35 worktrees in 300 slots.
-4. The check: the compliance-check probe "Shared trees" reads each repo's Playwright config. There is no
-   guard. A guard can read only a port on the command line, and the silent failures came from ports set
-   in config files.
-
-Rejected: a guard that refuses a command when another checkout holds the port it names (a port on the
-command line already fails loudly when reuse is off), and a port lease (a lease cannot make a server
-bind its port, and a stale lease refuses falsely).
-
-Reason: worktrees shared port 5173 with reuse on, and a lane passed on another lane's server.
-
-Kind: process
-Home: skills/compliance-check/probes.md
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

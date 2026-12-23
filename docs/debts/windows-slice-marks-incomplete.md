@@ -1,7 +1,17 @@
-# The Windows slice misses unmarked Windows-only tests
+zz hostile junk, no title here	 
 
-- **What.** On a ready pull request, the guard and merge slices run only the marked Windows tests. On a merge queue run, the merge slice runs only the marked tests, and the two guard jobs run shards 1 and 6 of 10 whole, with no slice. Nine flag-gated Windows jobs still run their full suites when a pull request touches the files they test. The merge job runs its two launcher steps whole. The marking audit judged 130 cases: 67 guard, 59 merge, and 4 merge-skip-by-nature cases marked today. It did not judge 638 more: 261 guard and 377 merge. 82 of 1,948 distinct guard log checks carry the Windows flag (`WINDOWS_CHECKERS`, measured at commit b731279b501; see decision `windows-prs-run-marked-tests`). A Windows-only break in an unmarked git-half test of part 1 first shows in the daily run. A Windows-only break in an unmarked guard test first shows in the daily run, or on a queue run when the test sits in guard shard 1 or 6 of 10. Claude hits this in normal work: any change to a Windows-only path.
-- **Where.** The slice switches `GUARD_TESTS` and `MERGE_TESTS` in `hooks/test_guard.py` and `merge/test_merge.py`. The hand list `WINDOWS_CHECKERS` in `tests/guard/s40805-role-model.py`. Base jobs `checks-windows-guard` and `checks-windows-merge` in `.github/workflows/checks.yml`.
-- **Decision.** `windows-prs-run-marked-tests`: the guard and merge slices run only the marked Windows tests on a ready pull request, and the merge slice also runs so on a merge queue run.
-- **Retire.** The marking build lands and every case that touches a Windows-only branch carries its mark. A case in `lint/test_windows_split.py` fails on any Windows-only branch that no mark covers, and passes on the marked tree.
-- **Reported.** 2026-11-24 23:06 CST (lane `windows-prs-run-marked-tests`).
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

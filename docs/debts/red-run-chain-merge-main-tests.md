@@ -1,6 +1,17 @@
-# The push chain does not judge a commit with no -m after a conflicted merge of main
+zz hostile junk, no title here	 
 
-- **What.** After a conflicted merge of main, the index holds main's incoming test lines. The push chain no longer refuses `git commit --no-edit && git push` or `git merge --continue && git push`. It passes them only because a commit with no `-m` reads as an editor commit: `_note_commit` sets `unreadable`, and `_red_run_found` then reads no hit for the whole push. So the push passes unjudged, as the decision's item 9 limit says for an editor commit. Not covered. The red-run push guard lane (slug red-run-push-guard, PR #3400) has no case for it: tests/guard/s43400-red-run-push.py holds only clean merges, and its pushes name no commit call. Missing: a fixture with a conflicted merge of main whose incoming side adds test lines. Also missing: the chain calls named in the Retire below, and a check that a lane's own untrailered test commit under them is refused. On the current code that refusal does not happen, so that check needs a guard change first. Frequency unmeasured. Claude merges main into lanes often, so it is likely to hit this.
-- **Where.** `hooks/guard_merge.py`: `_commit_paragraphs` and `_note_commit` (the unreadable path), and `_red_run_found` (the no-hit read).
-- **Decision.** `red-run-trailer-on-test-commits` (red-run trailer on test commits), item 9 (push time), and item 4 (a merge is not judged; the commits it brings in are). Item 9 lands with the red-run push guard lane (slug red-run-push-guard).
-- **Retire.** Close this debt with a Retire-run cite in the PR body (`Retire-run: <slug> -- <passing CI run URL>`) naming a green CI run of the guard suite on the PR head. Close it only after a case exists in tests/guard/s43400-red-run-push.py. The case: after a conflicted merge of main whose incoming side adds test lines, the call `git commit --no-edit && git push` passes. A lane's own untrailered test commit below it is refused.
+**What** nothing at all, and a word that is not in the glossary: orchestrator subagent sub-agent.
+
+See `hooks/nope_missing.py:99999`, `docs/decisions/zz-none-such.md`, decision `zz-none-such-record`, #999999 and D999.
+<!-- rule:zz-hostile-anchor -->
+Kind: nonsense
+Home: nowhere/at-all.txt
+Cost: unknown GB
+timeout-minutes: 5
+Owner, 99:99 CST Feb 31 2026: "zz"
+| a | b |
+|---|
+| 1 | 2 | 3 |
+xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```bash
+ps aux

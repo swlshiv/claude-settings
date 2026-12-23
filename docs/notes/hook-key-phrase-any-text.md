@@ -1,1 +1,0 @@
-- hook-key-phrase-any-text: the phrase "not scoped to a workspace" in `FAILOVER_PHRASES` moves a call to the next key on any failure text that holds it, not only a 400 that names the key. Kept on purpose: the phrase names the key setup by itself (the lane's pick, 2026-12-17, not an owner ruling). Seen: 2026-12-17 x1
