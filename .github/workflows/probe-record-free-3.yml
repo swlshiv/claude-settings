@@ -1,0 +1,70 @@
+name: probe-record-free-3
+
+# Throwaway: the red and the green of the last case of pull request 5513, and its check on the 24 listed suites and the six of the next pull request.
+on:
+  push:
+    branches: [probe-record-free-3]
+
+permissions:
+  contents: read
+
+env:
+  GIT_CONFIG_COUNT: "2"
+  GIT_CONFIG_KEY_0: gc.auto
+  GIT_CONFIG_VALUE_0: "0"
+  GIT_CONFIG_KEY_1: maintenance.auto
+  GIT_CONFIG_VALUE_1: "false"
+
+jobs:
+  scope-file:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: red, sha: 09cf790b3d78b138371dfa6892d3da37c14ad936}
+          - {name: green, sha: b0aaaec202027b4cd50a7c11a032a0c137010def}
+    name: scope file, ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ matrix.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: The scope test file
+        run: |
+          git log -1 --format='HEAD %H'
+          python3 lint/test_ci_scope.py
+
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: the 24, suites: ""}
+          - {name: the six, suites: "lint/test_stale_cites.py actions/ste-lint/test_action.py lint/test_check_python_floor.py lint/test_check_glossary.py hooks/test_session_start.py lint/test_report_guard.py"}
+    name: check, ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: b0aaaec202027b4cd50a7c11a032a0c137010def
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Check that no record turns a listed suite red
+        env:
+          SUITES: ${{ matrix.suites }}
+        run: |
+          npm ci --ignore-scripts --prefix actions/code-check/tools
+          # shellcheck disable=SC2086  # the names are split on purpose
+          PATH="$PWD/actions/code-check/tools/node_modules/.bin:$PATH" python3 testing/record_free.py $SUITES
