@@ -792,7 +792,7 @@ while True:
         )
         _loading = "guard_env"
         from guard_env import (
-            ENV_ADVICE, ENV_TOOL_REASON, SUBSTITUTION_HOLE_RE, _substitutions, env_heredoc_refusal, env_refusal,
+            ENV_ADVICE, ENV_TOOL_REASON, SUBSTITUTION_PLACE_RE, _substitutions, env_heredoc_refusal, env_refusal,
             is_env, substitution_commands,
         )
         _loading = "guard_kill"
@@ -1526,16 +1526,16 @@ def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, ag
 
 
 def _gh_write_refusal(tool: str, raw: str, stripped: str, cwd: str) -> None:
-    """Rule gh-write-cloud. The command is judged with each substitution cut out (SUBSTITUTION_HOLE), and each cut text
+    """Rule gh-write-cloud. The command is judged with each substitution cut out (SUBSTITUTION_PLACE), and each cut text
     as a command of its own, in the folder of the segment that holds it and after what runs ahead of it there."""
     found = _substitutions(stripped, powershell=POWERSHELL_CALL[0], numbered=0)[0]
     cuts = [type(stripped)(text) for text, _in_message in found] or [stripped]   # each keeps its shell's reading
-    hole = SUBSTITUTION_HOLE_RE
+    place = SUBSTITUTION_PLACE_RE
     seen = set()
 
     def whole(text, below):
         """`text` with each cut text back in its place, for the check of what names a file."""
-        return hole.sub(lambda m: "$(%s)" % whole(cuts[int(m[1])], int(m[1])) if int(m[1]) < below else m[0], text)
+        return place.sub(lambda m: "$(%s)" % whole(cuts[int(m[1])], int(m[1])) if int(m[1]) < below else m[0], text)
 
     def judge(index, base, before, before_ends, ahead):
         seen.add(index)
@@ -1546,7 +1546,7 @@ def _gh_write_refusal(tool: str, raw: str, stripped: str, cwd: str) -> None:
         for number, seg in enumerate(segments):
             if not seg.strip():
                 continue
-            held = [int(n) for n in hole.findall(seg) if int(n) < index]
+            held = [int(n) for n in place.findall(seg) if int(n) < index]
             ran = ahead + spelled[:number]
             beside = [whole(cuts[child], child) for child in held]   # each runs before the segment does
             resolved = segment_with_vars(before + segments, len(before) + number, before_ends + ends)

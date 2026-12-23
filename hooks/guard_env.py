@@ -398,8 +398,8 @@ ENV_DEPTH_REASON = "substitutions are nested too deep for the guard to read"
 
 
 # A numbered substitution's place in the text around it: an expansion no typed command can spell.
-SUBSTITUTION_HOLE = "${\x02%d}"
-SUBSTITUTION_HOLE_RE = re.compile("\\$\\{\x02(\\d+)\\}")
+SUBSTITUTION_PLACE = "${\x02%d}"
+SUBSTITUTION_PLACE_RE = re.compile("\\$\\{\x02(\\d+)\\}")
 
 
 def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: bool = False,
@@ -426,7 +426,7 @@ def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: 
     last `)`; `$((a) )` and `$((a); (b))` are command substitutions and stay in. A substitution
     inside the arithmetic is a text of its own and stays in.
 
-    With `numbered` at 0 or above (0 from a caller; -1 is off), a child's place is `SUBSTITUTION_HOLE` in lieu of `x`, holding the
+    With `numbered` at 0 or above (0 from a caller; -1 is off), a child's place is `SUBSTITUTION_PLACE` in lieu of `x`, holding the
     child's index in the returned list, so a caller can tell which text holds which.
     """
     escape = "`" if powershell else "\\"
@@ -443,7 +443,7 @@ def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: 
         if arithmetic or not arith:
             done.append(("".join(pieces), message))
             if numbered >= 0 and stack:
-                stack[-1][0].append(SUBSTITUTION_HOLE % (numbered + len(done) - 1))
+                stack[-1][0].append(SUBSTITUTION_PLACE % (numbered + len(done) - 1))
 
     def opens_message(pieces):
         """True when a `"` opened now is the value of a message flag of a commit or a PR."""
@@ -489,7 +489,7 @@ def _substitutions(cmd: str, depth: int = 0, powershell: bool = False, heredoc: 
             if deep:
                 return [], True
             done.extend(inner)
-            pieces.append("`x`" if numbered < 0 else SUBSTITUTION_HOLE % (numbered + len(done) - 1))
+            pieces.append("`x`" if numbered < 0 else SUBSTITUTION_PLACE % (numbered + len(done) - 1))
             i = j + 1
             continue
         elif cmd[i:i + 2] == "$(" or (quote == "" and cmd[i:i + 2] in ("<(", ">(")):
