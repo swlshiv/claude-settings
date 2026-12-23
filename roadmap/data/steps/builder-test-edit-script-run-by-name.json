@@ -1,0 +1,12 @@
+{
+ "id": "builder-test-edit-script-run-by-name",
+ "title": "Rule builder-test-edit misses a test file changed by a script file that a command runs by name",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T12:56:20-06:00",
+ "why": "Real run, 12:04 CST Dec 23: the builder of PR 5548 wrote its edits to scratchpad edit.py with a heredoc, then ran it by name. The rule refused the same edit through Edit four minutes later. The builder undid it and reported it; nothing landed. The guard does not read a script file run by name (script_files is off). PR 5547 records this form as a limit.",
+ "note": "File as a debt (a real incident). Also: a builder adding a name to merge/merge_ready_pass.py must raise the pinned set in the split loader suite, which the rule forbids it, so such a brief needs the test-author to change the set.",
+ "source": "lane local_76440a96, 12:30 CST Dec 23"
+}

@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "todo",
- "updatedAt": "2026-12-23T11:13:57-06:00",
+ "updatedAt": "2026-12-23T12:56:20-06:00",
  "id": "keep-going-wake-review",
  "title": "After ten keep-going wakes, judge each by hand",
  "why": "The wake merges without a further test of the longer judge prompt, so real wakes are the check.",
- "note": "After ten \"woke:\" lines in ~/.claude/guard.log, judge each by hand. Four or more wrong turns the wake back into a note. PR 5443. The log line cuts the reason and omits which prompt ran, so open the transcript by session and stop number. Review nits on the wake (hooks/reply_judge.py), moved here: a prompt written before the hook takes the transcript size does not hold the wake; the open-item test accepts \"Nothing\"; an owner broadcast sent through a plugin does not free a later wake.",
+ "note": "After ten \"woke:\" lines in ~/.claude/guard.log, judge each by hand. Four or more wrong turns the wake back into a note. PR 5443. The log line cuts the reason and omits which prompt ran, so open the transcript by session and stop number. Review nits on the wake (hooks/reply_judge.py), moved here: a prompt written before the hook takes the transcript size does not hold the wake; the open-item test accepts \"Nothing\"; an owner broadcast sent through a plugin does not free a later wake. Dec 23 (lane local_76440a96): also hand-judge the 7 live findings the judge raised before the merge (card 1276 closed on it). Also two unclear spots at docs/decisions/keep-going-check-one-concept.md:35 from PR 5528: \"nothing larger than this sentence\" reads two ways, and \"already forces one\" omits that stop() returns early when stop_hook_active is true.",
  "source": "Message from the keep-going review lane (local_76440a96), 02:01 CST Dec 23; refuter ad93f8a9c3353ef16 asked for a named reader."
 }
