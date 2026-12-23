@@ -132,19 +132,13 @@ def _outside_hook():
     return git_reads.reads_bounded(hang=_nowindow.hang_seconds_default())
 
 
-def _run_git(repo_dir, args, text=None, **env_extra):
-    """The finished git start in repo_dir, stopped only on a hang (_window). Raises when git cannot start (OSError) or is
-    stopped (_nowindow.ChildHung)."""
-    env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
-    env.update(env_extra)
-    return _nowindow.run(["git", "-C", repo_dir] + list(args), input=text, capture_output=True, env=env, hang=_window())
-
-
 def _git(repo_dir, args, text=None):
     """(exit code, stdout bytes) of one git start in repo_dir, stopped only on a hang. The code is None when git cannot start
     or is stopped."""
+    env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
     try:
-        done = _run_git(repo_dir, args, text)
+        done = _nowindow.run(["git", "-C", repo_dir] + list(args), input=text, capture_output=True, env=env,
+                             hang=_window())
     except (OSError, subprocess.SubprocessError, ValueError):
         return None, b""
     return done.returncode, done.stdout
@@ -958,6 +952,21 @@ def step_texts(repo_dir):
     return {STEP_DIR + name: raw.decode("utf-8", "replace") for name, raw in files.items()}, "ok"
 
 
+def _step_git(repo_dir, args, text=None):
+    """(finished git, "") for one start of the step read, or (None, state) when git gave no answer. It goes through
+    git_reads._git, so a temp file that cannot be made (a full disk) leaves the read on pipes. LC_ALL=C: the caller
+    matches stderr."""
+    import git_reads
+    env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
+    why = []
+    done = git_reads._git(repo_dir, *args, stdin=text, env=dict(env, LC_ALL="C"), why=why, hang=_window(), binary=True)
+    if done is not None:
+        return done, ""
+    if isinstance(why[0], (git_reads.Hung, subprocess.TimeoutExpired)):
+        return None, TIMED_OUT
+    return None, NOT_STARTED if isinstance(why[0], OSError) else "unreadable: " + type(why[0]).__name__
+
+
 def _read_step_bytes(repo_dir):
     """({file name: raw bytes}, state) for each `*.json` file in STEP_DIR on origin's record branch: the one reader
     below step_records and step_texts. state is as step_records gives it; the dict is empty unless it is "ok"."""
@@ -965,9 +974,10 @@ def _read_step_bytes(repo_dir):
     if why:
         return {}, why
     try:
-        # --full-tree: else ls-tree narrows the listing to repo_dir's own folder. LC_ALL=C: stderr is matched below.
-        done = _run_git(repo_dir, ["ls-tree", "--full-tree", "-z", "%s:%s" % (refs[0], STEP_DIR.rstrip("/"))],
-                        LC_ALL="C")
+        # --full-tree: else ls-tree narrows the listing to repo_dir's own folder.
+        done, why = _step_git(repo_dir, ["ls-tree", "--full-tree", "-z", "%s:%s" % (refs[0], STEP_DIR.rstrip("/"))])
+        if why:
+            return {}, why
         if done.returncode != 0:
             # A .git entry that is no repository holds no roadmap, and neither does a missing ref or folder.
             if b"not a git repository" in done.stderr or b"Not a valid object name" in done.stderr:
@@ -981,7 +991,9 @@ def _read_step_bytes(repo_dir):
                 entries.append((name, meta.split()[2]))
         if not entries:
             return {}, "ok"
-        done = _run_git(repo_dir, ["cat-file", "--batch"], b"".join(sha + b"\n" for _, sha in entries), LC_ALL="C")
+        done, why = _step_git(repo_dir, ["cat-file", "--batch"], b"".join(sha + b"\n" for _, sha in entries))
+        if why:
+            return {}, why
         if done.returncode != 0:
             return {}, "unreadable: git cat-file exit %d" % done.returncode
         out, files, pos = done.stdout, {}, 0
@@ -994,10 +1006,6 @@ def _read_step_bytes(repo_dir):
             files[name] = out[nl + 1:nl + 1 + size]
             pos = nl + 1 + size + 1
         return files, "ok"
-    except subprocess.TimeoutExpired:
-        return {}, TIMED_OUT
-    except OSError:
-        return {}, NOT_STARTED
     except Exception as exc:
         return {}, "unreadable: " + type(exc).__name__
 
