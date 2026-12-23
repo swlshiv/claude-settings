@@ -55,14 +55,26 @@ fi
 shard_has() { [ $(( ($1 - 1) % SHARD_K )) -eq $(( SHARD_I - 1 )) ]; }
 # True when case $1 passes the name filter in ONLY.
 name_wanted() { [ "$ONLY" = "  " ] || case "$ONLY" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+# check_names SEEN [name ...]: exit 2 when a name asked for is on no run line. SEEN holds every run-line name, each between
+# spaces, the other shards' too, so a shard that holds none of the names asked for stays green.
+check_names() {
+  seen=$1; shift; unknown=
+  for n in "$@"; do
+    case "$seen" in *" $n "*) ;; *) unknown="$unknown $n" ;; esac
+  done
+  [ -z "$unknown" ] || { printf 'no case has the name:%s\n' "$unknown" >&2; exit 2; }
+}
 # --list: print the names this run selects, then exit before any setup. The names come only from the final region
 # (the filter comment to the end of the file), so a `run` word above it is text, never a case.
 if [ "$LIST_ONLY" = 1 ]; then
   list_pos=0
+  list_seen=" "
   for name in $(sed -n '/^# Optional case filter/,$p' "$0" | sed -n 's/^run \([A-Za-z0-9_]*\)$/\1/p'); do
     list_pos=$((list_pos + 1))
+    list_seen="$list_seen$name "
     if shard_has "$list_pos" && name_wanted "$name"; then printf '%s\n' "$name"; fi
   done
+  check_names "$list_seen" "$@"
   exit 0
 fi
 
@@ -10470,8 +10482,10 @@ cloudgcm1() {
 ONLY=" $* "
 # POS numbers each run call, so a shard holds the same cases whatever the name filter says.
 POS=0
+SEEN=" "
 run() {
   POS=$((POS + 1))
+  SEEN="$SEEN$1 "
   shard_has "$POS" && name_wanted "$1" || return 0
   "$1"
 }
@@ -10789,4 +10803,5 @@ run stalelock1
 run cloudgcm1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
+check_names "$SEEN" "$@"
 [ "$FAIL" -eq 0 ]
