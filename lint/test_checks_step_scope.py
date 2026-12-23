@@ -285,7 +285,8 @@ DOC_STEPS = {
     # Any .md: the read is wider than the groups above, or not verified.
     # lint/report_guard.py reaches hooks/question_form.py past_rulings, which opens docs/decisions and docs/debts; whether its verdict
     # depends on their content is unmeasured, so the step fails safe on every doc group.
-    'Stop-hook guard fixture suite': ("any",),
+    'Stop-hook guard fixture suite (shard 1 of 2)': ("any",),
+    'Stop-hook guard fixture suite (shard 2 of 2)': ("any",),
     'Glossary homes and avoided names': ("any",),  # reads every home (decisions, rule anchors, agents, debts) and any .md path
     'Glossary fixture suite': ("any",),
     'STE lint': ("any",),
@@ -461,7 +462,8 @@ MAIN_STEPS = [
     'Directory before a segment suite',
     'Push closing paren suite',
     'Refusal settle fixture suite',
-    'Stop-hook guard fixture suite',
+    'Stop-hook guard fixture suite (shard 1 of 2)',
+    'Stop-hook guard fixture suite (shard 2 of 2)',
     'Stop-hook triage hold suite',
     'Stop-hook refusal log suite',
     'Stop-hook question route suite',
