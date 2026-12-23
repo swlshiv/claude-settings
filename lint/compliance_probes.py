@@ -2111,6 +2111,39 @@ def ci_list(inline, body):
     return words if all(re.fullmatch(r"[\w-]+", word) for word in words) else None
 
 
+def ci_group_types(value, lines):
+    """The `types` of a `merge_group` event, from its inline `value` and its body `lines`: a list, None when it names none,
+    False when unreadable."""
+    if value:
+        if lines:
+            return False
+        if value in ("{}", "null", "~"):
+            return None
+        pair = r"""[ \t]*([\w-]+):[ \t]*(\[[^][{}]*\]|[^][{},]+)[ \t]*"""
+        if not re.fullmatch(r"\{%s(,%s)*\}" % (pair, pair), value):
+            return False
+        types = dict(re.findall(pair, value[1:-1])).get("types")
+        if types is None:
+            return None
+        names = ci_list(types.strip(), [])
+        return False if names is None else names
+    types, at = None, 0
+    depth = len(lines[0]) - len(lines[0].lstrip()) if lines else 0
+    while at < len(lines):
+        entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", lines[at].strip())
+        if not entry or len(lines[at]) - len(lines[at].lstrip()) != depth:
+            return False
+        under = list(itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth or line.lstrip().startswith(("- ", "]")),
+                                         lines[at + 1:]))
+        if entry.group(1) == "types":
+            flow = " ".join([entry.group(2), *(line.strip() for line in under)]).strip()  # a flow list may run over several lines
+            types = ci_list(flow, []) if flow.startswith("[") else ci_list(entry.group(2), under)
+            if types is None or (entry.group(2) and under and not flow.startswith("[")):
+                return False
+        at += 1 + len(under)
+    return types
+
+
 def ci_triggers(text):
     """{event: its `types` list, or None when it names none}. None when `on:` has a shape this does not read."""
     found = ci_block(text, "on")
@@ -2121,19 +2154,24 @@ def ci_triggers(text):
         names = ci_list(inline, body)
         return None if names is None else dict.fromkeys(names)
     indent = len(body[0]) - len(body[0].lstrip())
-    events, event = {}, None
+    events, values, event = {}, {}, None
     for line in body:
         if len(line) - len(line.lstrip()) == indent:
             entry = re.fullmatch(r"""["']?([\w-]+)["']?:[ \t]*(.*?)""", line.strip())
             if not entry or (entry.group(1) == "pull_request" and entry.group(2).startswith(("{", "*", "&"))):
                 return None
             event = entry.group(1)
-            events[event] = []
+            events[event], values[event] = [], entry.group(2)
         elif event is None:
             return None
         else:
             events[event].append(line)
     for name, lines in events.items():
+        if name == "merge_group":
+            events[name] = ci_group_types(values[name], lines)
+            if events[name] is False:
+                return None
+            continue
         types = None
         for at, line in enumerate(lines):
             entry = re.fullmatch(r"(\s*)types:[ \t]*(.*?)[ \t]*", line)
