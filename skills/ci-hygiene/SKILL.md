@@ -239,7 +239,9 @@ any, bumps them is set per repo.
     (2) Move a step off the longest job to a job with room. A move adds no setup.
     (3) Add shards. Each shard repeats the checkout and the setup. Shards past the account's
     concurrent-job limit queue, so count both first.
-    Stop when another job is about as long as the longest one. Balance the shards by measured
+    Stop when another job is about as long as the longest one. List when each job ends, not only the
+    longest. When many jobs end within a few minutes of each other, a split of one saves about nothing:
+    skip the tests the change does not touch (step 3), or cut every job in that group. Balance the shards by measured
     seconds: each case, longest first, goes into the lightest shard. A stale time may unbalance the
     shards, and must never drop a case. With no time table, split by turns, and read each shard's
     time. Measure again after the merge, and say so when no saving shows. A split check proves that
