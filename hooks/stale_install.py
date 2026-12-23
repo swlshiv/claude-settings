@@ -536,11 +536,14 @@ def shared_lines(record, seen):
 
 @functools.lru_cache(maxsize=None)
 def is_pin(source):
-    """True when the source is a detached checkout that holds the pin's refresh script."""
+    """True when the source is a detached checkout that holds the pin's refresh script. When git gives no answer (a hung
+    read, or an earlier one that ended the reads), HEAD is read from its file: "not read" is never "not the pin"."""
     if not os.path.isfile(os.path.join(source, PIN_SCRIPT)):
         return False
     done = git_run(source, "symbolic-ref", "-q", "HEAD")
-    return done is not None and done.returncode == 1
+    if done is None:
+        return head_sha_by_file(source) is not None
+    return done.returncode == 1
 
 
 def pin_record():

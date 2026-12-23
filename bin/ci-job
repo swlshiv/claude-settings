@@ -168,8 +168,7 @@
 # Cost: one process per CI step (bin/verdict and the CI step's shell), one log file; no timer, no lasting process. Under
 # --lint each install CI step adds its processes, plus network and disk only when a job has one; a pip install writes to the active Python.
 # With N above 1, --lint adds one thread per worker, one temp folder, and one log file per lint CI step run, all deleted when ci-job ends, except a log whose copy into $VERDICT_LOG failed (then the folder stays)
-# (a SIGKILL of ci-job from outside reaches only ci-job: it leaves the folder in TMPDIR; on POSIX it may leave verdict children running, and on Windows a time limit
-# the caller of merge sets (SH_TIMEOUT) ends ci-job's whole tree through run(tree=True), except the children of a middle process that had already ended: debt win-orphans-dead-parent).
+# (a SIGKILL of ci-job from outside reaches only ci-job: it leaves the folder in TMPDIR, and it may leave verdict children running).
 # merge's lane lint sets no time limit of its own: a silent step is ended by the hang stop (decision hang-stop). A step is also ended when a
 # drive falls under the stop floor (verdict's disk stop, exit 28 and its DISK line; decision machine-load-brake). Each `not run` line,
 # the summary and each CI step's `start: <name>` line on stderr (before it runs, so a caller sees which CI step is running)
