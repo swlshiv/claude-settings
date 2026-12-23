@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T03:47:52-06:00",
+  "context": "Goal: you see your sessions' messages from your phone or computer.\nProblem (goal): may the read-only half of the chat view be built, since the plan says each half needs your grant?\nBased on (read): docs/decisions/page-moves-off-claude-artifacts.md:238 says each half needs its own build grant and deploy grant.\nDeparts from: main \u2014 has no chat view; yes adds a read-only one, built and not deployed.\nWaiting on: the chat view build; the messaging lane acts next.",
+  "home": "step page-moves-off-artifacts",
+  "id": "chat-view-read-only-build",
+  "kind": "decision",
+  "n": 1293,
+  "options": [
+    {
+      "gain": "The view that goes before your switch to git messaging gets built.",
+      "how": "The read-only half is built and not deployed.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Agent time now, and it shows only git mail until the switch."
+    },
+    {
+      "gain": "Nothing is spent yet.",
+      "how": "Nothing is built yet.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "The view and the switch after it wait."
+    }
+  ],
+  "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+  "port": false,
+  "rank": 109,
+  "rankWhy": "The messaging lane asks it now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Build chat view",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Build the read-only chat view of your sessions' messages?",
+  "why": "It is the step before your switch to git messaging."
+}
