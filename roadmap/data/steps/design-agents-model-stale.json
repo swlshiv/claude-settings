@@ -1,0 +1,12 @@
+{
+ "id": "design-agents-model-stale",
+ "title": "The design-agents record names a model the cap table does not",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "A spawner reading it would pick the wrong model.",
+ "note": "docs/decisions/design-agents.md (\"The ruling\") says a screen lane gets two design agents, both on Opus. The table in agent-model-cap puts design-reviewer on Sonnet high.",
+ "source": "Session \"Banchi design pass planning\" to triage, 23:44 CST Dec 22. Lane report; triage did not reproduce it.",
+ "updatedAt": "2026-12-22T23:44:51-06:00"
+}

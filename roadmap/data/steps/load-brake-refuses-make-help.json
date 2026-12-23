@@ -1,0 +1,12 @@
+{
+ "id": "load-brake-refuses-make-help",
+ "title": "The load brake refused a read-only make help",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "A read-only command refused reads as a false alarm.",
+ "note": "`load-brake` refused `make help ARGS=demo-mirror`. Possible false alarm; the sender logged it with guard-outcome.",
+ "source": "Session \"Banchi design pass planning\" to triage, 23:44 CST Dec 22. Lane report; triage did not reproduce it.",
+ "updatedAt": "2026-12-22T23:44:51-06:00"
+}
