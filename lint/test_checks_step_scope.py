@@ -285,8 +285,8 @@ DOC_STEPS = {
     # Reads the three Markdown copies of the widening definition and the decision question-form (lint/test_widening_copies.py).
     'Widening copies suite': ("decisions", "rules", "skills"),
     # Any .md: the read is wider than the groups above, or not verified.
-    # After PR 5509 its children stand in an empty folder, and it opens docs/decisions/agent-model-cap.md and four files of agents/
-    # (job report-guard-reads, run 51337270184). The step still runs on every .md path, so that a draft keeps what it runs today.
+    # Its children stand in an empty folder, and it opens docs/decisions/agent-model-cap.md and four files of agents/.
+    # Its group stays "any": a narrower one would change what a draft runs.
     'Stop-hook guard fixture suite': ("any",),
     'Glossary homes and avoided names': ("any",),  # reads every home (decisions, rule anchors, agents, debts) and any .md path
     'Glossary fixture suite': ("any",),
