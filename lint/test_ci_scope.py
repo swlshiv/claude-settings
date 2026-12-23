@@ -3154,6 +3154,16 @@ class RecordFreeCheck(unittest.TestCase):
         self.assertIn(f"FAIL lint/test_reds_on_a_space.py{FAIL_TAIL}", lines, f"a record name with a space turns it red: {output}")
         self.assertEqual(code, 1, output)
 
+    def test_a_suite_red_once_and_green_on_a_second_run_is_ok(self):
+        # Named failure: a flake is reported as a suite that a record can turn red. The marker file sits outside every copy, so only the
+        # first run of the stub is red, whichever copy it runs in.
+        marker = os.path.join(tempfile.mkdtemp(dir=RUN_DIR), "ran")
+        flaky = f"import os, sys\nif not os.path.exists({marker!r}):\n    open({marker!r}, 'x').close()\n    sys.exit('first run')\n"
+        top = self.fixture({"lint/test_flaky.py": flaky})
+        code, lines, output = self.check(top, "lint/test_flaky.py")
+        self.assertIn("ok lint/test_flaky.py (red once, green on a second run)", lines, f"a flake is ok, and said so: {output}")
+        self.assertEqual(code, 0, output)
+
     def test_the_daily_workflow_runs_the_check_once(self):
         # Named failure: the workflow costs more than its record states (more runs a day, jobs or run steps), or never runs the check.
         path = os.path.join(REPO, ".github", "workflows", "record-free.yml")
