@@ -5,7 +5,9 @@ lint/test_all_jobs_passed.py holds their fixture cases.
 The cs rules (all_problems) check .github/workflows/checks.yml. The child rules (child_problems) check a child
 repo's workflow that pins the shared action. They need no scope job, no ci-done and no checkout step.
 
-A child job's own if decides whether it blocks a PR, so a push-only job stays out of needs.
+A child job's own if decides whether it blocks a PR, so a push-only job stays out of needs. A child that splits its draft,
+ready and queue runs takes this repo's fast-PR form: its rollup may run on a draft whose draft_unqueued is false, and
+scope-skips names exactly the needed jobs that carry the fast-PR clause.
 
 Stdlib only, no PyYAML. Check a child workflow with:
 python3 lint/all_jobs_passed_rules.py --workflow PATH
@@ -115,6 +117,27 @@ class AllSucceeded(dict):
         return "success"
 
 
+# A string literal, or GitHub syntax that eval_value does not read. The strings are matched too, so their text stays as written.
+GITHUB_FORMS = re.compile(r"'(?:[^']|'')*'"
+                          r"|contains\(\s*needs\.\*\.result\s*,\s*'([^']*)'\s*\)"
+                          r"|\binputs\.[\w-]+(?:\s*(==|!=)\s*(true|false|null|0(?![\w.])|''))?")
+
+
+def readable(expr):
+    """`expr`, a job-level if, as eval_value reads it on a green pull_request: each `inputs.*` is empty, as GitHub reads a missing
+    input (equal to false, null, 0 and '', not to true), and contains(needs.*.result, x) is true only for x 'success'."""
+    def read(m):
+        text = m.group(0)
+        if text.startswith("'"):
+            return text
+        if text.startswith("contains"):
+            return repr(m.group(1).lower() == "success")
+        if m.group(2):
+            return repr((m.group(2) == "==") != (m.group(3) == "true"))
+        return "''"
+    return GITHUB_FORMS.sub(read, expr)
+
+
 def reads_pr_full(expr):
     """True when a job-level if ends in the fast-PR condition, alone or as the last `&&` term."""
     inner = unwrap(expr) or ""
@@ -194,7 +217,7 @@ def split_jobs(text):
             continue
         try:
             # A pull request that is not records-only starts the job: the records-only skip reads as not set, whatever flag value the rest reads.
-            on = bool(eval_value(yaml_scalar(job["if"]).replace(RECORDS_ONLY_CONDITION, "'on' != 'off'"), "pull_request", "true", results=AllSucceeded()))
+            on = bool(eval_value(readable(yaml_scalar(job["if"]).replace(RECORDS_ONLY_CONDITION, "'on' != 'off'")), "pull_request", "true", results=AllSucceeded()))
         except Exception as ex:  # an if this reader cannot evaluate counts as needed, and is named
             problems.append(f"{name}: job-level if is unreadable ({ex!r}): {job['if']}")
             on = True
@@ -339,7 +362,8 @@ def scope_skips_raw(text):
     block = job_block(text, ALL_JOBS_PASSED_JOB)
     raw = None
     for step in step_blocks(steps_part(block)) if block is not None else []:
-        if yaml_scalar(step_key(step, "uses") or "") == ALL_JOBS_PASSED_USES:
+        uses = yaml_scalar(step_key(step, "uses") or "")
+        if uses == ALL_JOBS_PASSED_USES or uses.partition("@")[0] == REMOTE_ACTION:
             raw = step_with(step, "scope-skips")
     return raw
 
@@ -358,14 +382,17 @@ def scope_skips_map(text):
     return {name: flags for name, flags in got.items() if isinstance(flags, list) and flags}
 
 
-def scope_skips_problems(text):
+def scope_skips_problems(text, required=True):
     """all-jobs-passed's scope-skips input names exactly the needed jobs whose job-level if ends in the fast-PR condition (reads_pr_full), each
     with the one flag pr_full: check.sh passes a skipped job on any entry, and reads a records-only run as green only when the input is set.
-    A named job with no clause would skip with nothing to decide it. A needed job with the clause and no entry would skip red on a queued pull request."""
+    A named job with no clause would skip with nothing to decide it. A needed job with the clause and no entry would skip red on a queued pull request.
+    With `required` False (a child), a missing input reads as '{}'."""
     block = job_block(text, ALL_JOBS_PASSED_JOB)
     if block is None:
         return [f"no {ALL_JOBS_PASSED_JOB} job in checks.yml"]
     raw = scope_skips_raw(text)
+    if raw is None and not required:
+        raw = "{}"
     if raw is None:
         return ["all-jobs-passed has no scope-skips input, so a records-only run reads red; set it to '{}'"]
     try:
@@ -424,24 +451,54 @@ def all_problems(text):
             + scope_skips_problems(text) + scope_if_problems(text) + ci_done_problems(text) + short_run_problems(text))
 
 
-def child_if_problems(block):
-    """A child's all-jobs-passed if, judged by meaning: true on a ready PR, false on a draft PR and on a push, and holds
-    always(). Without always() GitHub skips the job when a needed job fails, and a skipped required check reads green."""
+def queue_triggered(text):
+    """True when the workflow has a merge_group trigger. An `on:` of a shape ci_triggers cannot read counts when the text names
+    merge_group outside a comment."""
+    from compliance_probes import ci_triggers, uncommented  # lazy: the one home of the trigger reader, a large module
+    bare = "\n".join(uncommented(text))
+    events = ci_triggers(bare)
+    return "merge_group" in (bare if events is None else events)
+
+
+def child_if_problems(block, queued=False):
+    """A child's all-jobs-passed if, judged by meaning: true on a ready PR, false on a push and on a draft PR whose draft_unqueued
+    is not false, true on a merge_group when `queued` (the workflow has that trigger), and holds always(). Without always() GitHub
+    skips the job when a needed job fails, and a skipped required check reads green."""
     raw = job_key(block, "if")
     if not raw:
         return [f"{ALL_JOBS_PASSED_JOB} has no if: without always() a red needed job would skip it, and a skip reads green"]
     problems = []
     if not re.search(r"\balways\(\)", raw):
         problems.append(f"{ALL_JOBS_PASSED_JOB} if lacks always(): GitHub skips it when a needed job fails, and a skip reads green")
+    expr = readable(raw)
     try:
-        if not eval_if(raw, "pull_request", "true", draft=False):
+        if not eval_if(expr, "pull_request", "true", draft=False):
             problems.append(f"{ALL_JOBS_PASSED_JOB} if is false on a ready pull_request")
-        if eval_if(raw, "pull_request", "true", draft=True):
-            problems.append(f"{ALL_JOBS_PASSED_JOB} if is true on a draft pull_request")
-        if eval_if(raw, "push", "false"):
+        # Each other scope output is tried at every value, so no output but draft_unqueued can start the rollup on a draft.
+        if any(eval_value(expr, "pull_request", flag, draft=True, values={"draft_unqueued": "true", PR_FULL_FLAG: flag})
+               for flag in ("true", "false", "")):
+            problems.append(f"{ALL_JOBS_PASSED_JOB} if is true on a draft pull_request "
+                            "(only needs.scope.outputs.draft_unqueued == 'false' may start it on one)")
+        if eval_if(expr, "push", "false"):
             problems.append(f"{ALL_JOBS_PASSED_JOB} if is true on a push")
+        if queued and not eval_if(expr, "merge_group", "true"):
+            problems.append(f"{ALL_JOBS_PASSED_JOB} if is false on a merge_group, which the workflow triggers on: the queue would read a skip as green")
     except Exception as ex:
         problems.append(f"{ALL_JOBS_PASSED_JOB} if is unreadable ({ex!r}): {raw}")
+    return problems
+
+
+def child_fast_pr_problems(text):
+    """A child's fast-PR form: mutation-report never carries the clause, and no needed job reads pr_full in another form."""
+    jobs = all_jobs(text)
+    problems = []
+    if reads_pr_full(jobs.get("mutation-report", {}).get("if")):
+        problems.append("mutation-report carries the fast-PR clause: the merge queue never runs its steps, so nothing would run them")
+    for name in sorted(set(needs_of(job_block(text, ALL_JOBS_PASSED_JOB)) or [])):
+        expr = jobs.get(name, {}).get("if")
+        if expr and f"needs.scope.outputs.{PR_FULL_FLAG}" in expr and not reads_pr_full(expr):
+            problems.append(f"{name} reads {PR_FULL_FLAG} in another form than the fast-PR clause at the end of its if "
+                            f"({PR_FULL_CONDITION}): a failed scope would skip it")
     return problems
 
 
@@ -466,7 +523,8 @@ def child_problems(text):
     block = job_block(text, ALL_JOBS_PASSED_JOB)
     if block is None:
         return [f"no {ALL_JOBS_PASSED_JOB} job in the workflow"]
-    return child_if_problems(block) + needs_problems(text) + child_action_problems(block)
+    return (child_if_problems(block, queue_triggered(text)) + needs_problems(text) + child_action_problems(block)
+            + scope_skips_problems(text, required=False) + child_fast_pr_problems(text))
 
 
 def check_workflow(path, rules=child_problems):
