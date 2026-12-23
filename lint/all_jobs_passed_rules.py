@@ -367,8 +367,8 @@ UNREAD_SKIPS = "scope-skips is set, but no value can be read"
 
 def scope_skips_raw(text):
     """The scope-skips input of all-jobs-passed's action step as written (comment removed), or None when the job, the step or the
-    input is missing. The value may sit on the key's line or on the next, deeper one, and the key may be quoted. A step that sets the key in
-    any other way gives UNREAD_SKIPS, which is not JSON, so it is refused and never read as no input. The one reader of the input: the
+    input is missing. The value may sit on the key's line, on the next, deeper one, or in a `>` or `|` block, and the key may be quoted. A step
+    that sets the key in any other way gives UNREAD_SKIPS, which is not JSON, so it is refused and never read as no input. The one reader of the input: the
     lint and actions/push-skip/push-skip.py both call it."""
     block = job_block(text, ALL_JOBS_PASSED_JOB)
     raw = None
@@ -507,27 +507,18 @@ def child_if_problems(block, queued=False, pushed=True):
     if not ROLLUP_TOKENS.fullmatch(expr):
         return [f"{name} holds more than the rules read: {raw}. Only these may stand there: {'; '.join(ROLLUP_ATOMS)}. Join them "
                 "with &&, ||, ! and parentheses, and put a comparison that follows ! in parentheses"]
-    problems = []
-    if "always()" not in expr:
-        problems.append(f"{name} lacks always(): GitHub skips it when a needed job fails, and a skip reads green")
-
-    def runs(event, unqueued, draft=False):
-        return bool(eval_value(expr, event, "", draft=draft, values={"draft_unqueued": unqueued}))
-
+    problems = [] if "always()" in expr else [f"{name} lacks always(): GitHub skips it when a needed job fails, and a skip reads green"]
     outputs = ("true", "false", "")  # draft_unqueued: the one scope output the atoms read
+    # (event, draft, the value wanted, the outputs it must hold for, what is wrong otherwise)
+    arms = [("pull_request", False, True, outputs, "false on a ready pull_request"),
+            ("pull_request", True, False, ("true", ""), "true on a draft pull_request (only needs.scope.outputs.draft_unqueued == 'false' may start it on one)")]
+    arms += [("push", False, False, outputs, "true on a push")] * pushed
+    arms += [("merge_group", False, True, outputs, "false on a merge_group, which the workflow triggers on: the queue would read a skip as green")] * queued
     try:
-        if not all(runs("pull_request", out) for out in outputs):
-            problems.append(f"{name} is false on a ready pull_request")
-        if any(runs("pull_request", out, draft=True) for out in outputs if out != "false"):
-            problems.append(f"{name} is true on a draft pull_request "
-                            "(only needs.scope.outputs.draft_unqueued == 'false' may start it on one)")
-        if pushed and any(runs("push", out) for out in outputs):
-            problems.append(f"{name} is true on a push")
-        if queued and not all(runs("merge_group", out) for out in outputs):
-            problems.append(f"{name} is false on a merge_group, which the workflow triggers on: the queue would read a skip as green")
+        return problems + [f"{name} is {wrong}" for event, draft, want, outs, wrong in arms
+                           if any(bool(eval_value(expr, event, "", draft=draft, values={"draft_unqueued": out})) != want for out in outs)]
     except Exception as ex:
-        problems.append(f"{name} is unreadable ({ex!r}): {raw}")
-    return problems
+        return problems + [f"{name} is unreadable ({ex!r}): {raw}"]
 
 
 def child_fast_pr_problems(text):
