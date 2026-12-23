@@ -222,6 +222,8 @@ RPR_SHORT_BUDGET = os.path.join(RPR, "guard-short-budget")         # a copy of t
 RPR_SHORT_GUARD = os.path.join(RPR_SHORT_BUDGET, "hooks", "guard.py")
 RPR_NOFILE_BUDGET = os.path.join(RPR, "guard-no-limits-file")      # the same copy with no limits file: the budget cannot be read
 RPR_NOFILE_GUARD = os.path.join(RPR_NOFILE_BUDGET, "hooks", "guard.py")
+RPR_SHORT_WINDOW = os.path.join(RPR, "guard-short-window")        # the same copy with a 1 s silence window, and the hang check
+RPR_SHORT_WINDOW_GUARD = os.path.join(RPR_SHORT_WINDOW, "hooks", "guard.py")
 RPR_TIMED_OUT = "a read timed out after"                           # ready_read_cause's text for a read that the budget cut
 RPR_HANG_MAX_SECONDS = 120                                         # a hang guard above the run (see the note above the cases)
 
@@ -255,9 +257,10 @@ def _rpr_probe_copy(folder):
               "the merge tool's import put the repo's limits in front of the copy's: %r" % lines[1])
 
 
-def _build_guard_copy(folder, limits_text):
+def _build_guard_copy(folder, limits_text, verdict=False):
     """A copy of the guard family in folder/hooks, with the limits file beside it when limits_text is given. The copy also holds
-    this repo's merge tool and lint/ folder, unchanged, so the tool loads from the copy (see _rpr_probe_copy)."""
+    this repo's merge tool and lint/ folder, unchanged, so the tool loads from the copy (see _rpr_probe_copy). `verdict`: the copy
+    also holds bin/verdict, the hang check: without it a read under a silence window runs with no limit at all."""
     hooks = os.path.join(folder, "hooks")
     os.makedirs(hooks, exist_ok=True)
     copy_guard_family(hooks)
@@ -271,6 +274,13 @@ def _build_guard_copy(folder, limits_text):
     if limits_text is not None:
         write(os.path.join(hooks, "limits.json"), limits_text)
     _rpr_probe_copy(folder)
+    if verdict:
+        os.makedirs(os.path.join(folder, "bin"), exist_ok=True)
+        shutil.copy2(os.path.join(REPO, "bin", "verdict"), os.path.join(folder, "bin", "verdict"))
+
+
+def _build_short_window():
+    _build_guard_copy(RPR_SHORT_WINDOW, _rpr_limits_text({"hook-read-silence-seconds": 1}), verdict=True)
 
 
 def _build_short_budget():
@@ -282,6 +292,7 @@ def _build_no_limits_file():
 
 
 lazy_fixture([RPR_SHORT_GUARD], _build_short_budget)
+lazy_fixture([RPR_SHORT_WINDOW_GUARD], _build_short_window)
 lazy_fixture([RPR_NOFILE_GUARD], _build_no_limits_file)
 # A read that never answers is refused unknown, with the cut read named. On the short budget the fake outlasts the read, so the
 # read is cut. The refusal must carry the cut (RPR_TIMED_OUT) and not the unread budget, so a copy that ran without its limits
