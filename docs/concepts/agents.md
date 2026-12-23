@@ -1,6 +1,6 @@
 # Concept: agents
 
-Built from commit d7c0733ac859d052cd29022cec3d8ef1ec6055e2
+Built from commit 7d97e39ccd90bda3660f1c4c591eaed5b700b08f
 
 Agents covers a spawned agent's role, brief, standing rules, tools and model. The agent is a builder, test-author, reviewer, Explore, Plan, record-writer, designer, design reviewer or refuter. The page covers four things about it: its scope limits, what its brief must carry and what it must not, the standing rules and tools it gets, and its model and effort. Session powers are on the roles page. Process cleanup, waits and review-gate counting are on their own pages. Each ruling or record that governs those four things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -62,9 +62,9 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 5a680f6fc3dc79092381745d5cfb688a8d3afa7a
+Built from store commit d161f3b35ccba2dbfeff4cb28516696f8a3edf6e
 
-Built from records commit d7c0733ac859d052cd29022cec3d8ef1ec6055e2
+Built from records commit 7d97e39ccd90bda3660f1c4c591eaed5b700b08f
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
