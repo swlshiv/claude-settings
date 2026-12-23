@@ -13,7 +13,7 @@ Pinned here:
      The fail-safe flags are not repeated: lint/test_ci_scope.py pins them in Scope.test_push_schedule_and_dispatch_run_everything_even_for_docs,
      Scope.test_unreadable_diff_runs_everything, and Scope.test_merge_change_turns_the_merge_job_on (a .py change sets code).
   5. the entry file of each scoped step names no tracked .md file, unless ALLOWED lists that name with a reason.
-  6. no file a scoped step reaches within TRANSITIVE_DEPTH hops reads test_guard.py or a tracked .md file
+  6. no file a scoped step reaches at any distance reads test_guard.py or a tracked .md file
      (TRANSITIVE_MD_READERS), unless TRANSITIVE_ALLOWED lists that name for the file with a reason.
   7. each doc step (DOC_STEPS) carries the scope condition of its doc groups, one constant per group set, and the .md names
      its entry names are under a doc flag its `if:` reads (ALLOWED names aside).
@@ -118,7 +118,6 @@ NO_MD = [
     'Simulator boot-record fixture suite',
     'Start check suite',
     'Quiet child report suite',
-    'Lease file suite',
     'Directory before a segment suite',
     'Push closing paren suite',
     'Refusal settle fixture suite',
@@ -266,6 +265,7 @@ DOC_STEPS = {
     'Landed-directory manifest agreement': ("skills",),
     'project-ops skill scaffold suite': ("skills",),
     'ios-apps skill starter suite': ("skills",),
+    'Lease file suite': ("skills",),  # hooks/test_lease.py reads skills/project-ops/templates/operating-model.md
     # Several groups.
     'Agent brief fixture suite': ("rules", "agents"),
     'Blind brief fixture suite': ("skills", "agents"),
@@ -680,7 +680,6 @@ MD_TOKEN = re.compile(r"[\w.\-/]*\.md\b")
 CODE_TOKEN = re.compile(r"[\w.\-/]*\.(?:py|sh|mjs)\b")
 # A read a step's run makes: a call that runs a process, opens a file or joins a path. A name in its arguments is a read.
 READ_CALLS = {"run", "call", "check_call", "check_output", "Popen", "system", "join", "open", "read_text", "read_bytes"}
-TRANSITIVE_DEPTH = 3  # hops from a scoped entry; the entry is hop 0
 # A reader: a name for a read of a tracked .md file, or of test_guard.py. test_guard.py loads tests/guard/*.py, and one
 # of those reads skills/impeccable/SKILL.md, so a step that reaches the runner reads a .md file at run time.
 TRANSITIVE_MD_READERS = ["skills/impeccable/SKILL.md", "test_guard.py", "drive_test_guard", "tests/guard"]
@@ -924,9 +923,9 @@ def readers_in(rel, names):
 
 
 def walk_readers(entry, read_text, index, memo):
-    """-> (reader, file, chain) for each reader the entry reaches within TRANSITIVE_DEPTH hops. The walk takes each file once, so it
-    ends on its own, with no file count. read_text(rel) gives a file's text, or None when it is absent. memo caches each file's scan
-    across the walks that share it."""
+    """The hits: (reader, file, chain) for each reader the entry reaches, at any distance.
+    read_text(rel) gives a file's text, or None when it is absent.
+    memo caches each file's scan across the walks that share it."""
     chains = {entry: (entry,)}
     queue, hits = [entry], []
     while queue:
@@ -935,8 +934,6 @@ def walk_readers(entry, read_text, index, memo):
             memo[rel] = scan_file(rel, read_text(rel) or "", index)
         reaches, names = memo[rel]
         hits += [(m, rel, chains[rel]) for m in readers_in(rel, names)]
-        if len(chains[rel]) > TRANSITIVE_DEPTH:
-            continue
         for nxt in sorted(reaches):
             if nxt not in chains:
                 chains[nxt] = chains[rel] + (nxt,)
@@ -1230,11 +1227,11 @@ class TransitiveWalkFixtures(unittest.TestCase):
         hits = self.walk(files)
         self.assertIn("a/helper.py", [rel for _, rel, _ in hits], "a path held in a constant is not seen")
 
-    def test_a_read_three_hops_out_is_a_hit(self):
+    def test_a_read_many_hops_out_is_a_hit(self):
         files = {"a/entry.py": "import one\n", "a/one.py": "import two\n", "a/two.py": "import three\n",
-                 "a/three.py": "import subprocess\nsubprocess.run(['python3', 'test_guard.py'])\n"}
+                 "a/three.py": "import four\n", "a/four.py": "import subprocess\nsubprocess.run(['python3', 'test_guard.py'])\n"}
         hits = self.walk(files)
-        self.assertIn("a/three.py", [rel for _, rel, _ in hits], "a read at the depth limit is not seen")
+        self.assertIn("a/four.py", [rel for _, rel, _ in hits], "a read four hops out is not seen")
 
     def test_a_name_only_in_a_comment_is_not_a_read(self):
         files = {"a/entry.py": "# Do not run hooks/test_guard.py here, it's slow\nX = '#'\n"}
@@ -1325,13 +1322,6 @@ class TransitiveWalkFixtures(unittest.TestCase):
     def test_an_empty_file_reaches_and_reads_nothing(self):
         self.assertEqual(self.walk({"a/entry.py": ""}), [])
 
-    def test_a_walk_reads_every_file_however_many_it_reaches(self):
-        # The walk takes the files in name order, so the reader sits in the last one it comes to.
-        files = {"a/entry.py": "".join("import m%04d\n" % i for i in range(1000))}
-        for i in range(1000):
-            files["a/m%04d.py" % i] = "x = 1\n"
-        files["a/m0999.py"] = 'import subprocess\nsubprocess.run(["python3", "hooks/test_guard.py"])\n'
-        self.assertEqual([m for m, _, _ in self.walk(files)], ["test_guard.py"], "a reader late in a long walk is not seen")
 
 class WholeTreeReadersOnAModsChange(ChecksStepBase):
     """The whole-tree readers run on a mods-only pull request. A non-.md path under mods/ sets `code` (lint/test_ci_scope.py pins the

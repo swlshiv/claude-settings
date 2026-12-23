@@ -395,7 +395,21 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
 // mod's start (hooks/shared_names.py START_LANE_TOOL) or the cloud start. The guard is Python, so its names are
 // copied here. Exact MCP names only: a lookalike such as create_session_tags or another server's start_session
 // is not a start.
-export const LOCAL_START_TOOLS = ['mcp__ccd_session__start_session', 'mcp__start-lane__start_lane'] // they start on this computer
+const APP_START_TOOL = 'mcp__ccd_session__start_session'
+export const LANE_START_TOOL = 'mcp__start-lane__start_lane' // the start-lane mod's start, which calls APP_START_TOOL
+export const LOCAL_START_TOOLS = [APP_START_TOOL, LANE_START_TOOL] // they start on this computer
+// The keys of a tool.call event that are not start_lane's own input: the envelope, and the two the start-lane mod sets itself.
+const NOT_LANE_INPUT = new Set(['tool', 'tool_use_id', 'agentId', 'consent', 'requestMeta', 'use_worktree', 'initiation'])
+// Whether `e` is the start_session call that the start-lane mod raises inside one of `passes`, the running start_lane events
+// that cleared the brakes. It spends that pass, so one start_lane lets one start_session through. The host names the plugin
+// that raised a call in `origin`; where it names none, the arguments alone decide.
+export function takeLanePass(passes, e, origin) {
+  if (e.tool !== APP_START_TOOL || (origin && origin.plugin !== 'start-lane')) return false
+  for (const outer of passes) {
+    if (outer.title === e.title && outer.prompt === e.prompt && Object.keys(e).every(k => NOT_LANE_INPUT.has(k) || outer[k] === e[k])) return passes.delete(outer)
+  }
+  return false
+}
 export const SESSION_START_TOOLS = [...LOCAL_START_TOOLS, 'mcp__claude-code-remote__create_session']
 export const startsSession = tool => SESSION_START_TOOLS.includes(tool)
 
@@ -772,7 +786,6 @@ const INTERCOM_IN = /^in\s+(\d{1,4})\s*(minutes?|mins?|m|hours?|hrs?|h)(?=\s|$)/
 const INTERCOM_BAD_TIME = ['Time not understood.', '', 'Use one of:', '/intercom at 7am <text>', '/intercom at 19:30 <text>', '/intercom in 30m <text>']
 // The filter words, one per row, for a refusal.
 const FILTER_ROWS = ['working', 'waiting', 'repo:<name>', 'active:<N>m or active:<N>h', 'skip:<4 hex digits>']
-const FILTER_MAX = 200
 const FILTER_USE = ['Use these, joined by commas:', ...FILTER_ROWS, '', 'Example:', '/intercom to repo:a,waiting <text>', '', 'A message cannot start with the word to.']
 const filterBad = (word, head = 'Filter word not understood: ' + (clean(word, 30) || '(empty)')) => ({ ok: false, why: [head, '', ...FILTER_USE] })
 // A filtered message reaches only the sessions that matched when it was written.
@@ -785,7 +798,6 @@ export function parseFilter(token) {
   const f = { ok: true, repos: [], states: [], windows: [], skips: [] }
   const t = String(token ?? '')
   if (!t) return filterBad('', 'Add a filter after to.')
-  if (Array.from(t).length > FILTER_MAX) return filterBad(t.slice(0, 30))
   for (const w of t.split(',')) {
     let m
     if (/^(working|waiting)$/i.test(w)) f.states.push(w.toLowerCase())
@@ -908,12 +920,14 @@ export const intercomDue = (due, from, offsetMin) =>
 export const INTERCOM_CHECK_ROW = `Each open session checks every ${HEARTBEAT_MS / 1000} s.`
 
 // 'queued' and 'refused' are the receiving mod's own word on its submit. An ack still at 'sending' means the mod claimed the
-// message and the submit may have run, but its result was not saved. No ack after the due time is not reached.
+// message and the submit may have run, but its result was not saved. No ack after the due time is not taken yet for one beat,
+// counted from the later of the saved and due time, and not reached after that.
 // The mod cannot see whether the session acted, so no state here says so.
 export function intercomState(msg, ack, now) {
   if (ack && (ack.state === 'queued' || ack.state === 'refused')) return ack.state
   if (ack && ack.state === 'sending') return 'may be queued'
-  return now < msg.due ? 'not due yet' : 'not reached'
+  if (now < msg.due) return 'not due yet'
+  return now - Math.max(msg.at, msg.due) <= HEARTBEAT_MS ? 'not taken yet' : 'not reached'
 }
 
 // The pane's mark for each state, worst first: a shape of its own and a ThemeKey, so colour is never the only sign. Queued is
@@ -923,6 +937,7 @@ export const INTERCOM_STATES = [
   { state: 'not reached', glyph: '○', color: 'warning' },
   { state: 'may be queued', glyph: '◐', color: 'warning' },
   { state: 'queued', glyph: '●', color: 'suggestion' },
+  { state: 'not taken yet', glyph: '◔', color: 'subtle' },
   { state: 'not due yet', glyph: '◌', color: 'subtle' },
 ]
 
@@ -941,7 +956,7 @@ export function readIntercom(raw) {
     action: raw.action === 'wind down' ? 'wind down' : 'message',
     text: raw.text,
     recipients: raw.recipients.filter(r => typeof r === 'string').slice(0, MAX_KEYS),
-    filter: typeof raw.filter === 'string' ? raw.filter.slice(0, FILTER_MAX) : '',
+    filter: typeof raw.filter === 'string' ? raw.filter : '',
   }
 }
 
@@ -950,7 +965,7 @@ export function readIntercomDraft(raw) {
   const at = num(raw.at, 0, 8.64e15)
   const due = num(raw.due, 0, 8.64e15)
   if (at === null || due === null || typeof raw.text !== 'string' || !raw.text) return null
-  return { at, due, action: raw.action === 'wind down' ? 'wind down' : 'message', text: raw.text, filter: typeof raw.filter === 'string' ? raw.filter.slice(0, FILTER_MAX) : '' }
+  return { at, due, action: raw.action === 'wind down' ? 'wind down' : 'message', text: raw.text, filter: typeof raw.filter === 'string' ? raw.filter : '' }
 }
 
 // Greedy wrap: each row is `width` characters or fewer with its indent. A word longer than a row is cut.

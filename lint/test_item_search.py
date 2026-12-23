@@ -1067,6 +1067,19 @@ class PriorWorkTests(unittest.TestCase):
         self.assertIn("did not finish", slow)
         self.assertIn("could not start", broken)
         self.assertNotEqual(slow, broken)
+        # A silent child is stopped on a hang, with no total limit, and reads as a read that did not finish.
+        git_reads._git = real
+        sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))
+        import silent_child as stand_in  # a silent, idle child that a hang stop must end (testing/silent_child.py)
+        rows = (("git", ["git", "log", "-1"], lambda argv: "log" in argv),
+                ("gh", ["gh", "pr", "list"], lambda argv: os.path.basename(argv[0]).split(".")[0] == "gh"))
+        for label, args, picks in rows:
+            with self.subTest(read=label):
+                with stand_in.silent_child(git_reads._nowindow, picks, "[]") as reached:
+                    answer = search_claims._child(args, self.repo)
+                self.assertTrue(reached, "scope: no %s start was picked" % label)
+                self.assertTrue(isinstance(answer, str) and "did not finish" in answer,
+                                "a silent %s was not stopped on a hang and read as unfinished" % label)
 
     def test_prior_work_rebuilds_the_index_when_a_ref_is_deleted(self):
         # Catches: an index that keeps the commits of a deleted branch, so a prior-work run reports work that is gone.

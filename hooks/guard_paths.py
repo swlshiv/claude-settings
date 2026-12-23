@@ -2,7 +2,9 @@
 
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the test-path
 and workflow-path readers, the builder's write and commit refusals, the role write rules, and the diff judged at
-commit, push and stop. Other files reach these names through `guard`. The rule index stays in guard.py's header.
+commit, push and stop. Other files reach these names through `guard`.
+This module's own `Rule index:` section lists each rule added
+here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
