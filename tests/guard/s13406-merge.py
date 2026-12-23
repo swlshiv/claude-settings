@@ -349,10 +349,10 @@ for _name, _command in (
        env=GH_DRAFT_ENV)
 
 
-def gh_create_refused(name, command):
+def gh_create_refused(name, command, more=()):
     """A call on the pulls route that is no allowed create. The refusal names the allowed form."""
     sh("gh-write-cloud: a create %s is refused in a cloud session" % name, command, "deny", GH_WRITE_RULE,
-       cwd=NOGIT, env=GH_DRAFT_ENV, carries=GH_CREATE_REMEDY)
+       cwd=NOGIT, env=GH_DRAFT_ENV, carries=GH_CREATE_REMEDY + more)
 
 
 for _name, _command in (
@@ -363,7 +363,6 @@ for _name, _command in (
     ("with a blank body", GH_DRAFT_PULLS + " -F draft=true -f body='   '"),
     ("with a blank body file", GH_DRAFT_PULLS + " -F draft=true -F body=@" + gh_file("blank.md")),
     ("with no body", GH_DRAFT_PULLS + " -F draft=true"),
-    ("with a body with no session link", GH_DRAFT_PULLS + " -F draft=true -f body=Summary."),
     ("with a body file with no session link", GH_DRAFT_PULLS + " -F draft=true -F body=@" + gh_file("nolink.md")),
     ("with a variable in the draft field", GH_DRAFT_PULLS + " -F draft=\"$DRAFT\"" + GH_DRAFT_FIELD),
     ("with a substitution in the draft field", GH_DRAFT_PULLS + " -F draft=\"$(echo true)\"" + GH_DRAFT_FIELD),
@@ -388,6 +387,25 @@ for _name, _command in (
     ("made by gh pr with --draft", "gh pr create --draft --title t --body '%s'" % GH_DRAFT_BODY),
 ):
     gh_create_refused(_name, _command)
+# The refusal of a create names the line the body needs.
+gh_create_refused("with a body with no session link", GH_DRAFT_PULLS + " -F draft=true -f body=Summary.",
+                  more=("Session: https://claude.ai/code/session_",))
+sh("gh-write-cloud: a create in one-call form, after cp onto the body file is refused in a cloud session",
+   "cp x body.md && " + GH_DRAFT_PULLS + " -F draft=true -F body=@body.md", "deny", GH_WRITE_RULE, cwd=GH_DRAFT_DIR,
+   env=GH_DRAFT_ENV, carries=GH_CREATE_REMEDY)
+
+# Allowed forms that hold more than the create. A relative path is read from the folder the call acts in.
+GH_DRAFT_REL = GH_DRAFT_PULLS + " -F draft=true -F body=@body.md"
+for _name, _command, _cwd in (
+    ("inside a quoted $( ) with a relative input file", 'echo "$(gh api repos/o/r/pulls --input ok.json)"', GH_DRAFT_DIR),
+    ("inside a quoted $( ) with a relative body file", 'echo "$(%s)"' % GH_DRAFT_REL, GH_DRAFT_DIR),
+    ("after cat of the body file", "cat body.md && " + GH_DRAFT_REL, GH_DRAFT_DIR),
+    ("after git add of the body file", "git add body.md && " + GH_DRAFT_REL, GH_DRAFT_DIR),
+    ("with --jq and -H (control)", GH_DRAFT_OK + " -H 'Accept: application/vnd.github+json' --jq .html_url", NOGIT),
+    ("with a relative body path after a cd (control)", "cd %s && %s" % (GH_DRAFT_DIR, GH_DRAFT_REL), NOGIT),
+):
+    sh("gh-write-cloud: a draft create in one-call form, %s, is allowed in a cloud session" % _name, _command, "allow",
+       cwd=_cwd, env=GH_DRAFT_ENV)
 
 # Every other write stays refused, although each carries the fields of an allowed create. The two chains hold an allowed create
 # and a refused write: the refused write decides.
