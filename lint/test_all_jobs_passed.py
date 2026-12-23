@@ -908,8 +908,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo check
+  records:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo records
+  design-check:
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo design
   all-jobs-passed:
-    needs: [ci-check]
+    needs: [ci-check, records, design-check]
     if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}
     runs-on: ubuntu-latest
     steps:
@@ -970,19 +979,22 @@ class SplitChild(unittest.TestCase):
     def test_a_pull_request_only_rollup_with_a_merge_group_trigger_is_refused(self):
         narrowed = "${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}"
         self.assertIn("  merge_group:\n", UNSPLIT_CHILD)
-        text = re.sub(r"if: \$\{\{ always\(\).*", "if: " + narrowed, UNSPLIT_CHILD)
-        self.assertIn(narrowed, text, "the case changes nothing in the rollup's if")
+        queued = ("${{ always() && (github.event_name == 'merge_group' || "
+                  "(github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}")
+        text = UNSPLIT_CHILD.replace(queued, narrowed)
+        self.assertNotEqual(text, UNSPLIT_CHILD, "the case changes nothing in the rollup's if")
         self.assert_refused(text, "merge_group", "a pull-request-only rollup in a queued workflow")
 
+    def test_the_unsplit_child_passes(self):
+        self.assert_accepted(UNSPLIT_CHILD, "the unsplit child")
+
     def test_a_schedule_only_alarm_job_stays_off_the_rollup(self):
-        self.assert_accepted(UNSPLIT_CHILD, "control, the unsplit child without the alarm job")
         self.assert_accepted(UNSPLIT_CHILD + alarm_job(ALARM_IF), "the unsplit child with a schedule and dispatch alarm job")
 
-    # The other side of the alarm case: the same reads on a job that does run on a pull request still need the rollup.
-    def test_an_alarm_job_that_runs_on_a_pull_request_is_still_needed(self):
-        on_pr = ALARM_IF.replace("github.event_name == 'schedule' ||", "github.event_name == 'pull_request' ||")
-        self.assertNotEqual(on_pr, ALARM_IF)
-        self.assert_refused(UNSPLIT_CHILD + alarm_job(on_pr), "nightly-alarm", "an alarm job on a pull request, not needed")
+    # The other side of the alarm case: a job that reads inputs and does run on a green pull request still needs the rollup.
+    def test_an_inputs_job_that_runs_on_a_green_pull_request_is_still_needed(self):
+        on_pr = "${{ always() && !github.event.pull_request.draft && (inputs.report_failure || github.event_name == 'pull_request') }}"
+        self.assert_refused(UNSPLIT_CHILD + alarm_job(on_pr), "nightly-alarm", "a job on a green pull request, not needed")
 
 
 # The rollup side of the merge and rest flags: a shard whose suite steps skip by its flag still ends success, because its job runs. all-jobs-passed passes that result, fails a failed shard, and needs each shard. Controls: green on the old check.sh.
