@@ -148,7 +148,7 @@ any, bumps them is set per repo.
    The claude-settings CI rule names the pull requests that showed each one.
 
    **After a batch merges, route the PRs that now conflict with main.** In the same turn as the merge
-   report, the session that batches runs `merge --release-check N... --lint N@<live head>:PASS` (the full 40-hex head) on the handed-in
+   report, the session that batches runs `merge --release-check N... --lint N@<live head>:PASS` (the full 40-hex head) on the member
    lane PRs. Without the lint verdicts, every line FAILs on the lint. A line that says `not clean (merge
    conflict)` names a PR that conflicts with the new main. A line that says `unknown` does not say there is a conflict. Route a PR only when the
    conflict is the line's only reason. A line that also says the log was edited needs the full review. A line that also says the log is not done follows the ledger's `lane round n`.

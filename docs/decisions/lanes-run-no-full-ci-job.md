@@ -20,8 +20,8 @@ The lint run has one mutation-test exception to "It runs no mutation test" above
 
 The check (incident 2026-11-01, batches 59 and 60: lane PRs #974, #979, #984, #990 and #1004 joined with shellcheck, ruling kind or STE reds). Both sides run `merge --lane-lint <pr>`, which runs that same `--lint` in a temporary worktree at the lane's head.
 
-- The lane runs it before it hands its PR and head off. A red lane does not hand off.
-- A session that batches its own PRs runs it on each head before the join. It refuses a red lane, and that lane fixes and hands off again.
+- The lane runs it before it merges. A red lane does not merge.
+- A session that batches its own PRs runs it on each head before the join. It refuses a red lane, and that lane fixes it before it joins.
 - When a batch forms, the session that built it runs `merge --lane-lint <integration PR number>` on the batch head, after the draft step's page push. A lint PASS is not needed before the ready mark: the PR merges on whichever proof of its head arrives first (decision `draft-until-reviewed`).
 - A lane PR's head is linted before that PR merges, unless the all-jobs-passed rollup is green on that head (owner ruling `own-lint-skip-green-rollup-a`, 21:01 CST Nov 13, step `merge-lint-skip-green-rollup`): then CI already proved the head and the join skips the lint, for a lane PR as for an integration PR. Gain: about 9 minutes per lane merge, unmeasured. Lose: the lint's checks then run only in CI at merge. A ref target posts no comment, so it cannot satisfy the join. A FAIL keeps the PR a draft. A hand list of checks never stands in for this run (coordinator, 2026-11-06 15:29 CST): one missed the comment narration check in batch 36.
 - The integration PR call runs the mutation test when the diff touches a mutation test file, on every call.
