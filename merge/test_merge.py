@@ -17903,7 +17903,7 @@ class StandingMergeRole(CloudSession):
 
     # ---- regression: a lane on its own pull request and the local path say what they do today
     def test_a_lane_merges_its_own_code_pr_that_names_no_session(self):
-        # the standing gate never judges a lane on its own pull request: a code change with no session link merges
+        # the standing check never judges a lane on its own pull request: a code change with no session link merges
         self.commit_feat({"tools/note.py": "X = 1\n"})
         self.host.body = "Small edit.\n"
         self.host.changed = [("tools/note.py", "added", 1)]
@@ -17913,7 +17913,7 @@ class StandingMergeRole(CloudSession):
         self.assertTrue(getattr(self.host, "merged", False), out + err)
 
     def test_a_lane_merges_its_own_guard_path_pr_that_names_no_session(self):
-        # the standing gate never judges a lane on its own pull request: a guard path with no session link merges
+        # the standing check never judges a lane on its own pull request: a guard path with no session link merges
         self.commit_feat({"merge/x.py": "X = 1\n"})
         self.host.body = "Small edit.\n"
         self.host.changed = [("merge/x.py", "added", 1)]
@@ -18692,7 +18692,7 @@ class StandingGrantSwitch(CloudSession):
         self.assertIn("leaves out", out)  # the notice is there, so the check below reads a real one
         self.assertNotRegex(out + err, r"(?i)standinggrant")
 
-    def test_no_stamp_json_proceeds_for_a_lane_and_no_notice_names_the_key(self):
+    def test_no_config_file_proceeds_for_a_lane_and_no_notice_names_the_key(self):
         drop_config(self)
         self.lane_setup()
         with unittest.mock.patch.object(merge, "host_default_branch", return_value="main"):

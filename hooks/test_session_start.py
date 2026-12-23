@@ -663,16 +663,16 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertEqual(len(found), 1, "expected one hand-off sentence, found %d: %r" % (len(found), found))
         return found[0]
 
-    # decision session-tiers: only a lane (a session with a parent_session_id) leaves its merge to another session
+    # decision session-tiers: only a lane (one with a parent_session_id) leaves its merge to another session
     def test_the_hand_off_sentence_names_a_parent_session_id(self):
         self.assertIn("parent_session_id", self.hand_off_sentence(), "the hand-off sentence names no parent_session_id")
 
-    # decision session-tiers: only a lane session leaves its merge to another session; a parent_session_id alone is not one
+    # decision session-tiers: only a lane leaves its merge to another session; a parent_session_id alone is not one
     def test_the_hand_off_sentence_names_the_lane_session(self):
         sentence = self.hand_off_sentence()
         self.assertTrue(self.names_a_lane(sentence), "the hand-off sentence names no cs-build:lane tag and no lane session: %r" % sentence)
 
-    # decision session-tiers: only a lane session leaves its merge to another session
+    # decision session-tiers: only a lane leaves its merge to another session
     def test_the_hand_off_sentence_does_not_say_any_other_session(self):
         self.assertNotIn("any other session", self.hand_off_sentence().lower(), "the hand-off sentence says any other session hands off")
 
