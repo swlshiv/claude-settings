@@ -293,6 +293,11 @@ GH_DRAFT_FILES = {
     "string.json": gh_input(draft="true"),
     "nobody.json": gh_input(body=None),
     "nolink.json": gh_input(body="Summary."),
+    # Folders a and b hold the same names with other text: a is a whole draft, b is not.
+    "a/pr.json": gh_input(),
+    "b/pr.json": gh_input(draft=False),
+    "a/body.md": GH_DRAFT_BODY + "\n",
+    "b/body.md": "Summary.\n",
 }
 
 
@@ -406,6 +411,47 @@ for _name, _command, _cwd in (
 ):
     sh("gh-write-cloud: a draft create in one-call form, %s, is allowed in a cloud session" % _name, _command, "allow",
        cwd=_cwd, env=GH_DRAFT_ENV)
+
+# The draft, body, input path, route and method stand in the command as literal text. A variable there is refused, also
+# one the same call sets: the guard cannot tell which of its values bash sends.
+GH_DRAFT_D = GH_DRAFT_PULLS + " -F draft=$D" + GH_DRAFT_FIELD
+GH_DRAFT_TWO = "F=%s; [ -f x ] && F=%s; " % (gh_file("b/%s"), gh_file("a/%s"))
+for _name, _command in (
+    ("a draft value set false, then true by an && test", 'D=false; [ -n "$READY" ] && D=true; ' + GH_DRAFT_D),
+    ("a draft value set false, then true by an if", 'D=false; if [ -n "$READY" ]; then D=true; fi; ' + GH_DRAFT_D),
+    ("a draft value set true in the same call", "D=true; " + GH_DRAFT_D),
+    ("an input path held in a variable set twice",
+     GH_DRAFT_TWO % ("pr.json", "pr.json") + 'gh api repos/o/r/pulls --input "$F"'),
+    ("a body file path held in a variable set twice",
+     GH_DRAFT_TWO % ("body.md", "body.md") + GH_DRAFT_PULLS + ' -F draft=true -F body=@"$F"'),
+    ("a body text held in a variable set twice",
+     "B=Summary.; [ -f x ] && B='%s'; %s -F draft=true -f body=\"$B\"" % (GH_DRAFT_BODY, GH_DRAFT_PULLS)),
+    ("an input file that an earlier command names, with a --jq substitution",
+     'python3 gen.py %s && URL=$(gh api repos/o/r/pulls --input %s --jq "$(echo .html_url)")'
+     % (gh_file("ok.json"), gh_file("ok.json"))),
+):
+    gh_create_refused("with " + _name, _command)
+# The folder after `cd a || cd b` is either one.
+gh_create_refused("with a relative input file after cd || cd",
+                  "cd %s || cd %s; gh api repos/o/r/pulls --input pr.json" % (gh_file("b"), gh_file("a")),
+                  more=("absolute path",))
+for _name, _command in (
+    ("the route", 'E=repos/o/r/pulls; ' + GH_DRAFT_OK.replace("repos/o/r/pulls", '"$E"')),
+    ("the method", 'M=POST; ' + GH_DRAFT_OK + ' -X "$M"'),
+):
+    sh("gh-write-cloud: a create with %s held in a variable is refused in a cloud session" % _name, _command, "deny",
+       GH_WRITE_RULE, cwd=NOGIT, env=GH_DRAFT_ENV)
+for _name, _command in (
+    ("in a subshell after a cd", "(cd %s && %s)" % (gh_file("a"), GH_DRAFT_OK)),
+    ("in a $( ) after git push", "URL=$(git push -u origin HEAD && %s)" % GH_DRAFT_OK),
+    ("in a subshell after a cd, with a relative input file",
+     "(cd %s && gh api repos/o/r/pulls --input pr.json)" % gh_file("a")),
+    ("with head, base and title in variables and git reads set in the same call",
+     'H=$(git branch --show-current); B=main; ' + GH_DRAFT_OK.replace("head=h", 'head="$H"')
+     .replace("base=main", 'base="$B"').replace("title=t", 'title="$(git log -1 --format=%s)"')),
+):
+    sh("gh-write-cloud: a draft create %s is allowed in a cloud session" % _name, _command, "allow", cwd=NOGIT,
+       env=GH_DRAFT_ENV)
 
 # Every other write stays refused, although each carries the fields of an allowed create. The two chains hold an allowed create
 # and a refused write: the refused write decides.
