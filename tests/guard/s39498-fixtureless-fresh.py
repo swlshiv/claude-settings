@@ -118,3 +118,70 @@ def fixtureless_fresh_check():
 LOG_CHECKS_EXTRA.append(("fixtureless: each member gives the result it gives with every fixture built, fresh with only its named fixtures built", fixtureless_fresh_check))
 LOG_FAMILY["fixtureless: each member gives the result it gives with every fixture built, fresh with only its named fixtures built"] = "fixtureless"
 FIXTURELESS_CHECKS.add(fixtureless_fresh_check)
+
+
+# The check's children are stopped only on a hang (decision hang-stop). Each case below runs the check with a small
+# stand-in program as its child and two stand-in members, so no real member and no fixture runs.
+FRESH_STUB = r'''
+import json, sys, time
+mode = sys.argv[2]
+if mode == STUCK:
+    if HOW == "silent":
+        time.sleep(30)
+    elif HOW == "error":
+        print("first line\nstub: the last line")
+        sys.exit(3)
+    elif HOW == "busy":
+        end = time.time() + 4
+        while time.time() < end:
+            pass
+out = [["True", []], ["True", []]] if mode == "all" else ["True", "True"]
+print("FRESH " + json.dumps(out))
+'''
+
+
+def fresh_check_on_stub(mode, how):
+    """fixtureless_fresh_check's result when its child of `mode` ("all" or "batch") behaves as `how` says. The hang
+    window is 2 s. The total-time caps the check once had are set to 0.5 s, so a check that reads one shows it."""
+    import types
+
+    def one():
+        return True, ""
+
+    def two():
+        return True, ""
+
+    members = _OrderedSet()
+    members.update([one, two])
+    stub = "STUCK, HOW = %r, %r\n" % (mode, how) + FRESH_STUB
+    scope = dict(globals(), FRESH_CHILD=stub, FIXTURELESS_CHECKS=members, ALL_CAP=0.5, BATCH_CAP=0.5)
+    with mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "2"}):
+        return types.FunctionType(fixtureless_fresh_check.__code__, scope)()
+
+
+def fresh_busy_child_check():
+    """A child that prints nothing for longer than the hang window, and uses CPU all that time, is read to its end."""
+    ok, note = fresh_check_on_stub("all", "busy")
+    return ok is True, note
+
+
+def fresh_silent_child_check():
+    """A silent, idle child is stopped, and the note says it hung, for the all-built child and for a batch child."""
+    notes = [fresh_check_on_stub(mode, "silent") for mode in ("all", "batch")]
+    ok = all(not result and "stopped on a hang: no output or CPU for 2 s" in note for result, note in notes)
+    return ok, " | ".join(note for _, note in notes)
+
+
+def fresh_error_child_check():
+    """A child that ends with an error gives its last output line in the note, for both kinds of child."""
+    notes = [fresh_check_on_stub(mode, "error") for mode in ("all", "batch")]
+    ok = all(not result and "stub: the last line" in note for result, note in notes)
+    return ok, " | ".join(note for _, note in notes)
+
+
+for _label, _check in (("fixtureless hang: a busy child past the window is read to its end", fresh_busy_child_check),
+                       ("fixtureless hang: a silent child is stopped and named as hung", fresh_silent_child_check),
+                       ("fixtureless hang: a child that ends with an error shows its last line", fresh_error_child_check)):
+    LOG_CHECKS_EXTRA.append((_label, _check))
+    LOG_FAMILY[_label] = "sections"
+    FIXTURELESS_CHECKS.add(_check)
