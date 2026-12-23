@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-22T23:52:28-06:00",
+  "context": "Goal: a cloud session can always open its own draft pull request.\nProblem (rule): should draft pull requests be allowed through gh api, since the guard blocks that even when the GitHub tool is missing and only you can loosen a guard?\nBased on (assumed): a cloud session found no GitHub tool to open a pull request at 23:05 CST Dec 22, from the session setup lane's report.\nBased on (read): hooks/guard_merge.py:401 holds the refusal for gh writes in the cloud.\nDeparts from: main refuses every gh pull request write in the cloud \u2014 option a lets draft creation through gh api pass.\nWaiting on: the guard fix; the session setup lane acts next.",
+  "home": "step gh-write-cloud-no-pr-route",
+  "id": "cloud-draft-pr-by-gh-api",
+  "kind": "decision",
+  "n": 1283,
+  "options": [
+    {
+      "gain": "Cloud sessions open their own pull requests without your Mac.",
+      "how": "Creating a draft pull request through gh api passes in a cloud session, and every other write stays refused.",
+      "id": "allow-draft",
+      "key": "a",
+      "label": "Yes",
+      "lose": "One kind of gh write is no longer blocked in the cloud."
+    },
+    {
+      "gain": "The guard stays whole.",
+      "how": "The guard stays, and its refusal says a Mac session must open the pull request.",
+      "id": "keep-guard",
+      "key": "b",
+      "label": "No",
+      "lose": "A Mac session opens the pull request each time the GitHub tool is missing."
+    }
+  ],
+  "owner": "local_be3576f6-b8f2-4b47-9b2b-1458df5fcec1",
+  "port": false,
+  "rank": 99,
+  "rankWhy": "Cloud sessions without the GitHub tool cannot open pull requests.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Cloud draft PRs",
+  "shown": [
+    {
+      "id": "allow-draft",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "keep-guard",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May a cloud session open its own draft pull request with gh api?",
+  "why": "The lane recommends it: without it cloud work stops at the pull request."
+}
