@@ -17,7 +17,6 @@ class Host:
         self.take_base = None  # confirm sets it to the base it read under the lock; merge compares the base it reads just before the PUT with it
         self.pending_lifted = False  # confirm sets it when a lane-lint PASS on the live head lifted a pending run: merge then sends the PUT past a BLOCKED read, and GitHub refuses it or not
         self.cwd = cwd    # where `gh` runs, so it names the repo of that directory
-        self.first_heads = {}  # pull request -> the head its first pr() read showed: what ready() falls back to
         self.passed_head = None  # the head the ready pass checked, set by draft_step: a cloud ready() marks no other
         self.ignore = ignore or {}  # check name -> reason, from ignore_checks()
         self.warned = set()  # (check name, link) already warned about, so a poll loop prints each line once
@@ -328,7 +327,6 @@ class Host:
         info = self.read_pr(n)
         self.base = info["base"]  # the PR's own base drives required_names
         self.branch = info["branch"]
-        self.first_heads.setdefault(n, info["head"])  # the first read, never a later one
         return info
 
     @classmethod
@@ -1249,18 +1247,26 @@ class Host:
         GitHub's answer to this route is unmeasured (route pr-ready-gh-api-cloud). A moved head is read before the POST too, since a cloud session cannot
         return a pull request to draft. A tried POST may have landed whatever its reply said, so the read-back judges every one; a moved head that is no draft,
         or a failed read-back, is a Stop: the caller's "stays a draft" would be false. No answer here names the MCP ready mark: the guard refuses it to a lane."""
-        passed = self.passed_head or self.first_heads.get(n)
+        passed = self.passed_head
+        if not passed:
+            raise _m.Stop(f"#{n}: no head passed the ready checks in this run, so no ready mark was sent. Run `merge {n} --ready`. {_m.READY_HEAD_CITE}")
         hand = f"Hand the ready mark of #{n} to a session on the owner's computer."
 
         def moved(head, answer):
             return f"the head moved from {str(passed)[:9]} to {head[:9]}, which did not pass the ready checks. {answer}."
 
         try:
-            head = self.read_pr(n)["head"]
+            now = self.read_pr(n)
         except _m.Stop as e:
             return False, f"the pull request could not be read, so nothing was sent: {e}. {hand}"
-        if head != passed:
-            return False, f"{moved(head, 'nothing was sent')} Run `merge {n} --ready` again on the new head."
+
+        def unchecked(head, answer):
+            return _m.Stop(f"#{n} now reads as ready at an unchecked head: {moved(head, answer)} Have a session on the owner's computer return it to draft, then run `merge {n} --ready`. {_m.READY_HEAD_CITE}")
+
+        if now["head"] != passed:
+            if not now["draft"]:
+                raise unchecked(now["head"], "nothing was sent")
+            return False, f"{moved(now['head'], 'nothing was sent')} Run `merge {n} --ready` again on the new head."
         try:
             failed, out = self.api(f"pulls/{n}/ccr/ready_for_review", method="POST", idempotent=True)
             answer = f"GitHub answered: {out}"
@@ -1269,10 +1275,10 @@ class Host:
         try:
             back = self.read_pr(n)
         except _m.Stop as e:
-            raise _m.Stop(f"#{n}: whether it is still a draft is unknown: the read after the REST ready mark failed: {e}. {answer}. {hand}") from None
+            raise _m.Stop(f"#{n}: whether it is still a draft is unknown: the read after the REST ready mark failed: {e}. {answer}. {hand} {_m.READY_HEAD_CITE}") from None
         if back["head"] != passed:
             if not back["draft"]:
-                raise _m.Stop(f"#{n} now reads as ready at an unchecked head: {moved(back['head'], answer)} Have a session on the owner's computer return it to draft, then run `merge {n} --ready`.")
+                raise unchecked(back["head"], answer)
             return False, f"{moved(back['head'], answer)} Run `merge {n} --ready` again on the new head."
         if not back["draft"]:
             return True, ""
