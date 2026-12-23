@@ -1,0 +1,11 @@
+{
+ "id": "own-cloud-cpu-brake-on-cloud",
+ "at": "2026-12-23T00:09:40-06:00",
+ "title": "The CPU brake was meant to be built on cloud",
+ "ruling": "Owner, 00:09 CST Dec 23, typed in the cloud setup chat (relayed), to the line that cloud has no CPU brake: \"cpu brake was intended to be built on cloud\". Agrees with own-cloud-cpu-gating-needed.",
+ "quote": "cpu brake was intended to be built on cloud",
+ "source": "Message from the Cloud Setup session (local_874fd1dc), Dec 23.",
+ "status": "open",
+ "supersedes_none": "a new direction",
+ "step": "cloud-parity"
+}

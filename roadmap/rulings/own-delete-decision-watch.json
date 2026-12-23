@@ -2,7 +2,7 @@
  "id": "own-delete-decision-watch",
  "at": "2026-12-22T23:13:00-06:00",
  "title": "The decision-watch mod is deleted",
- "ruling": "Owner, 23:13 CST Dec 22, typed in the mods-work lane (relayed), under the line \"Is decision-watch of any value? Some, but little as built.\": \"Delete it\". Supersedes r41 (keep all mods) for decision-watch only.",
+ "ruling": "Owner, 23:13 CST Dec 22, typed in the mods-work lane (relayed), under the line \"Is decision-watch of any value? Some, but little as built.\": \"Delete it\". Supersedes r41 (keep all mods) for decision-watch only. HELD: owner, 00:11 CST Dec 23, typed in the mods-work lane (relayed): \"Btw care on deleting the decision watch mod -- i've since been told it's more essential than you described it out to be so hold on landing that merge for a second\". PR 5444 gets no ready, merge or queue until he says.",
  "quote": "Delete it",
  "source": "Message from lane mods-work (local_0d731ff2), 23:13 CST Dec 22; page card 1279.",
  "status": "open",

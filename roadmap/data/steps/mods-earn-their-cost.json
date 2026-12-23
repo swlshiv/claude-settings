@@ -6,7 +6,7 @@
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
  "why": "A mod that spends model calls on verdicts nobody reads is waste.",
- "note": "Lane mods-work asks whether to delete decision-watch (page card). Lane report, not checked by triage: ~/.claude/decision-watch-shadow/shadow.log, last 500 lines, 156 judged turns, 10 Haiku calls, 6 FLAG, 3 ALLOW, 1 UNKNOWN; whether the FLAGs are right is unchecked. Owner 23:13 CST Dec 22: \"Delete it\" (ruling own-delete-decision-watch); lane mods-work builds the removal. One of the 6 flags was checked and was false; the other 5 are unchecked.",
+ "note": "Lane mods-work asks whether to delete decision-watch (page card). Lane report, not checked by triage: ~/.claude/decision-watch-shadow/shadow.log, last 500 lines, 156 judged turns, 10 Haiku calls, 6 FLAG, 3 ALLOW, 1 UNKNOWN; whether the FLAGs are right is unchecked. Owner 23:13 CST Dec 22: \"Delete it\" (ruling own-delete-decision-watch); lane mods-work builds the removal. One of the 6 flags was checked and was false; the other 5 are unchecked. HOLD, 00:11 CST Dec 23, his words: \"hold on landing that merge for a second\" (decision-watch). PR 5444: no ready, merge or queue by any session until he says.",
  "source": "Lane mods-work message to triage, 23:09 CST Dec 22.",
- "updatedAt": "2026-12-22T23:13:52-06:00"
+ "updatedAt": "2026-12-23T00:16:09-06:00"
 }

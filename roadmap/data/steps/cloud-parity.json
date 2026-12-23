@@ -1,0 +1,12 @@
+{
+ "id": "cloud-parity",
+ "title": "Cloud reaches parity with local",
+ "status": "doing",
+ "phase": "now",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "Owner, 00:09 CST Dec 23: test a cloud lane and fix the known gaps at once.",
+ "note": "Lane local_874fd1dc plans the builds. Points at steps cloud-cpu-gating-measure, cloud-heavy-check-brake, cloud-bin-on-path, cloud-branch-delete, cloud-snapshot-age-check, cloud-mod-bands-missing, lane-lint-cloud-time-limit, cloud-precompact-handoff-stale, gh-write-cloud-no-pr-route, and debts lane-ready-mark-mcp-cloud and cloud-enqueue-no-clash-read. Also: explore the simulator in cloud (ruling own-cloud-simulator-explore).",
+ "source": "Message from the Cloud Setup session (local_874fd1dc), Dec 23.",
+ "updatedAt": "2026-12-23T00:16:09-06:00"
+}

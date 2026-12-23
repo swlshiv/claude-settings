@@ -1,0 +1,11 @@
+{
+ "id": "own-cloud-parity-both-at-once",
+ "at": "2026-12-23T00:09:00-06:00",
+ "title": "Cloud parity: the test run and the fixes start together",
+ "ruling": "Owner, 00:09 CST Dec 23, typed in the cloud setup chat (relayed), to \"Both at once. Gain: the most progress soonest. Lose: the most usage, and a fix may miss what the test finds.\": \"approved, setting you in ultracode\". Earlier, 23:54 CST Dec 22, he asked there: \"Well the goal is to try and get cloud up to parity no?\"",
+ "quote": "approved, setting you in ultracode",
+ "source": "Message from the Cloud Setup session (local_874fd1dc), Dec 23.",
+ "status": "open",
+ "supersedes_none": "a new direction",
+ "step": "cloud-parity"
+}
