@@ -14,7 +14,8 @@ in decides what settles: when its .github/workflows files define the rollup job 
 a local file read, no GitHub call), a run settles the wait when it is red, still going, or completed with that job
 passed. A skipped draft run, a run whose rollup job is skipped or absent (a draft-era run, or a ready run that lacks
 it), and a green run of another workflow settle nothing, so green never comes from them. When the checkout defines no
-such job, or has no workflows folder, any run that ran settles the wait and the verdict reads from the run conclusions:
+such job, or has no workflows folder, any run that ran settles the wait and the verdict reads from the run conclusions. On any ready or draft
+watch, a head whose only runs are dynamic and passed, in a checkout with workflow files, is unknown (no checks ran, `checks_missing`):
 
     CI <green|red|cancelled> on <sha7>: <failing job names>
     CI unknown on <sha7 or PR>: <reason>        (also "still running" at the deadline)
@@ -70,7 +71,7 @@ shows a ref moved (`stall_watch.pushed_refs`, stdout and stderr), a `gh pr creat
 URL, and an MCP `create_pull_request` with `draft` true. A foreground push reads the PR once, by the pushed branch; a ready
 or absent PR is silent. It watches the sha the push printed, made full by the PR's head or a local `git rev-list`
 (`pushed_head`). The rollup job is skipped on a draft, so any run that ran settles the wait: green when every one completed
-and none is red, and unknown (no checks ran) when every one is a dynamic run. Its lock is per PR and sha, so a later
+and none is red, and unknown (no checks ran) when every one is a dynamic run in a checkout with workflow files. Its lock is per PR and sha, so a later
 push gets its own watch. A cancelled verdict for a head the PR no longer has prints nothing. Cost: one python start per matched call, one REST read per pushed branch, then the ready watch's
 reads; one lock file per PR and sha.
 
@@ -692,6 +693,16 @@ def push_done(runs, cwd=None):
     return bool(runs) and all(r.get("status") == "completed" for r in runs)
 
 
+def checks_missing(runs, cwd):
+    """True when every run is a dynamic run that judges neither red nor pending, and the checkout at `cwd` has workflow
+    files (guard_merge `has_workflows`): a checks run was due and none ran. A checkout with none (only CI is a dynamic
+    run) misses nothing."""
+    from guard_merge import has_workflows, merge_module
+    merge = merge_module()
+    return (merge is not None and all(r.get("event") == DYNAMIC_EVENT for r in runs)
+            and not any(judge(merge, runs)) and has_workflows(checkout_root(cwd)))
+
+
 def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
     """List the head's runs, watch each one (not a cancelled twin), then read each with its jobs.
     A run that ends skipped is no run: every job of it skipped, and the real run is still to come.
@@ -709,7 +720,8 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
     tool judges it `no verdict`), and `push_done` ends the wait in place of `settled`. The deadline then ends in Unknown.
     ignore: the run names merge.ignoreChecks holds (the pages run). Such a run is no run here: it is neither listed for a view nor waited on, so a pages run that hangs holds no
     wake, and the merge tool leaves it out of its verdict the same way.
-    any_run: the sha is a draft PR's head, where the rollup job may be skipped: any run that ran settles the wait."""
+    any_run: the sha is a draft PR's head, where the rollup job may be skipped: any run that ran settles the wait.
+    A settled head that `checks_missing` accepts ends in Unknown (not for a push)."""
     extra = ["-R", repo] if repo else []
     list_args = ["run", "list", "--commit", sha, "--limit", "100", *extra, "--json", RUN_FIELDS]
     gaps = pauses()
@@ -745,6 +757,8 @@ def wait_for(sha, cwd, deadline, repo="", push=False, ignore=(), any_run=False):
             relisted = True
             continue   # the first settled run: list once more at once for a later one, even at the deadline
         if viewed and done(viewed, cwd):
+            if not push and checks_missing(viewed, cwd):
+                raise Unknown("no checks ran, only dynamic runs: the PR may conflict with its base")
             return viewed
         left = deadline - time.monotonic()
         if left <= 0:
@@ -763,8 +777,6 @@ def verdict(sha, runs):
     if pending and not early:   # a red run stays red, whatever else still runs
         raise Unknown("still running: " + ", ".join(pending))
     if not red:
-        if runs and all(r.get("event") == DYNAMIC_EVENT for r in runs):
-            raise Unknown("no checks ran, only dynamic runs: the PR may conflict with its base")
         return "CI green on %s: no failing jobs" % sha[:7]
     names, cancelled = [], True
     for text in red:
