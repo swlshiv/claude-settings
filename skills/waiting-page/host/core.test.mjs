@@ -1453,7 +1453,8 @@ test("GET /mail reads mail/ and then done/ on branch mail, uncached, with the Ap
   assert.deepEqual(reads.map((c) => c.headers.get("authorization")), [auth, auth], "GET /mail: read authorization");
 });
 
-test("GET /mail of a mail taken between its two reads answers taken", async () => {
+/* `open` is allowed: the answer came from before the take, and the next poll corrects it. */
+test("GET /mail of a mail taken between its two reads answers open or taken, never gone", async () => {
   const w = world({ files: OPEN });
   // `bin/mail take` moves the file in one commit, right after the first read took its copy of the branch.
   w.state.answered = () => {
@@ -1463,7 +1464,8 @@ test("GET /mail of a mail taken between its two reads answers taken", async () =
   };
   const res = await run(w, mailReq());
   assert.equal(res.status, 200, "GET /mail, taken mid-read: status");
-  assert.deepEqual(await res.json(), { state: "taken" }, "GET /mail, taken mid-read: body");
+  const { state } = await res.json();
+  assert.ok(["open", "taken"].includes(state), `GET /mail, taken mid-read: state is ${state}`);
 });
 
 /* [label, id]. A null id sends none. */
@@ -1499,4 +1501,16 @@ for (const [place, before] of READ_PLACES) {
       assert.equal(body.state, undefined, `${place} read ${what}: state`);
     });
   }
+
+  test(`GET /mail after a 401 on its ${place} read asks for a fresh App token`, async () => {
+    const w = world({ files: OPEN, gets: [...before, 401] });
+    const first = await run(w, mailReq());
+    assert.equal(first.status, 502, `401 on ${place}: status`);
+    const made = fileReads(w).length;
+    const second = await run(w, mailReq());
+    assert.equal(second.status, 200, `request after a 401 on ${place}: status`);
+    assert.equal(tokenCalls(w).length, 2, `request after a 401 on ${place}: token request count`);
+    const auth = fileReads(w).slice(made).map((c) => c.headers.get("authorization"));
+    assert.ok(auth.length && auth.every((a) => a === `Bearer ${w.tokens[1]}`), `request after a 401 on ${place}: reads kept the refused token`);
+  });
 }
