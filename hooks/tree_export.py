@@ -59,7 +59,7 @@ def is_link(path):
         return True
     try:
         return bool(getattr(os.lstat(path), "st_reparse_tag", 0))
-    except OSError:
+    except (OSError, ValueError):  # ValueError: a path with a NUL byte; a guard that calls this must not raise
         return False
 
 
