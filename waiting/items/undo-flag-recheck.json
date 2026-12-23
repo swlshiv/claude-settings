@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T01:38:01-06:00",
+  "context": "Goal: the merge tool holds only options that still help.\nProblem (risk): your \"a) Remove both\" rested on a claim that this flag only helps with an old git, but it also gets past a failed git read and a failed dropped-lane check.\nBased on (ruling): own-remove-two-merge-flags (2026-12-23 00:36), may be stale: it was given on that narrower description of the flag.\nBased on (read): merge/merge.py:1830 takes the same skip reason in the dropped-lane check.\nDeparts from: main \u2014 has the flag; option a removes it and a failed read there has no way past.\nWaiting on: the flag removal in PR 5451; the grants-list session acts next.",
+  "home": "step grants-list-rulings-dec21",
+  "id": "undo-flag-recheck",
+  "kind": "decision",
+  "n": 1290,
+  "options": [
+    {
+      "gain": "Nothing gets past a check that could not run.",
+      "how": "The flag goes, so a failed read stops the merge.",
+      "id": "remove",
+      "key": "a",
+      "label": "Still remove it",
+      "lose": "A stuck read blocks the merge until it is fixed."
+    },
+    {
+      "gain": "There is a way past a stuck read.",
+      "how": "The flag stays.",
+      "id": "keep",
+      "key": "b",
+      "label": "Keep it",
+      "lose": "One more flag that skips a check."
+    }
+  ],
+  "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+  "port": false,
+  "rank": 106,
+  "rankWhy": "The grants interview is asking it now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Undo skip flag",
+  "shown": [
+    {
+      "id": "remove",
+      "key": "a",
+      "label": "Still remove it"
+    },
+    {
+      "id": "keep",
+      "key": "b",
+      "label": "Keep it"
+    }
+  ],
+  "status": "open",
+  "title": "The silent-undo skip flag did more than you were told: still remove it?",
+  "why": "A check that could not run should not pass."
+}

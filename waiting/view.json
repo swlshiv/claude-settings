@@ -1955,6 +1955,54 @@
       "title": "When a run hangs, does it read hung and never red, or does a second hang turn the merge check red?",
       "why": "It is the ruling you confirmed in your own words and the others can be rewritten to match it; say b or c if a repeated hang must be able to block a merge."
     },
+    "hard-limits-remove-meaning": {
+      "added": "2026-12-23T01:38:01-06:00",
+      "context": "Goal: your list of limits says what you want.\nProblem (rule): on \"no override lifts the hard safety limits\" you wrote \"remove this\", which reads two ways and one of them loosens a safety rule.\nBased on (read): docs/decisions/owner-override.md:141 names the acts that no override lifts.\nDeparts from: main \u2014 those acts take no override; option b would let your typed override lift them.\nWaiting on: the grants interview; the grants-list session acts next.",
+      "home": "step grants-list-rulings-dec21",
+      "id": "hard-limits-remove-meaning",
+      "kind": "decision",
+      "n": 1289,
+      "options": [
+        {
+          "gain": "Your list gets shorter and nothing gets less safe.",
+          "how": "The line leaves your list and the limits stay as they are.",
+          "id": "list-only",
+          "key": "a",
+          "label": "Off the list only",
+          "lose": "The limits stay even though your list no longer names them."
+        },
+        {
+          "gain": "Nothing is out of your reach.",
+          "how": "Your typed override would lift those acts too.",
+          "id": "lift",
+          "key": "b",
+          "label": "Let override lift",
+          "lose": "A safety rule gets looser, and the grants-list session says it would not build this itself."
+        }
+      ],
+      "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+      "port": false,
+      "rank": 105,
+      "rankWhy": "The grants interview is asking it now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Hard limits wording",
+      "shown": [
+        {
+          "id": "list-only",
+          "key": "a",
+          "label": "Off the list only"
+        },
+        {
+          "id": "lift",
+          "key": "b",
+          "label": "Let override lift"
+        }
+      ],
+      "status": "open",
+      "title": "You wrote \"remove this\" about the hard safety limits: off your list, or let your override lift them?",
+      "why": "It changes no safety rule."
+    },
     "keep-going-judge-second-test": {
       "added": "2026-12-22T18:55:29-06:00",
       "context": "Goal: a woken session is rarely woken for nothing.\nProblem (money): should about 200 model calls be spent testing the longer judge prompt and a stronger model before the wake merges?\nBased on (assumed): the longer prompt is picked on trigger words, and 52 of 99 past stops take it untested, the review session's read.\nDeparts from: main \u2014 wakes no idle session; either answer adds the wake, now or after the test.\nWaiting on: PR 5443, the wake; the review session acts next.",
@@ -3931,6 +3979,54 @@
       "status": "open",
       "title": "Who may open a trust-this-folder card once session tags go?",
       "why": "The session-tags lane's lean: nothing refused today starts passing."
+    },
+    "undo-flag-recheck": {
+      "added": "2026-12-23T01:38:01-06:00",
+      "context": "Goal: the merge tool holds only options that still help.\nProblem (risk): your \"a) Remove both\" rested on a claim that this flag only helps with an old git, but it also gets past a failed git read and a failed dropped-lane check.\nBased on (ruling): own-remove-two-merge-flags (2026-12-23 00:36), may be stale: it was given on that narrower description of the flag.\nBased on (read): merge/merge.py:1830 takes the same skip reason in the dropped-lane check.\nDeparts from: main \u2014 has the flag; option a removes it and a failed read there has no way past.\nWaiting on: the flag removal in PR 5451; the grants-list session acts next.",
+      "home": "step grants-list-rulings-dec21",
+      "id": "undo-flag-recheck",
+      "kind": "decision",
+      "n": 1290,
+      "options": [
+        {
+          "gain": "Nothing gets past a check that could not run.",
+          "how": "The flag goes, so a failed read stops the merge.",
+          "id": "remove",
+          "key": "a",
+          "label": "Still remove it",
+          "lose": "A stuck read blocks the merge until it is fixed."
+        },
+        {
+          "gain": "There is a way past a stuck read.",
+          "how": "The flag stays.",
+          "id": "keep",
+          "key": "b",
+          "label": "Keep it",
+          "lose": "One more flag that skips a check."
+        }
+      ],
+      "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
+      "port": false,
+      "rank": 106,
+      "rankWhy": "The grants interview is asking it now.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Undo skip flag",
+      "shown": [
+        {
+          "id": "remove",
+          "key": "a",
+          "label": "Still remove it"
+        },
+        {
+          "id": "keep",
+          "key": "b",
+          "label": "Keep it"
+        }
+      ],
+      "status": "open",
+      "title": "The silent-undo skip flag did more than you were told: still remove it?",
+      "why": "A check that could not run should not pass."
     },
     "unsent-notice-alarm": {
       "added": "2026-12-09T16:04:30-06:00",
