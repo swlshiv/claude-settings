@@ -179,14 +179,18 @@ scorecard: not a probe. It reads the group lines from stdin and rewrites the lay
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
   for the STE lint's gap on UI files, a known gap.
 strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision `strict-run`).
-  `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. HEAD_SHA, PR_BODY and
-  GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child.
+  `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. PR_BODY is empty and
+  HEAD_SHA and GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child and an
+  `aligned` gap is a miss. FACTS_REPO, FACTS_FIXTURE and GITHUB_REPOSITORY are unset, so `facts` reads no caller source.
   It judges each printed score and item grade, never an exit code. `in shape`, `pass`, `n/a` and `parent-covered`
   pass. `not rolled out`, `partial`, `out`, `gap` and `known gap` are misses, and so are `ci: n/a`, a copy, a
   `known exemption` line and a valid iOS exemption file. `unknown`, a crash, a probe's own hang stop, no group
-  line, no origin/main or an uncommitted tree is unknown. One line per miss or unknown, then
+  line, no origin/main or an uncommitted tree is unknown. So is a checkout that lacks commits of origin/main, behind
+  or diverged, and a `words` `unread: N files` note. One that is only ahead is judged as it is. A missed group
+  score with ungraded lines shows them under its group line and counts once. One line per miss or unknown, then
   `strict: fail - ...` (exit 1, any miss) or `strict: unknown - ...` (exit 2), with the child and parent commits.
-  It cannot pass a repo: the hand rows and the audit are not read. It writes no file.
+  It cannot pass a repo: the hand rows and the audit are not read. It writes no file and no bytecode past its top
+  imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
 """
 import bisect
 import contextlib
@@ -489,7 +493,10 @@ def probe_design(root):
     else:
         item("token file", "partial", "%d token sources: %s" % (len(sources), ", ".join(sources)))
     copy = sum(1 for f in screens if os.path.splitext(f)[1].lower() in UI_SUFFIXES)
-    lines.append("  ui copy: known gap - CI's STE step reads Markdown only, so %d UI file(s) get no sentence, bloat or double-negative check" % copy)
+    if copy:
+        lines.append("  ui copy: known gap - CI's STE step reads Markdown only, so %d UI file(s) get no sentence, bloat or double-negative check" % copy)
+    else:
+        lines.append("  ui copy: n/a - no UI file")
     worst = "out" if "gap" in grades else "partial" if "partial" in grades else "in shape"
     return finish("design", lines, worst, 0 if worst == "in shape" else 1)
 
@@ -2677,20 +2684,27 @@ def one_line(text):
 
 def judge(group, text):
     """The (class, line) rows of what `group` printed."""
-    verdict, rows = None, []
+    verdict, rows, ungraded = None, [], []
     for line in text.splitlines():
         head, item = GROUP_LINE.match(line), ITEM_LINE.match(line)
         if head and head.group(1) == group:
             verdict = (grade_class(group, head.group(2)), one_line(line))
         elif line.strip().startswith(EXEMPTION_PASSES + ": "):
             rows.append(("exemption", "%s: %s" % (group, one_line(line))))
-        elif item and grade_class(group, item.group(2)):
-            rows.append((grade_class(group, item.group(2)), "%s: %s" % (group, one_line(line))))
+        elif item:
+            if grade_class(group, item.group(2)):
+                rows.append((grade_class(group, item.group(2)), "%s: %s" % (group, one_line(line))))
+        elif group == "words" and line.startswith("unread: "):  # a file no read judged
+            rows.append(("unknown", "%s: %s" % (group, one_line(line))))
+        elif line[:1].isspace() and line.strip():
+            ungraded.append("\n  " + one_line(line))
     if verdict is None:
         return rows + [("unknown", "%s: unknown - the probe printed no verdict" % group)]
     # The group line stands for a score that no item line carries, as an `out` with ungraded findings.
     if verdict[0] and verdict[0] not in [kind for kind, _ in rows]:
-        rows.insert(0, verdict)
+        kind, line = verdict
+        # The findings ride in the group's own row, so they show and the group counts once.
+        rows.insert(0, (kind, line + "".join(ungraded) if kind == "miss" else line))
     return [("miss" if kind == "exemption" else kind, line) for kind, line in rows]
 
 
@@ -2750,10 +2764,18 @@ def main_strict(argv):
     rows = strict_child(root)  # read before a probe runs the child's own code
     if not base:
         rows.append(("unknown", "base: unknown - the child has no origin/main to read added lines against"))
-    before = dict(os.environ)
+    else:
+        count = git_ok(root, "rev-list", "--count", "HEAD.." + base)
+        lacked = count.stdout.decode().strip() if count and count.returncode == 0 else ""
+        if lacked != "0":
+            rows.append(("unknown", "head: unknown - HEAD is behind origin/main by %s commit(s)" % lacked if lacked
+                         else "head: unknown - git cannot count the commits of origin/main that HEAD lacks"))
+    before, bytecode = dict(os.environ), sys.dont_write_bytecode
     try:
-        for name in ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH"):
+        sys.dont_write_bytecode = True  # a probe's late import writes no cache either
+        for name in ("BASE_SHA", "HEAD_SHA", "GITHUB_EVENT_PATH", "FACTS_REPO", "FACTS_FIXTURE", "GITHUB_REPOSITORY"):
             os.environ.pop(name, None)
+        os.environ["PR_BODY"] = ""  # set and empty: `aligned` reports its gap as a miss, not an unread body
         if base:
             os.environ["BASE_SHA"] = base
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
@@ -2764,6 +2786,7 @@ def main_strict(argv):
     finally:
         os.environ.clear()
         os.environ.update(before)
+        sys.dont_write_bytecode = bytecode
     for _, line in rows:
         print(line)
     misses = sum(1 for kind, _ in rows if kind == "miss")

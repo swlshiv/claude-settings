@@ -16,6 +16,7 @@ Lane 1, the command, is built. It never prints pass. Nothing can pass a strict r
 Limits of lane 1:
 
 - A hang in a probe other than `words` and `test-pick` stalls the command.
+- A hung git inside `words` also stalls it: `git` in `lint/check_glossary.py` takes no hang stop.
 - A child's `known exemption` text counts as a miss only where the supersede probe prints it.
 
 ## Picks
@@ -33,6 +34,9 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
 
 - Runs every probe in `GROUPS` except `scorecard`, plus `lint/find_copies.py`. `hooks` runs on the parent.
 - Sets its base from the child's origin/main. An uncommitted child tree is unknown.
+- A checkout that lacks commits of origin/main, behind or diverged, is unknown and names how many. One that is only ahead is judged as it is.
+- A missed group score with ungraded lines shows them under its group line. The group counts as one miss.
+- An `unread: N files` note of `words` is unknown.
 - Judges printed scores and item grades, never exit codes.
 - Passes: `in shape`, `pass`, `n/a`, `parent-covered`. Misses: `not rolled out`, `partial`, `out`, `gap`, `known gap`. Unknown: `unknown`, a crash, a probe's own hang stop, or no verdict.
 - `ci: n/a` for a repo with no workflow is a miss.
