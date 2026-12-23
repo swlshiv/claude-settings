@@ -1,0 +1,12 @@
+{
+ "id": "pr-5446-after-merge-leftovers",
+ "title": "Leftovers after the fourth review round was removed",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T16:15:40-06:00",
+ "why": "Stale text still names a removed review round.",
+ "note": "PR 5446 merged (8b9efe6a6e3). Relayed by the grants lane, unchecked. Prose judge: 0 stale, 3 unbacked (one at docs/concepts/review.md:3), 13 lines not judged. Where-else candidates: hooks/guard_review_log.py, merge/merge_pr_ledger.py, agents/reviewer.md, tests/guard/s43600-review-log.py, tests/guard/s43720-owner-model-word.py. From its fix checks: merge/test_merge.py near line 50 has an unused ruled_store import, and six comments still say 'fourth review pass'.",
+ "source": "Message from local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c to triage, 16:15 CST Dec 23."
+}
