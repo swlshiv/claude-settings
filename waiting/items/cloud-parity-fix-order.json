@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-23T00:08:13-06:00",
+  "context": "Goal: a cloud session works as well as a local one.\nProblem (money): should a test session run first, since it spends your usage and so needs your word?\nBased on (assumed): a read-only agent found four gaps on main that stop a cloud lane from finishing, from the cloud setup session's report.\nDeparts from: main \u2014 each option adds a plan that closes the cloud gaps.\nWaiting on: the start of the cloud fixes; the cloud setup session acts next.",
+  "home": "step cloud-lane-parity",
+  "id": "cloud-parity-fix-order",
+  "kind": "decision",
+  "n": 1284,
+  "options": [
+    {
+      "gain": "We fix what really breaks, including opening a pull request.",
+      "how": "One cloud session runs a whole lane on a throwaway draft pull request, then the fixes follow.",
+      "id": "test-first",
+      "key": "a",
+      "label": "Test first",
+      "lose": "Your usage is spent before any fix lands."
+    },
+    {
+      "gain": "Code lands sooner.",
+      "how": "A lane fixes ready marking and the queue clash check now, with no test run.",
+      "id": "fix-known",
+      "key": "b",
+      "label": "Fix known gaps",
+      "lose": "A cloud lane may still fail at opening its pull request."
+    },
+    {
+      "gain": "The most progress soonest.",
+      "how": "The test run and the two fixes start together.",
+      "id": "both",
+      "key": "c",
+      "label": "Both at once",
+      "lose": "The most usage, and a fix may miss what the test finds."
+    }
+  ],
+  "owner": "local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5",
+  "port": false,
+  "rank": 100,
+  "rankWhy": "Cloud lanes cannot finish their work until the gaps close.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Cloud gap order",
+  "shown": [
+    {
+      "id": "test-first",
+      "key": "a",
+      "label": "Test first"
+    },
+    {
+      "id": "fix-known",
+      "key": "b",
+      "label": "Fix known gaps"
+    },
+    {
+      "id": "both",
+      "key": "c",
+      "label": "Both at once"
+    }
+  ],
+  "status": "open",
+  "title": "How should the cloud gaps be fixed: test first, or fix now?",
+  "why": "A test shows which gaps really break before any work goes into them."
+}
