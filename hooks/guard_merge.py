@@ -646,7 +646,7 @@ def _gh_api_judged(args, loose: bool, segment: str, folder, call) -> str:
     else:
         why = _gh_draft_create(values, folder, call)
     if why and _gh_expansion(segment):   # a substitution with its own quotes and spaces is read as several words
-        why += "; put the value of a substitution or variable in a variable in an earlier call, or write it out"
+        why += "; write the value out, or put the text in a file and pass `-F body=@<file>`"
     return "api create, " + why if why else ""
 
 
