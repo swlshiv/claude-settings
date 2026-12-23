@@ -1273,10 +1273,10 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge_config:base_config: on origin/: merge.ignoreChecks must be a list": ("refusal-matches-rule", "the merge ignoreChecks on the base is not a list, and the stop names the field"),
     "merge_config:base_config: on origin/ has an unknown field": ("refusal-matches-rule", "the merge block on the base holds a field the tool does not read, and the stop names it"),
     "merge_config:base_job_caps: cannot read to look for .github/workflows": ("refusal-matches-rule", "the workflow folder on the base could not be listed, and the stop prints git's output"),
-    "merge:confirm: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
-    "merge:confirm: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that", 1),
-    "merge:confirm: unexpected after the claim was pushed":("refusal-matches-rule", "an error that is not a Stop hit the run after the claim, and the stop prints its name and text"),
-    "merge:confirm: unexpected after the claim was pushed: merge: the worktree is gone": ("refusal-matches-rule", "the same unexpected error with the worktree gone, so the claim stays on the branch"),
+    "merge_confirm:confirm: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
+    "merge_confirm:confirm: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that", 1),
+    "merge_confirm:confirm: unexpected after the claim was pushed":("refusal-matches-rule", "an error that is not a Stop hit the run after the claim, and the stop prints its name and text"),
+    "merge_confirm:confirm: unexpected after the claim was pushed: merge: the worktree is gone": ("refusal-matches-rule", "the same unexpected error with the worktree gone, so the claim stays on the branch"),
     "merge_after_land:ff_main: git fetch origin failed, so the local main": ("refusal-matches-rule", "git fetch failed, so the local main cannot be moved, and the stop prints git's output"),
     "merge:host_default_branch: network error from `gh api repos`": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop says to run again"),
     "merge:host_default_branch: the default branch cannot be read from gh": ("refusal-matches-rule", "gh could not give the default branch, and the stop prints the error"),
@@ -1288,8 +1288,8 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge:run_main: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
     "merge:run_main: git fetch origin failed": ("refusal-matches-rule", "git fetch failed, so the base cannot be read, and the stop prints git's output"),
     "merge_trees:add_worktree: cannot make the worktree": ("refusal-matches-rule", "git could not add the worktree, and the stop prints git's output"),
-    "merge:preview: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
-    "merge:prove: network error on the fetch of origin": ("refusal-matches-rule", "a network error hit the fetch of the base after its retries, and the claim stays on the branch"),
+    "merge_confirm:preview: the pull request is": ("refusal-matches-rule", "the pull request is closed or conflicting, and the stop names GitHub's state"),
+    "merge_confirm:prove: network error on the fetch of origin": ("refusal-matches-rule", "a network error hit the fetch of the base after its retries, and the claim stays on the branch"),
 }
 
 
@@ -1493,13 +1493,14 @@ def _locals(fdef, mod):
 
 def _caught_as_stop(node, name, mod):
     """True when the nearest `except` clause above `node`, in its own def, binds `name` and catches only Stop
-    classes, alone or in a tuple whose every member is a Stop class name. Another clause that binds the same name
+    classes, alone or in a tuple whose every member is a Stop class name, bare or read as `_m.<name>` in a family file. Another clause that binds the same name
     does not count: its exception is not a Stop."""
     cur = mod.parents.get(id(node))
     while cur is not None and not isinstance(cur, ast.FunctionDef):
         if isinstance(cur, ast.ExceptHandler) and cur.name == name:
             caught = cur.type.elts if isinstance(cur.type, ast.Tuple) else [cur.type]
-            return bool(caught) and all(isinstance(c, ast.Name) and c.id in mod.stops for c in caught)
+            return bool(caught) and all((isinstance(c, ast.Name) and c.id in mod.stops)
+                                        or (_is_family_attr(c) and c.attr in mod.stops) for c in caught)
         cur = mod.parents.get(id(cur))
     return False
 
@@ -3588,7 +3589,7 @@ class FamilyRebindTests(unittest.TestCase):
                                  "the family def and at the fail that prints it, as in one file")
 
     def test_a_nested_def_passed_to_a_family_def_is_read_at_its_own_calls(self):
-        # merge.py's confirm passes its nested fail to enqueue_step, which lives in the family file: the callee is the family def,
+        # confirm passes its nested fail to enqueue_step, which lives in another file: the callee is the family def,
         # so fail is no hidden helper, and its calls in merge.py are read with their text.
         rebind = '_q = load_family("merge/merge_queue.py")\nenqueue_step = _q.enqueue_step\n'
         src = body_src('    def fail(why):\n        raise Stop(why)\n    enqueue_step(b, fail)\n    fail("no cite")\n', rebind)
@@ -3636,6 +3637,20 @@ class FamilyRebindTests(unittest.TestCase):
         src = body_src('    push(b)\n', self.PUSH_REBIND) + "def other(push):\n    push(1)\n"
         self.assertEqual(self._statuses(merge=src, merge_heal=self.PUSH_FAMILY), {"merge:go": ["no cite"]},
                          "a parameter named like the rebind is not the family's helper")
+
+    # Named failure: confirm moved to a family file, where its `except _m.Stop as e` prints str(e) through its nested stop. The scan
+    # took only a bare class name there, so a stop that its origin had already cited read as unread.
+    CARRY_REBIND = '_cn = load_family("merge/merge_confirm.py")\nconfirm = _cn.confirm\n'
+    CARRY_FAMILY = ('def confirm(b):\n    def stop(why):\n        raise _m.Stop(why)\n    try:\n        pass\n'
+                    '    except %s as e:\n        stop(str(e))\n')
+
+    def test_a_stop_a_family_file_catches_through_m_is_carried(self):
+        for names, want in (("_m.Stop", "cited"), ("(_m.NetStop, _m.Dropped)", "cited"), ("_m.Unread", "not resolved"),
+                            ("(OSError, _m.Stop)", "not resolved"), ("subprocess.Stop", "not resolved")):
+            with self.subTest(names=names):
+                self.assertEqual(self._statuses(merge=body_src("    pass\n", self.CARRY_REBIND), merge_confirm=self.CARRY_FAMILY % names),
+                                 {"merge_confirm:confirm": [want]},
+                                 "`except _m.Stop` in a family file binds a Stop of merge.py, as a bare Stop does there, and no other class does")
 
 
 class RefusePrintTests(unittest.TestCase):
