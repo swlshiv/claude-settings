@@ -35,7 +35,7 @@ Each block writes a guard.log `block` line with the id `owner-wait`, apart from 
 
 It reads that one shape, since a wait on the owner is often true. A planner counted 12 hits of a narrower form in the final replies on the owner's Mac, 3 of them with nothing behind them; a refuter read those 3 and judged one the incident and at least one a true wait. The built check has not been measured. A false hit costs one rewrite that names the rule. Cost: a regex over the reply; on a hit, the turn's records and the rule files; no process or timer, and no write but the block line.
 
-Owner, 2026-12-23 01:02 CST, typed, on two gaps the check keeps: "because no part of this change needs your approval" is refused ("can ignroe this one"), and "devices" does not count as a stake, so such a claim is refused ("might not be worth fixing this one can drop"). Neither is to be fixed.
+Owner, 2026-12-23 01:02 CST, typed, on a gap the check keeps: "because no part of this change needs your approval" is refused ("can ignroe this one"). It is not to be fixed.
 
 Broader wording ("only you can", "outside my permissions") is not refused. It sends the Stop reply judge (`hooks/reply_judge.py`, decision `reply-judge-samples-never-refuses`), which only notes.
 
