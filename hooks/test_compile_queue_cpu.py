@@ -733,14 +733,18 @@ sys.exit(compile_queue.main(sys.argv[1:]))
 
 class CloudCpuWaitTest(CompileCpuCase):
     """A queued run in a cloud session waits for the CPU by the row load-per-cpu-cloud and takes no slot (owner, 00:09 CST Dec 23
-    2026; decision machine-load-brake). hooks/limits.json holds no cloud row yet, so a case injects one. The two env stand-ins are
-    emptied, so the run takes the brake's own reading and platform."""
+    2026; decision machine-load-brake). The mechanism cases inject a row of 3.0; the shipped cases read hooks/limits.json as it is,
+    at the owner's 4.0 (15:50 CST Dec 23 2026, "C then"). The two env stand-ins are emptied, so the run takes the brake's own
+    reading and platform."""
 
     def cloud_run(self, loads, cloud_row=True):
-        """-> (the process, whether the command ran), for a cloud run that reads `loads` in order."""
+        """-> (the process, whether the command ran), for a cloud run that reads `loads` in order. `cloud_row`: True injects the
+        3.0 row, False leaves no cloud row, "shipped" keeps the file's own."""
         with open(os.path.join(HERE, "limits.json"), encoding="utf-8") as handle:
-            rows = [row for row in json.load(handle)["rows"] if row.get("platform") != "cloud"]
-        if cloud_row:
+            rows = json.load(handle)["rows"]
+        if cloud_row != "shipped":
+            rows = [row for row in rows if row.get("platform") != "cloud"]
+        if cloud_row is True:
             darwin = next(row for row in rows if row["id"] == "load-per-cpu-darwin")
             rows.append(dict(darwin, id="load-per-cpu-cloud", platform="cloud", value=3.0))
         limits_file = os.path.join(self.config, "limits.json")
@@ -768,6 +772,15 @@ class CloudCpuWaitTest(CompileCpuCase):
         self.assertTrue(ran, "the command did not run after the load fell: %s" % proc.stderr.strip())
         fields = self.last_run("cloud wait")
         self.assertEqual((fields.get("kind"), fields.get("slot")), ("skip", "-"), "a cloud run took a slot: %s" % fields)
+
+    def test_a_cloud_run_waits_at_the_shipped_cloud_row(self):
+        proc, ran = self.cloud_run([16.0, 2.0], cloud_row="shipped")  # 4.0 per CPU, then 0.5
+        self.assertIn("waiting:", proc.stderr, "the cloud run did not wait at 4.0 per CPU, the shipped cloud row")
+        self.assert_exit(proc, 0)
+        self.assertTrue(ran, "the command did not run after the load fell: %s" % proc.stderr.strip())
+
+    def test_control_a_cloud_run_under_the_shipped_cloud_row_runs_at_once(self):
+        self.assert_ran_at_once(*self.cloud_run([15.6], cloud_row="shipped"))  # 3.9 per CPU
 
     def test_control_a_cloud_run_with_no_cloud_row_never_waits(self):
         self.assert_ran_at_once(*self.cloud_run([14.0, 2.0], cloud_row=False))
