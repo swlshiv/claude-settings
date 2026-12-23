@@ -775,6 +775,13 @@ class WholeWordNames(unittest.TestCase):
         _rows, table, _pattern = self.scan_of("x_%s = 1\n" % self.OLD)
         self.assertEqual(table, [], "a table name inside a longer identifier was a hit")
 
+    def test_name_in_the_generated_records_page_is_not_a_hit(self):
+        # A repo that still tracks the page CI writes (check.RECORDS_PAGE): its text comes from the records, which are scanned themselves.
+        text = "x = %s\n" % self.OLD
+        _rows, table, _pattern = check.scan(make_repo({GLOSSARY: retired_table([(self.OLD, self.NEW, "—")]),
+                                                       "lib/a.py": text, check.RECORDS_PAGE: text}))
+        self.assertEqual(table, [(self.OLD, "lib/a.py", 1)], "a table name in the generated records page was a hit, or the scan read no file")
+
 
 class InsideWordsAndPaths(unittest.TestCase):
     """A name written `(inside words)` is a hit inside a longer word, in text and in a path. A plain name with a space is a
