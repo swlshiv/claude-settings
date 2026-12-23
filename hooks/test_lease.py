@@ -2425,6 +2425,49 @@ class CompileDiskTest(CompileCase):
         self.assertFalse(os.path.exists(self.mark("U")), "the command ran on a full disk on the unread path")
 
 
+# The bodies below stand in, inside the queue's process, for what a busy runner can starve: the child's CPU and the time it needs to
+# print. bin/verdict's check still judges; only what it reads is supplied. STAND_IN_BODY replaces what load_verdict gives the queue.
+STAND_IN_BODY = ("import os, time\n"
+                 "_load = q._nowindow.load_verdict\n"
+                 "_looks = [0]\n"
+                 "def _sample(proc, cpu):\n"
+                 "    pid = str(proc.pid)\n"
+                 "    return {pid: [pid, '1', 'R', '0:00']}, {pid: cpu}\n"
+                 "%s"
+                 "def _stand_in():\n"
+                 "    verdict = _load()\n"
+                 "    _patch(verdict)\n"
+                 "    return verdict\n"
+                 "q._nowindow.load_verdict = _stand_in\n")
+# Each CPU sample reads one second more than the last. The third one, after the first comparison, opens the child's latch.
+CPU_ADVANCES_BODY = STAND_IN_BODY % ("def _patch(verdict):\n"
+                                     "    def sample(proc):\n"
+                                     "        _looks[0] += 1\n"
+                                     "        with open(%(looks)r, 'w') as handle:\n"
+                                     "            handle.write(str(_looks[0]))\n"
+                                     "        if _looks[0] == 3:\n"
+                                     "            open(%(latch)r, 'w').close()\n"
+                                     "        return _sample(proc, float(_looks[0]))\n"
+                                     "    verdict.hang_sample = sample\n")
+# The CPU reads flat, so only output can keep the child. Each of the first five looks asks the child for a line and waits for it
+# (at most 30 s) before the real check reads the output. The sixth opens the latch and judges nothing.
+LINE_PER_LOOK_BODY = STAND_IN_BODY % ("def _patch(verdict):\n"
+                                      "    real = verdict.hang_check\n"
+                                      "    def check(proc, out, state, hang, now):\n"
+                                      "        _looks[0] += 1\n"
+                                      "        if _looks[0] > 5:\n"
+                                      "            open(%(latch)r, 'w').close()\n"
+                                      "            return None\n"
+                                      "        size, end = os.fstat(out.fileno()).st_size, time.monotonic() + 30\n"
+                                      "        with open(%(asked)r, 'w') as handle:\n"
+                                      "            handle.write('x' * _looks[0])\n"
+                                      "        while os.fstat(out.fileno()).st_size == size and time.monotonic() < end:\n"
+                                      "            time.sleep(0.02)\n"
+                                      "        return real(proc, out, state, hang, now)\n"
+                                      "    verdict.hang_check = check\n"
+                                      "    verdict.hang_sample = lambda proc: _sample(proc, 0.0)\n")
+
+
 class CompileHangTest(CompileCase):
     """A queued child runs under the hang stop of hooks/_nowindow.py run_until_hang: no output and no CPU for the window ends its tree.
     The window is VERDICT_HANG_SECONDS (1 s here; the default is HANG_SECONDS_DEFAULT, and 0 is off). Each child writes its pid, and a
@@ -2442,11 +2485,11 @@ class CompileHangTest(CompileCase):
     def end_mark(self, label):
         return os.path.exists(os.path.join(self.base, label + ".end"))
 
-    def run_child(self, label, body, window):
+    def run_child(self, label, body, window, patch=""):
         self.need_queue()
         self.slots(1)
         env = {} if window is None else {"VERDICT_HANG_SECONDS": str(window)}
-        return self.finish(self.spawn(label, [], self.child_cmd(label, body), env=env, via="main"))
+        return self.finish(self.spawn(label, [], self.child_cmd(label, body), env=env, via="main", body=patch))
 
     def test_a_silent_child_is_stopped_with_a_hang_line_and_gives_the_slot_back(self):
         rc = self.run_child("S", "time.sleep(%d)" % self.LONG_S, self.WINDOW_S)
@@ -2461,10 +2504,19 @@ class CompileHangTest(CompileCase):
         self.assertEqual(self.finish(after), 0, "the slot was not given back after the hang stop: " + self.text("S-after"))
 
     def test_a_child_that_prints_is_not_stopped(self):
-        rc = self.run_child("P", "for i in range(8):\n    print('tick', i, flush=True)\n    time.sleep(0.4)", self.WINDOW_S)
+        asked, latch = os.path.join(self.base, "P.asked"), self.latch_path("P")
+        child = ("seen, end = '', time.monotonic() + 60\n"
+                 "while not os.path.exists(%r) and time.monotonic() < end:\n"
+                 "    want = open(%r).read() if os.path.exists(%r) else ''\n"
+                 "    if len(want) > len(seen):\n"
+                 "        seen = want\n"
+                 "        print('tick', seen, flush=True)\n"
+                 "    time.sleep(0.02)") % (latch, asked, asked)
+        rc = self.run_child("P", child, self.WINDOW_S, patch=LINE_PER_LOOK_BODY % {"latch": latch, "asked": asked})
+        self.assertTrue(os.path.exists(asked), "scope: the hang stop never looked at the run, so it judged nothing")
         self.assertEqual(rc, 0, "a child that prints was stopped: rc=%s %s" % (rc, self.text("P")))
         self.assertTrue(self.end_mark("P"), "the printing child did not run to its end")
-        self.assertIn("tick 7", self.text("P", "out"), "the child's output did not reach the run's stdout")
+        self.assertIn("tick xxxxx", self.text("P", "out"), "the child's output did not reach the run's stdout")
 
     @unittest.skipIf(os.name == "nt", "a non-blocking pipe is set with fcntl, a POSIX call")
     def test_a_non_blocking_pipe_read_slowly_gets_every_byte(self):
@@ -2496,9 +2548,16 @@ class CompileHangTest(CompileCase):
         self.assertEqual(rc, 0, "the run did not exit 0: rc=%s" % rc)
 
     def test_a_child_that_computes_is_not_stopped(self):
-        rc = self.run_child("C", "end = time.monotonic() + 3.5\nwhile time.monotonic() < end:\n    pass", self.WINDOW_S)
+        looks = os.path.join(self.base, "C.looks")
+        patch = CPU_ADVANCES_BODY % {"looks": looks, "latch": self.latch_path("C")}
+        self.need_queue()
+        self.slots(1)
+        run = self.spawn("C", [], self.latch_cmd("C"), env={"VERDICT_HANG_SECONDS": str(self.WINDOW_S)}, via="main", body=patch)
+        rc = self.finish(run)
+        self.assertTrue(os.path.exists(looks) and int(read_text(looks)) >= 2,
+                        "scope: the hang stop never compared two CPU samples, so it judged nothing")
         self.assertEqual(rc, 0, "a child that uses CPU was stopped: rc=%s %s" % (rc, self.text("C")))
-        self.assertTrue(self.end_mark("C"), "the computing child did not run to its end")
+        self.assertIn("C-end", self.events_list(), "the computing child did not run to its end")
 
     def test_a_zero_window_turns_the_stop_off(self):
         rc = self.run_child("Z", "time.sleep(3.5)", 0)
