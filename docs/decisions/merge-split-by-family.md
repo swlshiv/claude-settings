@@ -15,7 +15,7 @@ The lane reads the owner's items this way (lane's reading, 2026-12-16 19:48 CST)
 - The lane's design, not an owner ruling: split the merge tool into one flat module per family, `merge/merge_<family>.py`, beside `merge/merge.py`. `merge.py` stays the entry point and keeps every name that another file imports from it.
 - The first family is `lane_lint`: the code `lane_lint` calls, not a line span. Its body (lines 5260 to 5497) calls these 18 functions, defined between lines 4191 and 5242 of `merge.py`: `add_lane_lint_worktree`, `combine_hint`, `drop_worktree`, `lane_head_and_base`, `refuse_unstacked_head`, `is_unknown_reason`, `cross_measure`, `ci_job_run`, `carried_count`, `lane_changes_the_tool`, `tool_key`, `saved_pass_read`, `saved_pass_write`, `mutate_run_check`, `run_touched_tests`, `refuse_incomplete_tree`, `mergeable_into_branch`, `refuse_full_disk`. Across its body, `lane_lint` calls 39 module-level names. The other 21 sit outside that range: 16 functions (`sh`, `git`, `merge_dates`, `ancestor`, `say`, `head_claim`, `head_config_refusal`, `fetch_pr_head`, `open_named`, `reopen_dropped`, `draft_run_verdict` (line 7163 at commit 3a0b69b703; now in `merge/merge_ready_pass.py`), `lint_body` (line 5791 on main at commit e08a82e44b8; now in `merge/merge_review_read.py`), `hand_off_pass` (now there too), `default_branch`, `merge_reason`, `is_integration_pr`) and 5 classes (`Stop`, `Liftable`, `UnknownStop`, `LintFail`, `Host`). The first PR's own plan settles the exact set. A line span is wrong: the span 4191 to 6230 holds functions `lane_lint` never calls, such as `base_verdict` (about line 6175).
 - Later families are chosen by the lane that moves each one.
-- Each split PR moves one family's code. It also moves that family's tests that sit in other files, into `merge/test_merge_<family>.py`. `merge/test_lane_lint.py` stays in place: it already holds the `lane_lint` tests. The full merge suites in CI prove the move. The case count must not drop.
+- A split PR moves one or more families, each in its own commit. It also moves that family's tests that sit in other files, into `merge/test_merge_<family>.py`. `merge/test_lane_lint.py` keeps the shared base of the `lane_lint` tests; groups of its cases move to `merge/test_merge_lane_<group>.py`. The full merge suites in CI prove the move. The case count must not drop.
 - A family PR lands after the open PRs that edit its lines, or takes their changes by a plain merge of main. No rebase.
 - A moved module never does `import merge`. Under the guard, the loaded module is named `merge_tool`, so that import would load a second copy. No circular import: a moved module imports no module that imports it back.
 - A plain `import merge_x` fails where `merge/` is not on `sys.path`. `hooks/guard_merge.py` loads `merge.py` by file path, which puts nothing on `sys.path`. How a moved module reaches the names that stay in `merge.py`, and how `merge.py` loads a sibling, is settled per family in that family's PR. The helper `sibling_module(name)` already exists.
@@ -31,9 +31,11 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
 
 Departs from: the rule in "What it means" that a family's code and tests move whole. The ninth family moves 34 names and three test classes. Most reader tests followed later to `merge/test_merge_review_read.py`, and `ReviewLogDraws` to `merge/test_merge_review_log.py`; the classes that test `merge.py`'s own code stay in `merge/test_merge.py`. Windows time for the moved classes is unmeasured. The PR list and the release readers moved in the eleventh family.
 
-Departs from: the rule in "What it means" that a family's tests move with it. The tenth family, `Host`, keeps its tests in `merge/test_merge.py`, as the seventh family's did. They share `FakeHost` and `Env` there, and a new file would add Windows time.
+Departs from: the rule in "What it means" that a family's tests move with it. The tenth family, `Host`, moved without its tests. Five classes followed to `merge/test_merge_host.py` and four to `merge/test_merge_head_runs.py`. `GhHalf` stays in `merge/test_merge.py`, because other classes borrow its helpers.
 
 Departs from: the rule in "What it means" that a family's tests move with it. The eleventh family moved without its tests; `ReviewedList`, `ReleaseCheck` and `ReviewedRoots` followed to `merge/test_merge_pr_ledger.py`. `UnparsedRecordStanding` stays in `merge/test_merge.py`, because the code it tests has not moved. `ReviewedRoots` tests `reviewed_roots`, which stays in `merge/merge.py`.
+
+Departs from: the rule in "What it means" that a family's tests move with it. The after-land, trees and freeze families moved without their tests. Some of the heal family's tests moved with other classes: `RecordsRebuild` to `merge/test_merge_records.py`, and `TwoStepConfirm` to `merge/test_merge_claim.py`. `StaleMergeTrees` and `AfterMergeLock` stay in `merge/test_merge.py`.
 
 ## Why flat
 
@@ -64,7 +66,16 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
 - Built in this PR (its number is set at merge): the twelfth family, the merge lock (17 names: the lock ref, its holder and the `GitLock` and `GhLock` backends), in `merge/merge_lock.py`, loaded as `_lk`, with its tests in `merge/test_merge_lock.py`. `LockHolder` and `SignalReleasesLock` stay in `merge/test_merge.py`.
 - The owner asked for the split. The flat layout is the lane's pick, not an owner ruling.
 - Built: the cloud allow and repo merge rule tests (`ShellScan`, `CloudAllow`, `RepoMergeRules`) moved to `merge/test_cloud_allow.py`. No code moved.
-- Next: the rest of `merge/merge.py` and `merge/test_merge.py`, one PR per family.
+- Built in PR 5473, seven families, each loaded by `merge.py` under its handle:
+  - `merge/merge_after_land.py`, `_al`, 13 names: the acts after a merge lands.
+  - `merge/merge_net.py`, `_nt`, 25 names: the calls to GitHub, their retries and the App token. Tests: `merge/test_merge_net.py`.
+  - `merge/merge_heal.py`, `_hl`, 11 names: whether a head merges cleanly with main, the push and revert of a claim, and the proven head.
+  - `merge/merge_trees.py`, `_tr`, 16 names: the temporary work trees and run folders. `open_worktree` stays in `merge.py`.
+  - `merge/merge_records.py`, `_rc`, 14 names: the record claim and its commit. Tests: `merge/test_merge_records.py` and `merge/test_merge_claim.py`.
+  - `merge/merge_config.py`, `_cf`, 17 names: the config and the job limits read from the base. Tests: `merge/test_merge_config.py`.
+  - `merge/merge_freeze.py`, `_fz`, 10 names: the freeze lines and the replaced pull requests. Its tests stay in their files.
+- Built in PR 5473, tests with no new code family: `merge/test_merge_host.py` and `merge/test_merge_head_runs.py`; `CloudProxy`, `Race` and `Unlock` joined `merge/test_merge_lock.py`; `merge/test_merge_lane_touched.py`, `merge/test_merge_lane_tree.py` and `merge/test_merge_lane_ready_checks.py` left `merge/test_lane_lint.py`. Windows time of the new files is unmeasured. On Windows, the claim, net, config and host files, and the `Race`, `CloudProxy` and `Unlock` cases in the lock file, also run in the merge queue, which they did not do before; the added queue time is unmeasured.
+- Next, in this order: the role code with its tests and the lane mutate, resume and pass tests; then the arguments, the review-record tests and the confirm code. `combine_hint` and `run_main` stay in `merge/merge.py`.
 
 ## Related
 

@@ -298,11 +298,13 @@ Under a merge_queue rule on the base (Host.queue_rule, read under every merge.re
 An enqueue holds the merge lock for one span (confirm): the queue-entry read (Host.queue_entries), the `git merge-tree` of the head with each entry's head and the read of the guard test section numbers the head and each entry add (queue_clash) and the enqueue call; the fetch of the branch heads runs before the take. The record claim, its push, prove and every wait for a pushed head run unlocked: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the span (take_merge_lock, patient). confirm refuses on a conflict, naming the entry and files, on a section number that the head and an entry ahead both add, naming the number, both files, the entry and the next free number (SECTION_CLASH_CITE), and on a failed read: the queue, a head the clone lacks, a merge-tree with no answer or a section read (READ_CITE). A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
 import collections  # noqa: F401  read only by merge/merge_ready_pass.py, as _m.collections
-import argparse, concurrent.futures,contextlib,datetime, fnmatch, functools, importlib.util,io, json, math, os, pathlib, re, shlex, shutil, posixpath, subprocess, sys, tempfile, threading, time, uuid
+import argparse, concurrent.futures,contextlib,datetime, functools, importlib.util,io, json, os, pathlib, re, shlex, shutil, posixpath, subprocess, sys, tempfile, threading, time, uuid
 import signal, socket  # noqa: F401  the lock family reads both through its view of this copy (merge/merge_lock.py)
 import calendar, email.utils, urllib.parse  # noqa: F401 (only merge_host.py reads them, as _m.<name>)
 import ast, hashlib, inspect  # noqa: F401  read only by merge/merge_lane_lint.py, as _m.ast, _m.hashlib and _m.inspect: every name that file reads is read from here
+import math  # noqa: F401  read only by merge/merge_net.py, as _m.math
 import heapq  # noqa: F401  read only by merge/merge_main_run.py, as _m.heapq
+import fnmatch  # noqa: F401  read only by merge/merge_records.py, as _m.fnmatch
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
 try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
@@ -330,7 +332,7 @@ from own_session import own_session_link  # noqa: E402  the one reader of a body
 import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.py); the gh shim reads it too
 from gh_app import APP_TOKEN_FLOOR, net_method  # noqa: E402,F401
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
-import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
+import stale_cites  # noqa: E402,F401  read by merge/merge_freeze.py as _m.stale_cites; the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
 from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402,F401  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels in merge/merge_audit_prs.py read it
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 import pin_files  # noqa: E402,F401  the one home of the files the ste-lint pin hashes (hooks/pin_files.py); read by merge/merge_lane_lint.py as _m.pin_files
@@ -599,61 +601,8 @@ NET_ERROR = re.compile(r"(?:^|: )(?:(?:Post|Get|Put|Patch|Delete|Head) \x22https
                        r"schannel|unable to access '[^']*': .*\bSSL\b|GnuTLS|timed out|context deadline exceeded|Recv failure|the remote end hung up|early EOF|RPC failed|returned error: 5\d\d|"
                        r"HTTP/2 stream|Empty reply from server|Failed sending data)"
                        r"|^ssh: (?:connect to host|Could not resolve hostname)|^kex_exchange_identification\b|^unexpected end of JSON input", re.I | re.M)
-# `gh api` on a 5xx prints the body to stdout with no newline, then its own line to stderr. Measured with gh 2.98.0:
-# `{"message": "Server Error"}gh: Server Error (HTTP 502)` and `<html>...</html>gh: HTTP 502`. That line ends the output.
-GH_API_TAIL = re.compile(r"gh: (?:[^\n]*\()?HTTP (?:5\d\d|429)\)?\s*\Z|" + _RATE_API_TAIL, re.I)
-
-NOT_FOUND = re.compile(r"\(HTTP 404\)|^HTTP/\d(?:\.\d)? 404\b", re.M)  # gh's error line, or a `-i` status line, for a repo the token cannot see
-AUTH_REJECTED = re.compile(r"\(HTTP 401\)|^HTTP/\d(?:\.\d)? 401\b", re.M)  # gh's error line, or the status line of a `-i` reply, for a rejected token
-
-def is_net(c, out):
-    """A failed call whose output is a network error line. JSON is gh's answer (a check named EOF), not its error line,
-    unless gh's own 5xx line ends it."""
-    return bool(c and (GH_API_TAIL.search(out) or (NET_ERROR.search(out) and not out.lstrip().startswith(("[", "{")))))
-
-_HEAD_BLOCK = re.compile(r"HTTP/\d(?:\.\d)? \d{3}\b[^\n]*(?:\n(.*?\r?\n)?\r?\n|\n?.*\Z)", re.S)  # what `gh api -i` prints first: the status line, the headers, a blank line. An empty body leaves no blank line: the block then runs to the end
-
-def split_headers(out):
-    """-> (headers, body). A reply that starts with a status line has a header block: its names are lower case in `headers`, and `body` has no block.
-    A header-like line anywhere else is text, and the body is the whole reply."""
-    m = _HEAD_BLOCK.match(out)
-    if not m:
-        return {}, out
-    pairs = (line.partition(":") for line in m.group(0).splitlines()[1:])
-    return {k.strip().lower(): v.strip() for k, sep, v in pairs if sep}, out[m.end():]
-
-_ROUTE_REPO = re.compile(r"^repos/(?:\{owner\}/\{repo\}|[^/]+/[^/]+)/?")
-_ROUTE_SHA = re.compile(r"\b[0-9a-f]{40}\b")
-_ROUTE_NUM = re.compile(r"(?<![\w{])\d+(?![\w}])")
-
-def route_template(path):
-    """-> the route of a `gh api` path without its repo, a number as {n} and a full sha as {sha}: the key the per-route call counts use (`pulls/7/files` -> `pulls/{n}/files`)."""
-    rel = _ROUTE_REPO.sub("", path)
-    return _ROUTE_NUM.sub("{n}", _ROUTE_SHA.sub("{sha}", rel)) or "(repo)"
-
-HOSTS_MADE = []  # every real Host this run made (Host.__init__), so route_cost_line reads their counts once at the end
 
 QUEUE_COMMENT_DAYS = 7  # time-pinned-ok: the window only sets how far back the advisory queue hint reads, and no merge check reads it; the queue hint reads no review record or lint comment older than this (comment_floor)
-
-def route_cost_line(hosts):
-    """-> one line, `merge: gh calls N (owner A, App B; owner by phase: <name> k, ..., none j): <method> <route>: <count>, ...`, summed over `hosts`; None when no call was made.
-    The routes and the phases are biggest first, and `none` (the owner's calls made outside any timed_phase) ends the phase list, with a 0 when it has none. A refused App read that
-    went again as the owner is one App call and one owner call. Printed once at the run's end by main (decision gh-api-budget, attribution)."""
-    totals, app, phases = {}, 0, {}
-    for h in hosts:
-        for key, count in getattr(h, "route_counts", {}).items():
-            totals[key] = totals.get(key, 0) + count
-        app += getattr(h, "app_calls", 0)
-        for name, count in getattr(h, "phase_counts", {}).items():
-            phases[name] = phases.get(name, 0) + count
-    if not totals:
-        return None
-    total = sum(totals.values())
-    ranked = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
-    named = sorted(phases.items(), key=lambda kv: (-kv[1], kv[0]))
-    owner = total - app
-    by_phase = ", ".join([f"{name} {count}" for name, count in named] + [f"none {owner - sum(phases.values())}"])
-    return f"merge: gh calls {total} (owner {owner}, App {app}; owner by phase: {by_phase}): " + ", ".join(f"{method} {route}: {count}" for (method, route), count in ranked)
 
 def comment_floor(h, pulls, now):
     """-> the `since` of reviewed_read's one repo-wide comment read: the oldest open pull request's creation. When host `h` carries a `hint_days` window (combine_hint sets it for the queue hint), the newer of that and `now` minus the window, so one old open pull request does not
@@ -684,60 +633,6 @@ def bulk_reads(h):
         yield h
     finally:
         h.bulk_mode = before
-
-def has_next_link(link):
-    """True when a `Link` header value has an entry whose rel is next. Only the relation counts: the entry's URL is never read."""
-    return any(re.search(r'\brel="?(?:[^";,]*\s)?next\b', entry) for entry in re.findall(r"<[^<>]*>([^<]*)", link or ""))
-
-def _seconds(value):
-    """A header value as whole seconds, or None when it is not a number."""
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-def rate_wait(headers, n, now):
-    """Whole seconds to wait before retry n of a rate limit. `Retry-After` always counts. `X-Ratelimit-Reset` (an epoch) counts only while
-    `X-Ratelimit-Remaining` is 0, as GitHub documents. A header that is missing, unreadable or not in the future gives the ladder rung. Capped at the last rung."""
-    after = _seconds(headers.get("retry-after"))
-    reset = _seconds(headers.get("x-ratelimit-reset"))
-    if after is None or after <= 0:
-        after = reset - now if reset is not None and headers.get("x-ratelimit-remaining") == "0" else 0
-    return min(math.ceil(after) if after > 0 else RATE_LADDER[min(n, len(RATE_LADDER)) - 1], RATE_LADDER[-1])  # whole seconds, rounded up
-
-def retry_net(call, pause, retries=NET_RETRIES, what="the call", now=time.time, before_wait=None, method="GET", idempotent=False, landed=None, final=None):
-    """-> (code, output, retries used). `final()` true after a call: that reply stands, with no wait and no retry. The output has no `gh api -i` header block. Runs `call` again after `pause(wait)` while it fails with a network
-    error, up to `retries` times. The wait is NET_PAUSE, or on a rate limit rate_wait(). Before a rate wait it prints one line that names `what`.
-    A 5xx or network error may come after the call ran, so it is resent only when `method` is GET or HEAD, or the caller says `idempotent`
-    (a resend is harmless by design, said in a comment at the call). A rate limit refused the call before it ran, so any method retries it.
-    Any other write may have landed, so `landed()` is asked first (decision standing-merge-grant: check, then retry): True returns (0, "", retries) with no resend,
-    False resends, and None (the check could not tell) stops with the failed reply. A write with no `landed` is sent once.
-    `before_wait(wait)` runs before each rate wait. It extends the merge lock past the wait, or raises NetStop: then the call stops in place of the wait."""
-    n = 0
-    while True:
-        c, out = call()
-        headers, out = split_headers(out)
-        if n >= retries or (final and final()) or not is_net(c, out):
-            return c, out, n
-        rate = bool(RATE_LIMIT.search(out))
-        if not rate and not idempotent and method.upper() not in ("GET", "HEAD"):
-            did = landed() if landed else None
-            if did is None:
-                return c, out, n
-            if did:
-                return 0, "", n
-        n += 1
-        if not rate:
-            pause(NET_PAUSE)
-            continue
-        wait = rate_wait(headers, n, now())
-        if before_wait:
-            try:
-                before_wait(wait)
-            except NetStop as e:
-                raise NetStop(f"{what} hit a GitHub rate limit, and the wait of {wait} s needs the merge lock extended first {LOCK_CITE}. {e}\n{out}") from None
-        say(f"merge: {what} hit a GitHub rate limit; waiting {wait} s, then retry {n} of {retries}.")
-        pause(wait)
 
 UNDO_MEMO = {}
 UNDO_FLAG, RED_FLAG = "--undo-check-unknown-ok", "--base-red-ok"  # the reason flags: Claude may type each with a reason (decisions silent-undo-check-design, no-merge-onto-red-main)
@@ -1049,193 +944,11 @@ def sort_status_pointer(c, notes):
     if label or body.splitlines()[:1] == [REPLACED_MARKER]:
         notes.setdefault(int(m.group(1)), []).append(label)
 
-# The GitHub App that reads for the tool (decision gh-api-budget): its installation token has a budget of its own, so the allowlisted reads draw nothing
-# from the owner's.
-APP_CITE = "(decision gh-api-budget, an allowlisted read uses the App's token and budget)"
 APP_READS = False  # main() alone turns it on, for its run: a hook or a script that loads this file mints nothing
-APP_ROUTES = re.compile(r"pulls|pulls/\d+/files|issues/comments|issues/\d+/events|commits/[^/]+(?:/(?:check-runs|status|pulls))?|compare/.+|actions/runs")  # fullmatch of a route under the repo; never pulls/{n}
-APP_REFUSED = re.compile(r"HTTP/\d(?:\.\d)? (401|403|429)\b")  # .match: the status line of a `-i` reply
-_APP_TOKENS = {}  # App folder -> (token, expires epoch), or None after a failed mint, which is not tried again
-_APP_LOCK = threading.Lock()  # reads in threads share one mint
-
-def reset_app_state():
-    """Forget the minted tokens and the failed mints. Nothing else from the App folder is kept: app.json is read at each use."""
-    _APP_TOKENS.clear()
-
-def mint_app_token(app_id, installation_id, key_path):
-    """-> (token, expires epoch) of a new installation token (gh_app.mint_app_token), with openssl run through sh so its timeout holds."""
-    return gh_app.mint_app_token(app_id, installation_id, key_path, sign=sh, agent="claude-merge")
-
-def app_token(host, rel):
-    """-> the App's token for a GET of route `rel` by `host`, or None when the read goes with the owner's login. The App folder is CLAUDE_MERGE_APP_DIR,
-    else ~/.config/claude-merge-app: with no key.pem or app.json there, None and no line. A failed mint prints one line."""
-    if not APP_READS or _READ_DEADLINE is not None or not APP_ROUTES.fullmatch(rel):
-        return None
-    folder = os.environ.get("CLAUDE_MERGE_APP_DIR") or os.path.join(os.path.expanduser("~"), ".config", "claude-merge-app")
-    files = gh_app.app_files(folder)
-    if not files:
-        return None
-    key, config = files
-    with _APP_LOCK:
-        held = _APP_TOKENS.get(folder, ())
-        if held is None:
-            return None
-        try:
-            app = gh_app.read_app_json(config)
-            repo = host.named_repo()
-            if not repo or not gh_app.lists_repo(app, repo):
-                return None
-            if not held or held[1] - time.time() < APP_TOKEN_FLOOR:
-                held = _APP_TOKENS[folder] = mint_app_token(app["app_id"], app["installation_id"], key)
-        except Exception as e:  # the App only saves budget, so no fault of it stops a read
-            _APP_TOKENS[folder] = None
-            print(f"merge: the App token could not be made ({type(e).__name__}: {' '.join(str(e).split())[:200]}), so this run reads with the owner's login {APP_CITE}.", file=sys.stderr)
-            return None
-    return held[0]
-
-def drop_app_token(token):
-    """Forget a token GitHub answered 401, so the next App read mints again."""
-    with _APP_LOCK:
-        for folder, held in list(_APP_TOKENS.items()):
-            if held and held[0] == token:
-                del _APP_TOKENS[folder]
 
 # ------------------------------------------------------------------ git steps
 
 DEFAULT_CONFIG = ".github/stamp.json"  # the stamp config path, relative to the repo root: --config's default
-
-def node_stamp(wt, cfgrel, mode, base):  # cfgrel: relative to wt, or absolute
-    # GITHUB_REF and GITHUB_BASE_REF name the runner's checkout, not this worktree. stamp would read them as the worktree's branch.
-    env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_REF", "GITHUB_BASE_REF")}
-    return sh(["node", STAMP, f"--{mode}", "--base", base, "--config", os.path.join(wt, cfgrel), "--root", wt], env=env)
-
-def stamp_stop(what, out):
-    """One line for a stamp.mjs failure: the reason, and the file that keeps the full output. Never a stack trace."""
-    fd, log = tempfile.mkstemp(prefix="merge-stamp-", suffix=".log")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(out)
-    lines = [l.strip() for l in out.splitlines() if l.strip()]
-    errs = [l for l in lines if re.match(r"(\w*Error|UNKNOWN|stamp)\b", l)]
-    reason = errs[-1] if errs else lines[0] if lines else "no output"
-    return Stop(f"{what}: {reason} (full output: {log})")
-
-def base_stamp(wt, cfgrel, base_ref):
-    """-> (text, kinds) of the stamp config as the base branch holds it, never the pull request's tree (ios-adblock #28);
-    (None, None) when the base has no config or no stamp kinds. The one read of it: base_stamp_config and claim_only call it."""
-    c, listed = git(wt, "ls-tree", "--name-only", base_ref, "--", cfgrel)
-    if c:  # an unreadable base is not an absent file
-        raise Unread(f"cannot read {base_ref} to look for {cfgrel} {STAMP_CFG_CITE}: {listed}")
-    if not listed:
-        return None, None
-    try:
-        c, text = git(wt, "show", f"{base_ref}:{cfgrel}")
-        if c:
-            raise Unread(f"cannot read {cfgrel} on {base_ref} {STAMP_CFG_CITE}: {text}")
-        kinds = json.loads(text).get("kinds")
-    except (ValueError, AttributeError) as e:
-        raise Stop(f"cannot read the config {cfgrel} on {base_ref} {STAMP_CFG_CITE}: {e}")
-    return (text, kinds) if kinds else (None, None)
-
-def base_stamp_config(wt, tmp, cfgrel, base_ref):
-    """The stamp config of base_stamp as a file path outside the worktree, or None when the base has no config or no stamp kinds."""
-    text, kinds = base_stamp(wt, cfgrel, base_ref)
-    if not kinds:
-        return None
-    path = os.path.join(tmp, "base-stamp.json")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
-    return path
-
-def head_claim(wt, rev="HEAD"):
-    """The Record-claim ids on the last commit of `rev` (HEAD by default), or ''."""
-    return git(wt, "log", "-1", "--format=%(trailers:key=Record-claim,valueonly)", rev)[1].strip()
-
-def claim_only(root, cfgrel, base, linted, live):
-    """True when `linted` is an ancestor of `live` and each commit after it is a claim. A claim has one parent, a Record-claim
-    trailer (head_claim), and only record files touched; a record file is a direct child of a stamp kind's folder that matches its filePattern, or the
-    records page. Any other commit is False, and so is every claim when the base holds no stamp kinds. Any other read that fails is False. Commits come
-    from the clone, so the caller fetches the branch first."""
-    try:
-        _, kinds = base_stamp(root, cfgrel, f"origin/{base}")
-    except Stop:
-        return False
-    kinds = kinds or []  # a base with no stamp kinds claims nothing
-    if git(root, "merge-base", "--is-ancestor", linted, live)[0]:
-        return False
-    c, rows = git(root, "rev-list", "--parents", f"{linted}..{live}")
-    if c or not rows.strip():
-        return False
-
-    def is_record(path):
-        folder, _, name = path.rpartition("/")
-        return path == RECORDS_PAGE or any(folder == k.get("folder") and fnmatch.fnmatch(name, k.get("filePattern", "*.md")) for k in kinds)
-    for row in rows.splitlines():
-        sha, *parents = row.split()
-        c, files = git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", sha)
-        if not kinds or len(parents) != 1 or c or not head_claim(root, sha) or not all(is_record(f) for f in files.splitlines()):  # no kinds: no claim to carry
-            return False
-    return True
-
-_CLAIM_COMMAND = "node actions/stamp/" + os.path.basename(STAMP) + " --claim"  # the claim's command, as node_stamp starts it; glossary-ok: STAMP is the existing constant for the tool path
-VERIFIED_CLAIM = f"Verified: {_CLAIM_COMMAND} -> exited 0"  # do_claim ran before the commit, and raises Stop on a nonzero exit
-
-def head_under_claims(wt, cfgrel, base, sha):
-    """The commit under the claim commits at the top of `sha`, or `sha` itself when none is there. A claim commit is claim_only's: one
-    parent, a Record-claim trailer, record files alone. The second confirm of a claim reads a head one claim above the one a cited run was made on."""
-    while True:
-        if not head_claim(wt, sha):
-            return sha
-        c, row = git(wt, "rev-list", "--parents", "-n", "1", sha)
-        parts = row.split()
-        if c or len(parts) != 2 or not claim_only(wt, cfgrel, base, parts[1], sha):
-            return sha
-        sha = parts[1]
-
-def claim_under_head(wt, base_ref):
-    """The sha of a claim this branch holds below its head (a merge commit sits on it), or None. A claim a later revert undid is not held."""
-    c, out = git(wt, "log", "--format=%H%x09%s%x09%(trailers:key=Record-claim,valueonly,separator=%x2C)", f"{base_ref}..HEAD")
-    for line in out.splitlines() if not c else ():
-        sha, subject, ids = (line.split("\t") + ["", ""])[:3]
-        if subject.startswith('Revert "Claim record numbers"'):
-            return None
-        if ids.strip():
-            return sha
-    return None
-
-def own_claim(wt, cfgrel, base):
-    """The trailer ids when HEAD is this tool's claim and each number is still free, else None."""
-    ids = head_claim(wt)
-    if not ids or not cfgrel:
-        return None
-    c, out = node_stamp(wt, cfgrel, "check", base)
-    return None if c or "UNKNOWN:" in out else ids  # UNKNOWN is a failure: it exits 0 outside Actions
-
-def do_claim(wt, cfgrel, base):
-    """Run the claim in the worktree. -> the Record-claim line, or None when nothing was claimed.
-
-    sh() joins stdout+stderr (see sh() above), so a regenerate step's npm warn/notice lines on
-    stderr can land after the trailer. Scan every line for the one starting "Record-claim: "
-    instead of assuming it is the last line. Two such lines is a signal we don't understand: refuse
-    rather than guess which one is real."""
-    c, out = node_stamp(wt, cfgrel, "claim", base)
-    if c:
-        raise stamp_stop("the claim was refused. Nothing is on origin " + STAMP_RUN_CITE, out)
-    claims = [l for l in out.splitlines() if l.startswith("Record-claim: ")]
-    if len(claims) > 1:
-        raise Stop("the claim printed more than one Record-claim line. Refusing to guess which is real. " + STAMP_RUN_CITE + "\n" + out)
-    return claims[0] if claims else None
-
-def identity(wt):
-    return [] if git(wt, "config", "user.email")[1] and git(wt, "config", "user.name")[1] else ["-c", "user.name=merge", "-c", "user.email=merge@localhost"]  # a runner has no identity
-
-def commit_claim(wt, trailer):
-    """One commit for the claim do_claim left in the worktree. -> its sha."""
-    git(wt, "add", "-A")
-    # One last paragraph holds each trailer, so git reads Record-claim beside the Verified line (lint/check_red_run.py).
-    c, out = git(wt, *identity(wt), "commit", "-q", "-m", "Claim record numbers", "-m", trailer + "\n" + VERIFIED_CLAIM)
-    if c:
-        raise Stop("cannot commit the claim " + STAMP_RUN_CITE + ": " + out)
-    return git(wt, "rev-parse", "HEAD")[1]
 
 CI_JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ci-job")  # the lint steps of a job, read from the workflow; the tool brings it
 VERDICT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "verdict")  # the tool's own verdict, which stops a silent touched test (hang stop); never the lane's copy, so a lane cannot switch off its own stop
@@ -1276,210 +989,6 @@ def draft_idle(host):
     return idle_prs_module().sweep(host, say, (Stop, OSError), DRAFT_ROUTES)
 
 DRAFT_SKIP_CHECK = REQUIRED_CHECK  # the one required check a draft run may skip (actions/all-jobs-passed; here only on a base with no merge queue): its skip means no run has proved the head, not green
-
-def merge_read(wt, base_ref, sha):
-    """-> (state, files) of the merge of `sha` into the tip of `base_ref` (merge_tree): "clean", "conflict" with its paths, or "unknown" with one
-    line of why. A conflict that names no path is unknown, as is any error of the read: nothing is a refusal that was not read."""
-    try:
-        state, _tree, files = merge_tree(wt, base_ref, sha)
-    except Exception as e:  # a merge-tree that cannot start or finish is a read that could not run, whatever its class
-        return "unknown", [f"the merge-tree read failed ({type(e).__name__}: {' '.join(str(e).split())[:200]})"]
-    if state == "conflict" and not files:
-        return "unknown", ["git merge-tree exited 1 and named no conflicted path"]
-    return state, files
-
-def holds_base(wt, base_ref, sha, raise_unread=False):
-    """Rule M3 (decision merge-needs-current-base): a green head merges when it merges cleanly with the tip of `base_ref`, so it need not hold
-    the tip. -> (None, None) when sha holds the tip; (None, why) when it does not but merge-tree reads the merge as clean; else (why not, None).
-    The checks ran on sha, so a sha that lacks the tip was tested against an older base; a clean merge is the proof that the tip adds no clash.
-    raise_unread: a read that could not run raises Unread with the same text, for a caller that keeps a claim on it."""
-    held, cause = ancestry(wt, base_ref, sha)
-    if held:
-        return None, None
-    base = base_ref.split("/", 1)[-1]
-    if held is None:
-        text = f"cannot read whether {sha[:9]} holds {base_ref}, so the run cannot be proved current: {cause}. {BASE_CITE}"
-    else:
-        c, tip = git(wt, "rev-parse", base_ref)  # the one commit the merge is read against
-        if c:
-            state, files, tip = "unknown", [f"cannot read {base_ref}: {' '.join(tip.split())[:200]}"], base_ref
-        else:
-            state, files = merge_read(wt, tip, sha)
-        if state == "clean":
-            return None, f"{base_ref} has commits {sha[:9]} lacks, and the merge of the two is clean"
-        if state == "conflict":
-            try:
-                kept = set(files) <= set(off_main_pages(wt, base_ref))
-            except Stop:
-                kept = False
-            return (f"{sha[:9]} does not hold {base_ref} at {tip[:9]}, and the merge of the two conflicts in {', '.join(files[:5])}"
-                    f"{' and more' if len(files) > 5 else ''}. Merge {base} into the branch, push, and run again. "
-                    f"{('Settle each conflict by `git rm ' + ' '.join(files) + '`: the .gitignore of ' + base_ref + ' lists those pages and ' + base_ref + ' holds none. ') if kept else ''}{BASE_CITE}"), None
-        text = f"cannot read whether {sha[:9]} merges cleanly with {base_ref} at {tip[:9]}, so the result is unknown: {files[0]}. {BASE_CITE}"
-    if raise_unread:
-        raise Unread(text)
-    return text, None
-
-def off_main_pages(wt, base_ref):
-    """-> the pages of `RECORDS_PAGE` and `CATALOG_PAGE` that the root .gitignore at the tip of `base_ref` lists and the tip lacks: CI writes them to the branch `pages`, so a head
-    must not hold one (the one reader of the line rule is hook_catalog `gitignore_lists`). [] when the tip has no .gitignore. A read that fails raises UnknownStop, never [].
-    Cost: one `git ls-tree`, and one `git show` when the tip has a .gitignore."""
-    pages = (RECORDS_PAGE, CATALOG_PAGE)
-    c, names = git(wt, "ls-tree", "--name-only", base_ref, "--", ".gitignore", *pages)
-    if c:
-        raise UnknownStop(f"cannot read which pages {base_ref} holds, so the pages it keeps off main are unknown {UNKNOWN_CITE}: {' '.join(names.split())[:200]}")
-    held = names.split()
-    if ".gitignore" not in held:
-        return []
-    c, text = git(wt, "show", f"{base_ref}:.gitignore")
-    if c:
-        raise UnknownStop(f"cannot read the .gitignore of {base_ref}, so the pages it keeps off main are unknown {UNKNOWN_CITE}: {' '.join(text.split())[:200]}")
-    return [p for p in pages if p not in held and gitignore_lists(text, p)]
-
-def push_branch(wt, branch, lease=None, cite="", source="HEAD"):
-    """A plain push of `source` (HEAD by default; lane_lint passes its merge commit, which `wt` holds as an object). Never force: a moved branch refuses it, and nothing reaches origin.
-    `lease`, a sha, makes it a force-with-lease push that lands only while origin still holds that sha: a batch rebuild is the one caller. `cite` ends the stop's text: that caller passes its own."""
-    c, out = git(wt, "push", "-q", *([f"--force-with-lease=refs/heads/{branch}:{lease}"] if lease else []), "origin", f"{source}:refs/heads/{branch}")
-    if c:
-        raise Stop(f"the push of {branch} was refused. Nothing is on origin from this run. Run again.{' ' + cite if cite else ''}\n{out}")
-
-def origin_head(root, branch):
-    return git(root, "ls-remote", "origin", f"refs/heads/{branch}")[1].split("\t")[0]
-
-def revert_claim(root, wt, branch, claim_sha):
-    """Revert only while the origin head is the claim commit. Else the claim commit can be gone."""
-    if origin_head(root, branch) != claim_sha:
-        say(f"merge: origin {branch} is not the claim commit {claim_sha[:9]}. Nothing reverted. Run again.")
-        return False
-    cmd = f"git fetch origin {branch} && git checkout {branch} && git revert --no-edit {claim_sha} && git push origin {branch}"
-    c, out = git(wt, "revert", "--no-edit", claim_sha)
-    if not c:
-        c, out = git(wt, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
-    if c:
-        say(f"merge: the revert was refused. The claim stays on {branch}. Run:\n  {cmd}\n{out}")
-        return False
-    say(f"merge: claim {claim_sha[:9]} reverted on {branch}.")
-    return True
-
-def holder(root, branch):
-    path = None
-    for line in git(root, "worktree", "list", "--porcelain")[1].splitlines():
-        if line.startswith("worktree "):
-            path = line[9:].strip()
-        elif line.strip() == f"branch refs/heads/{branch}":
-            return path
-    return None
-
-def ff_main(root, base, commit):
-    """Move the local base branch onto `commit`, a commit that origin holds."""
-    c, out = git(root, "fetch", "-q", "origin")
-    if c:
-        raise Stop("git fetch origin failed, so the local main cannot be moved: " + out)
-    on_origin = ancestor(root, commit, f"refs/remotes/origin/{base}")
-    if on_origin is None:
-        raise Stop(f"cannot read whether {commit[:9]} is on origin/{base}: this clone is shallow or git could not tell. "
-                   "Nothing was moved. Run `git fetch --unshallow` and run again. " + UNKNOWN_CITE)
-    if not on_origin:
-        raise Stop(f"{commit[:9]} is not on origin/{base}. Nothing was moved.")
-    held = ancestor(root, commit, f"refs/heads/{base}")  # True when an after-merge run of a later merge moved the local base past this commit already
-    tree = holder(root, base)
-    if tree:
-        if git(tree, "rev-parse", "--abbrev-ref", "HEAD")[1] != base:
-            raise Stop(f"{tree} is not on {base}. Nothing was moved.")
-        c, out = git(tree, "merge", "-q", "--ff-only", commit)
-    else:
-        c, out = git(root, "fetch", "-q", "origin", f"{base}:{base}")
-    if c:
-        # Drop git's advice lines (commit, stash, move, remove): they name the forbidden way out.
-        kept = "\n".join(l for l in out.splitlines() if not l.startswith(("Please ", "Aborting")))
-        where = os.path.realpath(tree or root)
-        raise Stop(f"the local main did not move in {where}. {kept}\nFast-forward {base} there by hand.")
-    say(f"merge: local {base} " + ("already holds" if held else "is at") + f" {commit[:9]}.")
-
-def _keep_words(reason):
-    """The sweep's keep reason in plain words for the `kept here` line."""
-    if reason.startswith("dirty"):
-        return "dirty: it has uncommitted changes."
-    if reason.startswith(("unmerged", "unpushed")):
-        return "its HEAD is not in the merged head, so it holds local-only commits."
-    if reason.startswith("locked"):
-        return "the worktree has a lock (" + reason + ")."
-    if reason.startswith("live-session"):
-        return "a live Claude session works in it."
-    if reason.startswith("process-inside"):
-        return "a process runs inside it (" + reason + ")."
-    if reason.startswith("unreadable"):
-        return "a read on it failed, so it is not judged removable."
-    return reason + "."
-
-@outside_hook_reads
-def remove_held_tree(root, branch, held, merged):
-    """Remove the one worktree `held` that holds `branch`, by the janitor sweep's fast path
-    (janitor/sweep.py `decide_worktree`, `remove_worktree`): one home for what may go, no --force.
-    -> True when the tree is gone and the caller may delete the branch; False when it stays, after one
-    `kept here` line. The caller's cwd inside the tree, a primary checkout and any failed read keep it."""
-    def keep(why):
-        say(f"merge: {branch} kept here: {why}")
-        return False
-    try:
-        here, tree = os.path.realpath(os.getcwd()), os.path.realpath(held)
-        if here == tree or here.startswith(tree + os.sep):
-            return keep(f"the current directory (cwd) is inside {held}.")
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "janitor"))
-        import sweep  # janitor/sweep.py: the one home of the worktree keep rule and the removal
-        entry = next((e for e in sweep.parse_worktree_list(root) or [] if os.path.realpath(e["path"]) == tree), None)
-        if entry is None:
-            return keep(f"checked out in {held}, whose entry could not be read.")
-        if sweep._is_primary_checkout(held) is not False:
-            return keep(f"checked out in {held}, the primary checkout or a tree not proven linked.")
-        batch = sweep.merged_batch(root, merged)
-        if batch is None:
-            return keep(f"checked out in {held}; which commits are merged could not be read.")
-        decision = sweep.decide_worktree(root, entry, attended=True, fast=True, batch=batch)
-        if decision["action"] != "reap":
-            return keep(_keep_words(decision["reason"]))
-        sweep.remove_worktree(root, held, decision)
-        if decision.get("error") or os.path.exists(held):
-            return keep("it could not be removed: " + str(decision.get("error", "the folder is still there")))
-    except Exception as e:  # any failed import or read keeps the tree; the merge is done
-        return keep(f"checked out in {held}; the janitor read failed ({type(e).__name__}: {e}).")
-    say(f"merge: worktree {held} removed.")
-    return True
-
-def cut_branch(root, branch, merged):
-    """Delete the head branch on origin, and here unless it has local-only commits (its tip must be an
-    ancestor of `merged`, the head that merged). A worktree that holds the branch goes first when the
-    janitor sweep's fast path judges it removable (`remove_held_tree`); otherwise it stays, with one
-    line why. Never fails the merge."""
-    c, out = git(root, "push", "-q", "origin", "--delete", branch)
-    # A gone remote ref is a deleted branch: the repo may set delete_branch_on_merge. A push that failed with another text may have lost a race to a second run
-    # that deleted the branch first (the server refuses the delete of a ref that went between the advertisement and the update): one read of origin tells.
-    gone = c and "remote ref does not exist" in out
-    if c and not gone:
-        rc, listed = git(root, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
-        gone = rc == 0 and not listed.strip()
-    say(f"merge: origin/{branch}: " + ("deleted." if not c else "already deleted." if gone else "not deleted: " + (out.splitlines() or ["?"])[-1]))
-    cut_local(root, branch, merged)
-
-def cut_local(root, branch, merged):
-    """The local half of a branch's cleanup, for the PR's branch: a worktree that holds it goes
-    first when the janitor sweep's fast path judges it removable (`remove_held_tree`), else the branch stays (that
-    function prints why). The branch is deleted only when its tip is an ancestor of `merged`; a tip outside it holds
-    local-only commits. No --force. A branch that is not here is a no-op."""
-    if git(root, "rev-parse", "-q", "--verify", f"refs/heads/{branch}")[0]:
-        return
-    held = holder(root, branch)
-    if held and not remove_held_tree(root, branch, held, merged):
-        return
-    inside = ancestor(root, f"refs/heads/{branch}", merged)
-    if inside is None:
-        say(f"merge: {branch} kept here: git could not tell whether its tip is in the merged head {merged[:9]} "
-            "(a shallow clone cuts the history: run `git fetch --unshallow`).")
-    elif not inside:
-        say(f"merge: {branch} kept here: its tip is not in the merged head {merged[:9]}, so it holds local-only commits.")
-    else:
-        c, out = git(root, "branch", "-D", branch)
-        say(f"merge: {branch} here: " + ("deleted." if not c else "not deleted: " + out))
 
 def read_lanes(wt, base_ref, sha):
     """-> (tips, dropped). tips: parents 2+ of each merge commit in base_ref..sha, less any already on base_ref
@@ -1533,25 +1042,7 @@ def refuse_dropped_lane(wt, base_ref, sha, unknown_ok=""):
                       + "). Main would hold the revert, and the lane would lose its files when it merges main.\n"
                       "Instead, rebuild the integration branch from main without the lane, then run again. " + DROP_CITE)
 
-def after_merge(root, cmds):
-    """Run each command. True when every one passed. A failure never undoes the merge."""
-    ok = True
-    for cmd in cmds:
-        try:
-            # nowindow: the afterMerge command prints on the caller's terminal; the wrapper's no-window flag could hide that output
-            c = subprocess.run([resolve_program("bash"), "-c", cmd], cwd=root).returncode
-        except OSError as e:  # no Git Bash: resolve_program names a path that holds no file. The merge has landed, so this reads as a failed command, never a traceback
-            c = 127
-            say(f"merge: afterMerge could not start bash ({type(e).__name__}: {e})")
-        say(f"merge: afterMerge `{cmd}`: " + ("done." if not c else f"FAILED (exit {c}). The merge landed and stays."))
-        ok = ok and not c
-    return ok
-
 # ------------------------------------------------------------------ the flow
-
-MERGE_DEFAULTS = {"method": "merge", "deadlineMinutes": 45, "requiredChecks": "protection", "afterMerge": []}
-# "readyDiffChecks" is the key `readyDiffSkip` replaced: accepted and ignored so a stamp that still holds it (main's, and every lane branched before) parses; a later PR drops it (docs/todo.md).
-MERGE_FIELDS = set(MERGE_DEFAULTS) | {"deleteBranch", "ignoreChecks", "keepBranches", "lintJobs", "readyDiffSkip", "readyDiffChecks", "readyChecks", "lintSuites", "standingGrant"}
 
 def host_default_branch(root):
     # time.sleep is looked up at call time, so a test's patch of it holds. No retry inside `shared_deadline`, as in Host.gh.
@@ -1567,231 +1058,6 @@ def host_default_branch(root):
         return name
     except (ValueError, KeyError, TypeError) as e:
         raise Stop(f"the default branch cannot be read from gh: {e}")
-
-def workflow_dir(start):
-    """The `.github/workflows` of the checkout that holds `start` (the working directory when None): the nearest one up the tree, so a run from a subfolder reads the repo root's.
-    The search stops at the checkout's root (the first folder holding .git), so a nested checkout never reads its parent's caps."""
-    d = pathlib.Path(start or ".").resolve()
-    for p in (d, *d.parents):
-        if (q := p / ".github" / "workflows").is_dir():
-            return q
-        if (p / ".git").exists():
-            return None
-    return None
-
-def workflow_name(filename, text):
-    """-> (run name, jobs) of a workflow file: its top-level `name:` (else its path), and the set of its job ids and job names. A line scan like job_caps:
-    a job is a two-space key under `jobs:`, its name a four-space `name:`. A scan that finds no job (a 4-space indent, a flow-style `jobs:`) gives an empty set."""
-    name, in_jobs, jobs = None, False, set()
-    for line in text.splitlines():
-        if re.match(r"[^\s#]", line):
-            in_jobs = line.startswith("jobs:")
-            if m := re.match(r"name:\s*(.+?)\s*(?:#.*)?$", line):
-                name = m.group(1).strip("'\"")
-        elif in_jobs and (m := re.match(r"^ {2}([\w-]+):\s*(?:#.*)?$", line)):
-            jobs.add(m.group(1))
-        elif in_jobs and (m := re.match(r"^ {4}name:\s*(.+?)\s*(?:#.*)?$", line)):
-            jobs.add(m.group(1).strip("'\""))
-    return name or f".github/workflows/{filename}", jobs
-
-def ignore_clashes(cwd, ignore):
-    """-> {name: [workflow files]} for each name of `ignore` ({name: reason}) that more than one workflow file of the checkout takes as its run name (workflow_name).
-    Every reader leaves a run out by its name, so a second workflow with an ignored name would have its failed runs read green. lint/check_stable_readers.py refuses a tree with one."""
-    flow = workflow_dir(cwd)
-    claims = {}
-    for p in sorted(flow.glob("*.y*ml")) if flow else ():
-        run_name, _jobs = workflow_name(p.name, p.read_text(encoding="utf-8"))
-        claims.setdefault(run_name, []).append(p.name)
-    return {name: files for name, files in sorted(claims.items()) if name in ignore and len(files) > 1}
-
-class JobCaps(dict):
-    """{job id or job name: timeout-minutes}, read by `get`. A job named with an expression (a matrix job's `run (${{ matrix.os }})`) is keyed by that
-    text, and its check runs are named by the expanded text (`run (windows-latest)`), so `get` also matches a name against each such key, the
-    expression standing for any text. The matrix values are not in the file (`fromJSON` of a step's output), so a key cannot be expanded.
-    Both readers of a cap, Host.buckets and clear_rule.job_buckets, look it up with `get`."""
-    def get(self, name, default=None):
-        if name in self:
-            return self[name]
-        hits = [cap for key, cap in self.items() if "${{" in key and (m := expression_name(key)) and m.fullmatch(name)]
-        return max(hits) if hits else default
-
-def expression_name(key):
-    """-> the pattern a job name written with expressions matches once expanded, or None when it has no text beside the expressions (such a key would match every name)."""
-    parts = re.split(r"\$\{\{.*?\}\}", key)
-    return re.compile(".+".join(re.escape(p) for p in parts)) if any(parts) else None
-
-def job_caps(texts):
-    """-> JobCaps ({job id or job name: timeout-minutes}) from workflow file texts. A line scan, since the repo has no YAML reader:
-    only a job's own keys count, at four spaces under a two-space job id under `jobs:`. A step's cap, a comment, a block scalar
-    and a quoted string are deeper or start with another character. A quoted number counts. An expression (`${{ ... }}`) in timeout-minutes is unknown: the job has no cap."""
-    caps = JobCaps()
-    for text in texts:
-        in_jobs, job, jobs = False, None, []
-        for line in text.splitlines():
-            if re.match(r"[^\s#]", line):
-                in_jobs, job = line.startswith("jobs:"), None
-            elif in_jobs and (m := re.match(r"^ {2}([\w-]+):\s*(?:#.*)?$", line)):
-                job = {"ids": [m.group(1)], "cap": None}
-                jobs.append(job)
-            elif job and (m := re.match(r"^ {4}name:\s*(.+?)\s*$", line)):
-                job["ids"].append(m.group(1).strip("'\""))
-            elif job and (m := re.match(r"^ {4}timeout-minutes:\s*['\"]?(\d+)['\"]?\s*(?:#.*)?$", line)):
-                job["cap"] = int(m.group(1))
-        for i, cap in ((i, j["cap"]) for j in jobs if j["cap"] for i in j["ids"]):
-            caps[i] = max(cap, dict.get(caps, i, 0))  # one id in two files: the larger cap, so neither the floor nor the warning runs short; dict.get, since JobCaps.get also matches a pattern and would read another job's cap
-    return caps
-
-def base_workflows(root, ref):
-    """The workflow files on `ref`, read with git (the base branch, never the local tree)."""
-    c, listed = git(root, "ls-tree", "-r", "--name-only", ref, "--", ".github/workflows")
-    if c:
-        raise Stop(f"cannot read {ref} to look for .github/workflows: {listed}")
-    return [f for f in listed.splitlines() if f.endswith((".yml", ".yaml"))]
-
-def base_job_caps(root, ref):
-    """job_caps of the workflow files on `ref`, read with git (the base branch, never the local tree)."""
-    texts = []
-    for f in base_workflows(root, ref):
-        c, text = git(root, "show", f"{ref}:{f}")
-        if c:
-            raise Stop(f"cannot read {f} on {ref}: {text} {WORKFLOW_READ_CITE}")
-        texts.append(text)
-    return job_caps(texts)
-
-GIT_FOLDERS = ("/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", r"C:\Program Files\Git\cmd")  # where a git install puts it, for a PATH that lacks it
-
-def stamp_git(root, *a):
-    """One git call for the head-stamp read (head_none_stamp). The guard runs this read under the PATH the hook gets, and a CI toolcache or a hook PATH can hold no git, so
-    a git missing from PATH is looked for in GIT_FOLDERS before the read gives up. -> (code, output), as `git` does; a git found nowhere raises OSError."""
-    program = resolve_program("git")
-    if program == "git":  # resolve_program names the bare word when PATH holds no git
-        program = next((f for d in GIT_FOLDERS if (f := shutil.which("git", path=d))), "git")
-    return sh([program, "-C", root, *a])
-
-def head_none_stamp(root, head, path, branch=None, base="main"):
-    """-> the stamp object at commit `head` when that stamp sets merge.requiredChecks "none" and the PR changes requiredChecks against its merge-base with origin/`base` (the local `base` when that ref is missing), else None.
-    A setup PR's own stamp is the source of requiredChecks that main reads (decision private-repos-no-ci), and a "none" the PR left as the base had it is not a
-    change, so main's stamp decides. A stamp missing at the merge-base reads as the default, "protection". Any other head stamp, a missing file, a commit this checkout lacks (`branch`,
-    when given, is fetched once for it), an unreadable file, and a merge-base or a base stamp that cannot be read read as None: the base's stamp decides then.
-    Cost: one `git cat-file`, one `git show`, one or two `git merge-base`, one more `git show`, and one fetch when the head is not local."""
-    if not head:
-        return None
-    try:
-        if branch and stamp_git(root, "cat-file", "-e", f"{head}^{{commit}}")[0]:
-            stamp_git(root, "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")  # a failed fetch leaves the commit missing, which reads as no setup stamp
-        c, text = stamp_git(root, "show", f"{head}:{path}")
-        cfg = None if c else json.loads(text)
-        m = cfg.get("merge") if isinstance(cfg, dict) else None
-        if not (isinstance(m, dict) and m.get("requiredChecks") == "none"):
-            return None
-        c, mb = stamp_git(root, "merge-base", head, f"origin/{base}")
-        if c:  # a checkout with no origin/<base> ref (the guard's own may be one): the local branch of that name
-            c, mb = stamp_git(root, "merge-base", head, base)
-        if c:
-            return None
-        c, text = stamp_git(root, "show", f"{mb.strip()}:{path}")
-        if c:  # no stamp at the merge-base: its requiredChecks is the default, so the PR changes it
-            return cfg
-        was = json.loads(text)
-        was_m = was.get("merge", {}) if isinstance(was, dict) else None
-        if not isinstance(was_m, dict):
-            return None
-        return None if was_m.get("requiredChecks", "protection") == "none" else cfg
-    except (OSError, ValueError):  # no git to run, or a stamp that is not JSON
-        return None
-
-def load_config(root, base, path, cite="", head=None, branch=None):
-    """The repo's config, read from the base branch on origin: never the local checkout, never the PR tree.
-    No file: all defaults. A file with fields left out: defaults for those fields. A broken file stops.
-    `cite` ends each stop's text: the caller's own decision cite, which `main` leaves out.
-    `head`: the PR's head sha, and `branch` its branch (to fetch the head from). When the stamp at that commit sets requiredChecks "none" and the PR changes that field against its merge-base
-    (head_none_stamp), the head's stamp is read and checked in full, and gives requiredChecks and nothing else: every other field is the base's, so a setup PR that turns
-    CI off merges under the setup it makes, and a PR never loosens its own gate (decision private-repos-no-ci)."""
-    c, out = git(root, "fetch", "-q", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")
-    if c:
-        raise Stop(f"git fetch origin {base} failed: {out}{unjudged_config(head, base, path) if head else ''}{cite}")
-    setup = head_none_stamp(root, head, path, branch, base)
-    if setup is not None:
-        parse_config(root, setup, head, f"the head {head[:9]}", path, cite + " " + HEAD_STAMP_CITE, fill=False)
-    cfg = base_config(root, base, path, cite)
-    if setup is not None:
-        cfg["merge"]["requiredChecks"] = "none"
-    return cfg
-
-def base_config(root, base, path, cite):
-    """The stamp on origin/`base`, checked and filled with defaults (load_config's body when no head stamp counts)."""
-    ref = f"origin/{base}"
-    c, listed = git(root, "ls-tree", "--name-only", ref, "--", path)
-    if c:  # an unreadable base is not an absent file
-        raise Stop(f"cannot read {ref} to look for {path}: {listed}{cite}")
-    if not listed:
-        branch = host_default_branch(root)
-        say(f"merge: {path} not found on {ref}. Using the defaults: merge method merge, 45 minute deadline, required checks from branch protection, default branch {branch}.")
-        return {"defaultBranch": branch, "merge": dict(MERGE_DEFAULTS)}
-    try:
-        c, text = git(root, "show", f"{ref}:{path}")
-        if c:
-            raise ValueError(text)
-        cfg = json.loads(text)
-        if not isinstance(cfg, dict) or not isinstance(cfg.get("merge", {}), dict):
-            raise ValueError("not an object")
-    except ValueError as e:
-        raise Stop(f"cannot read the config {path} on {ref}: {e}{cite}")
-    return parse_config(root, cfg, ref, ref, path, cite)
-
-def parse_config(root, cfg, ref, where, path, cite, fill=True, caps=True):
-    """Check the stamp object `cfg` and fill its defaults: the one home of that check, for the base's stamp and a setup head's. `ref` is the commit the workflow
-    caps are read at; `where` names it in each stop. `fill=False` only checks, for a head stamp that gives requiredChecks and nothing else.
-    `caps=False` skips the workflow-cap read (the deadline floor): bin/cheap-lints --diff checks the shape in a checkout that may hold no commit."""
-    m = cfg.setdefault("merge", {})
-    unknown = sorted(set(m) - MERGE_FIELDS)
-    if unknown:
-        raise ConfigValueStop(f"{path} on {where} has an unknown field in the merge block: {', '.join(unknown)}{cite}", "newer")
-    if not isinstance(m.get("ignoreChecks", []), list):
-        raise ConfigValueStop(f"{path} on {where}: merge.ignoreChecks must be a list, not {m['ignoreChecks']!r}.{cite}")
-    dm = m.get("deadlineMinutes", MERGE_DEFAULTS["deadlineMinutes"])
-    if not isinstance(dm, int) or isinstance(dm, bool) or not 1 <= dm <= 360:  # 360: GitHub's longest job run
-        raise ConfigValueStop(f"{path} on {where}: merge.deadlineMinutes must be a whole number from 1 to 360, not {dm!r}.{cite}")
-    job_timeouts = base_job_caps(root, ref) if caps else {}
-    floor = min(max(job_timeouts.values(), default=0) + 5, 360)  # clamped: 360 is the most a deadline may be
-    if job_timeouts and dm < floor:  # the wait must outlast the slowest job's cap, or a job still within its cap reads as a deadline miss
-        # Wait the floor, never stop: a stop here would block the very PR that raises the deadline.
-        m["deadlineMinutes"] = floor
-        say(f"merge: the largest job timeout-minutes in .github/workflows is {max(job_timeouts.values())}, so the wait is {floor} minutes, not {dm}. "
-            f"raise merge.deadlineMinutes in {path} to at least {floor}")
-    ne = lambda v: isinstance(v, str) and v.strip()
-    # A branch name as `git ls-remote` lists it: no ref path, no glob, and one that `git check-ref-format --branch` takes as is
-    # (it turns @{-1} into another name). The regex holds what a git build may take, such as the backslash.
-    plain_name = lambda v: (ne(v) and not re.search(r"[\s*?\[:~^\\]|\.\.|^-", v) and not v.startswith(("refs/", "origin/"))
-                            and git(root, "check-ref-format", "--branch", v) == (0, v))
-    rc, am = m.get("requiredChecks", "protection"), m.get("afterMerge", [])
-    for ok, k in ((m.get("method", "merge") in ("merge", "squash", "rebase"), "method"),
-                  (isinstance(m.get("deleteBranch", True), bool), "deleteBranch"),
-                  (isinstance(m.get("standingGrant", True), bool), "standingGrant"),
-                  (isinstance(am, list) and all(map(ne, am)), "afterMerge"),
-                  ("readyChecks" not in m or isinstance(m["readyChecks"], list) and m["readyChecks"] and all(map(ne, m["readyChecks"])), "readyChecks"),
-                  ("readyDiffSkip" not in m or isinstance(m["readyDiffSkip"], dict) and m["readyDiffSkip"] and all(map(ne, m["readyDiffSkip"].values()))
-                   and all(c in (m["readyChecks"] if isinstance(m.get("readyChecks"), list) else []) for c in m["readyDiffSkip"]), "readyDiffSkip"),  # {row: reason}: the readyChecks rows `bin/cheap-lints --diff` leaves out, each as readyChecks declares it, with the reason it cannot run on a lane's tree
-                  ("lintJobs" not in m or isinstance(m["lintJobs"], list) and LINT_JOB in m["lintJobs"] and all(map(ne, m["lintJobs"])), "lintJobs"),  # job names of the lint family bin/ci-job plans under `ci-job <a listed name> --lint`; a list without LINT_JOB (the job lane lint runs) is refused, and so is an empty one
-                  ("lintSuites" not in m or isinstance(m["lintSuites"], list) and all(map(ne, m["lintSuites"])), "lintSuites"),  # a list of step names, in readyChecks' form; empty is allowed: it lists nothing
-                  (isinstance(m.get("keepBranches", []), list) and all(map(plain_name, m.get("keepBranches", []))), "keepBranches"),
-                  (rc == "protection" or rc in PINNED_STRINGS or isinstance(rc, list) and rc and all(map(ne, rc)), "requiredChecks")):
-        if not ok:
-            raise ConfigValueStop(f"{path} on {where}: merge.{k} is not valid: {m[k]!r}.{cite}", {"requiredChecks": "newer", "method": "either"}.get(k, "wrong"))
-    if "defaultBranch" in cfg and not ne(cfg["defaultBranch"]):
-        raise ConfigValueStop(f"{path} on {where}: defaultBranch must be a non-empty string, not {cfg['defaultBranch']!r}.{cite}")
-    ignore_checks(cfg)  # refuse a bad entry before the defaults notice, so the refusal is the only line
-    if not fill:
-        return cfg
-    filled = [k for k in MERGE_DEFAULTS if k not in m]
-    for k in filled:
-        m[k] = MERGE_DEFAULTS[k]
-    if not cfg.get("defaultBranch"):
-        cfg["defaultBranch"] = host_default_branch(root)
-        filled.insert(0, "defaultBranch")
-    if filled:
-        say(f"merge: {path} on {where} leaves out {', '.join(filled)}. Using the defaults for those.")
-    return cfg
 
 SECTION_CLASH_CITE = "(decision section-number-clash-ready, a guard test section number is held by one file)"
 
@@ -1866,60 +1132,6 @@ def section_clash(wt, base_ref):
     return (f"the head adds a guard test section file whose number {base_ref} already holds {SECTION_CLASH_CITE}: " + "; ".join(lines)
             + f". The next free number is {free}. {section_rename_remedy(folder, free)} Nothing was claimed or pushed.")
 
-def head_config_refusal(root, head, base, path=DEFAULT_CONFIG):
-    """-> the one refusal line for a PR head whose `path` this running tool's parse_config refuses, else None. Only a PR whose diff against origin/`base` touches `path` is
-    judged, so a head that inherits a stamp from an older main is left alone. A file the PR deletes reads as None: the base's stamp decides then (the same reading head_none_stamp takes).
-    A read that could not run (the diff, the file, the workflow caps at the head) raises UnknownStop: the config is unknown, never clear (rule verification-report-unknown-reads).
-    The remedy follows the cause (ConfigValueStop.cause): the stable clause only for a value a newer tool may take; a wrong type has none.
-    The check protects only a run of the older tool (the launcher's `stable`); a run from the PR's own tree passes by construction.
-    Cost: one `git diff --name-status`, and for a touched file one `git show` and one parse_config (the workflow-cap read at the head, git only)."""
-    where = f"{path} on the head {head[:9]}"
-
-    def unknown(why):
-        return UnknownStop(f"{where} could not be read ({' '.join(why.split())[:200]}), so what the merge tool at stable makes of it is unknown, not clear. "
-                           f"Fetch origin/{base} and run again. Nothing was claimed or pushed. {UNKNOWN_CITE}")
-
-    def read(*args):  # a read that timed out is as unknown as one that failed
-        try:
-            return git(root, *args)
-        except subprocess.TimeoutExpired as e:
-            raise unknown(f"timed out after {e.timeout} s")
-
-    c, changed = read("diff", "--name-status", "--no-renames", f"origin/{base}...{head}", "--", path)
-    if c:
-        raise unknown(changed)
-    if not changed.strip() or changed.split()[0] == "D":
-        return None
-    c, text = read("show", f"{head}:{path}")
-    if c:
-        raise unknown(text)
-    try:
-        cfg = json.loads(text)
-    except ValueError as e:
-        return f"{where} is not valid JSON ({e}). Every merge in the repo reads this file from the default branch, so fix it before the PR goes on."
-    if not isinstance(cfg, dict):
-        return f"{where} is not an object: the whole file must be one JSON object. Every merge in the repo reads this file from the default branch, so fix it before the PR goes on."
-    if not isinstance(cfg.get("merge", {}), dict):
-        return f"{where} is not an object in its merge block: merge must be a JSON object. Every merge in the repo reads this file from the default branch, so fix it before the PR goes on."
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):  # parse_config says its defaults and floors; only its refusal is read here
-            parse_config(root, cfg, head, f"the head {head[:9]}", path, " " + HEAD_VALUE_CITE, fill=False)
-    except ConfigValueStop as e:
-        reason = str(e).removesuffix(" " + HEAD_VALUE_CITE)  # a newer tool may take the value, so those causes carry the second-pull-request cite instead
-        cite = " " + HEAD_CONFIG_CITE
-        land = f"land the tool change first, wait until stable holds it, then change {path} in a second PR"
-        if e.cause == "newer":
-            return f"{reason}{cite} The merge tool at stable does not know this value or key yet, so every merge in the repo would be refused once this lands. {land[0].upper() + land[1:]}."
-        if e.cause == "either":
-            return (f"{reason}{cite} Either the merge tool at stable does not know this value yet, so every merge in the repo would be refused once this lands: then {land}. "
-                    f"Or the value is a typo: then fix it in {path} and push.")
-        return f"{e} No version of the merge tool takes this value, so fix it in {path} and push."
-    except Stop as e:  # not a verdict on the value: parse_config could not read the workflows at the head
-        raise unknown(str(e))
-    except subprocess.TimeoutExpired as e:  # the same workflow read, timed out
-        raise unknown(f"timed out after {e.timeout} s")
-    return None
-
 CONFLICT_STOP = "the pull request is CONFLICTING. Merge the base into the branch and run again. Nothing was claimed. " + BASE_CITE
 
 def conflicting(info):
@@ -1969,221 +1181,6 @@ def fetch_pr_head(root, info, base, host=None, n=None):
 def open_worktree(root, info, base):
     """Fetch, check that the head is the one gh named, and make a detached worktree there."""
     return add_worktree(root, fetch_pr_head(root, info, base)["head"])
-
-LANE_LINT_LOCK_MARK = ", lane lint"  # the lock reason of a lane lint's tree: `merge tool, pid N, lane lint`; other_lane_lint_pids reads it
-# A lock reason is `merge tool, pid N`, or `merge tool, pid N, lane lint` for a lane lint's tree.
-MERGE_LOCK = re.compile(r"merge tool, pid (\d+)(?:" + re.escape(LANE_LINT_LOCK_MARK) + ")?")
-# A run folder in the temp folder names its maker's pid: ci-job-lint-<pid>-, ci-job-pin-<pid>-<sha7>-, mutate_guard_<pid>-.
-# A folder from before the pid was added has no digits and a dash at that place, so it never matches.
-RUN_FOLDER = re.compile(r"(?:ci-job-lint-(\d+)-|ci-job-pin-(\d+)-[0-9a-f]{7}-|mutate_guard_(\d+)-)")
-
-
-def _descends_from(sweep, pid, owner):
-    """True when OWNER is PID's parent or an ancestor, None when the chain cannot be settled, else False. A holder is its folder's
-    owner's child (red-run's test command, a lint's subprocess), so this is how an unreadable pid is tied to one folder. The chain cannot
-    be settled when a parent cannot be read, or when it revisits a pid: on Windows a parent number can be reused, so a loop is a stale
-    read and the owner may still sit above it."""
-    seen = set()
-    for _ in range(sweep.MAX_CLIMB):
-        if pid == owner:
-            return True
-        if pid <= 1:
-            return False
-        if pid in seen:
-            return None
-        seen.add(pid)
-        pid = sweep._parent_pid(pid)
-        if pid is None:
-            return None
-    return None
-
-
-RUN_COPY = re.compile(r"(\d+)-[0-9a-f]{32}")  # the run folder lint/_test_temp.py makes, and bin/red-run's copy: <pid>-<uuid>
-
-
-def folder_owner(path):
-    """The pid a run folder is named for, or None when its name carries none (RUN_FOLDER, RUN_COPY)."""
-    name = os.path.basename(os.path.normpath(path))
-    m = RUN_COPY.fullmatch(name) or RUN_FOLDER.match(name)
-    return int(next(g for g in m.groups() if g)) if m else None
-
-
-PF_KTHREAD = 0x200000  # the kernel's flag word bit for a kernel thread (linux/sched.h)
-
-
-def kernel_thread(pid, proc="/proc"):
-    """True when PID is a Linux kernel thread (PF_KTHREAD in field 9 of PROC/<pid>/stat). False when the stat cannot be read, so a pid never
-    proven a kernel thread stays a possible holder; macOS and Windows have no PROC and read False. A kernel thread's cwd is unreadable to a
-    non-root user and it descends from kthreadd (pid 2), so unskipped it would tie to a folder named for pid 2 and cost one `ps` per climb step."""
-    try:
-        with open(os.path.join(proc, str(pid), "stat"), encoding="utf-8", errors="replace") as f:
-            text = f.read()
-        # comm (field 2) may hold spaces and parentheses: fields 3 onward start after the last ")". Flags is field 9, the seventh of those.
-        return bool(int(text.rsplit(")", 1)[1].split()[6]) & PF_KTHREAD)
-    except (OSError, ValueError, IndexError):
-        return False
-
-
-def held_by_live_process(path, owner=None, windows_settled_only=False, unsettled=None):
-    """True when a live process has its working folder, or an open file, in PATH or under it, or when that cannot be read (unknown keeps the folder,
-    except an unreadable pid whose chain stays unsettled on Windows under windows_settled_only, below).
-    The working folder comes from the janitor's `sweep.processes_in`, the one reader of it. That reader skips open files, so on Linux each
-    /proc/<pid>/fd link is read here too: a child that outlives a dead launcher can hold a file in the folder while its cwd is elsewhere.
-    An unreadable pid (its cwd or fd list cannot be read) keeps the folder only when it is below OWNER (the pid the folder is named for; the owner's own cwd is no hold) and is no
-    kernel thread (kernel_thread): the other unreadable pids (pid 1, another user's) are no holder of this folder. OWNER defaults to the pid in the folder's name
-    (folder_owner). A folder with no owner pid keeps for no unreadable pid.
-    One call reads the pid-to-parent table once (sweep.parent_table_once): every climb of its unreadable pids reads that one table, never a fresh walk per step.
-    windows_settled_only (every production caller sets it: the test-temp sweep and both scratch cleaners): on Windows an unreadable pid holds only when its
-    chain settles at OWNER, because there almost every such chain ends at an exited parent and counts as a holder, so a stale folder was never removed.
-    Off Windows the flag changes nothing. Left unset, an unsettled chain also holds.
-    UNSETTLED, a list, collects each live unreadable pid that windows_settled_only dropped because its chain did not settle. It changes no verdict.
-    A caller whose removal of PATH then leaves something behind reads it to name the debt WINDOWS_DEAD_PID_DEBT (sweep_dead_folders, sweep_dead_trees)."""
-    owner = folder_owner(path) if owner is None else owner
-    if owner is not None and owner <= 1:
-        owner = None  # init is every process's ancestor, so it ties none of them to this folder
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "janitor"))
-    try:
-        import sweep  # janitor/sweep.py
-        inside, unreadable = sweep.processes_in(path)
-    except Exception:
-        return True
-    if inside is None or inside:
-        return True
-    unreadable = set(unreadable)
-    base = os.path.realpath(path)
-    try:
-        pids = [n for n in os.listdir("/proc") if n.isdigit()]
-    except OSError:
-        pids = None  # no /proc (macOS, Windows): the working-folder read above is all there is
-    for pid in pids or ():
-        try:
-            links = [os.path.join("/proc", pid, "fd", n) for n in os.listdir(os.path.join("/proc", pid, "fd"))]
-        except OSError:
-            unreadable.add(int(pid))  # ended, or another user's process: the owner test below sorts it
-            continue
-        for link in links:
-            try:
-                target = os.readlink(link)
-            except OSError:
-                continue
-            if target == base or target.startswith(base + os.sep):
-                return True
-    if owner is None:
-        return False
-    settled_only = windows_settled_only and os.name == "nt"
-    try:
-        with sweep.parent_table_once():
-            dropped = []
-            for pid in unreadable:
-                if pid == owner or kernel_thread(pid):
-                    continue
-                chain = _descends_from(sweep, pid, owner)
-                if chain is True and pid_alive(pid):  # a pid that ended since the read holds nothing
-                    return True
-                if chain is None and pid_alive(pid):
-                    if not settled_only:
-                        return True
-                    dropped.append(pid)
-            if unsettled is not None:
-                unsettled.extend(dropped)
-            return False
-    except Exception:
-        return True
-
-
-WINDOWS_DEAD_PID_DEBT = "windows-merge-dead-pid-trees"  # the debt record a partial removal names when it rested on an unsettled refused pid
-
-
-def sweep_dead_folders(temp):
-    """Remove each ci-job-lint, ci-job-pin and mutate_guard folder directly in TEMP whose name carries a dead pid: a run that died left it.
-    A live pid and a name with no pid stay, and so does a folder a live process holds (held_by_live_process).
-    The hold read is settled-only on Windows: an unreadable pid holds a folder only when its chain settles at the dead owner, else no stale folder would ever go.
-    A folder that stays after the removal, with an unsettled refused pid behind the read, prints one line naming it and the debt: on Windows a live process's working folder survives rmtree."""
-    try:
-        names = os.listdir(temp)
-    except OSError:
-        return
-    for name in names:
-        m = RUN_FOLDER.match(name)
-        path = os.path.join(temp, name)
-        unsettled = []
-        if m and os.path.isdir(path) and not os.path.islink(path) and not pid_alive(int(next(g for g in m.groups() if g))) and not held_by_live_process(path, windows_settled_only=True, unsettled=unsettled):
-            shutil.rmtree(path, ignore_errors=True)
-            if unsettled and os.path.exists(path):
-                say(f"merge: could not remove {path}: it stays, and a process it could not read, with a parent chain it could not climb, was alive ... {WINDOWS_DEAD_PID_DEBT}")
-
-
-def sweep_dead_trees(root):
-    """Remove each locked worktree of ROOT in the temp folder whose lock reason is `merge tool, pid N` with N dead: a merge run that died left it.
-    The tree is this tool's own, so it is dropped with force, as drop_worktree does. A live pid, an unreadable pid and any other lock stay.
-    The trees are the merge-wt- ones this module makes and the merge-fresh- ones merge/launch.py makes. Run folders of dead runs go too (sweep_dead_folders)."""
-    # Clock: the folder listing, each hold read and each rmtree here run on a ready hook's budget (guard_merge.ready_hook_budget) when add_worktree
-    # is reached from a ready page read, but none is bounded by _READ_DEADLINE, which only bounds the reads that go through sh().
-    temp = os.path.realpath(tempfile.gettempdir())
-    sweep_dead_folders(temp)
-    c, out = git(root, "worktree", "list", "--porcelain")
-    if c:
-        return
-    path = None
-    for line in out.splitlines():
-        if line.startswith("worktree "):
-            path = os.path.realpath(line[len("worktree "):])
-        elif line.startswith("locked") and path:
-            m = MERGE_LOCK.fullmatch(line[len("locked"):].strip())
-            tmp = os.path.dirname(path)
-            unsettled = []
-            if (m and os.path.basename(path) == "tree" and os.path.basename(tmp).startswith(("merge-wt-", "merge-fresh-"))
-                    and os.path.dirname(tmp) == temp and not pid_alive(int(m.group(1))) and not held_by_live_process(tmp, int(m.group(1)), windows_settled_only=True, unsettled=unsettled)):  # settled-only on Windows, else an unsettled chain would keep every stale tree
-                drop_worktree(root, tmp, path, debt=WINDOWS_DEAD_PID_DEBT if unsettled else None)  # a refusal names the debt only when an unsettled refused pid stood behind the hold read
-
-
-def add_worktree(root, head):
-    """Make a detached, locked worktree at `head`. -> (tmp, wt). The one home of the temporary tree: open_worktree and lane_lint call it."""
-    sweep_dead_trees(root)
-    tmp = os.path.realpath(tempfile.mkdtemp(prefix="merge-wt-"))  # /var is a symlink on macOS
-    wt = os.path.join(tmp, "tree")
-    c, out = git(root, "worktree", "add", "-q", "--detach", "--lock", "--reason", f"merge tool, pid {os.getpid()}", wt, head)  # a locked tree survives the janitor sweep
-    if c:
-        shutil.rmtree(tmp, ignore_errors=True)
-        raise Stop("cannot make the worktree: " + out)
-    return tmp, wt
-
-def add_lane_lint_worktree(root, head):
-    """add_worktree, then the lock reason gains LANE_LINT_LOCK_MARK so another lane lint can see this one. git has no relabel of a lock, and a
-    `worktree unlock` then `lock` leaves the tree open to the janitor between them, so the reason file of the tree is replaced in one rename: the tree stays locked throughout.
-    A failed relabel leaves the first reason, and this lint unseen, which only costs the other lint its hint. Tests patch add_worktree(root, head), so the reason is no argument of it."""
-    tmp, wt = add_worktree(root, head)
-    c, gitdir = git(wt, "rev-parse", "--absolute-git-dir")
-    if not c:
-        try:
-            lock = os.path.join(gitdir, "locked")
-            with open(lock + ".new", "w", encoding="utf-8") as f:
-                f.write(f"merge tool, pid {os.getpid()}{LANE_LINT_LOCK_MARK}")
-            os.replace(lock + ".new", lock)
-        except OSError:
-            pass
-    return tmp, wt
-
-
-def other_lane_lint_pids(root):
-    """-> the pids, other than this run's, of live lane lints that hold a locked merge-wt- tree of this clone: a lint that is running. A lint that waits for the CPU has made no tree yet, so it is not seen.
-    Reads one `git worktree list`; a lint in another clone, container or cloud session is not seen. A read that fails sees none."""
-    temp = os.path.realpath(tempfile.gettempdir())
-    c, out = git(root, "worktree", "list", "--porcelain")
-    if c:
-        return []
-    pids, path = [], None
-    for line in out.splitlines():
-        if line.startswith("worktree "):
-            path = os.path.realpath(line[len("worktree "):])
-        elif line.startswith("locked") and path:
-            m = MERGE_LOCK.fullmatch(line[len("locked"):].strip())
-            tmp = os.path.dirname(path)
-            if (m and line.rstrip().endswith(LANE_LINT_LOCK_MARK) and os.path.basename(path) == "tree" and os.path.basename(tmp).startswith("merge-wt-")
-                    and os.path.dirname(tmp) == temp and int(m.group(1)) != os.getpid() and pid_alive(int(m.group(1)))):
-                pids.append(int(m.group(1)))
-    return pids
-
 
 def integration_carriers(pulls):
     """-> {lane number: the lowest open integration PR whose freeze block carries it and has not dropped it}, read from the bodies of `pulls` alone (no call). The one home: reviewed_read
@@ -2314,24 +1311,6 @@ def combine_hint(root, host, trigger=None, exclude=None):
     else:
         say(f"merge: {who}. {len(ready)} ready PRs with passing records ({names}) could merge as one train: {verdict.reason}. "
             f"To batch only the PRs this session opened, run: python3 {tool} --root {root} --build --name <name> --own <your PR numbers> (decision session-tiers).{clash}")
-
-def drop_worktree(root, tmp, wt, debt=None):
-    """Remove the tree WT and its folder TMP. -> True when the folder is gone. False, after one line naming the tree, git's exit code and the first
-    line of its output, when git refused the removal of a tree that was there or the folder stays: a caller must not read that tree as swept.
-    DEBT, a debt record name, ends that refusal line when given (sweep_dead_trees, for a removal that rested on an unsettled refused pid)."""
-    was_there = os.path.exists(wt)  # git refuses a tree that is already gone, and that is no failure
-    git(root, "worktree", "unlock", wt)
-    code, out = git(root, "worktree", "remove", "--force", wt)
-    git(root, "worktree", "prune")
-    shutil.rmtree(tmp, ignore_errors=True)
-    left = os.path.exists(tmp)
-    if (code and was_there) or left:
-        first = out.splitlines()[0] if out.strip() else "no output"
-        say(f"merge: could not remove the worktree {os.path.basename(tmp)}: git worktree remove exited {code}: {first}"
-            + (f". The folder {tmp} stays." if left else ".")
-            + (f" ... {debt}" if debt else ""))
-        return False
-    return True
 
 REPLACED_CITE = "(decision session-tiers, a pull request closes as replaced when the pull request that replaces it opens)"
 REPLACED_MARKER = "<!-- replaced-pointer -->"  # the whole first line of each pointer the tool posts (close_replaced, reopen_dropped); issue_comments reads it back
@@ -2930,10 +1909,6 @@ def reopen_dropped(host, n, info):
     if done:
         say(f"merge: reopened {', '.join(f'#{m}' for m in done)}, dropped from the batch of #{n}. {REPLACED_CITE}")
 
-def base_merge_message(base, branch):
-    """The message of a merge of origin/<base> into a lane branch: lane_lint's lint commit."""
-    return f"Merge origin/{base} into {branch}"
-
 STATUS_LABELS = ("status:wrapped", "status:superseded", "status:dead-end", "status:unknown")  # the labels the status sweep reads or writes; it never writes `parked`, which a person sets; none is in PR_HOLD_LABELS, so none holds a pull request
 STATUS_WRAPPED, STATUS_SUPERSEDED, STATUS_DEAD_END, STATUS_UNKNOWN = STATUS_LABELS
 STATUS_POINTERS = ((STATUS_SUPERSEDED, re.compile(r"Replaced by #\d+\b")), (STATUS_WRAPPED, re.compile(r"Merged in #\d+\b")), (STATUS_DEAD_END, re.compile(r"Dead end:")))  # a whole comment line that starts so names the status of a closed pull request: close_replaced and close_members_after_merge post the first two
@@ -2994,73 +1969,6 @@ def extend_lock(lock, wait):
     extend = getattr(lock, "extend_for", None)
     if extend:
         extend(wait)
-
-def base_merge_commit(root, sha, base):
-    """True when `sha` is a merge of the base into the branch: two parents, the second
-    on origin/<base>, and a tree that is exactly git's clean merge of the two. An edited merge is a change the yes did not see. A read that fails is False."""
-    c, row = git(root, "rev-list", "--parents", "-n", "1", sha)
-    parts = row.split()
-    if c or len(parts) != 3 or git(root, "merge-base", "--is-ancestor", parts[2], f"refs/remotes/origin/{base}")[0]:
-        return False
-    try:
-        state, merged, _files = merge_tree(root, parts[1], parts[2])
-    except Exception:
-        return False
-    c, tree = git(root, "rev-parse", f"{sha}^{{tree}}")
-    return state == "clean" and not c and merged == tree.strip()
-
-def heals_stale_page(root, base, path):
-    """True when `base` is the default branch: there a clean merge of the base carries a run and a relayed yes (proven_head). A quiet read of
-    the config on origin; a config that cannot be read is False, so the relayed yes keeps the narrow form."""
-    with contextlib.redirect_stdout(io.StringIO()):
-        try:
-            cfg = load_config(root, base, path, " " + RECORDS_CITE)
-        except Stop:
-            return False
-    return base == cfg["defaultBranch"]
-
-def proven_head(root, live, base, merges=None, claims=False, until=None):
-    """The one reader of which head a PR's checks prove. Walk first parents down from `live` over this tool's own commits only, and return the commit under them, or
-    `live` when none sits on top: where `merges()` is true, a merge of `base` that is git's clean merge of its parents (base_merge_commit). `claims`: a Record-claim
-    commit and its revert count too, for a relayed yes (relayed_head_holds), which binds to a head and needs no run; the checks of a claim commit are its own, so
-    confirm leaves `claims` off. Any other commit ends the walk: a lane commit, an edited merge, a merge of a commit the base never got. `until`: stop at that sha
-    (the relayed head). `merges` is called at each merge commit, and the base is fetched at the first, once. Stacked clean merges of the base all carry, so a busy
-    base never forces a second full run (decision merge-needs-current-base, rule d). A read that fails ends the walk at that commit, so the head counts as
-    unproven, never as carried. Cost: one `git log` per commit walked."""
-    base_read = []  # the one fetch of the base, made when a merge commit needs it
-
-    def base_merge(sha):
-        if not (base and merges and merges()):
-            return False
-        if not base_read:
-            base_read.append(not git(root, "fetch", "-q", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")[0])
-        if base_read[0] and base_merge_commit(root, sha, base):
-            return True
-        return False
-
-    sha = live
-    while sha != until:
-        c, row = git(root, "log", "-1", "--format=%P%x09%s%x09%(trailers:key=Record-claim,valueonly,separator=%x2C)", sha)
-        parents, subject, ids = (row.split("\t") + ["", ""])[:3]
-        parents = parents.split()
-        if c or not parents:
-            return sha
-        if not ((claims and (ids.strip() or subject.startswith('Revert "Claim record numbers"'))) or (len(parents) == 2 and base_merge(sha))):
-            return sha
-        sha = parents[0]
-    return sha
-
-def relayed_head_holds(root, branch, relayed, live, base=None, heals=None):
-    """True when the live head is the head a relayed yes named, or sits on it with only this tool's own commits between (proven_head, with claims): a Record-claim
-    commit, its revert, or, where `heals()` is true, a clean merge of `base` (heals_stale_page). Under any other setting a merge of the base moves the head. The walk follows
-    first parents, so the base's own commits behind a merge are not read. The branch is fetched for the commits; the base only when a merge commit is met.
-    A fetch or a log that fails, or a live head the fetch did not read, counts as a head that moved: the yes needs no more than a refusal."""
-    if live == relayed:
-        return True
-    c, out = git(root, "fetch", "-q", "origin", f"refs/heads/{branch}")
-    if c or git(root, "rev-parse", "FETCH_HEAD")[1].strip() != live:
-        return False
-    return proven_head(root, live, base, heals, claims=True, until=relayed) == relayed
 
 CLAIM_STEP_CITE = "(a claim is a commit, and the merge call reads only a head whose own checks are green, decision records-index-at-merge)"
 
@@ -3397,113 +2305,6 @@ def confirm_merged(root, cfg, n, host, info):
         if wt:
             drop_worktree(root, tmp, wt)
     return after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=(sha, plan_base, info.get("merged_at")))
-
-def finish_after_merge(root, base, cmds):
-    """The one command that does what a skipped after-merge run left: the configured afterMerge, run from the clone root as after_merge runs it. merge/install_from_main.sh fast-forwards the
-    local base before it installs, so alone it finishes both steps; another afterMerge may not move the base, hence the last clause."""
-    if not cmds:
-        return f"No afterMerge is set, so only the local {base} is behind: fast-forward it there."
-    return f"Run `cd {shlex.quote(os.path.abspath(root))} && {' && '.join(cmds)}` to finish it (merge/install_from_main.sh fast-forwards {base} itself; with another afterMerge, fast-forward {base} first)."
-
-@contextlib.contextmanager
-def after_merge_lock(root, wait=None):
-    """Hold this clone's after-merge lock (the file `merge-after-merge.lock` in its git common dir) for the body, which moves the local base and runs afterMerge.
-    Yields True with the lock held, False when it stayed held for `wait` s (the body then does none of it). An unreadable git dir yields True with no lock and says so: the
-    install keeps its own lock (merge/install_from_main.sh), so the run is no worse than before this lock. Per clone, because the local base is the clone's.
-    The lock is janitor/agent_end_reap's `_log_lock`: of the repo's flock helpers (hooks/guard_core, hooks/ci_wake and hooks/compile_queue hold the others) it is the one that takes any path (it names a log, but locks `<path>.lock`) and a deadline of the caller's, and raises LogWaitTimeout when that passes; `wait` sets the deadline. The OS drops the lock when the run dies."""
-    wait = lock_limit("AFTER_MERGE_LOCK_WAIT_SECONDS") if wait is None else wait
-    c, common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if c or not common.strip():
-        say("merge: the git dir of this clone cannot be read, so the after-merge steps run with no lock.")
-        yield True
-        return
-    janitor = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "janitor")
-    if janitor not in sys.path:
-        sys.path.insert(0, janitor)
-    import agent_end_reap  # janitor/agent_end_reap.py: its module-level imports are the janitor's and the hooks' own
-    path = os.path.join(common.strip(), "merge-after-merge")
-    with contextlib.ExitStack() as stack:
-        try:
-            try:
-                stack.enter_context(agent_end_reap._log_lock(path, time.monotonic()))  # one try, no wait: a free lock says nothing
-            except agent_end_reap.LogWaitTimeout:
-                say(f"merge: another after-merge run holds this clone's local base and afterMerge. Waiting up to {wait} s for its turn.")
-                stack.enter_context(agent_end_reap._log_lock(path, time.monotonic() + wait))
-            got = True
-        except agent_end_reap.LogWaitTimeout:
-            got = False
-        except OSError as e:  # the lock file cannot be opened: the merge has landed, so go on with no lock, as for an unreadable git dir
-            say(f"merge: the after-merge lock cannot be opened ({e}), so the after-merge steps run with no lock.")
-            got = True
-        yield got
-
-def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock=None):
-    """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the rule-file and page lines, the local base, afterMerge, the branch cut, and the plans of the
-    two judges (their model calls run after the lock's release). The one home of those steps: the PUT path of confirm and confirm_merged (a pull request the merge queue merged) both call it.
-    `sha` is the head that merged, `wt` a worktree at it (None when the head cannot be had), `plan_base` the base tip before the merge or None, `names` and `c` the changed-path read
-    (`git diff --name-only -z`, exit code). `lock` is the merge lock the PUT path still holds (None for a queue-merged pull request, which takes none): it is extended before the wait for the after-merge lock. -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
-    base, branch = info["base"], info["branch"]
-    rule_files = [x for x in names.split("\0") if x.lower() in RULE_FILES or x.lower().startswith(RULE_PREFIX)] if c == 0 else None
-    sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
-    if rule_files is None:
-        say(f"merge: #{n} the rule-file check could not run: git diff failed. Read the PR's files yourself.")
-    for x in rule_files or []:
-        say(f"merge: #{n} changes {x}, a rule file every session loads.")
-    if c != 0:  # report-only, like the rule-file line: an unread file list says UNKNOWN, never silence
-        say(f"merge: #{n} UNKNOWN: the changed paths could not be read, so whether {PAGE_FILE} changed is unknown.")
-    elif PAGE_FILE in names.split("\0"):
-        say(f'merge: #{n} changes {PAGE_FILE}: each repo\'s page writer republishes its own waiting page. If this session is that writer, republish only this repo\'s page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')
-    ok = True
-    wait = lock_limit("AFTER_MERGE_LOCK_WAIT_SECONDS")
-    try:  # the wait below can last this long inside the merge lock, so the lock covers it first, as before an undo check
-        extend_lock(lock, wait)
-    except NetStop as e:  # the merge has landed, so the run goes on: it waits for no other run on a merge lock that could expire (one try, no wait)
-        say(f"merge: the merge landed. {e}\nmerge: this run tries the after-merge lock once and does not wait for it.")
-        wait = 0  # time-pinned-ok: zero is one try with no wait, not a limit
-    with after_merge_lock(root, wait) as got:  # the local base and afterMerge (the install) are one clone's: a second run waits its turn, then finds the base already moved and the install current
-        if got:
-            try:
-                ff_main(root, base, commit)
-            except Stop as e:  # the merge landed: report, go on, exit non-zero at the end
-                say(f"merge: the merge landed. The local {base} did not move: {e}")
-                ok = False
-            ok = after_merge(root, m.get("afterMerge", [])) and ok
-        else:
-            say(f"merge: the merge landed. Another after-merge run on this clone held the local {base} and afterMerge for {wait} s, so this run did neither. {finish_after_merge(root, base, m.get('afterMerge', []))}")
-            ok = False
-    if m.get("deleteBranch"):  # the pull request's own branch only: a branch its head merged is another lane's, and stays
-        cut_branch(root, branch, sha)
-    judge = prose_judge_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only: the merge has landed, whatever it says; the model calls wait for the lock's release. Last, so an interrupt in the tree read leaves the ff, afterMerge and the cuts done. `wt` is detached, so no cut removes it
-    where_else = where_else_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only, like the prose judge: one more model call, after the lock's release, when the range lands a ruling, rule or guard
-    code = 0 if ok else 1  # the merge landed either way; a failed ff or afterMerge exits non-zero
-    if ok:
-        say_title_line("fin")
-    return code, judge, where_else
-
-JUDGE_FLAGS_MARKER = "<!-- merge-flags -->"  # opens the comment that keeps a merge's judge report on its pull request
-
-def save_judge_flags(host, n, report):
-    """Post the judges' `report` as one comment on merged pull request n, so the flags outlive the run's printed output and each pull request carries its own
-    (decision claims-carry-backing, Model judge at merge; owner, 08:47 CST Dec 17, 2026). Cost: one POST per merge whose report is not empty, none otherwise.
-    The merge has landed, so a post that cannot run prints one line and never moves the exit code."""
-    try:
-        host.post_comment(n, "\n".join([JUDGE_FLAGS_MARKER, *report]))
-    except (Stop, subprocess.TimeoutExpired, OSError) as e:
-        say(f"merge: #{n} judge flags not saved: {' '.join(str(e).split())[:200]}")
-
-def after_lock(root, cfg, n, host, info, commit, judge, where_else, code, pace=None):
-    """The steps after the merge lock is released, for a pull request merged as `commit`: close an integration PR's lanes, the judges' model calls, the four pace lines, the safe sweep. -> the exit code.
-    confirm and confirm_merged call it, so the PUT path and the queue's merge end the same way. `pace` is (the head that merged, the base tip before the merge or None, the pull request's merged_at or None)."""
-    if is_integration_pr(info):  # lock released; the merge has landed, so a refused comment or close prints and exits non-zero, and never undoes it
-        code = close_members_landed(host, n, info, commit) or code
-    report = prose_judge_run(judge, n) + where_else_run(where_else, n)  # the prose judge's calls run at once, each up to PROSE_JUDGE_TIMEOUT; the where-else call then waits up to MODEL_TIMEOUT; both run with the lock released
-    if report:
-        say(*report)
-        save_judge_flags(host, n, report)
-    if pace is not None:  # report-only: the session copies these lines into its after-merge report (decision pace-numbers-reader). Never moves the exit code
-        say(*pace_lines(root, *pace))
-    run_safe_sweep(root)  # last: the lint worktree and the lock are gone, so the sweep cannot take a tree this merge still reads. A failed sweep never changes the exit code
-    return code
 
 def default_lock(root):
     """A Claude Code cloud session (CLAUDE_CODE_REMOTE=true) gets GitLock: its proxy refuses the REST writes GhLock makes (HTTP 403 on
@@ -3859,114 +2660,6 @@ def fix_verifier_arg(text):
     if not m:
         raise argparse.ArgumentTypeError(f"{text!r} is not REVIEWED_HEAD:{REVIEW_ROLES[0]}:MODEL:VERDICT, with a full 40-hex head and VERDICT {'|'.join(REVIEW_FIX_VERDICTS)}")
     return m.group(1, 2, 3, 4)
-
-# ------------------------------------------------------------------ read of an old batch integration PR
-# An old batch integration PR keeps its lane set in its body, between two marker lines. parse_freeze reads that block, so the lane lint
-# can tell such a PR from a lane PR (is_integration_pr). Nothing here builds or drops a batch.
-
-BATCH_BEGIN, BATCH_END = "<!-- batch-freeze:begin -->", "<!-- batch-freeze:end -->"
-BATCH_PREFIX = "batch-"  # CI reads a batch by the head ref `batch-*` (ci-scope.sh mutation_report), so the integration branch must start with it
-
-def integration_branch(name):
-    """The one home of the integration branch form: batch NAME is on `batch-NAME`."""
-    return f"{BATCH_PREFIX}{name}"
-
-def is_integration_pr(info):
-    """True when PR `info` (its "branch" and "body") is a batch integration PR: its body holds a freeze block and its branch is the integration branch
-    of that block's batch name. A body parse_freeze cannot read, or a body that is None (unread), is not one: the PR is read as a lane PR, so an unread body never skips a draft run."""
-    if info.get("body") is None:
-        return False
-    try:
-        block = parse_freeze(info["body"])
-    except Stop:
-        return False
-    return bool(block) and info["branch"] == integration_branch(block["name"])
-
-def freeze_markers(lines):
-    """-> (begin indexes, end indexes): the marker lines outside a fenced code block, which is an example and not a block.
-    A body edited on the web has CRLF line ends: the comparison ignores the CR."""
-    begins, ends, fence = [], [], None
-    for i, line in enumerate(lines):
-        line = line.rstrip("\r")
-        m = re.match(r" {0,3}(`{3,}|~{3,})", line)
-        if fence:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line.strip().strip(fence[0]):
-                fence = None
-        elif m:
-            fence = m.group(1)
-        elif line == BATCH_BEGIN:
-            begins.append(i)
-        elif line == BATCH_END:
-            ends.append(i)
-    return begins, ends
-
-def parse_freeze(body):
-    """-> None when the body holds no block, else {name, on: (branch, sha) or None, base: sha or None, lanes: {PR: head}, dropped: [PR], marked: True when the block holds a
-    `Dropped:` line, `Dropped: none` too (a block with none is old data: its drops were never written),
-    blamed: [PR] (the lanes the last FAILing lint of the batch head blamed), linted: sha or None (the head a lint and the ready checks passed), at: (begin line, end line)}.
-    A body with more or fewer than one begin and one end marker, or a line in the block this tool cannot read, is a Stop."""
-    lines = body.split("\n")
-    begins, ends = freeze_markers(lines)
-    if not begins and not ends:
-        return None
-    if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
-        raise Stop(f"the pull request body holds {len(begins)} begin and {len(ends)} end marker lines outside a code block, not one pair. Fix the body by hand. {FREEZE_CITE}")
-    block = {"name": None, "on": None, "base": None, "lanes": {}, "dropped": [], "marked": False, "blamed": [], "linted": None, "at": (begins[0], ends[0])}
-    for line in (x.rstrip("\r") for x in lines[begins[0] + 1:ends[0]]):
-        if not line.strip():
-            continue
-        if m := re.fullmatch(r"Batch: ([a-z0-9-]{1,32})", line):
-            block["name"] = m.group(1)
-        elif m := re.fullmatch(r"On: (\S+) ([0-9a-f]{40})", line):
-            block["on"] = m.group(1, 2)
-        elif m := re.fullmatch(r"Base: ([0-9a-f]{40})", line):
-            block["base"] = m.group(1)
-        elif m := re.fullmatch(r"Lane: #(\d+) ([0-9a-f]{40})", line):
-            if int(m.group(1)) in block["lanes"]:
-                raise Stop(f"the frozen block lists #{m.group(1)} twice. Fix the body by hand. {FREEZE_CITE}")
-            block["lanes"][int(m.group(1))] = m.group(2)
-        elif m := re.fullmatch(r"Dropped: (?:#(\d+)|none)", line):
-            block["marked"] = True
-            if m.group(1):
-                block["dropped"].append(int(m.group(1)))
-        elif m := re.fullmatch(r"Blamed: #(\d+)", line):
-            block["blamed"].append(int(m.group(1)))
-        elif m := re.fullmatch(r"Linted: ([0-9a-f]{40})", line):
-            block["linted"] = m.group(1)
-        else:
-            raise Stop(f"the frozen block has a line this tool cannot read: {line!r}. Fix the body by hand. {FREEZE_CITE}")
-    if block["name"] is None or not block["lanes"]:
-        raise Stop(f"the frozen block names no batch or no lane. Fix the body by hand. {FREEZE_CITE}")
-    return block
-
-def freeze_lines(name, lanes, dropped=(), on=None, base=None, blamed=(), linted=None):
-    """-> the block's lines, markers included. `lanes` is {PR: head}, listed by PR number; `on` is (branch, sha) or None; `base` is the sha
-    of the base branch the batch was built on, or None (a block made before Base was recorded). `blamed` is the lanes the last FAILing lint of the
-    batch head blamed, the only lanes a drop may take off after the build. `linted` is the head a lint and the ready checks passed, or None: a
-    rebuild leaves it None, because the new head is no head a lint read. The block always holds a `Dropped:` line: `Dropped: none` when `dropped` is empty, so a block
-    with no such line reads as old data (combine_train.read_measures)."""
-    return [BATCH_BEGIN, f"Batch: {name}", *([f"On: {on[0]} {on[1]}"] if on else []), *([f"Base: {base}"] if base else []),
-            *(f"Lane: #{n} {lanes[n]}" for n in sorted(lanes)),
-            *([f"Dropped: #{n}" for n in dropped] or ["Dropped: none"]), *(f"Blamed: #{n}" for n in sorted(blamed)), *([f"Linted: {linted}"] if linted else []), BATCH_END]
-
-NAMED_REPLACED_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?\**(?:Replaces|Carries)\**:?\**[ \t]+(?:PR[ \t]+)?(#\d+(?:(?:[ \t]*,[ \t]*(?:and[ \t]+|&[ \t]*)?|[ \t]+and[ \t]+|[ \t]*&[ \t]*)(?:PR[ \t]+)?#\d+)*)(?=\**[ \t]*(?:$|[.!?;](?:[ \t]|$)))", re.I)
-
-def replaced_names(info, n):
-    """-> the numbers of the pull requests that the body of pull request `n` (`info`: its "branch" and "body") names as replaced, in order, once each.
-    A line that starts `Replaces #N` or `Carries #N` names them (`PR #N`, a colon and bold marks may stand between; a list like `#1, #2, and #3` may follow), outside a fenced block, a quote line and a code span, so an example
-    names none. The number list counts only when the line or its sentence ends right after it (`Replaces #1 in the docs`, `Replaces #12's polling`
-    and `Carries #5 forward` name nothing). A batch integration PR never names a lane its freeze block has dropped, not even from a `Replaces` or `Carries` line. The PR itself and a reference to another repo (`org/repo#N`, a URL) are never named; `see #N` and `related #N`
-    start no line of either form. The lanes of a batch integration PR's freeze block are not named: they close after it merges (members_of, close_members_after_merge)."""
-    rows = info["body"].replace("\r\n", "\n").split("\n")
-    fenced = stale_cites.fenced_lines(rows)
-    names = []
-    for number, row in enumerate(rows, 1):
-        if number in fenced or stale_cites.HEADING_OR_QUOTE.match(row):
-            continue
-        m = NAMED_REPLACED_LINE.match(stale_cites.CODE_SPAN.sub("", row))
-        names += [int(x) for x in re.findall(r"#(\d+)", m.group(1))] if m else []
-    dropped = parse_freeze(info["body"])["dropped"] if is_integration_pr(info) else ()
-    return [x for x in dict.fromkeys(names) if x != n and x not in dropped]
 
 LANE_ROLE = "lane"  # a lane's merge role: its role record also names its step, which bounds its ready mark and take-out (lane_own_pr_refusal); a confirm off that step owes standing_refusal (lane_on_another_head)
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a coordinator, triage or the consultant merges through the tool (decision session-tiers)
@@ -4902,6 +3595,35 @@ pr_status = _ap.pr_status
 status_of = _ap.status_of
 audit_status_labels = _ap.audit_status_labels
 audit_prs = _ap.audit_prs
+_cf = load_family("merge_config.py")  # the config family: the repo's merge config, the head stamp check and the workflow job caps; each name stays readable as merge.<name>
+MERGE_DEFAULTS = _cf.MERGE_DEFAULTS
+MERGE_FIELDS = _cf.MERGE_FIELDS
+workflow_dir = _cf.workflow_dir
+workflow_name = _cf.workflow_name
+ignore_clashes = _cf.ignore_clashes
+JobCaps = _cf.JobCaps
+expression_name = _cf.expression_name
+job_caps = _cf.job_caps
+base_workflows = _cf.base_workflows
+base_job_caps = _cf.base_job_caps
+GIT_FOLDERS = _cf.GIT_FOLDERS
+stamp_git = _cf.stamp_git  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
+head_none_stamp = _cf.head_none_stamp  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
+load_config = _cf.load_config
+base_config = _cf.base_config
+parse_config = _cf.parse_config
+head_config_refusal = _cf.head_config_refusal
+_fz = load_family("merge_freeze.py")  # the freeze family: the freeze block of an old batch integration pull request and the replaced names of a body; each name stays readable as merge.<name>
+BATCH_BEGIN = _fz.BATCH_BEGIN
+BATCH_END = _fz.BATCH_END
+BATCH_PREFIX = _fz.BATCH_PREFIX
+integration_branch = _fz.integration_branch
+is_integration_pr = _fz.is_integration_pr
+freeze_markers = _fz.freeze_markers
+parse_freeze = _fz.parse_freeze
+freeze_lines = _fz.freeze_lines
+NAMED_REPLACED_LINE = _fz.NAMED_REPLACED_LINE
+replaced_names = _fz.replaced_names
 _lw = load_family("merge_lost_work.py")  # the lost-work family: the review tally, the lost-work rows, the ledger and the code only they call; each name stays readable as merge.<name>
 footer_session = _lw.footer_session
 review_tally = _lw.review_tally
@@ -4922,6 +3644,21 @@ read_subsumed = _lw.read_subsumed
 LOST_WORK_UNKNOWN_LINE = _lw.LOST_WORK_UNKNOWN_LINE
 reviewed_ledger = _lw.reviewed_ledger
 reviewed_block = _lw.reviewed_block
+_rc = load_family("merge_records.py")  # the records family: the record claim, its commit and the reads of a claim commit; each name stays readable as merge.<name>
+node_stamp = _rc.node_stamp  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
+stamp_stop = _rc.stamp_stop  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
+base_stamp = _rc.base_stamp  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
+base_stamp_config = _rc.base_stamp_config  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
+head_claim = _rc.head_claim
+claim_only = _rc.claim_only
+_CLAIM_COMMAND = _rc._CLAIM_COMMAND
+VERIFIED_CLAIM = _rc.VERIFIED_CLAIM
+head_under_claims = _rc.head_under_claims
+claim_under_head = _rc.claim_under_head
+own_claim = _rc.own_claim
+do_claim = _rc.do_claim
+identity = _rc.identity
+commit_claim = _rc.commit_claim
 _q = load_family("merge_queue.py")  # the queue family: the enqueue, the clash read, the take-out and the queue hint; each name stays readable as merge.<name>
 QUEUED_LINE = _q.QUEUED_LINE
 AUTO_MERGE_LINE = _q.AUTO_MERGE_LINE
@@ -4933,6 +3670,35 @@ queue_section_clash = _q.queue_section_clash
 queue_clash = _q.queue_clash
 enqueue_step = _q.enqueue_step
 queue_merged = _q.queue_merged
+_hl = load_family("merge_heal.py")  # the base-repair family: the merge reads of a head against its base, the claim's push and revert, and the proven head; each name stays readable as merge.<name>
+merge_read = _hl.merge_read
+holds_base = _hl.holds_base
+off_main_pages = _hl.off_main_pages
+push_branch = _hl.push_branch
+origin_head = _hl.origin_head
+revert_claim = _hl.revert_claim
+base_merge_message = _hl.base_merge_message
+base_merge_commit = _hl.base_merge_commit
+heals_stale_page = _hl.heals_stale_page
+proven_head = _hl.proven_head
+relayed_head_holds = _hl.relayed_head_holds
+_tr = load_family("merge_trees.py")  # the temporary-tree family: add, drop and sweep of the worktrees a run makes; each name stays readable as merge.<name>
+LANE_LINT_LOCK_MARK = _tr.LANE_LINT_LOCK_MARK
+MERGE_LOCK = _tr.MERGE_LOCK
+RUN_FOLDER = _tr.RUN_FOLDER
+_descends_from = _tr._descends_from
+RUN_COPY = _tr.RUN_COPY
+folder_owner = _tr.folder_owner
+PF_KTHREAD = _tr.PF_KTHREAD
+kernel_thread = _tr.kernel_thread
+held_by_live_process = _tr.held_by_live_process
+WINDOWS_DEAD_PID_DEBT = _tr.WINDOWS_DEAD_PID_DEBT
+sweep_dead_folders = _tr.sweep_dead_folders
+sweep_dead_trees = _tr.sweep_dead_trees
+add_worktree = _tr.add_worktree
+add_lane_lint_worktree = _tr.add_lane_lint_worktree
+other_lane_lint_pids = _tr.other_lane_lint_pids
+drop_worktree = _tr.drop_worktree
 
 _lk = load_family("merge_lock.py")  # the merge lock family: the lock ref, its holder and the GitLock and GhLock backends; each name stays readable as merge.<name>
 SESSION_MAX = _lk.SESSION_MAX
@@ -5078,6 +3844,21 @@ lint_verdict = _rr.lint_verdict
 lint_proves_head = _rr.lint_proves_head
 own_records = _rr.own_records
 
+_al = load_family("merge_after_land.py")  # the after-land family: the steps once a pull request is merged; each name stays readable as merge.<name>
+holder = _al.holder
+ff_main = _al.ff_main
+_keep_words = _al._keep_words
+remove_held_tree = _al.remove_held_tree
+cut_branch = _al.cut_branch
+cut_local = _al.cut_local
+after_merge = _al.after_merge
+finish_after_merge = _al.finish_after_merge
+after_merge_lock = _al.after_merge_lock
+after_landed = _al.after_landed
+JUDGE_FLAGS_MARKER = _al.JUDGE_FLAGS_MARKER
+save_judge_flags = _al.save_judge_flags
+after_lock = _al.after_lock
+
 _pl = load_family("merge_pr_ledger.py")  # the PR ledger family: the next act of each open pull request and the release check; each name stays readable as merge.<name>
 PR_STATE_AGE_HOURS = _pl.PR_STATE_AGE_HOURS
 PR_HOLD_LABELS = _pl.PR_HOLD_LABELS
@@ -5094,6 +3875,33 @@ RELEASE_LINT_OK = _pl.RELEASE_LINT_OK
 RELEASE_LINT_UNKNOWN_NOTE = _pl.RELEASE_LINT_UNKNOWN_NOTE
 RELEASE_READ_ERRORS = _pl.RELEASE_READ_ERRORS
 release_check = _pl.release_check
+
+_nt = load_family("merge_net.py")  # the transport family: network errors, retries, the call counts and the App token; each name stays readable as merge.<name>
+GH_API_TAIL = _nt.GH_API_TAIL
+NOT_FOUND = _nt.NOT_FOUND
+AUTH_REJECTED = _nt.AUTH_REJECTED
+is_net = _nt.is_net
+_HEAD_BLOCK = _nt._HEAD_BLOCK
+split_headers = _nt.split_headers
+_ROUTE_REPO = _nt._ROUTE_REPO
+_ROUTE_SHA = _nt._ROUTE_SHA
+_ROUTE_NUM = _nt._ROUTE_NUM
+route_template = _nt.route_template
+HOSTS_MADE = _nt.HOSTS_MADE
+route_cost_line = _nt.route_cost_line
+has_next_link = _nt.has_next_link
+_seconds = _nt._seconds
+rate_wait = _nt.rate_wait
+retry_net = _nt.retry_net
+APP_CITE = _nt.APP_CITE
+APP_ROUTES = _nt.APP_ROUTES
+APP_REFUSED = _nt.APP_REFUSED
+_APP_TOKENS = _nt._APP_TOKENS
+_APP_LOCK = _nt._APP_LOCK
+reset_app_state = _nt.reset_app_state
+mint_app_token = _nt.mint_app_token
+app_token = _nt.app_token
+drop_app_token = _nt.drop_app_token
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

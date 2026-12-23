@@ -19,6 +19,7 @@
     python3 lint/compliance_probes.py ci <child root>
     python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
+    python3 lint/compliance_probes.py strict <child root>
 
 Each group reads only: tracked files (`git ls-files`), and the files it names. One line per item,
 then one verdict line. Exit 0: in shape, not rolled out, or n/a. Exit 1: a gap. Exit 2: the probe
@@ -177,6 +178,20 @@ test-pick: how well the child picks the tests of a change. It runs skills/ci-hyg
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
   for the STE lint's gap on UI files, a known gap.
+strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision `strict-run`).
+  `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. PR_BODY is empty and
+  HEAD_SHA and GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child and an
+  `aligned` gap is a miss. FACTS_FIXTURE and GITHUB_REPOSITORY are unset and FACTS_REPO is the repo of the child's own
+  origin, so `facts` reads no caller source. An origin off GitHub sets none, so a claim there is unknown.
+  It judges each printed score and item grade, never an exit code. `in shape`, `pass`, `n/a` and `parent-covered`
+  pass. `not rolled out`, `partial`, `out`, `gap` and `known gap` are misses, and so are `ci: n/a`, a copy, a
+  `known exemption` line and a valid iOS exemption file. `unknown`, a crash, a probe's own hang stop, no group
+  line, no origin/main or an uncommitted tree is unknown. So is a checkout that lacks commits of origin/main, behind
+  or diverged, and a `words` `unread: N files` note. One that is only ahead is judged as it is. A missed group
+  score with ungraded lines shows them under its group line. They add nothing to the miss count. One line per miss or unknown, then
+  `strict: fail - ...` (exit 1, any miss) or `strict: unknown - ...` (exit 2), with the child and parent commits.
+  It cannot pass a repo: the hand rows and the audit are not read. It writes no file and no bytecode past its top
+  imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
 """
 import bisect
 import contextlib
@@ -479,7 +494,11 @@ def probe_design(root):
     else:
         item("token file", "partial", "%d token sources: %s" % (len(sources), ", ".join(sources)))
     copy = sum(1 for f in screens if os.path.splitext(f)[1].lower() in UI_SUFFIXES)
-    lines.append("  ui copy: known gap - CI's STE step reads Markdown only, so %d UI file(s) get no sentence, bloat or double-negative check" % copy)
+    if copy:
+        lines.append("  ui copy: known gap - CI's STE step reads Markdown only, so %d UI file(s) get no sentence, bloat or double-negative check" % copy)
+    else:
+        kinds = sorted({os.path.splitext(f)[1].lower() for f in screens})
+        lines.append("  ui copy: n/a - the STE lint reads no file of this kind: %s" % ", ".join(kinds))
     worst = "out" if "gap" in grades else "partial" if "partial" in grades else "in shape"
     return finish("design", lines, worst, 0 if worst == "in shape" else 1)
 
@@ -715,6 +734,9 @@ def rule_scope(root):
     return in_scope
 
 
+EXEMPTION_PASSES = "known exemption, passes"  # the line strict counts as a miss: no list grants a child's exemption
+
+
 def probe_supersede(root):
     live = live_anchors()
     if is_settings(root, live):
@@ -729,7 +751,7 @@ def probe_supersede(root):
             named = RULE_REF.findall(ANCHOR_COMMENT.sub("", paragraph))
             if any(n in live for n in named):
                 if departure:
-                    passes.append("  known exemption, passes: %s: %s" % (at, shown))
+                    passes.append("  %s: %s: %s" % (EXEMPTION_PASSES, at, shown))
             elif named or departure:
                 # With no id, a child's own lint exemption is not ours: it counts only beside departure wording.
                 hits.append("  unknown exemption rule:%s: %s: %s" % (named[0] if named else "?", at, shown))
@@ -2647,17 +2669,157 @@ def main_lines(argv):
         return 2
 
 
+PASSING = ("in shape", "pass", "n/a", "parent-covered")
+
+
+def grade_class(group, grade):
+    """None, "miss" or "unknown" for a printed score or item grade of `group`."""
+    if grade == "unknown":
+        return "unknown"
+    # A child with no workflow has no check at all, so its `n/a` is no pass.
+    return None if grade in PASSING and not (group == "ci" and grade == "n/a") else "miss"
+
+
+def one_line(text):
+    return " ".join(str(text).split())
+
+
+def judge(group, text):
+    """The (class, line) rows of what `group` printed."""
+    verdict, rows, ungraded = None, [], []
+    for line in text.splitlines():
+        head, item = GROUP_LINE.match(line), ITEM_LINE.match(line)
+        if head and head.group(1) == group:
+            verdict = (grade_class(group, head.group(2)), one_line(line))
+        elif line.strip().startswith(EXEMPTION_PASSES + ": "):
+            rows.append(("exemption", "%s: %s" % (group, one_line(line))))
+        elif item:
+            if grade_class(group, item.group(2)):
+                rows.append((grade_class(group, item.group(2)), "%s: %s" % (group, one_line(line))))
+        elif group == "words" and line.startswith("unread: "):  # a file no read judged
+            rows.append(("unknown", "%s: %s" % (group, one_line(line))))
+        elif line[:1].isspace() and line.strip():
+            ungraded.append("\n  " + one_line(line))
+    if verdict is None:
+        return rows + [("unknown", "%s: unknown - the probe printed no verdict" % group)]
+    # The group line stands for a score that no item line carries, as an `out` with ungraded findings.
+    if verdict[0] and verdict[0] not in [kind for kind, _ in rows]:
+        kind, line = verdict
+        # The findings ride in the group's own row, so they show and the group counts once.
+        rows.insert(0, (kind, line + "".join(ungraded) if kind == "miss" else line))
+    elif verdict[0] == "miss" and ungraded:
+        # The group line and its findings ride on the first graded miss, so they show and add nothing to the count.
+        at = [kind for kind, _ in rows].index("miss")
+        rows[at] = ("miss", verdict[1] + "".join(ungraded) + "\n" + rows[at][1])
+    return [("miss" if kind == "exemption" else kind, line) for kind, line in rows]
+
+
+def captured(run):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        run()
+    return out.getvalue()
+
+
+def strict_group(group, root):
+    at = os.path.dirname(HERE) if group == "hooks" else root
+    try:
+        return judge(group, captured(lambda: GROUPS[group](at)))
+    except CannotRun as err:
+        return [("unknown", "%s: unknown - %s" % (group, one_line(err)))]
+    except (Exception, SystemExit) as err:
+        return [("unknown", "%s: unknown - the probe crashed: %s" % (group, one_line(repr(err))))]
+
+
+def strict_copies(root):
+    try:
+        import find_copies  # the one home of the copy read
+        found = json.loads(captured(lambda: find_copies.main([root, "--json"])))
+        return ([("miss", "copies: miss - skill %s copied at %s (%s)" % (s["skill"], s["child_path"], s["state"]))
+                 for s in found["skills"]]
+                + [("miss", "copies: miss - %s copies %s (%s)" % (f["child"], f["parent"], f["kind"]))
+                   for f in found["files"]])
+    except (Exception, SystemExit) as err:  # output that is not JSON is its own `unknown:` line
+        return [("unknown", "copies: unknown - find_copies gave no answer: %s" % one_line(repr(err)))]
+
+
+def strict_child(root):
+    """The rows of what only strict reads: the child's tree state and the exemption file it writes for itself."""
+    rows = []
+    changed = ruled_store.uncommitted_paths(root, ["."])
+    if changed is None:
+        rows.append(("unknown", "tree: unknown - git status gave no answer"))
+    elif changed:
+        rows.append(("unknown", "tree: unknown - uncommitted: %s" % cut_list.joined(changed, 3)))
+    try:
+        if ci_exemption(root, tracked(root))[0]:
+            rows.append(("miss", "ios: miss - %s is the child's own exemption" % IOS_CI_EXEMPTION))
+    except CannotRun as err:
+        rows.append(("unknown", "ios: unknown - %s" % one_line(err)))
+    return rows
+
+
+def main_strict(argv):
+    """The strict mode: `strict <root>`. Exit 1: a miss. Exit 2: no miss; this mode reads no hand row, so it never passes."""
+    if len(argv) != 1 or argv[0].startswith("-") or not os.path.isdir(argv[0]):
+        print("usage: compliance_probes.py strict <child root>", file=sys.stderr)
+        return 2
+    root = os.path.abspath(argv[0])
+    done = git_ok(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}")
+    base = done.stdout.decode().strip() if done and done.returncode == 0 else ""
+    rows = strict_child(root)  # read before a probe runs the child's own code
+    repo = layout.repo_name(root)  # the child's own GitHub origin, or None
+    if not base:
+        rows.append(("unknown", "base: unknown - the child has no origin/main to read added lines against"))
+    else:
+        count = git_ok(root, "rev-list", "--count", "HEAD.." + base)
+        lacked = count.stdout.decode().strip() if count and count.returncode == 0 else ""
+        if lacked != "0":
+            rows.append(("unknown", "head: unknown - HEAD is behind origin/main by %s commit(s)" % lacked if lacked
+                         else "head: unknown - git cannot count the commits of origin/main that HEAD lacks"))
+    before, bytecode = dict(os.environ), sys.dont_write_bytecode
+    try:
+        sys.dont_write_bytecode = True  # a probe's late import writes no cache either
+        for name in ("BASE_SHA", "HEAD_SHA", "GITHUB_EVENT_PATH", "FACTS_REPO", "FACTS_FIXTURE", "GITHUB_REPOSITORY"):
+            os.environ.pop(name, None)
+        os.environ["PR_BODY"] = ""  # set and empty: `aligned` reports its gap as a miss, not an unread body
+        if repo:
+            os.environ["FACTS_REPO"] = repo
+        if base:
+            os.environ["BASE_SHA"] = base
+        os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
+        for group in GROUPS:
+            if group != "scorecard":  # it reads stdin and writes the child's scorecard file
+                rows += strict_group(group, root)
+        rows += strict_copies(root)
+    finally:
+        os.environ.clear()
+        os.environ.update(before)
+        sys.dont_write_bytecode = bytecode
+    for _, line in rows:
+        print(line)
+    misses = sum(1 for kind, _ in rows if kind == "miss")
+    last = "fail - %d miss(es), %d unknown" % (misses, len(rows) - misses) if misses else (
+        "unknown - hand rows and audit not read; %d other unknown" % len(rows))
+    print("strict: %s; child %s, parent %s" % (last, glossary_commit(root) or "unknown",
+                                               glossary_commit(os.path.dirname(HERE)) or "unknown"))
+    return 1 if misses else 2
+
+
 def main(argv):
     # A Facts label may hold a character cp1252 cannot write; print would raise after the group line and name no item.
     utf8_streams.force_utf8_streams()
     if argv and argv[0] == "lines":
         return main_lines(argv[1:])
+    if argv and argv[0] == "strict":
+        return main_strict(argv[1:])
     warn_only = len(argv) == 3 and argv[2] == "--report-only"
     if warn_only:
         argv = argv[:2]
     # A root that is an option or no folder is refused: scorecard would write under the cwd.
     if len(argv) != 2 or argv[0] not in GROUPS or argv[1].startswith("-") or not os.path.isdir(argv[1]):
-        print("usage: compliance_probes.py {%s} <child root> [--report-only]" % ",".join(GROUPS), file=sys.stderr)
+        print("usage: compliance_probes.py {%s} <child root> [--report-only]\n"
+              "       compliance_probes.py strict <child root>" % ",".join(GROUPS), file=sys.stderr)
         return 2
     root = os.path.abspath(argv[1])
     if warn_only:

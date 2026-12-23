@@ -46,11 +46,12 @@ BASE_CONFIG = {
 }
 WORKFLOW = ("name: checks\non: [pull_request]\njobs:\n  checks:\n    runs-on: ubuntu-latest\n"
             "    timeout-minutes: 30\n    steps:\n      - run: echo ok\n")
-# The older reader's anchors, each one occurrence in this checkout's merge/merge.py (the patch asserts it).
-OLD_LINT_SUITES = (MERGE, '"readyChecks", "lintSuites", "standingGrant"}', '"readyChecks", "standingGrant"}')
+MERGE_CONFIG = os.path.join("merge", "merge_config.py")  # the config family file, which holds the validator (decision merge-split-by-family)
+# The older reader's anchors, each one occurrence in its file in this checkout (the patch asserts it).
+OLD_LINT_SUITES = (MERGE_CONFIG, '"readyChecks", "lintSuites", "standingGrant"}', '"readyChecks", "standingGrant"}')
 OLD_FIRST_PROOF = [
     (MERGE, 'PINNED_STRINGS = ("none", FIRST_PROOF)', 'PINNED_STRINGS = ("none",)'),
-    (MERGE, 'rc in PINNED_STRINGS or isinstance(rc, list)', 'rc in ("none", FIRST_PROOF) or isinstance(rc, list)'),
+    (MERGE_CONFIG, 'rc in _m.PINNED_STRINGS or isinstance(rc, list)', 'rc in ("none", _m.FIRST_PROOF) or isinstance(rc, list)'),
 ]
 READY_PASS = os.path.join("merge", "merge_ready_pass.py")  # the ready pass family file, which holds READY_JOB_PREFIX (decision merge-split-by-family)
 OLD_READY_JOB_PREFIX = (READY_PASS, r're.compile(r"^([a-z][a-z0-9_-]*):(.+)$")', r're.compile(r"^([a-z][a-z0-9_-]*):(\w+)$")')
