@@ -3205,8 +3205,8 @@ def stale_page_remedy(n, claim=""):
     steps = (f"Return #{n} to draft (in cloud: MCP update_pull_request draft=true; on a computer: gh pr ready {n} --undo, route pr-draft-gh-cli-local; "
              f"route pr-draft-mcp-cloud), and after its draft run shows, run merge {n} --ready on the draft. On a stale page that first run pushes the rebuilt page and stays a draft. "
              f"After the draft run of the new head shows, run merge {n} --ready again (the ready checks and the ready mark; "
-             f"in cloud that mark goes by REST (unmeasured, route pr-ready-gh-api-cloud): when it says #{n} stays a draft, hand the mark to a session on the owner's computer. "
-             f"Then run merge {n} --confirm to merge.")
+             f"in cloud that mark goes by REST (unmeasured, route pr-ready-gh-api-cloud); when it says #{n} stays a draft (, the words in the parentheses say what to do next), "
+             f"then run merge {n} --confirm to merge.")
     none = ' A base with merge.requiredChecks "none" heals a page on a head with no claim in --confirm itself: no draft step.'
     if not claim:
         return steps + none
