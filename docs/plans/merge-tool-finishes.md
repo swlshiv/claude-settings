@@ -26,8 +26,6 @@ After a review, the batch runner still does three things by hand:
 - One `merge N --confirm` per wake-up. A hook that ran it would be auto-merge in effect.
 - The wait for the draft run after a page push.
 - A queue wait past the 120-second window. The wake then ends silent (note `queue-wake-window-ends-silent`, a wake that ends with no line).
-- Cloud ready is built (`Host.cloud_ready`), and so is the cloud enqueue (`Host.cloud_enqueue`).
-
 ## Decisions
 
 - `scan_ci_wait` (hooks/stall_watch.py) opens no fallback check-in for a ready mark the merge tool makes. Item 1 covers that run. A `gh pr ready` that a session runs itself still opens one.
