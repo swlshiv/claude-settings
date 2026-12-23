@@ -382,11 +382,16 @@ class Design(unittest.TestCase):
 
     def test_two_token_sources_are_partial(self):
         repo = Repo(self).write("App.swift").write(".claude/shoot.json", SHOOT)
-        repo.write("web/tokens.css").write("ios/Tokens.swift")
+        repo.write("web/tokens.css").write("ios/Tokens.swift").write("web/A.svelte").write("web/B.astro")
         code, out = repo.run("design")
         self.assertEqual(code, 1, out)
         self.assertIn("token file: partial - 2 token sources", out)
         self.assertIn("\n  ui copy: n/a - ", out, "a child with no UI file still shows a ui copy gap")
+        copy = next(line for line in out.splitlines() if line.startswith("  ui copy: "))
+        self.assertNotIn("no UI file", copy, "the line says the child has no UI file, and it has screen files")
+        self.assertRegex(copy, r"\bread", "the line does not say the lint reads no file of this kind")
+        for kind in (".swift", ".svelte", ".astro"):
+            self.assertIn(kind, copy, "the line does not name a screen kind it found")
 
     def test_shoot_config_matches_bin_shoot(self):
         with open(os.path.join(os.path.dirname(HERE), "bin", "shoot"), encoding="utf-8") as handle:
@@ -5576,6 +5581,26 @@ class Facts(unittest.TestCase):
         self.assertEqual(code, 1, "the gap exits with the wrong code: %s%s" % (out, err))
 
 
+def github_reads_to_stub(test, routes=None, hang=False, asked=None):
+    """A patch that sends the probe's GitHub reads to a stub with `routes` and refuses any other URL. `hang`: every read
+    times out. `asked`, when given, collects each URL the probe read."""
+    base = stub_github(test, routes or {})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # no proxy: the stub is local
+
+    def stubbed(request, timeout=None, **_):
+        url = request.full_url
+        if asked is not None:
+            asked.append(url)
+        if not url.startswith(GITHUB_API):
+            raise urllib.error.URLError("the facts cases reach the stub only, not %s" % url)
+        if hang:
+            raise socket.timeout("timed out")
+        fetch = urllib.request.Request(base + url[len(GITHUB_API):], headers=dict(request.header_items()))
+        return opener.open(fetch, timeout=timeout)
+
+    return mock.patch.object(urllib.request, "urlopen", stubbed)
+
+
 class FactsLive(unittest.TestCase):
     """The live path of the facts group. Its GitHub reads go to a stub server, and any other URL is refused, so no case
     reaches the network. An absent ref is trusted only when the repo itself reads; a status other than 200 or 404, a
@@ -5583,22 +5608,10 @@ class FactsLive(unittest.TestCase):
 
     def live(self, repo, routes=None, hang=False):
         """(exit code, stdout) of the facts group on `repo`, run in this process. `hang`: every read times out."""
-        base = stub_github(self, routes or {})
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # no proxy: the stub is local
-
-        def stubbed(request, timeout=None, **_):
-            url = request.full_url
-            if not url.startswith(GITHUB_API):
-                raise urllib.error.URLError("the facts cases reach the stub only, not %s" % url)
-            if hang:
-                raise socket.timeout("timed out")
-            fetch = urllib.request.Request(base + url[len(GITHUB_API):], headers=dict(request.header_items()))
-            return opener.open(fetch, timeout=timeout)
-
         env = {"GITHUB_TOKEN": "test-token", "FACTS_REPO": FACTS_LIVE_REPO}
         probes = load_probes()
         out = io.StringIO()
-        with mock.patch.dict(os.environ, env), mock.patch.object(urllib.request, "urlopen", stubbed):
+        with mock.patch.dict(os.environ, env), github_reads_to_stub(self, routes, hang):
             for key in (FACTS_FIXTURE, "GH_TOKEN", "GITHUB_REPOSITORY"):
                 os.environ.pop(key, None)
             try:
@@ -6009,6 +6022,16 @@ class Strict(AlignedSteps, unittest.TestCase):
                                     "the finding line is not shown under its group line: %r in %r" % (finding, lines))
                 # ungraded lines are not counted: the score is one miss per group
                 self.assertTrue(lines[-1].startswith(self.FAIL + "1 miss(es), 0 unknown;"), lines)
+        with self.subTest(case="ungraded lines beside a graded miss"):
+            text = "ci: out\n  loose finding (a.yml)\n  draft-skip: gap - no if (a.yml)\n"
+            code, lines, _ = self.strict(repo, ci=(text, 1))
+            self.assertEqual(code, 1, lines)
+            found = [n for n, line in enumerate(lines[:-1]) if "loose finding" in line]
+            self.assertTrue(found, "an ungraded line is dropped when its group has a graded miss: %r" % lines)
+            group = [n for n, line in enumerate(lines[:-1]) if "ci: out" in line]
+            self.assertTrue(group and group[0] < found[0], "the ungraded line is not under the group line: %r" % lines)
+            self.assertTrue(lines[-1].startswith(self.FAIL + "1 miss(es), 0 unknown;"),
+                            "the ungraded line changed the miss count: %r" % lines)
         # graded rows are each counted (control)
         _, lines, _ = self.strict(repo, ci=("ci: out\n  draft-skip: gap - no if (a.yml)\n  queue-ready: gap - no trigger (a.yml)\n", 1))
         self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown;"), lines)
@@ -6081,6 +6104,44 @@ class Strict(AlignedSteps, unittest.TestCase):
         self.assertEqual([sha for _, sha in calls.get("aligned", [])], [base], "aligned did not get origin/main as its base")
         for group, root in (("hooks", CHECKOUT), ("layout", repo.root)):
             self.assertEqual([os.path.realpath(at) for at, _ in calls.get(group, [])], [os.path.realpath(root)], group)
+
+    def test_the_facts_repo_comes_from_the_childs_own_origin(self):
+        # One stubbed pull request, which the child's repo says is merged.
+        routes = {PULL_PATH + "12": json_route(200, {"state": "closed", "merged": True})}
+        caller = {"GITHUB_TOKEN": "test-token", "FACTS_REPO": "other/repo", "GITHUB_REPOSITORY": "other/repo"}
+        kids = {}
+        for claim in ("pr 12 merged", "pr 12 open"):
+            repo = Repo(self, origin=True)
+            repo.write("%s/stable-branch.md" % kind_path("decisions"), decision("Live.", facts=claim))
+            kids[claim] = self.child(repo=repo)
+
+        def judged(claim, url):
+            kids[claim].git("remote", "set-url", "origin", url)
+            asked = []
+            with github_reads_to_stub(self, routes, asked=asked):
+                return self.strict(kids[claim], real=("facts",), env=caller), asked
+
+        for form in ("https://github.com/%s", "https://github.com/%s.git", "git@github.com:%s",
+                     "git@github.com:%s.git", "ssh://git@github.com/%s", "ssh://git@github.com/%s.git"):
+            url = form % FACTS_LIVE_REPO
+            with self.subTest(origin=url, claim="true"):
+                (code, lines, _), asked = judged("pr 12 merged", url)
+                self.assertTrue(code == 2 and len(lines) == 1 and lines[0].startswith(self.CLEAN),
+                                "a true claim is not clean, so the repo was not read from origin: %d %r" % (code, lines))
+                self.assertEqual(asked, [GITHUB_API + PULL_PATH + "12"], "the read is not of the child's own repo")
+            with self.subTest(origin=url, claim="stale"):
+                (code, lines, _), asked = judged("pr 12 open", url)
+                self.assertEqual(code, 1, "a stale claim is not a miss: %r" % lines)
+                self.assertTrue(lines[0].startswith("facts: out"), "the miss is not the facts group's: %r" % lines)
+                self.assertTrue(any("pr 12 open" in line and "merged" in line for line in lines[1:-1]),
+                                "the stale claim is not shown with its live value: %r" % lines)
+                self.assertTrue(lines[-1].startswith(self.FAIL + "1 miss(es), 0 unknown;"),
+                                "the stale claim is not the one miss: %r" % lines)
+                self.assertEqual(asked, [GITHUB_API + PULL_PATH + "12"], "the read is not of the child's own repo")
+        with self.subTest(origin="names no GitHub repo"):
+            result, asked = judged("pr 12 merged", "https://gitlab.com/%s.git" % FACTS_LIVE_REPO)
+            self.unread(result, "facts")
+            self.assertEqual(asked, [], "a repo was read for an origin that names no GitHub repo")
 
     def test_an_inherited_pr_body_clears_no_aligned_gap(self):
         repo, _ = self.gap()
