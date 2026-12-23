@@ -1,6 +1,6 @@
 # Concept: background-waits
 
-Built from commit cf1ae7cc8422f8f6feff37d30181b03ed69aec8b
+Built from commit a815aa77d79f516f817966d86e0a2e0e6641036a
 
 Background-waits covers how a session starts, watches, waits on or stops a background command, an agent or a CI run. That includes background-end notes and the foreground ban, Monitor and the waiter, stall and hang rules, the CI wake and the check-in caps, and wait timers. Each ruling or record that governs that work is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -41,9 +41,9 @@ Background-waits covers how a session starts, watches, waits on or stops a backg
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a734f806274cc5ea49d57a9bcb73d041375747ba
+Built from store commit 13558d04561ced3ea44a5d8905ce0e1d626702fe
 
-Built from records commit cf1ae7cc8422f8f6feff37d30181b03ed69aec8b
+Built from records commit a815aa77d79f516f817966d86e0a2e0e6641036a
 
 - owner, 2026-11-16T13:39:00-06:00: `"have consultant pick"` — store own-854-consultant-pick-keep, step ci-wait-stop-needs-checkin
 - owner, 2026-11-15T23:10:39-06:00: `"B: Overrule it"` — store own-584-b-second-300s-cap, step overage-reader-then-300s-cap
