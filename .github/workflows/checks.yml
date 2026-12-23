@@ -609,6 +609,10 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/playwright-setup/test_action.py ')) }}
         run: python3 actions/playwright-setup/test_action.py
 
+      - name: Phone install action suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/phone-install/test_phone_install.py ')) }}
+        run: python3 actions/phone-install/test_phone_install.py
+
       # The suite's own watchdog (actions/stamp/suite_watchdog.mjs) sets no time limit: the hang stop
       # (decision hang-stop) ends a hang. A process the suite started and left running reads red,
       # killed and named; so does a sweep that could not read.

@@ -1600,7 +1600,7 @@ LB_REQUIRED_NAMES = (LB_QUEUE_RUN,)
 # Test runners and build tools of the brief, each as a separate case so one missing word shows by name.
 LB_REQUIRED_REFUSE = ("pytest -q", "python3 hooks/test_guard.py", "python3 -m unittest discover -s lint", "swift test", "swift build",
                     "cargo build", "cargo test", "go test ./...", "make", "make test", "xcodebuild -scheme App test",
-                    "make ui-test", "node --test", "bash tests/run.sh", "verdict pytest -q", "verdict python3 hooks/test_guard.py",
+                    "make ui-test", "make build", "make merge test", "node --test", "bash tests/run.sh", "verdict pytest -q", "verdict python3 hooks/test_guard.py",
                     "red-run 0934d9f -- pytest -q", "red-run 0934d9f --add tests/x.py -- swift test", "caffeinate pytest -q",
                     "caffeinate -i make test", "caffeinate -t 3600 swift build")
 for _command in LB_REQUIRED_REFUSE:
@@ -1624,6 +1624,7 @@ for _command in ("compile-queue run -- pytest -q", "compile-queue run -- python3
                  "ruff check .", "eslint .", "mypy .", "shellcheck x.sh", "make lint", "npm run lint", "pre-commit run --all-files",
                  "pip install x", "npm ci", "brew install x", "bin/ci-job checks", "bin/sim-test x", "bin/ios-ship x",
                  "merge 12 --ready", "git status", "gh pr view 1", "npx tsc --noEmit", "tsc --noEmit", "make phone", "make testflight",
+                 "make merge", 'make merge ARGS="12 --confirm"',
                  "compile-queue run -- red-run 0934d9f -- pytest -q", "red-run 0934d9f -- compile-queue run -- pytest -q",
                  "caffeinate compile-queue run -- pytest -q",
                  "compile-queue run -- caffeinate -i pytest -q", "caffeinate -i git status", "red-run 0934d9f -- ruff check ."):
