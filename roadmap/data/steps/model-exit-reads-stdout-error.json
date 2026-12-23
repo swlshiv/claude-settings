@@ -1,12 +1,12 @@
 {
-  "id": "model-exit-reads-stdout-error",
-  "title": "A failed hook model call reports the error from stdout JSON, not only stderr",
-  "status": "todo",
-  "phase": "next",
-  "blockedBy": [],
-  "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-17T12:06:52-06:00",
-  "why": "Finding from the messaging lane, relayed 12:12 CST Dec 17; the lane says it reproduced it at 12:10 CST with the installed hooks/decision_watch.py _judge_isolation and one short Haiku call (not reproduced by triage). The past-ruling check on page writes failed with \"model exited 1:\" and no reason from about 11:45 CST. The read of the code on origin/main 09:2x is triage's: _run_model returns \"model exited %s: %s\" with stderr only on a nonzero exit (hooks/decision_watch.py, near line 870).",
-  "note": "Cause the lane found: the stored hook API key gets \"API Error: 400 This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header...\". Second defect, this step: claude -p prints that error in the stdout JSON (is_error true, terminal_reason api_error, result holds the text) with empty stderr, and _run_model reports stderr only, so the message ends at \"model exited 1:\" and the reason never shows. Done when: a nonzero exit or an is_error envelope reports the result text (scrubbed, bounded) when stderr is empty; test red on the old code. Kin: step hook-keys-fall-through (PR 5026, draft; its retry check must read the stdout result, not stderr, and a 400 workspace-scope error should fall through to the next key) and step headless-api-key. Guard or check: yes, the test. Not started; PR 5026's lane may cover it. Triage filed it as a step because a note reaches docs/notes only by PR.",
-  "source": "message from the messaging lane, 12:12 CST Dec 17 2026 (relayed; _run_model read on origin/main by triage)"
+ "id": "model-exit-reads-stdout-error",
+ "title": "A failed hook model call reports the error from stdout JSON, not only stderr",
+ "status": "done",
+ "phase": "next",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T22:54:40-06:00",
+ "why": "Finding from the messaging lane, relayed 12:12 CST Dec 17; the lane says it reproduced it at 12:10 CST with the installed hooks/decision_watch.py _judge_isolation and one short Haiku call (not reproduced by triage). The past-ruling check on page writes failed with \"model exited 1:\" and no reason from about 11:45 CST. The read of the code on origin/main 09:2x is triage's: _run_model returns \"model exited %s: %s\" with stderr only on a nonzero exit (hooks/decision_watch.py, near line 870).",
+ "note": "Done: PR 5026 merged Dec 17 (merge 5ab8d642f7). On origin/main e9503dcb398, hooks/decision_watch.py joins the stdout JSON result to stderr on a nonzero exit. The test was not re-read by triage.",
+ "source": "message from the messaging lane, 12:12 CST Dec 17 2026 (relayed; _run_model read on origin/main by triage)"
 }

@@ -1,0 +1,12 @@
+{
+ "id": "prior-work-hits-review-nits",
+ "title": "Three reviewer nits left from PR 5409",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "Stale wording still tells a sender to write the Prior work line.",
+ "note": "skills/project-ops/templates/brief.md says \"gets no hits\" where it means \"no hits block\". brief-coordinator.md, brief-triage.md and operating-model.md there still tell the sender to write the Prior work line. The template labels \"Why:\" and \"Source:\" can become search words. Unchecked by triage.",
+ "source": "Prior-work lane message to triage, Dec 22.",
+ "updatedAt": "2026-12-22T22:54:40-06:00"
+}

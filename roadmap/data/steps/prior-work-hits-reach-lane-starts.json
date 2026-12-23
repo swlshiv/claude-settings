@@ -1,13 +1,13 @@
 {
  "id": "prior-work-hits-reach-lane-starts",
  "title": "The prior-work hits block also reaches lane starts and lane briefs",
- "status": "todo",
+ "status": "done",
  "repo": "shivinate7/claude-settings",
  "blockedBy": [
   "retire-prior-work-line-refusal"
  ],
  "why": "Lane-tagged create_session and send_message briefs get no prior-work hits.",
  "source": "Prior-work planning session message to triage, 21:32 CST Dec 21 (relayed; triage did not read the code).",
- "note": "Reported on origin/main: inject in hooks/guard_inject.py returns unless the tool is in SPAWN_TOOLS. No forbidding limit found; a rewrite on those tools is not probed. Once it works, the line-and-run refusal can go for those calls. Workflow agent() is a separate, harder case.",
- "updatedAt": "2026-12-21T21:32:29-06:00"
+ "note": "Done: PR 5409 merged Dec 22 (read on GitHub), hits block on lane starts and lane briefs. Its three reviewer nits are step prior-work-hits-review-nits.",
+ "updatedAt": "2026-12-22T22:54:40-06:00"
 }

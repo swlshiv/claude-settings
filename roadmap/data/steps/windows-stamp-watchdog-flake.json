@@ -1,0 +1,12 @@
+{
+ "id": "windows-stamp-watchdog-flake",
+ "title": "A Windows watchdog test fails now and then in the merge queue",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "It drops pull requests from the queue that did not touch it.",
+ "note": "Job \"Windows: wrapper/janitor/stamp suites\", merge-queue run 51213672528 (queue commit 0f21649, job 158186865659): \"FAIL - watchdog: a detached child that exits inside the 3 s grace is no leftover, so the run exits 0\" in actions/stamp/test_stamp.mjs. PR 5410 touches nothing under actions/. Lane report; run not read by triage.",
+ "source": "Relabel-sessions lane message to triage, 22:44 CST Dec 22.",
+ "updatedAt": "2026-12-22T22:54:40-06:00"
+}
