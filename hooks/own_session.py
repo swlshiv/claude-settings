@@ -150,7 +150,7 @@ def own_session_read(transcript, own_id, created=False):
 
 def own_record_and_created(transcript, own_id):
     """(tags, parent, made): the own record of own_session_read with `created` on, and made, the {session id: tags} of
-    the sessions the transcript's create_session calls started and no archive_session call names (created_sessions).
+    the sessions the transcript's create_session calls started and no archive_session call archived (created_sessions).
     One read of the transcript serves both."""
     made = {}
     tags, _, parent, _ccr = _scan(transcript, own_id, True, made)
@@ -200,7 +200,7 @@ def _brief_start_tags(call_input):
 
 def created_sessions(transcript):
     """{session id: tags} of the sessions the create_session calls of a transcript started, minus each one an
-    archive_session call names after its create (an unarchive_session call after that restores it). A create whose
+    archive_session call archived after its create: its result is there and is no error (an unarchive_session call after that restores it). A create whose
     result names no session started none. A create with a brief line holds the tags of _brief_start_tags, so a start
     with no tags is known by its step and repo. Cost: one read of the transcript; no file written, no process."""
     made = {}
@@ -215,7 +215,8 @@ def _scan(transcript, own_id, created, made=None):
     newest_desktop = None
     creates = {}  # tool_use id -> (tags, parent) a create_session call set
     briefed = {}  # tool_use id -> the made session's tags, for a create_session call with a brief line (_brief_start_tags)
-    archived = {}  # session id -> tags of a created session an archive_session call named, for an unarchive
+    archived = {}  # session id -> tags of a created session an archive_session call archived, for an unarchive
+    archives = {}  # tool_use id -> the session id an archive_session call names
     with open(transcript, encoding="utf-8") as handle:
         for line in handle:
             try:
@@ -243,7 +244,11 @@ def _scan(transcript, own_id, created, made=None):
                     if str(block["name"]).endswith("unarchive_session"):
                         if given in archived:
                             made[given] = archived.pop(given)
-                    elif given in made:
+                    elif isinstance(given, str):
+                        archives[block.get("id")] = given
+                elif made is not None and block.get("type") == "tool_result" and block.get("tool_use_id") in archives:
+                    given = archives.pop(block.get("tool_use_id"))
+                    if given in made and block.get("is_error") is not True:
                         archived[given] = made.pop(given)
                 elif block.get("type") == "tool_use" and str(block.get("name", "")).endswith("set_session_tags"):
                     # Only a call that names the own session changes the own tags. A call with no readable
@@ -283,9 +288,8 @@ def _scan(transcript, own_id, created, made=None):
 # ---- The session roster (decision brief-ids-in-roster). Each hat lease on origin (decision lease) that is live is one row: the
 # session that holds the hat, and the id a send names. The ids a transcript shows from the sessions tools are the second source:
 # a lane has no row, but the session that started or listed it saw its id.
-LEASE_TRACKING = "refs/remotes/origin/lease/"  # the hat lease refs as the checkout last fetched them (hooks/session_start.sh); never fetched here
-LEASE_ROLE_WORDS = (("coordinator", "Coordinator"), ("triage", "Triage"), ("consultant", "Consultant"),
-                    ("batch-runner", "Batch runner"))  # the hats in the order the roster prints them, with the role word of each
+LEASE_TRACKING = "refs/remotes/origin/lease/"  # the hat lease refs as last fetched (hooks/session_start.sh, the lease command); never fetched here
+LEASE_ROLE_WORDS = (("coordinator", "Coordinator"), ("triage", "Triage"), ("consultant", "Consultant"))  # the hats in the order the roster prints them, with the role word of each
 _ROSTER_ID = re.compile(r"(?<![A-Za-z0-9_])(?:session_[0-9][A-Za-z0-9]*|" + _LOCAL_ID + ")")
 
 
@@ -369,8 +373,8 @@ def lease_held_by(where, hat, holders):
 
 
 def _asked_leases(where):
-    """_live_leases as origin holds them now: lease take and give back write no tracking ref, so the fetched refs can name a
-    hat that was given back and miss one just taken. None when origin cannot be read, a checkout with no origin included, so
+    """_live_leases as origin holds them now: a take or give back from another clone or cloud session writes no tracking ref
+    here, so the fetched refs can name a hat that was given back and miss one just taken. None when origin cannot be read, a checkout with no origin included, so
     a caller says nothing. Cost: lease.records."""
     import lease
     try:
@@ -403,7 +407,7 @@ def lease_rows_read(where):
 
 def lease_roster_rows(where):
     """[(role, title, id)] for each hat with a live lease in the checkout `where`, in hat order (coordinator, triage,
-    consultant, batch-runner). id is "" when the lease records no id a send can name. [] when none is live or the refs cannot
+    consultant). id is "" when the lease records no id a send can name. [] when none is live or the refs cannot
     be read. One local git read (_lease_rows)."""
     return lease_rows_read(where) or []
 

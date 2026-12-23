@@ -178,7 +178,7 @@ class ProductFileKinds(unittest.TestCase):
 
     def test_test_files_are_not_product(self):
         for rel in ("hooks/test_guard.py", "hooks/case_runner_test.py", "lint/conftest.py",
-                    "actions/stamp/test_stamp.mjs", "mods/decision-watch/decision-watch.test.mjs"):
+                    "actions/stamp/test_stamp.mjs", "mods/session-board/session-board.test.mjs"):
             with self.subTest(rel=rel):
                 self.assertIsNone(product_kind(rel, self.head(b"")))
 

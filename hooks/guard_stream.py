@@ -80,13 +80,13 @@ WAIT_UNTIL_AHEAD = 25   # a foreground wait-until that lasts this many seconds o
 # so every reason that names the helper also names the background.
 WAIT_UNTIL_FAR_REFUSED = ("A foreground wait-until for a time %d seconds or more away is refused: "
                           "run it with run_in_background." % WAIT_UNTIL_AHEAD)
-WAIT_UNTIL_REMEDY = "To wait until a clock time, use `bin/wait-until TIME [--timeout SECS]`. " + WAIT_UNTIL_FAR_REFUSED
+WAIT_UNTIL_REMEDY = "To wait until a clock time, use `~/.claude/bin/wait-until TIME [--timeout SECS]`. " + WAIT_UNTIL_FAR_REFUSED
 
 LIVE_STREAM_REASON = (
     "this command follows a stream and never ends on its own, so it outlives the turn "
     "and the agent that started it. "
     "Remedy: run the command in the foreground with a timeout, or in the background and "
-    "wait for its completion notice. To wait on a pid, use `bin/wait-pid PID [--timeout SECS]`. "
+    "wait for its completion notice. To wait on a pid, use `~/.claude/bin/wait-pid PID [--timeout SECS]`. "
     + WAIT_UNTIL_REMEDY
 )
 
@@ -705,7 +705,7 @@ def check_timeout_hit(stripped: str, timeout_ms=None) -> str:
 
 CHECK_TIMEOUT_REASON = (
     "a lane lint that sets a time limit ends at that limit, before it prints a verdict: the merge tool sets none, "
-    "and bin/verdict stops a step only when it goes silent "
+    "and ~/.claude/bin/verdict stops a step only when it goes silent "
     "(decision hang-stop, decision background-check-through-verdict). "
     "Remedy: start it in the background, as `verdict <cmd>`, with no time limit. "
     "Read the verdict when the run ends."
@@ -1081,7 +1081,7 @@ AGENT_FULL_LINT_REASON = (
     "a full local check runs every ready check, or a whole CI job, and takes minutes while the lanes wait on it. "
     "A lane runs only what its change touches, and the batch's CI run is the one full run "
     "(decision lanes-run-no-full-ci-job). "
-    "Remedy: run `bin/cheap-lints --diff <the PR's base>`, with the base the PR targets (a stacked PR's base is not main). "
+    "Remedy: run `~/.claude/bin/cheap-lints --diff <the PR's base>`, with the base the PR targets (a stacked PR's base is not main). "
     "It runs the checks that go red from your own lines. Run the test files your change touches, each on its own."
 )
 
@@ -1623,9 +1623,9 @@ def waiter_verdict(segments, background: bool) -> str:
 
 WAITER_REASON = (
     "a pause between polls turns waiting into a loop of turns that each print a word. "
-    "Remedy: to wait, then run a command, use `bin/wait-until TIME [--timeout SECS]`, with TIME an ISO-8601 "
+    "Remedy: to wait, then run a command, use `~/.claude/bin/wait-until TIME [--timeout SECS]`, with TIME an ISO-8601 "
     "instant that has a zone, then run the command. To wait for CI, wait for the CI-wake notice that "
-    "follows gh pr ready. To wait on one pid, use `bin/wait-pid PID [--timeout SECS]`. "
+    "follows gh pr ready. To wait on one pid, use `~/.claude/bin/wait-pid PID [--timeout SECS]`. "
     "To wait for another condition, run the long command in the background and wait for its completion "
     "notice. In the background, one pause of any length followed by a command is allowed, and so is a "
     "loop whose test orders the date output against a literal time of the same kind: date +%s against an "
@@ -1836,7 +1836,9 @@ FG_BUILD_TEST_SCRIPT_NAME = re.compile(FG_BUILD_TEST_SCRIPT)
 FG_SCRIPT_NAME = re.compile(FG_BUILD_TEST_SCRIPT + "|lint|check|install|verify|ci$")
 # A make target that lints or installs, and no build or test: `make lint` is not required. `make check` often runs tests, so it is.
 FG_MAKE_LINT_TARGET = re.compile(r"lint|format|fmt|install")
-FG_MAKE_SHIP_TARGETS = frozenset(("phone", "testflight"))  # each only calls bin/ios-ship, which queues its own compile
+# Each only hands off to a tool that paces its own local run: `phone` and `testflight` call bin/ios-ship, which queues its compile,
+# and `merge` calls the merge tool, which waits for the CPU itself (banchi's Makefile).
+FG_MAKE_SHIP_TARGETS = frozenset(("phone", "testflight", "merge"))
 FG_INTERPRETERS = frozenset(("node", "bash", "sh", "zsh", "ruby", "deno", "pwsh", "powershell"))
 FG_TEST_FILE = re.compile(r"(?:^tests?\.\w+$|^test[_-]|[_-]tests?\.\w+$|\.(?:test|spec)\.\w+$|^run[_-]?tests?\.\w+$)")
 FG_TEST_DIR = re.compile(r"(?:^|/)tests?/")  # a script kept in a test folder, such as tests/run.sh
@@ -2050,7 +2052,7 @@ def _recovery_segment(segment: str, depth: int) -> bool:
 
 
 def _fg_make_needs_no_queue(args) -> bool:
-    """True when a make call names targets and each one lints, installs or ships through ios-ship. A redirect ends the words make reads."""
+    """True when a make call names targets and each one lints, installs or ships (FG_MAKE_SHIP_TARGETS). A redirect ends the words make reads."""
     targets, skip = [], False
     for arg in args:
         if "<" in arg or ">" in arg:
@@ -2440,7 +2442,7 @@ PATTERN_POLLER_REASON = (
     "the loop's own condition polls for a process by name or by pattern. That pattern can match "
     "every process whose command line names it, including this session's own wrapper for the "
     "same wait, so the condition can stay true long after the work is done. "
-    "Remedy: wait on one pid with `bin/wait-pid PID [--timeout SECS]`, which also takes a job a stall "
+    "Remedy: wait on one pid with `~/.claude/bin/wait-pid PID [--timeout SECS]`, which also takes a job a stall "
     "left behind. " + WAIT_UNTIL_REMEDY + " "
     "To wait for CI, wait for the CI-wake notice that follows gh pr ready."
 )

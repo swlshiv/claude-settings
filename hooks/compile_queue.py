@@ -9,7 +9,7 @@ run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back
        CMD's code (128+N when CMD dies of signal N; the run ends 128+N too when it takes INT, TERM or HUP: CMD gets TERM, then KILL
        after a grace, and the slot goes back). Exit 1: no slot within the wait; stderr names each holder's pid and slot. Exit 2: refused
        (a push the store refused, a full disk, a bad argument). Exit 28: the disk stop ended CMD (see Disk). Exit 124: the hang stop (Hang). A run that waits prints one stderr line
-       starting `waiting:`.
+       starting `waiting:`, with the brake's offer to push to CI.
 waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait, then one line per work type:
        its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds). A run logged
        `cpu_src=floor` has a lower bound for CPU, so it is left out of both and named as `floor runs N`. After the work lines, the same
@@ -29,7 +29,7 @@ while a handle to its pid stays open). A read that cannot tell counts as live. A
 SIGKILL is recovered at the next take.
 Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once.
 No-op: CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows (`uname -s`), or Windows with COMPILE_SLOTS unset or not a positive
-integer (`queue_off` and `compile_slots`). Also a cloud session (CLAUDE_CODE_REMOTE is `true`). CMD runs at once, nothing is taken, no store is
+integer (`queue_off` and `compile_slots`). Also a cloud session (CLAUDE_CODE_REMOTE is `true`), which may first wait for the CPU (CPU wait, below). CMD then runs, nothing is taken, no store is
 made or touched, and the log says kind=skip. The CPU of CMD is still timed and logged on every one of those paths. Gap: nothing sets COMPILE_SLOTS
 on a Windows machine yet (a later step's count), so the Windows queue stays off until it is set by hand.
 Simulator: a command that boots a simulator (`simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination;
@@ -61,7 +61,7 @@ run's exit, after its slot is given back. --repo-dir or --remote names another g
 Wait: no default wait, so a run waits as long as the CPU and the slots need (decision machine-load-brake). --wait, else COMPILE_QUEUE_WAIT_S, is a caller's own cap in seconds. The store is read again every 5 s.
 CPU wait: before it asks for a slot, a queued run waits while the load brake judges the CPU over (hooks/guard_load_brake.py wait_for_cpu,
 this queue's word is `wait`; its limit is the Busy row load-per-cpu-darwin of hooks/limits.json, not the Full row load-per-cpu-full-darwin; decision machine-load-brake),
-re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait; CI and cloud runs never wait. Past a caller's cap: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
+re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait. A cloud run takes no slot and waits by the row of platform `cloud`. CI runs never wait. Past a caller's cap: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
@@ -735,6 +735,15 @@ def holders_text(cells, slot_names):
     return "; ".join(parts) or "no holder could be read"
 
 
+def push_offer():
+    """The brake's offer of a push to CI (hooks/guard_load_brake.py CPU_PUSH_OFFER), as the end of a wait line; '' when the brake faults."""
+    try:
+        import guard_load_brake
+        return ". " + guard_load_brake.CPU_PUSH_OFFER
+    except Exception:  # the brake's rule: a fault in the brake changes no wait
+        return ""
+
+
 def acquire(store, host, nslots, entry, wait_s):
     """Take a slot for `entry`, strictly in the order runs arrived. -> Grant. Raises Timeout past wait_s, Refused, StoreUnread, Stopped."""
     deadline = time.monotonic() + wait_s
@@ -780,7 +789,7 @@ def acquire(store, host, nslots, entry, wait_s):
                 why = ("every slot is held (%s)" % holders_text(cells, slot_names) if not free else
                        "an earlier waiter takes the next free slot first (%d of %d slots free; %s)" % (
                            len(free), len(slot_names), holders_text(cells, slot_names)))
-                print("waiting: %s%s" % (why, "" if ticket else "; no ticket free, waiting unqueued"), file=sys.stderr, flush=True)
+                print("waiting: %s%s%s" % (why, "" if ticket else "; no ticket free, waiting unqueued", push_offer()), file=sys.stderr, flush=True)
             time.sleep(max(0.0, min(store.poll_s, deadline - time.monotonic())))
     finally:
         if ticket is not None:
@@ -1355,9 +1364,10 @@ def cmd_run(args):
         cloud = guard_core.is_cloud()
         noop = noop or cloud
         kind = "skip" if noop else "nested" if held else None
-        if kind == "skip" and not held and not cloud and "true" not in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
+        if kind == "skip" and not held and "true" not in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
             # A host with no slots (Linux, Windows with no COMPILE_SLOTS) still judges the CPU by the brake's row: a platform with no
-            # row, or no load reading, judges ok, so only a stand-in (COMPILE_QUEUE_PLATFORM) waits there. CI and cloud runs never wait.
+            # row, or no load reading, judges ok, so only a stand-in (COMPILE_QUEUE_PLATFORM) waits there. A cloud run is judged by
+            # the "cloud" row (guard_load_brake.cpu_platform). CI runs never wait.
             try:
                 wait_for_cpu(wait_s)
             except Timeout as err:
