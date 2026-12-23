@@ -1,6 +1,6 @@
 # Concept: records-prose
 
-Built from commit 6c7d2eb8f80aa19d8e624a1169566a7c78a51f78
+Built from commit 1e57f8a7391488a04a2c6af66daa99bda426b182
 
 Records and prose covers how written records and prose are shaped, placed, cited, kept true and worded: decision records, debts and notes, the ruled store, cites to code or records, claim backing, and the plain-word rules. A merge-tool or guard step that only acts on records is listed here and on its own page. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -89,9 +89,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit cad087e1636a8b3ee0bb59838179debca5f69c37
+Built from store commit 412915ebd7c295bb7defbf2b7f27a991d9801e23
 
-Built from records commit 6c7d2eb8f80aa19d8e624a1169566a7c78a51f78
+Built from records commit 1e57f8a7391488a04a2c6af66daa99bda426b182
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
