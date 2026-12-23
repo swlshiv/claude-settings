@@ -10,7 +10,9 @@ the rollup as its one required check, deletion and force-push blocked, and the r
 It sets no strict policy of its own and no pull-request rule: those are planned, not ruled.
 Without --confirm it only reads the repo's rulesets and prints what it would set. With --confirm it writes: a branch with no ruleset gets one
 (POST); a branch whose ruleset differs from the ruled form is updated in place (PUT, its other rules, its conditions and its strict setting kept);
-a ruleset already in the form is left alone. The classic branch protection is never read or written here: its removal is a later act.
+a ruleset already in the form is left alone.
+Without --queue, a ruleset that holds a merge_queue rule is never edited: it is named as left alone, and the shared ruleset is updated or created
+beside it. With no shared ruleset, and a queue ruleset already in the ruled form, nothing is written. The classic branch protection is never read or written here: its removal is a later act.
 --queue switches the default branch's merge queue on, and never edits an existing ruleset. Where an active ruleset already holds a merge queue for the
 branch it writes nothing, and refuses when no active ruleset on the branch requires the rollup. Otherwise it POSTs one ruleset of its own that holds only
 the merge_queue rule (QUEUE_PARAMS, read from claude-settings ruleset 29362865) and the rollup pinned to GitHub Actions: no deletion or force-push rule
@@ -219,6 +221,7 @@ def main(argv, gh=run_gh):
         print(f"protect: cannot read the rulesets of {a.repo}", file=sys.stderr)
         return 1
     ref, held, active = f"refs/heads/{a.branch}", None, []  # `active`: the rulesets in force on the branch, read for --queue
+    kept = []  # without --queue: the rulesets on the branch that hold a merge queue, never edited
     for summary in listed:  # the list read gives no conditions or rules: each ruleset is read whole
         code, out = gh(["-X", "GET", f"{base}/{summary['id']}"])
         try:
@@ -231,8 +234,12 @@ def main(argv, gh=run_gh):
         if a.queue:  # --queue has proven that the branch is the default one
             active += [one] if active_on_default(one, ref) else []
         elif one.get("target") == "branch" and ref in one.get("conditions", {}).get("ref_name", {}).get("include", []):
-            held = one
-            break
+            if holds_queue(one):  # a PUT of the ruled form would drop its app pin
+                kept.append(one)
+            else:
+                held = held or one
+    if kept:
+        print(f"protect: the merge queue ruleset {', '.join(r.get('name', '') for r in kept)} on {a.branch} is left alone.")
     queues = [r for r in active if holds_queue(r)]
     if queues:
         where = f"the ruleset {', '.join(r.get('name', '') for r in queues)} already holds the merge queue on {a.branch}"
@@ -248,6 +255,10 @@ def main(argv, gh=run_gh):
         what = (f"create the ruleset {body['name']} on {a.branch} that switches the merge queue on and requires {checks[0]} from GitHub Actions, "
                 "and edit no existing ruleset")
     elif held is None:
+        complete = [r.get("name", "") for r in kept if not differences(r, checks[0])]
+        if complete:
+            print(f"protect: the shared rules are already on in the ruleset {complete[0]} on {a.branch}. Nothing to set.")
+            return 0
         call, body = ["-X", "POST", base], ruled_body(checks[0], a.branch, f"{a.branch}-required-check")
         what = f"create a ruleset on {a.branch} that requires {checks[0]}, blocks deletion and force-push, and lets the Admin role bypass on pull requests"
     else:
