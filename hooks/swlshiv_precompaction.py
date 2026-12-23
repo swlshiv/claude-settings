@@ -1061,8 +1061,8 @@ def _record_age(path):
     only as far as the first record that has a `timestamp`."""
     mtime = os.path.getmtime(path)
     try:
-        stamps = (r.get("timestamp") for r in _lint_transcript().tail_records(path, None))
-        return True, next((s for s in stamps if isinstance(s, str)), ""), mtime
+        times = (r.get("timestamp") for r in _lint_transcript().tail_records(path, None))
+        return True, next((t for t in times if isinstance(t, str)), ""), mtime
     except OSError:
         return False, "", mtime
 
