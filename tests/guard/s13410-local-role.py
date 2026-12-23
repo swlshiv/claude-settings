@@ -89,7 +89,7 @@ def lt_rm_tree(folder):
 
 
 def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE_NAME, repo="r", lifted=False, page=None,
-                   artifacts=None, local=None, topic=None, owner="o", branch=None):
+                   artifacts=None, local=None, topic=None, owner="o", branch=None, also=(), act_elsewhere=None):
     """A checkout of this run named `name`, with origin set to its own bare repo at <run>/lt-origin-<name>/o/<repo>.git. The bare
     holds lease `lease` (lease/triage by default) taken by `holder`, then given back when `given` or lifted when `lifted`, or no
     ref when `holder` is None. `local` (a `local_<uuid>`) is the host id the take runs under, so the record names it on its `local:`
@@ -99,7 +99,9 @@ def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE
     (the claude-settings repo's own name needs the owner of SETTINGS_REPO). `branch` checks out that branch after the take. The state `held-self` also gets an agent worktree, the way an agent of the holder runs.
     `page`, a waiting-page URL, writes the checkout's layout extras (`.claude/layout-extras.json`, untracked), so an ArtifactData
     write to that page is judged as this repo's item write (rule page-writer-only). `artifacts`, a list of registry entries,
-    joins those layout extras, so a registered artifact of the page's repo is named there too."""
+    joins those layout extras, so a registered artifact of the page's repo is named there too. `also`, (lease, topic) pairs, are
+    further leases that `holder` takes. `act_elsewhere` names a lease that an act on another host takes, which `lease.tips` cannot
+    tell free, so a listing of its prefix fails while a read of any other lease name succeeds."""
     clone = os.path.join(ROOT, "lt-lease-" + name)
     bare = os.path.join(ROOT, "lt-origin-" + name, owner, repo + ".git")
     agent = os.path.join(clone, ".claude", "worktrees", "agent-" + LT_LEASE_AGENT)
@@ -119,6 +121,15 @@ def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE
                 home.give(clone, "origin", lease, holder)
             if lifted:
                 home.lift(clone, "origin", lease)
+            for extra, extra_topic in also:
+                lt_take(home, clone, extra, holder, local=local, topic=extra_topic)
+        if act_elsewhere:
+            home = lt_lease()
+            own_host, home._host = home._host, lambda: "another-host"
+            try:
+                home.take(clone, "origin", act_elsewhere, "session_1ELSEWHERE01", pid=1)
+            finally:
+                home._host = own_host
         if missing and holder:
             lt_rm_tree(bare)  # the origin path is gone: the lease read of this checkout fails
         if page:

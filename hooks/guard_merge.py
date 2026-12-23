@@ -4387,6 +4387,13 @@ def _desktop_archive_hit(records):
     return None
 
 
+def _target_step_leases(root, target):
+    """{lease name: record} of the live step leases on `root`'s origin whose send id (own_session.record_send_id) is `target`, a
+    non-empty str. Raises when the leases cannot be listed. Cost: lease.tips on the step prefix."""
+    found = lease.tips(root, LEASE_REMOTE, step_lease_name(""))
+    return {name: record for name, record in found.items() if own_session.record_send_id(record.fields) == target}
+
+
 def _archive_lease_lanes(target, cwd):
     """([(slug, repo)], unread) for the live step leases of this checkout's origin whose send id (own_session.record_send_id) is
     `target`: the lanes that the target's own tags may not name. `unread` is True when the leases cannot be read, or one that names
@@ -4396,11 +4403,8 @@ def _archive_lease_lanes(target, cwd):
         root, _repo = _lease_checkout(cwd)
         if root is None or not isinstance(target, str) or not target:
             return [], False
-        found = lease.tips(root, LEASE_REMOTE, prefix)
         lanes = []
-        for name, record in found.items():
-            if own_session.record_send_id(record.fields) != target:
-                continue
+        for name, record in _target_step_leases(root, target).items():
             repo = origin_slug(record.fields.get("repo", ""))
             if not repo or not _REPO_NAME.fullmatch(repo):
                 raise ValueError("the lease names no repo")
@@ -4528,14 +4532,16 @@ BRIEF_STEP_REASON = (
     "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_LEASE_TOPIC_REASON = (
-    "this brief names a topic the lane's step lease does not hold. The lease on the brief's step is live, it is this lane's, and it holds "  # glossary-ok: the message cites decision session-tiers by its slug
-    "one other topic. A lane holds one topic: put that topic on the brief's first line, `Lane brief: <step>. Topic: <topic>.` "
-    "(`lease show step-<step>` prints it). Work on another topic goes to a new lane: start one with create_session. "
-    "Also tell the refused lane that its work moved. (decision session-tiers, a lane holds one topic)"
+    "this brief names a topic the lane's step lease does not hold. The lane holds one or more live step leases on this checkout's "  # glossary-ok: the message cites decision session-tiers by its slug
+    "origin, and this brief's topic is not the one the lease on the brief's step holds, or, when the lane holds no topic on that "
+    "step, none of the topics its leases hold. A lane holds one topic: put it on the brief's first line, `Lane brief: <step>. "
+    "Topic: <topic>.` (`lease show step-<step>`, with a step the lane holds, prints it). Work on another topic "
+    "goes to a new lane: start one with create_session. Also tell the refused lane that its work moved. "
+    "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_LEASE_READ_REASON = (
-    "the lease on the brief's step could not be read from this checkout's origin, so the guard cannot tell which topic the lane "  # glossary-ok: the message cites decision session-tiers by its slug
-    "holds it for. Run `lease show step-<step>` to see why, and retry once origin answers. "
+    "the step leases could not be read from this checkout's origin, so the guard cannot tell which topic the lane holds. "  # glossary-ok: the message cites decision session-tiers by its slug
+    "Run `lease show step-<step>` to see why, and retry once origin answers. "
     "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_START_TOPIC_REASON = (
@@ -4583,29 +4589,30 @@ def topic_hit(first: str, tags, start: bool = False):
 
 
 def _brief_lease_hit(first: str, target, tags, cwd):
-    """(matched, reason) when the live lease on the brief's step is the target's own (own_session.record_send_id is `target`) and holds
-    a topic that the brief's Topic is not, else None. Judged only when this checkout's origin is the repo of the target's cs-repo tags
-    (any one of them; a target with none is judged by its lease alone), and a lease whose send id names no one, or another session, is no
-    verdict: the tags decide. A lease that cannot be read refuses. Cost: at most 4 git starts for the lease read (lease.READ_BUDGET_S),
-    one more local start to name the checkout's repo (_lease_checkout, which raises when git gives no answer)."""
+    """(matched, reason) when the brief's Topic is not one the target's live step leases (_target_step_leases) allow, else None. When
+    the target's lease on the brief's step holds a topic, only that topic is allowed. Else each topic of its step leases is, and
+    with no topic on any of them the leases give no verdict. Judged only when this checkout's origin is the repo of the target's
+    cs-repo tags (any one of them; a target with none is judged by its leases alone). A lease whose send id names no one, or another
+    session, and a lease with no topic, are no verdict: the tags decide. A failed lease read refuses. Cost: one `ls-remote`, and for
+    a record new to this process one fetch and one log (lease.READ_BUDGET_S), plus one local start to name the checkout's repo
+    (_lease_checkout, which raises when git gives no answer)."""
     found = _BRIEF_LINE.match(first)
     if found is None or not isinstance(target, str) or not target:
         return None
-    name = step_lease_name(found.group("step").lower())
     try:
         root, here = _lease_checkout(cwd)
         repos = _tag_values(tags, ARCHIVE_REPO_PREFIX)
         if root is None or (repos and here not in repos):
             return None
-        record = lease.read(root, LEASE_REMOTE, name)
-        if record is None or not lease.live(record, name):
-            return None
+        topics = {name: record.fields.get("topic", "") for name, record in _target_step_leases(root, target).items()}
     except (Exception, SystemExit):
         return "lane brief with an unreadable step lease", BRIEF_LEASE_READ_REASON
-    held = record.fields.get("topic", "")
-    if own_session.record_send_id(record.fields) != target or not held or (found.group("topic") or "").lower() == held.lower():
+    own = topics.get(step_lease_name(found.group("step").lower()))
+    held = [own] if own else sorted({topic for topic in topics.values() if topic})
+    if not held or (found.group("topic") or "").lower() in [topic.lower() for topic in held]:
         return None
-    return "lane brief for topic " + str(found.group("topic")) + " to a lane whose step lease holds " + held, BRIEF_LEASE_TOPIC_REASON
+    return "lane brief for topic " + str(found.group("topic")) + " to a lane whose step leases hold " + ", ".join(held), \
+        BRIEF_LEASE_TOPIC_REASON
 
 
 def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
@@ -4613,10 +4620,10 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     hold, else None. Only a message whose first non-blank line (after its Grant line, if any) starts with
     LANE_BRIEF_MARKER is read; the transcript is read for that message alone. A Grant line before such a brief
     must hold the owner's words (grant_line_holds_words). A target whose newest record (get_session, or the
-    create_session that made it) has no cs-build:lane tag is judged by its step lease alone. A lane with a cs-topic tag is judged by the
+    create_session that made it) has no cs-build:lane tag is judged by its step leases alone. A lane with a cs-topic tag is judged by the
     brief's Topic, an older lane without one by the brief's step against its cs-step tags (topic_hit). A target the tags pass is
-    judged by the lease on the brief's step too, read from `cwd`'s origin (_brief_lease_hit): the brief's Topic must be the lease's
-    topic. A
+    judged by every live step lease it holds on `cwd`'s origin too (_brief_lease_hit): the brief's Topic must be the topic of the
+    lease on its step, or, when that step's lease holds none, one of the topics the leases hold. A
     create_session call that is a lane start (is_lane_create_session: a lane tag, or a Lane brief line) is judged the
     same way, by its prompt against its own tags, with no transcript read. Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails open."""
     if not isinstance(tool_input, dict):

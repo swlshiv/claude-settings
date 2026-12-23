@@ -368,6 +368,11 @@ stepdup_lease_send("a brief to the step lease's own holder, whose tags name no s
 # Refused: holding the lease lifts no tag refusal. Another live session carries the step.
 stepdup_lease_send("a brief to the step lease's holder is still refused while another live session carries the step",
                    "deny", "stepdup-brief-holder-carrier", STEPDUP_HOLDER, STEPDUP_HELD, carries=STEPDUP_CARRIER)
+# Allowed: the checkout's origin is another repo than the target's cs-repo, so its lease on the step is not the target's step.
+STEPDUP_ELSEWHERE = lt_lease_clone("stepdup-elsewhere", holder=STEPDUP_HOLDER, lease=STEPDUP_LEASE, topic="dup-topic",
+                                   repo="other")
+stepdup_lease_send("a brief to a non-holder of a live step lease, sent from another repo's checkout, is allowed",
+                   "allow", "stepdup-brief-empty", STEPDUP_NEW, STEPDUP_ELSEWHERE)
 # Allowed, the green control: no lease ref on the step, so the tags decide.
 stepdup_lease_send("a brief to a lane with no step tag is allowed when no lease is taken on the step and the whole read holds no carrier",
                    "allow", "stepdup-brief-empty", STEPDUP_NEW, STEPDUP_FREE)
