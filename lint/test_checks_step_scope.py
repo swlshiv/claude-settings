@@ -194,6 +194,7 @@ NO_MD = [
     'Unknown-read contract fixture suite',
     'Python 3.9 floor check',
     'Playwright setup action suite',
+    'Phone install action suite',
     'Mutant anchor census',
     'Mutant anchor census fixture suite',
 ]
@@ -619,6 +620,7 @@ MAIN_STEPS = [
     'STE lint',
     'STE lint action fixture suite',
     'Playwright setup action suite',
+    'Phone install action suite',
     'Record stamp engine fixture suite',
     'Scanner trap suite',
     'Record stamp action fixture suite',
