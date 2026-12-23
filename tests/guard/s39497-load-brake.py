@@ -23,6 +23,8 @@ import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, h
 # "sim-lease", "session-start". Actions:
 # "refuse", "wait", "merge alone". read_load() carries the CPU in its one reading: os.getloadavg index 1 (the
 # 5-minute value) divided by os.cpu_count(). The verdict judges that reading. Over is at or above the limit (4.0 Busy, 8.0 Full).
+# A cloud session is judged by the row of platform "cloud", never "linux": its load is the 5-minute load over the usable CPUs, the
+# smaller of os.sched_getaffinity and the quota in /sys/fs/cgroup/cpu.max (CLOUD CPU, below).
 # A platform with no row (win32, linux) reads CPU "ok". A reading dict with no CPU key counts as CPU normal, so every
 # reading-dict case stays green. The reading's key for the CPU is the builder's choice; no case pins its name. An agent's own shell or file write reads once and is refused at full only
 # (A RUNNING LANE, below). Every other tool reads no load. The read starts no child process, writes no file,
@@ -52,7 +54,9 @@ import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, h
 # THE FAKE HOST. A case with a `fake` spec runs the real read_load under fakes, in the probe, and judges the
 # call on what it read. The fake sets sys.platform, ctypes.CDLL and ctypes.cdll, os.getloadavg and os.cpu_count
 # (the load average and the CPU count: `load` is the 1-minute value, `load5` the 5-minute, `cpus` the count,
-# `no_loadavg` makes the read raise), shutil.disk_usage, and the /proc/stat file (builtins.open and io.open).
+# `no_loadavg` makes the read raise), os.sched_getaffinity (`affinity` CPUs, `cpus` when None), shutil.disk_usage,
+# and the /proc/stat and /sys/fs/cgroup/cpu.max files (builtins.open and io.open; `cpu_max` is the latter's text, and
+# None makes the file missing). The guard reads cpu.max with open, so the fake reaches it.
 # The fake counts what it served, as out["served"]: a case checks the load average was read before it judges it.
 # Each source is restored before the judge runs. Tick samples: a base sample, then one that adds the case's
 # busy share, so a reader that reads the ticks would see that share. `tick_reads` counts each read of them.
@@ -155,6 +159,10 @@ def under_fake(read, fake):
         if str(file) == "/proc/stat":
             user, system, idle, nice = sample("stat")
             return io.StringIO("cpu  %d %d %d %d 0 0 0 0 0 0\n" % (user, nice, system, idle))
+        if str(file) == "/sys/fs/cgroup/cpu.max":
+            if fake.get("cpu_max") is None:
+                raise FileNotFoundError(2, "fake: no cpu.max", str(file))
+            return io.StringIO(fake["cpu_max"])
         if str(file) == "/proc/meminfo":
             # MemAvailable leaves fake["memory"] percent of MemTotal in use. "unreadable" makes the read fail.
             if fake.get("meminfo") == "unreadable":
@@ -178,6 +186,9 @@ def under_fake(read, fake):
     def cpu_count():
         served["cpu_count"] += 1
         return fake.get("cpus") or real_cpus()
+
+    def affinity(pid=0):
+        return set(range(fake.get("affinity") or fake.get("cpus") or real_cpus()))
     # `no_queue_bin`: bin/compile-queue is missing. Every way a guard can look for it (stat, lstat, access) fails for that name only.
     real_stat, real_lstat, real_access = os.stat, os.lstat, os.access
 
@@ -204,6 +215,7 @@ def under_fake(read, fake):
             mock.patch("ctypes.cdll", types.SimpleNamespace(LoadLibrary=cdll)), \
             mock.patch("os.getloadavg", loadavg, create=True), \
             mock.patch("os.cpu_count", cpu_count), \
+            mock.patch("os.sched_getaffinity", affinity, create=True), \
             mock.patch("shutil.disk_usage", lambda path: disk_read(path, usage)), \
             mock.patch("builtins.open", stat_open), mock.patch("io.open", stat_open):
         try:
@@ -373,16 +385,17 @@ def lb_gb(free, total):
 
 
 def lb_fake(platform, busy=10.0, load=0.5, memory=40, disk_total=926.0, disk_free=500.0, meminfo="read",
-            load5=None, cpus=15, no_loadavg=False, no_queue_bin=False, pressure=1):
+            load5=None, cpus=15, no_loadavg=False, no_queue_bin=False, pressure=1, affinity=None, cpu_max=None):
     """A fake host for THE FAKE HOST: `busy` the CPU share the tick samples would show, `load` the 1-minute
     load average, `load5` the 5-minute one (`load` when None), `cpus` the CPU count, `memory` the percent in use,
     and the disk in GB. `no_loadavg` makes the load average unreadable, as on Windows. The defaults are a quiet
     host with room on the disk, and 15 CPUs, so a fixed load reads the same on every machine. `no_queue_bin` makes
-    bin/compile-queue missing, as in a checkout that has no queue launcher."""
+    bin/compile-queue missing, as in a checkout that has no queue launcher. `affinity` is the CPUs this process may use
+    (`cpus` when None) and `cpu_max` the cgroup quota file's text (no file when None)."""
     return {"platform": platform, "busy": busy, "load": load, "load5": load if load5 is None else load5,
             "cpus": cpus, "no_loadavg": no_loadavg, "memory": memory,
             "disk_total_gb": disk_total, "disk_free_gb": disk_free, "meminfo": meminfo, "no_queue_bin": no_queue_bin,
-            "pressure": pressure}
+            "pressure": pressure, "affinity": affinity, "cpu_max": cpu_max}
 
 
 def lb_reading(**changes):
@@ -1486,13 +1499,17 @@ LB_LOAD_SWEEP_CALL = "verdict " + _lb_brake.LOAD_SWEEP.replace("<repo>", "{cwd}"
 
 
 def lb_call_check(tool, tool_input, want, fake, agent=None, names=(), lacks=(), scope=True, mode=None, clock=None,
-                  remote=None, opened=None, limits_rows=None):
+                  remote=None, opened=None, limits_rows=None, loaded=False):
     """A `tool` call of `tool_input` under THE FAKE HOST `fake`, judged `want` (allow or deny). With `scope`, the platform has
     a CPU row, so the verdict branches on the load: the load average must be read before the call is judged (served). A deny
     must be the load-brake rule and name each of `names`, and no `lacks` pattern. The fake's child-process count is not read
-    here: an agent's call makes the guard's own checkout read, which is not the reader's."""
+    here: an agent's call makes the guard's own checkout read, which is not the reader's. With `loaded`, main sees the fake host
+    too, as in lb_required_run; its counts replace the reader's, so `loaded` takes scope=False."""
     def check():
-        got, reason, side = lb_run(tool, {"mode": "judge", "fake": fake}, tool_input, agent=agent, remote=remote,
+        spec = {"mode": "judge", "fake": fake}
+        if loaded:
+            spec["loaded"] = fake
+        got, reason, side = lb_run(tool, spec, tool_input, agent=agent, remote=remote,
                                    mode=mode, clock=clock, limits_rows=limits_rows)
         if got == "error":
             return False, reason
@@ -2718,8 +2735,94 @@ lb_add("light, a corrupt mode file, 3.0 per CPU, heavy lint: allowed, a corrupt 
 lb_add("light, the light factor row missing, 4.5 per CPU, heavy lint: refused at the normal Busy limit (never ok)",
        lb_call_check("Bash", LB_HEAVY, "deny", LB_TURBO_OVER_NORMAL, names=(LB_CPU_WORD,), lacks=(LB_CI_PUSH,),
                      mode=lb_mode("light"), clock=LB_CLOCK, limits_rows=lb_factor_missing_rows()))
-lb_add("turbo, a turbo file in a cloud session, 4.5 per CPU, heavy lint: allowed, a cloud session reads no CPU and holds no heavy command",
-       lb_call_check("Bash", LB_HEAVY, "allow", LB_TURBO_OVER_NORMAL, scope=False, remote="true", mode=lb_mode("turbo"), clock=LB_CLOCK))
+
+# CLOUD CPU (owner, 00:09 CST Dec 23 2026, "cpu brake was intended to be built on cloud"; decision machine-load-brake). The limit is
+# the row load-per-cpu-cloud. hooks/limits.json holds none yet, so each case injects a fixture row of 3.0: under the darwin 4.0, so a
+# brake that reads another platform's row allows the 3.5 the cases refuse. A cloud host reports linux.
+LB_CLOUD_LIMIT, LB_CLOUD_FULL_LIMIT = 3.0, 6.0
+LB_NO_QUOTA_LINE = "max 100000\n"   # cgroup v2: no quota
+LB_OPEN_PR = re.compile(r"open pull request", re.I)
+LB_PUSH_WORD = re.compile(r"\b[Pp]ush\b")
+LB_TURBO_WORDS = re.compile(r"brake turbo", re.I)
+
+
+def lb_cloud_host(load5, cpus=4, affinity=None, cpu_max=LB_NO_QUOTA_LINE, **changes):
+    return lb_fake("linux", load5=load5, cpus=cpus, affinity=affinity, cpu_max=cpu_max, **changes)
+
+
+LB_CLOUD_OVER = lb_cloud_host(14.0)    # 3.5 per CPU on 4
+LB_CLOUD_UNDER = lb_cloud_host(10.0)   # 2.5 per CPU on 4
+LB_CLOUD_OVER_FULL = lb_cloud_host(28.0)   # 7.0 per CPU on 4: over the fixture Full row
+
+
+def lb_no_cloud_rows():
+    """The real limits rows, less any cloud row they come to hold."""
+    return [row for row in lb_limit_rows() if row.get("platform") != "cloud"]
+
+
+def lb_cloud_rows(*extra):
+    """lb_no_cloud_rows plus the fixture cloud Busy and Full rows and `extra`."""
+    return lb_no_cloud_rows() + [lb_cpu_row(LB_CLOUD_LIMIT, row_id="load-per-cpu-cloud", platform="cloud"),
+                                 lb_cpu_row(LB_CLOUD_FULL_LIMIT, row_id="load-per-cpu-full-cloud", platform="cloud")] + list(extra)
+
+
+def lb_cloud_shell(command, want, fake, rows=lb_cloud_rows, remote="true", agent=None, names=(), lacks=(), mode=None, loaded=False):
+    """lb_call_check for a Bash call of `command`, in a cloud session unless `remote` is None. The limits file is read when the
+    case runs."""
+    def check():
+        return lb_call_check("Bash", {"command": command}, want, fake, agent=agent, names=names, lacks=lacks, scope=False,
+                             remote=remote, limits_rows=rows(), mode=mode, clock=LB_CLOCK, loaded=loaded)()
+    return check
+
+
+def lb_cloud_spawn(want, fake, rows=lb_cloud_rows, remote="true", background=True, names=(), lacks=()):
+    """An Agent start under the real reader on the fake host `fake`."""
+    def check():
+        return lb_decision_check("Agent", None, want, names=names, lacks=lacks, background=background, fake=fake,
+                                 remote=remote, limits_rows=rows())()
+    return check
+
+
+lb_add("cloud: 'pytest -q' at 3.5 per CPU over the cloud row: refused for the CPU, the push offer needs an open pull request, "
+       "no brake turbo", lb_cloud_shell("pytest -q", "deny", LB_CLOUD_OVER, names=(LB_CPU_WORD, LB_PUSH_WORD, LB_OPEN_PR),
+                                        lacks=(LB_TURBO_WORDS,)))
+lb_add("cloud: 'bin/ci-job checks' at 3.5 per CPU: refused, the push remedy needs an open pull request",
+       lb_cloud_shell("bin/ci-job checks", "deny", LB_CLOUD_OVER, names=(LB_CPU_WORD, LB_PUSH_WORD, LB_OPEN_PR),
+                      lacks=(LB_TURBO_WORDS,)))
+lb_add("cloud: Agent, run_in_background true, 3.5 per CPU over the cloud row: refused for the CPU, no brake turbo",
+       lb_cloud_spawn("deny", LB_CLOUD_OVER, names=(LB_CPU_WORD,), lacks=(LB_TURBO_WORDS,)))
+lb_add("cloud: 'pytest -q', 64 CPUs, affinity 4, quota 8, load 14: judged on 4 CPUs, refused",
+       lb_cloud_shell("pytest -q", "deny", lb_cloud_host(14.0, cpus=64, affinity=4, cpu_max="800000 100000\n"),
+                      names=(LB_CPU_WORD,)))
+lb_add("cloud: 'pytest -q', affinity 4, quota 2, load 7: judged on the 2 CPUs of the quota, refused",
+       lb_cloud_shell("pytest -q", "deny", lb_cloud_host(7.0, cpu_max="200000 100000\n"), names=(LB_CPU_WORD,)))
+lb_add("cloud: 'pytest -q', no /sys/fs/cgroup/cpu.max, 64 CPUs, affinity 4, load 14: no error, judged on the affinity, refused",
+       lb_cloud_shell("pytest -q", "deny", lb_cloud_host(14.0, cpus=64, affinity=4, cpu_max=None), names=(LB_CPU_WORD,)))
+lb_add("turbo, a turbo file in a cloud session, 3.5 per CPU, heavy lint: refused at the cloud row, a cloud session reads no mode",
+       lb_cloud_shell("ruff check .", "deny", LB_CLOUD_OVER, names=(LB_CPU_WORD,), lacks=(LB_MODE_TURBO, LB_TURBO_WORDS),
+                      rows=lambda: lb_cloud_rows(lb_cpu_row(1.25, row_id="load-per-cpu-turbo-factor-cloud", platform="cloud",
+                                                            unit="factor of the CPU Busy and Full limits")),
+                      mode=lb_mode("turbo")))
+# Controls.
+lb_add("cloud control: 'pytest -q' at 2.5 per CPU, under the cloud row: allowed",
+       lb_cloud_shell("pytest -q", "allow", LB_CLOUD_UNDER))
+lb_add("cloud control: 'pytest -q' at 3.5 per CPU with no cloud row: allowed",
+       lb_cloud_shell("pytest -q", "allow", LB_CLOUD_OVER, rows=lb_no_cloud_rows))
+lb_add("cloud control: Agent, run_in_background true, 3.5 per CPU with no cloud row: allowed",
+       lb_cloud_spawn("allow", LB_CLOUD_OVER, rows=lb_no_cloud_rows))
+lb_add("cloud control: 'pytest -q' with an unreadable load and a cloud row: allowed",
+       lb_cloud_shell("pytest -q", "allow", lb_cloud_host(14.0, no_loadavg=True)))
+lb_add("cloud control: Agent, run_in_background left out, 3.5 per CPU: allowed, a foreground start passes busy",
+       lb_cloud_spawn("allow", LB_CLOUD_OVER, background=None))
+lb_add("cloud control: Agent, run_in_background true, memory 85.5%, 2.5 per CPU: allowed, memory busy still refuses no cloud start",
+       lb_cloud_spawn("allow", lb_cloud_host(10.0, memory=85.5)))
+lb_add("local linux control: 'pytest -q' at 3.5 per CPU with a cloud row: allowed, the cloud row judges no local session",
+       lb_cloud_shell("pytest -q", "allow", lb_cloud_host(14.0), remote=None, loaded=True))
+lb_add("local linux control: Agent, run_in_background true, 3.5 per CPU with a cloud row: allowed",
+       lb_cloud_spawn("allow", LB_CLOUD_OVER, remote=None))
+for _command in ("git push origin HEAD:lb-branch", "rm -rf /tmp/lb-scratch"):
+    lb_add("cloud control: a running agent's %r at 7.0 per CPU, over the cloud Busy and Full rows: allowed" % _command,
+           lb_cloud_shell(_command, "allow", LB_CLOUD_OVER_FULL, agent=LB_AGENT))
 lb_add("light, memory 90.1% (over the full point), an agent's Write: full, refused, the mode changes no memory point",
        lb_decision_check("Write", lb_reading(memory_pct=90.1), "deny", names=LB_MEM_FULL_OVER, tool_input=LB_WRITE, agent=LB_AGENT,
                          mode=lb_mode("light"), clock=LB_CLOCK))
