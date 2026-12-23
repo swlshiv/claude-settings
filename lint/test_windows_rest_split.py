@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_windows_split import (CHECKS, RECORDS_ONLY_CONDITION, SPEC_JOBS, SUITE_CONDITIONED_JOBS, all_jobs, eval_if,  # noqa: E402  the one home of the checks.yml reader
                                 condition_problem, job_if_without_records, spec_conditioned, suite_names)
 from all_jobs_passed_rules import needs_of  # noqa: E402  the one home of the needs reader
-from test_windows_split import CHECKS_JOB, SUITE_FLAG, WINDOWS_GUARD_JOBS, WINDOWS_MERGE_JOBS, eval_with  # noqa: E402  the one home of the merge and rest flags, the shard families and the flag evaluator
+from test_windows_split import CHECKS_JOB, SUITE_FLAG, WINDOWS_GUARD_JOBS, WINDOWS_MERGE_JOBS, WINDOWS_MERGE_PARTS, eval_with  # noqa: E402  the one home of the merge and rest flags, the shard families, the merge part jobs and the flag evaluator
 from test_windows_split import WINDOWS_REST_JOBS  # noqa: E402  the one home of the rest job family
 from test_windows_split import FULL_OFF_READY_PR, GUARD_JOB, GUARD_SLICE, SHARD_CMD, SLICE, WINDOWS_SHARDED_CMDS, key, shard_base  # noqa: E402  the one home of the step keys, the slice commands, the shard bases and the sharded family steps
 from test_windows_split import PUSH_OFF_SHARDS, QUEUE_SHARDS, short_run_off  # noqa: E402  the one home of the daily-only and queue shard lists
@@ -69,11 +69,11 @@ def open_events(name, st):
     (the prose judge and the main-run cases) and its whole-file steps (FULL_OFF_READY_PR), run on a push, a schedule and a dispatch, never on a ready pull request. A pull-request lint step of `checks` runs on a pull request alone: it reads base..HEAD
     through the base ref, which a push has none of. Every other step keeps all four events: a shard job past the first gates its start at
     the job level, which the held-shard case pins."""
-    if name in (GUARD_JOB, "checks-windows-merge", *QUEUE_SHARDS):
+    if name in (GUARD_JOB, "checks-windows-merge", *WINDOWS_MERGE_PARTS, *QUEUE_SHARDS):
         k = key(st)
         if k in (SLICE, GUARD_SLICE):
             return ("pull_request",)
-        if k in (SHARD_CMD[shard_base(name) or name], *WINDOWS_SHARDED_CMDS) or k in FULL_OFF_READY_PR.get(name, ()):
+        if k in (SHARD_CMD.get(shard_base(name) or name), *WINDOWS_SHARDED_CMDS) or k in FULL_OFF_READY_PR.get(name, ()):
             return ("push", "schedule", "workflow_dispatch")
     if name == CHECKS_JOB and st.get("name") in pull_request_lint_steps():
         return ("pull_request",)

@@ -90,6 +90,9 @@ def family(base):
 
 
 WINDOWS_MERGE_JOBS = family("checks-windows-merge")
+# The whole-file merge suites' own jobs, apart from checks-windows-merge so that a queue run waits for one job and not for the sum.
+# They are no shards: an id that ends in a number would read as one (shard_base).
+WINDOWS_MERGE_PARTS = ("checks-windows-merge-state", "checks-windows-merge-reads")
 WINDOWS_GUARD_JOBS = family("checks-windows-guard")
 LINUX_GUARD_JOBS = family("checks-guard")
 INSTALL_JOBS = family("checks-install-checkout")
@@ -423,7 +426,7 @@ WINDOWS_REST_JOBS = tuple(WINDOWS_REST_FLAGS)
 # The one R61 list of jobs a push starts no runner for (owner page item 880, 11:53 CST Nov 15): the macOS jobs, every Windows job and
 # every mutation job. The daily scheduled run runs them. Each job keeps `github.event_name != 'push'` as its job-level if; a shard's is
 # daily only (SHARD_JOB_IF). Linux fast jobs are every other ubuntu job (the default reading of item 880).
-WINDOWS_PUSH_OFF_JOBS = ("pointer-windows", "checks-windows", *WINDOWS_GUARD_JOBS, *WINDOWS_MERGE_JOBS,
+WINDOWS_PUSH_OFF_JOBS = ("pointer-windows", "checks-windows", *WINDOWS_GUARD_JOBS, *WINDOWS_MERGE_JOBS, *WINDOWS_MERGE_PARTS,
                          "checks-windows-sweep", "checks-windows-sweep-2", *WINDOWS_REST_JOBS)
 # The guard mutation test's Linux shard jobs, in shard order: shard i of 8 runs in job i with MUTATE_SHARD=i/8 (cut F; 3 to 8 shards).
 MUTATE_JOB = "checks-mutate-guard"
@@ -698,18 +701,17 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 # ready-PR slice never ran them, and their steps are off on a ready pull_request like the base job's full step. Each value is the
 # tuple of the run commands of those steps.
 # copy-of: .github/workflows/checks.yml: REQUIRED holds each name too, so WindowsSplit.test_each_suite_runs_exactly_once fails when one leaves
-FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py",
-                                          "python merge/test_merge_queue.py", "python merge/test_merge_lock.py",
-                                          "python merge/test_merge_ready_pass.py",
-                                          "python merge/test_merge_records.py", "python merge/test_merge_claim.py",
-                                          "python merge/test_merge_net.py", "python merge/test_merge_config.py",
-                                          "python merge/test_merge_host.py", "python merge/test_merge_head_runs.py",
-                                          "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py",
-                                          "python merge/test_cloud_allow.py")}
-# The whole-file steps of checks-windows-merge that a merge queue run runs. Every other one runs on the daily and a dispatch alone: the queue
-# runs the Windows-marked merge cases (decision windows-prs-run-marked-tests), and these steps run in one job, one after another, so each
+FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_lock.py", "python merge/test_cloud_allow.py"),
+                     "checks-windows-merge-state": ("python merge/test_merge_queue.py", "python merge/test_merge_ready_pass.py",
+                                                    "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py"),
+                     "checks-windows-merge-reads": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py",
+                                                    "python merge/test_merge_records.py", "python merge/test_merge_claim.py",
+                                                    "python merge/test_merge_net.py", "python merge/test_merge_config.py",
+                                                    "python merge/test_merge_host.py", "python merge/test_merge_head_runs.py")}
+# The whole-file steps of the Windows merge jobs that a merge queue run runs. Every other one runs on the daily and a dispatch alone: the
+# queue runs the Windows-marked merge cases (decision windows-prs-run-marked-tests), and the steps of one job run one after another, so each
 # file added here makes every queue run of a merge change longer.
-# copy-of: .github/workflows/checks.yml: the list says what the queue may run, and test_a_queue_run_runs_only_the_listed_whole_file_steps_of_the_windows_merge_job fails when a step differs
+# copy-of: .github/workflows/checks.yml: the list says what the queue may run, and test_a_queue_run_runs_only_the_listed_whole_file_steps_of_the_windows_merge_job fails when a step of those jobs differs
 QUEUE_WHOLE_FILES = ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py", "python merge/test_merge_queue.py",
                      "python merge/test_merge_lock.py", "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py")
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
@@ -939,7 +941,7 @@ def unwrap(raw):
 #   SUITE_CONDITIONED_JOBS: each run step that runs a test suite (suite_names), and no other run step. A step that runs no suite,
 #   such as a doc step or a lint check, takes none. Every suite step of the three lint jobs reads the skip (SuiteStepsTakeTheRecordsOnlySkip).
 RECORDS_ONLY_CONDITION = "needs.scope.outputs.records_only_skip != 'true'"
-CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + WINDOWS_REST_JOBS
+CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + WINDOWS_MERGE_PARTS + WINDOWS_REST_JOBS
 SUITE_CONDITIONED_JOBS = ("checks", *LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2")
 SPEC_JOBS = CONDITIONED_JOBS + SUITE_CONDITIONED_JOBS
 # The records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026). A run whose diff turns no test flag on gets the scope output
@@ -1302,7 +1304,7 @@ def draft_guard_only(expr):
 DRAFT_GUARD = "github.event_name != 'pull_request' || !github.event.pull_request.draft"
 # Each merge and rest job's scope output, read by its suite steps as the gated Windows jobs read theirs (checks-windows reads
 # checks_windows). A rest job's output is its row of WINDOWS_REST_FLAGS.
-SUITE_FLAG = {**{name: "checks_windows_merge" for name in WINDOWS_MERGE_JOBS}, **WINDOWS_REST_FLAGS}
+SUITE_FLAG = {**{name: "checks_windows_merge" for name in WINDOWS_MERGE_JOBS + WINDOWS_MERGE_PARTS}, **WINDOWS_REST_FLAGS}
 SWEEP_STEP_CMDS = ("python3 janitor/mutate_sweep.py", "python janitor/mutate_sweep.py")
 # checks-macos keeps its sweep-union checkout and setup (sweep_job_problems reads them), so it stays a sweep job after its sweep steps left.
 SWEEP_JOBS = ("checks-macos", "checks-macos-sweep", "checks-windows-sweep", "checks-windows-sweep-2")
@@ -1337,7 +1339,7 @@ def full_suite_problems(name, job):
         if "!cancelled()" not in rest:
             problems.append(f"{name}: step {label} lacks !cancelled(): {expr}")
         flags = set(re.findall(r"needs\.scope\.outputs\.(\w+)", rest))
-        if name in (GUARD_JOB, "checks-windows-merge") and "code" not in flags:
+        if name in (GUARD_JOB, "checks-windows-merge", *WINDOWS_MERGE_PARTS) and "code" not in flags:
             problems.append(f"{name}: step {label} does not read code, so a push runs the suite with no code change: {expr}")
         # The guard family (the base and its shards) also reads windows_guard, the guard-inputs gate. Merge and rest read their own flag.
         if (shard_base(name) or name) == GUARD_JOB:
@@ -2137,6 +2139,18 @@ class WindowsSplit(unittest.TestCase):
         self.assertEqual(full_suite_problems("checks-windows-merge", {"steps": [{"uses": checkout, "if": f"${{{{ {draft} }}}}"}]}), [])
         self.assertTrue(full_suite_problems("checks-windows-merge",
                                             {"steps": [{"uses": checkout, "if": f"${{{{ always() && ({draft}) }}}}"}]}))
+        # Each Windows merge part job takes the code rule too: a moved step without `code` runs the suite on a push with no code change.
+        jobs = windows_jobs(self.text)
+        code = "(needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && "
+        for name in WINDOWS_MERGE_PARTS:
+            with self.subTest(job=name):
+                self.assertIn(name, jobs, f"no {name} job")
+                self.assertEqual(full_suite_problems(name, jobs[name]), [])
+                first = next(st for st in jobs[name]["steps"] if "run" in st)
+                self.assertIn(code, first["if"], "scope: the step's if does not hold the code clause to drop")
+                dropped = {"steps": [{**first, "if": first["if"].replace(code, "")}]}
+                self.assertTrue([p for p in full_suite_problems(name, dropped) if "does not read code" in p],
+                                f"{name}: a step with no code clause passes")
 
     def test_a_records_only_job_if_is_allowed_alone_or_after_the_shard_if_and_no_wider(self):
         # Controls: the records-only condition alone on a scoped job, and a shard's daily-only if with the records-only condition after it
@@ -3390,7 +3404,7 @@ class PushOffPredicates(unittest.TestCase):
         self.assertFalse(push_off_job_if("checks-windows", None))
 
 
-FULL_SUITE_BASES = (GUARD_JOB, "checks-windows-merge", "checks-windows-rest")
+FULL_SUITE_BASES = (GUARD_JOB, "checks-windows-merge", *WINDOWS_MERGE_PARTS, "checks-windows-rest")
 PLATFORM_SWEEP_FLAG = {"macOS": "checks_macos", "Windows": "checks_windows_sweep"}
 
 
@@ -3639,16 +3653,37 @@ class ReadyPullShards(unittest.TestCase):
     def test_a_queue_run_runs_only_the_listed_whole_file_steps_of_the_windows_merge_job(self):
         # Named failure: a split of merge/test_merge.py gives a new file a step that a queue run starts, so unmarked cases that ran on the
         # daily alone make each queue run longer. The daily runs every whole-file step, listed or not.
-        job = windows_jobs(self.text)["checks-windows-merge"]
-        steps = [st for st in job["steps"] if key(st) in FULL_OFF_READY_PR["checks-windows-merge"]]
-        self.assertEqual(set(QUEUE_WHOLE_FILES) - {key(st) for st in steps}, set(), "a listed step is no whole-file step of the job")
-        values = flags_in(job["if"], *[st.get("if") for st in job["steps"]])
-        values["records_only_skip"] = "false"
-        for st in steps:
-            with self.subTest(step=key(st)):
+        jobs = windows_jobs(self.text)
+        names = ("checks-windows-merge", *WINDOWS_MERGE_PARTS)
+        for name in names:
+            self.assertIn(name, jobs, f"no {name} job")
+        # The base job holds other run steps (its slice and launcher steps), so only its listed ones are read. Every run step of a
+        # part is a whole-file step, so a new file that no list names is read too.
+        steps = [(name, st) for name in names for st in jobs[name]["steps"]
+                 if "run" in st and (name in WINDOWS_MERGE_PARTS or key(st) in FULL_OFF_READY_PR[name])]
+        self.assertEqual(set(QUEUE_WHOLE_FILES) - {key(st) for _, st in steps}, set(), "a listed step is no whole-file step of these jobs")
+        for name, st in steps:
+            job = jobs[name]
+            values = flags_in(job["if"], *[s.get("if") for s in job["steps"]])
+            values["records_only_skip"] = "false"
+            with self.subTest(job=name, step=key(st)):
                 self.assertEqual(runs_with_values(job, st, "merge_group", values), key(st) in QUEUE_WHOLE_FILES,
                                  f"a queue run and QUEUE_WHOLE_FILES disagree on {key(st)}: {st.get('if')}")
                 self.assertTrue(runs_with_values(job, st, "schedule", values), f"the daily does not run {key(st)}: {st.get('if')}")
+
+    def test_the_long_windows_merge_suites_are_split_over_the_merge_jobs(self):
+        # Named failure: the merge suites run one after another on one job again, so the queue waits for their sum.
+        jobs = windows_jobs(self.text)
+        long = {"python merge/test_merge_review_read.py",
+                "python merge/test_merge_queue.py",
+                "python merge/test_merge_audit_prs.py",
+                "python merge/test_merge_pr_ledger.py",
+                WINDOWS_MAIN_RUN_CMD}
+        held = {name: long & {key(st) for st in job["steps"]} for name, job in jobs.items()}
+        self.assertEqual(long - set().union(*held.values()), set(), "scope: these long merge suites run in no Windows job")
+        self.assertEqual([name for name, found in held.items() if found == long], [], "one job holds every long merge suite")
+        parts = sorted(name for name in jobs if name.startswith("checks-windows-merge-") and not shard_base(name))
+        self.assertEqual(parts, sorted(WINDOWS_MERGE_PARTS), "the Windows merge part jobs are not WINDOWS_MERGE_PARTS")
 
     def test_a_ready_pull_request_starts_the_seven_windows_jobs_and_no_shard(self):
         # Named failure: a daily-only shard starts on a ready pull_request. The expected set is every Windows job less those shards (a
