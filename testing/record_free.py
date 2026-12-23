@@ -9,8 +9,9 @@ uncommitted change of ROOT is in no clone.
 Two clones are scrubbed, so that a suite which reads, counts or looks up a record sees another tree. One clone cannot do both,
 since a record that a suite needs must be missing in one and changed in the other:
   `gone`: every tracked .md under the record folders is deleted, and each folder holds a few oddly named junk records;
-  `junk`: the same, plus a junk record at each record path that a tracked non-.md file names, and at docs/decisions/<word>.md
-  for each hyphenated lower-case word those files hold, since code builds a record's name from such a word.
+  `junk`: the same, plus a junk record at each record path that the tree tracks, since a suite may take a name from any file,
+  at each record path that a tracked non-.md file names, and at docs/decisions/<word>.md for each hyphenated lower-case word
+  those files hold: the last two cover a record that does not exist yet.
 The records that ci-scope.sh's `unmapped` arm names stay as they are in both: a change to one runs every suite.
 The third clone, `plain`, is not scrubbed: it tells a red that the scrub caused from one that was there before.
 A red on a scrubbed clone runs a second time there, alone, so that a flake is not reported as a finding.
@@ -18,6 +19,7 @@ A red on a scrubbed clone runs a second time there, alone, so that a flake is no
 import argparse
 import ast
 import concurrent.futures
+import errno
 import json
 import os
 import re
@@ -33,20 +35,20 @@ sys.path.insert(0, os.path.join(REPO, "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start and of the hang stop
 import session_setup  # noqa: E402  GIT_LOCATION_VARS
 import tracked_tree  # noqa: E402  rm_tree
+import utf8_streams  # noqa: E402  the one home of a script's stream mode
 
 SELECTOR = "hooks/mutate_guard.py"
 SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"
 LIST_NAME = "RECORD_FREE_SUITES"
 RECORD_KINDS = ("decisions", "debts", "notes", "plans")  # kinds of lint/layout.json
 WORKERS = 2  # suites at once: few, since some suites read the clock
-TAIL_LINES = 15
+TAIL_LINES = 15  # time-pinned-ok: how much of a red run a person reads; it decides no verdict
 JUNK = ("zz junk, no title\t \n\n**What** nothing. See `hooks/nope.py:99999`, decision `zz-none-such`, #999999.\n<!-- rule:zz-anchor -->\n"
         "Kind: nonsense\nHome: nowhere/at-all.txt\nOwner, 99:99 CST Feb 31 2026: \"zz\"\n| a | b |\n|---|\n| 1 | 2 | 3 |\n"
         + "y" * 900 + "\n```bash\nps aux\n")
 # Names a record can take that a suite may not expect: each folder of a scrubbed clone holds them, the last one empty.
 ODD_NAMES = ("zz a name with spaces.md", "zz-it's-quoted.md", "zz-" + "long-" * 20 + "name.md", "zz-empty.md")
 WORD = re.compile(r"(?<![A-Za-z0-9_-])[a-z0-9]+(?:-[a-z0-9]+)+(?![A-Za-z0-9_-])")
-NAME_LIMIT = 250  # bytes of one file name, under what a filesystem takes
 
 
 def record_folders():
@@ -104,12 +106,15 @@ def tracked_files(copy, env):
 
 
 def named_records(copy, env, folders):
-    """The record paths that code holds: those a tracked non-.md file names, and one in decisions for each hyphenated word."""
+    """The record paths the `junk` clone holds junk at: each tracked record, each path a tracked non-.md file names, and one
+    in decisions for each hyphenated word such a file holds. scrub leaves out the kept ones."""
     path_in_code = re.compile(r"(?:%s)[A-Za-z0-9_./-]*?\.md\b" % "|".join(re.escape(f) for f in folders))
     decisions = folders[RECORD_KINDS.index("decisions")]
     named = set()
     for path in tracked_files(copy, env):
         if path.endswith(".md"):
+            if path.startswith(folders):
+                named.add(path)
             continue
         try:
             with open(os.path.join(copy, path), encoding="utf-8", errors="replace") as handle:
@@ -118,7 +123,7 @@ def named_records(copy, env, folders):
             continue
         named.update(path_in_code.findall(text))
         named.update(decisions + word + ".md" for word in WORD.findall(text))
-    return {p for p in named if all(part not in ("", ".", "..") and len(part) <= NAME_LIMIT for part in p.split("/"))}
+    return {p for p in named if all(part not in ("", ".", "..") for part in p.split("/"))}
 
 
 def scrub(copy, env, named):
@@ -141,6 +146,9 @@ def scrub(copy, env, named):
                 handle.write("" if path.endswith("/" + ODD_NAMES[-1]) else JUNK)
         except (FileExistsError, NotADirectoryError, IsADirectoryError):  # a file stands where a folder of this path would
             continue
+        except OSError as error:  # a word longer than the filesystem takes as a file name
+            if error.errno != errno.ENAMETOOLONG:
+                raise
     git(copy, env, "add", "-A", "-f")
     # No hook, signature or background maintenance of the user's git config: the last would still write while the copy is removed.
     git(copy, env, "-c", "user.name=record-free", "-c", "user.email=record-free@localhost", "-c", "commit.gpgsign=false",
@@ -218,7 +226,7 @@ def main(argv=None):
     parser.add_argument("--root", default=REPO, help="the checkout to copy (default: the one this script sits in)")
     parser.add_argument("suites", nargs="*", metavar="SUITE", help="suites to run (default: %s)" % LIST_NAME)
     args = parser.parse_args(argv)
-    sys.stdout.reconfigure(errors="replace")
+    utf8_streams.force_utf8_streams("replace")
     work = os.path.realpath(tempfile.mkdtemp(prefix="record-free-"))
     try:
         return check(os.path.abspath(args.root), args.suites, work)
