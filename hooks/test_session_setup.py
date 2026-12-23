@@ -370,6 +370,23 @@ class StepsFile(Case):
                 self.assertIn(".session-setup.json", out, "start did not say that the steps file is refused")
 
 
+    def test_two_steps_of_one_kind_with_one_clone_folder_are_invalid(self):
+        self.repo([])
+        wt = self.worktree()
+
+        def pair(second_kind):
+            steps = [self.step(n, [k], input="lock", done="node_modules/.done", clone="node_modules",
+                               args=("--make", "node_modules")) for n, k in (("a", "worktree"), ("b", second_kind))]
+            write(os.path.join(wt, ".session-setup.json"), json.dumps({"steps": steps}))
+            return self.start(wt)
+
+        out = pair("worktree")
+        self.assertEqual(self.entries(), [], "a step ran from a file that names one clone folder twice")
+        self.assertIn(".session-setup.json", out)
+        pair("cloud-clone")
+        self.assertEqual([e[1] for e in self.entered()], ["a"], "one folder in two kinds made the file invalid")
+
+
 class Done(Case):
     def test_done_with_input_holds_the_digest_and_a_moved_lockfile_owes_the_step(self):
         self.repo([self.step(args=("--make", "out"), input="lock", done="out/receipt")])
@@ -496,6 +513,29 @@ class Clone(Case):
         self.assertEqual(os.listdir(os.path.join(wt, "node_modules")), ["mine"], "a person's own install changed")
         self.assertEqual(self.entries(), [], "the step ran over a person's own install")
 
+    def tracked_clone_folder(self):
+        """A worktree whose ignored `clone` folder holds a file that git tracks, and no `done`."""
+        self.repo([self.step(args=("--make", "node_modules"), input="lock", done="node_modules/.done", clone="node_modules")])
+        wt = self.worktree()
+        write(os.path.join(wt, "node_modules", ".gitkeep"), "")
+        git(wt, "add", "-f", "node_modules/.gitkeep")
+        return wt
+
+    def assert_tracked_folder_refused(self, wt):
+        rc, out = self.run_wait(wt)
+        self.assertIn("deps", out, "the refused step is not named")
+        self.assertNotEqual(rc, 0, "run --wait exited 0:\n" + out)
+        self.assertEqual((os.listdir(os.path.join(wt, "node_modules")), self.entries()), ([".gitkeep"], []),
+                         "the step ran, or the folder changed")
+
+    def test_clone_folder_with_a_tracked_file_is_refused_with_and_without_a_marker(self):
+        wt = self.tracked_clone_folder()
+        for marker in (False, True):
+            with self.subTest(marker=marker):
+                if marker:
+                    write(state(wt, "deps.started"), "")
+                self.assert_tracked_folder_refused(wt)
+
     def test_leftover_clone_folder_in_the_state_folder_is_removed_when_main_is_not_ready(self):
         wt = self.prepare(receipt="0" * 64 + "\n")
         leftover = state(wt, "node-deps.clone")
@@ -534,7 +574,7 @@ class Paths(Case):
         table = {
             "done not ignored": self.step(args=("--touch", "seen/done"), done="seen/done"),
             "done tracked": self.step(args=("--touch", "out/kept"), done="out/kept", input="lock"),
-            "clone not ignored": self.step(args=("--make", "vendor"), done="out/d", input="lock", clone="vendor"),
+            "clone not ignored": self.step(args=("--make", "unlisted"), done="out/d", input="lock", clone="unlisted"),
         }
         for label, step in table.items():
             with self.subTest(label):
@@ -845,7 +885,11 @@ class Create(Case):
                        'echo "$(git config --get http.lowSpeedLimit)$GIT_HTTP_LOW_SPEED_LIMIT '
                        '$(git config --get http.lowSpeedTime)$GIT_HTTP_LOW_SPEED_TIME" > \'%s\';; esac; done'
                        % seen.replace("\\", "/"))
+        later = os.path.join(self.base, "add-env")
+        self.hang_hook("post-checkout", "echo \"$GIT_HTTP_LOW_SPEED_LIMIT$GIT_HTTP_LOW_SPEED_TIME\" > '%s'"
+                       % later.replace("\\", "/"))
         self.made("a")
+        self.assertEqual(read(later).decode().strip(), "", "the fetch's low-speed limit reached the `git worktree add` hook")
         self.assertEqual(read(seen).decode().strip(), "1000 20", "the fetch has no low-speed limit")
 
     def test_worktreeinclude_copies_only_listed_ignored_files_and_prints_no_content(self):
