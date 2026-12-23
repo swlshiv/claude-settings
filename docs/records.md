@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 69e5e25b3cc743f38e1075293dd3b78a1ce2c5c4
+Built from commit 81dc8f24502e06f38adcaef1f6e9cef485096434
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -416,7 +416,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `windows-prs-run-marked-tests` | Question: which Windows tests do a ready pull request and a merge queue run? | [`docs/decisions/windows-prs-run-marked-tests.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/windows-prs-run-marked-tests.md) |
 | `windows-temp-sweep` | A session's temp folder goes after its transcript is idle 24 hours | [`docs/decisions/windows-temp-sweep.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/windows-temp-sweep.md) |
 | `workflow-args-shape-check` | The guard refuses a `Workflow` call whose `args` is a placeholder (rule `workflow-args-shape-check`). | [`docs/decisions/workflow-args-shape-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/workflow-args-shape-check.md) |
-| `worktree-setup-is-per-repo` | Each repo sets up the untracked state (node_modules, venv, caches) of a worktree itself. | [`docs/decisions/worktree-setup-is-per-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/worktree-setup-is-per-repo.md) |
 | `wsl-allow-list` | The guard allows a WSL command only when every condition holds: | [`docs/decisions/wsl-allow-list.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/wsl-allow-list.md) |
 | `zero-cases-fail` | A suite run directly must exit 1 when it runs no case. | [`docs/decisions/zero-cases-fail.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/zero-cases-fail.md) |
 
@@ -483,6 +482,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `usage-brake` | Owner, 2026-12-13 21:47 CST: "Yes, build them", the five lines: 82, 85, 88, 92 and 96. | [`docs/decisions/usage-brake.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/usage-brake.md) |
 | `verdict-claim-on-send` | Coordinator pick, 2026-12-17 05:27 CST, process-only, reversible: the send rule for a verdict forecast has its own record, this one, and cites `claims-carry-backing`. | [`docs/decisions/verdict-claim-on-send.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/verdict-claim-on-send.md) |
 | `windows-shell-job-keeper` | Lane pick, step stop-kills-child-tree, 04:36 CST Dec 4, 2026. | [`docs/decisions/windows-shell-job-keeper.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/windows-shell-job-keeper.md) |
+| `worktree-setup-is-per-repo` | Owner, 2026-12-22 23:08 CST (relayed): a repo's worktree setup "should've just pointed to claude-settings for this". | [`docs/decisions/worktree-setup-is-per-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/worktree-setup-is-per-repo.md) |
 
 ## Debts
 

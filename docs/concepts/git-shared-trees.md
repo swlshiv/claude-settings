@@ -1,6 +1,6 @@
 # Concept: git-shared-trees
 
-Built from commit 69e5e25b3cc743f38e1075293dd3b78a1ce2c5c4
+Built from commit 81dc8f24502e06f38adcaef1f6e9cef485096434
 
 Git shared trees covers branches, worktrees, pushes, deletes and archive branches. A member implements a shared-trees rule (no destructive git, archive then delete, kill only yours, own ports and data, delete names an absolute path), or governs a branch, worktree, push or branch delete. Each ruling or record that does so is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -45,9 +45,9 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 7166580540d45220a0333cc309d055161a91cd00
+Built from store commit b2f170bbc99803b48021c5bd2ff34dca5f31455e
 
-Built from records commit 69e5e25b3cc743f38e1075293dd3b78a1ce2c5c4
+Built from records commit 81dc8f24502e06f38adcaef1f6e9cef485096434
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -72,7 +72,7 @@ Built from records commit 69e5e25b3cc743f38e1075293dd3b78a1ce2c5c4
 - record, 2026-11-23: A forced push is safe when it cannot overwrite newer work, ruling text: `The owner gets no prompt for a safe push, and no push overwrites newer remote work with a stale copy.` — stale-safe-force-push, no step
 - record, no date: The stash stack is a shared subject, ruling text: `` CLAUDE.md says: "A stash entry belongs to no branch." The guard reads `git stash` against the whole stack, not only the working tree. `` — stash-stack-is-a-shared-subject, no step
 - record, 2026-11-07: Two worktrees never hold one branch, ruling text: `Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now.` — two-worktrees-one-branch, no step
-- record, no date: Worktree setup is per repo, ruling text: `Each repo sets up the untracked state (node_modules, venv, caches) of a worktree itself. claude-settings ships no worktree-setup hook.` — worktree-setup-is-per-repo, no step
+- record, 2026-12-22: Session setup is one shared command, and each repo names its steps, ruling text: `Owner, 2026-12-22 23:08 CST (relayed): a repo's worktree setup "should've just pointed to claude-settings for this".` — worktree-setup-is-per-repo, no step
 - record, 2026-11-23: A plain push is refused for main, an agent branch or an every-branch push that would update main or send an agent branch, and allowed for a stray branch, ruling text: `No plain push asks.` — plain-push-asks, no step
 - record, 2026-10-27: When a worktree may be removed, ruling text: `` Four idle limits. 30 min: agent-end reap. 1 h: unattended `--confirm`, a merged tree. 4 h: session-end agent rule. 24 h: unattended `--confirm`, a pushed tree t… `` — when-a-worktree-may-be-removed, no step
 - record, 2026-11-24: A session record whose folder is gone stands in no tree, ruling text: `A session record whose folder is gone stands in no tree, for a removal that the dirty, locked and unmerged keeps also guard (owner, 20:53 CST Nov 24 2026).` — session-record-gone-folder, no step
