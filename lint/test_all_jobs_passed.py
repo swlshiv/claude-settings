@@ -808,7 +808,7 @@ class ChildActionAndLayouts(unittest.TestCase):
         self.assertEqual(child_problems(text), [], "a push-only job left out of needs has problems under child_problems")
 
 
-# A child repo that copies this repo's draft, ready and queue split (owner, 2026-12-23 01:56 CST), in the job shape of a real
+# A child repo that copies this repo's draft, ready and queue split, in the job shape of a real
 # child's checks.yml: a scope job, a matrix of heavy shards, a browser job under always(), a lint job, mutation-report, the rollup,
 # the queue-deferred marker and ci-done. Each SplitChild case changes one thing in it.
 def heavy_if(clause=PR_FULL_CLAUSE, status="!cancelled()"):
