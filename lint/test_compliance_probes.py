@@ -5710,6 +5710,128 @@ class PrBodyHash(unittest.TestCase):
                          "the printed hash does not cover the whole 65536-character description: %r" % out[:80])
 
 
+class TestPick(unittest.TestCase):
+    """The test-pick group: it runs the real skills/ci-hygiene/pick_check.py on the child and grades the report. The child's
+    origin name picks the claude_settings profile, so pick_check runs the child's own fake hooks/mutate_guard.py as
+    `select`. A case that stubs pick_check or its run does so only for a report a child cannot produce on demand."""
+
+    TESTS = ["t/test_%s.py" % letter for letter in "abcd"]
+    # An int in the map is the exit code of the select of that path.
+    SELECT = ("import sys\n"
+              "answer = %r.get(sys.argv[-1], [])\n"
+              "if isinstance(answer, int):\n"
+              "    sys.exit(answer)\n"
+              "print('\\n'.join(answer))\n")
+
+    def child(self, picks, *changes, origin="claude-settings"):
+        """A child whose first change holds TESTS and the select (it skips no test), then one commit for each of
+        `changes`, a list of paths. origin's default branch is the last commit."""
+        repo = Repo(self)
+        repo.git("symbolic-ref", "HEAD", "refs/heads/main")
+        repo.git("remote", "add", "origin", "https://example.invalid/o/%s.git" % origin)
+        for path in self.TESTS:
+            repo.write(path)
+        repo.write("hooks/mutate_guard.py", self.SELECT % dict(picks, **{"hooks/mutate_guard.py": self.TESTS[:1]})).commit()
+        for number, paths in enumerate(changes):
+            for path in paths:
+                repo.write(path, "# %d\n" % number)
+            repo.commit()
+        repo.git("update-ref", "refs/remotes/origin/main", "main")
+        return repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    def graded(self, repo, code, head_line):
+        """The item lines of the probe's output, less the whole-tree line, which every claude_settings report holds."""
+        got, out, err = repo.probe("test-pick")
+        self.assertEqual((got, head(out)), (code, head_line), out + err)
+        return [line for line in out.splitlines()[1:] if not line.startswith("  whole-tree: ")]
+
+    def unknown(self, out, code, *named):
+        self.assertEqual(code, 2, out)
+        self.assertTrue(head(out).startswith("test-pick: unknown - "), out)
+        for word in named:
+            self.assertIn(word, head(out))
+        self.assertEqual(len(out.splitlines()), 1, out)
+
+    def test_a_listed_test_that_is_missing_is_out(self):
+        repo = self.child({"src/one.py": [self.TESTS[0], "t/test_gone.py"]}, ["src/one.py"])
+        self.assertEqual(self.graded(repo, 1, "test-pick: out - skip-any: 1 of 2 (pick_check.py)"),
+                         ["  missing-test: gap - src/one.py: t/test_gone.py; total: 1 (pick_check.py)"])
+
+    def test_a_path_with_no_rule_is_out(self):
+        repo = self.child({}, ["src/bare.py"])
+        self.assertEqual(self.graded(repo, 1, "test-pick: out - skip-any: 0 of 2 (pick_check.py)"),
+                         ["  no-rule: gap - src/bare.py; total: 1 (pick_check.py)"])
+
+    def test_a_shared_file_is_partial(self):
+        repo = self.child({"src/hub.py": self.TESTS[:3]}, ["src/hub.py"])
+        self.assertEqual(self.graded(repo, 1, "test-pick: partial - skip-any: 1 of 2 (pick_check.py)"),
+                         ["  shared: partial - src/hub.py 3/4; total: 1 (pick_check.py)"])
+
+    def test_no_change_that_skips_a_test_is_partial(self):
+        repo = self.child({"src/one.py": self.TESTS[:2], "src/two.py": self.TESTS[2:]}, ["src/one.py", "src/two.py"])
+        self.assertEqual(self.graded(repo, 1, "test-pick: partial - skip-any: 0 of 2 (pick_check.py)"), [])
+
+    def test_in_shape_shows_the_whole_tree_suites_and_does_not_grade_them(self):
+        repo = self.child({"src/one.py": self.TESTS[:1]}, ["src/one.py"])
+        code, out = repo.run("test-pick")
+        self.assertEqual((code, head(out)), (0, "test-pick: in shape - skip-any: 1 of 2 (pick_check.py)"), out)
+        items = out.splitlines()[1:]
+        self.assertEqual(len(items), 1, out)
+        self.assertTrue(items[0].startswith("  whole-tree: "), out)
+        self.assertIsNone(load_probes().ITEM_LINE.match(items[0]), "a whole-tree line holds no grade: " + items[0])
+
+    def test_a_missing_test_beside_a_failed_select_is_out_and_the_scorecard_keeps_each_line(self):
+        repo = self.child({"src/one.py": [self.TESTS[0], "t/test_gone.py"], "src/bad.py": 37, "src/hub.py": self.TESTS[:3]},
+                          ["src/one.py", "src/bad.py", "src/hub.py"])
+        code, out = repo.run("test-pick")
+        self.assertEqual((code, head(out)), (1, "test-pick: out - no score (pick_check.py)"), out)
+        self.assertIn("\n  missing-test: gap - src/one.py: t/test_gone.py; total: 1 (pick_check.py)\n", out)
+        self.assertIn("\n  select-failed: unknown - src/bad.py exited 37: ", out)
+        _, body = Scorecard.run_card(self, Repo(self), out)  # the scorecard step, from its one home
+        for row in ("| test-pick | out |", "| test-pick: missing-test | gap |", "| test-pick: select-failed | unknown |",
+                    "| test-pick: shared | partial |", "| test-pick: whole-tree | finding |"):
+            self.assertIn(row, body)
+        self.assertNotIn("## Notes", body)
+
+    def test_a_repo_with_no_profile_is_unknown(self):
+        code, out = self.child({}, origin="nobody-home").run("test-pick")
+        self.unknown(out, code, "exited 2: ERROR no profile named nobody_home")
+
+    def test_a_failed_select_is_unknown(self):
+        code, out = self.child({"src/one.py": 37}, ["src/one.py"]).run("test-pick")
+        self.unknown(out, code, "exited 1: select-failed: src/one.py exited 37")
+
+    def stubbed(self, script=None, run=None):
+        """(exit code, stdout) of the group, in this process, with pick_check.py or its run replaced."""
+        repo = Repo(self)
+        probes = load_probes()
+        out = io.StringIO()
+        if script is not None:
+            repo.write("stub.py", script)
+            swap = mock.patch.object(probes, "PICK_CHECK", os.path.join(repo.root, "stub.py"))
+        else:
+            swap = mock.patch.object(probes._nowindow, "run_until_hang", return_value=run)
+        with swap, contextlib.redirect_stdout(out):
+            code = probes.main(["test-pick", repo.root])
+        return code, out.getvalue()
+
+    def test_a_crash_that_exits_1_with_no_report_is_unknown(self):
+        code, out = self.stubbed("raise RuntimeError('boom')\n")
+        self.unknown(out, code, "exited 1: no report")
+
+    def test_an_exit_0_with_no_report_is_unknown(self):
+        code, out = self.stubbed("pass\n")
+        self.unknown(out, code, "exited 0: no report")
+
+    def test_a_hang_is_unknown(self):
+        code, out = self.stubbed(run=(1, "changes: 2\nskip-any: 1 of 2\n", "hung"))
+        self.unknown(out, code, "pick_check.py hung")
+
+    def test_a_profile_with_no_whole_tree_list_shows_no_item(self):
+        code, out = self.stubbed("print('changes: 2\\nskip-any: 1 of 2\\nwhole-tree: none known for this profile')\n")
+        self.assertEqual((code, out), (0, "test-pick: in shape - skip-any: 1 of 2 (pick_check.py)\n"))
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
