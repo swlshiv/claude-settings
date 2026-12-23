@@ -738,6 +738,7 @@ DRAFT_WORKFLOW = os.path.join(".github", "workflows", "lane-touched-tests.yml")
 DRAFT_PY = "hooks/test_lease.py"
 DRAFT_PY_2 = "lint/test_layout.py"
 DRAFT_SH = "hooks/test_cloud_setup.sh"
+UNEDITED_PY = "lint/test_verdict.py"  # the lane does not edit it, so the draft run of its pull request leaves it out
 LEFT_OUT_PY = "hooks/test_guard.py"  # HEAVY in .github/scripts/touched-tests.py: the draft run never runs it whole
 LEFT_OUT_SH = "lint/test_sim_test.sh"  # NEEDS_SETUP there, and `"draft": false` in .github/scripts/suite-seconds.json
 MARK_SH = ': > "$STUB_MARKER"\n'
@@ -767,7 +768,9 @@ def lane_checkout(folder, workflow=True):
         git("commit", "-q", "-m", "files")
 
     subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True, capture_output=True, timeout=HANG_S)
+    files[UNEDITED_PY] = MARK_SRC
     write("")
+    del files[UNEDITED_PY]
     git("update-ref", "refs/remotes/origin/main", "HEAD")
     git("checkout", "-q", "-b", "lane")
     write("# edited on the lane\n")
@@ -826,17 +829,20 @@ class BusyTestFileTest(CompileCpuCase):
     def test_control_the_same_test_file_runs_under_the_limit_or_with_an_unread_load(self):
         for form, per_cpu in (("under the limit", QUIET_LOAD), ("an unread load", "unread")):
             with self.subTest(form=form):
-                proc, ran, _ = self.run_in([sys.executable, DRAFT_PY], per_cpu)
+                proc, ran, gh = self.run_in([sys.executable, DRAFT_PY], per_cpu)
+                self.assertFalse(gh, "%s: the run called gh" % form)
                 self.assertTrue(ran, "%s: the test file did not run: %s" % (form, proc.stderr.strip()))
                 self.assert_exit(proc, 0)
 
     def test_control_a_nested_run_runs_its_test_file_on_a_busy_cpu(self):
-        proc, ran, _ = self.run_in([sys.executable, DRAFT_PY], BUSY_LOAD, COMPILE_SLOT_HELD="compile-cpu-test-1")
+        proc, ran, gh = self.run_in([sys.executable, DRAFT_PY], BUSY_LOAD, COMPILE_SLOT_HELD="compile-cpu-test-1")
+        self.assertFalse(gh, "a nested run called gh")
         self.assertTrue(ran, "a nested run did not run its test file: %s" % proc.stderr.strip())
         self.assert_exit(proc, 0)
 
     def assert_waits(self, form, cmd, repo=None):
-        proc, ran, _ = self.run_in(cmd, BUSY_LOAD, repo=repo)
+        proc, ran, gh = self.run_in(cmd, BUSY_LOAD, repo=repo)
+        self.assertFalse(gh, "%s: the run called gh" % form)
         self.assertNotIn("refused:", proc.stderr, "%s: refused, want the wait as before" % form)
         self.assertFalse(ran, "%s: ran over the CPU limit" % form)
         self.assertEqual(proc.returncode, 1, "%s: exit %s, want the wait's timeout 1: %s" % (form, proc.returncode,
@@ -845,6 +851,8 @@ class BusyTestFileTest(CompileCpuCase):
 
     def test_control_a_run_that_is_no_one_whole_draft_test_file_still_waits(self):
         forms = {"two test files": [sys.executable, "-m", "pytest", DRAFT_PY, DRAFT_PY_2],
+                 "one named class, not the whole file": [sys.executable, DRAFT_PY, "SomeClass"],
+                 "a test file the lane did not edit": [sys.executable, UNEDITED_PY],
                  "no file named": [sys.executable, "-m", "unittest"],
                  "a file the draft run leaves out": [sys.executable, LEFT_OUT_PY]}
         if os.name != "nt":
@@ -861,19 +869,24 @@ class BusyTestFileTest(CompileCpuCase):
         self.assert_waits("no lane-touched-tests.yml", [sys.executable, DRAFT_PY], repo=repo)
 
     def test_waits_counts_a_refused_run_apart_from_the_waits(self):
+        def waits():
+            done = subprocess.run([sys.executable, QUEUE_CMD, "waits"], env=clean_env(self.config), stdin=subprocess.DEVNULL,
+                                  capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+            return done.stdout.splitlines()
+
         proc, ran, _ = self.run_in([sys.executable, DRAFT_PY], QUIET_LOAD)
         self.assertTrue(ran, "scope: the quiet run did not run: %s" % proc.stderr.strip())
+        before = waits()
         self.run_in([sys.executable, DRAFT_PY], BUSY_LOAD)
         kind = self.last_run("the busy run").get("kind")
         self.assertNotIn(kind, GRANT_KINDS, "kind=%s: a run refused to CI has no kind of its own" % kind)
-        waits = subprocess.run([sys.executable, QUEUE_CMD, "waits"], env=clean_env(self.config), stdin=subprocess.DEVNULL,
-                               capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
-        lines = waits.stdout.splitlines()
-        self.assertIn("runs: 1", lines, "the refused run is counted among the runs: %s" % lines)
-        self.assertIn("runs that waited: 0", lines, "the refused run is counted as a wait: %s" % lines)
-        usual = ("runs", "median wait", "longest wait", "skipped", "ran with no slot", "work ", "prog ")
-        apart = [line for line in lines if not line.startswith(usual)]
-        self.assertTrue(len(apart) == 1 and apart[0].endswith(" 1"), "waits has no line of its own that counts 1 refused: %s" % lines)
+        after = waits()
+        counts = ("runs:", "runs that waited:")
+        self.assertEqual([line for line in after if line.startswith(counts)], [line for line in before if line.startswith(counts)],
+                         "the refused run is counted among the runs or the waits: %s" % after)
+        other = ("median wait:", "longest wait:", "work ", "prog ") + counts
+        new = [line for line in after if line not in before and not line.startswith(other)]
+        self.assertTrue(len(new) == 1 and re.search(r"\b1\b", new[0]), "waits has no line that counts the 1 refused run: %s" % after)
 
 
 class CloudCpuWaitTest(CompileCpuCase):
@@ -1485,6 +1498,10 @@ class BusyTestFileLiftTest(CpuWaitHarness):
         self.assertEqual(first, 2, "exit %s with no grant, want the refusal's 2: %s" % (first, said.getvalue().strip()))
         self.assertFalse(os.path.exists(marker), "the refused command ran")
         override.grant(SESSION, "override load-brake", SYNTH_AT, defer=False)
+        with open(override._path(SESSION), encoding="utf-8") as handle:
+            grant = json.load(handle)
+        self.assertEqual((grant.get("kind"), grant.get("rule")), ("once-rule", "load-brake"),
+                         "scope: the typed override wrote %r, not a once grant scoped to load-brake" % grant)
         said = io.StringIO()
         with contextlib.redirect_stderr(said):
             second = queue.main(cmd)
