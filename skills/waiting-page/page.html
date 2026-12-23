@@ -5361,57 +5361,135 @@ function render() {
   $("qCount").textContent = state.loaded ? String(state.items.filter((i) => !isAnswered(i)).length) : "";
 }
 
-// The hosted page (marked by #hostConfig, which no Worker route injects yet) has no artifact database. hostDb reads GET /state and lays the open page mail over the view, behind
-// the calls the page makes on that database. It reads only: every write rejects. Decision page-moves-off-claude-artifacts, "The hosted page's reads".
+// The hosted page (marked by #hostConfig, which no Worker route injects yet) has no artifact database. hostDb answers the calls the page makes on that
+// database: it reads GET /state, and a write goes out as page mail (POST /send) or takes open mail back (POST /undo). Decision page-moves-off-claude-artifacts.
 const HOST_POLL_MS = 30000;
 const hostConfig = () => { try { const c = JSON.parse($("hostConfig").textContent); return c && typeof c.addr === "string" && c.addr ? c : null; } catch (e) { return null; } };
 const MAIL_HEADER = /^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)/;
 const MAIL_DOC_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const isDoc = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const mailTime = (v) => { const t = typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v) ? Date.parse(v) : NaN; return isNaN(t) ? null : t; };
-function newestTime(answer) {
+// The newest of a record's `at` and messages[].at, as the string it is written in, or null.
+function newestStamp(answer) {
   if (!isDoc(answer)) return null;
   const nodes = [answer, ...(Array.isArray(answer.messages) ? answer.messages : [])];
-  const times = nodes.map((n) => (isDoc(n) ? mailTime(n.at) : null)).filter((t) => t !== null);
-  return times.length ? Math.max(...times) : null;
+  const stamps = nodes.map((n) => (isDoc(n) && mailTime(n.at) !== null ? n.at : null)).filter(Boolean);
+  return stamps.sort((a, b) => mailTime(b) - mailTime(a))[0] || null;
+}
+const newestTime = (answer) => mailTime(newestStamp(answer));
+const notNewer = (record, held) => newestTime(held) !== null && newestTime(record) <= newestTime(held);
+const own = (map, id) => (Object.hasOwn(map, id) ? map[id] : undefined);
+function parkedLine(view, id) {
+  const parked = view.meta.page && view.meta.page.parked;
+  return Array.isArray(parked) && parked.some((p) => isDoc(p) && parkKey(p.id) === id);
+}
+const answerTarget = (view, id) => (id.startsWith("park.") ? parkedLine(view, id) : !!own(view.items, id));
+const parseMail = ({ id, text }) => {
+  const head = MAIL_HEADER.exec(text), at = text.indexOf("\n\n");
+  let body = null;
+  try { body = JSON.parse(text.slice(at + 2)); } catch (e) {}
+  return head && at >= 0 && isDoc(body) ? { id: String(id), from: head[2], kind: head[4], re: head[5], body } : null;
+};
+function undoBody(body) {
+  const act = body.act ?? null, prior = body.prior;
+  if ((body.coll !== "answers" && body.coll !== "asks") || prior === undefined || ![null, "withdraw", "unwithdraw"].includes(act)) return false;
+  if (body.coll === "asks") { if (act !== null || prior !== null) return false; }
+  else if (prior !== null && newestTime(prior) === null) return false;
+  return act === "unwithdraw" ? prior !== null : mailTime(body.of) !== null;
+}
+// The port of store_write.py undo_writes.
+function undoMail(view, id, body) {
+  const { coll, prior } = body, act = body.act ?? null, docs = view[coll], stored = own(docs, id);
+  const item = own(view.items, id), last = item && item.lastAnswer;
+  const used = prior !== null && notNewer(prior, last);
+  if (act === "unwithdraw") {
+    const isOpen = id.startsWith("park.") ? parkedLine(view, id) : !!item && (item.status !== "closed" || (item.arbiter === true && prior.choice === "overturn"));
+    if (stored === undefined && isOpen && !used) docs[id] = prior;
+    return;
+  }
+  if (stored === undefined || newestTime(stored) !== mailTime(body.of)) return;
+  if (act !== "withdraw" && prior !== null) {
+    const kept = used && prior.followup === true && mailTime(prior.at) === mailTime(last.at);
+    if (kept || !used) docs[id] = prior; else delete docs[id];
+    return;
+  }
+  // A message newer than `at` was added over a kept answer, and that answer's receipt still holds.
+  if (act === null && coll === "answers" && mailTime(stored.at) === newestTime(stored) && stored.act !== "close") delete view.receipts[id];
+  delete docs[id];
 }
 // A second copy of store_write.py capture and captured_writes, which the page cannot import: one case list (overlay_cases.json) runs against both.
-function overlayMail(view, mail) {
-  const messages = mail.map(({ text }) => {
-    const head = MAIL_HEADER.exec(text), at = text.indexOf("\n\n");
-    let body = null;
-    try { body = JSON.parse(text.slice(at + 2)); } catch (e) {}
-    return head && at >= 0 && isDoc(body) ? { from: head[2], kind: head[4], re: head[5], body } : null;
-  }).filter(Boolean);
+// The messages apply in the order given.
+function overlayMail(view, messages) {
   // Asks first: capture refuses a read mark whose ask is not stored yet and leaves it open, so the mark lands after the ask.
-  messages.sort((a, b) => (b.kind === "ask") - (a.kind === "ask"));
-  for (const { from, kind, re, body } of messages) {
+  for (const { from, kind, re, body } of [...messages].sort((a, b) => (b.kind === "ask") - (a.kind === "ask"))) {
     if (!from.startsWith("page/")) continue;
     const id = kind === "answer" ? re : body.id;
     if (typeof id !== "string" || !MAIL_DOC_ID.test(id)) continue;
     if (kind === "answer") {
-      const item = Object.hasOwn(view.items, id) ? view.items[id] : null;
-      const parked = view.meta.page && view.meta.page.parked;
-      const held = [Object.hasOwn(view.answers, id) ? newestTime(view.answers[id]) : null, newestTime(item && item.lastAnswer)];
-      const target = id.startsWith("park.") ? Array.isArray(parked) && parked.some((p) => isDoc(p) && parkKey(p.id) === id) : !!item;
-      const sent = newestTime(body);
-      if (!target || sent === null || held.some((t) => t !== null && sent <= t)) continue;
+      const item = own(view.items, id), sent = newestTime(body);
+      if (!answerTarget(view, id) || sent === null || notNewer(body, own(view.answers, id)) || notNewer(body, item && item.lastAnswer)) continue;
       view.answers[id] = body;
     } else if (kind === "ask") {
       if (!Object.hasOwn(view.asks, id)) view.asks[id] = body;
     } else if (kind === "read" && (body.coll === "items" || body.coll === "asks") && Object.hasOwn(view[body.coll], id)) {
       if (body.dismissed === null || mailTime(body.dismissed) !== null) view[body.coll][id] = { ...view[body.coll][id], dismissed: body.dismissed };
-    }
+    } else if (kind === "undo" && undoBody(body)) undoMail(view, id, body);
   }
+}
+// True once the view holds what a kept send says, or has moved past it, so the page lets the send go.
+function settled(view, { kind, re, body }) {
+  if (kind === "answer") {
+    const item = own(view.items, re);
+    return !answerTarget(view, re) || notNewer(body, own(view.answers, re)) || notNewer(body, item && item.lastAnswer);
+  }
+  if (kind === "ask") return Object.hasOwn(view.asks, body.id);
+  if (kind === "read") {
+    const doc = own(view[body.coll], body.id);
+    return doc ? (doc.dismissed ?? null) === body.dismissed : body.coll === "items";
+  }
+  if (body.coll !== "answers") return false;
+  if (!answerTarget(view, body.id)) return true;
+  const stored = own(view.answers, body.id), item = own(view.items, body.id);
+  if (body.act === "unwithdraw") return notNewer(body.prior, stored) || notNewer(body.prior, item && item.lastAnswer);
+  return newestTime(stored) !== null && newestTime(stored) > mailTime(body.of);
 }
 function hostDb(addr) {
   // One read's snapshots go out in this order, whatever order the page subscribed in: the meta before the answers (keepRouted reads the answers
   // held before this read), the receipts and the items before the answers.
   const ORDER = ["meta", "groups", "receipts", "items", "answers", "asks"];
+  const STORE_KEY = "waiting.sent." + addr;
   const subs = [];
-  let docs = null, etag = null, reads = 0, applied = 0, polling = false;
+  let raw = null, docs = null, etag = null, reads = 0, applied = 0, polling = false, writes = 0, seenWrites = 0, stamp = 0;
+  // What this device sent that the view does not show yet, laid over the view after capture takes the mail, over a reload too. `receipts` holds
+  // each receipt an Undo deleted, which no mail kind carries, so it stays hidden while the view still has that one.
+  let kept = { sends: [], receipts: {} };
+  try { const k = JSON.parse(localStorage.getItem(STORE_KEY)); if (k && Array.isArray(k.sends) && isDoc(k.receipts)) kept = k; } catch (e) {}
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(kept)); } catch (e) {} };
+  const taken = new Set(); // mail ids this page took back, so a read that started before cannot bring one back
+  const done = []; // each answer write of this visit, which an Undo takes back
+  const askMails = new Map();
   const held = (c, id) => (docs && Object.hasOwn(docs[c], id) ? docs[c][id] : undefined);
   const snap = (data) => ({ exists: data !== undefined, data: () => (data === undefined ? undefined : structuredClone(data)) });
+  const laid = (mail, sends) => {
+    const view = structuredClone(raw.view), ids = new Set(mail.map((m) => m.id));
+    // Mail ids sort by send time, the order capture takes them in.
+    overlayMail(view, [...mail, ...sends.filter((s) => !ids.has(s.id))].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+    return view;
+  };
+  const openMail = () => raw.mail.map(parseMail).filter((m) => m && !taken.has(m.id));
+  const derive = () => {
+    if (!raw) return;
+    const view = laid(openMail(), kept.sends.map((s) => ({ ...s, from: "page/" })));
+    for (const [id, was] of Object.entries(kept.receipts)) if (JSON.stringify(own(view.receipts, id)) === was) delete view.receipts[id];
+    feed.lastSend = view.meta.lastSend;
+    docs = { items: view.items, answers: view.answers, asks: view.asks, groups: view.groups, receipts: view.receipts, meta: view.meta.page ? { page: view.meta.page } : {} };
+  };
+  const prune = () => {
+    const open = new Set(raw.mail.map((m) => String(m.id)));
+    kept.sends = kept.sends.filter((s) => open.has(s.id) || !settled(raw.view, s));
+    for (const [id, was] of Object.entries(kept.receipts)) if (JSON.stringify(own(raw.view.receipts, id)) !== was) delete kept.receipts[id];
+    save();
+  };
   // A subscriber hears of a read only when its own collection or doc changed, as the artifact database does.
   const emit = (sub) => {
     const now = JSON.stringify((sub.id === null ? docs[sub.c] : held(sub.c, sub.id)) ?? null);
@@ -5421,7 +5499,7 @@ function hostDb(addr) {
   };
   // A failed, unreadable or overtaken read changes nothing: the page keeps the last good state and the next poll reads again.
   const read = async () => {
-    const n = ++reads;
+    const n = ++reads, before = writes;
     let got, tag;
     try {
       const headers = { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") };
@@ -5436,11 +5514,14 @@ function hostDb(addr) {
     if (n < applied || !isDoc(view) || !["items", "answers", "asks", "groups", "receipts", "meta"].every((k) => isDoc(view[k]))) return;
     if (!Array.isArray(mail) || !mail.every((m) => isDoc(m) && typeof m.text === "string")) return;
     applied = n;
-    overlayMail(view, mail);
-    feed.lastSend = view.meta.lastSend;
-    docs = { items: view.items, answers: view.answers, asks: view.asks, groups: view.groups, receipts: view.receipts, meta: view.meta.page ? { page: view.meta.page } : {} };
+    raw = { view, mail };
+    prune();
+    derive();
+    // The page changes its own state as it writes, so the first read after a write tells every subscriber again.
+    if (writes !== seenWrites) subs.forEach((s) => { delete s.last; });
+    seenWrites = before;
     [...subs].sort((a, b) => ORDER.indexOf(a.c) - ORDER.indexOf(b.c)).forEach(emit);
-    etag = tag;
+    etag = writes === before ? tag : null;
   };
   const subscribe = (c, id, next) => {
     subs.push({ c, id, next });
@@ -5450,11 +5531,124 @@ function hostDb(addr) {
     setInterval(() => { if (!document.hidden) read(); }, HOST_POLL_MS);
     window.addEventListener("focus", read);
   };
+  // One POST. A lost reply (no reply, or a 5xx) is sent once more at once, with the same payload.
+  const post = async (path, payload) => {
+    const once = async () => {
+      try {
+        const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, body: JSON.stringify(payload) });
+        await res.text();
+        return res.status;
+      } catch (e) { return 0; }
+    };
+    const status = await once();
+    return status === 0 || status >= 500 ? { status: await once(), retried: true } : { status, retried: false };
+  };
+  const fail = (status) => ({ code: status ? String(status) : "offline" });
+  const mailId = () => { stamp = Math.max(Date.now(), stamp + 1); return "p-" + stamp.toString(36) + "-" + Math.random().toString(36).slice(2, 10); };
+  // Sends one mail and keeps it. Returns the mail id.
+  const send = async (kind, body, re = null) => {
+    const id = mailId(), { status } = await post("/send", { addr, id, re, kind, body: JSON.stringify(body) });
+    if (status !== 200) throw fail(status);
+    kept.sends.push({ id, kind, re, body: structuredClone(body) });
+    save();
+    return id;
+  };
+  // Takes one open mail back: "done", "taken" (capture has it) or "gone" (neither open nor taken).
+  const unsend = async (id) => {
+    const { status, retried } = await post("/undo", { addr, id });
+    if (status === 409) return "taken";
+    if (status === 200 || (status === 404 && retried)) return "done";
+    if (status === 404) return "gone";
+    throw fail(status);
+  };
+  const forget = (gone) => { kept.sends = kept.sends.filter((s) => !gone(s)); save(); };
+  const drop = (id) => { taken.add(id); forget((s) => s.id === id); };
+  const takeBack = async (id) => {
+    const got = await unsend(id);
+    if (got === "gone") throw fail(404);
+    if (got === "done") drop(id);
+    return got;
+  };
+  const undoSendOf = (coll, id, of, prior, act) => send("undo", { coll, id, of, prior, at: new Date().toISOString(), ...(act ? { act } : {}) });
+  const unwithdrawn = (s, id) => s.kind === "undo" && s.body.act === "unwithdraw" && s.body.id === id;
+  // An Undo of one answer write. A failure leaves the entry, so the Undo can be tried again.
+  const undoWrite = async (h) => {
+    const id = h.id;
+    if (h.type === "send") {
+      if (await takeBack(h.mail) === "taken") { await undoSendOf("answers", id, newestStamp(h.after), h.before ?? null); drop(h.mail); }
+    } else {
+      // An open withdraw mail is taken back. A taken one is answered by unwithdraw, which restores the record.
+      if (h.mail && await takeBack(h.mail) === "taken") {
+        await undoSendOf("answers", id, null, h.before, "unwithdraw");
+        drop(h.mail);
+      } else if (h.open) await send("answer", h.before, id); // the withdrawn answer was open mail, which only a new send gives the writer again
+    }
+    done.splice(done.indexOf(h), 1);
+  };
+  const withdraw = async (id) => {
+    const before = held("answers", id), mails = new Map();
+    if (raw) openMail().filter((m) => m.from.startsWith("page/") && m.kind === "answer" && m.re === id).forEach((m) => mails.set(m.id, m));
+    kept.sends.filter((s) => s.kind === "answer" && s.re === id).forEach((s) => mails.set(s.id, { ...s, from: "page/" }));
+    let open = false;
+    const captured = [];
+    for (const [mid, m] of mails) {
+      const got = await unsend(mid);
+      if (got === "taken") captured.push(m); else { drop(mid); open = open || got === "done"; }
+    }
+    // What the store holds once it has captured all it took: the view, then the mail it has that the view may not show.
+    const stored = raw ? own(laid(captured, kept.sends.map((s) => ({ ...s, from: "page/" }))).answers, id) : undefined;
+    const mail = stored ? await undoSendOf("answers", id, newestStamp(stored), stored, "withdraw") : null;
+    captured.forEach((m) => taken.add(m.id));
+    forget((s) => (s.kind === "answer" && s.re === id) || unwithdrawn(s, id));
+    done.push({ id, type: "withdraw", before, mail, open });
+  };
+  const setAnswer = async (id, data) => {
+    const want = JSON.stringify(data), undone = done.findLast((h) => h.id === id && JSON.stringify(h.before) === want);
+    if (undone) return undoWrite(undone);
+    const before = held("answers", id), mail = await send("answer", data, id);
+    forget((s) => unwithdrawn(s, id));
+    done.push({ id, type: "send", before, after: structuredClone(data), mail });
+  };
+  const deleteAsk = async (id) => {
+    const found = kept.sends.find((s) => s.kind === "ask" && s.body.id === id), m = found ? { mail: found.id, at: found.body.at } : askMails.get(id);
+    if (!m) throw { code: "no-mail" };
+    if (await takeBack(m.mail) === "taken") { await undoSendOf("asks", id, m.at, null); drop(m.mail); }
+    forget((s) => s.kind === "read" && s.body.coll === "asks" && s.body.id === id);
+  };
+  const write = async (run) => {
+    writes++;
+    etag = null;
+    try { return await run(); }
+    finally { writes++; etag = null; derive(); }
+  };
   const readOnly = () => Promise.reject({ code: "read-only" });
-  return { collection: (c) => ({
-    onSnapshot: (next) => subscribe(c, null, next),
-    doc: (id) => ({ onSnapshot: (next) => subscribe(c, id, next), get: async () => snap(held(c, id)), set: readOnly, update: readOnly, delete: readOnly }),
-  }) };
+  const docRef = (c, id) => {
+    // Undo and Withdraw both delete an answer. Withdraw alone reads the record first.
+    let looked = false;
+    const ref = { onSnapshot: (next) => subscribe(c, id, next), get: async () => { looked = true; return snap(held(c, id)); }, set: readOnly, update: readOnly, delete: readOnly };
+    if (c === "answers") {
+      ref.set = (data) => write(() => setAnswer(id, data));
+      ref.delete = () => write(async () => {
+        if (looked) return withdraw(id);
+        const last = done.findLast((h) => h.id === id && h.type === "send");
+        if (!last) throw { code: "no-mail" };
+        return undoWrite(last);
+      });
+    } else if (c === "asks") {
+      ref.set = (data) => write(async () => { const mail = await send("ask", data); askMails.set(id, { mail, at: data.at }); });
+      ref.delete = () => write(() => deleteAsk(id));
+    } else if (c === "receipts") {
+      ref.delete = () => write(async () => { const was = raw && own(raw.view.receipts, id); if (was) { kept.receipts[id] = JSON.stringify(was); save(); } });
+    }
+    if (c === "items" || c === "asks") ref.update = ({ dismissed }) => write(async () => {
+      const mail = await send("read", { coll: c, id, dismissed, at: new Date().toISOString() });
+      forget((s) => s.id !== mail && s.kind === "read" && s.body.coll === c && s.body.id === id);
+    });
+    return ref;
+  };
+  // The page tells Claude by comment. Here the mail a write sends is what wakes the session.
+  const comments = { canSendToClaude: async () => "available", sendToClaude: async () => ({ threadId: "mail" }), anchorFor: async () => null };
+  return { comments, collection: (c) => ({ onSnapshot: (next) => subscribe(c, null, next), doc: (id) => docRef(c, id) }) };
 }
 
 render(); renderAsks();
@@ -5464,7 +5658,7 @@ render(); renderAsks();
   try { db = host ? hostDb(host.addr) : await window.claude?.use?.("db"); } catch (e) { db = null; }
   if (!db) { state.db = false; state.loaded = true; render(); renderAsks(); return; }
   state.db = db; renderAskForm();
-  try { state.comments = (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
+  try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
   const map = (s) => { const m = {}; s.docs.forEach((d) => { m[d.id] = d.data(); }); return m; };
   db.collection("items").onSnapshot((s) => {
     const all = s.docs.map((d) => { const v = d.data(); return v && { ...v, id: d.id, ...(v.options != null && !Array.isArray(v.options) ? { options: [], optionsBad: true } : {}) }; }).filter(Boolean);

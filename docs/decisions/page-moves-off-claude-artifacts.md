@@ -92,7 +92,7 @@ Rules:
 
 Due before cutover:
 
-- The page sends no `undo` mail (`skills/waiting-page/page.html` makes no call to the Worker), though the Worker takes it (`skills/waiting-page/host/core.mjs` `SEND_KINDS` and `isUndo`). After a capture, `POST /undo` gets 409, because the mail has left `mail/` (`core.mjs` `deleteOpenMail`).
+- The hosted page sends `undo` mail for a mail already taken (The hosted page's writes).
 - The page writer must take page mail only after a 10-second wait, and in send order. Skill waiting-page (`SKILL.md`) does not state either for page mail yet. An undo taken before its answer writes nothing, and the answer then lands. Capture enforces neither: `store_write.py` `capture` takes the one mail it is given.
 
 ### The hosted page's reads
@@ -105,10 +105,21 @@ Due before cutover:
 - A failed or unreadable read changes nothing on the page. With no good read yet, the page stays on its loading line. Cite: `hostDb` `read` in `skills/waiting-page/page.html`; `renderList` shows the loading line while `state.loaded` is false, and `state.loaded` turns true only on the first items snapshot.
 - One read is applied in the order meta, groups, receipts, items, answers, asks. Cite: `ORDER` in `hostDb`, `skills/waiting-page/page.html`.
 - The last Send is the view's `meta.lastSend`, or a later answer in the open mail (`freezeSeen`). Cite: `freezeSeen` and `hostDb` in `skills/waiting-page/page.html` (`feed.lastSend = view.meta.lastSend`); `overlayMail` puts open answers into `view.answers`, which `freezeSeen` reads.
-- Open mail is laid over the view by `overlayMail`. It is a second copy of `capture` and `captured_writes` in `skills/waiting-page/store_write.py`, because the page cannot import Python. `skills/waiting-page/tests/overlay_cases.json` runs against both and holds them equal for `answer`, `ask` and `read` mail. `overlayMail` ignores `undo` mail until the writes step. The page does not run capture's private-data scan, address check or lease check.
+- Open mail is laid over the view by `overlayMail`. It is a second copy of `capture` and `captured_writes` in `skills/waiting-page/store_write.py`, because the page cannot import Python. `skills/waiting-page/tests/overlay_cases.json` runs against both and holds them equal for `answer`, `ask`, `read` and `undo` mail. The page does not run capture's private-data scan, address check or lease check.
 - Mail that capture refuses as `private` stays open, so the page still shows it as answered. Cite: `skills/waiting-page/store_write.py` `capture` (`private_scan`); `overlayMail` in `skills/waiting-page/page.html` runs no scan.
-- Read marks apply in mail file order, not by their `at`. Cite: `readMail` in `skills/waiting-page/host/core.mjs` (the tree's entry order) and `overlayMail` in `skills/waiting-page/page.html`, which sorts asks first and keeps the rest in that order.
-- It reads only: every write call rejects with `read-only`. Cite: `hostDb` in `skills/waiting-page/page.html`; `readOnly` rejects with `{code: "read-only"}`, and `set`, `update` and `delete` are `readOnly`.
+- Read marks apply in mail file order, not by their `at`. A mail id the page makes sorts by its send time. Cite: `readMail` in `skills/waiting-page/host/core.mjs` (the tree's entry order), and `mailId` and `laid` in `hostDb`, `skills/waiting-page/page.html`.
+
+### The hosted page's writes
+
+`hostDb` maps each database write onto the Worker (`skills/waiting-page/host/README.md`), so the page functions that write are the artifact page's own. Cite for each rule: `hostDb` in `skills/waiting-page/page.html`, and the "hosted writes" cases in `skills/waiting-page/tests/page.test.mjs`.
+
+- A `set` of an answer or an ask sends mail of that kind, and a read mark sends `read` mail. Each send has a new mail id.
+- A lost reply (no reply, or a 5xx) is sent once more at once, with the same id and body. Any other refusal is not sent again, and the write rejects. Cite: `post`.
+- Undo calls `POST /undo` first. A mail already taken gets `undo` mail. A 404 on the retry counts as done.
+- `delete` of an answer is a Withdraw when the record was read first, else an Undo. Withdraw takes back each open answer mail of the item, then sends `withdraw` mail for the answer the store holds. Cite: `docRef` and `withdraw`.
+- Undo of a Withdraw takes back the open `withdraw` mail, or sends `unwithdraw` mail for a taken one. A withdrawn answer that was open mail is sent again as `answer` mail. Cite: `undoWrite`.
+- What the page sent stays laid over the view, over a reload, in `localStorage["waiting.sent.<addr>"]`, until the view shows it, moves past it or drops the item. It also holds each receipt an Undo deleted, which no mail kind carries. Cite: `settled` and `prune`.
+- The comment calls are a stand-in: the mail wakes the session, and the page says a wake was sent. Cite: `comments` in `hostDb`.
 
 ### Slices
 
