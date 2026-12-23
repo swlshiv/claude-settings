@@ -1468,6 +1468,13 @@ class ReplayStepTests(unittest.TestCase):
                          "the queue's base commit lists kb-drop and HEAD does not: " + said(proc, summary))
         self.assertEqual(proc.returncode, 1, said(proc, summary))
 
+    def test_a_queue_run_with_no_base_commit_is_red_and_says_the_base_was_not_read(self):
+        repo, _base_sha = queued_repo([KEEP], "Drop kb-drop")
+        proc, summary = run_step(REPLAY_STEP, "merge_group", repo, base_sha="")
+        self.assertEqual(proc.returncode, 1, "an empty base_sha must not skip the base list: " + said(proc, summary))
+        self.assertRegex(summary, r"(?m)^UNKNOWN .*base ref does not resolve",
+                         "the run does not say that the base could not be read: " + said(proc, summary))
+
     def test_a_queue_run_fails_on_an_entry_changed_from_the_queues_base_commit(self):
         repo, base_sha = queued_repo([dict(DROP, name="re-pointed"), KEEP], "Re-point kb-drop")
         proc, summary = run_step(REPLAY_STEP, "merge_group", repo, base_sha=base_sha)
