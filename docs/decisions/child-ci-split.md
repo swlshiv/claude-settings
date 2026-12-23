@@ -16,7 +16,7 @@ Source: ruled store entry `own-child-repos-copy-test-split` on the roadmap branc
 
 A session's pick, not his words. A refuter read the plan at 06:11 CST Dec 23, 2026.
 
-Each child calls the shared actions at `@stable`, the pin that decision `all-jobs-passed-pins-stable` sets. A child keeps its own job names and its own `if:` lines. A shared action cannot set a job's `if:`, so each child's `if:` lines stay in the child. `lint/all_jobs_passed_rules.py` checks the wiring. Calling a shared action instead of copying workflow text is this session's pick, under decision `child-cites-not-copies`.
+Each child calls the shared actions at `@stable`. Decision `all-jobs-passed-pins-stable` sets that pin for the `all-jobs-passed` action only. A child keeps its own job names and its own `if:` lines. A shared action cannot set a job's `if:`, so each child's `if:` lines stay in the child. `lint/all_jobs_passed_rules.py` checks the wiring. Calling a shared action instead of copying workflow text is this session's pick. Decision `child-cites-not-copies` covers the text of rules and records, not workflow text, so it does not decide this.
 
 ### Stages
 
