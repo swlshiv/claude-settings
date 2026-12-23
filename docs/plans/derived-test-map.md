@@ -58,6 +58,7 @@ Step 1, partial (2026-12-23, `select` alone, a subagent's figures from main at `
 - No CI miss is confirmed. `select` alone would skip `lint/test_check_cost_pins.py` on a doc change (run 51256268452), but `checks.yml` runs it on `doc_any`. A proof of a narrowed pick counts what CI adds to `select`.
 - A mod's `.mjs` test (run 51258163356) is outside this repo's profile, so the check cannot see it.
 - Child repo red runs are not checked: the load brake stopped the replay.
+- Swift is outside the check. The degen row of `REPLAY_PROFILES` names only its Python selector (read on main), so the check never reads degen's Swift pickers, `scripts/native_swift_select.py` and `native_ui_select.py`. ios-adblock has Swift tests and no Swift picker, and `rea` and `sillage` have no selector (both from another session's read, unchecked). The design has to cover Swift and TypeScript, not only Python.
 
 So the first work is rules that cover more paths, then the shared files, before any CI wiring.
 
