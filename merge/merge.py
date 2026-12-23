@@ -858,7 +858,7 @@ def debt_check(wt, base_ref, host, info, n=None):
     """The debt-close lint (lint/check_debt_retire.py): each debt the branch closes has its Retire check run on the head.
     CI runs it on each merge queue run, and on a ready pull request run whose base has no merge queue (checks.yml), so confirm does not run it: its checks wait reads CI's verdict. The preview passes `n` and
     skips it when the head's CI reads green; on any other read (red, pending, unknown) it runs, so the preview names the finding. With no `n`
-    (the pre-ready run) it always runs.
+    (the pre-ready run) it always runs. The draft step does not call it where the merge queue run judges the close (merge_ready_pass.queue_judges_close).
     A finding, red or unknown or prose, refuses. No reason flag lifts it. A cited run is judged against the PR head, never the worktree
     HEAD: the claim commit goes on top of the PR head, and a run on the head is still the run of this PR."""
     if n is not None and host.head_state(n) == "green":

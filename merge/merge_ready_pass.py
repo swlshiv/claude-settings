@@ -538,7 +538,7 @@ def head_has_draft_workflow(root, head):
 
 def closes_a_debt(wt, base, info):
     """True when the head of the PR (info["head"]) deletes or renames out a debt file against origin/<base>: the one case where the debt retire row can refuse a draft that the page rebuild would fix.
-    A read that cannot run is False: the debt check then reads it again and says why."""
+    A read that cannot run is False: the debt check, here or in the merge queue run, then reads it again and says why."""
     try:
         debt = _m.load_debt_retire()
     except ImportError:
