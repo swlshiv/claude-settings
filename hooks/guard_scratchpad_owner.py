@@ -12,7 +12,7 @@ import re
 
 from guard_checkout import AGENT_ID, write_targets
 from guard_core import (
-    SHELL_TOOLS, WRITE_TOOLS, _RUNNER, basename, dir_before_segment, inner_commands, refuse, resolve_command,
+    SHELL_TOOLS, UV_VALUE_FLAGS, WRITE_TOOLS, _RUNNER, basename, dir_before_segment, inner_commands, refuse, resolve_command,
     segment_tokens, shell_abs, split_segments, strip_heredoc_bodies, walk_quotes,
 )
 from guard_env import ENV_RUNNER_VALUE_FLAGS, _substitutions
@@ -25,7 +25,6 @@ from guard_shared_tree import (
     scratchpad_clear_writer, scratchpad_folder_writer, scratchpad_record_writer, scratchpad_writer_of, session_id_of,
     under_session_scratchpad,
 )
-from guard_stream import UV_VALUE_FLAGS
 
 
 # ------------------------------------------------------------------ another agent's scratchpad script

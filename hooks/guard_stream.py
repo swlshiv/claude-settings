@@ -16,7 +16,7 @@ from guard_core import (
     _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, backgrounding_amp_spots, basename, bare_words, command_indexes, inline_script, inner_commands,
     is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
-    wrapped_commands,
+    wrapped_commands, SCRIPT_INTERPRETER, THROUGH_RUNNERS, uv_run_start,
 )
 from guard_env import _substitutions
 from guard_paths import WORKFLOW_PYTEST_VALUE_FLAGS
@@ -108,7 +108,6 @@ TRUNCATING_FILTERS = ("tail", "head")
 # its file is the only copy of the stream, as with `> file`.
 # Compared on the word `basename` gives, with `.exe` stripped as in `_roster_word`.
 FILE_WRITER_STAGES = ("tee", "tee-object", "out-file")
-SCRIPT_INTERPRETER = re.compile(r"(?:python[\d.]*w?|py)$")
 
 
 def narrating_stage(segment: str) -> str:
@@ -256,36 +255,15 @@ NARRATED_TAIL_REASON = (
 CHECK_COMMANDS = ("ci-job", "ci-job.cmd")
 CHECK_FLAGS = ("--lane-lint", "--review-record", "--release-check")
 CHECK_SCRIPT_TAIL = "bin/ci-job"
-# The `uv` and `uv run` flags that take the next word as their value (`uv run --help`, uv 0.11), so
-# `uv run -w pytest python x.py` skips `pytest`. The global flags that sit before `run` are in this list too.
-UV_VALUE_FLAGS = frozenset((
-    "--allow-insecure-host", "--cache-dir", "--color", "--config-file", "--config-setting",
-    "--config-settings-package", "--default-index", "--directory", "--env-file", "--exclude-newer",
-    "--exclude-newer-package", "--extra", "--extra-index-url", "--find-links", "--fork-strategy",
-    "--group", "--index", "--index-strategy", "--index-url", "--keyring-provider", "--link-mode",
-    "--no-binary-package", "--no-build-isolation-package", "--no-build-package",
-    "--no-editable-package", "--no-extra", "--no-group", "--no-sources-package", "--only-group",
-    "--package", "--prerelease", "--project", "--python", "--python-platform",
-    "--refresh-package", "--reinstall-package", "--resolution", "--upgrade-group",
-    "--upgrade-package", "--with", "--with-editable", "--with-requirements",
-    "-C", "-P", "-f", "-i", "-p", "-w",
-))
-
-
 def _skip_uv_run(tokens, index: int) -> int:
     """The index of the command `uv [flags] run [flags] ...` starts, read through `resolve_command`
     again, else `index`. `uv` is no entry of COMMAND_WRAPPERS: adding it would move every rule that
-    reads the command word, and only the check rule needs it."""
+    reads the command word. `wrapped_commands` reads its command too."""
     index = _skip_redirects(tokens, index)
     while index < len(tokens) and basename(tokens[index]) == "uv":
-        run = index + 1
-        while run < len(tokens) and tokens[run].startswith("-"):
-            run += 2 if tokens[run] in UV_VALUE_FLAGS else 1
-        if tokens[run:run + 1] != ["run"]:
+        start = uv_run_start(tokens, index)
+        if start is None:
             break
-        start = run + 1
-        while start < len(tokens) and tokens[start].startswith("-"):
-            start += 2 if tokens[start] in UV_VALUE_FLAGS else 1
         at = resolve_command(tokens[start:])
         if at is None:
             break
@@ -717,11 +695,6 @@ CHECK_TIMEOUT_REASON = (
 # (guard.py's `agent`); this reader only names the spelling, one segment at a time through the same stage readers the check rule uses, so
 # quoted text, a heredoc body and a comment name a command and run none.
 CHEAP_LINTS_WORDS = ("cheap-lints", "cheap-lints.cmd")
-
-
-# A runner that runs the command after its own `--`: `red-run <commit> ... -- <cmd>` and `compile-queue run [flags] -- <cmd>` (it waits for the CPU, then
-# runs <cmd>). The run is the run of <cmd>, as it is through `verdict` (a COMMAND_WRAPPERS entry, which `resolve_command` already steps past).
-THROUGH_RUNNERS = ("red-run", "compile-queue")
 
 
 def _unwrap_runner(tokens, index: int):

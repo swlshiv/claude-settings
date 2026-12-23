@@ -362,7 +362,7 @@ POWERSHELL_ASSIGNMENT = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
 # command word, not the wrapper. `xargs pkill foo` runs pkill, so `xargs` unwraps the same as
 # the rest: the token after it, once its own flags are skipped, is what actually runs.
 COMMAND_WRAPPERS = {"sudo", "env", "command", "nohup", "nice", "time", "doas", "xargs",
-                    "timeout", "verdict", "python", "python3", "exec", "builtin", "!", "&"}
+                    "timeout", "verdict", "verdict.cmd", "python", "python3", "exec", "builtin", "!", "&"}
 # The flags of a wrapper that take the NEXT word as their value: `nice -n 5 git` runs git, not `5`.
 # Long flags are listed too: `sudo --user root git ...` runs git. A `--flag=value` is one token and
 # needs no entry.
@@ -2861,20 +2861,76 @@ def ssh_remote_script(tokens) -> str:
 FIND_EXEC_ACTIONS = ("-exec", "-execdir", "-ok", "-okdir")
 
 
+# The `uv` and `uv run` flags that take the next word as their value (`uv run --help`, uv 0.11), so
+# `uv run -w pytest python x.py` skips `pytest`. The global flags that sit before `run` are in this list too.
+UV_VALUE_FLAGS = frozenset((
+    "--allow-insecure-host", "--cache-dir", "--color", "--config-file", "--config-setting",
+    "--config-settings-package", "--default-index", "--directory", "--env-file", "--exclude-newer",
+    "--exclude-newer-package", "--extra", "--extra-index-url", "--find-links", "--fork-strategy",
+    "--group", "--index", "--index-strategy", "--index-url", "--keyring-provider", "--link-mode",
+    "--no-binary-package", "--no-build-isolation-package", "--no-build-package",
+    "--no-editable-package", "--no-extra", "--no-group", "--no-sources-package", "--only-group",
+    "--package", "--prerelease", "--project", "--python", "--python-platform",
+    "--refresh-package", "--reinstall-package", "--resolution", "--upgrade-group",
+    "--upgrade-package", "--with", "--with-editable", "--with-requirements",
+    "-C", "-P", "-f", "-i", "-p", "-w",
+))
+
+
+def uv_run_start(tokens, index: int):
+    """The index of the first word after `uv [flags] run [flags]` at `index`, else None."""
+    if basename(tokens[index]) != "uv":
+        return None
+    run = index + 1
+    while run < len(tokens) and tokens[run].startswith("-"):
+        run += 2 if tokens[run] in UV_VALUE_FLAGS else 1
+    if tokens[run:run + 1] != ["run"]:
+        return None
+    start = run + 1
+    while start < len(tokens) and tokens[start].startswith("-"):
+        start += 2 if tokens[start] in UV_VALUE_FLAGS else 1
+    return start
+
+
+SCRIPT_INTERPRETER = re.compile(r"(?:python[\d.]*w?|py)$")
+# A runner that runs the command after its own `--`: `red-run <commit> ... -- <cmd>` and `compile-queue run [flags] -- <cmd>` (it waits for the CPU, then
+# runs <cmd>). The run is the run of <cmd>, as it is through `verdict` (a COMMAND_WRAPPERS entry, which `resolve_command` already steps past).
+THROUGH_RUNNERS = ("red-run", "compile-queue")
+
+
+def _runner_word(token: str) -> str:
+    """The command word of `token`, with a runner's Windows extension dropped: `red-run.cmd` is `red-run`."""
+    name = basename(token)
+    stem = name.removesuffix(".cmd").removesuffix(".exe")
+    return stem if stem in THROUGH_RUNNERS + ("sim-test", "uv") else name
+
+
 def wrapped_commands(tokens, at: int, strict: bool = False):
     """The command texts the runner at `tokens[at]` starts, else []. Read: `docker|podman exec`,
     `kubectl exec ... --`, `find -exec ... ;`, `su -c`, `flock FILE`, `stdbuf`, `ionice`, `unbuffer`,
-    `caffeinate`, `watch`, `red-run`. A text keeps its quoting, so `docker exec c sh -c 'x y'` still reads as
+    `caffeinate`, `watch`, `red-run`, `compile-queue run`, `sim-test --hold`, `uv run`. `red-run` and `compile-queue`
+    are read by `python` too, and by their `.cmd` launcher. A text keeps its quoting, so `docker exec c sh -c 'x y'` still reads as
     `sh -c`. `watch` joins its words with spaces and hands the line to `sh -c`, so its text is that
     line.
     With `strict`, a `docker|podman exec` that has a flag before the container the tables do not list reads
     as no child: the flag may take a value, and the container is then misplaced."""
-    word, rest = basename(tokens[at]), tokens[at + 1:]
-    if word == "red-run":
-        # `red-run COMMIT [--add P]... [--replace P OLD NEW]... -- CMD` (bin/red-run `parse`): the first `--` ends the
-        # head, so a --replace value is never read as the command. A call with no commit before it runs nothing.
+    word, rest = _runner_word(tokens[at]), tokens[at + 1:]
+    if SCRIPT_INTERPRETER.match(word.removesuffix(".exe")):
+        index, _ = _wrapper_flags(word, rest, 0)
+        if rest[index:] and _runner_word(rest[index]) in THROUGH_RUNNERS:
+            word, rest = _runner_word(rest[index]), rest[index + 1:]
+    if word in ("red-run", "compile-queue", "sim-test"):
+        # `red-run COMMIT [--add P]... [--replace P OLD NEW]... -- CMD` (bin/red-run `parse`), `compile-queue run
+        # [flags] -- CMD`, `sim-test [flags] --hold [flags] -- CMD`: the first `--` ends the head, so a --replace
+        # value is never read as the command. A head that is not of that shape runs no CMD.
         cut = rest.index("--") if "--" in rest else 0
-        return [shlex.join(rest[cut + 1:])] if cut and not rest[0].startswith("-") and rest[cut + 1:] else []
+        head = rest[:cut]
+        runs = bool(head) and {"red-run": not head[0].startswith("-"), "compile-queue": head[0] == "run",
+                               "sim-test": "--hold" in head}[word]
+        return [shlex.join(rest[cut + 1:])] if runs and rest[cut + 1:] else []
+    if word == "uv":
+        start = uv_run_start(tokens, at)
+        return [shlex.join(tokens[start:])] if start is not None and tokens[start:] else []
     if word == "watch":
         index, _ = _wrapper_flags(word, rest, 0)
         return [" ".join(rest[index:])] if rest[index:] else []
@@ -2912,7 +2968,7 @@ def wrapped_commands(tokens, at: int, strict: bool = False):
 def bare_words(segment: str):
     """(words, bare): one segment's shell words, dequoted, and the indexes of the words that hold
     no quote at all. A rule that reads a danger word at ANY bare position keeps main's breadth, so
-    a runner no reader names (`docker run`, `uv run`) still shows its inner command, and
+    a runner no reader names (`docker run`) still shows its inner command, and
     quoted text (`echo 'tail -f x'`, a commit message) still reads as text. A search command's
     words are patterns and paths, never a command (ENV_PATTERN_COMMANDS): `grep -rn tail -F x`
     has no bare word."""
@@ -2993,7 +3049,7 @@ def nested_shell_texts(command: str) -> list:
     """The script text each segment of `command` hands to a shell or `eval` (`nested_script`: `bash -c`, `pwsh -Command`,
     `eval`, `env -S`, `cmd /c`, `iex`), each read once. `judge_shell` judges every such text as a command of its own, so a
     rule that reads the typed command needs no reader of these wrappers (`inner_commands` stays for a rule that reads one itself).
-    The text of a runner (`red-run`, `docker exec`, `find -exec`) and of `ssh` is left out: it runs another program or host.
+    The text of a runner (`red-run`, `docker exec`, `find -exec`) and of `ssh` is left out: `inner_commands` reads those.
     A text keeps what the shell holds when it runs: the `VAR=value` words before the shell and each earlier `cd`, `pushd`,
     `export` or plain assignment of the call lead it, so a rule that reads the folder or a narrowing env word reads them."""
     found, context = [], []
