@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4ced549d6b0027f93056f8a7d66fb91f74f3dbff
+Built from commit e9503dcb398d8d1024f2ce80c43bf10fbe0c3188
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -777,7 +777,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `queue-refuses-make-kit-test` | A `make` call reads as a build, so `make kit-test` is refused though its recipe already runs under `compile-queue run`. | [`docs/debts/queue-refuses-make-kit-test.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/queue-refuses-make-kit-test.md) |
 | `re-post-after-failed-round-3` | After a failed round 3, a re-post of rounds 1 to 3 on a moved head is taken as a valid record. | [`docs/debts/re-post-after-failed-round-3.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/re-post-after-failed-round-3.md) |
 | `reached-suite-red-in-queue` | A draft run on Linux and Windows skips a test that the change reaches and does not edit, so its red shows first in the merge queue, which drops the pull request. | [`docs/debts/reached-suite-red-in-queue.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/reached-suite-red-in-queue.md) |
-| `read-only-guard-refuses-setup` | The read-only shell guard refuses a reviewer's write into its own session scratchpad. | [`docs/debts/read-only-guard-refuses-setup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/read-only-guard-refuses-setup.md) |
 | `readonly-write-paren-redirect` | A read-only agent's shell call (a reviewer or Explore, for example) is refused though it writes nothing when a `)` follows a descriptor duplicate, as in `x=$(git status 2>&1)`, `out=$(python3 -c "print(1)" 2>&1)`, `(ls 2>&1)` and `(cd /tmp && ls >&2)`. | [`docs/debts/readonly-write-paren-redirect.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/readonly-write-paren-redirect.md) |
 | `ready-ancestor-timeout-unknown` | PR 4955 took the 10 s cap off the ancestry read and made `holds_base` name the true cause (a timeout, git could not start, git's own exit code with its `fatal:` line, or a shallow clone). | [`docs/debts/ready-ancestor-timeout-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-ancestor-timeout-unknown.md) |
 | `ready-checks-skipped-by-mcp` | A ready mark by MCP `update_pull_request` with draft false, or by `gh pr ready`, skips `merge.readyChecks` when the guard cannot judge it. | [`docs/debts/ready-checks-skipped-by-mcp.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ready-checks-skipped-by-mcp.md) |
