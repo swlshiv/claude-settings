@@ -106,11 +106,30 @@ class MutantFileError(Exception):
     """A file in the mutant folder that cannot supply rows. Its message names the file, so a run that would drop rows ends."""
 
 
+def literal_assign(text, name, rel, once=False):
+    """The value of the first module-level `name = <literal>` assignment in `text`, which is parsed and never run. Raise
+    ValueError when there is none, the text does not parse, or the value is not a literal. `once` also refuses a text
+    that writes `name` anywhere else (a second assignment, `+=`, `.append`), since no parse would see that change."""
+    try:
+        tree = ast.parse(text, filename=rel)
+    except SyntaxError as error:
+        raise ValueError("%s does not parse: %s" % (rel, error)) from error
+    if once and sum(isinstance(node, ast.Name) and node.id == name for node in ast.walk(tree)) > 1:
+        raise ValueError("%s names %s more than once: assign it one time, as one literal" % (rel, name))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == name for target in node.targets):
+            try:
+                return ast.literal_eval(node.value)
+            except (ValueError, TypeError, SyntaxError) as error:
+                raise ValueError("%s: %s is not a literal (%s)" % (rel, name, error)) from error
+    raise ValueError("%s has no %s assignment" % (rel, name))
+
+
 def folder_files(folder: str):
     """(path, rows) for each *.py file directly in `folder`, in sorted slug order (the name without .py). A missing folder
-    holds none, and a subfolder is not a rule file. Each file is compiled and run from its text, so no bytecode is written
-    beside it. A file that fails to load, has no ROWS list, or holds a row that is not a 5- or 6-field tuple raises
-    MutantFileError naming the file."""
+    holds none, and a subfolder is not a rule file. No file is run: its ROWS is read by literal_assign with `once`, so the
+    loader takes only what the MUTATE_SINCE base reader takes. A file that cannot be read that way, whose ROWS is not a
+    list, or that holds a row that is not a 5- or 6-field tuple raises MutantFileError naming the file."""
     if not os.path.isdir(folder):
         return []
     names = [name for name in os.listdir(folder)
@@ -118,13 +137,11 @@ def folder_files(folder: str):
     found = []
     for name in sorted(names, key=lambda name: name[:-len(".py")]):
         path = os.path.join(folder, name)
-        namespace = {"__name__": "mutant_rows", "__file__": path}
         try:
             with open(path, encoding="utf-8") as handle:
-                exec(compile(handle.read(), path, "exec"), namespace)
-        except Exception as error:  # any load failure ends the run, and the message names the file
-            raise MutantFileError("%s does not load: %s: %s" % (path, type(error).__name__, error)) from error
-        rows = namespace.get("ROWS")
+                rows = literal_assign(handle.read(), "ROWS", path, once=True)
+        except (OSError, ValueError) as error:  # the message names the file
+            raise MutantFileError("%s does not load: %s" % (path, error)) from error
         if not isinstance(rows, (list, tuple)):
             raise MutantFileError("%s has no ROWS list" % path)
         for row in rows:
