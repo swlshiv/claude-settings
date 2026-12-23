@@ -1397,6 +1397,105 @@ test("a two-screen shot shows its part when the part fits one half, at 390 wide"
   assert.match(await page.locator(boxSel(it.id)).evaluate((w) => w.querySelector("iframe").style.transform), /translate\(/, "the part that fits one half is not drawn");
 });
 
+// The full-screen view follows its card (decision page-item-design): on a phone a wide picture opens at reading size and slides.
+const VIEW_FRAME = "#dStage .dfitwrap:not(.off) iframe";
+// A part 740 px wide, on a 900 px mockup.
+const WIDE_PART_PIC = '<body style="margin:0;position:relative;width:900px;height:600px"><div id="wide" style="position:absolute;left:80px;top:100px;width:740px;height:200px;background:#fa0"></div></body>';
+// The view's picture once its frame is fitted: its scale, its edges and the stage's edges.
+async function viewShot(page) {
+  await page.locator("#dsheet").waitFor({ state: "visible" });
+  await page.waitForFunction((sel) => /scale\(/.test(document.querySelector(sel)?.style.transform || ""), VIEW_FRAME);
+  await frameWait(page, 3);
+  return page.evaluate((sel) => {
+    const f = document.querySelector(sel), r = f.getBoundingClientRect(), st = document.querySelector("#dStage").getBoundingClientRect();
+    return { sc: +/scale\(([\d.]+)\)/.exec(f.style.transform)[1], left: r.left, right: r.right, stageLeft: st.left, stageRight: st.right };
+  }, VIEW_FRAME);
+}
+// Slides every box round the view's picture to its end, then reads where the point x of the mockup stands on the screen.
+const slidTo = (page, x, sc) => page.evaluate(({ sel, x, sc }) => {
+  const f = document.querySelector(sel);
+  for (let e = f.parentElement; e && e.id !== "dsheet"; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowX)) e.scrollLeft = e.scrollWidth;
+  return f.getBoundingClientRect().left + x * sc;
+}, { sel: VIEW_FRAME, x, sc });
+const atReading = (v, what) => assert.ok(v.sc >= READING, `${what} draws at scale ${v.sc.toFixed(2)}, under the ${READING} reading size`);
+const inStage = (v, what) => assert.ok(v.left >= v.stageLeft - 1 && v.right <= v.stageRight + 1, `${what} spans ${Math.round(v.left)} to ${Math.round(v.right)}, outside the stage (${Math.round(v.stageLeft)} to ${Math.round(v.stageRight)})`);
+
+for (const width of [390, 320]) test(`view slide: a wide picture opens at reading size and slides, and Whole screen fits it and goes back, at ${width} wide`, async (t) => {
+  const it = wideItem("view-wide", 66);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FLAT_WIDE_PIC }, viewport: { width, height: 900 } }); if (!page) return;
+  await frameSettled(page, 300);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  const first = await viewShot(page);
+  atReading(first, "the view of a wide picture");
+  const right = await slidTo(page, 900, first.sc);
+  assert.ok(right <= width + 1, `after sliding to the end the picture's right edge is at ${Math.round(right)} px, past the ${width} px screen`);
+  const whole = page.getByRole("button", { name: "Whole screen" });
+  await need(whole, "the view of a sliding picture has no Whole screen button");
+  await whole.click();
+  inStage(await viewShot(page), "the picture after Whole screen");
+  const back = page.getByRole("button", { name: "Reading size" });
+  await need(back, "a pressed Whole screen on a picture with no part does not read Reading size");
+  await back.click();
+  atReading(await viewShot(page), "the view after Reading size");
+  await need(whole, "after Reading size the button does not read Whole screen again");
+});
+
+test("view slide: a part 740 px wide with no device opens at reading size, and its button reads Back to the part when pressed, at 390 wide", async (t) => {
+  const it = mk("view-wide-part", 67, { options: LOOK_OPTS, pick: "a", designs: LOOK_OPTS.map((o) => ({ slug: o.design, label: o.label, ...(o.key === "a" ? { drawn: 900, focus: "#wide" } : {}) })) });
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": WIDE_PART_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 600);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  await page.waitForFunction((sel) => /translate\(/.test(document.querySelector(sel)?.style.transform || ""), VIEW_FRAME);
+  const v = await viewShot(page);
+  atReading(v, "the view of a 740 px part");
+  const right = await slidTo(page, 820, v.sc);
+  assert.ok(right <= 391, `after sliding to the end the part's right edge is at ${Math.round(right)} px, past the 390 px screen`);
+  await page.getByRole("button", { name: "Whole screen" }).click();
+  await need(page.getByRole("button", { name: "Back to the part" }), "a pressed Whole screen on a part does not read Back to the part");
+});
+
+// The Designs tab passes no part to the view, so it is a second way in.
+for (const from of ["its card", "the Designs tab"]) test(`view slide: a two-screen shot with no focus, opened from ${from}, has a Whole screen button that fits it, at 390 wide`, async (t) => {
+  const it = duoItem("view-duo-whole", 68);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": DUO_PIC }, viewport: { width: 390, height: 900 } }); if (!page) return;
+  await frameSettled(page, 600);
+  await (from === "its card" ? card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`) : page.locator("#tabD")).click();
+  atReading(await viewShot(page), "the view of the two-screen shot");
+  const whole = page.getByRole("button", { name: "Whole screen" });
+  await need(whole, "the view of a sliding two-screen shot has no Whole screen button");
+  await whole.click();
+  inStage(await viewShot(page), "the two-screen shot after Whole screen");
+});
+
+test("view slide: a finger dragged left over the view's picture slides it, at 390 wide", async (t) => {
+  const it = wideItem("view-finger", 69);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FLAT_WIDE_PIC }, viewport: { width: 390, height: 900 }, hasTouch: true }); if (!page) return;
+  await frameSettled(page, 300);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  const before = await viewShot(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+  const r = await page.locator(VIEW_FRAME).boundingBox();
+  const x = 340, y = r.y + 40;
+  await touch("touchStart", [{ x, y }]);
+  for (let i = 1; i <= 6; i++) { await touch("touchMove", [{ x: x - i * 40, y }]); await frameWait(page, 1); }
+  await touch("touchEnd", []);
+  // The drag's scroll lands some frames later; a drag that never slides leaves the assert below to name it.
+  await page.waitForFunction(({ sel, left }) => document.querySelector(sel).getBoundingClientRect().left < left - 20, { sel: VIEW_FRAME, left: before.left }, { timeout: 3000 }).catch(() => {});
+  const after = await viewShot(page);
+  assert.ok(after.left < before.left - 20, `the finger drag did not slide the picture: its left edge went from ${Math.round(before.left)} to ${Math.round(after.left)}`);
+});
+
+test("view slide: on a wide screen the same picture is fitted in the view, with no Whole screen button, at 1280 wide", async (t) => {
+  const it = wideItem("view-desk", 70);
+  const page = await open(t, { items: [it], designData: { ...PICS, "price-a": FLAT_WIDE_PIC }, viewport: { width: 1280, height: 900 } }); if (!page) return;
+  await frameSettled(page, 300);
+  await card(page, it).locator(`label.opt[for="o-${it.id}-a"] .opic`).click();
+  inStage(await viewShot(page), "the picture in the view on a wide screen");
+  assert.equal(await page.getByRole("button", { name: "Whole screen" }).count(), 0, "the view on a wide screen has a Whole screen button");
+});
+
 for (const width of [390, 1440]) {
   test(`a design's focus fills the card box whole, never cut, at ${width} wide`, async (t) => {
     const mock = '<body style="margin:0"><div style="height:700px"></div><div id="panel" style="width:300px;height:200px;background:#a62"></div><div style="height:500px"></div></body>';
@@ -6698,6 +6797,12 @@ for (const width of [390, 1440]) {
     const page = await open(t, { items: [it], designData: { "w-a": WIDE_DESIGN }, viewport: { width, height: 900 } }); if (!page) return;
     await card(page, it).locator(".opic").click();
     await page.waitForFunction(() => { const f = document.querySelector("#dStage .dfitwrap:not(.off) iframe"); return f && FIT["w-a|"]; });
+    // On a phone the view opens at reading size (owner, 16:12 CST Dec 11, 2026, "a) Keep text at reading size and slide sideways."), so the whole design is one press away.
+    if (width === 390) {
+      atReading(await viewShot(page), "the view of a design drawn 1200 wide");
+      await page.getByRole("button", { name: "Whole screen" }).click();
+      await viewShot(page);
+    }
     const m = await page.evaluate(() => {
       const f = document.querySelector("#dStage .dfitwrap:not(.off) iframe"), r = f.getBoundingClientRect();
       return { right: r.right, left: r.left, vw: innerWidth, w: f.style.width };
