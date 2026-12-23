@@ -1,0 +1,74 @@
+name: record-free
+
+# Runs testing/record_free.py once a day: each suite of RECORD_FREE_SUITES (hooks/mutate_guard.py) on a scrubbed record tree. A
+# records-only queue run leaves those suites out, so a red here names a suite to take out of the list.
+on:
+  push:
+    branches: [probe-record-free-2]
+
+permissions:
+  contents: read
+
+# Every run step goes through bin/hang-shell, which stops it only on a hang (decision hang-stop). A step with its own
+# shell: names that shell in the same line. No job and no step sets timeout-minutes (decision time-limits-end-hangs-only).
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
+jobs:
+  record-free:
+    runs-on: ubuntu-latest
+    steps:
+      # full history: a suite may read it
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      # The comment scan suite needs the pinned tsc on PATH, as the `checks` job of checks.yml puts it.
+      - name: Check that no record turns a record-free suite red
+        run: |
+          npm ci --ignore-scripts --prefix actions/code-check/tools
+          PATH="$PWD/actions/code-check/tools/node_modules/.bin:$PATH" python3 testing/record_free.py
+
+  doc-flag-suites:
+    runs-on: ubuntu-latest
+    steps:
+      # full history: a suite may read it
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: The six suites of the second pull request
+        run: >-
+          python3 testing/record_free.py lint/test_stale_cites.py actions/ste-lint/test_action.py lint/test_check_python_floor.py
+          lint/test_check_glossary.py hooks/test_session_start.py lint/test_report_guard.py
+
+  report-guard-reads:
+    runs-on: ubuntu-latest
+    steps:
+      # full history: a suite may read it
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Which documents the report guard suite opens
+        run: |
+          command -v strace || sudo apt-get install -y strace
+          strace -f -qq -e trace=openat -o "$RUNNER_TEMP/trace.txt" python3 lint/test_report_guard.py || echo "suite exit $?"
+          grep -oE '"[^"]*[.]md", [^=]*= [0-9]+' "$RUNNER_TEMP/trace.txt" | cut -d'"' -f2 | grep "^$GITHUB_WORKSPACE/" | sed "s|^$GITHUB_WORKSPACE/||" | sort | uniq -c | sort -rn | head -60 | sed 's/^/READS /'
+          echo "READS done"
