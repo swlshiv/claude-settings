@@ -17,6 +17,7 @@ class Host:
         self.take_base = None  # confirm sets it to the base it read under the lock; merge compares the base it reads just before the PUT with it
         self.pending_lifted = False  # confirm sets it when a lane-lint PASS on the live head lifted a pending run: merge then sends the PUT past a BLOCKED read, and GitHub refuses it or not
         self.cwd = cwd    # where `gh` runs, so it names the repo of that directory
+        self.first_heads = {}  # pull request -> the head its first pr() read showed: a cloud ready() marks no other head
         self.ignore = ignore or {}  # check name -> reason, from ignore_checks()
         self.warned = set()  # (check name, link) already warned about, so a poll loop prints each line once
         self.heads_fetch = None  # (code, output) of this run's one fetch_branch_heads, made by merge_state only when a commit is missing; None before it
@@ -326,6 +327,7 @@ class Host:
         info = self.read_pr(n)
         self.base = info["base"]  # the PR's own base drives required_names
         self.branch = info["branch"]
+        self.first_heads.setdefault(n, info["head"])  # the first read, never a later one: a push since then was not checked
         return info
 
     @classmethod
@@ -1234,12 +1236,36 @@ class Host:
         self.pause(30)  # no gh call: the next pass reads the checks (decision ci-wait-reads-run-status)
 
     def ready(self, n):
-        """Mark a draft ready after the records step. -> (ok, why). Locally `gh pr ready <n>`. A cloud session gets HTTP 403 on that GraphQL call, so
-        it sends nothing and answers (False, the routes): the caller prints them. The REST route is unmeasured (route pr-ready-gh-api-cloud). A failed call is (False, its output)."""
+        """Mark a draft ready after the records step. -> (ok, why). Locally `gh pr ready <n>`. A failed call is (False, its output). A cloud session gets HTTP 403 on
+        that GraphQL call, so it goes by REST (cloud_ready)."""
         if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-            return False, f"a cloud session has no GraphQL. {_m.READY_ROUTES}"
+            return self.cloud_ready(n)
         c, out = self.gh(["pr", "ready", str(n), *self._repo_args()], self.cwd, idempotent=True)
         return (False, out) if c else (True, "")
+
+    def cloud_ready(self, n):
+        """POST pulls/<n>/ccr/ready_for_review, then read the pull request back. -> (True, "") only when it reads as no draft at the head the run first read.
+        GitHub's answer to this route is unmeasured (route pr-ready-gh-api-cloud). A moved head is read before the POST too, since a cloud session cannot
+        return a pull request to draft. No answer here names the MCP ready mark: the guard refuses it to a lane."""
+        passed = self.first_heads.get(n)
+        answer = "nothing was sent"
+        hand = f"Hand the ready mark of #{n} to a session on the owner's computer."
+        try:
+            now = self.read_pr(n)["head"]
+            if now == passed:
+                c, out = self.api(f"pulls/{n}/ccr/ready_for_review", method="POST", idempotent=True)
+                answer = f"GitHub answered: {out}"
+                if c:
+                    return False, f"the REST ready mark was refused. {answer}. {hand}"
+                back = self.read_pr(n)
+                now = back["head"]
+                if now == passed:
+                    if back["draft"]:
+                        return False, f"the pull request still reads as a draft after the REST ready mark. {answer}. {hand}"
+                    return True, ""
+        except _m.Stop as e:
+            return False, f"{answer}. The pull request could not be read: {e}. {hand}"
+        return False, f"the head moved from {str(passed)[:9]} to {now[:9]}, which did not pass the ready checks. {answer}. Run `merge {n} --ready` again on the new head."
 
     def to_draft(self, n):
         """Return pull request n to draft. -> (ok, why). Locally `gh pr ready <n> --undo`. A cloud session gets HTTP 403 on that GraphQL call, so
