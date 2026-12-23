@@ -87,6 +87,12 @@ def main(argv=None, profiles=None) -> int:
         say("cannot read the change: HEAD must be a merge commit with both parents. Check out the pull request "
             "with fetch-depth: 2. (%s)" % error)
         return 1
+    # A pull request head whose tip merges main has two parents too, and HEAD^1..HEAD is then main's change.
+    sha = os.environ.get("GITHUB_SHA")
+    if sha and mutate_shared._git(root, "rev-parse", "HEAD").strip() != sha:
+        say("HEAD is not GITHUB_SHA %s. Check out the pull request's merge commit, the default ref of "
+            "actions/checkout, with fetch-depth: 2." % sha)
+        return 1
     head = os.environ.get("GITHUB_HEAD_REF", "")
     if head and head.startswith(batch_prefix()):
         say("a %s head picks no test file; this run proves no test" % batch_prefix(), summary=True)
