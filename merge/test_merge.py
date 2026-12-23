@@ -29,6 +29,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 import _test_standin  # noqa: E402  the one home of a stand-in program and of program_named (lint/_test_standin.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
+from title_codes import set_codes  # noqa: E402  the title codes a line sets (testing/title_codes.py)
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
 import guard_load_brake  # noqa: E402  the brake's CPU judge: load_stand_in patches its reading, never the live load
@@ -80,7 +81,7 @@ _n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
 os.environ.update(GIT_CONFIG_COUNT=str(_n + 1), **{"GIT_CONFIG_KEY_%d" % _n: "user.useConfigOnly", "GIT_CONFIG_VALUE_%d" % _n: "true"})
 # CI sets none of these and a cloud session sets all three. A cloud session's values would make every `--confirm` case below meet the
 # merge-role check and make a role writer write the live session's role file. A case that needs one sets it (CloudSession.cloud).
-for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID"):
+for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT"):
     os.environ.pop(_name, None)  # the local session id reads must not leak into a case
 # The config folder is one that does not exist, under this run's folder: no session record is read, as on CI, and the real
 # ~/.claude is never read. A case that needs a record sets its own folder.
@@ -174,6 +175,13 @@ QUEUE_RULES = [{"type": "merge_queue", "parameters": {"merge_method": "MERGE", "
 QUEUE_RULE = QUEUE_RULES[0]
 AUTO_MERGE_CALL = "mcp__github__enable_pr_auto_merge"  # the MCP call a cloud confirm under a merge_queue rule prints (no GraphQL there, c53)
 
+LANDED_AT = "2026-12-01T20:20:00Z"  # a pull request's merged_at, as GitHub writes it
+LANDED_END = "to the merge (2026-12-01 14:20 CST)"  # how the pace wall-clock line ends for LANDED_AT
+
+
+HOST_INFO = merge.Host.info  # bound at import: a case may patch merge.Host itself
+
+
 class FakeHost:
     """The GitHub half, scripted. `other` is a second clone that plays a competing pusher and the merger."""
     built = True
@@ -213,6 +221,7 @@ class FakeHost:
         self.dequeued, self.dequeue_lock, self.on_dequeue = [], [], None  # dequeued: each n a take-out call removed from the queue; dequeue_lock: the merge lock's read inside each call; on_dequeue: a hook that runs inside the call, with the lock held
         self.fast_only_on = False  # a case sets True: the head's suite jobs were skipped by the fast-PR flag (build D), so the green proof is fast-only
         self.merge_commit = None  # the merge commit of the pull request once a queue merged it (pr() reports it as merge_commit); None while it is open
+        self.landed_at = None  # GitHub's merged_at of that queue merge (pr() reports it as merged_at); None while it is open
         self.state_reads = []  # the sha of each head_state read, in order: a case proves a read named the sha it waited on
 
     def pr_files(self, n, changed=None):  # the (path, status, additions) triples of the pull request, as Host.pr_files reports them
@@ -242,11 +251,12 @@ class FakeHost:
                     "head_repo": self.head_repo, "base_repo": self.base_repo}
         head = merge.origin_head(self.root, self.branch)
         base = (self.base_seq.pop(0) if len(self.base_seq) > 1 else self.base_seq[0]) if self.base_seq else self.base
-        return {"head": self.head_override or head, "branch": self.branch, "base": base, "state": self.pr_state,
-                "mergeable": self.mergeable, "merge_state": "CLEAN", "draft": self.draft, "body": self.body,
-                "changed_files": len(self.changed) if self.changed_files is None else self.changed_files,
-                "labels": list(self.labels.get(n, [])), "head_repo": self.head_repo, "base_repo": self.base_repo,
-                "merge_commit": self.merge_commit}
+        info = HOST_INFO(REST.pull(n, self.head_override or head, self.branch, base, draft=self.draft))  # Host.info is the home of the field names
+        del info["created"]  # this fake reports no created time for its own pull request
+        info.update(state=self.pr_state, body=self.body, mergeable=self.mergeable, labels=list(self.labels.get(n, [])),
+                    changed_files=len(self.changed) if self.changed_files is None else self.changed_files,
+                    head_repo=self.head_repo, base_repo=self.base_repo, merge_commit=self.merge_commit, merged_at=self.landed_at)
+        return info
 
     def open_pulls(self):
         """-> the open pull requests as `GET pulls` lists them: the own PR, then each scripted row that is open. Each call is one list read."""
@@ -895,6 +905,7 @@ class Env(unittest.TestCase):
         sh(self.other, "git", "push", "-q", "origin", "main")
         merged_as = sh(self.other, "git", "rev-parse", "HEAD")
         self.host.pr_state, self.host.merge_commit = "MERGED", merged_as
+        self.host.landed_at = LANDED_AT
         return merged_as
 
     def run_args(self, *argv, host=None, hosts=None):
@@ -1144,8 +1155,11 @@ class Flow(Env):
         # build C item 6: under a merge_queue rule the queue merges the pull request. A confirm on that merged pull request runs only the
         # after-merge tail, once: the local base moves to the merge commit, the branch is cut, afterMerge runs once, and nothing is enqueued.
         # Rows: the merge lock is free, or another run holds it. The tail takes no merge lock, so the held row finishes too and leaves that lock as it was.
+        # A desktop session is told to show `fin`; a command-line session is told nothing.
         for rival_holds in (False, True):
-            with self.subTest(another_run_holds_the_merge_lock=rival_holds):
+            entrypoint = "cli" if rival_holds else "claude-desktop"
+            with self.subTest(another_run_holds_the_merge_lock=rival_holds), \
+                    unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": entrypoint}):
                 if rival_holds:
                     self.new_repos()  # a fresh origin and clones: the first row merged the pull request
                 merged_as = self.land_queue_merge()
@@ -1156,10 +1170,15 @@ class Flow(Env):
                 rc, out, err = self.run_args("7", "--confirm")
                 self.assertEqual(rc, 0, "a confirm on a queue-merged pull request was refused:\n" + out + err)
                 self.assertNotIn("is MERGED", out + err, "the refusal of a MERGED pull request was printed:\n" + out + err)
+                self.assertIn(LANDED_END, out + err, "the queue path's pace window does not end at the pull request's merged_at:\n" + out + err)
                 self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "the afterMerge tail did not run exactly once")
                 self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged_as, "the local base did not move to the merge commit")
                 self.assertFalse(self.head(), "the after-merge tail did not cut the pull request's branch")
                 self.assertEqual(self.host.enqueued, [], "a queue-merged pull request was enqueued again")
+                self.assertEqual(set_codes(out + err), [] if rival_holds else ["fin"], "the title line of the after-merge run is wrong:\n" + out + err)
+                if not rival_holds:
+                    for part in ("at the end of this turn", "no work is left", "If work is left"):
+                        self.assertIn(part, out + err, "the `fin` line may mark a session with work left as done")
                 if rival_holds:
                     self.assertEqual(self.head("merge-lock/main"), rival_ref, "the after-merge tail moved the rival run's merge lock")
 
@@ -1370,7 +1389,8 @@ class ConfirmHead(Env):
                 ("another run holds it past the deadline, before the third try", True, None, 2, [poll] * 2))
         for i, (name, rival_holds, release_after, clock_scale, want) in enumerate(rows):
             with self.subTest(lock=name), unittest.mock.patch.object(merge, "ENQUEUE_LOCK_WAIT_SECONDS", bound, create=True), \
-                    unittest.mock.patch.object(merge, "ENQUEUE_LOCK_POLL_SECONDS", poll, create=True):
+                    unittest.mock.patch.object(merge, "ENQUEUE_LOCK_POLL_SECONDS", poll, create=True), \
+                    unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "cli" if i == 1 else "claude-desktop"}):  # row 1: no desktop, no title line
                 if i:
                     self.new_repos()  # a fresh origin and clones: the first row enqueued the head
                 self.host.queue = QUEUE_RULE
@@ -1408,6 +1428,9 @@ class ConfirmHead(Env):
                     line = getattr(merge, "QUEUED_LINE", "")
                     self.assertTrue(line, "merge.QUEUED_LINE is not defined")
                     self.assertIn(line, out + err, "the queued confirm did not print QUEUED_LINE")
+                    self.assertEqual(set_codes(out + err), [] if i == 1 else ["mq"], "the title line of the enqueue is wrong:\n" + out + err)
+                    if i != 1:
+                        self.assertIn("at the end of this turn", out + err, "the `mq` line asks for a rename in the middle of work")
                     self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
                     self.assertFalse(os.path.exists(os.path.join(self.co, "after.txt")), "the afterMerge tail ran on the enqueue run")
                 self.assertEqual(clock.pauses, want, "the enqueue waited the wrong number of pauses for the merge lock")
@@ -4142,6 +4165,7 @@ try:
             if locked and S.get("merge_state_when_locked"):  # mergeable_state once the merge lock is taken: clean for the preview read, this for every read after it
                 pr["mergeable_state"] = S["merge_state_when_locked"]
             S["shown"] = S.get("shown", []) + [head]; save()
+        pr["merged_at"] = S.get("merged_at") if pr["merged"] else None  # GitHub sets it only on a merged pull request
         pr.update(S.get("pr_raw") or {})  # a test's own raw fields, for the mapping table
         finish(one(pr, jq), 0, include)
 
@@ -5573,9 +5597,10 @@ class GhHalf(Env):
         self.assertFalse(self.lock_ref())
 
     def test_green_run_merges_pinned_to_the_head_with_no_wait_and_no_watch(self):
-        self.set(checks_seq=[[("checks", "pass", "")]])
+        self.set(checks_seq=[[("checks", "pass", "")]], merged_at=LANDED_AT)
         rc, out = self.go()
         self.assertEqual(rc, 0, out)
+        self.assertIn(LANDED_END, out, "the direct merge's pace window does not end at the pull request's merged_at")
         log = self.calls()
         self.assertNotIn("run watch", log)  # decision ci-wait-reads-run-status
         self.assertNotIn(30, self.paused)  # one read of the checks, and no wait between reads
@@ -7785,7 +7810,8 @@ class RestRoutes(Env):
                  ({"mergeable_state": "unstable"}, {"merge_state": "UNSTABLE"}), ({"mergeable_state": "has_hooks"}, {"merge_state": "HAS_HOOKS"}),
                  ({"mergeable_state": "draft"}, {"merge_state": "DRAFT"}),
                  ({"draft": True}, {"draft": True}), ({"draft": False}, {"draft": False}),
-                 ({"body": None}, {"body": ""}), ({"body": "Drops-lines: a -- b"}, {"body": "Drops-lines: a -- b"})]
+                 ({"body": None}, {"body": ""}), ({"body": "Drops-lines: a -- b"}, {"body": "Drops-lines: a -- b"}),
+                 ({"merged_at": None}, {"merged_at": None}), ({"merged_at": LANDED_AT}, {"merged_at": LANDED_AT})]
 
     def test_pull_request_fields_map_to_the_values_the_tool_reads(self):
         head = self.head()
@@ -7794,6 +7820,7 @@ class RestRoutes(Env):
                 self.set(pr_raw=raw)
                 info = self.gh_host().pr(7)
                 for key, value in want.items():
+                    self.assertIn(key, info)
                     self.assertEqual(info[key], value, info)
                 self.assertEqual((info["head"], info["branch"], info["base"]), (head, "feat", "main"))
 

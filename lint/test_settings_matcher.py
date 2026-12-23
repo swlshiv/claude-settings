@@ -671,8 +671,8 @@ class JudgeModelIds(unittest.TestCase):
         self.assertEqual(model, "sonnet", "the Agent spawn judge runs %r, want sonnet" % model)
 
 
-# decision-watch runs as the mod (an enabled plugin), not as a Stop row. The reply judge and the
-# AskUserQuestion check keep their own calls. The Stop rows are pinned by script name, not by index.
+# No plugin or Stop row runs decision_watch.py. The reply judge and the AskUserQuestion check keep their
+# own calls. The Stop rows are pinned by script name, not by index.
 DECISION_WATCH_PLUGIN = "decision-watch@claude-settings"
 STOP_SCRIPTS_AFTER_SWAP = sorted([
     "stall_watch.py", "report_guard.py", "config_watch.py", "ruling_home.py",
@@ -700,8 +700,8 @@ class DecisionWatchSwap(unittest.TestCase):
         with open(SETTINGS, encoding="utf-8") as f:
             self.settings = json.load(f)
 
-    def test_decision_watch_plugin_is_enabled(self):
-        self.assertIs(self.settings["enabledPlugins"].get(DECISION_WATCH_PLUGIN), True)
+    def test_decision_watch_plugin_is_not_enabled(self):
+        self.assertNotIn(DECISION_WATCH_PLUGIN, self.settings["enabledPlugins"], "settings.json still names the deleted mod")
 
     def test_no_stop_row_runs_decision_watch(self):
         self.assertEqual(decision_watch_stop_rows(self.settings), [], "a Stop row still runs decision_watch.py")

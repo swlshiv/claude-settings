@@ -1086,7 +1086,14 @@ class DraftReady(tm.DraftReady):
     def test_a_busy_mac_refusal_names_the_unfinished_run_and_the_limit(self):  # red on the old code: the refusal names no limit
         rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")
         self.assertIn("is not finished", out, "the refusal does not say the draft run is not finished: %s" % out)
-        self.assertIn("limit", out, "the refusal does not say the Mac is over the limit: %s" % out)
+        self.assertIn("the Mac is over the load brake's limit", out, "the refusal does not say the Mac is over the limit: %s" % out)
+        self.assertNotIn("cloud session", out, "a local refusal speaks of a cloud session: %s" % out)
+
+    def test_a_busy_cloud_session_refusal_names_the_session_not_a_mac(self):  # red on the old code: the refusal says the Mac
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}):
+            rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")
+        self.assertIn("this cloud session is over the load brake's limit", out, "the refusal does not name the cloud session as over the limit: %s" % out)
+        self.assertNotIn("the Mac is over", out, "a cloud refusal says the Mac is over the limit: %s" % out)
 
     def test_a_busy_mac_refusal_prints_no_ready_pass_line_for_the_ready_mark_guard(self):  # control: the new line is no ready pass for the guard
         rc, out, ran, waits, events = self.busy_wait_with_quick_checks("pass")

@@ -1033,9 +1033,8 @@ class Scope(FlagAsserts, unittest.TestCase):
     def test_a_docs_only_diff_leaves_the_mods_flag_off(self):
         self.assertEqual(run(["README.md", "decisions/some-record.md"]).get("mods"), "false")
 
-    # mods/decision-watch/decision-watch.test.mjs imports lint/test_scanner_traps.mjs,
-    # and the mod-tests.sh step runs that test. The lint/* rule sets `code` only, so a diff naming only the lint
-    # file would skip its test.
+    # The scanner-trap lint file has its own arm: lint/test_hook_platform_exit.py, which the selector picks for it,
+    # runs in checks-macos. The lint/* rule alone sets `code` only.
     def test_a_scanner_trap_lint_change_sets_the_mods_flag(self):
         self.assertFlags(run(["lint/test_scanner_traps.mjs"]), want_true=["mods", "code"] + self.MOD_JOBS)
 
