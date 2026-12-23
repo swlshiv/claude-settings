@@ -5437,7 +5437,7 @@ function overlayMail(view, messages) {
   }
 }
 // True once the view holds what a kept send says, or has moved past it, so the page lets the send go.
-function settled(view, { kind, re, body }) {
+function settled(view, { kind, re, body, was }) {
   if (kind === "answer") {
     const item = own(view.items, re);
     return !answerTarget(view, re) || notNewer(body, own(view.answers, re)) || notNewer(body, item && item.lastAnswer);
@@ -5445,7 +5445,9 @@ function settled(view, { kind, re, body }) {
   if (kind === "ask") return Object.hasOwn(view.asks, body.id);
   if (kind === "read") {
     const doc = own(view[body.coll], body.id);
-    return doc ? (doc.dismissed ?? null) === body.dismissed : body.coll === "items";
+    // A value that is neither this mark's nor the one it was sent over is a later mark, from another device.
+    const now = doc && (doc.dismissed ?? null);
+    return doc ? now === body.dismissed || now !== was : body.coll === "items";
   }
   if (body.coll !== "answers") return false;
   if (!answerTarget(view, body.id)) return true;
@@ -5546,10 +5548,10 @@ function hostDb(addr) {
   const fail = (status) => ({ code: status ? String(status) : "offline" });
   const mailId = () => { stamp = Math.max(Date.now(), stamp + 1); return "p-" + stamp.toString(36) + "-" + Math.random().toString(36).slice(2, 10); };
   // Sends one mail and keeps it. Returns the mail id.
-  const send = async (kind, body, re = null) => {
+  const send = async (kind, body, re = null, extra = {}) => {
     const id = mailId(), { status } = await post("/send", { addr, id, re, kind, body: JSON.stringify(body) });
     if (status !== 200) throw fail(status);
-    kept.sends.push({ id, kind, re, body: structuredClone(body) });
+    kept.sends.push({ id, kind, re, body: structuredClone(body), ...extra });
     save();
     return id;
   };
@@ -5641,7 +5643,8 @@ function hostDb(addr) {
       ref.delete = () => write(async () => { const was = raw && own(raw.view.receipts, id); if (was) { kept.receipts[id] = JSON.stringify(was); save(); } });
     }
     if (c === "items" || c === "asks") ref.update = ({ dismissed }) => write(async () => {
-      const mail = await send("read", { coll: c, id, dismissed, at: new Date().toISOString() });
+      const was = (raw && own(raw.view[c], id)?.dismissed) ?? null;
+      const mail = await send("read", { coll: c, id, dismissed, at: new Date().toISOString() }, null, { was });
       forget((s) => s.id !== mail && s.kind === "read" && s.body.coll === c && s.body.id === id);
     });
     return ref;
