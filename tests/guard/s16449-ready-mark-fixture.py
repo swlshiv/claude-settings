@@ -1,8 +1,8 @@
 # section 16449
-FAMILY = "records-page-ready"
+FAMILY = "ready-mcp-mark-guard"
 #
-# `records-page-ready`. A stale records page refuses no ready mark: CI writes the page (decision records-index-at-merge).
-# The fixture below also serves the sections that load it with materialize(RPR).
+# The ready-mark fixture, and the cases for a ready mark with no transcript: rule ready-mcp-mark-guard judges none of them, and no other rule
+# refuses the mark. The sections that load the fixture with materialize(RPR) use its heads and fake gh answers.
 #
 # THE FIXTURE. One bare origin with real branches, a checkout on main (the folder a case runs in), a checkout on
 # feat-stale (the no-selector form reads the folder's branch), and a repo with no stamp file (not a merge-tool repo).
@@ -16,7 +16,7 @@ RPR_NOSEL = os.path.join(RPR, "clone-feat")    # the same origin, on feat-stale:
 RPR_PLAIN = os.path.join(RPR, "plain")         # a repo with no .github/stamp.json: it does not use the merge tool
 RPR_GEN = os.path.join(REPO, "lint", "hook_catalog.py")
 RPR_COUNT = os.path.join(RPR, "gh-calls.log")  # the count fake's log: one line per gh call
-RPR_RULE = "records-page-ready"
+RPR_RULE = "ready-mcp-mark-guard"
 RPR_DEBT = "# Gap one\n\n- **What.** The check misses one case.\n- **Where.** x\n- **Decision.** none\n- **Retire.** y\n"
 RPR_STAMP = json.dumps({"defaultBranch": "main", "kinds": [],
                         "merge": {"method": "merge", "deadlineMinutes": 5, "afterMerge": [], "deleteBranch": True}})
@@ -45,14 +45,14 @@ GHREADY_DEV_BEHIND = os.path.join(RPR, "gh-dev-behind")       # feat-dev-behind,
 def _rpr_git(where, *args):
     done = run_vcs(where, *IDENT, *args)
     if done.returncode != 0:
-        sys.exit("fixture setup failed in the records-page-ready fixtures: %s %s in %r: %s"
+        sys.exit("fixture setup failed in the ready-mark fixtures: %s %s in %r: %s"
                  % (VCS, " ".join(args), where, done.stderr.strip()))
     return done.stdout.strip()
 
 
 def _rpr_need(ok, what):
     if not ok:
-        sys.exit("fixture setup failed in the records-page-ready fixtures: " + what)
+        sys.exit("fixture setup failed in the ready-mark fixtures: " + what)
 
 
 def _build_ready_page():
@@ -184,12 +184,9 @@ def rpr_mcp(name, expected, fake, cwd=RPR_REPO, **tool_input):
         **tool_input)
 
 
-# No transcript in these cases, so rule ready-mcp-mark-guard judges none of them.
-rpr_mcp("records-page-ready: MCP draft false on a stale page is allowed", "allow", GHREADY_NAMED,
+rpr_mcp("ready-mcp-mark: MCP draft false with no transcript is allowed", "allow", GHREADY_NAMED,
         owner="y", repo="x", pullNumber=12, draft=False)
-rpr_bash("records-page-ready: gh pr ready 12 on a stale page is allowed", "gh pr ready 12", "allow", GHREADY_STALE)
-rpr_bash("records-page-ready: gh pr ready 12 on a current page is allowed (control)", "gh pr ready 12", "allow",
-         GHREADY_CURRENT)
+rpr_bash("ready-mcp-mark: gh pr ready 12 with no transcript is allowed", "gh pr ready 12", "allow", GHREADY_STALE)
 
 
 def _rpr_no_read(tool_input):
@@ -215,6 +212,3 @@ def rpr_title_only_case():
 
 def rpr_closed_case():
     return _rpr_no_read({"owner": "y", "repo": "x", "pullNumber": 12, "state": "closed"})
-
-
-# =========================================================================== 5c. the records page
