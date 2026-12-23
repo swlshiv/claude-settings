@@ -336,12 +336,17 @@ class UnknownIsNotAPass(unittest.TestCase):
 
     def test_a_malformed_suite_filter(self):
         fixture = self.broken("bad-filter", {})
-        profile = fixture.profile({"code": r"\.py$", "tests": TESTS_PATTERN,
-                                   "suite_filter": {"paths": r"^t/", "keep": "no_such_filter"},
-                                   "select": [sys.executable, fixture.select, "{path}"]})
-        done = run(fixture.root, "--count", "1", "--profile-file", profile)
-        self.assertEqual(done.returncode, 2, "an unread profile exits 2, not a crash's 1:\n" + done.stderr)
-        self.assertUnread(done)
+        for rule in ({"paths": r"^t/", "keep": "no_such_filter"},
+                     "x",
+                     ["x"],
+                     {"paths": 1, "keep": "defines_checks"},
+                     {"paths": r"^t/", "keep": ["defines_checks"]}):
+            with self.subTest(suite_filter=rule):
+                profile = fixture.profile({"code": r"\.py$", "tests": TESTS_PATTERN, "suite_filter": rule,
+                                           "select": [sys.executable, fixture.select, "{path}"]})
+                done = run(fixture.root, "--count", "1", "--profile-file", profile)
+                self.assertEqual(done.returncode, 2, "an unread profile exits 2, not a crash's 1:\n" + done.stderr)
+                self.assertUnread(done)
 
     def test_a_folder_with_no_git_history(self):
         fixture = Fixture("unversioned", {})
