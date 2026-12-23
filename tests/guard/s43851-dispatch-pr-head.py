@@ -279,4 +279,4 @@ def dph_hung_read_case():
 
 LOG_CHECKS = LOG_CHECKS + ((DPH_HUNG_LABEL, dph_hung_read_case),)
 LOG_FAMILY[DPH_HUNG_LABEL] = FAMILY
-FIXTURELESS_CHECKS.add(DPH_HUNG_LABEL)
+FIXTURELESS_CHECKS.add(dph_hung_read_case)
