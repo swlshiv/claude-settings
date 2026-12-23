@@ -16,7 +16,7 @@ kill cases started.
 This file also holds the runner's own proofs of its crash scan and its registration hygiene (classes CrashScan and
 RegistrationHygiene). Each runs the runner on a section set of its own, so no suite case is in them.
 
-The GuardShardFanOut classes pin GUARD_JOBS: a shard run as several processes.
+The GuardShardParts classes pin GUARD_JOBS: a shard run as several processes.
 
 The GuardLoader classes pin how a guard start is loaded. Every guard start runs through hooks/launch_guard.py beside
 the guard, as settings.json does (test_guard.py guard_start). GuardLoaderCount counts the compiles of the guard and of
@@ -1918,9 +1918,9 @@ class AllSkippedRunReadsAsCannotRun(unittest.TestCase):
         self.assertEqual(got, 1, "a run that matched no case exited %r, not 1" % got)
 
 
-# A section folder of the fan-out cases, in place of the real sections: its own stand-ins for what the runner takes from
-# a section, so no guard starts. The runner's own log checks are left out of LOG_CHECKS (_Own), since they copy the real
-# sections. `decide` allows every command but the three the failure cases name.
+# A section folder of the run-in-parts cases, in place of the real sections: its own stand-ins for what the runner
+# takes from a section, so no guard starts. The runner's own log checks are left out of LOG_CHECKS (_Own), since they copy
+# the real sections. `decide` allows every command but the three the failure cases name.
 TINY_SECTION = """# section 1
 ROOT = os.path.join(RUNNER_RUN, "tiny-root")
 os.makedirs(ROOT, exist_ok=True)
@@ -1986,7 +1986,7 @@ def tiny_folder(name, head=""):
     return folder
 
 
-def fan_run(folder, **knobs):
+def local_run(folder, **knobs):
     """One run of the runner as a local run, or as `knobs` make it."""
     return suite_run(folder, knobs={"GITHUB_ACTIONS": "", **knobs})
 
@@ -2001,68 +2001,76 @@ def last_line(run):
     return lines[-1] if lines else ""
 
 
-class GuardShardFanOut(unittest.TestCase):
+class GuardShardParts(unittest.TestCase):
     """GUARD_JOBS=<k> runs a shard as k processes, the shards (i + j*n)/(n*k), and the parent is red when a part is."""
 
     @classmethod
     def setUpClass(cls):
         cls.folder = tiny_folder("plain")
 
-    def assert_same_case_lines(self, fanned, single):
+    def assert_same_case_lines(self, split, single):
         self.assertTrue(case_lines(single.out), "the one-process run printed no case line (rc %d)" % single.rc)
-        self.assertEqual(sorted(case_lines(fanned.out)), sorted(case_lines(single.out)),
+        self.assertEqual(sorted(case_lines(split.out)), sorted(case_lines(single.out)),
                          "the parts did not print each case line exactly once, unchanged")
 
     def test_every_case_line_prints_once_and_the_sums_match_one_process(self):
-        single = fan_run(self.folder)
-        fanned = fan_run(self.folder, GUARD_JOBS="4")
-        self.assertEqual(parts_of(fanned), ["1/4", "2/4", "3/4", "4/4"], "GUARD_JOBS=4 did not run four parts")
-        self.assert_same_case_lines(fanned, single)
-        self.assertEqual((fanned.rc, last_line(fanned)), (0, last_line(single)),
+        single = local_run(self.folder)
+        split = local_run(self.folder, GUARD_JOBS="4")
+        self.assertEqual(parts_of(split), ["1/4", "2/4", "3/4", "4/4"], "GUARD_JOBS=4 did not run four parts")
+        self.assert_same_case_lines(split, single)
+        self.assertEqual((split.rc, last_line(split)), (0, last_line(single)),
                          "the parent's summary is not the one-process summary")
 
     def test_parts_of_a_shard_hold_the_cases_of_that_shard(self):
-        single = fan_run(self.folder, GUARD_SHARD="2/3")
-        fanned = fan_run(self.folder, GUARD_SHARD="2/3", GUARD_JOBS="2")
-        self.assertEqual(parts_of(fanned), ["2/6", "5/6"], "GUARD_SHARD=2/3 with two jobs did not run shards 2 and 5 of 6")
-        self.assert_same_case_lines(fanned, single)
-        self.assertEqual((fanned.rc, last_line(fanned)), (0, last_line(single)),
+        single = local_run(self.folder, GUARD_SHARD="2/3")
+        split = local_run(self.folder, GUARD_SHARD="2/3", GUARD_JOBS="2")
+        self.assertEqual(parts_of(split), ["2/6", "5/6"], "GUARD_SHARD=2/3 with two jobs did not run shards 2 and 5 of 6")
+        self.assert_same_case_lines(split, single)
+        self.assertEqual((split.rc, last_line(split)), (0, last_line(single)),
                          "the parent's summary is not the one-process summary of the shard")
 
     def test_a_part_with_an_empty_share_is_no_failure(self):
-        single = fan_run(self.folder)
-        fanned = fan_run(self.folder, GUARD_JOBS="12")
-        self.assertEqual(len(parts_of(fanned)), 12, "GUARD_JOBS=12 did not run twelve parts")
-        self.assert_same_case_lines(fanned, single)
-        self.assertEqual((fanned.rc, last_line(fanned)), (0, last_line(single)), "an empty share made the run red")
+        single = local_run(self.folder)
+        split = local_run(self.folder, GUARD_JOBS="12")
+        self.assertEqual(len(parts_of(split)), 12, "GUARD_JOBS=12 did not run twelve parts")
+        self.assert_same_case_lines(split, single)
+        self.assertEqual((split.rc, last_line(split)), (0, last_line(single)), "an empty share made the run red")
 
     def test_a_red_case_makes_the_parent_red(self):
         folder = tiny_folder("red", 'add("fan red case", "deny", rule="x", command="echo red")\n')
-        single = fan_run(folder)
-        fanned = fan_run(folder, GUARD_JOBS="2")
-        self.assertEqual(parts_of(fanned), ["1/2", "2/2"], "GUARD_JOBS=2 did not run two parts")
-        self.assertEqual(fanned.rc, 1, "a red case left the parent's exit code at %d" % fanned.rc)
-        self.assert_same_case_lines(fanned, single)
-        self.assertEqual(last_line(fanned), last_line(single), "the parent's summary does not count the red case")
-        self.assertRegex(fanned.out, r"(?m)^test_guard FAIL: .*1/2", "no line names the part that was red")
+        single = local_run(folder)
+        split = local_run(folder, GUARD_JOBS="2")
+        self.assertEqual(parts_of(split), ["1/2", "2/2"], "GUARD_JOBS=2 did not run two parts")
+        self.assertEqual(split.rc, 1, "a red case left the parent's exit code at %d" % split.rc)
+        self.assert_same_case_lines(split, single)
+        self.assertEqual(last_line(split), last_line(single), "the parent's summary does not count the red case")
+        self.assertRegex(split.out, r"(?m)^test_guard FAIL: .*1/2", "no line names the part that was red")
 
     def test_a_part_that_dies_makes_the_parent_red_and_is_named(self):
         head = 'add("fan first", "allow", command="echo")\nadd("fan dies", "allow", command="die")\n'
-        fanned = fan_run(tiny_folder("die", head), GUARD_JOBS="2")
-        self.assertEqual(fanned.rc, 1, "a part that died with no summary left the exit code at %d" % fanned.rc)
-        self.assertRegex(fanned.out, r"(?m)^test_guard FAIL: .*2/2", "no line names the part that died")
+        split = local_run(tiny_folder("die", head), GUARD_JOBS="2")
+        self.assertEqual(split.rc, 1, "a part that died with no summary left the exit code at %d" % split.rc)
+        self.assertRegex(split.out, r"(?m)^test_guard FAIL: .*2/2", "no line names the part that died")
 
     def test_parts_that_select_different_counts_make_the_parent_red(self):
         head = 'if os.environ.get("GUARD_SHARD") == "2/2":\n    add("fan extra", "allow", command="echo")\n'
-        fanned = fan_run(tiny_folder("disagree", head), GUARD_JOBS="2")
-        self.assertEqual(fanned.rc, 1, "parts that selected different counts left the exit code at %d" % fanned.rc)
-        self.assertRegex(fanned.out, r"(?m)^test_guard FAIL: .*selected", "no line names the disagreement")
+        split = local_run(tiny_folder("disagree", head), GUARD_JOBS="2")
+        self.assertEqual(split.rc, 1, "parts that selected different counts left the exit code at %d" % split.rc)
+        self.assertRegex(split.out, r"(?m)^test_guard FAIL: .*selected", "no line names the disagreement")
+
+    def test_parts_whose_shares_do_not_add_up_make_the_parent_red(self):
+        # Part 2/2 takes a smaller share of the same selection, so only the sum of the shares is wrong.
+        head = 'if os.environ.get("GUARD_SHARD") == "2/2":\n    GUARD_SHARD = (2, 3)\n'
+        split = local_run(tiny_folder("short", head), GUARD_JOBS="2")
+        self.assertEqual(split.rc, 1, "parts that ran fewer cases than the shard left the exit code at %d" % split.rc)
+        self.assertRegex(split.out, r"(?m)^test_guard FAIL: the parts ran \d+ cases of this shard's \d+$",
+                         "no line says the shares do not add up")
 
     def test_a_malformed_jobs_value_stops_before_any_case(self):
         bad = [("0", {}), ("two", {}), ("-1", {}), ("1.5", {}), ("2", {"MUTATE_ONLY": "fan case"})]
         for value, extra in bad:
             with self.subTest(value=value, **extra):
-                run = fan_run(self.folder, GUARD_JOBS=value, **extra)
+                run = local_run(self.folder, GUARD_JOBS=value, **extra)
                 self.assertEqual((run.rc != 0, case_lines(run.out)), (True, []), "GUARD_JOBS=%r ran cases" % value)
                 self.assertIn("GUARD_JOBS", run.out, "the stop does not name GUARD_JOBS")
 
@@ -2095,7 +2103,7 @@ class GuardShardFanOut(unittest.TestCase):
                     os.kill(pid, signal.SIGKILL)
 
 
-class GuardShardFanOutByDefault(unittest.TestCase):
+class GuardShardPartsByDefault(unittest.TestCase):
     """With no GUARD_JOBS, a CI shard runs one process per CPU, and every other run runs one. The runs load the real
     sections, in a shard past the end, so no case runs. A sitecustomize on PYTHONPATH gives each run three CPUs."""
 
@@ -2108,8 +2116,8 @@ class GuardShardFanOutByDefault(unittest.TestCase):
 
     def parts(self, ci="true", **knobs):
         """The shard values the parts printed, the parent's own left out."""
-        run = fan_run(None, GITHUB_ACTIONS=ci, PYTHONPATH=self.cpus,
-                      GUARD_SHARD="%d/%d" % (PAST_END, PAST_END), **knobs)
+        run = local_run(None, GITHUB_ACTIONS=ci, PYTHONPATH=self.cpus,
+                        GUARD_SHARD="%d/%d" % (PAST_END, PAST_END), **knobs)
         found = parts_of(run)
         self.assertTrue(found, "the run printed no shard line (rc %d): %s" % (run.rc, last_line(run)))
         return found

@@ -410,7 +410,7 @@ OPT_IN_LINE = "(opt-in family, not run unless named:"
 
 
 class Part:
-    """One process of a fanned-out run: the file its stdout goes to, and what has been read from it."""
+    """One process of a run in parts: the file its stdout goes to, and what has been read from it."""
 
     def __init__(self, shard, path):
         self.shard = shard
@@ -445,7 +445,7 @@ class Part:
                 self.summary = (pattern, {key: int(value) for key, value in found.groupdict().items()})
 
 
-def fan_out(jobs):
+def run_parts(jobs):
     """Run this shard as `jobs` processes, print their lines, then the summary of them all. -> the exit code."""
     index, count = GUARD_SHARD
     parts, signalled = [], []
@@ -464,8 +464,9 @@ def fan_out(jobs):
 
     signal.signal(signal.SIGTERM, forward)
     signal.signal(signal.SIGINT, forward)
-    if os.name != "nt" and signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:
-        signal.signal(signal.SIGHUP, forward)
+    if os.name != "nt":
+        if signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:
+            signal.signal(signal.SIGHUP, forward)
     for j in range(jobs):
         if signalled:
             break
@@ -494,10 +495,10 @@ def fan_out(jobs):
             time.sleep(0.1)
     if signalled:
         return 128 + signalled[0]
-    return fan_summary(parts, repeats)
+    return parts_summary(parts, repeats)
 
 
-def fan_summary(parts, repeats):
+def parts_summary(parts, repeats):
     """Print the faults of the parts and the summed summary line. -> the exit code."""
     index, count = GUARD_SHARD
     faults = []
@@ -542,9 +543,9 @@ def fan_summary(parts, repeats):
 
 
 GUARD_JOBS = parse_jobs(os.environ.get("GUARD_JOBS", ""))
-# The parent of a fanned-out run stops here: it builds no fixture and loads no section.
+# The parent of a run in parts stops here: it builds no fixture and loads no section.
 if __name__ == "__main__" and GUARD_JOBS > 1:
-    sys.exit(fan_out(GUARD_JOBS))
+    sys.exit(run_parts(GUARD_JOBS))
 FAMILY = "misc"  # set at each section header below
 # TEMP_DIR is the temp folder the guard reads for the cases added while it is set, or None for the
 # system temp. add() records it, and decide() puts it in TMPDIR, TEMP and TMP for that guard run.
