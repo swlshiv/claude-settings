@@ -742,6 +742,13 @@ UNEDITED_PY = "lint/test_verdict.py"  # the lane does not edit it, so the draft 
 LEFT_OUT_PY = "hooks/test_guard.py"  # HEAVY in .github/scripts/touched-tests.py: the draft run never runs it whole
 LEFT_OUT_SH = "lint/test_sim_test.sh"  # NEEDS_SETUP there, and `"draft": false` in .github/scripts/suite-seconds.json
 MARK_SH = ': > "$STUB_MARKER"\n'
+# A `git` that marks a call made in the checkout (CHECKOUT) and passes every call to the real git (argv[1] of the format). The
+# queue's slot store starts git too, in its own bare folder, so those calls leave no mark.
+GIT_STUB_SRC = """import os, sys
+if os.path.realpath(os.getcwd()) == os.path.realpath(os.environ.get('CHECKOUT') or os.devnull):
+    open(os.environ['GIT_MARKER'], 'a').write(' '.join(sys.argv[1:]) + '\\n')
+os.execv(%r, ['git'] + sys.argv[1:])
+"""
 
 
 def lane_checkout(folder, workflow=True):
@@ -781,7 +788,8 @@ def lane_checkout(folder, workflow=True):
 class BusyTestFileTest(CompileCpuCase):
     """A run of one whole test file that would queue on a busy CPU is refused: push it, and the draft pull request's run takes
     it (owner, 11:45 CST Dec 23 2026, "Stop and say push"; decision machine-load-brake, caller `queued-test`). Every other run
-    waits or runs as before. gh is a stub that marks, so a case sees a GitHub read."""
+    waits or runs as before. gh is a stub that marks, so a case sees a GitHub read; git is a stub that marks a read of the
+    checkout and passes through."""
 
     def setUp(self):
         super().setUp()
@@ -789,6 +797,7 @@ class BusyTestFileTest(CompileCpuCase):
         self.bin = os.path.join(self.config, "stubs")
         os.mkdir(self.bin)
         for name, src in (("verdict", VERDICT_SRC), ("gh", "import os\nopen(os.environ['GH_MARKER'], 'w').close()\n"),
+                          ("git", GIT_STUB_SRC % shutil.which("git")),  # read here, before the stubs are on PATH
                           ("red-run", MARK_SRC), ("swift", MARK_SRC), ("make", MARK_SRC), ("xcodebuild", MARK_SRC)):
             path = os.path.join(self.bin, name)
             with open(path, "w", encoding="utf-8") as handle:
@@ -798,11 +807,13 @@ class BusyTestFileTest(CompileCpuCase):
     def run_in(self, cmd, per_cpu, repo=None, **extra):
         """`run -- CMD` in the lane checkout under a darwin load of `per_cpu`. -> (process, whether CMD marked, whether gh ran)."""
         marker, gh_marker = os.path.join(self.config, "ran"), os.path.join(self.config, "gh-ran")
-        for path in (marker, gh_marker):
+        self.git_marker = os.path.join(self.config, "git-ran")
+        for path in (marker, gh_marker, self.git_marker):
             with contextlib.suppress(FileNotFoundError):
                 os.remove(path)
         proc = self.run_queue([], cmd, cwd=repo or self.repo, COMPILE_QUEUE_LOAD_PER_CPU=per_cpu, COMPILE_QUEUE_WAIT_S="0.5",
                               COMPILE_QUEUE_CPUS="4", COMPILE_SLOTS="3", STUB_MARKER=marker, GH_MARKER=gh_marker,
+                              GIT_MARKER=self.git_marker, CHECKOUT=repo or self.repo,
                               PATH=self.bin + os.pathsep + os.environ.get("PATH", ""), **extra)
         return proc, os.path.exists(marker), os.path.exists(gh_marker)
 
@@ -867,6 +878,32 @@ class BusyTestFileTest(CompileCpuCase):
     def test_control_a_checkout_with_no_draft_workflow_still_waits(self):
         repo = lane_checkout(tempfile.mkdtemp(prefix="bare-", dir=self.config), workflow=False)
         self.assert_waits("no lane-touched-tests.yml", [sys.executable, DRAFT_PY], repo=repo)
+
+    def switch(self, *args):
+        subprocess.run(["git", "-C", self.repo, "checkout", "-q", *args], check=True, capture_output=True, timeout=HANG_S)
+
+    def test_a_batch_branch_still_waits(self):
+        self.switch("-b", "batch-probe")  # lane-touched-tests.yml selects no tests for a `batch-` head branch
+        self.assert_waits("a batch- branch", [sys.executable, DRAFT_PY])
+
+    def test_a_detached_head_still_waits(self):
+        self.switch("--detach")
+        self.assert_waits("a detached HEAD", [sys.executable, DRAFT_PY])
+
+    @unittest.skipIf(os.name == "nt", "a shebang stub is not found as git on Windows")
+    def test_under_the_limit_makes_no_git_call(self):
+        def reads(per_cpu):
+            proc, _, _ = self.run_in([sys.executable, DRAFT_PY], per_cpu)
+            if not os.path.exists(self.git_marker):
+                return proc, []
+            with open(self.git_marker, encoding="utf-8") as handle:
+                return proc, handle.read().splitlines()
+
+        proc, busy = reads(BUSY_LOAD)
+        self.assertTrue(busy, "scope: the stub saw no checkout read on the busy CPU: %s" % proc.stderr.strip())
+        proc, quiet = reads(QUIET_LOAD)
+        self.assert_exit(proc, 0)
+        self.assertEqual(quiet, [], "a run under the limit read the checkout with git")
 
     def test_waits_counts_a_refused_run_apart_from_the_waits(self):
         def waits():
