@@ -704,6 +704,74 @@ class LockFamilyMoveSet(unittest.TestCase):
         self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), LOCK_HANDLE))
 
 
+# The later families, one row each (decision merge-split-by-family): handle -> (family file, the names its cut moves out of merge.py).
+LATER_MOVE_SETS = {
+    "_al": ("merge/merge_after_land.py", (
+        "holder", "ff_main", "_keep_words", "remove_held_tree", "cut_branch", "cut_local", "after_merge", "finish_after_merge",
+        "after_merge_lock", "after_landed", "JUDGE_FLAGS_MARKER", "save_judge_flags", "after_lock",
+    )),
+    "_nt": ("merge/merge_net.py", (
+        "GH_API_TAIL", "NOT_FOUND", "AUTH_REJECTED", "is_net", "_HEAD_BLOCK", "split_headers", "_ROUTE_REPO", "_ROUTE_SHA",
+        "_ROUTE_NUM", "route_template", "HOSTS_MADE", "route_cost_line", "has_next_link", "_seconds", "rate_wait", "retry_net",
+        "APP_CITE", "APP_ROUTES", "APP_REFUSED", "_APP_TOKENS", "_APP_LOCK", "reset_app_state", "mint_app_token", "app_token",
+        "drop_app_token",
+    )),
+    "_hl": ("merge/merge_heal.py", (
+        "merge_read", "holds_base", "off_main_pages", "page_conflict_only", "page_repair", "push_branch", "origin_head",
+        "revert_claim", "stale_page_remedy", "base_merge_message", "merge_base_in", "base_merge_commit", "heals_stale_page",
+        "proven_head", "relayed_head_holds", "merged_page_stale", "take_base_page", "drop_pages", "REPAIR_UNCHANGED", "heal_page",
+        "HEAL_BLOCKED", "HEAL_BLOCKED_LIST", "wait_healed_head",
+    )),
+    "_tr": ("merge/merge_trees.py", (
+        "LANE_LINT_LOCK_MARK", "MERGE_LOCK", "RUN_FOLDER", "_descends_from", "RUN_COPY", "folder_owner", "PF_KTHREAD",
+        "kernel_thread", "held_by_live_process", "WINDOWS_DEAD_PID_DEBT", "sweep_dead_folders", "sweep_dead_trees",
+        "add_worktree", "add_lane_lint_worktree", "other_lane_lint_pids", "drop_worktree",
+    )),
+    "_rc": ("merge/merge_records.py", (
+        "node_stamp", "stamp_stop", "base_stamp", "base_stamp_config", "head_claim", "claim_only", "PAGE_SUBJECT",
+        "GENERATOR_REL", "_GENERATOR", "_CLAIM_COMMAND", "VERIFIED_CLAIM", "VERIFIED_PAGE", "_CATALOG_GENERATOR",
+        "VERIFIED_PAGES", "VERIFIED_BASE_PAGE", "beyond_records", "page_only", "PAGE_CLEANUP_SECONDS", "committed_page",
+        "pages_generated", "concepts_generated", "page_is_generated", "head_under_claims", "claim_under_head", "own_claim",
+        "do_claim", "identity", "commit_claim", "rebuild_records", "tracked_pages", "pages_dropped_by_base", "head_generator",
+        "rebuild_pages", "run_records", "conflicted", "records_proof",
+    )),
+    "_cf": ("merge/merge_config.py", (
+        "MERGE_DEFAULTS", "MERGE_FIELDS", "GIT_FOLDERS", "stamp_git", "head_none_stamp", "load_config", "base_config",
+        "parse_config", "head_config_refusal", "workflow_dir", "workflow_name", "ignore_clashes", "JobCaps", "expression_name",
+        "job_caps", "base_workflows", "base_job_caps",
+    )),
+    "_fz": ("merge/merge_freeze.py", (
+        "BATCH_PREFIX", "integration_branch", "is_integration_pr", "freeze_markers", "parse_freeze", "freeze_lines",
+        "NAMED_REPLACED_LINE", "replaced_names", "BATCH_BEGIN", "BATCH_END",
+    )),
+}
+
+
+class LaterFamilyMoveSets(unittest.TestCase):
+    # The names are pinned here, not derived: a family file and merge.py cannot say which names the cut moves.
+    def test_merge_py_loads_each_later_family_under_its_handle(self):
+        handles = family_handles(parse(MERGE_PY))
+        for handle, (rel, _) in LATER_MOVE_SETS.items():
+            with self.subTest(file=rel):
+                self.assertEqual(handles.get(handle), rel, "merge.py does not load %s as %s with load_family, so that family has not moved out of "
+                                                           "merge/merge.py" % (rel, handle))
+
+    def test_merge_py_rebinds_exactly_the_moved_names_of_each_later_family(self):
+        tree = parse(MERGE_PY)
+        for handle, (rel, names) in LATER_MOVE_SETS.items():
+            with self.subTest(file=rel):
+                self.assertEqual(sorted(rebound(tree, handle)), sorted(names),
+                                 "merge.py does not rebind exactly the %d moved names of %s from %s" % (len(names), rel, handle))
+
+    def test_merge_py_binds_each_moved_name_of_a_later_family_only_from_its_handle(self):
+        # Named failure: merge.py binds a moved name itself as well as from its handle, so the name has two binds and a patch reaches only one.
+        tree = parse(MERGE_PY)
+        for handle, (rel, names) in LATER_MOVE_SETS.items():
+            with self.subTest(file=rel):
+                own = binds_other_than(tree, names, handle)
+                self.assertEqual(own, [], "merge.py also binds %s itself, not only as a rebind from %s" % (", ".join(own), handle))
+
+
 class FamilyLoadsFromSibling(unittest.TestCase):
     def test_import_merge_gives_each_family_name_from_its_file(self):
         # Each name a family gives is rebound on merge, and merge's binding is the family's object. A name merge.py forgets to rebind is named
@@ -841,10 +909,10 @@ class FamilyBindsNoKeptName(unittest.TestCase):
                                             "own calls read its own" % (rel, ", ".join(bound)))
 
     def test_a_family_bind_of_a_kept_name_is_reported(self):
-        # merge.py keeps add_lane_lint_worktree. A family file that binds it too splits the name in two; the derivation must name that bind.
-        path = sibling_text_file("def add_lane_lint_worktree(root, head):\n    return root\n")
+        # merge.py keeps open_worktree. A family file that binds it too splits the name in two; the derivation must name that bind.
+        path = sibling_text_file("def open_worktree(root, head):\n    return root\n")
         keeps = merge_keeps(parse(MERGE_PY), family_map(parse(MERGE_PY)))
-        self.assertIn("add_lane_lint_worktree", top_binds(parse(path)) & keeps,
+        self.assertIn("open_worktree", top_binds(parse(path)) & keeps,
                       "the scan does not name a family bind of a name merge.py keeps")
 
     def test_a_family_bind_of_a_moved_name_is_not_a_kept_name(self):
