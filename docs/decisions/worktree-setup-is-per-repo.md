@@ -35,7 +35,7 @@ An unknown field, a wrong type or unreadable JSON runs no step and says so. A `c
 
 ## A killed run
 
-A runner holds an OS file lock in the tree's git dir, and each child inherits it, so a second install never starts while the first one's child lives. The system frees the lock on death. A step writes a started marker there before it runs and clears it only on success, so a marker with a free lock means that the step runs again. Each run stops on a hang, not on total time (decision `hang-stop`).
+A runner holds an OS file lock in the tree's git dir, and each child inherits it, so a second install never starts while the first one's child lives. The system frees the lock on death. A step writes a started marker there before it runs and clears it only on success, so a marker with a free lock means that the step runs again. Each run stops on a hang, not on total time (decision `hang-stop`). On Windows a child cannot keep the runner's lock, so a killed runner frees it while its child may still run. A step that leaves a daemon running keeps the lock held on macOS and Linux, so later runs find the tree busy.
 
 ## What each repo keeps
 

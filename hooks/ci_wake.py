@@ -552,17 +552,9 @@ def lock_pr(pr, lock_dir):
 def lock_key(name, lock_dir):
     """Take the lock file named for `name` (a PR's url, or a merge's repo and sha) for the life of the process. False when another watcher holds it."""
     key = re.sub(r"[^A-Za-z0-9._-]+", "_", name)
-    os.makedirs(lock_dir, exist_ok=True)
-    fd = os.open(os.path.join(lock_dir, key + ".lock"), os.O_CREAT | os.O_RDWR)
-    try:
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        os.close(fd)
+    import file_lock  # the one home of the OS file lock (hooks/file_lock.py)
+    fd = file_lock.try_lock(os.path.join(lock_dir, key + ".lock"))
+    if fd is None:
         return False
     HELD.append(fd)
     return True
@@ -1229,6 +1221,10 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
 def preload(merge):
     """Loads what a watch imports only after its wait, while the tree it runs from is there: merge/install_from_main.sh
     `prune_trees` removes it after two later installs. A load that fails is left to the read that needs it."""
+    try:
+        import file_lock  # noqa: F401  lock_key takes the main watch's lock after the wait
+    except Exception:
+        pass
     try:
         if merge is not None:
             merge.load_clear_rule()
