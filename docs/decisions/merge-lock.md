@@ -44,7 +44,7 @@ One lock holds each base branch while a merge run works on it. Without a merge q
   both (`after_merge_lock`: the file `merge-after-merge.lock` in the clone's git common dir, taken with the flock
   of `_log_lock` in `janitor/agent_end_reap.py`). The PUT path takes the same lock inside its merge lock, and extends the merge lock
   to cover the wait first (a merge lock that cannot be extended leaves the run one try, no wait). A run
-  that finds it held waits `AFTER_MERGE_LOCK_WAIT_SECONDS` (300 s, `merge/merge.py` `after_merge_lock`). The second run then finds the local base at or
+  that finds it held waits `AFTER_MERGE_LOCK_WAIT_SECONDS` (300 s, `merge/merge_after_land.py` `after_merge_lock`). The second run then finds the local base at or
   past its commit (its line says "already holds") and the install current, because `merge/install_from_main.sh`
   reads main only once it holds its own install lock. A run still locked out after the wait skips both steps, says
   so, names the one command that finishes it (the configured afterMerge, run from the clone root; `merge/install_from_main.sh` fast-forwards main itself) and exits 1. The merge stays landed. Before this change a confirm on a queue-merged pull request took the

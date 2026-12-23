@@ -8,7 +8,7 @@ FAMILY = "lane-step-dup"
 # archive_session calls, and the target's get_session record. A list that is not whole (one read with no cursor, or a
 # chain of reads whose cursor is the last row of the page before, ending with has_more false), or that cannot be
 # parsed, is refused. Archived sessions, other steps and other repos hold no step. A session that an earlier
-# create_session in the transcript started is live until an archive_session call names it; a create whose result names
+# create_session in the transcript started is live until an archive_session call archives it; a create whose result names
 # no session started none.
 # Part two (open pull requests) is in the lane-step-dup-pr section, so the two can be held apart.
 STEPDUP_RULE = "lane-step-dup"
