@@ -6,8 +6,8 @@ FAMILY = "ready-mcp-mark-guard"
 # records-page-ready and its worktree's removal) must end inside the budget: limits row command-hook-timeout less limits row
 # ready-hook-cleanup, read through limits.limit. No part of it is held back from the page read.
 # A call with a readable transcript is judged by the mark rule alone: it reads the pull request's head once, after the agent scan.
-# The scan stops once the budget left is at or below the reserve (limits row ready-mark-head-read, read through limits.limit), so the
-# head read keeps its share. A head read that raises, or finds under 1 s left, refuses as unknown. A call with no readable transcript is
+# The scan stops once the budget left is at or below the reserve, so the head read keeps its share: limits row ready-mark-head-read,
+# read through limits.limit, plus what the start rule asks for before each read (ready_start_needs). A head read that raises, or finds under 1 s left, refuses as unknown. A call with no readable transcript is
 # judged by the page read alone, which reads the head once.
 #
 # WHY IN PROCESS. The verdict depends on elapsed time, so a synthetic clock stands in for time.monotonic and nothing sleeps.
@@ -23,7 +23,7 @@ FAMILY = "ready-mcp-mark-guard"
 # OWNER WORDS. 60a+ "approved" (owner, 22:49 CST Dec 2 2026) covers four things only: the 40 s page cap is deleted; the page verdict
 # comes from the pass when the transcript reads; the live read stays for a call with no transcript; a log line is added. 61a "approved"
 # (owner, 20:56 CST Dec 2 2026) covers a scan stop at the budget's end. Ruling 63b ("approved", 09:47 CST Dec 3 2026): the head read
-# comes once, after the agent scan. Ruling 65a ("ya", 11:17 CST Dec 3 2026), which replaces 61a's stop: the scan stops at the reserve, which is one measured
+# comes once, after the agent scan. Ruling 65a ("ya", 11:17 CST Dec 3 2026), which replaces 61a's stop: the scan stops at the reserve, which holds one measured
 # head read stored as a limits row. A failed read refuses: decision guard-hooks-fail-closed. One head read per call is the planner's and
 # refuter's reading, "owner to confirm".
 # 59a "approved" (owner, 20:56 CST Dec 2 2026, relayed) sets the budget: command-hook-timeout less ready-hook-cleanup. The 10 s hold-back is
@@ -128,8 +128,8 @@ def _rb_hit(result):
 
 
 def _rb_reserve():
-    """The reserve the scan keeps for the head read: the value of limits row ready-mark-head-read. A row that cannot be read is the
-    whole budget, which is the fail-closed reserve: the scan then opens no agent file."""
+    """The head read's own time inside the scan's reserve: the value of limits row ready-mark-head-read. The reserve adds
+    ready_start_needs to it. A row that cannot be read is the whole budget: the scan then opens no agent file."""
     import limits as _rb_limits
     try:
         return float(_rb_limits.limit("ready-mark-head-read"))
