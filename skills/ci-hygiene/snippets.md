@@ -87,7 +87,7 @@ path filter on the whole workflow, stops the merge. Require a matrix through one
 
 The shared form requires no check now (ruling `own-all-jobs-passed-removed`). Exception: a repo whose merge queue is on requires `all-jobs-passed` (owner, 2026-12-22 15:06 CST). `protect.py`, the one script that
 writes the ruled ruleset, still accepts only `all-jobs-passed` for `--check`, and refuses any other name.
-Its code change is pending (builder work). Preview first. The preview changes nothing. It prints what differs from the ruled form, such as the checks the ruleset holds now.
+Its code change is pending (builder work). For a repo that gets a merge queue, add `--queue`: it writes the ruled ruleset with the queue rule, and refuses a repo whose default-branch `all-jobs-passed` does not run on `merge_group`. The warnings below on the removed one-check form are for a run without `--queue`. Preview first. The preview changes nothing. It prints what differs from the ruled form, such as the checks the ruleset holds now.
 
 ```sh
 # Preview: changes nothing
