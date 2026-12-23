@@ -400,6 +400,7 @@ class LintCheckReviewed(tm.ReviewEnv):
         rc, out, host = self.listing([])
         self.assertEqual(rc, 0, out)
         self.assert_not_ready(out)
+        tm.assert_shared_proof_wording(self, tm.list_line(self, out, 7))
 
     def test_a_lint_pass_at_the_live_head_leaves_a_done_record_done_with_no_remedy(self):  # control: green on the old code
         rc, out, host = self.listing([lint_comment(2, tm.REVIEW_HEAD)])
@@ -507,7 +508,9 @@ class LintCheckJoin(tm.CloudSession):
         return out
 
     def test_a_join_with_no_lint_pass_at_the_live_head_is_refused_before_any_push(self):
-        self.assert_refused([], "no lane-lint PASS on the pull request")
+        out = self.assert_refused([], "no lane-lint PASS on the pull request")
+        tm.assert_shared_proof_wording(self, out)
+        self.assertNotIn("hands off only a head that passes", out, "the refusal still says only a lint passes a head on, against its own remedy:\n" + out)
 
     def test_a_join_on_a_lint_pass_for_an_older_head_is_refused(self):
         self.assert_refused([lint_comment(2, tm.REVIEW_OLD_HEAD)], "a lane-lint PASS for an older head")
@@ -532,6 +535,7 @@ class LintCheckJoin(tm.CloudSession):
     def test_a_failed_comment_read_refuses_the_join_as_lane_lint_unknown(self):
         out = self.assert_refused([], "a failed comment read", comments_fail=tm.rest_err(500, "Server Error"))
         self.assertIn("lane lint unknown", out, "a failed comment read was refused with no line that reads `lane lint unknown`:\n" + out)
+        tm.assert_shared_proof_wording(self, out)
 
     def set_main_required_checks(self, value):
         """origin/main's stamp with merge.requiredChecks set to `value`; the lane's head takes main in (put_base_config). Scope first: the stamp reads back as `value`."""
@@ -589,6 +593,7 @@ class LintCheckJoin(tm.CloudSession):
         self.assertTrue(moved, "the refusal is not the linted-head refusal (no line says the head moved):\n" + out)
         self.assertIn(linted[:9], moved[0], "the moved-head refusal does not name the linted head:\n" + out)
         self.assertIn(new[:9], moved[0], "the moved-head refusal does not name the new head:\n" + out)
+        tm.assert_shared_proof_wording(self, out)
         self.assertNotIn("since the owner's yes was relayed", out, "the refusal is HEAD_MOVED, so the lane-lint head check did not refuse:\n" + out)
 
 

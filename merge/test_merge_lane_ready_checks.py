@@ -538,6 +538,17 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         self.assertEqual(rc, 0, "a clean draft with no other open PR was refused: " + out)
         self.assertEqual(self.host.readies, [7], "a clean draft with no other open PR was not marked ready once: " + out)
 
+    def test_a_ref_lock_loss_on_the_clash_read_s_fetch_of_main_is_retried_and_the_read_passes(self):
+        self.pre_ready_lane()
+        self.own_writes({"own.txt": "lane 7\n"})
+        tm.sh(self.co, "git", "fetch", "-q", "origin")  # the head is in the clone, so the read's one fetch is the base's
+        info = {"head": self.head("feat"), "body": self.host.body}
+        fetches = self.script_git(lambda words: words[0] == "fetch" and tm.BASE_REFSPEC in words, [tm.LOCK_LOSS])
+        verdict, _, detail = merge._rp.clash_verdict(self.co, 7, "main", self.host, info)
+        self.assertGreaterEqual(len(fetches), 1, "precondition: the clash read's fetch of main never ran, so the lock loss was not injected")
+        self.assertEqual(verdict, "pass", "one ref lock loss on the clash read's fetch of main was not retried: " + detail)
+        self.assertEqual(len(fetches), 2, "the clash read's fetch of main did not run exactly twice after one lock loss")
+
     def test_pre_ready_names_an_unreadable_clash_read_as_unknown_and_never_passes_it(self):
         self.pre_ready_lane()
         head, other = self.clashing_pair()
@@ -548,6 +559,7 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         self.assertTrue(verdict_line(out, "unknown", "open-PR clash"), "the pre-ready run printed no `unknown open-PR clash` line for an unreadable pair read: " + out)
         self.assertFalse(verdict_line(out, "pass", "open-PR clash"), "an unreadable pair read printed a pass line: " + out)
         self.assertNotEqual(rc, 0, "an unreadable pair read passed the pre-ready run: " + out)
+        tm.assert_shared_proof_wording(self, out)
         self.assertEqual(self.host.readies, [], "an unreadable pair read marked the draft ready: " + out)
         self.assertEqual(self.refs(), refs_before, "the pre-ready run pushed beside an unreadable pair read: " + out)
 
