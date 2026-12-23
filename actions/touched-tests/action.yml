@@ -1,0 +1,18 @@
+name: Touched tests
+description: >
+  Runs only the test files the pull request edits, over HEAD^1..HEAD of its merge checkout, and prints what it did
+  not run. A green run proves no other test. The caller checks out with actions/checkout and fetch-depth 2, on a
+  pull_request event, and its runner supplies the Python and Node versions its tests need.
+inputs:
+  profile:
+    description: "A REPLAY_PROFILES name in hooks/mutate_guard.py: how to read the caller's repository."
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Run the edited test files
+      shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_ACTION_PATH']+'/../../bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
+      env:
+        TOOL: ${{ github.action_path }}/touched_tests.py
+        PROFILE: ${{ inputs.profile }}
+      run: python3 "$TOOL" --profile "$PROFILE"

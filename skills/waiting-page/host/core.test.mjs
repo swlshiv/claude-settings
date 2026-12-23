@@ -31,6 +31,11 @@
    - POST /undo takes the device key as POST /send does, and JSON {addr, id}. It reads the open file
      mail/<addr>/<id>.md on branch mail, then deletes it with that read's blob sha. A file the page wrote is one whose
      first line says it is from page/<label>. A mail already taken (only done/<addr>/<id>.md is there) gets 409.
+   - GET / takes no key. It serves skills/waiting-page/page.html of swlshiv/claude-settings, branch stable, read from
+     raw.githubusercontent.com with no token and no App config, so a keyless load spends none of the App's API quota. The
+     upstream's cache headers hold for that read. `?addr=` picks the address, else the first of ALLOWED_ADDRS; one not listed
+     is 400 as on the other routes. The served page is a doctype, the file, and the hostConfig block before its first
+     script. A failed read, or a file with no script tag, is 502. The bare send form is at GET /form.
 
    Run one file per call, from the repo root:
      node --test --test-reporter=./skills/waiting-page/tests/fail-line-reporter.mjs skills/waiting-page/host/core.test.mjs */
@@ -113,6 +118,29 @@ function treeReply(state) {
   };
 }
 
+// The page GET / serves: another repo and branch than the mail's or the store's.
+const PAGE_URL = "https://raw.githubusercontent.com/swlshiv/claude-settings/stable/skills/waiting-page/page.html";
+/* A small page with what a tag scanner can trip on: a script tag in a comment, a style, a string and on its own line
+   inside a multi-line template literal; comment openers inside strings; a lone quote in text. */
+const PAGE_FIXTURE = `<meta charset="utf-8">
+<title>CNS</title>
+<p>Don't</p>
+<!-- a comment that names <script> -->
+<style>.a::after{content:"<script>"}</style>
+<script type="application/json" id="designData">{}</script>
+<script>
+const a = "<script>x()<\\/script>", b = "/*", c = "// <script>";
+const t = \`
+<script>
+not a tag
+\`;
+</script>
+<p>between</p>
+<script>
+const e = '<script src=y>';
+</script>
+`;
+
 /* A fresh world per case: an injected clock, a recording fake of GitHub, and the env the core reads.
    `puts` queues the answer to each PUT in order: a status, or "throw" for a PUT whose fetch rejects after the file was
    written (the write committed, the reply was lost). A PUT past the queue is 201, or 422 when its path already holds a
@@ -137,7 +165,7 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   // The read side: `state` is what GitHub holds now, and a case changes it between requests. `viewFails` and
   // `statusFails` are "throw" or the status the store file's read answers. `answered` runs after a store, mail or file
   // read has taken its copy of `state`, so a case can change the branch between the two.
-  const state = { view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false, answered: null };
+  const state = { page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false, answered: null };
   // The raw host's CDN: the first bytes it served for a file, whatever the branch holds since.
   const cdn = new Map();
   const answer = (response) => {
@@ -152,7 +180,7 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   const fetch = async (url, init = {}) => {
     const u = String(url);
     const method = (init.method || "GET").toUpperCase();
-    calls.push({ url: u, method, headers: new Headers(init.headers || {}), body: init.body ?? null, cache: init.cache });
+    calls.push({ url: u, method, headers: new Headers(init.headers || {}), body: init.body ?? null, cache: init.cache, cf: init.cf });
     if (method === "POST" && /\/app\/installations\/\d+\/access_tokens$/.test(u)) {
       const token = `ghs_test_${tokens.length + 1}`;
       tokens.push(token);
@@ -163,6 +191,11 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
       await new Promise(setImmediate);
       if (state.mailStatus !== 200) return json({ message: "API rate limit exceeded" }, state.mailStatus);
       return answer(json(treeReply(state), 200));
+    }
+    if (method === "GET" && u === PAGE_URL) {
+      if (state.pageFails === "throw") throw new TypeError("fetch failed");
+      if (state.pageFails) return new Response("upstream says no", { status: state.pageFails });
+      return new Response(state.page, { status: 200, headers: { "cache-control": "max-age=300" } });
     }
     const stored = new RegExp(`^https://api\\.github\\.com/repos/${STORE_REPO}/contents/waiting/(view|status)\\.json\\b`).exec(u);
     if (method === "GET" && stored) {
@@ -255,6 +288,7 @@ function req({ key = KEY, body = GOOD, method = "POST", path = "/send", ifNoneMa
   });
 }
 const page = { key: null, body: null, method: "GET", path: "/" };
+const formReq = { ...page, path: "/form" };
 const run = (w, request, env = w.env) => route(request, env, w.deps);
 const puts = (w) => w.calls.filter((c) => c.method === "PUT");
 const tokenCalls = (w) => w.calls.filter((c) => c.url.includes("/access_tokens"));
@@ -777,45 +811,247 @@ for (const status of [401, 403]) {
   });
 }
 
-/* ---------- GET /: the form, its CSP and its nonce ---------- */
+/* ---------- GET /: the page ---------- */
 
-test("GET / returns status 200", async () => {
+const CONFIG_BLOCK = /<script type="application\/json" id="hostConfig"[^>]*>([^<]*)<\/script>\n?/;
+const cspOf = (res) => Object.fromEntries((res.headers.get("content-security-policy") || "").split(";").map((d) => d.trim().split(/\s+/)).map(([name, ...rest]) => [name, rest]));
+const getPage = async (w, path = "/", env = w.env) => {
+  const res = await run(w, req({ ...page, path }), env);
+  return { res, text: await res.text() };
+};
+/* The served text with the config block and any nonce on a JSON block taken out. What is left must hold the file, with
+   the nonce on its executable tags. */
+const fileIn = (text) => text.replace(CONFIG_BLOCK, "").replace(/(<script type="application\/json"[^>]*?) nonce="[^"]*"/g, "$1");
+const withNonce = (file, nonce) => file.replace(/^<script>$/gm, () => `<script nonce="${nonce}">`);
+
+test("GET / serves page.html of branch stable, with a doctype and the address's config block before its first script", async () => {
   const w = world();
-  const res = await run(w, req(page));
+  const { res, text } = await getPage(w);
+  assert.deepEqual(w.calls.map((c) => c.url), [PAGE_URL], "GET /: the upstream calls are not the one raw read of page.html");
+  const [read] = w.calls;
+  assert.equal(read.headers.get("authorization"), null, "GET /: the raw read carries an authorization header");
+  assert.notEqual(read.cache, "no-store", "GET /: the raw read overrides the upstream's cache headers");
+  assert.deepEqual([read.cf?.cacheTtl, read.cf?.cacheTtlByStatus], [undefined, undefined], "GET /: the raw read sets its own cache time");
+  assert.ok(text.includes("<p>between</p>"), "GET /: the reply does not hold the page file");
   assert.equal(res.status, 200, "GET /: status");
+  assert.match(res.headers.get("content-type") || "", /text\/html;\s*charset=utf-8/i, "GET /: content-type");
+  assert.equal(res.headers.get("cache-control"), "no-store", "GET /: cache-control");
+  assert.match(text, /^<!doctype html>/i, "GET /: no doctype first");
+  // page.html has no viewport meta of its own: the artifact host adds it (tests/host-wrapper.txt), so the Worker must.
+  assert.match(text, /<meta name="?viewport"? content="width=device-width,\s*initial-scale=1,\s*viewport-fit=cover"/i, "GET /: no viewport meta, so a phone lays the page out at desktop width");
+  const block = CONFIG_BLOCK.exec(text);
+  assert.ok(block, "GET /: no hostConfig block");
+  assert.deepEqual(JSON.parse(block[1]), { addr: ADDR }, "GET /: the config block's content");
+  assert.ok(block.index < text.indexOf('id="designData"'), "GET /: the config block is not before the page's scripts");
+  w.state.page = PAGE_FIXTURE.replace("between", "edited");
+  w.clock.t += DAY;
+  assert.ok((await getPage(w)).text.includes("<p>edited</p>"), "GET /: a page edit on stable is not served a day later");
 });
 
-test("GET / returns an HTML page", async () => {
-  const w = world();
-  const res = await run(w, req(page));
-  assert.match(res.headers.get("content-type") || "", /text\/html/, "GET /: content-type");
+test("GET / puts the page under the same base style as tests/host-wrapper.txt", async () => {
+  const wrapper = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../tests/host-wrapper.txt"), "utf8");
+  const styleOf = (html) => (/<style>([\s\S]*?)<\/style>/.exec(html) || [])[1];
+  const want = styleOf(wrapper);
+  assert.ok(want, "setup: tests/host-wrapper.txt holds no style");
+  // The first style of the reply is the one the Worker adds before the file.
+  const { text } = await getPage(world());
+  assert.equal(styleOf(text), want, "GET /: the style is not the one in tests/host-wrapper.txt");
 });
 
-test("GET / sends a CSP with connect-src 'self'", async () => {
+test("GET / puts the CSP's nonce on the page's two real script tags, and on no script tag inside a string or comment", async () => {
   const w = world();
-  const res = await run(w, req(page));
-  assert.match(res.headers.get("content-security-policy") || "", /connect-src 'self'/, "GET /: CSP connect-src");
+  const { res, text } = await getPage(w);
+  const nonce = nonceOf(res.headers.get("content-security-policy") || "");
+  assert.ok(text.includes("<p>between</p>"), "GET /: the reply does not hold the page file");
+  assert.ok(nonce, "GET /: no script nonce in the CSP");
+  // The fixture's third `<script>` line is inside a template literal, so only the two real tags are named here.
+  const want = PAGE_FIXTURE.replace("<script>\nconst a", `<script nonce="${nonce}">\nconst a`).replace("<script>\nconst e", `<script nonce="${nonce}">\nconst e`);
+  assert.ok(fileIn(text).includes(want), "GET /: the file is changed somewhere other than its two real script tags");
 });
 
-test("GET / puts a script nonce in the CSP", async () => {
+test("GET / serves the real page.html unchanged but for the nonce on its two script tags", async () => {
   const w = world();
-  const res = await run(w, req(page));
-  assert.ok(nonceOf(res.headers.get("content-security-policy") || ""), "GET /: CSP script-src nonce");
+  const real = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../page.html"), "utf8");
+  assert.equal((real.match(/^<script>$/gm) || []).length, 2, "setup: page.html no longer has two bare script lines");
+  w.state.page = real;
+  const { res, text } = await getPage(w);
+  const nonce = nonceOf(res.headers.get("content-security-policy") || "");
+  assert.ok(fileIn(text).includes(withNonce(real, nonce)), "GET /: the served page is not page.html with a nonce on its two script tags");
 });
 
-test("GET / gives each load its own nonce", async () => {
+test("GET / sends a policy that lets only nonce'd scripts run and keeps the key on this origin, with a new nonce each load", async () => {
   const w = world();
-  const first = nonceOf((await run(w, req(page))).headers.get("content-security-policy") || "");
-  const second = nonceOf((await run(w, req(page))).headers.get("content-security-policy") || "");
-  assert.ok(first && second, "GET /: nonce missing from a load");
-  assert.notEqual(first, second, "GET /: two loads share one nonce");
+  const { res, text } = await getPage(w);
+  assert.ok(text.includes("<p>between</p>"), "GET /: the reply does not hold the page file");
+  const csp = cspOf(res);
+  const nonce = nonceOf(res.headers.get("content-security-policy") || "");
+  assert.deepEqual(csp["script-src"], [`'nonce-${nonce}'`], "GET /: script-src allows more than the nonce");
+  assert.deepEqual(csp["connect-src"], ["'self'"], "GET /: connect-src");
+  assert.deepEqual(csp["default-src"], ["'none'"], "GET /: default-src");
+  assert.deepEqual(csp["base-uri"], ["'none'"], "GET /: base-uri");
+  assert.deepEqual(csp["form-action"], ["'none'"], "GET /: form-action");
+  assert.deepEqual(csp["frame-ancestors"], ["'none'"], "GET /: frame-ancestors");
+  const again = nonceOf((await getPage(w)).res.headers.get("content-security-policy") || "");
+  assert.notEqual(again, nonce, "GET /: two loads share one nonce");
 });
 
-test("every script tag in GET / carries the page's nonce (control)", async () => {
+test("GET / needs no key and its HTML holds no key, token or secret", async () => {
   const w = world();
-  const res = await run(w, req(page));
+  const { res, text } = await getPage(w);
+  assert.ok(text.includes("<p>between</p>"), "GET /: the reply does not hold the page file");
+  assert.equal(res.status, 200, "GET / with no key: status");
+  const secrets = { "a device key": KEY, "a device key hash": sha256(KEY), "the installation token": "ghs_test_1", "the App key": privateKey.split("\n")[1] };
+  for (const [what, secret] of Object.entries(secrets)) assert.ok(!text.includes(secret), `GET /: the HTML holds ${what}`);
+});
+
+test("GET /?addr= names that listed address in the config block, and with none the first listed", async () => {
+  const w = world();
+  const env = { ...w.env, ALLOWED_ADDRS: `${ADDR},repo/second` };
+  const block = async (path) => JSON.parse((CONFIG_BLOCK.exec((await getPage(w, path, env)).text) || [])[1] || "null");
+  assert.deepEqual(await block("/?addr=repo%2Fsecond"), { addr: "repo/second" }, "GET /?addr=repo/second: the config block");
+  assert.deepEqual(await block("/"), { addr: ADDR }, "GET /: the config block with no addr");
+});
+
+for (const [what, addr] of [["an address outside ALLOWED_ADDRS", "repo/other"], ["an address that climbs out", "repo/.."]]) {
+  test(`GET /?addr= of ${what} gets 400 and reads nothing`, async () => {
+    const w = world();
+    const env = { ...w.env, ALLOWED_ADDRS: `${ADDR},repo/..` };
+    const { res, text } = await getPage(w, `/?addr=${encodeURIComponent(addr)}`, env);
+    assert.equal(res.status, 400, `GET / for ${what}: status`);
+    assert.match(text, /address not allowed/, `GET / for ${what}: the reply does not say the address is refused`);
+    assert.equal(w.calls.length, 0, `GET / for ${what}: an upstream call was made`);
+  });
+}
+
+for (const [what, set] of [
+  ["answered 404", { pageFails: 404 }],
+  ["answered 429", { pageFails: 429 }],
+  ["answered 500", { pageFails: 500 }],
+  ["answered 503", { pageFails: 503 }],
+  ["that throws", { pageFails: "throw" }],
+  ["of an empty file", { page: "" }],
+  ["of a file with no script tag to put the config block before", { page: '<meta charset="utf-8">\n<p>half a page</p>\n' }],
+]) {
+  test(`GET / on a page read ${what} gets 502 with a plain message`, async () => {
+    const w = world();
+    Object.assign(w.state, set);
+    const { res, text } = await getPage(w);
+    assert.ok(w.calls.some((c) => c.url === PAGE_URL), `GET / on a page read ${what}: the raw host was not asked`);
+    assert.equal(res.status, 502, `GET / on a page read ${what}: status`);
+    assert.ok(text.trim(), `GET / on a page read ${what}: a blank reply`);
+    assert.match(text, /page/i, `GET / on a page read ${what}: the message does not name the page`);
+    for (const secret of ["ghs_test_1", "half a page", "upstream says no"]) assert.ok(!text.includes(secret), `GET / on a page read ${what}: the reply holds ${secret}`);
+    assert.equal((await run(w, req())).status, 200, `POST /send after a page read ${what}: status`);
+    assert.equal((await run(w, req({ method: "GET", body: null, path: `/state?addr=${encodeURIComponent(ADDR)}` }))).status, 200, `GET /state after a page read ${what}: status`);
+  });
+}
+
+for (const [what, app] of [
+  ["no App config", { APP_ID: undefined, INSTALLATION_ID: undefined, APP_PRIVATE_KEY: undefined }],
+  ["an App key that cannot be read", { APP_PRIVATE_KEY: "not a key" }],
+]) {
+  test(`GET / on a Worker with ${what} still serves the page and tells a keyless caller nothing of the config`, async () => {
+    const w = world();
+    const { res, text } = await getPage(w, "/", { ...w.env, ...app });
+    assert.doesNotMatch(text, /APP_PRIVATE_KEY|PKCS/, `GET / with ${what}: the reply holds the config's error text`);
+    assert.equal(res.status, 200, `GET / with ${what}: status`);
+    assert.ok(text.includes("<p>between</p>"), `GET / with ${what}: the reply does not hold the page file`);
+  });
+}
+
+/* ---------- page.html's own markup: nothing the served policy blocks ---------- */
+
+/* Python's HTML tokenizer reads the markup, so a comment, a script or style body and a quoted value are never read as
+   tags. It prints the ids it saw, and each `tag attribute` that is an inline handler or a javascript: link. Markup that a
+   script builds from strings is not read. */
+const INLINE_PY = `
+import html.parser, json, re, sys
+ids, hits = [], []
+class Scan(html.parser.HTMLParser):
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            url = re.sub("[\\x00-\\x20]", "", value or "").lower()
+            if name == "id":
+                ids.append(value)
+            if re.match("on[a-z]", name) or (name in ("href", "src", "action", "formaction", "xlink:href") and url.startswith("javascript:")):
+                hits.append(tag + " " + name)
+scan = Scan(convert_charrefs=True)
+scan.feed(sys.stdin.read())
+scan.close()
+print(json.dumps({"ids": ids, "hits": hits}))
+`;
+function inlineScan(markup) {
+  const py = spawnSync("python3", ["-I", "-c", INLINE_PY], { input: markup, timeout: 20000, encoding: "utf8", maxBuffer: 1 << 24 });
+  assert.equal(py.status, 0, `python3 exited ${py.status}: ${py.stderr}`);
+  return JSON.parse(py.stdout);
+}
+
+test("the inline-handler scan finds handlers and javascript: links in markup, and none in comments, strings or text", () => {
+  const markup = `<p>Don't</p>
+<!-- <i onclick="a()"> -->
+<script>
+const a = '<i onclick="a()">', b = "/*", c = "// <a href='javascript:a()'>";
+const t = \`
+<i onclick="a()">
+\`;
+</script>
+<style>.a::after{content:"<i onclick=a()>"}</style>
+<p>write onclick="a()" or href="javascript:a()"</p>
+<i title="<i onclick=a()>" data-on="1">/* // #</i>
+<button ONCLICK="a()"></button>
+<img src=x onerror=a()>
+<a href=" JavaScript:a()">x</a>
+<form action="java&#9;script&#58;a()"></form>
+`;
+  assert.deepEqual(inlineScan(markup).hits, ["button onclick", "img onerror", "a href", "form action"]);
+});
+
+test("page.html's markup holds no inline handler and no javascript: link, which the served policy blocks", () => {
+  const { ids, hits } = inlineScan(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../page.html"), "utf8"));
+  assert.ok(ids.includes("askForm"), "setup: the scan did not reach page.html's ask form");
+  assert.deepEqual(hits, [], "page.html's markup holds an inline handler or a javascript: link");
+});
+
+/* ---------- GET /form: the bare form, its CSP and its nonce ---------- */
+
+test("GET /form returns status 200", async () => {
+  const w = world();
+  const res = await run(w, req(formReq));
+  assert.equal(res.status, 200, "GET /form: status");
+});
+
+test("GET /form returns an HTML page", async () => {
+  const w = world();
+  const res = await run(w, req(formReq));
+  assert.match(res.headers.get("content-type") || "", /text\/html/, "GET /form: content-type");
+});
+
+test("GET /form sends a CSP with connect-src 'self'", async () => {
+  const w = world();
+  const res = await run(w, req(formReq));
+  assert.match(res.headers.get("content-security-policy") || "", /connect-src 'self'/, "GET /form: CSP connect-src");
+});
+
+test("GET /form puts a script nonce in the CSP", async () => {
+  const w = world();
+  const res = await run(w, req(formReq));
+  assert.ok(nonceOf(res.headers.get("content-security-policy") || ""), "GET /form: CSP script-src nonce");
+});
+
+test("GET /form gives each load its own nonce", async () => {
+  const w = world();
+  const first = nonceOf((await run(w, req(formReq))).headers.get("content-security-policy") || "");
+  const second = nonceOf((await run(w, req(formReq))).headers.get("content-security-policy") || "");
+  assert.ok(first && second, "GET /form: nonce missing from a load");
+  assert.notEqual(first, second, "GET /form: two loads share one nonce");
+});
+
+test("every script tag in GET /form carries the page's nonce (control)", async () => {
+  const w = world();
+  const res = await run(w, req(formReq));
   const nonce = nonceOf(res.headers.get("content-security-policy") || "");
   const tags = (await res.text()).match(/<script\b[^>]*>/gi) || [];
+  assert.ok(tags.length, "GET /form: no script tag in the reply");
   for (const tag of tags) assert.ok(nonce && tag.includes(`nonce="${nonce}"`), `script tag without the page nonce: ${tag}`);
 });
 
@@ -833,15 +1069,15 @@ test("GET /send gets 405", async () => {
   assert.equal(res.status, 405, "GET /send: status");
 });
 
-/* ---------- GET /: the bare form keeps one id per answer until a 200 ---------- */
+/* ---------- GET /form: the bare form keeps one id per answer until a 200 ---------- */
 
-/* The form's script, from the GET / body, run in node:vm against a fake DOM and a scripted fetch. A reply is a status,
+/* The form's script, from the GET /form body, run in node:vm against a fake DOM and a scripted fetch. A reply is a status,
    or "throw" for a fetch that rejects. `sent` holds each body the script posted; submit() resolves once that send has
    settled. This runs the served script, so it proves the form's id policy, not the browser's DOM. */
 async function bareForm(replies) {
-  const html = await (await run(world(), req(page))).text();
+  const html = await (await run(world(), req(formReq))).text();
   const script = (/<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html) || [])[1];
-  assert.ok(script, "GET /: no nonce'd script to run");
+  assert.ok(script, "GET /form: no nonce'd script to run");
   const els = {
     f: { listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } },
     key: { value: KEY, textContent: "" },
@@ -866,9 +1102,9 @@ async function bareForm(replies) {
   try {
     runInNewContext(script, sandbox);
   } catch (err) {
-    assert.fail(`GET /: the form's script did not load in the fake DOM: ${err.message}`);
+    assert.fail(`GET /form: the form's script did not load in the fake DOM: ${err.message}`);
   }
-  assert.ok(els.f.listeners.submit, "GET /: the form's script registers no submit handler");
+  assert.ok(els.f.listeners.submit, "GET /form: the form's script registers no submit handler");
   return {
     sent,
     submit: async () => {

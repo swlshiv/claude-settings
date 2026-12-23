@@ -629,6 +629,26 @@ class Selector(SelectorBase):
             self.assertIn("touched hooks/daily_note.py", stdout, "the selector did not read the change to hooks/daily_note.py, so this case probes nothing")
             self.assertNotIn(never_raise, linux, f"a change to another hook lists {never_raise} on the Linux leg: {linux}")
 
+    def test_a_merge_family_change_lists_the_split_loader_suite_on_linux_not_windows(self):
+        """merge/test_merge_split_loader.py reads merge.py, each family file and each merge test file as text, so a change to one lists
+        it on the Linux leg. It names no new family file, so the rule must reach one by its pattern. A Windows job of the fixture runs
+        the suite too, and its leg still leaves a suite no one edited to the merge queue."""
+        loader = "merge/test_merge_split_loader.py"
+        text = "def test_loader():\n    assert True\n"
+        both = linux_checks([loader]) + f"  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python3 {loader}\n"
+        for path in ("merge/merge.py", "merge/merge_new_family.py", "merge/test_new_family.py"):
+            with self.subTest(path=path):
+                base = with_checks({loader: text, path: "old = 1\n"}, both)
+                windows, _, linux, stdout = self.placed(base, {path: "new = 1\n"})
+                self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
+                self.assertIn(loader, linux, f"a change to {path} does not list {loader} on the Linux leg: {linux}")
+                self.assertNotIn(loader, windows, f"a change to {path} lists {loader} on Windows: {windows}")
+        with self.subTest(path="merge/launch.py"):  # control: green on the old code, since the suite never reads this file
+            base = with_checks({loader: text, "merge/launch.py": "old = 1\n"}, linux_checks([loader]))
+            _, _, linux, stdout = self.placed(base, {"merge/launch.py": "new = 1\n"})
+            self.assertIn("touched merge/launch.py", stdout, "the selector did not read the change to merge/launch.py, so this case probes nothing")
+            self.assertNotIn(loader, linux, f"a change to merge/launch.py lists {loader} on the Linux leg: {linux}")
+
     def test_needs_setup_suite_touched_is_not_listed_and_is_named(self):
         page = "skills/alpha/tests/page.test.mjs"
         files, stdout = self.listed({page: "old\n"}, {page: "new\n"})

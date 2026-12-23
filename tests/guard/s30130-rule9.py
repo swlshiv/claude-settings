@@ -1435,7 +1435,7 @@ def session_is_live_backwards_clock_step_case():
 
 
 def _decide_full(tool, cwd, agent_id=None, process_cwd=None, session=None, temp=None, env=None, scratchpad_dir=None,
-                 **tool_input):
+                 max_seconds=None, **tool_input):
     """`decide`, but for a hand-built payload naming every key `decide` reads by index.
 
     `process_cwd` sets the GUARD PROCESS's own cwd, distinct from the payload `cwd` above: a
@@ -1451,6 +1451,7 @@ def _decide_full(tool, cwd, agent_id=None, process_cwd=None, session=None, temp=
         "env": env, "tool_input": tool_input,
     }
     case["scratchpad_dir"] = scratchpad_dir
+    case["max_seconds"] = max_seconds
     return decide(case)
 
 
@@ -1632,7 +1633,8 @@ def worktree_home_cross_checkout_copy_case():
     `worktree_home_cross_checkout_case`. A copy reads its SOURCE, so a source in another checkout
     is a read; only the target is a write. An interpreter runs its body as code: a write it makes through
     os.system, subprocess, a copy call, or open() is judged. A substitution in an unquoted heredoc and
-    a bash body are judged too. Why:
+    a bash body are judged too. A write path joined with `+` or an f-string is read when every piece is
+    known, and a call nested inside `open(...)` does not hide the write. Why:
     docs/decisions/an-agent-outside-its-home-tree-must-stop.md.
     """
     primary, lane_a, lane_b, scratch = _cross_checkout_fixture("xcocp")
@@ -1649,6 +1651,10 @@ def worktree_home_cross_checkout_copy_case():
         elif expect == "deny" and ("other-checkout" not in reason or primary in reason):
             problems.append("%s: the refusal must name other-checkout and no path: %s" % (
                 label, reason[:160]))
+
+    def heredoc(*lines):
+        """A quoted python heredoc whose body binds `L` to the other checkout's folder, then runs `lines`."""
+        return "python3 - <<'PY'\nL = '%s/'\n%s\nPY" % (other, "\n".join(lines))
 
     # A copy reads its source: the source may sit in another checkout. Only the target is judged.
     check("for-loop copy of another checkout's file into its own", "allow", "Bash", lane_a,
@@ -1685,6 +1691,45 @@ def worktree_home_cross_checkout_copy_case():
           command="python3 - <<'PY'\nimport subprocess; subprocess.run(['cp','a','%s/x'])\nPY" % other)
     check("python from-import copy into another checkout", "deny", "Bash", lane_a,
           command="python3 - <<'PY'\nfrom shutil import copy; copy('a','%s/x')\nPY" % other)
+    # A write path joined with `+` or an f-string, and a call nested inside `open(...)`.
+    for label, lines in (
+            ("open() of a path joined with +", ("p = L + 'x.py'", "open(p, 'w').write('1')")),
+            ("write_text of a path joined with +", ("from pathlib import Path", "p = L + 'x.py'",
+                                                    "Path(p).write_text('1')")),
+            ("shutil.copyfile to a path joined with +", ("import shutil", "shutil.copyfile('a', L + 'x.py')")),
+            ("open() of an f-string path", ("open(f'{L}x.py', 'w').write('1')",)),
+            ("open() of a nested os.path.join", ("import os", "open(os.path.join(L, 'x.py'), 'w').write('1')")),
+            ("open() of a nested Path() join", ("from pathlib import Path",
+                                                "open(Path(L) / 'x.py', 'w').write('1')"))):
+        check("heredoc %s into another checkout" % label, "deny", "Bash", lane_a, command=heredoc(*lines))
+    # Controls: a read, a write outside the clone, and a path the reader does not fully know all pass.
+    for label, lines in (
+            ("reads a + path in another checkout", ("open(L + 'x', 'r').read()",)),
+            ("reads another checkout and writes to scratch",
+             ("open('%s/copy.txt', 'w').write(open(L + 'x').read())" % slash(scratch),)),
+            ("runs a script that lives in another checkout",
+             ("import subprocess", "subprocess.run(['python3', L + 'bin/ci-job'])")),
+            ("writes under a temp folder joined with +",
+             ("import tempfile", "d = tempfile.mkdtemp()", "open(d + '/x', 'w').write('1')")),
+            # The unknown piece stands before the other checkout's path, so a reader that drops it refuses.
+            ("writes a + path with an unknown first piece",
+             ("import sys", "u = sys.argv[1]", "open(u + L + 'x.py', 'w').write('1')")),
+            ("writes an f-string path with a conversion", ("open(f'{L!s}x.py', 'w').write('1')",)),
+            ("writes an f-string path with a format", ("open(f'{L:s}x.py', 'w').write('1')",)),
+            # The exact join names a file beside the clone; a join that adds a slash lands in the primary.
+            ("writes a + path beside the clone",
+             ("open('%s' + '-out.txt', 'w').write('1')" % slash(primary),))):
+        check("control: heredoc %s" % label, "allow", "Bash", lane_a, command=heredoc(*lines))
+    own = slash(lane_a)
+    for label, line in (("rm of its own + path", "os.system('rm ' + L + 'x.py')"),
+                        ("cat of its own f-string path", "os.system(f'cat {L}x.py')")):
+        check("control: inline %s" % label, "allow", "Bash", lane_a,
+              command="python3 -c \"import os; L = '%s/'; %s\"" % (own, line))
+    # Each `if` adds a distinct tail to `s`, so an uncapped reader doubles its values at each line. The limit is a
+    # hang stop, far above one judged call.
+    check("control: heredoc whose path grows inside many if blocks ends", "allow", "Bash", lane_a, max_seconds=60,
+          command=heredoc("s = 'a'", *["if L:\n    s = s + '%d'" % n for n in range(40)],
+                          "open(s, 'w').write('1')"))
 
     if problems:
         return False, "; ".join(problems)

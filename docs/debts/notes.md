@@ -21,9 +21,7 @@
 - bare-words-shares-env-list: the bare_words search-tool exemption and the env-file rule share ENV_PATTERN_COMMANDS; a tool added for one changes both (hooks/guard_core.py) Fix: none — rare and harmless. Until: 2026-11-22
 - base-read-midway-untested: no test covers read_default_base returning unknown when a later verify cannot run (hooks/guard_core.py) Fix: none — rare and harmless. Until: 2026-11-23
 - blind-git-fixtures-unaudited: other blind-command fixtures, such as make_blind_git, are not audited for the PATH shim gap (janitor/test_sweep.py) Fix: none — rare and harmless. Until: 2026-11-24
-- builder-fstring-path-unread: an f-string path, such as `open(f'tests/x_{n}.py','w')` in a python body, is not read (hooks/guard_frozen.py _py_hit) Fix: none — rare and harmless. Until: 2026-11-25
 - builder-patch-format-unread: `patch tests/x.py < d.diff`, `git checkout --theirs tests/x`, `ruff format tests/` and `black .` are not refused for a builder (hooks/guard.py builder_shell_test_hit) Fix: none — rare and harmless. Until: 2026-11-19
-- builder-path-forms-unread: `Path('tests').joinpath(...)`, string `+` paths, `dd of=`, `sort -o` and `touch` of a test path are not read (hooks/guard_frozen.py _py_paths, _shell_write_hit) Fix: none — rare and harmless. Until: 2026-11-20
 - shell-write-pipe-redirect: `cat x >| F` is not read as a write to F, so the frozen-path guard allows it (hooks/guard_frozen.py _shell_write_hit). Fix: none — Claude rarely writes `>|`, and plain `>` is refused. Until: 2026-11-22
 - shell-write-sed-w: `sed -n 'w F' x` writes F and is not read as a write (hooks/guard_frozen.py _shell_write_hit). Fix: none — a review finding with no incident. Until: 2026-11-22
 - shell-write-basetemp: `python3 -m pytest --basetemp=F` writes F and is not read as a write (hooks/guard_frozen.py _shell_write_hit). Fix: none — a review finding with no incident. Until: 2026-11-22
