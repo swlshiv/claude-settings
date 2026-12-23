@@ -1346,7 +1346,7 @@ jobs:
             echo "equal=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # Not on a draft: the guard shards skip there (pr_full false), so the proof is empty and the check would run the whole guard suite itself. `merge --ready` runs the debt retire row on the Mac.
+      # Not on a draft: the guard shards skip there (pr_full false), so the proof is empty and the check would run the whole guard suite itself. The merge queue run judges the close; with no queue, the ready run does.
       - name: Debt retire check
         if: ${{ !cancelled() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.pr_full != 'false')) }}
         env:

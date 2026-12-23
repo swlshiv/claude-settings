@@ -159,7 +159,7 @@ The eight calls, as the code has them:
 - SendMessage wording call (`hooks/sendmessage_state.py`, `main`): `judge-margin-send-busy` (name kept; the busy judge is off), 30 s, sets one deadline, the row less 30 s, counted from the hook's start (570 s). The wording call ends `judge-margin-send-wording`, 30 s, before that deadline. The call fails open. A row that cannot be read refuses the send before any call.
 - Prose judge (`hooks/prose_judge.py`, `model_timeout`, line 46): `judge-margin-prose`, 30 s. Fails open.
 - Agent spawn check (`hooks/call_judge.py`, `spawn_timeout`, line 258): `judge-margin-spawn-check`, 30 s. Fails open.
-- Reply judge (`hooks/reply_judge.py`, `main`, line 695): no margin. Fails open. Its Stop entry in `settings.json` is `asyncRewake`, with timeout 600.
+- Reply judge (`hooks/reply_judge.py`, `main`): no margin. Fails open. Its Stop entry in `settings.json` is `asyncRewake`, with timeout 600.
 
 The three: `local_time`'s model ask and override ask (`hooks/call_judge.py`, `_ask_verdict`, 20 s) and its scope read (`opus_scope`, 8 s). They pass no `log_as`, so they write no judge-call line. The typed-prompt hook (`local_time` on UserPromptSubmit) takes 600 s: owner, page save, 20:12 CST Dec 7 2026, typed "i think i told windows alrdy to raise it to 600s for now" (row `local-time-hook-timeout`). Triage read his save as settling question Q122 (60 s or 600 s) at 600 s; the page item invites him to say so if he meant 60 s.
 
