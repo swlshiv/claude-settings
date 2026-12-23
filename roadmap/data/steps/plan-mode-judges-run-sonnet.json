@@ -1,0 +1,12 @@
+{
+ "id": "plan-mode-judges-run-sonnet",
+ "title": "Judge calls in plan mode may run on Sonnet, not Haiku",
+ "status": "todo",
+ "phase": "now",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "About 3,400 judge calls a day may cost Sonnet while the log says Haiku.",
+ "note": "Lane report, not checked by triage: bare `claude -p --model haiku --permission-mode plan` with the judges' flags on his login, 5 of 5 answered by claude-sonnet-5-5 (modelUsage); without plan mode, 5 of 5 by claude-haiku-5-5. hooks/decision_watch.py `_run_attempt` passes --permission-mode plan; guard.log shows about 3,400 judge calls a day, logged by the model asked for. Not verified inside a real judge child (own config folder and key). Next: read modelUsage from one real judge reply. Deviation by the sender: those 5 runs went to Sonnet, outside the Haiku probe grant.",
+ "source": "Lane mods-work (local_0d731ff2) to triage, 00:16 CST Dec 23.",
+ "updatedAt": "2026-12-23T00:19:41-06:00"
+}
