@@ -8,8 +8,8 @@
 Why it is shaped so: decision `worktree-setup-is-per-repo`. `start` and `create` read one JSON payload on stdin when stdin
 is not a terminal; its `cwd` wins over --tree. The process's own folder never names the tree.
 
-State, in the tree's git dir under session-setup/: `lock`, and `<slug>.started` and `<slug>.log` for each step. A runner
-holds the lock, and on POSIX each step's child inherits it, so no second install starts while the first one's child lives.
+State, in the tree's git dir under session-setup/: `lock`, `<slug>.started` and `<slug>.log` for each step, and
+`<slug>.clone` while a folder is copied. A runner holds the lock, and on POSIX each step's child inherits it, so no second install starts while the first one's child lives.
 On Windows a child cannot keep its parent's byte lock: a runner that is killed frees it while its child may still run.
 
 In a `main` checkout no step runs and nothing is written.
@@ -34,7 +34,6 @@ STATE_DIR = "session-setup"
 ADD_LOCK = "session-setup-add.lock"
 INCLUDE_FILE = ".worktreeinclude"
 NESTED = "SESSION_SETUP_NESTED"
-TEMP_SUFFIX = ".session-setup-tmp"  # the sibling a clone is made in, the only folder this command ever deletes
 KINDS = ("worktree", "cloud-clone")
 FIELDS = {"name": str, "kinds": list, "run": list, "done": str, "input": str, "clone": str, "background": bool}
 NAME_CHARS = re.compile(r"[A-Za-z0-9._/-]+")
@@ -43,6 +42,8 @@ NAME_CHARS = re.compile(r"[A-Za-z0-9._/-]+")
 GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
                      "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "GIT_IMPLICIT_WORK_TREE",
                      "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS")
+# git's own stop for a fetch that stalls over HTTP: below this many bytes a second for this many seconds
+LOW_SPEED = {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "20"}
 USAGE = "usage: session-setup start|run|create [--tree PATH] [--wait]"
 
 
@@ -117,6 +118,10 @@ def _inner_path(value):
                 or os.path.normpath(value) == os.curdir)
 
 
+def normal(rel):
+    return os.path.normcase(os.path.normpath(rel))
+
+
 def _check_step(step):
     if not isinstance(step, dict):
         raise BadSteps("a step is not an object")
@@ -139,12 +144,14 @@ def _check_step(step):
         raise BadSteps("`input` needs `done`")
     if "clone" in step and "input" not in step:
         raise BadSteps("`clone` needs `input` and `done`")
+    if "input" in step and normal(step["done"]) == normal(step["input"]):
+        raise BadSteps("`done` and `input` are one file: %s" % step["done"])
 
 
-def load_steps(tree):
-    """The steps of this tree's kind, in file order; [] with no steps file."""
+def read_steps(top):
+    """Every step of the steps file of the tree at `top`, in file order; [] with no steps file."""
     try:
-        with open(os.path.join(tree.top, STEPS_FILE), "rb") as handle:
+        with open(os.path.join(top, STEPS_FILE), "rb") as handle:
             data = json.loads(handle.read().decode("utf-8-sig"))
     except FileNotFoundError:
         return []
@@ -158,7 +165,12 @@ def load_steps(tree):
         if slug(step["name"]) in seen:
             raise BadSteps("two steps share the name %r" % slug(step["name"]))
         seen.add(slug(step["name"]))
-    return [step for step in data["steps"] if tree.kind in step["kinds"]]
+    return data["steps"]
+
+
+def load_steps(tree):
+    """The steps of this tree's kind."""
+    return [step for step in read_steps(tree.top) if tree.kind in step["kinds"]]
 
 
 # ------------------------------------------------------------------ what a step owes
@@ -197,9 +209,12 @@ def marker_path(tree, step):
 def state(tree, step):
     """("complete", None), ("refused", why) or ("owed", the input's digest or None)."""
     done, source, clone = step.get("done"), step.get("input"), step.get("clone")
-    for rel in (clone, done if source else None):
+    # Without `input` the step makes `done` itself, and it may well be a link (a venv's python): only its folder counts.
+    for rel in (clone, done if source else done and os.path.dirname(done)):
         if rel and linked(tree.top, rel):
             return "refused", "%s is a link or lies behind one" % rel
+    if source and not os.path.realpath(os.path.join(tree.top, source)).startswith(os.path.join(tree.top, "")):
+        return "refused", "the input %s leads out of the tree" % source
     digest = None
     if source:
         digest = digest_of(os.path.join(tree.top, source))
@@ -210,10 +225,37 @@ def state(tree, step):
         target = os.path.join(tree.top, done)
         if holds(target, digest) if source else os.path.isfile(target):
             return "complete", None
-    if clone and not started and os.path.lexists(os.path.join(tree.top, clone)) \
+    if clone and not started and os.path.isdir(os.path.join(tree.top, clone)) \
             and not os.path.lexists(os.path.join(tree.top, done)):
-        return "refused", "%s was not made by this command (no %s), so it is left alone" % (clone, done)
-    return "owed", digest
+        return "complete", None  # a person's own install
+    why = unignored(tree, step)
+    return ("refused", why) if why else ("owed", digest)
+
+
+def unignored(tree, step):
+    """Why git does not ignore the step's `done` or `clone`, else None. A tracked path is not ignored."""
+    asked = {}  # what git is asked -> the step's own words
+    if step.get("done"):
+        asked["./" + step["done"]] = step["done"]
+    if step.get("clone"):  # the slash lets a `dir/` pattern match before the folder exists
+        asked["./" + step["clone"].rstrip("/\\") + "/"] = step["clone"]
+    if not asked:
+        return None
+    ignored = git_reads._git(tree.top, "check-ignore", "-z", "--stdin", stdin="".join(path + "\0" for path in asked))
+    if ignored is None or ignored.returncode not in (0, 1):
+        return "git did not say whether it ignores %s" % " and ".join(asked.values())
+    said = set(ignored.stdout.split("\0"))
+    for path, rel in asked.items():
+        if path not in said:
+            return "%s is not a path that git ignores" % rel
+    # check-ignore calls a folder ignored even when a file in it was added by force
+    if step.get("clone"):
+        tracked = git_reads._git(tree.top, "ls-files", "-z", "--", ":(literal)" + step["clone"])
+        if tracked is None or tracked.returncode != 0:
+            return "git did not say what it tracks in %s" % step["clone"]
+        if tracked.stdout:
+            return "%s holds files that git tracks" % step["clone"]
+    return None
 
 
 # ------------------------------------------------------------------ running a step
@@ -233,8 +275,12 @@ def run_child(argv, tree, log, lock_fd):
     return "exit %d" % code if code else None
 
 
+def temp_path(tree, step):
+    return tree.state_path(slug(step["name"]) + ".clone")
+
+
 def remove_temp(path):
-    """Remove the clone's own temporary sibling, never through a link."""
+    """Remove the clone's temporary folder in the state folder, never through a link."""
     if os.path.isdir(path) and not os.path.islink(path):
         shutil.rmtree(path, ignore_errors=True)
     elif os.path.lexists(path):
@@ -267,16 +313,16 @@ def main_is_ready(tree, step, digest):
 
 def clone_from_main(tree, step, digest, log, lock_fd):
     """True when the step's `clone` folder was copied from main, copy-on-write, in place of its run. The copy is made in
-    a sibling and renamed in one step, so the folder is whole or absent. Main is only read."""
+    the state folder and renamed in one step, so the folder is whole or absent. Main is only read."""
     if tree.kind != "worktree" or not tree.main or os.name == "nt":
         return False
     target = os.path.join(tree.top, os.path.normpath(step["clone"]))
-    temp = target + TEMP_SUFFIX
-    if os.path.lexists(target) or not main_is_ready(tree, step, digest):
+    temp = temp_path(tree, step)
+    # What a removal left would take the copy inside it
+    if os.path.lexists(temp) or os.path.lexists(target) or not main_is_ready(tree, step, digest):
         return False
     try:
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        remove_temp(temp)  # left by a killed run
         source = os.path.join(tree.main, os.path.normpath(step["clone"]))
         if sys.platform == "darwin":
             if not can_clone_file(os.path.join(tree.main, step["done"]), temp):
@@ -302,6 +348,7 @@ def run_step(tree, step, digest, lock_fd):
             open(marker, "w").close()
             done = step.get("done") and os.path.join(tree.top, step["done"])
             how = "ran"
+            remove_temp(temp_path(tree, step))  # left by a killed run
             if step.get("clone") and clone_from_main(tree, step, digest, log, lock_fd):
                 how = "cloned from the main checkout"
             else:
@@ -453,12 +500,29 @@ def registered(main, path):
                               for line in done.stdout.splitlines() if line.startswith("worktree "))
 
 
+@contextlib.contextmanager
+def environment(extra):
+    """`extra` in this process's environment for the block only, so no step or hook inherits it."""
+    before = {name: os.environ.get(name) for name in extra}
+    os.environ.update(extra)
+    try:
+        yield
+    finally:
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
 def fetched_base(main):
     """What a new branch is cut from: origin's default branch, fetched now or as last fetched; HEAD with neither."""
     name = git_reads.resolve_default_base(main)
     branch = name[len("origin/"):] if name and name.startswith("origin/") else None
-    if not git_reads.fetch_remote(main, "origin", hang=_nowindow.hang_seconds_default(),
-                                  branches=(branch,) if branch else ()):
+    with environment(LOW_SPEED), contextlib.redirect_stdout(sys.stderr):
+        fetched = git_reads.fetch_remote(main, "origin", hang=_nowindow.hang_seconds_default(),
+                                         branches=(branch,) if branch else ())
+    if not fetched:
         say("the fetch failed, so the last fetched default branch is used", sys.stderr)
     name = git_reads.resolve_default_base(main)
     if name and name.startswith("origin/"):
@@ -481,10 +545,18 @@ def add_worktree(tree, path, branch, base):
         else:
             args = ["--no-track", "-b", branch, path, base]
         # Temp files, not pipes: a process the post-checkout hook leaves running must not hold this one.
-        done = _nowindow.run(["git", "-C", main, "worktree", "add", *args], env=dict(os.environ, **{NESTED: "1"}),
-                             stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
-                             hang=_nowindow.hang_seconds_default())
+        with contextlib.redirect_stdout(sys.stderr):  # the hang stop's own lines
+            done = _nowindow.run(["git", "-C", main, "worktree", "add", *args], env=dict(os.environ, **{NESTED: "1"}),
+                                 stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
+                                 hang=_nowindow.hang_seconds_default())
         sys.stderr.write(done.stdout + done.stderr)
+        if done.returncode:
+            say("git worktree add failed (exit %d)" % done.returncode, sys.stderr)
+    except _nowindow.ChildHung as error:
+        sys.stderr.write("".join(part.decode("utf-8", "replace") for part in (error.output, error.stderr) if part))
+        say("git worktree add was %s" % error, sys.stderr)
+    except OSError as error:
+        say("git worktree add failed: %s" % error, sys.stderr)
     finally:
         os.close(lock_fd)
 
@@ -504,7 +576,13 @@ def copy_included(main, path):
     if ignored is None or ignored.returncode not in (0, 1):
         say("git did not say which files it ignores, so no file is copied", sys.stderr)
         return
+    try:  # main's copy comes with a clone, and a file here first would pass for a person's own install
+        clones = [normal(step["clone"]) for step in read_steps(path) if "clone" in step]
+    except BadSteps:
+        clones = []  # `start` says so
     for rel in filter(None, ignored.stdout.split("\0")):
+        if any(normal(rel) == clone or normal(rel).startswith(clone + os.sep) for clone in clones):
+            continue
         source, target = os.path.join(main, rel), os.path.join(path, rel)
         if rel.endswith("/") or rel.startswith(".claude/worktrees/") or not os.path.isfile(source) or os.path.lexists(target):
             continue
@@ -585,7 +663,11 @@ def main(argv):
         os.environ.pop(name, None)
     flag = options["--tree"]
     if command == "create":
-        return create(read_payload(), flag)
+        try:
+            return create(read_payload(), flag)
+        except Exception as error:  # no tree yet: once it is there, `create` catches its own
+            say("no worktree made: %s: %s" % (type(error).__name__, error), sys.stderr)
+            return 1
     if command == "runner":
         tree = locate(flag)
         if tree and tree.kind != "main":
