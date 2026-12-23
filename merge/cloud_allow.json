@@ -4,8 +4,6 @@
       "Bash(~/.claude/bin/merge * --confirm)",
       "Bash(~/.claude/bin/merge * --confirm *)",
       "Bash(~/.claude/bin/merge --role lane --step *)",
-      "Bash(~/.claude/bin/lease take batch-runner)",
-      "Bash(~/.claude/bin/lease give back batch-runner)",
       "Bash(~/.claude/bin/lease take triage)",
       "Bash(~/.claude/bin/lease give back triage)",
       "Bash(~/.claude/bin/lease take coordinator)",

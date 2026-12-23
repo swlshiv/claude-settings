@@ -82,8 +82,8 @@ any, bumps them is set per repo.
    Every repo combines lanes into one integration branch and one integration PR when the situation calls for it (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). A batch runs one
    CI run (rule `git-integration-branch-merge`, one CI run per batch). Only the integration PR goes
    ready. Each lane PR stays a draft until the integration PR merges. A lane runs
-   `~/.claude/bin/merge --lane-lint <pr>` before it hands off, and the batch runner runs it again on
-   each lane head before the build starts, once per lane, all lanes at once (decision `lanes-run-no-full-ci-job`; owner, 2026-11-18 19:32 CST). Each `merge --lane-lint`, each `merge --ready`, each `bin/ci-job --lint` and each full `bin/cheap-lints` waits inside itself on the load brake. `bin/cheap-lints --diff` waits for no CPU and refuses only at a full disk. Where the compile queue is on, a test run or a build is refused at any load unless it runs through `compile-queue run -- <command>`, background calls and agents' calls too. The queued run waits as long as it needs (decision `machine-load-brake`). A red lane does not join. The batch runner
+   `~/.claude/bin/merge --lane-lint <pr>` before it merges, and a session that batches its own PRs runs it again on
+   each head before the build starts, once per lane, all lanes at once (decision `lanes-run-no-full-ci-job`; owner, 2026-11-18 19:32 CST). Each `merge --lane-lint`, each `merge --ready`, each `bin/ci-job --lint` and each full `bin/cheap-lints` waits inside itself on the load brake. `bin/cheap-lints --diff` waits for no CPU and refuses only at a full disk. Where the compile queue is on, a test run or a build is refused at any load unless it runs through `compile-queue run -- <command>`, background calls and agents' calls too. The queued run waits as long as it needs (decision `machine-load-brake`). A red lane does not join. The batch runner
    marks the PR ready after its last review, and again after any return to draft. The PR merges on whichever proof of its live head arrives first: a green `all-jobs-passed` rollup, or, where main has no merge queue, a `~/.claude/bin/merge --lane-lint <PR number>` PASS on the head, which runs after the draft step's page push. The ready route (`merge <pr> --ready`) runs the records step and the repo's ready checks (`merge.readyChecks`).
    Start each run with no load read of your own: the run waits on the load brake (decision `machine-load-brake`), and refuses at a full disk. Each `merge --lane-lint` run goes through `verdict` in the background, in its own command, with no Bash `timeout`
    (the check-timeout guard rule refuses any `timeout` on it, a pick of the Sim Manager, decision `background-check-through-verdict`); only a hang stops it (decision `hang-stop`). When the disk refuses one, free space first, then retry (decision `lanes-run-no-full-ci-job`).
@@ -106,7 +106,7 @@ any, bumps them is set per repo.
    Once a job is red, push the lane drop or the lane fix at once. The push cancels the old run, and
    the new run is the re-run. A lone lane is its own integration PR. When the pull request that replaces a lane PR opens, the lane PR closes as replaced, and its branch stays, unless it is a batch member.
    At `--ready`, a `Replaces #N` or `Carries #N` line closes the pull request it names, when this pull request is not an integration PR.
-   A batch member closes only after its integration PR merges, with a pointer comment, and not at `--ready` (decision `session-tiers`, the close bullet under 'Batch runner'; `merge/merge.py` `close_members_landed`). The tool reopens each lane it closed that is marked Dropped
+   A batch member closes only after its integration PR merges, with a pointer comment, and not at `--ready` (decision `session-tiers`, the close bullet under 'Archive'; `merge/merge.py` `close_members_landed`). The tool reopens each lane it closed that is marked Dropped
    at the next lint pass.
    When the integration run is red, read the failing job. Find the lane whose files it touches.
    Search one lane merge commit at a time: for each lane merge commit `M` on the integration branch,
@@ -148,11 +148,11 @@ any, bumps them is set per repo.
    The claude-settings CI rule names the pull requests that showed each one.
 
    **After a batch merges, route the PRs that now conflict with main.** In the same turn as the merge
-   report, the batch runner runs `merge --release-check N... --lint N@<live head>:PASS` (the full 40-hex head) on the handed-in
+   report, the session that batches runs `merge --release-check N... --lint N@<live head>:PASS` (the full 40-hex head) on the handed-in
    lane PRs. Without the lint verdicts, every line FAILs on the lint. A line that says `not clean (merge
    conflict)` names a PR that conflicts with the new main. A line that says `unknown` does not say there is a conflict. Route a PR only when the
    conflict is the line's only reason. A line that also says the log was edited needs the full review. A line that also says the log is not done follows the ledger's `lane round n`.
-   The runner names each conflicting PR to its lane and picks nothing per PR, so no coordinator pick is
+   The session that builds the batch names each conflicting PR to its lane and picks nothing per PR, so no coordinator pick is
    needed. The owner's ruling holds the route after a PASS fix verifier (record `pr-review-record`, The review
    a changed head owes). On a log with no Fix check line, the ledger and `--fix-check` take one fix verifier
    too. A passing one ends review, so an older head owes no full review (record `pr-review-record`, The review a changed head owes). Each named lane does these acts in its own checkout:
@@ -168,7 +168,7 @@ any, bumps them is set per repo.
       then `--fix-check <reviewed head>:reviewer:sonnet:<PASS|FAIL>`, then `--post`. The tool posts the
       log as a PR comment. The tool refuses a chain it cannot prove (record
       `pr-review-record`, the fix verifier order).
-   4. Run `merge --lane-lint <pr>` at the merge head. Then hand in again.
+   4. Run `merge --lane-lint <pr>` at the merge head. Then merge.
    A passing round, or a PASS fix check after any round, ends review for every change, with no net value owed.
    A negative net value still does not land (record `pr-review-record`). A PR that merges clean needs no fix verifier and no new log: the log
    stays valid (record `pr-review-record`, clean merge survival). It still needs item 4 of this list, because the

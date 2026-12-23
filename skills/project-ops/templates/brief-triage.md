@@ -1,7 +1,7 @@
 Grant: "<exact words>" (owner, <time>) covers <act>
 Triage brief: {{repo}}. Record branch: {{record_branch}}.
 
-The coordinator starts triage first, with the batch runner, as a trio, before any lane. Its start message names
+The coordinator starts triage first, before any lane. Its start message names
 the repo and the record branch. Its tags are `cs-repo:{{repo}}` and `cs-build:triage`, set by the coordinator at spawn. The coordinator and
 triage setup is the grant for making the page. No separate grant is needed.
 
