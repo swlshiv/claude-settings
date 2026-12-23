@@ -11,7 +11,6 @@ a case pass on bad code, never fail on good code.
 import hashlib
 import json
 import os
-import shutil
 import signal
 import stat
 import subprocess
@@ -31,6 +30,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run
 SCRIPT = os.path.join(HERE, "session_setup.py")
 RUN = _test_temp.run_folder()
 CAP = 120  # a hang guard, far above any run here
+HANG = {"VERDICT_HANG_SECONDS": "5"}  # the hang stop, low
 STILL_RUNNING = 3  # seconds a command that must wait is watched for an early exit
 LOCKFILE = b"lock v1\n"
 
@@ -132,6 +132,14 @@ def git_dir(tree):
 
 def state(tree, name):
     return os.path.join(git_dir(tree), "session-setup", name)
+
+
+def link_dir(target, link):
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(target, link)
+    else:
+        os.symlink(target, link)
 
 
 def can_clone():
@@ -471,11 +479,7 @@ class Clone(Case):
         write(os.path.join(target, "theirs"), "t")
         write(os.path.join(target, ".done"), "0" * 64 + "\n")  # stale, so only the link stops the run
         link = os.path.join(wt, "node_modules")
-        if os.name == "nt":
-            import _winapi
-            _winapi.CreateJunction(target, link)
-        else:
-            os.symlink(target, link)
+        link_dir(target, link)
         rc, out = self.run_wait(wt)
         self.assertEqual(sorted(os.listdir(target)), [".done", "theirs"], "the link's target changed")
         self.assertEqual(self.entries(), [], "the step ran on a linked folder")
@@ -486,9 +490,100 @@ class Clone(Case):
     def test_folder_with_no_done_and_no_marker_is_left_alone(self):
         wt = self.prepare()
         write(os.path.join(wt, "node_modules", "mine"), "p")
-        self.run_wait(wt)
+        self.assertEqual(self.start(wt).strip(), "", "start reported a person's own install")
+        rc, out = self.run_wait(wt)
+        self.assertEqual((rc, out.strip()), (0, ""), "a person's own install did not count as complete")
         self.assertEqual(os.listdir(os.path.join(wt, "node_modules")), ["mine"], "a person's own install changed")
         self.assertEqual(self.entries(), [], "the step ran over a person's own install")
+
+    def test_leftover_clone_folder_in_the_state_folder_is_removed_when_main_is_not_ready(self):
+        wt = self.prepare(receipt="0" * 64 + "\n")
+        leftover = state(wt, "node-deps.clone")
+        write(os.path.join(leftover, "half"), "h")
+        self.assert_installed(wt, False)
+        self.assertFalse(os.path.exists(leftover), "a killed clone's folder stayed in the state folder")
+
+    def test_no_folder_in_the_tree_is_deleted(self):
+        wt = self.prepare()
+        theirs = os.path.join(wt, "node_modules.session-setup-tmp", "theirs")
+        write(theirs, "t")
+        rc, out = self.run_wait(wt)
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(os.path.exists(theirs), "the command deleted a folder in the tree")
+
+
+class Paths(Case):
+    """`done`, `input` and `clone` stay inside the tree, and `done` and `clone` are paths git ignores."""
+
+    def put(self, wt, *steps):
+        write(os.path.join(wt, ".session-setup.json"), json.dumps({"steps": list(steps)}))
+
+    def assert_refused(self, wt, name="deps"):
+        before = (len(self.entries()), git(wt, "status", "--porcelain", "--ignored"))
+        rc, out = self.run_wait(wt)
+        self.assertEqual((len(self.entries()), git(wt, "status", "--porcelain", "--ignored")), before,
+                         "the step ran or the tree was written")
+        self.assertNotEqual(rc, 0, "run --wait exited 0:\n" + out)
+        self.assertIn(name, out, "the refused step is not named")
+
+    def test_done_or_clone_that_git_does_not_ignore_or_tracks_refuses_the_step(self):
+        self.repo([])
+        wt = self.worktree()
+        write(os.path.join(wt, "out", "kept"), "k")
+        git(wt, "add", "-f", "out/kept")
+        table = {
+            "done not ignored": self.step(args=("--touch", "seen/done"), done="seen/done"),
+            "done tracked": self.step(args=("--touch", "out/kept"), done="out/kept", input="lock"),
+            "clone not ignored": self.step(args=("--make", "vendor"), done="out/d", input="lock", clone="vendor"),
+        }
+        for label, step in table.items():
+            with self.subTest(label):
+                self.put(wt, step)
+                self.assert_refused(wt)
+
+    def test_done_equal_to_input_makes_the_steps_file_invalid(self):
+        self.repo([])
+        wt = self.worktree()
+        write(os.path.join(wt, "out", "lockx"), LOCKFILE)
+        self.put(wt, self.step("good"), self.step(done="out/lockx", input="out/lockx"))
+        out = self.start(wt)
+        self.assertEqual((self.entries(), read(os.path.join(wt, "out", "lockx"))), ([], LOCKFILE),
+                         "a step ran, or the lockfile was written over")
+        self.assertIn(".session-setup.json", out)
+
+    def test_absolute_or_dotdot_paths_make_the_steps_file_invalid(self):
+        self.repo([])
+        wt = self.worktree()
+        outside = os.path.join(self.base, "outside")
+        for field in ("done", "input", "clone"):
+            for label, value in (("absolute", outside), ("dotdot", "../outside")):
+                with self.subTest(field=field, value=label):
+                    fields = {"done": "out/d", "input": "lock", field: value}
+                    self.put(wt, self.step("good"), self.step(args=("--make", "out"), **fields))
+                    out = self.start(wt)
+                    self.assertEqual(self.entries(), [], "a step ran")
+                    self.assertFalse(os.path.exists(outside), "something outside the tree was written")
+                    self.assertIn(".session-setup.json", out)
+
+    def linked_folder(self):
+        self.repo([])
+        wt = self.worktree()
+        target = os.path.join(self.base, "elsewhere")
+        write(os.path.join(target, "lockfile"), LOCKFILE)
+        link_dir(target, os.path.join(wt, "lnk"))
+        return wt, target
+
+    def test_done_behind_a_link_is_refused_with_no_input(self):
+        wt, target = self.linked_folder()
+        self.put(wt, self.step(args=("--touch", "lnk/done"), done="lnk/done"))
+        self.assert_refused(wt)
+        self.assertEqual(os.listdir(target), ["lockfile"], "something outside the tree was written")
+
+    def test_input_behind_a_link_is_refused(self):
+        wt, target = self.linked_folder()
+        self.put(wt, self.step(input="lnk/lockfile", done="out/d"))
+        self.assert_refused(wt)
+        self.assertEqual(os.listdir(target), ["lockfile"], "something outside the tree was written")
 
 
 class Runner(Case):
@@ -700,6 +795,58 @@ class Create(Case):
         path, _ = self.made("a")
         self.assertTrue(os.path.exists(seen), "the hook did not run, so the case proved nothing")
         self.assertEqual(len(self.entered(tree=path)), 1, "the steps ran twice")
+
+    def hang_hook(self, name, body):
+        hook = os.path.join(self.main, ".git", "hooks", name)
+        write(hook, "#!/bin/sh\n" + body + "\n")
+        os.chmod(hook, 0o755)
+
+    def test_included_file_under_a_clone_folder_is_not_copied(self):
+        self.repo([self.clone_step()], files={".worktreeinclude": ".env\nnode_modules/extra\n"})
+        write(os.path.join(self.main, ".env"), "e")
+        write(os.path.join(self.main, "node_modules", "extra"), "x")  # main has no receipt, so the step runs
+        path, _ = self.made("a")
+        got = {rel: os.path.exists(os.path.join(path, rel)) for rel in (".env", "node_modules/extra", "node_modules/built")}
+        self.assertEqual(got, {".env": True, "node_modules/extra": False, "node_modules/built": True})
+
+    def test_a_hung_fetch_counts_as_failed(self):
+        self.repo([self.step()])
+        last = git(self.main, "rev-parse", "origin/main")
+        hang = os.path.join(self.base, "hang.py")
+        write(hang, "import time\ntime.sleep(200)\n")  # past CAP, so only the hang stop ends it in time
+        git(self.main, "config", "core.sshCommand", "'%s' '%s'" % tuple(x.replace("\\", "/") for x in (sys.executable, hang)))
+        git(self.main, "config", "ssh.variant", "simple")
+        git(self.main, "remote", "set-url", "origin", "ssh://example.invalid/x.git")
+        path, err = self.made("a", env=HANG)
+        self.assertEqual(git(path, "rev-parse", "HEAD"), last)
+        self.assertIn("fetch", err.lower(), "the hung fetch is not reported")
+        self.assertEqual(len(self.entered(tree=path)), 1, "the steps did not run")
+
+    def test_an_add_that_hangs_after_the_tree_is_made_still_prints_the_path(self):
+        self.repo([self.step()])
+        self.hang_hook("post-checkout", "sleep 60")
+        path, err = self.made("a", env=HANG)
+        self.assertIn("worktree add", err, "what failed is not said")
+        self.assertEqual(len(self.entered(tree=path)), 1, "the steps did not run")
+
+    def test_an_add_that_hangs_with_no_tree_exits_one(self):
+        self.repo([])
+        self.hang_hook("reference-transaction",
+                       'while read a b ref; do case "$ref" in refs/heads/worktree-*) sleep 60;; esac; done')
+        rc, out, err = self.create("a", env=HANG)
+        self.assertEqual((rc, out), (1, ""), err)
+
+    def test_the_fetch_gives_up_on_a_stalled_transfer(self):
+        self.repo([])
+        self.advance_origin()  # so the fetch moves a ref and the hook runs inside it
+        seen = os.path.join(self.base, "fetch-config")
+        self.hang_hook("reference-transaction",
+                       'while read a b ref; do case "$ref" in refs/remotes/origin/*) '
+                       'echo "$(git config --get http.lowSpeedLimit)$GIT_HTTP_LOW_SPEED_LIMIT '
+                       '$(git config --get http.lowSpeedTime)$GIT_HTTP_LOW_SPEED_TIME" > \'%s\';; esac; done'
+                       % seen.replace("\\", "/"))
+        self.made("a")
+        self.assertEqual(read(seen).decode().strip(), "1000 20", "the fetch has no low-speed limit")
 
     def test_worktreeinclude_copies_only_listed_ignored_files_and_prints_no_content(self):
         self.repo([], files={".worktreeinclude": ".env\nsecret/*.key\nnotes.txt\nkeep.env\n"})
