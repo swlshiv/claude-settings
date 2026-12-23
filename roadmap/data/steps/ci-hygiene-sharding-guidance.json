@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "status": "doing",
+ "updatedAt": "2026-12-23T03:50:39-06:00",
+ "id": "ci-hygiene-sharding-guidance",
+ "title": "Sharding is checked correct and ci-hygiene carries the best practices to child repos",
+ "why": "Child repos should get the right sharding practice from the skill.",
+ "note": "Owner, 03:47 CST Dec 23, typed in the lane (relayed): \"verify your sharding measures are correct and atop that the ci-hygiene will have the perfect sharing best practices too when instilled onto my child repos\". Lane ready-stage-in-ci holds it.",
+ "source": "Lane ready-stage (local_dbfc785b), 03:50 CST Dec 23."
+}

@@ -1,8 +1,8 @@
 {
  "id": "own-remove-fourteen-hook-budgets",
  "at": "2026-12-23T03:38:00-06:00",
- "title": "Remove all fourteen shared hook time budgets",
- "ruling": "Owner, 03:38 CST Dec 23, typed in the hang-helper lane (relayed), on page card 1265 option b: \"B, remove all 14\" then \"approved\". No total budgets; only a stop after silence on each read. The lane builds it and writes the record.",
+ "title": "Remove the shared hook time budgets (thirteen; not the CI watch)",
+ "ruling": "Owner, 03:38 CST Dec 23, typed in the hang-helper lane (relayed), on page card 1265 option b: \"B, remove all 14\" then \"approved\". No total budgets; only a stop after silence on each read. The lane builds it and writes the record. It covers thirteen budgets: the card set the CI watch's 3300 s aside as not this question, though the audit's list of fourteen counted it (lane, 03:50 CST Dec 23). The ruling does not cover the CI watch.",
  "quote": "B, remove all 14",
  "source": "Message from local_79c7c475, 03:44 CST Dec 23; page card 1265.",
  "status": "open",

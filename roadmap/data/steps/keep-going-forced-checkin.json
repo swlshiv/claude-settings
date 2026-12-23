@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T03:50:39-06:00",
+ "id": "keep-going-forced-checkin",
+ "title": "Add the forced check-in on a timer to the keep-going setup",
+ "why": "He asked for a wake and forced check-ins; only the wake is built.",
+ "note": "Owner, 23:39 CST Dec 21: \"ya true that + forced check ins etc\" (ruling own-merge-the-two-keep-going-setups). PR 5479 builds the wake only. Review nits in hooks/reply_judge.py (notes, not debts): a prompt written before the hook takes the transcript size does not hold the wake; the open-item test accepts \"Nothing\", so only the model's verdict stops a wake; an owner broadcast sent through a plugin does not free a later wake.",
+ "source": "Keep-going wake lane (local_76440a96), 03:48 CST Dec 23; lane report."
+}
