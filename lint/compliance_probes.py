@@ -181,13 +181,14 @@ scorecard: not a probe. It reads the group lines from stdin and rewrites the lay
 strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision `strict-run`).
   `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. PR_BODY is empty and
   HEAD_SHA and GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child and an
-  `aligned` gap is a miss. FACTS_REPO, FACTS_FIXTURE and GITHUB_REPOSITORY are unset, so `facts` reads no caller source.
+  `aligned` gap is a miss. FACTS_FIXTURE and GITHUB_REPOSITORY are unset and FACTS_REPO is the repo of the child's own
+  origin, so `facts` reads no caller source. An origin off GitHub sets none, so a claim there is unknown.
   It judges each printed score and item grade, never an exit code. `in shape`, `pass`, `n/a` and `parent-covered`
   pass. `not rolled out`, `partial`, `out`, `gap` and `known gap` are misses, and so are `ci: n/a`, a copy, a
   `known exemption` line and a valid iOS exemption file. `unknown`, a crash, a probe's own hang stop, no group
   line, no origin/main or an uncommitted tree is unknown. So is a checkout that lacks commits of origin/main, behind
   or diverged, and a `words` `unread: N files` note. One that is only ahead is judged as it is. A missed group
-  score with ungraded lines shows them under its group line and counts once. One line per miss or unknown, then
+  score with ungraded lines shows them under its group line. They add nothing to the miss count. One line per miss or unknown, then
   `strict: fail - ...` (exit 1, any miss) or `strict: unknown - ...` (exit 2), with the child and parent commits.
   It cannot pass a repo: the hand rows and the audit are not read. It writes no file and no bytecode past its top
   imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
@@ -496,7 +497,8 @@ def probe_design(root):
     if copy:
         lines.append("  ui copy: known gap - CI's STE step reads Markdown only, so %d UI file(s) get no sentence, bloat or double-negative check" % copy)
     else:
-        lines.append("  ui copy: n/a - no UI file")
+        kinds = sorted({os.path.splitext(f)[1].lower() for f in screens})
+        lines.append("  ui copy: n/a - the STE lint reads no file of this kind: %s" % ", ".join(kinds))
     worst = "out" if "gap" in grades else "partial" if "partial" in grades else "in shape"
     return finish("design", lines, worst, 0 if worst == "in shape" else 1)
 
@@ -2705,6 +2707,10 @@ def judge(group, text):
         kind, line = verdict
         # The findings ride in the group's own row, so they show and the group counts once.
         rows.insert(0, (kind, line + "".join(ungraded) if kind == "miss" else line))
+    elif verdict[0] == "miss" and ungraded:
+        # The group line and its findings ride on the first graded miss, so they show and add nothing to the count.
+        at = [kind for kind, _ in rows].index("miss")
+        rows[at] = ("miss", verdict[1] + "".join(ungraded) + "\n" + rows[at][1])
     return [("miss" if kind == "exemption" else kind, line) for kind, line in rows]
 
 
@@ -2762,6 +2768,7 @@ def main_strict(argv):
     done = git_ok(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}")
     base = done.stdout.decode().strip() if done and done.returncode == 0 else ""
     rows = strict_child(root)  # read before a probe runs the child's own code
+    repo = layout.repo_name(root)  # the child's own GitHub origin, or None
     if not base:
         rows.append(("unknown", "base: unknown - the child has no origin/main to read added lines against"))
     else:
@@ -2776,6 +2783,8 @@ def main_strict(argv):
         for name in ("BASE_SHA", "HEAD_SHA", "GITHUB_EVENT_PATH", "FACTS_REPO", "FACTS_FIXTURE", "GITHUB_REPOSITORY"):
             os.environ.pop(name, None)
         os.environ["PR_BODY"] = ""  # set and empty: `aligned` reports its gap as a miss, not an unread body
+        if repo:
+            os.environ["FACTS_REPO"] = repo
         if base:
             os.environ["BASE_SHA"] = base
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree

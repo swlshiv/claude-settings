@@ -34,8 +34,9 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
 
 - Runs every probe in `GROUPS` except `scorecard`, plus `lint/find_copies.py`. `hooks` runs on the parent.
 - Sets its base from the child's origin/main. An uncommitted child tree is unknown.
+- `facts` reads the repo of the child's origin, never one the caller names. An origin off GitHub is unknown.
 - A checkout that lacks commits of origin/main, behind or diverged, is unknown and names how many. One that is only ahead is judged as it is.
-- A missed group score with ungraded lines shows them under its group line. The group counts as one miss.
+- A missed group score with ungraded lines shows them under its group line. They add nothing to the miss count: the graded misses count, or the group once when it has none.
 - An `unread: N files` note of `words` is unknown.
 - Judges printed scores and item grades, never exit codes.
 - Passes: `in shape`, `pass`, `n/a`, `parent-covered`. Misses: `not rolled out`, `partial`, `out`, `gap`, `known gap`. Unknown: `unknown`, a crash, a probe's own hang stop, or no verdict.
