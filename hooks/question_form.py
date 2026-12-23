@@ -2981,7 +2981,7 @@ CUT_NOTE = "%d more rulings that share words with the question, left out because
 UNVETTED_LINE = re.compile(r"^[ \t>*+-]*Unvetted:[ \t]*\S", re.I | re.M)
 UNREADABLE = "unreadable"
 CLOSED_ITEMS = "closed page items"
-INDEX_CAP, STEP_TOP, STEP_GIT_TIMEOUT, RULED_TOP = 800, 30, 10, 8
+INDEX_CAP, STEP_TOP, RULED_TOP = 800, 30, 8
 # The most characters of the candidate block (candidates_block). It bounds one model call, which must finish inside
 # the question call's limit (call_judge.py call_timeout: the command-hook-timeout row less the judge-margin-question row): the unfiltered block of about 475,000 characters timed out. It is no budget
 # on the records: it cuts the lowest-ranked lines first, and the text the judge reads says how many records it left
@@ -3144,7 +3144,7 @@ def _read_steps(root):
         import ruled_store
     except Exception as exc:
         return {}, "%s: %s" % (UNREADABLE, type(exc).__name__)
-    records, state, bad = ruled_store.step_records(root, STEP_GIT_TIMEOUT)
+    records, state, bad = ruled_store.step_records(root)
     if bad:
         return {}, UNREADABLE + ": bad JSON in " + bad[0]
     return {slug: (rec.get("note"), rec.get("why")) for slug, rec in records.items()}, state

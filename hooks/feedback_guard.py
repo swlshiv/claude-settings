@@ -836,7 +836,7 @@ class Homes:
         A git that timed out or did not start raises _GitFailure instead, with no message. The steps are read by
         ruled_store.step_texts, which reads the record branch of `root`; `branch` names it in the message."""
         if root not in self._step_texts:
-            self._step_texts[root] = ruled_store.step_texts(root, ruling_home.GIT_TIMEOUT)
+            self._step_texts[root] = ruled_store.step_texts(root)
         texts, state = self._step_texts[root]
         if state in (ruled_store.TIMED_OUT, ruled_store.NOT_STARTED):
             raise ruling_home._GitFailure(state)
@@ -1676,7 +1676,7 @@ def roadmap_candidates(root):
     one reader. Steps whose status is not `done` come first, so the share keeps every open step. A record with no
     title, why or note text, a file that is no JSON object, a record branch that is absent or a failed read: none."""
     import ruled_store  # lint/ruled_store.py, the one reader of the step folder
-    records, state, _bad = ruled_store.step_records(root, ruling_home.GIT_TIMEOUT)
+    records, state, _bad = ruled_store.step_records(root)
     if state != "ok":
         return []
     out, done = [], set()
