@@ -2812,7 +2812,7 @@ lb_add("cloud control: Agent, run_in_background left out, 3.5 per CPU: allowed, 
 lb_add("cloud control: Agent, run_in_background true, memory 85.5%, 2.5 per CPU: allowed, memory busy still refuses no cloud start",
        lb_cloud_spawn("allow", lb_cloud_host(10.0, memory=85.5)))
 lb_add("local linux control: 'pytest -q' at 3.5 per CPU with a cloud row: allowed, the cloud row judges no local session",
-       lb_cloud_shell("pytest -q", "allow", LB_CLOUD_OVER, remote=None))
+       lb_cloud_shell("pytest -q", "allow", lb_cloud_host(14.0, no_queue_bin=True), remote=None))
 lb_add("local linux control: Agent, run_in_background true, 3.5 per CPU with a cloud row: allowed",
        lb_cloud_spawn("allow", LB_CLOUD_OVER, remote=None))
 for _command in ("git push origin HEAD:lb-branch", "rm -rf /tmp/lb-scratch"):
