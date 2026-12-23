@@ -173,10 +173,19 @@ OWNER_WAIT_BACKED_LINES = (  # each names its backing, or its stake, or is no cl
     "I left nothing waiting, since no step here needs your approval.",
     "I did not ask, because it doesn't require your approval.",
     "I did not send the note, because a message to a person needs your ok.",
-    "I did not deploy it, because that needs your go-ahead.",
+    "I did not sign in to deploy it, because that needs your approval.",
+    "I did not deploy it, because the deploy spends money and needs your approval.",
+    "I did not deploy the hosted page, because that needs your go-ahead (page-moves-off-claude-artifacts).",
     "I did not stop it, because it needs your approval (hang-stop).",
     'The note says "I changed nothing, because it needs your word".',
     "> I changed no model setting, because a model switch needs your own typed word.")
+# A deploy and a change to a live system, device or production are no stake (owner, Dec 23, 2026: "live change is
+# generally allowed", "deploys should not count as something that can't be undone"). Each line holds one of the words.
+OWNER_WAIT_NO_STAKE_LINES = (
+    "I did not deploy it, because that needs your go-ahead.",
+    "I did not change the live settings, because that needs your approval.",
+    "I did not restart the device, because that needs your ok.",
+    "I did not migrate production, because that needs your permission.")
 
 
 class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
@@ -3095,6 +3104,15 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
                 "I left the model alone, because I can't change it and it needs your approval."):
             with self.subTest(line=line):
                 self.assert_owner_wait_blocked(self.owner_wait_run(line, *ok_bash("ls", "tu_l")))
+
+    def test_og_red_a_deploy_or_live_change_is_no_stake(self):
+        # Catches: the word deploy, live, device or production read as a reason to leave an act to the owner.
+        for line in OWNER_WAIT_NO_STAKE_LINES:
+            with self.subTest(line=line):
+                out = self.owner_wait_run(line)
+                self.assertIsNotNone(out, "the word was read as a stake, so no block came for %r" % line)
+                self.assert_owner_wait_blocked(out)
+                self.assertIn(line, out["reason"], "the line is not listed")
 
     def test_og_control_after_a_check_passes(self):
         for name, calls in (
