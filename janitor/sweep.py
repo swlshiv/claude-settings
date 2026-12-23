@@ -439,8 +439,8 @@ def _is_primary_checkout(entry_path: str):
     return own == common
 
 
-# Claude Code names an agent's worktree `agent-<id>` for an Agent tool helper and `wf_<run>-<n>` for a
-# Workflow script helper, and its lock holds the same name. The `wf_` form has one home, here.
+# Claude Code names an agent's worktree `agent-<id>` for an Agent tool agent and `wf_<run>-<n>` for a
+# workflow agent, and its lock holds the same name. The `wf_` form has one home, here.
 WF_TREE_NAME_RE = re.compile(r"wf_[0-9a-f]+-[0-9a-f]+-\d+")
 AGENT_LOCK_RE = re.compile(r"^claude agent (?:agent-[\w-]+|" + WF_TREE_NAME_RE.pattern
                            + r") \(pid (\d+)(?: start (.+))?\)$")
@@ -473,7 +473,7 @@ def stale_agent_lock_verdict(reason: str):
     `claude agent agent-<id> (pid N start <ticks>)` (S is clock ticks since boot; Linux only,
     `_ticks_lock_stale`), and `claude agent agent-<id> (pid N)` with no start time. N is the HOST
     claude process, not the agent.
-    A Workflow helper's lock is the same three forms with `wf_<run>-<n>` for `agent-<id>`.
+    A workflow agent's lock is the same three forms with `wf_<run>-<n>` for `agent-<id>`.
     A lock goes when N is dead; with a start time, also when N is alive with another start time (pid
     reuse). LIMIT: with no start time there is no pid-reuse check, so a dead host whose pid a live
     process now holds keeps its lock. False when the holder still runs, or the reason is any other

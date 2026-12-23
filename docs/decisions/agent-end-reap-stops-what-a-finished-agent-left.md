@@ -22,15 +22,16 @@ those folders (owner ruling, 2026-09-27).
 ### The reaper
 
 `janitor/agent_end_reap.py` runs on SubagentStop only. The payload `agent_id` gives the target,
-`<primary>/.claude/worktrees/agent-<agent_id>`, or a Workflow helper's folder (below). The target must exist, have the shape
+`<primary>/.claude/worktrees/agent-<agent_id>`, or a workflow agent's folder (below). The target must exist, have the shape
 `.claude/worktrees/<name>`, and not be a primary checkout.
 
-### A Workflow helper's folder
+### A workflow agent's folder
 
-Claude Code names a Workflow script helper's worktree `wf_<run>-<n>`, not `agent-<id>`. Owner, 2026-12-23 14:42 CST, relayed by the Banchi design pass session: "I see maybe workflows were never properly accounted for in the shared sweeper build".
+Claude Code names a workflow agent's worktree `wf_<run>-<n>`, not `agent-<id>`. Owner, 2026-12-23 14:42 CST, relayed by the Banchi design pass session: "I see maybe workflows were never properly accounted for in the shared sweeper build".
 
 - An agent's worktree is `agent-*` or `wf_<run>-<n>` (`sweep._is_agent_worktree`). Each rule for another finished agent's tree and its lock covers both.
-- At a helper's end the target is the `wf_` folder that the payload `cwd` stands in, only when the helper's own transcript (`agent_transcript_path`) lies in `subagents/workflows/<run>/` of that run (`workflow_tree`). The `cwd` alone is no proof: another agent can stand in the folder.
+- At a workflow agent's end the target is the `wf_` folder that the agent's own `.meta.json` names as `worktreePath`, only when its transcript (`agent_transcript_path`) lies in `subagents/workflows/<run>/` of that folder's run (`workflow_tree`). The `.meta.json` lies beside the transcript. When it names no worktree or cannot be read, there is no target. The payload `cwd` is no proof: an agent can stand in a sibling's folder.
+- Cost: at most one read of that small file per agent end, and none when `agent-<agent_id>` exists or the transcript is in no workflow run folder. No new process, no file written.
 - Known limits of a `wf_` tree: debt `wf-tree-limits`.
 
 The reaper stops one process only when each read below answers a confirmed yes:

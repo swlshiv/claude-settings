@@ -4,8 +4,8 @@
 Design: docs/decisions/agent-end-reap-stops-what-a-finished-agent-left.md.
 
 Reads one hook payload on stdin. SubagentStop names the agent by `agent_id`. The harness names
-that agent's worktree `.claude/worktrees/agent-<agent_id>` under the primary checkout. A Workflow
-script helper's worktree is `wf_<run>-<n>` instead (`workflow_tree`).
+that agent's worktree `.claude/worktrees/agent-<agent_id>` under the primary checkout. A workflow
+agent's worktree is `wf_<run>-<n>` instead (`workflow_tree`).
 Only SubagentStop names a target (WorktreeRemove stays
 unwired). The target must have the `.claude/worktrees/<name>` shape and must not be a primary checkout.
 
@@ -360,23 +360,28 @@ def is_agent_worktree_shape(path: str) -> bool:
     return len(parts) >= 3 and parts[-3] == ".claude" and parts[-2] == "worktrees" and bool(parts[-1])
 
 
-def workflow_tree(primary: str, cwd: str, transcript):
-    """The `.claude/worktrees/wf_<run>-<n>` tree of PRIMARY that CWD stands in, when the ending agent's own
-    TRANSCRIPT (`agent_transcript_path`) lies in `subagents/workflows/<run>/` of that run, else None.
-    The cwd alone is no proof: an agent that is not that run's helper can stand in the folder."""
-    if not isinstance(transcript, str):
-        return None
-    trees = os.path.join(primary, ".claude", "worktrees")
-    try:
-        name = os.path.relpath(os.path.realpath(cwd), os.path.realpath(trees)).split(os.sep)[0]
-    except ValueError:  # Windows: another drive
-        return None
-    if not sweep.WF_TREE_NAME_RE.fullmatch(name):
+def workflow_tree(primary: str, transcript):
+    """The `.claude/worktrees/wf_<run>-<n>` tree of PRIMARY that is the ending workflow agent's own, else None.
+    The agent's TRANSCRIPT (`agent_transcript_path`) lies in `subagents/workflows/<run>/`, and the
+    `.meta.json` beside it names the agent's own tree, `worktreePath`, only when it has one. The payload
+    cwd is no proof: an agent can stand in a sibling's folder."""
+    if not isinstance(transcript, str) or not transcript.endswith(".jsonl"):
         return None
     folders = os.path.normpath(transcript).replace("\\", "/").split("/")[-4:-1]
-    if folders != ["subagents", "workflows", name.rsplit("-", 1)[0]]:
+    if len(folders) != 3 or folders[:2] != ["subagents", "workflows"]:
         return None
-    return os.path.join(trees, name)
+    try:
+        with open(transcript[:-len(".jsonl")] + ".meta.json", encoding="utf-8") as handle:
+            meta = json.load(handle)
+        own = meta.get("worktreePath") if isinstance(meta, dict) else None
+        if not isinstance(own, str) or not sweep._is_agent_worktree(primary, own):
+            return None
+        name = os.path.basename(os.path.realpath(own))
+    except (OSError, ValueError):
+        return None
+    if not sweep.WF_TREE_NAME_RE.fullmatch(name) or name.rsplit("-", 1)[0] != folders[2]:
+        return None
+    return os.path.join(primary, ".claude", "worktrees", name)
 
 
 def target_worktree(payload: dict):
@@ -391,7 +396,7 @@ def target_worktree(payload: dict):
             return None
         path = os.path.join(primary, ".claude", "worktrees", "agent-" + agent_id)
         if not os.path.isdir(path):
-            path = workflow_tree(primary, cwd, payload.get("agent_transcript_path"))
+            path = workflow_tree(primary, payload.get("agent_transcript_path"))
     else:
         return None
     if not isinstance(path, str) or not is_agent_worktree_shape(path) or not os.path.isdir(path):

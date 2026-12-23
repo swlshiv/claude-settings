@@ -2,7 +2,7 @@
 
 ## The ruling
 
-An agent's worktree is a folder directly under `<repo>/.claude/worktrees/` named `agent-*`, or `wf_<run>-<n>` for a Workflow script helper (`sweep._is_agent_worktree`). `agent-*` below means both, except where a rule needs the agent id in the name. Owner, 2026-12-23 14:42 CST, relayed by the Banchi design pass session: "I see maybe workflows were never properly accounted for in the shared sweeper build".
+An agent's worktree is a folder directly under `<repo>/.claude/worktrees/` named `agent-*`, or `wf_<run>-<n>` for a workflow agent (`sweep._is_agent_worktree`). `agent-*` below means both, except where a rule needs the agent id in the name. Owner, 2026-12-23 14:42 CST, relayed by the Banchi design pass session: "I see maybe workflows were never properly accounted for in the shared sweeper build".
 
 Four idle limits. 30 min: agent-end reap. 1 h: unattended `--confirm`, a merged tree. 4 h: session-end agent rule. 24 h: unattended `--confirm`, a pushed tree that is not merged. Pushed is enough (HEAD need not be merged) for the agent-end reap and the `agent-*` rule only. A dirty tree goes only after its dirty state is archived to its origin ("A dirty tree", below), and only in a full sweep run with no deadline.
 

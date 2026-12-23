@@ -806,9 +806,12 @@ if [ -n "$gm_default" ] && [ -n "$branch" ] && [ "$branch" != "$gm_default" ] &&
   fi
 fi
 
-# More than AGENT_WORKTREE_LIMIT agent worktrees (`.claude/worktrees/agent-*`, and a Workflow helper's
-# `wf_<run>-<n>`: the names of janitor/sweep.py `_is_agent_worktree`, copied since sh cannot import it;
-# hooks/test_session_start.py counts both): one notice with the count
+# More than AGENT_WORKTREE_LIMIT agent worktrees (`.claude/worktrees/agent-*`, and a workflow agent's
+# `wf_<run>-<n>`): one notice with the count.
+# The name pattern below is a named copy (decision `copied-lists-fail`) of the names that janitor/sweep.py
+# `_is_agent_worktree` and `WF_TREE_NAME_RE` take. A pointer cannot work: a shell script cannot import the
+# Python pattern. `SessionStartAgentTreeNameTests.test_the_hook_counts_the_names_the_janitor_takes_as_agent_trees`
+# in hooks/test_session_start.py keeps the two equal.
 # Agent end and the janitor remove finished ones; this says when they
 # pile up anyway. Counted with grep from the one worktree listing read above (wl_out). A failed read is
 # reported as unknown, never as a count of zero.
