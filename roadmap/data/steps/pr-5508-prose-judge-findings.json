@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T11:37:51-06:00",
+ "id": "pr-5508-prose-judge-findings",
+ "title": "Prose judge findings after PR 5508",
+ "why": "A record that cites a line which does not back it misleads the next reader.",
+ "note": "After PR 5508 merged, the prose judge reported 1 stale line, 5 unbacked and 8 not judged; one unbacked is docs/decisions/guard-remedy-not-to-owner.md:145, whose cited line 5726 is a bare pass. The rest are in the merge 5508 --confirm output. Not checked.",
+ "source": "Grants-list lane (local_4a1b912b), 11:36 CST Dec 23."
+}
