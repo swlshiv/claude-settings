@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit 39b8412fa98bafb11dbc93cc19bd5c6c02d6b05f
+Built from commit c6c6f3c2fc5f76205196dfe3659e66df055a81b7
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -80,7 +80,7 @@ Model and effort come from the model table (decision `agent-model-cap`, the mode
 | Key | Kind | Event | Matcher | If | Model | Effort | What it does |
 |---|---|---|---|---|---|---|---|
 | `mods/token-weather` | mod | - | - | - | not listed | not listed | A live forecast of the context window, drawn above the prompt: a weather icon, the fill percentage, and a chart of the last turns. |
-| `mods/desktop-statusline` | mod | - | - | - | not listed | not listed | Status band above the prompt in the Claude Desktop app's Code tab: folder, git branch and state, session age, prompt count and cost, 5-hour and weekly plan usage limit meters with reset countdowns, last-turn model, duration and cache hit rate, idle time against the prompt-cache TTL, compactions, and running agents. Toasts at 80% and 95% of a usage limit. Draws only on the desktop surface, so a CLI statusLine is left alone. |
+| `mods/desktop-statusline` | mod | - | - | - | not listed | not listed | Status band above the prompt in the Claude Desktop app's Code tab: folder, git branch and state, session age, prompt count and cost, 5-hour and weekly plan usage limit meters with reset countdowns, last-turn model, duration and cache hit rate, idle time against the prompt-cache TTL, compactions, and running agents. Draws only on the desktop surface, so a CLI statusLine is left alone. |
 | `mods/plain-diff` | mod | - | - | - | not listed | not listed | A mod. It adds one command, `/plain-diff`. It draws nothing else. The command opens a pane. The pane lists each changed file. Each file has a short note in plain English above its diff. The note says what changed and why it matters. |
 | `mods/session-board` | mod | - | - | - | not listed | not listed | A mod. It adds four commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, sets either one, and opens a pane with a bar for the usage brake and a switch for the load brake. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. `/intercom` sends one typed message to every live local session on this computer. Beyond the two panes it draws nothing. It calls no model. |
 | `mods/decision-watch` | mod | - | - | - | not listed | not listed | A mod. It runs the decision watch on each completed turn (`turn.complete`) with this session's own model login. It replaces the Stop hook row. It never refuses a turn. A FLAG or UNKNOWN verdict shows in the session as a toast. An ALLOW verdict shows nothing. Each config notice shows as its own toast, marked `Decision watch notice:`. |
