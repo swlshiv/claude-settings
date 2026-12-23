@@ -100,6 +100,7 @@ if _GUARD_PATH:
 else:
     import guard
 
+import git_reads  # noqa: E402  the one git reader, with the hang stop (hooks/git_reads.py)
 import shared_names  # noqa: E402  stdlib only
 from shared_names import STATE_DIR_NAME  # noqa: E402
 
@@ -111,19 +112,17 @@ from _transcript import last_human_epoch, head_moved_since, is_last_human  # noq
 # THE TIME BUDGET. The mod (mods/decision-watch/hooks/register.mjs) runs this script, and it
 # caps each python run itself (PY_MS there), so no Stop row timeout bounds it now. In split
 # mode (--emit-prompt, --model-text, --model-error) the script calls no model: the mod makes
-# the model call under its own MODEL_MS. Inside one run, every git call uses GIT_TIMEOUT (10s)
-# and at most MAX_DIFFED_FILES protected files are diffed; the rest are still named in the
-# evidence, with no git call, so the count of protected files can grow with no matching growth
-# in wall time. Worst case for the git part, computed here: one `git status` + one `git log`
-# + MAX_DIFFED_FILES `git diff` calls = 10 + 10 + 80 = 100 seconds, so the mod's cap can stop
-# a run first. A direct run with no split flag also makes one model call (MODEL_TIMEOUT, 120s).
+# the model call under its own MODEL_MS. Inside one run, every git call stops on a hang (the
+# row hook-read-silence-seconds of hooks/limits.json), and the first stopped call ends the watch.
+# That window is longer than the mod's PY_MS, so on a hung git call the mod's cap stops the run first. At most MAX_DIFFED_FILES protected files are diffed;
+# the rest are still named in the evidence, with no git call.
+# A direct run with no split flag also makes one model call (MODEL_TIMEOUT, 120s).
 # Changing these numbers means re-checking the mod's timers. A model timeout is an error from
 # invoke_model, which the caller reports as UNKNOWN, never ALLOW.
 from guard_agent_spawn import JUDGE_FALLBACK_MODEL as MODEL  # noqa: E402, F401  decision_watch.MODEL is read by hooks/test_feedback_inbox.py (the stub's default model); the fallback model of a table that cannot be read, the model table holds every other
 DECISION_WATCH_ROW = "decision watch"  # the row of a call that names none: this script's own judge
 DECISION_WATCH_MOD_ROW = "decision watch mod"  # the row the split run's emitted model is read from. The mod only prints it in its trace; its call types its own model, which lint/check_agent_models.py keeps equal to this row
 MODEL_TIMEOUT = 120
-GIT_TIMEOUT = 10
 MAX_DIFFED_FILES = 8
 
 # The prompt goes to `claude -p` on stdin, so the clip bounds cost and latency only; the right
@@ -279,13 +278,10 @@ def chat_text_after(records, idx, limit=6000):
 # hook's job is a security read, not a lint, and an unscoped walk over a non-repo directory
 # is not an honest substitute for "what did this turn change".
 
-def _run_git(cwd, args, timeout=GIT_TIMEOUT):
-    try:
-        return _nowindow.run(
-            ["git", "-C", cwd] + args, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
-        )
-    except Exception:
-        return None
+def _run_git(cwd, args):
+    """One git read, stopped on a hang (hooks/git_reads.py `_git`), or None. Each caller reports UNKNOWN at the first None,
+    so the first hung read ends the watch."""
+    return git_reads._git(cwd, *args)
 
 
 def is_git_work_tree(cwd):

@@ -200,7 +200,8 @@ def page_stale_hit(tool_input, cwd):
             record(PAGE_TOOL, "noted", "page-stale", "unknown: stale_pages.py not found")
             return None
         with contextlib.redirect_stderr(io.StringIO()):  # stale_pages says why main is unreadable; the log line does here
-            template = stale_pages.find_template(None)
+            import git_reads
+            template = stale_pages.find_template(None, hang=git_reads.silence_window())
         if not template:
             record(PAGE_TOOL, "noted", "page-stale", "unknown: main's page.html cannot be read")
             return None

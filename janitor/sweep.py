@@ -568,6 +568,13 @@ def _common_dir_key(path: str):
     return os.path.normcase(common.stdout.strip())
 
 
+def _session_end_bound(seconds):
+    """The `git_reads` bound arguments of a read whose SessionEnd run keeps a total-time limit of `seconds`. That run, inside
+    `reads_bounded` with no argument, and a copy with no hang check have no default stop. Every other run names no bound,
+    so its read stops on a hang (decision hang-stop)."""
+    return {"timeout": seconds} if git_reads._default_bound() == (None, None) else {}
+
+
 def _live_remote_heads(path: str):
     """The SHAs of every head the repository's remotes list NOW (`git ls-remote --heads`, which
     moves no ref; the run's own `fetch --prune` is `_fetch_prune`), or None when any read failed.
@@ -587,25 +594,13 @@ def _live_remote_heads(path: str):
         shas = None
     else:
         for remote in remotes.stdout.split():
-            try:  # prompts off: an unattended run never waits on a login window
-                listed = _nowindow.run(
-                    ["git", "-C", path, "ls-remote", "--heads", remote], capture_output=True,
-                    text=True, encoding="utf-8", errors="replace", timeout=10,
-                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
-            except Exception:
-                listed = None
-            if listed is None or listed.returncode != 0:
+            listed = git_reads.ls_remote_heads(path, remote)
+            if listed is None:
                 shas = None
                 break
-            shas.update(line.split("\t", 1)[0] for line in listed.stdout.splitlines() if "\t" in line)
+            shas.update(listed)
     if shas:
-        try:
-            held = _nowindow.run(
-                ["git", "-C", path, "cat-file", "--batch-check"],
-                input="".join(sha + "\n" for sha in sorted(shas)),
-                capture_output=True, text=True, timeout=10)
-        except Exception:
-            held = None
+        held = git_reads._git(path, "cat-file", "--batch-check", stdin="".join(sha + "\n" for sha in sorted(shas)))
         if held is None or held.returncode != 0:
             shas = None
         else:
@@ -624,15 +619,11 @@ def _unpushed_among(path: str, heads, live):
         return set()
     if not live:  # no remote head at all: nothing is pushed, and no walk is needed to say so
         return set(heads)
-    try:
-        answer = _nowindow.run(
-            ["git", "-C", path, "rev-list", "--stdin"],
-            input="".join(h + "\n" for h in heads) + "--not\n" + "".join(
-                sha + "\n" for sha in sorted(live)),
-            capture_output=True, text=True, timeout=30)
-    except Exception:
-        return None
-    if answer.returncode != 0:
+    answer = git_reads._git(
+        path, "rev-list", "--stdin",
+        stdin="".join(h + "\n" for h in heads) + "--not\n" + "".join(sha + "\n" for sha in sorted(live)),
+        **_session_end_bound(30))
+    if answer is None or answer.returncode != 0:
         return None
     named = set(answer.stdout.split())
     return {h for h in heads if h in named}
@@ -4326,18 +4317,17 @@ def _fetch_prune(root: str) -> bool:
     """`git fetch --prune --no-tags` in ROOT, so the pushed and merged reads see the remote as it
     is now: its current default branch, and no tracking ref for a head deleted there. It moves
     only remote-tracking refs, so a preview runs it too. True when it succeeded. A failed fetch
-    does not stop the run: the reads that follow keep each tree they cannot settle. The timeout is
-    10 s, or the time left to the run's deadline when that is less."""
+    does not stop the run: the reads that follow keep each tree they cannot settle. It stops on a
+    hang. In the SessionEnd run the limit is 10 s, or the time left to the run's deadline when that is less."""
     if _fetch_throttled(root):
         return True  # fetched within the window: the remote-tracking refs are fresh enough
     left = 10 if _DEADLINE is None else min(10, _DEADLINE - _now())
     if left <= 0:
         return False
-    try:  # prompts off: an unattended run never waits on a login window
-        done = _nowindow.run(
-            ["git", "-C", root, "fetch", "--prune", "--no-tags"], capture_output=True, timeout=left,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
-    except Exception:
+    done = git_reads._git(  # prompts off: an unattended run never waits on a login window
+        root, "fetch", "--prune", "--no-tags",
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}, **_session_end_bound(left))
+    if done is None:
         return False
     if done.returncode == 0:
         _record_fetch(root)

@@ -34,7 +34,6 @@ declare module 'claude-code' {
       snap: Snapshot | null
       git: GitRead | null
       gitTry: { at: number; fails: number } | null
-      warned: string[]
       lastTurn: TurnStat | null
       compactions: Compactions | null
     }

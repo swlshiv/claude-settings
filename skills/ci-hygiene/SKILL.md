@@ -271,7 +271,27 @@ any, bumps them is set per repo.
     `origin/HEAD`. For a repo with no profile, write one and pass `--profile-file <json>`. The run of
     the skill is not complete without its output. Fix each finding or record it. Wire the pick into CI
     only where it pays. A non-zero exit is never a pass. A `missing-test` line is a real finding.
-    Any other non-zero exit is unknown.
+    Any other non-zero exit is unknown. Fix each finding by its line:
+
+    | Line | Means | Fix |
+    | --- | --- | --- |
+    | `no-rule: <path>` | `select` printed no tracked test for the path, so a change to it counts as running every test | See the causes below |
+    | `shared: <path> n/m` | the path picks more than half of the tests | Split the shared file, so each test loads only the part it uses. A file every test reads stays: record it |
+    | `skip-any: K of N`, K low | few changes skip any test | Fix the `no-rule` and `shared` lines, the usual causes |
+    | `whole-tree: <suite>` | the suite runs on every change | Move each check that reads named files to a suite those files pick. Record the rest |
+    | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
+    | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |
+    | `ERROR no profile named <name>` | the repo has no profile | Pass `--profile-file` with `tests` (a pattern of test paths) and `select` (an argument list that holds `{path}`), or add the profile to `REPLAY_PROFILES` in `hooks/mutate_guard.py` |
+    | `ERROR ... stale` or `... shallow` | the checkout lacks commits | Run it on a checkout at `origin/HEAD` with full history |
+    | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |
+    | any other `ERROR` | the report could not be read | Unknown. Fix what the line names |
+
+    Only a printed test clears `no-rule`. The check has no "needs no test" answer. Find the cause:
+
+    - A test reads the path and `select` cannot see it. Teach `select` that link.
+    - Every test reads it, such as a config file. Print every test. The line then shows as `shared`.
+    - No test covers it. A test-author extends or writes one, or you record the gap.
+    - Never print an unrelated test to clear the line.
 
 ## Public repos
 
@@ -417,4 +437,4 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     `grep -n -B4 "fetch-depth: 0" .github/workflows/*.yml`. A checkout with no reader named is a no
     (step 21).
 17. Did this run of the skill run `pick_check.py` on the repo (step 22), with each finding fixed or
-    recorded? A non-zero exit is unknown.
+    recorded? A `missing-test` line is a finding. Any other non-zero exit is unknown.

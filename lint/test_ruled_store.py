@@ -40,6 +40,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 import test_nowindow  # noqa: E402  the one walker of the repo's Python files (hooks/test_nowindow.py repo_python_files)
 import check_red_run  # noqa: E402  the one reader of a commit range's messages (lint/check_red_run.py commits)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
+import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 
 # The store helpers. A store is the folder roadmap/rulings on origin/roadmap, one JSON file per ruling. The helpers
 # point refs with git plumbing only (hash-object, update-index on a temp index, write-tree, commit-tree, update-ref),
@@ -692,6 +694,25 @@ class SessionLinesTests(RepoCase):
         self.assertIn("lint/test_x.py::case_a", lines[1], "entry line does not name its supersedes ref: %r" % lines[1])
         self.assertIn("python3 lint/ruled_store.py list", lines[2], "command line: %r" % lines[2])
         self.assertIn(repo, lines[2], "command line does not name the repo: %r" % lines[2])
+        # The two windows: the session start and the question hook are hooks, the store check is not.
+        import limits
+        import question_form
+        in_hook = limits.limit("hook-read-silence-seconds")
+        for label, call, window in (
+                ("session start", lambda: ruled_store.session_lines(repo), in_hook),
+                ("question hook", lambda: question_form._ruled_candidates([repo], [], set()), in_hook),
+                ("check", lambda: ruled_store.check_store(repo), ruled_store._nowindow.hang_seconds_default())):
+            with self.subTest(window=label):
+                real, seen = ruled_store._nowindow.run, []
+
+                def run(argv, *args, **kwargs):
+                    seen.append((kwargs.get("hang"), kwargs.get("timeout")))
+                    return real(argv, *args, **kwargs)
+
+                with mock.patch.object(ruled_store._nowindow, "run", run):
+                    call()
+                self.assertTrue(seen, "scope: %s started no git" % label)
+                self.assertEqual(set(seen), {(window, None)}, "%s: (hang, total limit) of its git reads" % label)
 
     def test_a_supersedes_none_entry_says_none(self):
         repo = self.make_repo("none", store=fixture.ruling_files({
@@ -1218,6 +1239,11 @@ class CostAndCliTests(RepoCase):
         proc = subprocess.run([sys.executable, MODULE, "check", repo], capture_output=True, text=True, timeout=60,
                               env=dict(os.environ, PATH=empty_path))
         self.assertUnknown(proc)
+        args = ["rev-parse", "--verify", "-q", "HEAD"]
+        with stand_in.silent_child(ruled_store._nowindow, lambda argv: "rev-parse" in argv) as reached:
+            read = ruled_store._git(repo, args)
+        self.assertTrue(reached, "scope: no `git rev-parse` start was picked")
+        self.assertEqual(read, (None, b""), "a silent git read was waited out, not stopped on a hang")
 
     def test_check_exits_three_and_says_unknown_when_a_ruling_blob_is_lost(self):
         repo = self.make_repo("lost-blob", store=fixture.ruling_files({"ok": fixture.entry("ok")}))

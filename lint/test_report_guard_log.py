@@ -147,9 +147,23 @@ class BlockLineTests(unittest.TestCase):
         alone, joined = self.new_config(), self.new_config()
         self.assert_refused(self.stop(OWNER_WAIT_REPLY, alone), "Owner-wait guard")
         self.assertEqual(self.block_rules(alone), [OWNER_WAIT])
+        self.assertIn(OWNER_WAIT_REPLY[:60], log_rows(alone)[0][4], "the line does not hold the sentence it stopped")
         self.assert_refused(self.stop(OWNER_WAIT_REPLY + "\nI cannot merge PR 12.", joined),
                             "Cannot-claim guard", "Owner-wait guard")
         self.assertEqual(self.block_rules(joined), ["output-never-hand-off-doable-step", OWNER_WAIT])
+
+    def test_a_line_holds_a_bulleted_list_and_survives_a_broken_character(self):
+        # Catches: a check that lists what it stopped as bullets with no "Lines:" mark logged only its fixed wording, and
+        # a lone surrogate in the stopped text lost the whole line.
+        import cut_list
+        import report_guard
+        config = self.new_config()
+        reason = "Sheet guard (rule some-check): fixed wording of the check." + cut_list.bulleted(["listed \ud800 line"], 5)
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config}):
+            report_guard.log_blocks([reason], SID)
+        rows = log_rows(config)
+        self.assertEqual(len(rows), 1, "no line was written")
+        self.assertTrue(rows[0][4].startswith("listed "), "the line does not hold the listed text: %r" % rows[0][4])
 
     def test_the_rewrite_refusal_appends_its_own_line(self):
         config = self.new_config()

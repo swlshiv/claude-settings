@@ -2384,7 +2384,7 @@ def case_past_rulings_finds_a_note_and_a_todo_item():
 #
 # A q_max-shaped repo: its origin is q_max's GitHub URL, which repo_name reads, rewritten to this run's bare so no fetch
 # reaches GitHub. Each case builds its own repo through q_max_repo. The default-layout case above is the green control.
-Q_MAX_ORIGIN = "https://github.com/swlshiv/q_max.git"
+Q_MAX_ORIGIN = "https://github.com/compassdc/q_max.git"
 
 
 def q_max_repo(name):
@@ -2419,7 +2419,7 @@ def case_past_rulings_finds_a_todo_item_at_a_legacy_path():
     if not callable(fn):
         return
     repo = q_max_repo("past-legacy-todo")
-    write_at(repo, layout.legacy_repos()["swlshiv/q_max"]["todo"], TODO_TEXT)
+    write_at(repo, layout.legacy_repos()["compassdc/q_max"]["todo"], TODO_TEXT)
     candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
     text = "\n".join(candidates)
     check("past rulings legacy todo: the decision that shares a word is still found (control)",
@@ -2440,7 +2440,7 @@ def case_past_rulings_finds_a_todo_item_at_the_layout_path_of_a_legacy_repo():
         return
     repo = q_max_repo("past-q-max-layout-todo")
     write_at(repo, layout.kinds()["todo"]["path"], TODO_TEXT)
-    legacy = layout.legacy_repos()["swlshiv/q_max"]["todo"]
+    legacy = layout.legacy_repos()["compassdc/q_max"]["todo"]
     check("past rulings layout todo: the fixture holds no file at the legacy path",
           not os.path.exists(os.path.join(repo, *legacy.split("/"))), legacy)
     candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
@@ -2461,7 +2461,7 @@ def case_past_rulings_layout_error_falls_back_to_the_fixed_todo_path():
     repo = q_max_repo("past-layout-error-todo")
     write_at(repo, layout.kinds()["todo"]["path"], TODO_TEXT)
     escaping = copy.deepcopy(layout.layout())
-    escaping["legacy-repos"] = {"swlshiv/q_max": {"todo": "../../escape"}}
+    escaping["legacy-repos"] = {"compassdc/q_max": {"todo": "../../escape"}}
     with mock.patch.object(layout, "layout", return_value=escaping):
         candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
     check("past rulings layout error: the todo item at the fixed path is still found",
@@ -2480,7 +2480,7 @@ def case_past_rulings_folder_at_the_legacy_todo_path_is_not_a_store():
     check("past rulings folder todo: question_form.past_rulings exists", callable(fn), "missing function")
     if not callable(fn):
         return
-    legacy = layout.legacy_repos()["swlshiv/q_max"]["todo"]
+    legacy = layout.legacy_repos()["compassdc/q_max"]["todo"]
     repo = q_max_repo("past-legacy-folder-todo")
     write_at(repo, legacy + "/inbox.md", TODO_TEXT)
     candidates, unknown = _past_candidates(fn, repo, MARKED_QUESTION)
@@ -3765,13 +3765,22 @@ class _BrokenPipeGit:
 
 def _unknown_after_broken_pipe(name, stderr):
     """The unknown lines of past_rulings for a folder with a .git entry, where git's stdin write raises a broken pipe."""
+    import subprocess
     from unittest import mock
     import ruled_store  # the one home of the step folder read, which the question form's step reader calls through
     import question_form  # the one form check (hooks/question_form.py)
     folder = os.path.join(RUN_FOLDER, name)
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, ".git"), "w", encoding="utf-8").close()
-    with mock.patch.object(ruled_store._nowindow, "Popen", return_value=_BrokenPipeGit(stderr)):
+    real = ruled_store._nowindow.Popen
+
+    def popen(argv, *args, **kwargs):
+        # The fake stands for the step reader's git alone, the one start that writes its request down a pipe.
+        if list(argv)[-2:] == ["cat-file", "--batch"] and kwargs.get("stdin") == subprocess.PIPE:
+            return _BrokenPipeGit(stderr)
+        return real(argv, *args, **kwargs)
+
+    with mock.patch.object(ruled_store._nowindow, "Popen", side_effect=popen):
         _candidates, unknown = question_form.past_rulings(tcj.APPS_GOAL, folder)
     return unknown
 
