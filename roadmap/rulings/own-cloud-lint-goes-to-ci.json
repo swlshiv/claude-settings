@@ -1,0 +1,11 @@
+{
+ "id": "own-cloud-lint-goes-to-ci",
+ "at": "2026-12-23T01:04:00-06:00",
+ "title": "A cloud session sends its lint to CI",
+ "ruling": "Owner, 01:04 CST Dec 23, typed in the cloud setup chat (relayed), to the line \"So the fix is for cloud sessions to always send the lint to CI.\": \"1000% agreed\". A cloud lane gets its verdict from the draft pull request's CI run, not from a local lane lint.",
+ "quote": "1000% agreed",
+ "source": "Message from the Cloud Setup session (local_874fd1dc), 01:05 CST Dec 23.",
+ "status": "open",
+ "supersedes_none": "a new rule for cloud lanes",
+ "step": "lane-lint-cloud-time-limit"
+}
