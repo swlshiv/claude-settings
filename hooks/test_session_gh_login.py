@@ -5,27 +5,29 @@ Run it from the repository root:
 
     python3 hooks/test_session_gh_login.py
 
-WHAT IT PROVES. On SessionStart and CwdChanged the hook runs `gh auth token -u <login>` once itself, and writes two plain
-lines to the file Claude Code names in CLAUDE_ENV_FILE: `export GH_TOKEN=<token>` and
-`export CLAUDE_GH_SESSION_LOGIN=<login>`. The PowerShell tool reads the env file only when every line is a plain
-`export NAME=value`, which is why the lines are plain. The login is GH_DEFAULT_LOGIN, or GH_FALLBACK_LOGIN when
-CLAUDE_GH_LOGIN names it, or the login mapped from the owner of the event cwd's github.com origin; any other
-CLAUDE_GH_LOGIN value is refused. The hook writes nothing when CLAUDE_ENV_FILE is unset or empty, when GH_TOKEN or
-GITHUB_TOKEN is already set, or when gh is not on PATH. The cases for a bad or empty token, a failed gh, a rerun that
-drops the old pair and the token never reaching stdout live in hooks/test_session_gh_login_plain.py (its one home).
+WHAT IT PROVES. On SessionStart and CwdChanged the hook runs `gh auth token -u <login>` once itself, writes the token to
+`<CLAUDE_ENV_FILE>.gh-token`, and writes two lines to the file Claude Code names in CLAUDE_ENV_FILE:
+`export GH_TOKEN="$(command cat <token file> 2>/dev/null)"` and `export CLAUDE_GH_SESSION_LOGIN=<login>`. No line holds
+the token, because Claude Code puts the env-file lines into each shell's command line. The login is GH_DEFAULT_LOGIN, or
+GH_FALLBACK_LOGIN when CLAUDE_GH_LOGIN names it, or the login mapped from the owner of the event cwd's github.com origin;
+any other CLAUDE_GH_LOGIN value is refused. The hook writes nothing when CLAUDE_ENV_FILE is unset or empty, when GH_TOKEN
+or GITHUB_TOKEN is already set, or when gh is not on PATH. The cases for a bad or empty token, a failed gh, the token
+file's mode, a rerun that drops the old pair and the token never reaching stdout live in
+hooks/test_session_gh_login_plain.py (its one home).
 
 Every case runs the hook as a child process with a fake gh first on PATH. The fake gh appends its argv and the token
 variables it sees to a record file, then prints GOOD_TOKEN, a fake value shaped like a token. No case imports the
 hook or runs the real gh, and no real token is read.
 
-HOW A RED READS. Against a hook that still writes the old marked `$(...)` command line, each re-pointed case fails with
-its named cause: the env file holds no plain GH_TOKEN line with the token, or no plain session login line.
+HOW A RED READS. Against a hook that writes the token into the env file, each pair case fails with its named cause: the
+env file holds the token, or its GH_TOKEN line does not read the token file.
 """
 import functools
 import itertools
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -44,7 +46,7 @@ OLD_LINE = 'export GH_TOKEN="$(env -u GH_TOKEN gh auth token -u old 2>/dev/null)
 FOREIGN = "export OTHER_HOOK=1\n"  # a line another SessionStart hook wrote; the hook must leave it in place
 GOOD_TOKEN = "gho_Fake0123456789abcdefghijklmnopqrstuv"  # what the fake gh prints; fake, and never printed by the hook
 PLAIN_LINE = re.compile(r"^export [A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.-]*$")
-TOKEN_SHAPE = re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}")
+TOKEN_LINE = re.compile(r'^export GH_TOKEN="\$\(command cat (.+) 2>/dev/null\)"$')  # the one non-plain line
 MISSING = "hooks/session_gh_login.py does not exist, so the hook never ran"
 GH_SH = """#!/bin/sh
 printf 'argv: %s\\n' "$*" >> '@LOG@'
@@ -126,12 +128,25 @@ def values_of(text, name):
     return [ln.split("=", 1)[1] for ln in text.splitlines() if ln.startswith("export %s=" % name)]
 
 
-def pair_problems(text, login):
-    """The env file holds every line plain, no old marker, GH_TOKEN once with the token, the session login once as `login`."""
-    bad = [ln for ln in text.splitlines() if not PLAIN_LINE.match(ln)]
-    return (expect(not bad, "env file lines that are not a plain `export NAME=value`: %d (first: %r)" % (len(bad), bad[:1]))
+def token_file(sb):
+    return sb.env_file + ".gh-token"
+
+
+def pair_problems(sb, login):
+    """No env file line holds the token; GH_TOKEN is one line that reads the sandbox's token file, which holds the token;
+    every other line is plain; no old marker; the session login once as `login`."""
+    text = read_text(sb.env_file)
+    lines = text.splitlines()
+    token_lines = [ln for ln in lines if ln.startswith("export GH_TOKEN=")]
+    match = TOKEN_LINE.match(token_lines[0]) if len(token_lines) == 1 else None
+    bad = [ln for ln in lines if not ln.startswith("export GH_TOKEN=") and not PLAIN_LINE.match(ln)]
+    return (leak_problems("the env file", text)
+            + expect(match is not None and shlex.split(match.group(1)) == [posix(token_file(sb))],
+                     "the env file does not export GH_TOKEN once as a read of <env file>.gh-token")
+            + expect(read_text(token_file(sb)) == GOOD_TOKEN + "\n",
+                     "<env file>.gh-token does not hold the token the fake gh printed")
+            + expect(not bad, "env file lines besides GH_TOKEN that are not a plain `export NAME=value`: %d" % len(bad))
             + expect(OLD_MARK not in text, "the env file still carries the old `%s` marker" % OLD_MARK)
-            + expect(values_of(text, "GH_TOKEN") == [GOOD_TOKEN], "the env file does not export GH_TOKEN once as the token the fake gh printed")
             + expect(values_of(text, "CLAUDE_GH_SESSION_LOGIN") == [login],
                      "the env file does not export CLAUDE_GH_SESSION_LOGIN once as %s" % login))
 
@@ -200,25 +215,25 @@ def run_hook(sb, stdin, extra=None, path=None, cwd=None):
 
 
 def source_block(sb, extra):
-    """Source the env file in bash the way the Bash tool does, with the fake gh first on PATH. Return the bash run and
-    the fake gh's record, or (None, "") when no bash is found."""
+    """Source the env file in bash the way the Bash tool does, with the fake gh first on PATH, and print GH_TOKEN (the
+    word `unset` when it has none). Return the bash run and the fake gh's record, or (None, "") when no bash is found."""
     bash = find_git_bash()
     if not bash:
         return None, ""
     env = base_env(sb.home, sb.bin + os.pathsep + os.environ.get("PATH", ""))
     env.update(extra)
-    res = subprocess.run([bash, "-c", 'source "$1"; echo "${GH_TOKEN:+set}"', "bash", posix(sb.env_file)],
+    res = subprocess.run([bash, "-c", 'source "$1"; printf %s "${GH_TOKEN-unset}"', "bash", posix(sb.env_file)],
                          input="", capture_output=True, text=True, env=env, cwd=sb.work, timeout=60)
     return res, read_text(sb.log)
 
 
 @case
 def default_login_writes_the_plain_pair():
-    """No CLAUDE_GH_LOGIN: gh is asked once for the default login's token, and the env file holds the two plain lines."""
+    """No CLAUDE_GH_LOGIN: gh is asked once for the default login's token, and the env file holds the two lines."""
     sb = Sandbox("default")
     res = run_hook(sb, event(sb), extra={"CLAUDE_ENV_FILE": sb.env_file})
     text = read_text(sb.env_file)
-    return (exit_zero(res) + stderr_traceback(res) + pair_problems(text, GH_DEFAULT_LOGIN) + read_problems(sb, GH_DEFAULT_LOGIN)
+    return (exit_zero(res) + stderr_traceback(res) + pair_problems(sb, GH_DEFAULT_LOGIN) + read_problems(sb, GH_DEFAULT_LOGIN)
             + expect("CLAUDE_GH_OWNER" not in text, "the env file names CLAUDE_GH_OWNER, which steps the gh shim aside")
             + leak_problems("the hook's stdout", res.stdout) + leak_problems("the hook's stderr", res.stderr))
 
@@ -289,7 +304,7 @@ def empty_stdin_still_writes_the_pair():
     """The event is ignored: empty stdin exits 0 and the default pair still lands."""
     sb = Sandbox("emptystdin")
     res = run_hook(sb, "", extra={"CLAUDE_ENV_FILE": sb.env_file})
-    return exit_zero(res) + stderr_traceback(res) + pair_problems(read_text(sb.env_file), GH_DEFAULT_LOGIN)
+    return exit_zero(res) + stderr_traceback(res) + pair_problems(sb, GH_DEFAULT_LOGIN)
 
 
 @case
@@ -297,7 +312,7 @@ def non_json_stdin_still_writes_the_pair():
     """The event is ignored: stdin that is not JSON exits 0 and the default pair still lands."""
     sb = Sandbox("junkstdin")
     res = run_hook(sb, "not json {", extra={"CLAUDE_ENV_FILE": sb.env_file})
-    return exit_zero(res) + stderr_traceback(res) + pair_problems(read_text(sb.env_file), GH_DEFAULT_LOGIN)
+    return exit_zero(res) + stderr_traceback(res) + pair_problems(sb, GH_DEFAULT_LOGIN)
 
 
 @case
@@ -310,7 +325,7 @@ def second_run_does_not_stack_a_duplicate_pair():
     first = run_hook(sb, event(sb), extra=extra)
     second = run_hook(sb, event(sb, "CwdChanged"), extra=extra)
     text = read_text(sb.env_file)
-    return (exit_zero(first) + exit_zero(second) + stderr_traceback(second) + pair_problems(text, GH_DEFAULT_LOGIN)
+    return (exit_zero(first) + exit_zero(second) + stderr_traceback(second) + pair_problems(sb, GH_DEFAULT_LOGIN)
             + expect(FOREIGN in text, "the second run dropped the foreign line another hook wrote"))
 
 
@@ -324,7 +339,7 @@ def changed_login_rewrites_the_pair_in_place():
     second = run_hook(sb, event(sb, "CwdChanged"),
                       extra={"CLAUDE_ENV_FILE": sb.env_file, "CLAUDE_GH_LOGIN": GH_FALLBACK_LOGIN})
     text = read_text(sb.env_file)
-    return (exit_zero(first) + exit_zero(second) + stderr_traceback(second) + pair_problems(text, GH_FALLBACK_LOGIN)
+    return (exit_zero(first) + exit_zero(second) + stderr_traceback(second) + pair_problems(sb, GH_FALLBACK_LOGIN)
             + expect(("export CLAUDE_GH_SESSION_LOGIN=%s" % GH_DEFAULT_LOGIN) not in text, "the default login's session line survived the rewrite")
             + expect("auth token -u %s" % GH_FALLBACK_LOGIN in read_text(sb.log), "the second run did not read the fallback login's token")
             + expect(FOREIGN in text, "the rewrite dropped the foreign line another hook wrote"))
@@ -332,8 +347,11 @@ def changed_login_rewrites_the_pair_in_place():
 
 @case
 def sourced_file_sets_the_token_and_runs_no_gh():
-    """Bash sources the written file: GH_TOKEN is set, and sourcing runs no gh (the one token read was the hook's)."""
+    """Bash sources the written file, under a folder whose name has a space and a quote: GH_TOKEN is the token though no
+    env file line holds it, and sourcing runs no gh (the one token read was the hook's)."""
     sb = Sandbox("source")
+    sb.env_file = os.path.join(sb.root, "it's a dir", "env.sh")  # only the env file's folder: the fake gh quotes its own path
+    os.makedirs(os.path.dirname(sb.env_file))
     res = run_hook(sb, event(sb), extra={"CLAUDE_ENV_FILE": sb.env_file})
     if res.returncode != 0:
         return exit_zero(res)
@@ -341,11 +359,28 @@ def sourced_file_sets_the_token_and_runs_no_gh():
     bash_res, record = source_block(sb, {})
     if bash_res is None:
         return ["no bash to source the file with (hooks/git_bash.py finds Git for Windows' bash)"]
-    return (expect(bash_res.returncode == 0, "bash exited %d while sourcing the file" % bash_res.returncode)
-            + expect(bash_res.stdout.strip() == "set",
-                     "after bash sources the file GH_TOKEN is not set (bash printed %r)" % bash_res.stdout.strip())
+    return (leak_problems("the env file", read_text(sb.env_file))
+            + expect(bash_res.returncode == 0, "bash exited %d while sourcing the file" % bash_res.returncode)
+            + expect(bash_res.stdout == GOOD_TOKEN, "after bash sources the file GH_TOKEN is not the token")
             + read_problems(sb, GH_DEFAULT_LOGIN)
             + expect(record == after_hook, "sourcing the file ran gh again: %r" % record[len(after_hook):][:120]))
+
+
+@case
+def sourced_file_with_no_token_file_gives_an_empty_token():
+    """The token file is gone: bash sources the env file with no error and GH_TOKEN is empty."""
+    sb = Sandbox("notokenfile")
+    res = run_hook(sb, event(sb), extra={"CLAUDE_ENV_FILE": sb.env_file})
+    if res.returncode != 0:
+        return exit_zero(res)
+    if os.path.exists(token_file(sb)):
+        os.remove(token_file(sb))
+    bash_res, _record = source_block(sb, {})
+    if bash_res is None:
+        return ["no bash to source the file with (hooks/git_bash.py finds Git for Windows' bash)"]
+    return (expect(bash_res.returncode == 0, "bash exited %d while sourcing the file" % bash_res.returncode)
+            + expect(bash_res.stderr == "", "sourcing printed on stderr with no token file")
+            + expect(bash_res.stdout == "", "GH_TOKEN is not empty though the token file is gone"))
 
 
 def session_login_problems(text, login):
@@ -390,8 +425,8 @@ def picked_login_problems(sb, text, login):
     """The pair reads the token of `login` and exports it as the session login, gh was asked only for `login`, and no
     line or gh argument names the other login."""
     other = GH_FALLBACK_LOGIN if login == GH_DEFAULT_LOGIN else GH_DEFAULT_LOGIN
-    return (pair_problems(text, login) + read_problems(sb, login)
-            + expect(other not in text and ("-u %s" % other) not in read_text(sb.log), "the other login %s is named" % other))
+    return (pair_problems(sb, login) + read_problems(sb, login)
+            + expect(other not in values_of(text, "CLAUDE_GH_SESSION_LOGIN") and ("-u %s" % other) not in read_text(sb.log), "the other login %s is named" % other))
 
 
 def run_for_origin(sb, url, extra=None, process_cwd=None):
@@ -514,7 +549,7 @@ def owner_lookup_runs_only_the_one_token_read():
     """Picking the login from a compassdc origin starts no gh but the one `auth token -u` read for the picked login."""
     sb = Sandbox("onegh")
     res, text = run_for_origin(sb, "https://github.com/compassdc/proj.git")
-    return exit_zero(res) + stderr_traceback(res) + pair_problems(text, GH_FALLBACK_LOGIN) + read_problems(sb, GH_FALLBACK_LOGIN)
+    return exit_zero(res) + stderr_traceback(res) + pair_problems(sb, GH_FALLBACK_LOGIN) + read_problems(sb, GH_FALLBACK_LOGIN)
 
 
 if __name__ == "__main__":
