@@ -38,7 +38,7 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
             _m.say("BLOCKED: " + " ".join(str(e).splitlines()[:-1]).replace("  ", " ").strip())
             raise
         if base == cfg["defaultBranch"]:  # ids are claimed only on the default branch
-            sc = _m.base_stamp_config(wt, tmp, cfgrel, f"origin/{base}")
+            sc = _m.base_stamp_config(wt, tmp, cfgrel, f"origin/{base}")  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
             if sc:
                 resumed = _m.own_claim(wt, sc, f"origin/{base}")
                 trailer = _m.do_claim(wt, sc, f"origin/{base}")  # as confirm: a record still pending is claimed over a resumed claim too
@@ -59,7 +59,7 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
                 except (_m.Stop, _m.Unread):
                     pass  # a read that could not run adds no claim to the line
             if records != "current" and not repair and not (info["draft"] or trailer or resumed):  # confirm refuses a page with no claim to ride, so a ready PR never gets a page-only push
-                if _m.waits_on_no_check(cfg.get("merge", {}).get("requiredChecks")) and not _m.head_claim(wt):  # no check gates the merge: confirm heals the page itself
+                if _m.waits_on_no_check(cfg.get("merge", {}).get("requiredChecks")) and not _m.head_claim(wt):  # no check holds the merge: confirm heals the page itself
                     records += ". --confirm heals it: it pushes a page commit (the base merged in first when the base gained a record), waits on no check, and merges that head in the one run"
                 elif not _m.head_claim(wt):  # a list or "protection": confirm heals on a green proven head (proven_head carries its proof to the heal commits) and refuses a red, pending or unread one
                     proof = _m.proven_head(wt, info["head"], base, lambda: True)
@@ -242,7 +242,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         no_page = False  # set on the default base: the base dropped the records page after the lane was cut
         if base != cfg["defaultBranch"]:
             if _m.head_claim(wt):  # an old claim would put real ids into a branch that is not the default
-                raise _m.Stop(f"{info['head'][:7]} on {branch} holds a Record-claim, and {base} is not the default branch {_m.STAMP_CITE}. Revert that commit and run again.")
+                raise _m.Stop(f"{info['head'][:7]} on {branch} holds a Record-claim, and {base} is not the default branch {_m.STAMP_CITE}. Revert that commit and run again.")  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
             _m.say(f"merge: {base} is not the default branch. Ids stay pending; nothing to claim.")
         else:
             trailer = _m.do_claim(wt, sc, base_ref) if sc else None  # over a resumed claim too: a record still pending gets a claim commit of its own
@@ -344,16 +344,16 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 _m.extend_lock(lock, _m.UNDO_CHECK_LOCK_SECONDS)  # outside checked: a lock that cannot be extended is a NetStop, and the claim stays
                 checked(lambda: _m.record_lift(lifts, _m.UNDO_FLAG, _m.undo_check(wt, base_ref, unknown_ok, info.get("body", ""), lambda url: host.cited_run(url), lane_head)))
                 try:  # the config is the base tip's, read just after the fetch
-                    stamp_cfg = _m.base_stamp_config(wt, tmp, cfgrel, base_ref)
+                    stamp_cfg = _m.base_stamp_config(wt, tmp, cfgrel, base_ref)  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
                 except _m.Unread as e:
                     unproven("the base config could not be read", str(e))
                 except _m.Stop as e:
                     stop(str(e))
-                if claimed and not stamp_cfg:
-                    stop(f"base lost its config: {cfgrel} on {base_ref} no longer holds stamp kinds, so the claim cannot be proved fresh {_m.STAMP_CFG_CITE}.")
-                c, out = _m.node_stamp(wt, stamp_cfg, "check", base_ref) if stamp_cfg else (0, "")  # each claimed number must still be free on the base tip
+                if claimed and not stamp_cfg:  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
+                    stop(f"base lost its config: {cfgrel} on {base_ref} no longer holds stamp kinds, so the claim cannot be proved fresh {_m.STAMP_CFG_CITE}.")  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
+                c, out = _m.node_stamp(wt, stamp_cfg, "check", base_ref) if stamp_cfg else (0, "")  # each claimed number must still be free on the base tip  glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
                 if c or "UNKNOWN:" in out:
-                    why = str(_m.stamp_stop("the base moved and the claim is stale, or the check could not read the base " + _m.STAMP_RUN_CITE, out))
+                    why = str(_m.stamp_stop("the base moved and the claim is stale, or the check could not read the base " + _m.STAMP_RUN_CITE, out))  # glossary-ok: the stamp tool in actions/stamp, a name moved unchanged, not a Verified line
                     if not c:  # exit 0 with an UNKNOWN line: the stamp could not read the base. A taken number exits non-zero
                         unproven("the stamp check could not read the base", why)
                     stop(why)

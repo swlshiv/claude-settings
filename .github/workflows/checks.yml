@@ -2123,9 +2123,9 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_role.py
 
-      - name: Merge review record cases suite
+      - name: Merge review rounds cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
-        run: python3 merge/test_merge_review_record.py
+        run: python3 merge/test_merge_review_rounds.py
 
       - name: Merge records cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
@@ -4397,9 +4397,9 @@ jobs:
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_role.py
 
-      - name: Merge review record cases suite (Windows)
+      - name: Merge review rounds cases suite (Windows)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python merge/test_merge_review_record.py
+        run: python merge/test_merge_review_rounds.py
 
       - name: Merge records cases suite (Windows)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}

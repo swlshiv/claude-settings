@@ -80,7 +80,7 @@ Departs from: the rule in "What it means" that a family's tests move with it. Th
 - Built in the pull request after 5531, two code families and one test file:
   - `merge/merge_args.py`, `_ag`, 12 names: the command line's parser and the types of its arguments. `merge/merge.py` keeps its usage text as `USAGE`, which the parser reads.
   - `merge/merge_confirm.py`, `_cn`, 7 names: `preview`, `confirm`, `confirm_merged` and the texts they print. Their tests stay in their files.
-  - `merge/test_merge_review_record.py`: the review record classes of `merge/test_merge.py`, which runs on Windows outside the merge queue only, as its cases did before. `ReviewEnv` and the helpers that other test files read stay in `merge/test_merge.py`.
+  - `merge/test_merge_review_rounds.py`: the review round classes of `merge/test_merge.py`, which runs on Windows outside the merge queue only, as its cases did before. `ReviewEnv` and the helpers that other test files read stay in `merge/test_merge.py`.
 - Not split: `combine_hint` and `run_main` stay in `merge/merge.py`.
 
 ## Related
