@@ -31,7 +31,6 @@ GHREADY_BEHIND = os.path.join(RPR, "gh-behind")    # feat-behind: cut before mai
 GHREADY_DEV = os.path.join(RPR, "gh-dev")          # feat-dev: base dev, not the default branch
 GHREADY_EMPTY = os.path.join(RPR, "gh-empty")      # feat-empty: no record in the tree
 GHREADY_BAD = os.path.join(RPR, "gh-bad")          # feat-bad: a record the generator refuses
-GHREADY_HANG = os.path.join(RPR, "gh-hang")        # feat-stale, every answer delayed past the short budget's read
 GHREADY_COUNT = os.path.join(RPR, "gh-count")      # feat-stale, one log line per gh call
 GHREADY_PLAIN = os.path.join(RPR, "gh-plain")      # feat-stale, for the repo that does not use the merge tool
 RPR_SHALLOW = os.path.join(RPR, "shallow")         # a shallow clone of origin: it holds main's tip and cuts feat-behind's path to it
@@ -120,7 +119,6 @@ def _build_ready_page():
     stale = dict(head_sha=head("feat-stale"), head_ref="feat-stale", draft=True)
     make_fake_gh(GHREADY_STALE, "main", **stale)
     make_fake_gh(GHREADY_NAMED, "main", need=["y/x"], **stale)
-    make_fake_gh(GHREADY_HANG, "main", delay_s=75, **stale)  # outlasts the read the short-budget copy allows (about 20 s, RPR_SHORT_GUARD)
     make_fake_gh(GHREADY_COUNT, "main", count_file=RPR_COUNT, **stale)
     make_fake_gh(GHREADY_PLAIN, "main", **stale)
     make_fake_gh(GHREADY_CURRENT, "main", head_sha=head("feat-current"), head_ref="feat-current", draft=True)
@@ -150,6 +148,70 @@ def _build_ready_page():
 
 
 lazy_fixture([RPR], _build_ready_page)
+
+
+# THE SHORT WINDOW. A copy of the guard family whose limits file sets a 1 s silence window (row hook-read-silence-seconds), for a case that
+# needs a read stopped on silence (section 30130).
+sys.path.insert(0, os.path.join(REPO, "testing"))
+import merge_tool_copy  # noqa: E402  the merge tool and the family files it loads by path (testing/merge_tool_copy.py)
+RPR_SHORT_WINDOW = os.path.join(RPR, "guard-short-window")
+RPR_SHORT_WINDOW_GUARD = os.path.join(RPR_SHORT_WINDOW, "hooks", "guard.py")
+
+
+def _rpr_limits_text(rows):
+    """hooks/limits.json as the real file gives it, with the value of each row in `rows` (row id -> value) set. Read at build
+    time, so the copy carries the real rows and nothing else changes."""
+    with open(os.path.join(REPO, "hooks", "limits.json"), encoding="utf-8") as handle:
+        data = json.load(handle)
+    listed = {row.get("id") for row in data.get("rows", []) if isinstance(row, dict)}
+    _rpr_need(set(rows) <= listed, "the real limits file lacks a row the copy sets: %r" % sorted(set(rows) - listed))
+    for row in data["rows"]:
+        if row["id"] in rows:
+            row["value"] = rows[row["id"]]
+    return json.dumps(data, indent=2) + "\n"
+
+
+def _rpr_probe_copy(folder):
+    """Scope before subject: the copy's merge tool loads from the copy, and `limits` then resolves to the copy's own file. The
+    tool puts hooks/ first on sys.path as it loads, so without its own copy beside the guard, the repo's limits file would win."""
+    hooks = os.path.join(folder, "hooks")
+    probe = ("import sys; sys.path.insert(0, %r); import guard_merge; tool = guard_merge.merge_module(); import limits; "
+             "print(tool.__file__); print(limits.limits_path())") % hooks
+    done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=folder, timeout=120)
+    lines = done.stdout.splitlines()
+    _rpr_need(done.returncode == 0 and len(lines) == 2,
+              "the guard copy in %r did not load its merge tool: %s" % (folder, done.stderr.strip()[-200:]))
+    _rpr_need(os.path.realpath(lines[0]) == os.path.realpath(os.path.join(folder, "merge", "merge.py")),
+              "the guard copy in %r loads %r, not its own merge tool" % (folder, lines[0]))
+    _rpr_need(os.path.realpath(lines[1]) == os.path.realpath(os.path.join(hooks, "limits.json")),
+              "the merge tool's import put the repo's limits in front of the copy's: %r" % lines[1])
+
+
+def _build_guard_copy(folder, limits_text):
+    """A copy of the guard family in folder/hooks, with this limits file beside it. The copy also holds this repo's merge tool and lint/
+    folder, unchanged, so the tool loads from the copy (see _rpr_probe_copy), and bin/verdict, the hang check: without it a read
+    under a silence window runs with no limit at all."""
+    hooks = os.path.join(folder, "hooks")
+    os.makedirs(hooks, exist_ok=True)
+    copy_guard_family(hooks)
+    os.makedirs(os.path.join(folder, "merge"), exist_ok=True)
+    merge_tool_copy.copy_merge_tool(REPO, folder)  # merge.py and each family file it loads by path, from its load_family calls
+    # merge.py reads actions/ci-alarm/events.json when it loads, and loads clear_rule.py beside it: both come along.
+    shutil.copytree(os.path.join(REPO, "actions", "ci-alarm"), os.path.join(folder, "actions", "ci-alarm"),
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "test_*"))
+    shutil.copytree(os.path.join(REPO, "lint"), os.path.join(folder, "lint"),
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "test_*"))
+    write(os.path.join(hooks, "limits.json"), limits_text)
+    _rpr_probe_copy(folder)
+    os.makedirs(os.path.join(folder, "bin"), exist_ok=True)
+    shutil.copy2(os.path.join(REPO, "bin", "verdict"), os.path.join(folder, "bin", "verdict"))
+
+
+def _build_short_window():
+    _build_guard_copy(RPR_SHORT_WINDOW, _rpr_limits_text({"hook-read-silence-seconds": 1}))
+
+
+lazy_fixture([RPR_SHORT_WINDOW_GUARD], _build_short_window)
 
 
 def _rpr_git_usr_bin():

@@ -272,6 +272,8 @@ def zombie_row(proc, sample):  # True when the sample's own row for the child ha
 def output_stat(f):  # (bytes, last write time) of the child's output: one open file, or a tuple of them (_nowindow.run's hang=)
     stats = [os.fstat(x.fileno()) for x in (f if isinstance(f, tuple) else (f,))]
     return sum(s.st_size for s in stats), max(s.st_mtime for s in stats)
+TERM_GRACE = 5  # seconds hang_stop waits after TERM before it kills
+def hang_tick(hang): return min(120, max(1.0, hang / 4))  # seconds between two checks of a hang stop at N = hang
 def hang_check(proc, f, w, n, now):  # one wake with the child still running: the sample of a hang to stop on, else None; a third item holds the HANG line's words for a repeat stop. No read of the process table while new lines arrive
     size = output_stat(f)[0]
     woke, w["woke"] = w.get("woke"), now
@@ -334,7 +336,7 @@ def hang_stop(proc, f, start, sample, full=False):  # print the child's tree and
     reached = []
     try:
         reached = _nowindow.kill_tree(proc, signal.SIGTERM)
-        proc.wait(timeout=5)
+        proc.wait(timeout=TERM_GRACE)  # time-pinned-ok: the grace after TERM, for a child already told to stop; it cuts no run
     except subprocess.TimeoutExpired: pass
     finally: _nowindow.kill_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM), alive(proc, reached)); proc.kill(); proc.wait()
     return True
@@ -382,7 +384,7 @@ def hang_wait(proc, f, hang, beat=False):
     `beat` True, only with a stop on: every beat_seconds() of the wait print one line to this process's own stdout, so a stop around this caller sees it
     wait. Never into `f`: that would read as the child's output, and this stop would not fire."""
     if not hang: return proc.wait(), None
-    tick, now = min(120, max(1.0, hang / 4)), time.monotonic()
+    tick, now = hang_tick(hang), time.monotonic()
     watch, quiet, due = {"seen": 0, "quiet": None, "base": None}, Quiet(proc, f, now), now + tick
     every = beat_seconds() if beat and not stream_is(sys.stdout, f) else 0
     start, next_beat = now, now + every

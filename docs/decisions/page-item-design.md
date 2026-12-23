@@ -19,17 +19,17 @@ An item write whose picture the page would refuse, or would draw as a thin strip
   - A design the page does not hold passes: the page warns in its frame, so the floor does not read it.
   - An option with a design but no card on the page, or no picture box in its card, is unknown, never a pass.
   - It prints `{"problem": string|null}` and exits 0 pass, 1 miss, 3 unknown. It caps itself at 20 s.
-- Batch budget: the pictured items of one call share one deadline, `PAGE_ITEM_DESIGN_BATCH_SECONDS` (45 s, under the `command-hook-timeout` row). One run is capped at 25 s and never outlasts what is left of the deadline. When the budget is spent, the rest of the items are allowed with one `noted` line.
+- No total time (decision `hang-stop`): each pictured item of one call is checked, however long the ones before it took. A run is stopped only on silence (`hooks/limits.json`, row `hook-read-silence-seconds`). The first run stopped so ends the batch: the write is allowed, with one `noted` line.
 - The file it loads is the one the last allowed publish stamped. `page_stale_hit` writes the absolute path of an allowed current publish to `<git common dir>/waiting-page-published` (`stale_pages.write_published`, beside `write_stamp`, both through `write_common_file`). A refused publish leaves the stamp.
 - Miss: it denies. The reason is the page's sentence, then the fix: republish the design, then write the item again. It names no forbidden target.
-- Unknown (no node, no Playwright or Chromium, no stamp, the stamped file gone, a run past its cap): it allows and logs one `noted` line under `page-item-design`. The rule fails open.
+- Unknown (no node, no Playwright or Chromium, no stamp, the stamped file gone, a run stopped on silence): it allows and logs one `noted` line under `page-item-design`. The rule fails open.
 - Incident class: named incidents (rule `building-guard-needs-mistake-or-grant`), Nov 1 2026.
   - Waiting-page item 51 reached the owner with "The picture of option A shows nothing the focus names". Only the render caught it.
   - Home's item 43 drew each option picture as a strip a few px high: a wide multi-screen design scaled to card width. The page had no floor check at write.
   - Landed 2026-11-01.
 - Cost:
   - Per judged item: one node start and one Chromium start, 0.75 s wall measured here (1 sample; the lane brief measured about 2.4 s, 1 sample) (not pinned). One temp file, removed at once (unmeasured).
-  - Per call: at most 45 s of those runs, by the batch budget. A call of N pictured items starts N runs while the budget lasts.
+  - Per call: N pictured items start N runs, with no total time. A miss or a run stopped on silence ends the batch.
   - Per waiting-page publish allowed: one small file write (unmeasured).
   - A write with no picture, a read, and any other call: no cost beyond the `ArtifactData` read the guard already does.
   - No timer, no long-lived process, no new log beyond the `noted` lines named above.

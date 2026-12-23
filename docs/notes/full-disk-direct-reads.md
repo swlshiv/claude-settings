@@ -1,0 +1,1 @@
+- full-disk-direct-reads: on a full disk a hook's direct `_nowindow.run(hang=)` reads get `NoTempFile` and read unknown, so `run-cancel`, `ready-pr-push` and `dispatch-pr-head` allow with a line, where main judged the call (decision `hang-stop`). Seen: 2026-12-23 x1
