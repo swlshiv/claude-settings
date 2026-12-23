@@ -1,0 +1,11 @@
+{
+ "id": "own-live-change-generally-allowed",
+ "at": "2026-12-23T03:50:00-06:00",
+ "title": "Live changes are generally allowed; messaging a person, spending and unrecoverable delete need a grant",
+ "ruling": "Owner, 03:50 CST Dec 23, typed in the grants-list chat (relayed), on \"No messaging a person, spending, unrecoverable delete or live change without your grant.\": \"live change is generally allowed, the rest correct do need my grant (one-time or a recorded standing grant, either permissible)\". The lane reads \"live change\" as changes to a live system, with deploys unchanged.",
+ "quote": "live change is generally allowed, the rest correct do need my grant (one-time or a recorded standing grant, either permissible)",
+ "source": "Message from local_4a1b912b, 03:52 CST Dec 23; page card 1292.",
+ "status": "open",
+ "supersedes_none": "narrows the live-change clause of parallelism-keep-going; the other three stay",
+ "step": "grants-list-rulings-dec21"
+}
