@@ -818,11 +818,13 @@ BULLET_DUTIES = {
         ("the combine train", r"(?i)\bcombine train\b"),
         ("builds the combined branch", r"combine_train(?:\.py)?`? --build"),
         ("runs the revert PR", r"(?i)\brevert PR\b"),
-        ("confirms again once a queued PR is merged", r"(?i)\bmerge queue\b.*\bMERGED\b"),
+        ("confirms again once a queued PR is merged", r"\bMERGED\b[^.;]*--confirm[^.;]*\bagain\b"),
+        ("a lane-lint PASS does not count at a merge queue", r"(?i)\blane-lint PASS\b[^.;)]*\bnot count\b"),
         ("refuses a red lane", r"(?i)\bred lane\b"),
         ("archives a lane whose PR a replacement closed", r"(?i)\barchiv\w+[^.;]*\breplac"),
         ("reads a listed idle lane first", r"get_session"),
         ("skips unpushed work", r"(?i)\bunpushed work\b"),
+        ("skips records on another head", r"(?i)\brecords on another head\b"),
         ("skips a lane waiting on the owner", r"(?i)\bwaiting on the owner\b"),
         ("archiving stays its own act", r"(?i)\barchiv\w+[^.;]*\bown act\b|\bkeeps\b[^.;]*\barchiv"),
         ("merges no PR whose own run is red", r"(?i)\bown run is red\b"),
@@ -870,15 +872,27 @@ class HatBriefs(unittest.TestCase):
                                  "the %s brief has other sections than %s" % (hat, HAT_SECTIONS))
 
     def test_no_hat_brief_holds_role_text_above_its_sections(self):
+        # The first paragraph is the grant and the fill-ins. After it, only the start step and the cs- tag sentences stay.
         for hat, brief in self.briefs():
             name = hat.replace("-", " ").capitalize()
-            allowed = ("Grant:", name + " brief:", "Start step", "If `lease take`")
-            head = brief.split("\n## ")[0]
+            paragraphs = [p for p in re.split(r"\n[ \t]*\n", brief.split("\n## ")[0]) if p.strip()]
             with self.subTest(hat=hat):
-                extra = [line[:60] for line in head.splitlines() if line.strip() and not line.startswith(allowed)]
-                self.assertEqual(extra, [], "the %s brief has lines that are no grant, fill-in or start step" % hat)
-                self.assertIsNone(LEASE_RULE.search(one_line(head)),
+                self.assertTrue(paragraphs, "the %s brief has nothing above its sections" % hat)
+                extra = [line[:60] for line in paragraphs[0].splitlines()
+                         if not line.startswith(("Grant:", name + " brief:"))]
+                for paragraph in paragraphs[1:]:
+                    if paragraph.startswith(("Start step", "If `lease take`")):
+                        continue
+                    extra += [sentence[:60] for sentence in re.split(r"(?<=\.)\s+", one_line(paragraph))
+                              if not re.search(r"cs-|\btag", sentence)]
+                self.assertEqual(extra, [], "the %s brief has text that is no grant, fill-in, start step or tag" % hat)
+                self.assertIsNone(LEASE_RULE.search(one_line(" ".join(paragraphs))),
                                   "the %s start step repeats the bullet's lease rule" % hat)
+
+    def test_each_hat_brief_still_names_its_build_tag(self):
+        for hat, brief in self.briefs():
+            with self.subTest(hat=hat):
+                self.assertIn("cs-build:%s" % hat, brief, "the %s brief lost its cs-build tag line" % hat)
 
     def test_each_hat_brief_keeps_its_fill_ins_done_check_and_report_cap(self):
         for hat, brief in self.briefs():
