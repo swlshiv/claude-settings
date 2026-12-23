@@ -2399,6 +2399,7 @@ def judge(payload) -> None:
     if matched:
         refuse(tool, "deny", "trust-card-in-build", TRUST_REASON, matched)
 
+    trust_transcript = payload.get("transcript_path")  # the transcript path that the rules below read
     # An archive of a lane whose records pull request is still open, or whose record is unread (rule lane-closes-after-records).
     archive_agent = payload.get("agent_id")
     archived = archive_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "",
