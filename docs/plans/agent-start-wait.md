@@ -47,7 +47,7 @@ A throwaway mod in this lane's own desktop session, and short Haiku runs, 15:47 
 | Do sessions share one store? | yes, 109 session rows in one file |
 | Can it add the wake promise to the refusal? | yes, the model read it (Haiku run) |
 | Does the mark outlive a reload? | yes, a mod reload; an app restart is not tested |
-| The whole loop | an agent was stopped at 15:49:21 at a real Full; the prototype asked about once a minute, and read clear at 15:55:42, when the load fell under Full |
+| The whole loop | an agent was stopped at 15:49:21 at a real Full; the prototype asked about once a minute, read clear at 15:55:42, when the load fell under Full, and its prompt woke the session at 15:56 |
 | Cost of one check | 0.28 to 0.31 s of CPU, six checks, 0.5% of one core |
 
 Not tested: two sessions waking 60 s apart, the usage brake and safe stop, and the hold itself, which is guard code.
