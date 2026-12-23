@@ -86,7 +86,7 @@ Open for lane 2: the key must fit both exemption forms. The iOS waiver grades `p
 Audit items 1 to 19 in `skills/ci-hygiene/SKILL.md`, section "Audit a repo", each answer yes, or n/a where the item says so. The procedure steps are not graded, because step 1 needs finished runs.
 
 - The `pick_check` row and the 19 audit items do not both count ci-hygiene: audit item 17 is read by the `test-pick` probe.
-- Audit item 3 reads GitHub. With no login it is unknown, so strict fails.
+- Audit item 3 is a hand row. The session that reads it asks GitHub; the strict command does not.
 
 ## Red cases
 
