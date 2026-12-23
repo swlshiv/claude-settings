@@ -2194,7 +2194,7 @@ class Rebuild(RecordBranch):
         printed = io.StringIO()
         # The copy is in no checkout, so the record-branch check is passed by: it would refuse before json.load runs.
         with mock.patch.object(export_page.json, "load", side_effect=RecursionError("maximum recursion depth exceeded")), \
-                mock.patch.object(export_page, "check_record_branch", lambda copy: None), \
+                mock.patch.object(export_page, "check_record_branch", lambda copy, **kwargs: None), \
                 contextlib.redirect_stdout(printed):
             try:
                 code = export_page.main(["--rebuild", waiting, "--batches", os.path.join(self.tmp.name, "batches")])

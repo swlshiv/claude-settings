@@ -291,6 +291,19 @@ def write(repo, path, text):
         f.write(text)
 
 
+OWN_ID = "local_11111111-2222-3333-4444-555555555555"  # this session's id in the --own cases: fixed digits, never a real session's
+OTHER_ID = "local_99999999-8888-7777-6666-555555555555"
+OWN_BODY = "Session: " + OWN_ID
+SCOPE_SCRIPT = """#!/usr/bin/env bash
+# A stand-in for main's .github/scripts/ci-scope.sh: a path named everything.txt turns every job flag on (the real script does for a path its table does not name).
+JOBS="checks_windows checks_macos"
+v=false
+case "$SCOPE_FILES" in *everything.txt*) v=true ;; esac
+for j in $JOBS code; do echo "$j=$v" >> "$GITHUB_OUTPUT"; done
+"""
+OWN_FILES = {".github/scripts/ci-scope.sh": SCOPE_SCRIPT}
+
+
 def make_repo(files, checks=None):
     """A seed repo whose `main` holds `files` ({path: text}), and a root clone of it, so origin/main is set.
     `checks` is merge.readyChecks in .github/stamp.json on main; None leaves that key out. -> the root path."""
@@ -301,7 +314,7 @@ def make_repo(files, checks=None):
     if checks is not None:
         cfg["merge"]["readyChecks"] = list(checks)
     write(seed, ".github/stamp.json", json.dumps(cfg))
-    for path, text in files.items():
+    for path, text in {**OWN_FILES, **files}.items():
         write(seed, path, text)
     git_ok(seed, "add", "-A")
     git_ok(seed, "commit", "-q", "-m", "main")
@@ -419,8 +432,13 @@ def build_queue(root, heads):
 
 
 def run_build(root, queue, shims=None):
-    """The tool run with --build --name, in-process. -> run_tool's four values."""
-    return run_tool(queue, root, clock=ticking_clock(), shims=shims, extra=BUILD_ARGS)
+    """The --build --own run over the queued members of the queue file `queue`, each with this session's link and the queued head. -> run_tool's four values."""
+    with open(queue, encoding="utf-8") as f:
+        doc = json.load(f)
+    members = [m for b in doc["batches"] if b["state"] == "queued" for m in b["members"]]
+    heads = {p["number"]: p["head"] for p in doc["prs"]}
+    stub = reviewed_stub([(n, "lane lint") for n in members], heads, bodies={n: OWN_BODY for n in members})
+    return run_reviewed_build(root, stub, members, shims=shims)
 
 
 FRONT = 101  # the first batch row: the front PR, which merges alone and is no member (ruling 10:23 CST Nov 20)
@@ -453,29 +471,33 @@ def reviewed_stub(rows, heads, bases=None, no_pull=(), fail=None, bodies=None):
     return stub
 
 
-def run_reviewed_build(root, stub, shims=None):
-    """The build with no --queue: its members come from merge.reviewed_read, which `stub` stands in for. -> run_tool's four values."""
-    return run_tool(None, root, clock=ticking_clock(), shims=shims, reviewed=stub, extra=BUILD_ARGS)
+def run_reviewed_build(root, stub, own, shims=None, session=None, extra=()):
+    """The --build --own run over the listed `own` numbers, as the session `session` (default OWN_ID; "": a session with no id); `stub` stands in for
+    merge.reviewed_read. -> run_tool's four values."""
+    env = {"CLAUDE_CODE_HOST_SESSION_ID": OWN_ID if session is None else session}
+    with unittest.mock.patch.dict(os.environ, env):
+        return run_tool(None, root, clock=ticking_clock(), shims=shims, reviewed=stub, extra=BUILD_ARGS + ["--own"] + [str(n) for n in own] + list(extra))
 
 
 def reviewed_fixture(rows, bases=None, no_pull=(), jobs=None, unreadable=(), files=None, served=None, bodies=None, edits=None):
     """A repo whose origin serves a head for each (number, act) of `rows`, and the stub of merge.reviewed_read over them. `jobs` is
     {number: [job]}: the runs of that member's head, which the gh shim serves. `unreadable` numbers whose runs the shim fails. `files`
     replace main's files (the stamp). `served` is more write_shims kwargs (served_queue: a merge queue). `bodies` is {number: body}; `edits` is {number: {path: text}},
-    more files that PR adds. -> {root, heads, stub, shims, log}."""
+    more files that PR adds. Every body names this session unless `bodies` says else. -> {root, heads, stub, shims, log, own}, `own` being every number
+    but the lowest, the list the session names."""
     root = make_repo({"README.md": "x\n", **(files or {})}, checks=READY)
     numbers = [n for n, _act in rows]
     heads = {n: add_pr(root, n, {"f%d.txt" % n: "%d\n" % n, **(edits or {}).get(n, {})}) for n in numbers}
     publish_pull(root, numbers)
-    stub = reviewed_stub(rows, heads, bases, no_pull=no_pull, bodies=bodies)
+    stub = reviewed_stub(rows, heads, bases, no_pull=no_pull, bodies={n: OWN_BODY for n in numbers} if bodies is None else bodies)
     shims, log = write_shims(heads={heads[n]: list(js) for n, js in (jobs or {}).items()}, unreadable=[heads[n] for n in unreadable], **(served or {}))
-    return {"root": root, "heads": heads, "stub": stub, "shims": shims, "log": log}
+    return {"root": root, "heads": heads, "stub": stub, "shims": shims, "log": log, "own": sorted(numbers)[1:]}
 
 
-def build_run(fx):
-    """The build with no --queue over a reviewed_fixture. -> (exit code, stdout, stderr, first-parent chain of the batch or None)."""
+def build_run(fx, own=None):
+    """The --own build over a reviewed_fixture, of `own` (default fx["own"]). -> (exit code, stdout, stderr, first-parent chain of the batch or None)."""
     base = git_ok(fx["root"], "rev-parse", "origin/main").strip()
-    rc, out, err, _ci = run_reviewed_build(fx["root"], fx["stub"], shims=fx["shims"])
+    rc, out, err, _ci = run_reviewed_build(fx["root"], fx["stub"], fx["own"] if own is None else own, shims=fx["shims"])
     return rc, out, err, first_parent_chain(fx["root"], merge.integration_branch(BUILD_NAME), base)
 
 
@@ -1108,18 +1130,18 @@ class BuildOfAnySize(unittest.TestCase):
         self.assert_builds(9)
 
 
-class BuildEmptyQueueAlone(unittest.TestCase):
-    """An empty queue has no member to build: the run prints `merge alone`, exits 3 and builds no branch."""
+class BuildOneNamedAlone(unittest.TestCase):
+    """One named pull request is no batch: the run prints `merge alone`, exits 3 and builds no branch."""
 
-    def test_empty_queue_prints_merge_alone_and_builds_no_branch(self):
+    def test_one_named_pr_prints_merge_alone_and_builds_no_branch(self):
         root = make_repo({"README.md": "x\n"}, checks=READY)
-        queue = build_queue(root, [])
+        queue = build_queue(root, add_members(root, TWELVE[:1]))
         rc, out, err, _ci = run_build(root, queue)
-        self.assertTrue(any("merge alone" in line for line in out.splitlines()), "an empty queue prints no 'merge alone' line; the run ended with: %s" % shown(out, err))
-        self.assertEqual(rc, 3, "an empty queue exits %s, not 3 (merge alone has its own exit code): %s" % (rc, shown(out, err)))
+        self.assertTrue(any("merge alone" in line for line in out.splitlines()), "one named PR prints no 'merge alone' line; the run ended with: %s" % shown(out, err))
+        self.assertEqual(rc, 3, "one named PR exits %s, not 3 (merge alone has its own exit code): %s" % (rc, shown(out, err)))
         alone = [line for line in out.splitlines() if "merge alone" in line]
         self.assertTrue(alone and "no integration branch built" in alone[0], "the merge alone line does not say 'no integration branch built': %s" % shown(out, err))
-        self.assertFalse(branch_exists(root, merge.integration_branch(BUILD_NAME)), "an empty queue made an integration branch")
+        self.assertFalse(branch_exists(root, merge.integration_branch(BUILD_NAME)), "one named PR made an integration branch")
 
 
 class BuildLeavesMovedHeadByName(unittest.TestCase):
@@ -1212,59 +1234,50 @@ class BuildPrintsFreezeBlock(unittest.TestCase):
 
 
 class BuildReadsReviewedRows(unittest.TestCase):
-    """--build with no --queue reads its members from merge.reviewed_read's rows whose act is `lane lint` (a head with no proof yet), and the front PR
-    (the first such row) is no member (ruling 10:23 CST Nov 20; merge/merge_pr_ledger.py reviewed_read). Each case stubs the reader, and every PR head is served on the origin."""
+    """--build --own reads each named pull request's row from merge.reviewed_read: a `lane lint` row (a head with no proof yet) on main is a member, any
+    other row is not (merge/merge_pr_ledger.py reviewed_read). Each case names every row, stubs the reader, and serves every PR head on the origin."""
 
     def build_from(self, rows, bases=None, no_pull=()):
         fx = reviewed_fixture(rows, bases=bases, no_pull=no_pull)
-        rc, out, err, chain = build_run(fx)
+        rc, out, err, chain = build_run(fx, own=[n for n, _act in rows])
         return fx["heads"], fx["stub"], rc, out, err, chain
 
     def test_rows_whose_act_is_not_lane_lint_are_left_out_of_the_batch(self):
         heads, stub, rc, out, err, chain = self.build_from(BATCH_ROWS + OTHER_ROWS)
-        self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
-        self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
+        self.assertTrue(stub.calls, "the --own build did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
+        self.assertEqual(rc, 0, "the --own build exits %s, not 0: %s" % (rc, shown(out, err)))
         self.assertIsNotNone(chain, "the build left no %s branch in the root; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
         folded = [p2 for _s, _p1, p2 in chain]
         other = [heads[n] for n, _act in OTHER_ROWS]
         self.assertEqual([h for h in folded if h in other], [], "rows whose act is not lane lint are folded into the batch as members")
-        self.assertEqual(len(chain), len(MEMBERS), "the batch holds %d merges, not the %d batch members behind the front" % (len(chain), len(MEMBERS)))
+        self.assertEqual(len(chain), len(MEMBERS) + 1, "the batch holds %d merges, not the %d named lane lint rows" % (len(chain), len(MEMBERS) + 1))
 
-    def test_front_pr_is_no_member_of_the_batch(self):
-        heads, stub, rc, out, err, chain = self.build_from([(100, "batch")] + BATCH_ROWS)  # a batch row ahead holds a lint PASS: no member and no front, so FRONT is the front
-        self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
-        self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
-        self.assertIsNotNone(chain, "the build left no %s branch in the root; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
-        folded = [p2 for _s, _p1, p2 in chain]
-        self.assertNotIn(heads[FRONT], folded, "the front PR #%d is folded in as a member of the batch" % FRONT)
-        self.assertEqual(folded, [heads[n] for n in MEMBERS], "the batch is not the members #%d to #%d in order behind the front" % (MEMBERS[0], MEMBERS[-1]))
-
-    def test_lane_lint_row_on_a_stacked_base_is_no_member_and_no_front(self):
+    def test_lane_lint_row_on_a_stacked_base_is_no_member(self):
         rows = [(n, "lane lint") for n in range(101, 114)]
         heads, stub, rc, out, err, chain = self.build_from(rows, bases=STACKED)
-        self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
-        self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
+        self.assertTrue(stub.calls, "the --own build did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
+        self.assertEqual(rc, 0, "the --own build exits %s, not 0: %s" % (rc, shown(out, err)))
         self.assertIsNotNone(chain, "the build left no %s branch in the root; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
-        on_main = [n for n in range(101, 114) if n not in STACKED]  # #102 is the first row on main, so the front; #103 to #113 on main are the members
+        on_main = [n for n in range(101, 114) if n not in STACKED]
         by_head = {sha: n for n, sha in heads.items()}
         folded = [p2 for _s, _p1, p2 in chain]
-        self.assertEqual([by_head.get(h, h) for h in folded], on_main[1:],
-                         "a lane lint row whose base is not main is in the batch: the batch folds %s, not the members %s behind the front #%d (the rows on %s are #%d and #%d)"
-                         % (["#%s" % by_head.get(h, h) for h in folded], ["#%d" % n for n in on_main[1:]], on_main[0], STACKED_BASE, *sorted(STACKED)))
+        self.assertEqual([by_head.get(h, h) for h in folded], on_main,
+                         "a lane lint row whose base is not main is in the batch: the batch folds %s, not the named rows on main %s (the rows on %s are #%d and #%d)"
+                         % (["#%s" % by_head.get(h, h) for h in folded], ["#%d" % n for n in on_main], STACKED_BASE, *sorted(STACKED)))
 
     def test_lane_lint_row_on_main_stays_a_member(self):
         on_main = {n: "main" for n in STACKED}  # the same rows as the case above, each base set to main: only the base differs
         rows = [(n, "lane lint") for n in range(101, 114)]
         heads, stub, rc, out, err, chain = self.build_from(rows, bases=on_main)
-        self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
-        self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
+        self.assertTrue(stub.calls, "the --own build did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
+        self.assertEqual(rc, 0, "the --own build exits %s, not 0: %s" % (rc, shown(out, err)))
         self.assertIsNotNone(chain, "the build left no %s branch in the root; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
         folded = [p2 for _s, _p1, p2 in chain]
-        self.assertEqual(folded, [heads[n] for n in range(102, 114)], "a lane lint row on main is not a member of the batch: the members #102 to #113 behind the front #101 are not all folded")
+        self.assertEqual(folded, [heads[n] for n in range(101, 114)], "a lane lint row on main is not a member of the batch: the named rows #101 to #113 are not all folded")
 
     def test_lane_lint_row_with_no_pull_exits_2_naming_it_and_makes_no_branch(self):
         heads, stub, rc, out, err, chain = self.build_from([(n, "lane lint") for n in TWELVE], no_pull=(NO_PULL,))
-        self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
+        self.assertTrue(stub.calls, "the --own build did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
         self.assertEqual(rc, 2, "a lane lint row with no pull exits %s, not 2: %s" % (rc, shown(out, err)))
         unknown = [line for line in out.splitlines() if line.startswith("unknown")]
         self.assertTrue(unknown and ("#%d" % NO_PULL) in unknown[0], "the unknown line does not name #%d, the lane lint row with no pull: %s" % (NO_PULL, shown(out, err)))
@@ -1302,7 +1315,7 @@ class BuildExitCodes(unittest.TestCase):
         publish_pull(root, TWELVE)
         stub = reviewed_stub([(n, "batch") for n in TWELVE], heads, fail=OSError("the reader is down"))
         try:
-            rc, out, err, _ci = run_reviewed_build(root, stub)
+            rc, out, err, _ci = run_reviewed_build(root, stub, TWELVE)
         except combine_train.ReadError as e:
             self.fail("a failed merge.reviewed_read left main as ReadError instead of exiting 2 unknown: %s" % e)
         self.assertEqual(rc, 2, "a failed merge.reviewed_read exits %s, not 2: %s" % (rc, shown(out, err)))
@@ -1322,33 +1335,17 @@ class BuildExitCodes(unittest.TestCase):
         self.assertFalse(branch_exists(root, merge.integration_branch(BUILD_NAME)), "a failed fetch of main still built an integration branch")
 
 
-OWN_ID = "local_11111111-2222-3333-4444-555555555555"  # this session's id in the --own cases: fixed digits, never a real session's
-OTHER_ID = "local_99999999-8888-7777-6666-555555555555"
-OWN_BODY = "Session: " + OWN_ID
-SCOPE_SCRIPT = """#!/usr/bin/env bash
-# A stand-in for main's .github/scripts/ci-scope.sh: a path named everything.txt turns every job flag on (the real script does for a path its table does not name).
-JOBS="checks_windows checks_macos"
-v=false
-case "$SCOPE_FILES" in *everything.txt*) v=true ;; esac
-for j in $JOBS code; do echo "$j=$v" >> "$GITHUB_OUTPUT"; done
-"""
-OWN_FILES = {".github/scripts/ci-scope.sh": SCOPE_SCRIPT}
-
-
 def run_own(fx, own, session=OWN_ID, extra=()):
     """The --own build over a reviewed_fixture, as the session `session` (None: a session with no id). -> (exit code, stdout, stderr, first-parent chain or None)."""
     base = git_ok(fx["root"], "rev-parse", "origin/main").strip()
-    env = {"CLAUDE_CODE_HOST_SESSION_ID": session or ""}
-    with unittest.mock.patch.dict(os.environ, env):
-        rc, out, err, _ci = run_tool(None, fx["root"], clock=ticking_clock(), shims=fx["shims"], reviewed=fx["stub"],
-                                     extra=BUILD_ARGS + ["--own"] + [str(n) for n in own] + list(extra))
+    rc, out, err, _ci = run_reviewed_build(fx["root"], fx["stub"], own, shims=fx["shims"], session=session or "", extra=extra)
     return rc, out, err, first_parent_chain(fx["root"], merge.integration_branch(BUILD_NAME), base)
 
 
 def own_fixture(rows, own_numbers, **kw):
     """A reviewed_fixture whose bodies name this session for `own_numbers` and another session for the rest, with main's ci-scope.sh stand-in."""
     bodies = {n: (OWN_BODY if n in own_numbers else "Session: " + OTHER_ID) for n, _act in rows}
-    return reviewed_fixture(rows, bodies=bodies, files={**OWN_FILES, **kw.pop("files", {})}, **kw)
+    return reviewed_fixture(rows, bodies=bodies, **kw)
 
 
 class BuildOwn(unittest.TestCase):
@@ -1403,11 +1400,26 @@ class BuildOwn(unittest.TestCase):
         self.assertIsNone(chain, "a cloud session still built a branch where main has a merge queue")
 
 
+class BuildNeedsOwn(unittest.TestCase):
+    """--build takes its members from --own alone (ruling own-eliminate-batch-runner): no run builds every ready or queued pull request."""
+
+    def test_build_without_own_is_refused_and_reads_nothing(self):
+        for queued in (False, True):
+            with self.subTest(queue=queued):
+                fx = reviewed_fixture([(n, "lane lint") for n in range(301, 305)])
+                queue = queue_file(list(fx["heads"].items()), [(BUILD_BATCH, "queued", list(fx["heads"]))]) if queued else None
+                rc, out, err, _ci = run_tool(queue, fx["root"], clock=ticking_clock(), shims=fx["shims"], reviewed=fx["stub"], extra=BUILD_ARGS)
+                self.assertIn("--build needs --own", out, "a --build with no --own is not refused for the missing list: %s" % shown(out, err))
+                self.assertEqual(rc, 2, "a --build with no --own exits %s, not 2: %s" % (rc, shown(out, err)))
+                self.assertEqual((fx["stub"].calls, calls(fx["log"])), ([], []), "a refused --build still read the queue or ran git or gh")
+                self.assertFalse(branch_exists(fx["root"], merge.integration_branch(BUILD_NAME)), "a --build with no --own made a branch")
+
+
 class NoBuildThreshold(unittest.TestCase):
     """The count of 10 is ruled out (decision session-tiers, item 2). No code path reads a count: the verdict (combine_train.batch_verdict) decides by
     minutes. Read with the language's own parser, so a comment or a docstring that names the constant is no code path."""
 
-    SCOPE = {MERGE_PY: {"combine_hint"}, MERGE_QUEUE_PY: {"queue_hint"}, TOOL: {"build", "batch_rows"}}
+    SCOPE = {MERGE_PY: {"combine_hint"}, MERGE_QUEUE_PY: {"queue_hint"}, TOOL: {"build", "own_rows"}}
 
     @staticmethod
     def parse(path):

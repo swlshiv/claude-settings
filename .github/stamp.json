@@ -56,6 +56,7 @@
       "checks-3:all-jobs-passed job list fixture suite",
       "checks-3:Rule mechanization audit",
       "checks-3:Tests set config check",
+      "checks-3:Stand-in signature check",
       "checks-3:Hook stub check",
       "checks-3:Cut list check",
       "checks-3:Hook dup-name check",

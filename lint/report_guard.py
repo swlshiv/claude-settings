@@ -4498,7 +4498,7 @@ def _prior_names_check(prior, act):
 # A stake that keeps an act for the owner: the sentence that names one passes.
 OWNER_STAKE_RE = re.compile(
     r"\bundone\b|\birreversib\w+|\bdelet\w+|\bmoney\b|\bspend\w*|\bpay\w*|\bcosts?\b|\blog[- ]?in\b|\bpassword\b|"
-    r"\bsign[- ]?in\b|\bproduction\b|\bsen(?:d\w*|t)\b|\bmessag\w+|\be-?mail\w*|\bdeploy\w*|\blive\b|\bdevice\b", re.I)
+    r"\bsign[- ]?in\b|\bsen(?:d\w*|t)\b|\bmessag\w+|\be-?mail\w*", re.I)
 ANY_RULE_ID_RE = re.compile(r"(?<![\w-])([a-z][a-z0-9]*(?:-[a-z0-9]+)+)(?![\w-])", re.I)
 RULE_FILE_READ_RE = re.compile(r"docs/decisions|CLAUDE\.md|shiv-stylisms|output-styles", re.I)
 OWNER_WAIT_HEAD = "Owner-wait guard"
