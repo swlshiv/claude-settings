@@ -1,0 +1,11 @@
+{
+ "title": "Remove the Windows throwaway branch probe-pwsh-windowstyle",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T18:44:23-06:00",
+ "why": "Open owner question; triage re-homed its card.",
+ "note": "Waits on page card 1173. The branch is still on origin with no archive copy (checked Dec 22).",
+ "source": "triage"
+}

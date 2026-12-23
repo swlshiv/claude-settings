@@ -1,0 +1,11 @@
+{
+ "title": "Whether the merge gate re-checks that a docs-only change holds only docs files",
+ "status": "todo",
+ "phase": "now",
+ "blockedBy": [],
+ "repo": "swlshiv/claude-settings",
+ "updatedAt": "2026-12-22T18:44:23-06:00",
+ "why": "Open owner question; triage re-homed its card.",
+ "note": "Waits on page card 1136. Its first home step was an older, unrelated finished step.",
+ "source": "triage"
+}
