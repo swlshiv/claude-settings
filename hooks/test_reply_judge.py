@@ -242,7 +242,7 @@ MISSING_ROWS = object()  # the rows file is absent: GUARD_ROUTE_ROWS names a pat
 
 def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, session=REPLY_SESSION,
              fail_replace=False, fail_remove=False, rows=MISSING_ROWS, doable="", surface="local", transcript=None,
-             hook_path=None):
+             hook_path=None, extra=None):
     """One Stop, one new process. With no `config`, the config dir is fresh and empty, so the
     Stop is the session's first. A shared `config` carries the counter from Stop to Stop.
     `text` may be ABSENT: the payload then has no last_assistant_message key at all.
@@ -302,6 +302,7 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
         payload["transcript_path"] = transcript_file
     elif transcript is not None:
         payload["transcript_path"] = transcript
+    payload.update(extra or {})
     if text is ABSENT:
         del payload["last_assistant_message"]
     proc = subprocess.run(
@@ -467,7 +468,7 @@ def case_timeout_leaks_no_reply_text():
     check("timeout: stderr does not say failed to start", "failed to start" not in run.err, run.err)
     # Pick 94b: a call that times out still writes its judge-call line, with outcome=timeout and no durations (it has no
     # envelope). The line holds no reply text and no prompt either.
-    lines = guard_lines(run.config)
+    lines = finding_lines(run.config)
     check("timeout: one judge-call line, with outcome=timeout", len(lines) == 1 and lines[0].split("\t")[3] == "judge-call",
           lines)
     if len(lines) == 1:
@@ -716,8 +717,8 @@ def case_settings_reply_judge_is_async_and_report_guard_is_not():
         check("settings: settings.json reads as JSON", False, "%s: %s" % (type(exc).__name__, exc))
         return
     check("settings: exactly one reply_judge Stop hook", len(judge) == 1, judge)
-    check("settings: reply_judge Stop hook has async true",
-          len(judge) == 1 and judge[0].get("async") is True, judge)
+    check("settings: reply_judge Stop hook has asyncRewake true",
+          len(judge) == 1 and judge[0].get("asyncRewake") is True, judge)
     check("settings: exactly one report_guard Stop hook", len(guard) == 1, guard)
     check("settings: report_guard Stop hook is not async",
           len(guard) == 1 and guard[0].get("async") is not True, guard)
@@ -3892,7 +3893,76 @@ def case_tail_reader_skips_a_line_that_only_names_the_marker():
           cut is False and bad == 0, (cut, bad))
 
 
+# --------------------------------------------------------------------------- the keep-going wake
+
+WAKE_REPLY = "> **Done**\n> - a.\n>\n> **Next**\n> - Unstarted: the docs pass, I start it next turn.\n"
+IDLE = {"background_tasks": [], "session_crons": []}
+ASKED = [{"type": "user", "message": {"role": "user", "content": "go"}}]
+
+
+def wake_run(rule=None, reply=WAKE_REPLY, extra=None, transcript=ASKED, scenario="ok"):
+    answer = two_field_answer(True, None, [new_entry(rule or NEW_WAIT_RULE, "WAKE-ME-91")])
+    return run_hook(reply, scenario=scenario, answer=answer, transcript=transcript,
+                    extra=IDLE if extra is None else extra, config=sample_config("wake-%d" % RUNS[0]),
+                    session=SESSION_ALPHA)
+
+
+def case_keep_going_finding_wakes_an_idle_session():
+    run = wake_run()
+    check("wake: exit 2", run.code == 2, (run.code, run.out, run.err))
+    check("wake: the note is on stderr, marked, with the finding, and stdout is empty",
+          "keep-going wake (reply judge)" in run.err and "WAKE-ME-91" in run.err and not run.out.strip(), run.err)
+    check("wake: the log line says woke", any("woke: " in line for line in finding_lines(run.config)), run.config)
+
+
+def case_a_note_that_wakes_nothing_reaches_the_next_prompt():
+    run = wake_run(rule=NEW_FINDING_RULE)
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=run.config)
+    prompt = lambda: subprocess.run(
+        [sys.executable, os.path.join(os.path.dirname(MODULE_PATH), "local_time.py")],
+        input=json.dumps({"session_id": SESSION_ALPHA, "prompt": "go", "cwd": ROOT}), capture_output=True,
+        text=True, encoding="utf-8", timeout=60, env=env).stdout
+    check("note: the next prompt prints it", "WAKE-ME-91" in prompt(), run.err)
+    check("note: it prints once", "WAKE-ME-91" not in prompt())
+
+
+def case_keep_going_wake_is_held():
+    woke = {"type": "user", "message": {"role": "user", "content":
+            "<task-notification> Stop hook feedback </task-notification> keep-going wake (reply judge): x"}}
+    other = {"type": "user", "message": {"role": "user", "content": "Stop hook feedback: fix a line"}}
+    holds = (
+        ("another rule", {"rule": NEW_FINDING_RULE}),
+        ("a bare Waiting", {"reply": "Waiting."}),
+        ("only Unstarted: none", {"reply": "> **Next**\n> Unstarted: none.\n"}),
+        ("a running task", {"extra": {"background_tasks": [{"id": "a1", "status": "running"}], "session_crons": []}}),
+        ("a pending check-in", {"extra": {"background_tasks": [], "session_crons": [{"id": "c1"}]}}),
+        ("no task list", {"extra": {"session_crons": []}}),
+        ("no transcript", {"transcript": None}),
+        ("the turn a wake opened", {"transcript": ASKED + [woke]}),
+        ("a refusal after a wake", {"transcript": ASKED + [woke, other]}),
+        ("a task notice after a wake", {"transcript": ASKED + [woke, {"type": "user", "origin": {"kind":
+            "task-notification"}, "message": {"role": "user", "content": "an agent ended"}}]}),
+        ("a reminder of the app after a wake", {"transcript": ASKED + [woke, {"type": "user", "message": {
+            "role": "user", "content": "<system-reminder>\nThe session you started finished a turn.\n</system-reminder>"}}]}),
+        ("a wake taken in mid-turn", {"transcript": ASKED + [{"type": "attachment", "attachment": {
+            "type": "queued_command", "prompt": "keep-going wake (reply judge): x"}}]}),
+        ("a judge error", {"scenario": "error"}),
+    )
+    for label, args in holds:
+        run = wake_run(**args)
+        check("wake held, %s: exit 0" % label, run.code == 0, (run.code, run.err))
+    owner = {"type": "user", "message": {"role": "user", "content":
+             "<system-reminder>\nLinked sessions now.\n</system-reminder>\n\ngo on"}}
+    check("wake: a prompt that carries a reminder is still a prompt",
+          wake_run(transcript=ASKED + [woke, owner]).code == 2)
+    run = wake_run(transcript=ASKED + [woke] + ASKED)
+    check("wake: a new prompt after a wake frees the next one", run.code == 2, (run.code, run.out))
+
+
 CASES = (
+    case_keep_going_finding_wakes_an_idle_session,
+    case_a_note_that_wakes_nothing_reaches_the_next_prompt,
+    case_keep_going_wake_is_held,
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,
     case_older_trigger_and_new_rule_text_make_one_call,

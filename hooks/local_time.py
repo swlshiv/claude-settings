@@ -765,6 +765,23 @@ def agent_context(clock=clock):
     return line(clock) + NOW_CENTRAL_POINTER
 
 
+def judge_note_line(raw):
+    """Print, once, the note the reply judge saved for this session (shared_names.judge_note_path) and remove it.
+    Cost: one file open per prompt, which finds no file on most."""
+    from shared_names import judge_note_path
+    path = judge_note_path(json.loads(raw.decode("utf-8", "replace")).get("session_id"))
+    if not path:
+        return
+    try:
+        with open(path, encoding="utf-8") as f:
+            note = f.read().strip()
+    except FileNotFoundError:
+        return
+    os.remove(path)
+    if note:
+        print("Reply judge note on your last reply: " + note)
+
+
 def main(argv):
     out = sys.stdout
     seen = None  # the held stdout of a prompt turn; `--agent` and `--page-note` never hold any
@@ -795,6 +812,10 @@ def main(argv):
             except Exception as e:  # a print error here (a path stdout cannot encode) never skips the later lines
                 print("local_time: cwd gone: %s" % e, file=sys.stderr)
             grant_override(raw, now)
+            try:
+                judge_note_line(raw)
+            except Exception as e:  # a note that cannot be read never stops the lines around it
+                print("local_time: judge note: %s" % e, file=sys.stderr)
             page_behind_line(raw)  # before the mail list, so its cut counts this line
             mail_lines(raw, seen.text())
     except Exception as e:  # advisory hook: fail open; one stderr line shows in --debug

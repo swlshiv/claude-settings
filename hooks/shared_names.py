@@ -461,3 +461,13 @@ def merge_role_file() -> str:
 # hooks/guard_stream.py).
 MAKE_VALUE_FLAGS = frozenset(("-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile", "--include-dir", "--old-file",
                               "--what-if"))
+
+
+def judge_note_path(session_id):
+    """Where the reply judge saves a note for a session's next prompt (hooks/reply_judge.py writes, hooks/local_time.py
+    reads), or None with no session id."""
+    if not isinstance(session_id, str) or not session_id:
+        return None
+    import hashlib
+    return os.path.join(config_dir(), STATE_DIR_NAME, "reply-judge-notes",
+                        hashlib.sha256(session_id.encode("utf-8", "replace")).hexdigest())
