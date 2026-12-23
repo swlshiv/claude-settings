@@ -116,7 +116,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, TASK_NOTIFICATION_TAG, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins and the widening definition
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins and the widening definition
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 # The widening words come from question_form.WIDENS_TEXT, the one home. If the import fails, the prompt
@@ -892,6 +892,23 @@ def prompt_text(entry):
     return "\n".join(str(b.get("text") or "") for b in blocks)
 
 
+def sent_prompt(entry, text):
+    """True for a prompt a person or a peer session sent. Everything the app or a hook puts in as a prompt is not: a
+    fired check-in, a skill's text and an image note are `isMeta`, a compaction summary is marked, and a task notice or
+    another event opens with a tag."""
+    if entry.get("type") != "user":
+        return False
+    if "<cross-session-message" in text:
+        return True
+    if entry.get("isMeta") or entry.get("isCompactSummary"):
+        return False
+    if (entry.get("origin") or {}).get("kind") not in (None, "human"):
+        return False
+    body = APP_BLOCKS.sub("", text).strip()
+    return bool(body) and not body.startswith("Stop hook feedback") and (
+        not body.startswith("<") or body.startswith("<!--") or body.startswith("<pasted_content"))
+
+
 def wake_hold(hook, reply, size_at_start):
     """'' when a keep-going finding should wake the session, else the reason to leave it a note."""
     if not has_open_item(reply):
@@ -907,18 +924,16 @@ def wake_hold(hook, reply, size_at_start):
         return "no-transcript"
     if any(prompt_text(e) is not None for e in transcript_entries(path, size_at_start)):
         return "stale"
-    # One wake for each prompt a person or a peer session sent: a task notice and another hook's refusal open turns
-    # too, and either would let one standing item wake the session over and over.
+    # One wake for each prompt a person or a peer session sent. A walk that finds no such prompt holds.
     for entry in reversed(transcript_entries(path, max(0, size_at_start - TRANSCRIPT_TAIL))):
         text = prompt_text(entry)
         if text is None:
             continue
         if WAKE_MARK in text:
             return "after-a-wake"
-        notice = (entry.get("origin") or {}).get("kind") == TASK_NOTIFICATION_TAG.strip("<>") or TASK_NOTIFICATION_TAG in text
-        if not notice and "Stop hook feedback" not in text and APP_BLOCKS.sub("", text).strip():
-            break
-    return ""
+        if sent_prompt(entry, text):
+            return ""
+    return "no-sent-prompt"
 
 
 def keep_note(session_id, note):
@@ -1003,7 +1018,7 @@ def main():
             except Exception as exc:  # a read that could not run never wakes
                 held = "unread-%s" % type(exc).__name__
             wake = wake or not held
-            logged = "%s: %s" % ("held " + held if held else "woke", new_reason)
+            logged = "%s: %s prompt: %s" % ("held " + held if held else "woke", "long" if older else "short", new_reason)
         log_finding(session_id, stop_n, rule, logged, verdict)
         parts.append("%s: %s" % (rule, new_reason))
     if wake:

@@ -772,14 +772,16 @@ def judge_note_line(raw):
     path = judge_note_path(json.loads(raw.decode("utf-8", "replace")).get("session_id"))
     if not path:
         return
+    taken = path + ".read"
     try:
-        with open(path, encoding="utf-8") as f:
-            note = f.read().strip()
+        os.replace(path, taken)  # a note appended from here on starts a new file, so none is lost
     except FileNotFoundError:
         return
-    os.remove(path)
+    with open(taken, encoding="utf-8") as f:
+        note = f.read().strip()
+    os.remove(taken)
     if note:
-        print("Reply judge note on your last reply: " + note)
+        print("Reply judge notes on earlier replies: " + note)
 
 
 def main(argv):

@@ -37,7 +37,7 @@ A finding wakes only when all of these hold (`wake_hold` in `hooks/reply_judge.p
 - The report names an unstarted item or a next step, so a bare "Waiting." never wakes.
 - The Stop input's `background_tasks` and `session_crons` are both there and empty.
 - No prompt or wake reached the transcript after the hook started.
-- No wake has landed since the last prompt that a person or a peer session sent. A task notice, an app reminder and another hook's refusal are not such a prompt.
+- No wake has landed since the last prompt that a person or a peer session sent. A task notice, a fired check-in, an app event or reminder, a compaction summary and another hook's refusal are not such a prompt. With no such prompt in the last 2 MB of the transcript, the finding holds.
 
 Limits:
 
@@ -48,7 +48,11 @@ Limits:
 
 Measured, Claude Code 2.1.351, Haiku probe, Dec 22 2026: an `asyncRewake` Stop hook's exit 0 JSON is dropped, where an `async` hook's is delivered; exit 2 wakes; `stop_hook_active` is true on the woken turn's Stop.
 
-Cost: at most one wake for each prompt sent. A wake is one model turn. The judge logged 7 keep-going findings in 657 calls from 16:00 to 18:50 CST Dec 22, which bounds the wakes in that window. One transcript read on a Stop with a keep-going finding; no new process or timer.
+Cost: a wake is a model turn, and no new prompt frees a second one. A Stop with a keep-going finding reads the transcript; a Stop with any finding writes a note file that the next prompt reads and removes. No new process or timer.
+
+In the guard.log, keep-going findings were about one judge call in a hundred on the afternoon of Dec 22 2026, which bounds how often a session is woken.
+
+Review, proposed and not yet ruled: after thirty `woke:` lines in the guard.log, judge each by hand. More than one wrong in three turns the wake back into a note. The reader is the owner, who asks a session for that review. Each line names the long or short prompt.
 
 ## Sources
 

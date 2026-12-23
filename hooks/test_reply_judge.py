@@ -3930,6 +3930,7 @@ def case_keep_going_wake_is_held():
     woke = {"type": "user", "message": {"role": "user", "content":
             "<task-notification> Stop hook feedback </task-notification> keep-going wake (reply judge): x"}}
     other = {"type": "user", "message": {"role": "user", "content": "Stop hook feedback: fix a line"}}
+    woke_free = {"type": "user", "isMeta": True, "message": {"role": "user", "content": "a skill's text"}}
     holds = (
         ("another rule", {"rule": NEW_FINDING_RULE}),
         ("a bare Waiting", {"reply": "Waiting."}),
@@ -3946,6 +3947,13 @@ def case_keep_going_wake_is_held():
             "role": "user", "content": "<system-reminder>\nThe session you started finished a turn.\n</system-reminder>"}}]}),
         ("a wake taken in mid-turn", {"transcript": ASKED + [{"type": "attachment", "attachment": {
             "type": "queued_command", "prompt": "keep-going wake (reply judge): x"}}]}),
+        ("a fired check-in after a wake", {"transcript": ASKED + [woke, {"type": "user", "isMeta": True, "message": {
+            "role": "user", "content": "One-time check-in: read the run"}}]}),
+        ("an app event after a wake", {"transcript": ASKED + [woke, {"type": "user", "message": {
+            "role": "user", "content": "<ci-monitor-event>red</ci-monitor-event>"}}]}),
+        ("a compaction summary after a wake", {"transcript": ASKED + [woke, {"type": "user", "isCompactSummary": True,
+            "message": {"role": "user", "content": "This session is being continued"}}]}),
+        ("no sent prompt in reach", {"transcript": [woke_free]}),
         ("a judge error", {"scenario": "error"}),
     )
     for label, args in holds:
@@ -3955,6 +3963,21 @@ def case_keep_going_wake_is_held():
              "<system-reminder>\nLinked sessions now.\n</system-reminder>\n\ngo on"}}
     check("wake: a prompt that carries a reminder is still a prompt",
           wake_run(transcript=ASKED + [woke, owner]).code == 2)
+    peer = {"type": "user", "isMeta": True, "message": {"role": "user", "content":
+            "Another Claude session sent a message:\n<cross-session-message from=\"x\">go</cross-session-message>"}}
+    check("wake: a peer session's message frees the next one", wake_run(transcript=ASKED + [woke, peer]).code == 2)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("reply_judge_under_test", MODULE_PATH)
+    judge = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(judge)
+    path = os.path.join(ROOT, "stale.jsonl")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(ASKED[0]) + "\n")
+    size = os.path.getsize(path)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(ASKED[0]) + "\n")
+    held = judge.wake_hold(dict(IDLE, transcript_path=path), WAKE_REPLY, size)
+    check("wake held: a prompt that landed after the hook started", held == "stale", held)
     run = wake_run(transcript=ASKED + [woke] + ASKED)
     check("wake: a new prompt after a wake frees the next one", run.code == 2, (run.code, run.out))
 
