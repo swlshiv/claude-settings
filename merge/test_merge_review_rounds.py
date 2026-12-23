@@ -153,8 +153,8 @@ def flow_row(test, out, n=7):
 class MergeFlow(tm.CloudSession):
     """The merge flow end to end on the gh shim: the tool posts a lane's review record with --post, the lane marks its draft ready,
     the batch reads the record with --reviewed, and --confirm merges the pull request at the head the record names. The fixture is GhHalf's,
-    but its helpers are called unbound, so GhHalf's own cases do not run a second time. One stand-in: merge.Host.ready sends no REST route
-    (route pr-ready-gh-api-cloud is unmeasured), so the host's mark is answered here and kept in self.marked."""
+    but its helpers are called unbound, so GhHalf's own cases do not run a second time. One stand-in: the REST route of merge.Host.ready
+    (route pr-ready-gh-api-cloud) is unmeasured, so the host's mark is answered here and kept in self.marked."""
 
     def setUp(self):
         super().setUp()

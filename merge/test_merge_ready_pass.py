@@ -1119,12 +1119,19 @@ class DraftReady(tm.DraftReady):
 
     def test_a_lane_draft_with_passing_ready_checks_is_marked_ready(self):  # the control of the case above
         self.ready_checks_on_main()
-        self.lane(101)
+        head = self.lane(101)
         self.host.batch_pulls[101]["draft"] = True
         self.queued_in(merge.SETTINGS_REPO)  # this head closes no debt, so no line hands a close to the queue
+        handed, real_ready = [], self.host.ready  # handed: the head the host holds when it is asked to mark, the only one a cloud ready() marks
+
+        def ready(n):
+            handed.append(getattr(self.host, "passed_head", None))
+            return real_ready(n)
+        self.host.ready = ready
         with self.ready_check_answers("pass") as ran:
             rc, out = self.run_merge("101", "--confirm")
         self.assertTrue(ran, "setup: the draft confirm ran no ready check: %s" % out)
+        self.assertEqual(handed, [head], "the draft step did not hand the checked head to the host before the ready mark: %s" % out)
         self.assertNotIn("merge queue", out, "a draft that closes no debt printed a merge queue line: %s" % out)
         self.assertEqual(self.host.readies, [101], "passing ready checks did not let the draft confirm mark #101 ready once: %s" % out)
         self.assertFalse(self.host.batch_pulls[101]["draft"], "#101 is still a draft after its checks passed: %s" % out)
