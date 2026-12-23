@@ -125,6 +125,8 @@ class ZshVarModifierCase(unittest.TestCase):
             ("x=$(echo $A:refs)", "A"),
             ('echo "$(echo $A:refs)"', "A"),
             ("echo $A:refs$(date)", "A"),
+            ("cat <<EOF\n$(echo $A:refs)\nEOF", "A"),
+            ("cat <<\\EOF\nx\nEOF\necho $A:refs", "A"),
         ])
 
     def test_quotes_and_comment_openers_hide_no_later_word(self):
@@ -143,6 +145,10 @@ class ZshVarModifierCase(unittest.TestCase):
             "echo \\$A:r",
             'echo "\\$A:r"',
             "cat <<'EOF'\n$A:refs\nEOF",
+            "cat <<\\EOF\n$A:refs\nEOF",
+            "cat <<'END-OF-MSG'\n$A:refs\nEND-OF-MSG",
+            "cat <<'END.X'\n$A:refs\nEND.X",
+            'cat <<"END-X"\n$A:refs\nEND-X',
             "echo ok  # $A:refs",
             "echo 'one\n$A:refs\n'",
             "bash -c 'git push origin $B:refs/heads/x'",
