@@ -120,6 +120,9 @@ def step_up_reason(prompt: str, role, model, rounds=None, agent_call=False) -> s
         rounds = role_round_table(pointer_checkout())
     named = role_model_rank(model) if model else None
     for kind, n in brief_markers(prompt):
+        if role == "reviewer" and kind.lower() == "round" and int(n) > int(ROLE_REVIEWER_FREE_ROUNDS[-1]):
+            return ("There is no reviewer round %s (decision hold-unsafe-after-round-3): after a failed round 3, a fresh judge "
+                    "and a fresh refuter run the net-value test." % n)
         if role == "reviewer" and kind.lower() == "round" and n != "1":
             want = role_round_model(rounds, role, n)
             if want and (named is None or named < ROLE_MODEL_RANK.index(want)
