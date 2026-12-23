@@ -431,13 +431,13 @@ def check_ids(reason):
 
 
 def stopped_text(reason, rule):
-    """What `rule` stopped, for its log line: the listed lines of its own part of `reason`, else what follows the check's
-    name. The log cuts it (guard_core.LOG_MAX_MATCHED)."""
-    if rule == "owner-wait":
-        part = reason.split(OWNER_WAIT_NO_CHECK, 1)[-1]
-    else:
-        part = reason.split("Lines:", 1)[-1] if "Lines:" in reason else reason.split(": ", 1)[-1]
-    return part.strip(" -\n")
+    """What `rule` stopped, for its log line: from the first listed line ("- " on a line of its own) of its own part of
+    `reason`, else what follows the check's name. A character the log cannot encode is replaced. The log cuts the text
+    (guard_core.LOG_MAX_MATCHED)."""
+    part = reason.split(OWNER_WAIT_NO_CHECK, 1)[-1] if rule == "owner-wait" else reason
+    listed = part.split("\n- ", 1)
+    part = listed[1] if len(listed) > 1 else part.split(": ", 1)[-1]
+    return part.strip(" -\n").encode("utf-8", "replace").decode("utf-8")
 
 
 def log_blocks(reasons, session):
