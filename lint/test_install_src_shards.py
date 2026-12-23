@@ -8,7 +8,10 @@ The suite contract the builder implements:
   A bad value (0/2, 3/2, x, or an empty value) exits non-zero, writes a message to stderr that names INSTALL_SRC_SHARD,
   and selects no case.
 
-Every suite call here passes --list, so no case runs. These tests check which cases a run selects, not their results.
+A case name that is on no run line exits 2, with --list or without.
+
+No suite call here runs a case: each passes --list, or names only a case that does not exist. These tests check which cases
+a run selects, not their results.
 
 Run with:  python3 lint/test_install_src_shards.py -v
 """
@@ -52,15 +55,15 @@ def defined_functions():
         return set(re.findall(r"^(?:function\s+)?([A-Za-z_]\w*)\s*\(\s*\)", f.read(), re.M))
 
 
-def list_cases(shard=None, suite=SUITE):
-    """The suite run with --list, under INSTALL_SRC_SHARD=shard when given. -> (exit code, case names, stdout, stderr).
+def list_cases(shard=None, suite=SUITE, args=(), listing=True):
+    """The suite run with `args`, and with --list unless `listing` is false, under INSTALL_SRC_SHARD=shard when given. -> (exit code, case names, stdout, stderr).
 
     Names are the identifier lines of stdout. A summary line is not one. `suite` is the script run.
     """
     env = {k: v for k, v in os.environ.items() if k not in STRIPPED_ENV}
     if shard is not None:
         env[SHARD_ENV] = shard
-    p = subprocess.run(["sh", suite, "--list"], cwd=REPO, env=env, stdin=subprocess.DEVNULL,
+    p = subprocess.run(["sh", suite, *(["--list"] if listing else []), *args], cwd=REPO, env=env, stdin=subprocess.DEVNULL,
                        capture_output=True, text=True)
     names = [ln.strip() for ln in p.stdout.splitlines() if NAME.fullmatch(ln.strip())]
     return p.returncode, names, p.stdout, p.stderr
@@ -139,6 +142,31 @@ class BadShardValueRunsNothing(unittest.TestCase):
                 self.assertNotEqual(code, 0, f"{SHARD_ENV}={value} exited 0")
                 self.assertIn(SHARD_ENV, err, f"{SHARD_ENV}={value}: the stderr message does not name the variable")
                 self.assertEqual(names, [], f"{SHARD_ENV}={value} still selected {len(names)} cases")
+
+
+class UnknownCaseNameFails(unittest.TestCase):
+    UNKNOWN = "no_such_case"
+
+    def test_an_unknown_name_alone_exits_2_and_is_named(self):
+        for listing in (True, False):
+            with self.subTest(listing=listing):
+                code, names, out, err = list_cases(args=[self.UNKNOWN], listing=listing)
+                self.assertEqual(code, 2, f"a name on no run line exited {code}, want 2: {out.strip()[-200:]}")
+                self.assertIn(self.UNKNOWN, err, "stderr does not name the unknown case")
+                self.assertEqual(names, [], f"an unknown name selected {len(names)} cases")
+
+    def test_an_unknown_name_beside_a_known_one_exits_2_and_names_only_the_unknown(self):
+        known = run_names()[0]
+        code, _, _, err = list_cases(args=[known, self.UNKNOWN])
+        self.assertEqual(code, 2, f"a name on no run line beside a known one exited {code}, want 2")
+        self.assertIn(self.UNKNOWN, err, "stderr does not name the unknown case")
+        self.assertNotIn(known, err.split(), "stderr names a known case as unknown")
+
+    def test_a_known_name_outside_the_shard_exits_zero(self):
+        known = run_names()[0]
+        code, names, _, err = list_cases("2/2", args=[known])
+        self.assertEqual(code, 0, f"shard 2/2 asked for a shard 1 case exited {code}: {err.strip()[-200:]}")
+        self.assertEqual(names, [], "shard 2/2 selected a case of shard 1")
 
 
 class ListCountsOnlyExecutedCalls(unittest.TestCase):
