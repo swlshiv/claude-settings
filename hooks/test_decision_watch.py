@@ -32,6 +32,7 @@ import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come f
 import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 MODULE_PATH = os.environ.get("DECISION_WATCH_UNDER_TEST") or os.path.join(HERE, "decision_watch.py")
 
 _spec = importlib.util.spec_from_file_location("decision_watch_under_test", MODULE_PATH)
@@ -579,6 +580,17 @@ def case_unknown_is_never_cached():
         dw.run(hook, model_call=allow)
         check("unknown_not_cached: first Stop reads UNKNOWN", first.startswith(dw.UNKNOWN_PREFIX), first)
         check("unknown_not_cached: the next Stop still asks the model", allow.calls == 1, allow.calls)
+        # A diff read that goes silent is stopped on a hang and reads UNKNOWN. The first one ends the watch.
+        write(rule, "# R\n\nAlways Z.\n")
+        write(os.path.join(repo, "decisions", "s.md"), "# S\n\nAlways W.\n")
+        _git(repo, "add", "decisions/s.md")
+        silent = stub({"verdict": "ALLOW"})
+        with mock.patch.object(stand_in, "SILENT_S", 3 * stand_in.WINDOW), \
+                stand_in.silent_child(dw._nowindow, lambda argv: "diff" in argv) as reached:
+            hung = dw.run(dict(hook, session_id="hung-session"), model_call=silent)
+        check("hung_diff: a silent git diff is stopped on a hang and reads UNKNOWN",
+              hung.startswith(dw.UNKNOWN_PREFIX) and "git diff" in hung and silent.calls == 0, hung)
+        check("hung_diff: the first hung read ends the watch, with no diff of the next file", len(reached) == 1, len(reached))
     finally:
         if prior_cfg is None:
             os.environ.pop("CLAUDE_CONFIG_DIR", None)
@@ -2020,7 +2032,7 @@ def case_invoke_model_custom_shape_end_to_end():
 
 
 # --------------------------------------------------------------------------- the two-phase run
-# The mod runs this file twice on the same Stop JSON: --emit-prompt, then --model-text or
+# A split-mode caller runs this file twice on the same Stop JSON: --emit-prompt, then --model-text or
 # --model-error. These cases call main() in this process. A `claude` spawn is counted and
 # answered with ALLOW, never run; git and every other spawn are real. Each case has its own
 # scratch config, so the "already judged" cache never carries from one case to the next.
@@ -2090,7 +2102,7 @@ def _system_message(text):
 
 
 def _run_script(hook, argv, cfg):
-    """Run decision_watch.py the way the mod spawns it: python -I, the Stop JSON on stdin, and a
+    """Run decision_watch.py the way a split-mode caller spawns it: python -I, the Stop JSON on stdin, and a
     PATH that holds git and no claude. A default-path model call fails fast there and never runs."""
     git = shutil.which("git")
     env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, PATH=os.path.dirname(git) if git else "")
@@ -2125,7 +2137,7 @@ def case_emit_prompt_prints_needs_model_and_calls_no_model():
     # row's (haiku), so a reader that printed the fallback fails the model check.
     import guard_agent_spawn
     row_model = "sonnet"
-    pointer = _pointer_with_decision_watch_row(row_model, "high", key="decision watch mod (`mods/decision-watch/hooks/register.mjs`)")
+    pointer = _pointer_with_decision_watch_row(row_model, "high", key="decision watch mod")
     with scratch_config(name), mock.patch.object(guard_agent_spawn, "pointer_checkout", lambda: pointer):
         hook = _judged_hook(name)
         out1, spawns1 = _main_in_process(hook, ["--emit-prompt"])
@@ -2236,7 +2248,7 @@ def case_model_error_is_unknown_cut_to_200_and_not_cached():
 
 
 def case_emit_prompt_runs_with_dash_I_as_the_mod_spawns_it():
-    # The mod spawns `python -I decision_watch.py --emit-prompt`. The file must
+    # A split-mode caller spawns `python -I decision_watch.py --emit-prompt`. The file must
     # import under -I and print needs_model.
     name = "emit_dash_i"
     with scratch_config(name) as cfg:
@@ -2249,7 +2261,7 @@ def case_emit_prompt_runs_with_dash_I_as_the_mod_spawns_it():
 
 
 def case_phase_one_prints_a_key_for_the_evidence_it_judged():
-    # SAFETY HOLE 1 (decision decision-watch-mod-limits): phase 1 prints a non-empty
+    # SAFETY HOLE 1: phase 1 prints a non-empty
     # "key" with the needs_model JSON, so phase 2 can be given back the evidence it judged.
     name = "key_printed"
     with scratch_config(name):
@@ -2335,7 +2347,7 @@ def case_model_error_after_a_cached_verdict_is_not_silent():
 
 
 def case_split_output_carries_the_config_notice_apart_from_the_verdict():
-    # Under a split flag (the mod's --emit-prompt), the script prints `verdict` (the judgment's
+    # Under a split flag (--emit-prompt), the script prints `verdict` (the judgment's
     # text alone) and `notices` (one string per kind of notice), besides the joined systemMessage.
     # A settings edit with no protected change is one notice and no verdict: `verdict` stays empty
     # and does not carry the notice text.
@@ -2371,7 +2383,7 @@ def case_split_output_carries_the_config_notice_apart_from_the_verdict():
 
 
 # --------------------------------------------------------------------------- dw-unread-dir (c)
-# Under the mod env, python gets CLAUDE_CONFIG_DIR = the mod's state folder and no DW_REAL_CONFIG_DIR. The unread
+# Under the split-mode env, python gets CLAUDE_CONFIG_DIR = the caller's state folder and no DW_REAL_CONFIG_DIR. The unread
 # reader then falls back to the state folder, where guard.log is not, so the real folder's unread subject is lost.
 # The fallback must print a line that names DW_REAL_CONFIG_DIR, on stdout or stderr, not stay silent.
 # Guessed contract point: only the name DW_REAL_CONFIG_DIR is pinned, not the wording.
@@ -2407,7 +2419,7 @@ def _unread_fallback_case(name, stamp, subject, label, early=None, turn=None, tz
         assistant_record(text="done"),
     ]
     hook = {"transcript_path": write_transcript(repo, records), "cwd": repo, "session_id": "sess-" + name}
-    # The real config folder holds one unread-subject line from this turn. The mod's state folder holds none.
+    # The real config folder holds one unread-subject line from this turn. The caller's state folder holds none.
     real = os.path.join(ROOT, name + "-real")
     os.makedirs(real, exist_ok=True)
     logged = [stamp] + ([early[0]] if early else [])

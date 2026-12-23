@@ -24,7 +24,6 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 - record: question-reviewer-agent-hook
 - record: prompt-rule-ids-have-anchors
 - record: owner-feedback-inbox
-- record: decision-watch-mod-limits
 - ruling: r11
 - ruling: own-809-reopen-hook-card
 - ruling: own-3381-a

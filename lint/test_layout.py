@@ -28,6 +28,7 @@ import io
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -45,6 +46,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
+import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
 RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per test run; its sweep is proved in test_find_copies.py)
 LONG = "a" * 33 + ".md"  # a slug over 32 characters
 EXTRAS = ".claude/layout-extras.json"
@@ -782,6 +784,38 @@ class DefaultBranchPage(GitTree):
         self.scope_origin("refs/remotes/origin/main")
         self.assertEqual(self.layout.waiting_page(self.tree), self.URL_MAIN,
                          "the checkout has no extras file, so the page reads as unknown, though origin/main holds it")
+        sys.path.append(os.path.join(LINT, "..", "hooks"))
+        import _nowindow
+        import limits
+        import question_form  # the question hook makes this read
+        with self.subTest(silent="show"):
+            with mock.patch.object(stand_in, "SILENT_S", 3 * stand_in.WINDOW), \
+                    stand_in.silent_child(_nowindow, lambda argv: "show" in argv, self.registry(self.URL_MAIN)) as reached:
+                page = self.layout.waiting_page(self.tree)
+            self.assertTrue(reached, "scope: no `git show` start was picked")
+            self.assertEqual(page, "unknown", "a silent `git show` was waited out, not stopped on a hang")
+
+        def command_line():
+            argv = ["layout.py", "waiting-page", self.tree]
+            with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+                runpy.run_path(os.path.join(LINT, "layout.py"), run_name="__main__")
+
+        # The two windows: the question hook's read, and a session's own `layout.py waiting-page`.
+        for label, call, window in (
+                ("question hook", lambda: question_form.has_waiting_page(self.tree),  # glossary-ok: a code name of question_form
+                 limits.limit("hook-read-silence-seconds")),
+                ("command line", command_line, _nowindow.hang_seconds_default())):
+            with self.subTest(window=label):
+                real, seen = _nowindow.run, []
+
+                def run(argv, *args, **kwargs):
+                    if "show" in argv:
+                        seen.append((kwargs.get("hang"), kwargs.get("timeout")))
+                    return real(argv, *args, **kwargs)
+
+                with mock.patch.object(_nowindow, "run", run):
+                    call()
+                self.assertEqual(set(seen), {(window, None)}, "%s: (hang, total limit) of its `git show`" % label)
 
     def test_origin_main_old_key_names_the_page_at_a_checkout_with_no_extras_file(self):
         self.record("refs/remotes/origin/main", {EXTRAS: self.old_key(self.URL_MAIN)})
