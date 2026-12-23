@@ -1,12 +1,12 @@
 {
  "id": "app-git-for-each-ref-processes-pile-up",
  "title": "The Claude app leaves git for-each-ref processes alive on the Mac",
- "status": "todo",
+ "status": "doing",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "updatedAt": "2026-12-23T15:01:00-06:00",
- "why": "69 such processes alive, oldest about 14 hours, no CPU. Parents are Claude app sessions (31 under one, 14 under another) and the flags are the app's own.",
- "note": "The app's, not our hooks': a note, nothing of ours to build.",
+ "updatedAt": "2026-12-23T15:07:07-06:00",
+ "why": "69 such processes alive, oldest about 14 hours, no CPU. Parents are Claude app sessions (31 under one, 14 under another) and the flags are the app's own. The app's, not our hooks': a note, nothing of ours to build.",
+ "note": "Lane local_23febb26 holds it since 15:05 CST Dec 23; start no other lane. Owner (relayed): \"investigate further\". \"Nothing of ours to build\" is unproven until the lane reports.",
  "source": "lane local_23febb26, Mac load survey the owner asked for, 14:38 to 14:42 CST Dec 23"
 }
