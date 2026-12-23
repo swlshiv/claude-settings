@@ -226,9 +226,7 @@
                           for 600 s; merge sets no time limit), on a command that cannot start, on a report it cannot read at any exit, and on a tally at a
                           nonzero exit (a table is judged by its counts, not its exit code). It prints its wall time and killed,
                           survived and unknown counts, on the PASS line or in the FAIL text. Extra cost, only then: up to three shard runs
-                          one after another (decision lanes-run-no-full-ci-job holds the measured cost); on any other head, one `git diff --name-only`. A pre-join lint that skips
-                          the run prints "mutation test run skipped here: it runs at the lane's hand-off lint". The call on an
-                          integration PR's number runs it, since no hand-off PASS names that PR.
+                          one after another (decision lanes-run-no-full-ci-job holds the measured cost); on any other head, one `git diff --name-only`.
                           --touched-tests: after the lint passes, also runs each test file the diff against the base touches, once,
                           in that worktree, after the lint steps (any lane-lint target takes it; the batch ready route does not). HEAVY and needs-setup tests and
                           .ps1 tests print `skip <test>: <reason>`. A failing test refuses, with its last output; an
