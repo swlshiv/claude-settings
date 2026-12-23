@@ -304,10 +304,11 @@ Under a merge_queue rule on the base (Host.queue_rule, read under every merge.re
 An enqueue holds the merge lock for one span (confirm): the queue-entry read (Host.queue_entries), the `git merge-tree` of the head with each entry's head and the read of the guard test section numbers the head and each entry add (queue_clash) and the enqueue call; the fetch of the branch heads runs before the take. The record claim, its push, prove and every wait for a pushed head run unlocked: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the span (take_merge_lock, patient). confirm refuses on a conflict, naming the entry and files, on a section number that the head and an entry ahead both add, naming the number, both files, the entry and the next free number (SECTION_CLASH_CITE), and on a failed read: the queue, a head the clone lacks, a merge-tree with no answer or a section read (READ_CITE). A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
 import collections  # noqa: F401  read only by merge/merge_ready_pass.py, as _m.collections
-import argparse, concurrent.futures,contextlib,datetime, fnmatch, functools, importlib.util,io, json, math, os, pathlib, re, shlex, shutil, posixpath, subprocess, sys, tempfile, threading, time, uuid
+import argparse, concurrent.futures,contextlib,datetime, fnmatch, functools, importlib.util,io, json, os, pathlib, re, shlex, shutil, posixpath, subprocess, sys, tempfile, threading, time, uuid
 import signal, socket  # noqa: F401  the lock family reads both through its view of this copy (merge/merge_lock.py)
 import calendar, email.utils, urllib.parse  # noqa: F401 (only merge_host.py reads them, as _m.<name>)
 import ast, hashlib, inspect  # noqa: F401  read only by merge/merge_lane_lint.py, as _m.ast, _m.hashlib and _m.inspect: every name that file reads is read from here
+import math  # noqa: F401  read only by merge/merge_net.py, as _m.math
 import heapq  # noqa: F401  read only by merge/merge_main_run.py, as _m.heapq
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
 try:
@@ -603,61 +604,8 @@ NET_ERROR = re.compile(r"(?:^|: )(?:(?:Post|Get|Put|Patch|Delete|Head) \x22https
                        r"schannel|unable to access '[^']*': .*\bSSL\b|GnuTLS|timed out|context deadline exceeded|Recv failure|the remote end hung up|early EOF|RPC failed|returned error: 5\d\d|"
                        r"HTTP/2 stream|Empty reply from server|Failed sending data)"
                        r"|^ssh: (?:connect to host|Could not resolve hostname)|^kex_exchange_identification\b|^unexpected end of JSON input", re.I | re.M)
-# `gh api` on a 5xx prints the body to stdout with no newline, then its own line to stderr. Measured with gh 2.98.0:
-# `{"message": "Server Error"}gh: Server Error (HTTP 502)` and `<html>...</html>gh: HTTP 502`. That line ends the output.
-GH_API_TAIL = re.compile(r"gh: (?:[^\n]*\()?HTTP (?:5\d\d|429)\)?\s*\Z|" + _RATE_API_TAIL, re.I)
-
-NOT_FOUND = re.compile(r"\(HTTP 404\)|^HTTP/\d(?:\.\d)? 404\b", re.M)  # gh's error line, or a `-i` status line, for a repo the token cannot see
-AUTH_REJECTED = re.compile(r"\(HTTP 401\)|^HTTP/\d(?:\.\d)? 401\b", re.M)  # gh's error line, or the status line of a `-i` reply, for a rejected token
-
-def is_net(c, out):
-    """A failed call whose output is a network error line. JSON is gh's answer (a check named EOF), not its error line,
-    unless gh's own 5xx line ends it."""
-    return bool(c and (GH_API_TAIL.search(out) or (NET_ERROR.search(out) and not out.lstrip().startswith(("[", "{")))))
-
-_HEAD_BLOCK = re.compile(r"HTTP/\d(?:\.\d)? \d{3}\b[^\n]*(?:\n(.*?\r?\n)?\r?\n|\n?.*\Z)", re.S)  # what `gh api -i` prints first: the status line, the headers, a blank line. An empty body leaves no blank line: the block then runs to the end
-
-def split_headers(out):
-    """-> (headers, body). A reply that starts with a status line has a header block: its names are lower case in `headers`, and `body` has no block.
-    A header-like line anywhere else is text, and the body is the whole reply."""
-    m = _HEAD_BLOCK.match(out)
-    if not m:
-        return {}, out
-    pairs = (line.partition(":") for line in m.group(0).splitlines()[1:])
-    return {k.strip().lower(): v.strip() for k, sep, v in pairs if sep}, out[m.end():]
-
-_ROUTE_REPO = re.compile(r"^repos/(?:\{owner\}/\{repo\}|[^/]+/[^/]+)/?")
-_ROUTE_SHA = re.compile(r"\b[0-9a-f]{40}\b")
-_ROUTE_NUM = re.compile(r"(?<![\w{])\d+(?![\w}])")
-
-def route_template(path):
-    """-> the route of a `gh api` path without its repo, a number as {n} and a full sha as {sha}: the key the per-route call counts use (`pulls/7/files` -> `pulls/{n}/files`)."""
-    rel = _ROUTE_REPO.sub("", path)
-    return _ROUTE_NUM.sub("{n}", _ROUTE_SHA.sub("{sha}", rel)) or "(repo)"
-
-HOSTS_MADE = []  # every real Host this run made (Host.__init__), so route_cost_line reads their counts once at the end
 
 QUEUE_COMMENT_DAYS = 7  # time-pinned-ok: the window only sets how far back the advisory queue hint reads, and no merge check reads it; the queue hint reads no review record or lint comment older than this (comment_floor)
-
-def route_cost_line(hosts):
-    """-> one line, `merge: gh calls N (owner A, App B; owner by phase: <name> k, ..., none j): <method> <route>: <count>, ...`, summed over `hosts`; None when no call was made.
-    The routes and the phases are biggest first, and `none` (the owner's calls made outside any timed_phase) ends the phase list, with a 0 when it has none. A refused App read that
-    went again as the owner is one App call and one owner call. Printed once at the run's end by main (decision gh-api-budget, attribution)."""
-    totals, app, phases = {}, 0, {}
-    for h in hosts:
-        for key, count in getattr(h, "route_counts", {}).items():
-            totals[key] = totals.get(key, 0) + count
-        app += getattr(h, "app_calls", 0)
-        for name, count in getattr(h, "phase_counts", {}).items():
-            phases[name] = phases.get(name, 0) + count
-    if not totals:
-        return None
-    total = sum(totals.values())
-    ranked = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
-    named = sorted(phases.items(), key=lambda kv: (-kv[1], kv[0]))
-    owner = total - app
-    by_phase = ", ".join([f"{name} {count}" for name, count in named] + [f"none {owner - sum(phases.values())}"])
-    return f"merge: gh calls {total} (owner {owner}, App {app}; owner by phase: {by_phase}): " + ", ".join(f"{method} {route}: {count}" for (method, route), count in ranked)
 
 def comment_floor(h, pulls, now):
     """-> the `since` of reviewed_read's one repo-wide comment read: the oldest open pull request's creation. When host `h` carries a `hint_days` window (combine_hint sets it for the queue hint), the newer of that and `now` minus the window, so one old open pull request does not
@@ -688,60 +636,6 @@ def bulk_reads(h):
         yield h
     finally:
         h.bulk_mode = before
-
-def has_next_link(link):
-    """True when a `Link` header value has an entry whose rel is next. Only the relation counts: the entry's URL is never read."""
-    return any(re.search(r'\brel="?(?:[^";,]*\s)?next\b', entry) for entry in re.findall(r"<[^<>]*>([^<]*)", link or ""))
-
-def _seconds(value):
-    """A header value as whole seconds, or None when it is not a number."""
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-def rate_wait(headers, n, now):
-    """Whole seconds to wait before retry n of a rate limit. `Retry-After` always counts. `X-Ratelimit-Reset` (an epoch) counts only while
-    `X-Ratelimit-Remaining` is 0, as GitHub documents. A header that is missing, unreadable or not in the future gives the ladder rung. Capped at the last rung."""
-    after = _seconds(headers.get("retry-after"))
-    reset = _seconds(headers.get("x-ratelimit-reset"))
-    if after is None or after <= 0:
-        after = reset - now if reset is not None and headers.get("x-ratelimit-remaining") == "0" else 0
-    return min(math.ceil(after) if after > 0 else RATE_LADDER[min(n, len(RATE_LADDER)) - 1], RATE_LADDER[-1])  # whole seconds, rounded up
-
-def retry_net(call, pause, retries=NET_RETRIES, what="the call", now=time.time, before_wait=None, method="GET", idempotent=False, landed=None, final=None):
-    """-> (code, output, retries used). `final()` true after a call: that reply stands, with no wait and no retry. The output has no `gh api -i` header block. Runs `call` again after `pause(wait)` while it fails with a network
-    error, up to `retries` times. The wait is NET_PAUSE, or on a rate limit rate_wait(). Before a rate wait it prints one line that names `what`.
-    A 5xx or network error may come after the call ran, so it is resent only when `method` is GET or HEAD, or the caller says `idempotent`
-    (a resend is harmless by design, said in a comment at the call). A rate limit refused the call before it ran, so any method retries it.
-    Any other write may have landed, so `landed()` is asked first (decision standing-merge-grant: check, then retry): True returns (0, "", retries) with no resend,
-    False resends, and None (the check could not tell) stops with the failed reply. A write with no `landed` is sent once.
-    `before_wait(wait)` runs before each rate wait. It extends the merge lock past the wait, or raises NetStop: then the call stops in place of the wait."""
-    n = 0
-    while True:
-        c, out = call()
-        headers, out = split_headers(out)
-        if n >= retries or (final and final()) or not is_net(c, out):
-            return c, out, n
-        rate = bool(RATE_LIMIT.search(out))
-        if not rate and not idempotent and method.upper() not in ("GET", "HEAD"):
-            did = landed() if landed else None
-            if did is None:
-                return c, out, n
-            if did:
-                return 0, "", n
-        n += 1
-        if not rate:
-            pause(NET_PAUSE)
-            continue
-        wait = rate_wait(headers, n, now())
-        if before_wait:
-            try:
-                before_wait(wait)
-            except NetStop as e:
-                raise NetStop(f"{what} hit a GitHub rate limit, and the wait of {wait} s needs the merge lock extended first {LOCK_CITE}. {e}\n{out}") from None
-        say(f"merge: {what} hit a GitHub rate limit; waiting {wait} s, then retry {n} of {retries}.")
-        pause(wait)
 
 UNDO_MEMO = {}
 UNDO_FLAG, RED_FLAG = "--undo-check-unknown-ok", "--base-red-ok"  # the reason flags: Claude may type each with a reason (decisions silent-undo-check-design, no-merge-onto-red-main)
@@ -1040,56 +934,7 @@ def sort_status_pointer(c, notes):
     if label or body.splitlines()[:1] == [REPLACED_MARKER]:
         notes.setdefault(int(m.group(1)), []).append(label)
 
-# The GitHub App that reads for the tool (decision gh-api-budget): its installation token has a budget of its own, so the allowlisted reads draw nothing
-# from the owner's.
-APP_CITE = "(decision gh-api-budget, an allowlisted read uses the App's token and budget)"
 APP_READS = False  # main() alone turns it on, for its run: a hook or a script that loads this file mints nothing
-APP_ROUTES = re.compile(r"pulls|pulls/\d+/files|issues/comments|issues/\d+/events|commits/[^/]+(?:/(?:check-runs|status|pulls))?|compare/.+|actions/runs")  # fullmatch of a route under the repo; never pulls/{n}
-APP_REFUSED = re.compile(r"HTTP/\d(?:\.\d)? (401|403|429)\b")  # .match: the status line of a `-i` reply
-_APP_TOKENS = {}  # App folder -> (token, expires epoch), or None after a failed mint, which is not tried again
-_APP_LOCK = threading.Lock()  # reads in threads share one mint
-
-def reset_app_state():
-    """Forget the minted tokens and the failed mints. Nothing else from the App folder is kept: app.json is read at each use."""
-    _APP_TOKENS.clear()
-
-def mint_app_token(app_id, installation_id, key_path):
-    """-> (token, expires epoch) of a new installation token (gh_app.mint_app_token), with openssl run through sh so its timeout holds."""
-    return gh_app.mint_app_token(app_id, installation_id, key_path, sign=sh, agent="claude-merge")
-
-def app_token(host, rel):
-    """-> the App's token for a GET of route `rel` by `host`, or None when the read goes with the owner's login. The App folder is CLAUDE_MERGE_APP_DIR,
-    else ~/.config/claude-merge-app: with no key.pem or app.json there, None and no line. A failed mint prints one line."""
-    if not APP_READS or _READ_DEADLINE is not None or not APP_ROUTES.fullmatch(rel):
-        return None
-    folder = os.environ.get("CLAUDE_MERGE_APP_DIR") or os.path.join(os.path.expanduser("~"), ".config", "claude-merge-app")
-    files = gh_app.app_files(folder)
-    if not files:
-        return None
-    key, config = files
-    with _APP_LOCK:
-        held = _APP_TOKENS.get(folder, ())
-        if held is None:
-            return None
-        try:
-            app = gh_app.read_app_json(config)
-            repo = host.named_repo()
-            if not repo or not gh_app.lists_repo(app, repo):
-                return None
-            if not held or held[1] - time.time() < APP_TOKEN_FLOOR:
-                held = _APP_TOKENS[folder] = mint_app_token(app["app_id"], app["installation_id"], key)
-        except Exception as e:  # the App only saves budget, so no fault of it stops a read
-            _APP_TOKENS[folder] = None
-            print(f"merge: the App token could not be made ({type(e).__name__}: {' '.join(str(e).split())[:200]}), so this run reads with the owner's login {APP_CITE}.", file=sys.stderr)
-            return None
-    return held[0]
-
-def drop_app_token(token):
-    """Forget a token GitHub answered 401, so the next App read mints again."""
-    with _APP_LOCK:
-        for folder, held in list(_APP_TOKENS.items()):
-            if held and held[0] == token:
-                del _APP_TOKENS[folder]
 
 # ------------------------------------------------------------------ git steps
 
@@ -5461,6 +5306,33 @@ RELEASE_LINT_OK = _pl.RELEASE_LINT_OK
 RELEASE_LINT_UNKNOWN_NOTE = _pl.RELEASE_LINT_UNKNOWN_NOTE
 RELEASE_READ_ERRORS = _pl.RELEASE_READ_ERRORS
 release_check = _pl.release_check
+
+_nt = load_family("merge_net.py")  # the transport family: network errors, retries, the call counts and the App token; each name stays readable as merge.<name>
+GH_API_TAIL = _nt.GH_API_TAIL
+NOT_FOUND = _nt.NOT_FOUND
+AUTH_REJECTED = _nt.AUTH_REJECTED
+is_net = _nt.is_net
+_HEAD_BLOCK = _nt._HEAD_BLOCK
+split_headers = _nt.split_headers
+_ROUTE_REPO = _nt._ROUTE_REPO
+_ROUTE_SHA = _nt._ROUTE_SHA
+_ROUTE_NUM = _nt._ROUTE_NUM
+route_template = _nt.route_template
+HOSTS_MADE = _nt.HOSTS_MADE
+route_cost_line = _nt.route_cost_line
+has_next_link = _nt.has_next_link
+_seconds = _nt._seconds
+rate_wait = _nt.rate_wait
+retry_net = _nt.retry_net
+APP_CITE = _nt.APP_CITE
+APP_ROUTES = _nt.APP_ROUTES
+APP_REFUSED = _nt.APP_REFUSED
+_APP_TOKENS = _nt._APP_TOKENS
+_APP_LOCK = _nt._APP_LOCK
+reset_app_state = _nt.reset_app_state
+mint_app_token = _nt.mint_app_token
+app_token = _nt.app_token
+drop_app_token = _nt.drop_app_token
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
