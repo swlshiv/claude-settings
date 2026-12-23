@@ -575,7 +575,9 @@ def _gh_draft_create(values, folder, call) -> str:
     judged = inputs + [value for _kind, key, value in fields if key in ("draft", "body")]
     if any(_GH_UNREAD in value for value in judged):
         return "a variable or a substitution stands in the draft field, the body or the input file"
-    if (drafts or not inputs) and drafts[-1:] != [("typed", "true")]:
+    if inputs and fields:
+        return "--input takes the whole body, and a field beside it goes to the query string, so pass --input alone"
+    if not inputs and drafts[-1:] != [("typed", "true")]:
         return "draft is not true as a typed field (-F draft=true)"
     bodies = []
     if inputs:
