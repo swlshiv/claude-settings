@@ -87,7 +87,8 @@ any, bumps them is set per repo.
 
    Every repo combines lanes into one integration branch and one integration PR when the situation calls for it (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). A batch runs one
    CI run (rule `git-integration-branch-merge`, one CI run per batch). Only the integration PR goes
-   ready. Each lane PR stays a draft until the integration PR merges. A lane runs
+   ready. Each lane PR stays a draft until the integration PR merges. A cloud session runs no lane lint where CI
+   can prove the head: it reads its pull request's CI run (decision `cloud-lint-goes-to-ci`). Elsewhere a lane runs
    `~/.claude/bin/merge --lane-lint <pr>` before it merges, and a session that batches its own PRs runs it again on
    each head before the build starts, once per lane, all lanes at once (decision `lanes-run-no-full-ci-job`; owner, 2026-11-18 19:32 CST). Each `merge --lane-lint`, each `merge --ready`, each `bin/ci-job --lint` and each full `bin/cheap-lints` waits inside itself on the load brake. `bin/cheap-lints --diff` waits for no CPU and refuses only at a full disk. Where the compile queue is on, a test run or a build is refused at any load unless it runs through `compile-queue run -- <command>`, background calls and agents' calls too. The queued run waits as long as it needs (decision `machine-load-brake`). A red lane does not join. The session that batches
    marks the integration PR ready after its last review, and again after any return to draft. The PR merges on whichever proof of its live head arrives first: a green `all-jobs-passed` rollup, or, where main has no merge queue, a `~/.claude/bin/merge --lane-lint <PR number>` PASS on the head, which runs after the draft step's page push. The ready route (`merge <pr> --ready`) runs the records step and the repo's ready checks (`merge.readyChecks`).
@@ -174,7 +175,8 @@ any, bumps them is set per repo.
       then `--fix-check <reviewed head>:reviewer:sonnet:<PASS|FAIL>`, then `--post`. The tool posts the
       log as a PR comment. The tool refuses a chain it cannot prove (record
       `pr-review-record`, the fix verifier order).
-   4. Run `merge --lane-lint <pr>` at the merge head. Then merge.
+   4. Get a proof of the merge head: a green CI run of it, or, with no merge queue and on a computer,
+      `merge --lane-lint <pr>`. Then merge.
    A passing round, or a PASS fix check after any round, ends review for every change, with no net value owed.
    A negative net value still does not land (record `pr-review-record`). A PR that merges clean needs no fix verifier and no new log: the log
    stays valid (record `pr-review-record`, clean merge survival). It still needs item 4 of this list, because the
@@ -192,7 +194,7 @@ any, bumps them is set per repo.
    `--ready` step merges main into no head: a clean head is kept and the green draft run stands (owner, 21:53 CST Dec 7, 2026, extending pick 1072 a; decision `merge-needs-current-base`).
    Batches across sessions follow the same situation rule, in every repo (`git-integration-branch-merge`).
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`, a draft
-   create or a push to a draft, except a call that starts no watch (a failed call, or a background push in a form that decision `ci-wait-reads-run-status` lists under "Not watched"). A push to a ready PR starts no notice. Where main has no merge queue and the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call:
+   create or a push to a draft, except a call that starts no watch (a failed call, or a background push in a form that decision `ci-wait-reads-run-status` lists under "Not watched"). A push to a ready PR starts no notice. On a computer, where main has no merge queue and the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call:
    `merge <pr> --role lane --step <step> --ready` (usage in `merge/merge.py`). `--ready` makes the ready mark itself, in cloud by REST
    (unmeasured, route pr-ready-gh-api-cloud). When it exits 0 with the line "stays a draft (", do what the reason after it says (on a
    computer, `gh pr ready`). A cloud lane never marks by MCP: the guard refuses it. Never mark
