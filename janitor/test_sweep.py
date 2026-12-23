@@ -1996,6 +1996,9 @@ class StaleAgentLockTests(unittest.TestCase):
             "reused": "claude agent agent-reuse (pid %d start Thu Jan  1 00:00:00 2015)"
                       % os.getpid(),
             "garbled": "claude agent agent-bad (pid %d start no-date)" % cls.dead_pid,
+            # A Workflow script helper's tree: the lock names the folder, `wf_<run>-<n>`.
+            "wfdead": "claude agent wf_0ae5db7a-84e-2 (pid %d start %s)" % (cls.dead_pid, own),
+            "wfrun": "claude agent wf_0ae5db7a-84e-3 (pid %d start %s)" % (os.getpid(), own),
         }
         cls.wt = {}
         for name, reason in cls.reasons.items():
@@ -2062,6 +2065,16 @@ class StaleAgentLockTests(unittest.TestCase):
 
     def test_other_lock_reason_keeps(self):
         self.assertEqual(self.decide("other")["action"], "keep")
+
+    def test_a_dead_host_wf_lock_is_stale(self):
+        decision = self.decide("wfdead")
+        self.assertEqual(decision["action"], "reap", "a dead host's wf_ lock still holds: %s" % decision["reason"])
+        self.assertTrue(decision.get("unlock"))
+
+    def test_a_live_wf_lock_keeps_the_tree(self):
+        decision = self.decide("wfrun")
+        self.assertEqual(decision["action"], "keep", "a live host's wf_ lock did not hold the tree")
+        self.assertTrue(decision["reason"].startswith("locked:"), decision["reason"])
 
     def test_unlocked_clean_detached_worktree_with_an_unpushed_commit_keeps(self):
         decision = self.decide("free_unpushed")
@@ -5967,6 +5980,9 @@ class AgentEndReapBatchTests(unittest.TestCase):
         self.assertIn(reason, (None, "unreadable-subject"))
 
 
+WF_RUN = "wf_0a1b2c3d-4e5"  # a Workflow run id; its helpers' folders are `<run>-<n>`
+
+
 class AgentEndReapTests(unittest.TestCase):
     """janitor/agent_end_reap.py and the deepest-checkout match it depends on. Real repo, real
     worktrees under `.claude/worktrees/`, real listener processes this suite starts itself."""
@@ -5984,9 +6000,22 @@ class AgentEndReapTests(unittest.TestCase):
             run_vcs(cls.repo, "worktree", "add", "-q", path, "-b", "lane-" + name)
             require(os.path.isdir(path), "worktree %s was not created" % path)
             cls.wts[name] = path
+        cls.wf = os.path.join(cls.repo, ".claude", "worktrees", WF_RUN + "-12")
+        run_vcs(cls.repo, "worktree", "add", "-q", cls.wf, "-b", "lane-wf")
+        require(os.path.isdir(cls.wf), "worktree %s was not created" % cls.wf)
 
     def same(self, a, b):
         self.assertEqual(os.path.normcase(os.path.realpath(a)), os.path.normcase(os.path.realpath(b)))
+
+    def stop_in_wf(self, *transcript_folders):
+        """The SubagentStop payload of an agent whose cwd is the `wf_` folder and whose own transcript lies
+        in TRANSCRIPT_FOLDERS under the session's `subagents` folder, in the shape the harness sends."""
+        session = os.path.join(ROOT, "projects", "wf-session")
+        agent_id = "a0123456789abcdef"
+        return {"hook_event_name": "SubagentStop", "agent_id": agent_id, "cwd": self.wf,
+                "transcript_path": session + ".jsonl",
+                "agent_transcript_path": os.path.join(session, "subagents", *transcript_folders,
+                                                      "agent-%s.jsonl" % agent_id)}
 
     def decision_for(self, target, pid):
         reason, decisions = self.reap.decide(target)
@@ -6015,6 +6044,17 @@ class AgentEndReapTests(unittest.TestCase):
         for agent_id in ("../reapA", "reapA/..", "reapA/../agent-reapB", "", "nosuchagent", None):
             self.assertIsNone(self.reap.target_worktree(
                 {"hook_event_name": "SubagentStop", "agent_id": agent_id, "cwd": self.repo}))
+
+    def test_a_workflow_end_targets_its_wf_folder(self):
+        target = self.reap.target_worktree(self.stop_in_wf("workflows", WF_RUN))
+        self.assertIsNotNone(target, "a workflow helper's end named no tree")
+        self.same(target, self.wf)
+
+    def test_a_nested_agent_in_a_wf_folder_targets_nothing(self):
+        # A `wf_` cwd alone is not proof: an agent a workflow helper started stands in its folder too.
+        for folders in ((), ("workflows", "wf_ffffffff-fff")):
+            with self.subTest(transcript_under=folders):
+                self.assertIsNone(self.reap.target_worktree(self.stop_in_wf(*folders)))
 
     def test_the_primary_checkout_is_never_a_target(self):
         self.assertEqual(self.reap.decide(self.repo)[0], "primary-checkout")
@@ -8353,7 +8393,10 @@ class AgentEndOtherWorktreeTests(_AgentEndFixture):
         locked = self.add("lockedidle")
         self.lock(locked, self.live_lock_reason("lockedidle"))
         lane = self.add_other_lane("lane-free")
-        for path, minutes in ((old, 31), (recent, 29), (dirty, 31), (locked, 31), (lane, 31)):
+        wf_old = self.add_other_lane("wf_0ae5db7a-84e-1")
+        wf_recent = self.add_other_lane("wf_0ae5db7a-84e-2")
+        for path, minutes in ((old, 31), (recent, 29), (dirty, 31), (locked, 31), (lane, 31),
+                              (wf_old, 31), (wf_recent, 29)):
             _age_admin_files(path, minutes * 60)
         # Control: the aging landed on the reads the hook makes, on both sides of the 30 minute line.
         self.assertGreaterEqual(sweep.worktree_idle_seconds(old), 31 * 60 - 60, "old tree is not 31 min idle")
@@ -8369,6 +8412,10 @@ class AgentEndOtherWorktreeTests(_AgentEndFixture):
             self.assertKept(locked)
         with self.subTest(case="outside agent-*, idle 31 min"):
             self.assertKept(lane)
+        with self.subTest(case="workflow tree, clean, pushed, idle 31 min"):
+            self.assertRemoved(wf_old)
+        with self.subTest(case="workflow tree, idle 29 min"):
+            self.assertKept(wf_recent)
 
 
 class _StageClock(_VirtualClock):
@@ -10758,6 +10805,22 @@ class AgentWorktreeReapTests(unittest.TestCase):
         out = self.run_sweep(5, rows={424242: inside})
         self.assertKept(busy, out)
         self.assertRemoved(ctl, out)
+
+    def test_an_idle_pushed_wf_tree_is_removed(self):
+        """A Workflow script helper's `wf_<run>-<n>` tree follows the agent rule: 4 idle hours, and no
+        process inside."""
+        folder = os.path.join(self.repo, ".claude", "worktrees", WF_RUN)
+        idle = self.agent("wfidle", path=folder + "-1")
+        busy = self.agent("wfbusy", path=folder + "-2")
+        inside = os.path.join(busy, "sub")
+        os.makedirs(inside)
+        rows = {424242: inside}
+        out = self.run_sweep(3.9, rows=rows)
+        self.assertKept(idle, out)
+        out = self.run_sweep(5, rows=rows)
+        self.assertRemoved(idle, out)
+        self.assertKept(busy, out)
+        self.assertIn("process-inside: pid 424242", self.lines_about(out, os.path.basename(busy)))
 
     # ---- (f) outside the agent folder, and the main checkout
 
