@@ -1,0 +1,12 @@
+{
+ "id": "agent-full-lint-refuses-runner-env",
+ "title": "The full-lint guard refuses a narrowed test run behind a runner",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "why": "A builder is refused a narrowed run that decision lanes-run-no-full-ci-job pick 4 means to allow.",
+ "note": "Debt asked (no record on main). Lane report, checked at origin/main 951ddb7c13e by the sender's audit, not by triage: `GUARD_FAMILY=x ~/.claude/bin/compile-queue run -- ~/.claude/bin/verdict python3 hooks/test_guard.py` is refused, the red-run form too; `export GUARD_FAMILY=x && ...` passes. hooks/guard_stream.py `_unwrap_runner` drops the env words before `--`, then `_suite_narrowed` reads a whole-file run. Retire: the env word before a runner counts, with a case for compile-queue and one for red-run in tests/guard/s43885-agent-full-lint.py. Hit by a builder Dec 22, 3 refusals; recorded with guard-outcome.",
+ "source": "Lane session-tags (local_4d0f1382) to triage, 00:50 CST Dec 23.",
+ "updatedAt": "2026-12-23T00:50:42-06:00"
+}
