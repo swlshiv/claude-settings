@@ -39,7 +39,7 @@ import check_record_slugs as records  # noqa: E402  the one home of the record m
 import check_silent_undo as undo  # noqa: E402  the one home of the PR body's key-line reading
 import layout  # noqa: E402  the one home of where the debts folder is
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py; check_record_slugs puts hooks on the path)
-from tree_export import link_dir  # noqa: E402  the one home of a folder link into a temp copy (hooks/tree_export.py)
+from tree_export import link_dir, unlink_dir  # noqa: E402  the one home of a folder link into a temp copy (hooks/tree_export.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py): on Windows PATH's bash can be the WSL launcher
 
 Unknown = records.Unknown  # a git read failed, so the closes are not known
@@ -104,14 +104,18 @@ def scratch(wt, head):
     A tree that cannot be made yields None, and the test is unknown."""
     tmp = tempfile.mkdtemp(prefix="debt-retire-")
     tree = os.path.join(tmp, "tree")
+    links = []
     try:
         made = _nowindow.run(["git", "-C", wt, "worktree", "add", "-q", "--detach", tree, head], capture_output=True).returncode == 0
         if made:
-            link_packages(wt, tree)
+            links = link_packages(wt, tree)
         yield tree if made else None
     finally:
-        _nowindow.run(["git", "-C", wt, "worktree", "remove", "--force", tree], capture_output=True)
-        shutil.rmtree(tmp, ignore_errors=True)
+        # Each link goes first, as a link (link_dir's contract): a recursive delete that met one would empty the installed `node_modules`.
+        # When a link stays, nothing is deleted, so the temp copy stays too.
+        if all([unlink_dir(link) for link in links]):
+            _nowindow.run(["git", "-C", wt, "worktree", "remove", "--force", tree], capture_output=True)
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 def link_packages(wt, tree):
@@ -121,11 +125,13 @@ def link_packages(wt, tree):
     fresh worktree, and the install lives in the checkout it was made from. No other place is read.
     The link is that install's own folder, so a Retire test that writes or deletes inside `node_modules` changes it (repaired by an install;
     decision debt-close-runs-retire). It reads the installed packages, never head's lockfile.
-    A folder neither place has is not linked, so a test that needs it still fails. Best effort: a link that cannot be made leaves the test to run without it."""
+    A folder neither place has is not linked, so a test that needs it still fails. Best effort: a link that cannot be made leaves the test to run without it.
+    Returns the links made, for scratch to remove with unlink_dir."""
     homes = [os.path.abspath(wt)]  # absolute: a relative link target would resolve inside the scratch tree, to itself
     main = installed_checkout(wt)
     if main and main not in homes:
         homes.append(main)
+    made = []
     listed = _nowindow.run(["git", "-C", tree, "ls-files", "-z", "--", "package.json", "*/package.json"], capture_output=True, encoding="utf-8", errors="replace")
     for pkg in listed.stdout.split("\0"):
         rel = os.path.join(os.path.dirname(pkg), "node_modules")
@@ -134,8 +140,10 @@ def link_packages(wt, tree):
         if pkg and src and not os.path.lexists(dst):
             try:
                 link_dir(src, dst)
+                made.append(dst)
             except OSError:
                 pass
+    return made
 
 
 def installed_checkout(wt):
