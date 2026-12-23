@@ -83,7 +83,7 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 # THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; the numbers 4 and 8, owner 23:48 CST Dec 9 2026;
 # decision machine-load-brake). The one home of the CPU limits and of what each caller does when the CPU is over them. Busy is the row
 # `load-per-cpu-<platform>` of hooks/limits.json and Full is the row `load-per-cpu-full-<platform>`; a platform with no row judges no
-# CPU. The reading is the 5-minute load average per CPU on darwin (the 1-minute value is a burst, not a load) and the busy share of CPU
+# CPU. The reading is the 5-minute load average per CPU on darwin and in cloud (the 1-minute value is a burst, not a load) and the busy share of CPU
 # time, 0 to 1, on win32; the row check in hooks/limits.py enforces the win32 unit, and `_cpu_row` still returns None for a win32
 # value above 1 as a backstop. Over is at or above the limit. A
 # caller names itself, and the table holds its word for an over CPU: the callers act on that word and keep no copy of the limits.
