@@ -29,7 +29,7 @@ The check is `owner_wait_lines` in `lint/report_guard.py`, part of the one refus
 
 - the turn holds a failed call, a ToolSearch, a call of a tool whose name shares a word with the sentence, or a read of a rule file;
 - the sentence names a rule or decision id, a check, a route or dated measured cite, or says `unchecked`;
-- the sentence names a stake by word: undone, irreversible, delete, money, spend, pay, cost, login, password, sign in, production, send, message, email, deploy, live or device.
+- the sentence names a stake by word: undone, irreversible, delete, money, spend, pay, cost, login, password, sign in, send, message or email. A deploy or live change is no stake (owner, 2026-12-23 03:50 and 04:01 CST, decision `questions-go-to-owner`).
 
 Each block writes a guard.log `block` line with the id `owner-wait`, apart from the other claims' id (`check_ids` in `lint/report_guard.py`), so a false alarm is claimed with `guard-outcome owner-wait false-alarm --why "<reason>"` and counted at the cull.
 
