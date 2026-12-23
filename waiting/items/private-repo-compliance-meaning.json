@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T23:33:36-06:00",
+  "closed": "2026-12-22T23:35:56-06:00",
   "context": "Goal: every repo, private ones too, gets a merge queue.\nProblem (rule): your words let a private repo run CI only once it is brought to compliance, and only you can say what that means.\nBased on (read): docs/decisions/private-repos-no-ci.md:39 says the words do not define it.\nDeparts from: main leaves it undefined \u2014 either option defines it.\nWaiting on: merge queues for the private repos; the compliance session acts next.",
   "home": "step child-merge-queue-required-check",
   "id": "private-repo-compliance-meaning",
@@ -28,6 +29,8 @@
   "rank": 98,
   "rankWhy": "Private repos get no merge queue until this is defined.",
   "recommended": "a",
+  "replied": "2026-12-22T23:35:56-06:00",
+  "reply": "Filed: you answered in the compliance lane, \"They're in full alignment with claude-settings and pass a strict run of compliance-check and ci-hygiene\".",
   "repo": "swlshiv/claude-settings",
   "short": "Compliance meaning",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "You name each"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What makes a private repo brought to compliance, so it may run CI?",
   "why": "Sessions can finish the queues without waiting on you per repo."
 }

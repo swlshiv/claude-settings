@@ -2886,54 +2886,6 @@
       "title": "Should the plain-diff pane show files Claude just created that git does not track yet?",
       "why": "c shows what was created; pair it with closing the secret filter's known gaps, because it sends more files to Haiku."
     },
-    "private-repo-compliance-meaning": {
-      "added": "2026-12-22T23:33:36-06:00",
-      "context": "Goal: every repo, private ones too, gets a merge queue.\nProblem (rule): your words let a private repo run CI only once it is brought to compliance, and only you can say what that means.\nBased on (read): docs/decisions/private-repos-no-ci.md:39 says the words do not define it.\nDeparts from: main leaves it undefined \u2014 either option defines it.\nWaiting on: merge queues for the private repos; the compliance session acts next.",
-      "home": "step child-merge-queue-required-check",
-      "id": "private-repo-compliance-meaning",
-      "kind": "decision",
-      "n": 1282,
-      "options": [
-        {
-          "gain": "Sessions bring each private repo through on their own.",
-          "how": "A repo counts once its compliance check passes, with the CI and queue items set aside.",
-          "id": "checklist",
-          "key": "a",
-          "label": "A checklist",
-          "lose": "You do not look at each repo."
-        },
-        {
-          "gain": "You choose each one.",
-          "how": "A repo counts only after you name it.",
-          "id": "by-name",
-          "key": "b",
-          "label": "You name each",
-          "lose": "Each repo waits on you."
-        }
-      ],
-      "owner": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",
-      "port": false,
-      "rank": 98,
-      "rankWhy": "Private repos get no merge queue until this is defined.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Compliance meaning",
-      "shown": [
-        {
-          "id": "checklist",
-          "key": "a",
-          "label": "A checklist"
-        },
-        {
-          "id": "by-name",
-          "key": "b",
-          "label": "You name each"
-        }
-      ],
-      "status": "open",
-      "title": "What makes a private repo brought to compliance, so it may run CI?",
-      "why": "Sessions can finish the queues without waiting on you per repo."
-    },
     "question-costs-read-from-code": {
       "added": "2026-12-06T02:29:00-06:00",
       "context": "Goal: you never pick on a code cost nobody read.\nProblem (rule): on question 114 (item 995) option b showed the cost \"one more code path in the guard\" and \"tests and mutants redone\"; nobody had read the code, and main already allowed b (Windows measured it at 01:38 CST). Written rules let such a cost stand, and one existing check did not fire on item 995, so a check or rule change needs your word.\nBased on (read): the form check only confirms Gain and Lose are filled (hooks/question_form.py:203-210); a \"Based on (read)\" line with no file line is already refused (hooks/question_form.py:198-199), yet item 995 stored one; main refuses any filter but a lone tee (hooks/guard_stream.py:621-622); a question passed on in a reply gets only two checks (lint/report_guard.py:3892-3910). Read by the Plan agent and the refuter, not by triage.\nBased on (rule): the style rule says a cost claim with no measure may stand (output-styles/shiv-stylisms.md:92); decision reply-judge-samples-never-refuses is why the reply judge is not changed.\nWhere it went wrong: Windows' mail wrote the cost; the page item carried it; the Mac lane relayed it word for word, reworded it and added its own unmeasured cost; I (triage) repeated it on item 1011 without reading the code.\nDeparts from: main checks only that Gain and Lose lines are filled and that a read line names a file line \u2014 the change makes a code cost, or a claim about main, cite a file line, a test, or say unmeasured.\nWaiting on: nothing is stopped; first act in every option, the Mac lane finds why item 995's write skipped the check at hooks/question_form.py:198-199, with a red test on item 995's real stored text; then it builds your pick, a fresh reviewer reads each check change.",
