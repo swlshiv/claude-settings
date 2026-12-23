@@ -1,1 +1,0 @@
-- comment-only-ready-rows-on-mac: On a comment-only change, job checks-3 skips. The merge tool reads no ready row from a skipped job (merge/merge_host.py, near line 834), so `merge --ready` runs the three checks-3 rows of .github/stamp.json on the Mac. Rare and cheap. Found by round 1 of PR 5541 (six draft lint jobs cut in two). Seen: 2026-12-23 x1
