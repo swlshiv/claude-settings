@@ -145,7 +145,7 @@ def _rb_fast(granted):
     return RB_FAST_PAGE
 
 
-def _rb_scan_path(world, flip):
+def _rb_scan_path(world, flip, open_cost=0.0):
     """agent_transcript_path, counted: each call is one agent file the scan opens. A flip moves pull request 12's head to that sha
     while the scan reads agent files, so the head the scan saw and the head read after it can differ."""
     real_path = own_session.agent_transcript_path
@@ -153,6 +153,7 @@ def _rb_scan_path(world, flip):
     def counting_path(transcript, agent):
         world.events.append("agent")
         world.opened.append(agent)
+        world.clock += open_cost
         if flip is not None:
             world.heads[12] = flip
         return real_path(transcript, agent)
@@ -172,18 +173,23 @@ def _rb_failing_limit(error):
 
 def _rb_run(command, stood=None, transcript=None, spend=0.0, page_only=False, heads=None, flip=None, head_error=None,
             page_spend=None, page_state="current", mark_command=None, enforce=False, hook_start=None, start_clock=0.0,
-            limit_error=None, behind=None):
+            limit_error=None, open_cost=0.0, behind_git=False, behind=None):
     """One judge of a call on a synthetic clock, with the rule the call reaches. page_only judges the page rule alone, the rule
     for a call with no readable transcript. Otherwise the mark rule judges the call alone: with `stood` set, its pass shas are
     those shas; otherwise the real scan reads `transcript`. `spend` is the seconds the transcript read takes on the clock, spent
     before the scan starts, as the read of a slow transcript does. `flip` is the head pull request 12 moves to during the scan.
     enforce: a page read longer than its grant raises the timeout sh() raises past its deadline. hook_start: the guard's load start,
     set on guard_merge as HOOK_START; start_clock: the clock when the judge starts. limit_error: raised by the two budget rows.
-    behind: the ref the merge tool reads as behind, in place of the git read of it."""
+    behind: the ref the merge tool reads as behind, in place of the git read of it.
+    open_cost: the seconds each agent file open spends. behind_git: the fake tool sits in a checkout behind origin/stable, and each
+    git command the behind read starts goes to world.git."""
     if transcript:
         materialize(transcript)  # a lazy fixture is written on first use: before the scan reads it
     world = _RbWorld(page_spend or _rb_fast, page_state=page_state, heads=heads, head_error=head_error, enforce=enforce)
     world.clock = start_clock
+    world.git = []
+    if behind_git:
+        world.tool.__file__ = os.path.join(RB_WHERE, "merge", "merge.py")  # the behind read starts from the loaded tool's folder
     gm = _load_guard_merge()
     real_scan = gm._ready_pass_shas
     real_merge = gm.merge_module() if stood is None else None  # loaded before the patch below
@@ -200,19 +206,102 @@ def _rb_run(command, stood=None, transcript=None, spend=0.0, page_only=False, he
         stack.enter_context(mock.patch.object(gm, "uses_merge_tool", return_value=True))
         stack.enter_context(mock.patch.object(gm, "_ready_pass_shas", scan))
         stack.enter_context(mock.patch.object(gm, "time", world.time, create=True))
-        stack.enter_context(mock.patch.object(own_session, "agent_transcript_path", _rb_scan_path(world, flip)))
+        stack.enter_context(mock.patch.object(own_session, "agent_transcript_path", _rb_scan_path(world, flip, open_cost)))
         if behind is not None:
             stack.enter_context(mock.patch.object(gm, "merge_tool_behind_followed_ref", lambda: behind))
         if hook_start is not None:
             stack.enter_context(mock.patch.object(gm, "HOOK_START", hook_start, create=True))
         if limit_error is not None:
             stack.enter_context(mock.patch.object(_rb_limits, "limit", _rb_failing_limit(limit_error)))
+        if behind_git:
+            import stale_install
+            stack.enter_context(mock.patch.object(stale_install, "_read_hung", False))
+            stack.enter_context(mock.patch.object(stale_install, "load_record", lambda: (None, "no install record")))
+            stack.enter_context(mock.patch.object(stale_install._nowindow, "run", _rb_behind_git(world, stale_install._nowindow.run)))
         if page_only:
             world.page = gm.ready_page_hit("Bash", {}, command, RB_WHERE)
         else:
             transcript_text = transcript if isinstance(transcript, str) and transcript else "a transcript"
             world.mark = _rb_hit(gm.ready_mark_hit("Bash", {}, transcript_text, RB_WHERE, mark_command or command))
     return world
+
+
+def _rb_behind_git(world, real_run):
+    """_nowindow.run for a checkout one commit behind origin/stable: HEAD names "e" * 40, every other ref "f" * 40, and the ancestry
+    read says yes. Each git argv goes to world.git. A program that is not git runs as it did."""
+    def run(args, **kwargs):
+        if args[0] != "git":
+            return real_run(args, **kwargs)
+        world.git.append(list(args))
+        sha = "e" * 40 if "HEAD^{commit}" in args else "f" * 40
+        return _rb_subprocess.CompletedProcess(args, 0, stdout=sha + "\n", stderr="")
+    return run
+
+
+def _rb_both_ready_marks(**options):
+    """(label, world, refusal) for one gh pr ready judged by the page rule and by the mark rule, each on a checkout behind."""
+    for label, rule in (("page read", {"page_only": True}), ("head read", {"stood": {RB_STOOD}})):
+        world = _rb_run("gh pr ready 12", behind_git=True, **rule, **options)
+        hit = world.page if "page_only" in rule else world.mark
+        yield label, world, hit[0] if hit else ""
+
+
+RB_LOW_LEFT = 20.0  # seconds left: some budget, and less than one read under the hang stop needs
+
+
+# A refused mark on a budget too short for one read starts no git read to name a stale merge tool: each such read may wait a whole
+# silence window, past the hook's kill, which lets the mark through.
+def rb_case_short_budget_starts_no_behind_read():
+    needs = _load_guard_merge().ready_start_needs()
+    if needs <= RB_LOW_LEFT:
+        return False, "scope: one read needs %s s, so %s s left is not short" % (needs, RB_LOW_LEFT)
+    for label, world, reason in _rb_both_ready_marks(hook_start=0.0, start_clock=RB_BUDGET - RB_LOW_LEFT):
+        if world.git:
+            return False, "the %s refusal started %d git reads with %s s left, under the %s s one read needs" % (
+                label, len(world.git), RB_LOW_LEFT, needs)
+        if "unknown" not in reason or "read budget of %g s ran out" % RB_BUDGET not in reason:
+            return False, "the %s refusal with %s s left does not read unknown on the budget: %r" % (label, RB_LOW_LEFT, reason[:200])
+    return True, "with %s s left both marks are refused unknown and no git read starts" % RB_LOW_LEFT
+
+
+# The control: with the whole budget left, a read that fails still names the merge tool that is behind.
+def rb_case_full_budget_names_the_behind_tool():
+    for label, world, reason in _rb_both_ready_marks(head_error=RuntimeError("the read failed")):
+        if not world.git or "behind origin/stable" not in reason:
+            return False, "the %s refusal with the budget left does not name the tool behind origin/stable: %d git reads, %r" % (
+                label, len(world.git), reason[:200])
+    return True, "with the budget left both refusals name the tool behind origin/stable"
+
+
+RB_SCAN_STEP = 0.5  # seconds each agent file open spends below: more agents than the budget holds, so the scan itself stops
+RB_MANY_AGENTS = int(RB_BUDGET / RB_SCAN_STEP) + 20
+RB_MANY_PARENT = os.path.join(RPM, "budget-many-agents-parent.jsonl")
+
+
+def _rb_many_build():
+    os.makedirs(RPM, exist_ok=True)
+    rows = _rpm_ready_run("rb-many-ready", _rpm_pass(RB_OLD), RPM_DRAFT_LINE)
+    for n in range(RB_MANY_AGENTS):
+        rows += _rpm_agent_spawn("rb-many-%d" % n, "%016x" % (n + 1), "ready checks")
+    with open(RB_MANY_PARENT, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(rows) + "\n")
+
+
+lazy_fixture([RB_MANY_PARENT], _rb_many_build)
+
+
+# The scan's reserve leaves the head read enough to start: a scan that uses its whole share must not end every mark in a refusal.
+def rb_case_head_read_starts_after_a_scan_that_stops_at_its_reserve():
+    materialize(RB_MANY_PARENT)
+    world = _rb_run("gh pr ready 12", transcript=RB_MANY_PARENT, heads={12: RB_OLD}, open_cost=RB_SCAN_STEP)
+    if not 0 < len(world.opened) < RB_MANY_AGENTS:
+        return False, "scope: the scan opened %d of %d agents, so it did not stop at its reserve" % (len(world.opened), RB_MANY_AGENTS)
+    if "pr" not in world.events:
+        return False, "the head read did not start after the scan stopped with %s s left: %r" % (
+            RB_BUDGET - world.clock, world.mark and world.mark[0][:200])
+    if world.mark is not None:
+        return False, "the pass on the head was refused after the scan stopped: %r" % (world.mark[0][:200],)
+    return True, "the head read started with %s s left after the scan stopped" % (RB_BUDGET - world.clock)
 
 
 # 1. A page read that spends its whole deadline is the call's only head read: the page rule reads the head once, within the budget.
@@ -722,6 +811,9 @@ RB_CHECKS = tuple((RB_PREFIX + label, check) for label, check in (
      rb_case_head_moved_during_scan_is_judged_after_it),
     ("gh pr ready 12 && gh pr ready 13 refuses #12 in both orders, on its own head (mutant kill)",
      rb_case_selector_pass_is_judged_per_pull_request),
+    ("a refusal with under one read of budget left starts no git read for a stale merge tool", rb_case_short_budget_starts_no_behind_read),
+    ("a refusal with the budget left names the merge tool that is behind (control)", rb_case_full_budget_names_the_behind_tool),
+    ("the head read starts after a scan that stops at its reserve", rb_case_head_read_starts_after_a_scan_that_stops_at_its_reserve),
 ))
 RB_FIXTURELESS = (rb_case_unreadable_budget_still_names_the_behind_tool,
                   rb_case_no_read_starts_inside_a_deadline_shorter_than_the_start_rule,
@@ -731,7 +823,8 @@ RB_FIXTURELESS = (rb_case_unreadable_budget_still_names_the_behind_tool,
                   rb_case_mark_with_budget_left_allows_the_pass_on_the_head, rb_case_mark_on_another_pr_is_refused_on_its_own_head,
                   rb_case_mark_on_the_pr_uses_its_own_head, rb_case_text_with_already_loads_no_merge_tool,
                   rb_case_ready_mark_reads_the_head, rb_case_bare_ready_with_no_pass_is_refused,
-                  rb_case_selector_pass_is_judged_per_pull_request)
+                  rb_case_selector_pass_is_judged_per_pull_request, rb_case_short_budget_starts_no_behind_read,
+                  rb_case_full_budget_names_the_behind_tool)
 # Late sections join LOG_CHECKS directly: LOG_CHECKS_EXTRA joined in section 40805, and a later append is in no run.
 for _label, _check in RB_CHECKS:
     LOG_FAMILY[_label] = FAMILY
