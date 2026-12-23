@@ -17064,7 +17064,7 @@ test("hosted writes: a kept send stays when /mail says taken or open, answers an
     assert.ok(await mailAnswered(page, store), `a /mail request got no reply at ${mode}`);
     assert.ok(await answerIs(page, W1, "a"), `${mode} dropped the sent answer`);
     if (mode === "taken") {
-      assert.ok(await holds(page, () => (localStorage.getItem("waiting.sent.repo/acme-widgets") || "").includes('"taken":true')), "the page did not keep that the send is taken");
+      assert.ok(await holds(page, () => (localStorage.getItem("waiting.sent.repo/acme-widgets") || "").includes('"captured":true')), "the page did not keep that the send is taken");
       assert.equal(store.asked.length, 1, "the page asked about a taken send again");
       await reload(page);
       assert.ok(await poll(page), "no poll after the reload");
