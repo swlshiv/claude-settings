@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 951ddb7c13e414fe8c9b25018a0880d1ad3287c7
+Built from commit f98cb4805ea148e3b0e1a0570e99d9af05067256
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -540,7 +540,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-ci-shared-actions` | Draft and queue logic lives in each child repo's `.github/scripts/ci-scope.sh`. | [`docs/debts/child-ci-shared-actions.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ci-shared-actions.md) |
 | `child-old-copied-tools` | The compliance list of 2026-12-21 19:57 CST shows 4 repos that carry copies of shared tools, and the copies are at old versions. | [`docs/debts/child-old-copied-tools.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-old-copied-tools.md) |
 | `child-repos-unrolled` | Some child repos do not yet follow the shared processes. | [`docs/debts/child-repos-unrolled.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-repos-unrolled.md) |
-| `children-list-stale` | `docs/children.txt` still lists `swlshiv/q_max`, dated 2026-09-29. | [`docs/debts/children-list-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/children-list-stale.md) |
 | `ci-hygiene-snippet-no-push-base` | The push snippet in `skills/ci-hygiene/snippets.md` (section 20) runs the push-skip action but never reads its `base=` output or passes it to the scope step. | [`docs/debts/ci-hygiene-snippet-no-push-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-hygiene-snippet-no-push-base.md) |
 | `ci-job-pass-cache-ignores-index` | The pass cache key in the CI job runner `bin/ci-job` is `tree_key`, a `git add -A` on a temp copy of the index. | [`docs/debts/ci-job-pass-cache-ignores-index.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-pass-cache-ignores-index.md) |
 | `ci-job-writes-pip-cache` | A full run of `lint/test_ci_job.py` rewrites an entry in `~/.cache/pip/http-v2`. | [`docs/debts/ci-job-writes-pip-cache.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-writes-pip-cache.md) |
