@@ -1,12 +1,13 @@
 # Concept: ci
 
-Built from commit 738c52521cccb2468ec84dbf98e54877f89bc6ea
+Built from commit bb6f4a844504d36deb8e17aa9e44a97b35e4ecc1
 
 CI covers the CI jobs themselves: which jobs exist and where they run, what scope they run in (draft skip, push skip, touched tests, once per batch), their time caps and hang stops, CI speed and runner cost, and the shared CI actions and templates. Merge gates, session CI waits and pin policy are on other pages. Each ruling or record that governs that work is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
 ## Members
 
 - record: ci-job-caps
+- record: child-ci-split
 - record: ci-job-names
 - record: ci-speed-no-time-targets
 - record: ci-step2-bar
@@ -70,7 +71,7 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 <!-- concept-rulings:begin -->
 Built from store commit 36889d5d7dda4140709927923329fdf97bc8007a
 
-Built from records commit 738c52521cccb2468ec84dbf98e54877f89bc6ea
+Built from records commit bb6f4a844504d36deb8e17aa9e44a97b35e4ecc1
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T11:57:48-06:00: `"note that while both can run in parallel is what immapproving im not saying to do these runs that often anywyas remember how i say tjese checks need to ofcur more effectively its aprt of our larger ci plans"` — store own-724-a-qmax-test-beside-checks, step tci-11-qmax-shards
@@ -106,6 +107,7 @@ Built from records commit 738c52521cccb2468ec84dbf98e54877f89bc6ea
 - waiting/answers/pick-tiny-job-floor.json; outbox old line 954, 2026-11-12T15:26:23-06:00, store text: Owner page save, 15:26 CST Nov 12, item 587 (pick-tiny-job-floor), pick a: the floor on a tiny job's time limit is the median of all computed limits, not a fixed number. — store tiny-job-floor-is-median, step time-limits-end-hangs-only
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 31, 2026-11-12T14:19:00-06:00, store text: R58, 14:19 CST (plan 0a36899): batch macOS jobs on his MacBook (label claude-settings-mac, GitHub fallback, no fork PR); drafts skip macOS while a batch runs. Home: decision no-merge-during-batch-ci; step ci-batch-mac-runner. — store ow-31-q-max-past-rates-a
 - record, 2026-11-01: Each CI job's cap leaves its slowest run under 80%, ruling text: `Owner, 2026-11-01 18:44 CST: each owner repo raises its job caps generously, as a stopgap, until its time-pinned tests are gone.` — ci-job-caps, no step
+- record, 2026-12-23: A child repo splits its CI the way claude-settings does, ruling text: `Owner, 2026-12-23 01:56 CST, relayed: he typed it in the test-map lane, quoting that lane's line "changing what draft runs run,":…` — child-ci-split, no step
 - record, no date: A CI job carries a name that says what it tests, ruling text: `` Owner, 23:53 CST Dec 13, 2026, relayed in the brief of lane `clear-job-names`:… `` — ci-job-names, no step
 - record, 2026-11-13: CI speed is express: the suites bend, not the wait, ruling text: `Owner, 2026-11-13 11:34 CST and 11:36 CST, relayed by runner 10, the session that audited the merge path ("the suites bend, not the wait"; finding 2 of its blin…` — ci-speed-no-time-targets, no step
 - record, 2026-10-28: Step 2 is judged by the real bugs it lets through, ruling text: `Owner, 2026-10-28 13:40 CDT (waiting page item 34, pick b), roadmap step c95, step 2: count the real Windows or Mac bugs that reach main, and weigh that count a…` — ci-step2-bar, no step
