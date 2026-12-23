@@ -172,15 +172,6 @@
       "n": 1085,
       "note": "i need a plan on this"
     },
-    "who-rebuilds-the-view-file": {
-      "at": "2026-12-12T02:47:43.784Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "who-rebuilds-the-view-file",
-      "label": "comment",
-      "n": 1144,
-      "note": "checked closed/open/draft prs (all of them)"
-    },
     "worker-hand-acts": {
       "at": "2026-12-11T23:22:36.554Z",
       "item": "worker-hand-acts",
@@ -1080,54 +1071,6 @@
       "title": "Do you sign the plan for the CI alarm on main, and which way for runs with no merge behind them?",
       "why": "The lane's pick: it is your own ruling that the coordinator hears of a red run no merge caused."
     },
-    "clear-archived-answers": {
-      "added": "2026-12-22T16:49:48-06:00",
-      "context": "Goal: the page stays small and nothing you answered is lost.\nProblem (cannot undo): may 338 saved answers be deleted from the page, since a deletion there cannot be undone?\nBased on (measured): all 418 saved answers on the page match their copy on the record branch, checked today.\nBased on (ruling): your Nov 15 word that saved data may leave the page once its copy is kept on the record branch (own-archive-off-page), may be stale: you asked it as a question, so nothing was deleted.\nDeparts from: main keeps the answers of closed cards on the page \u2014 option a deletes them.\nWaiting on: nothing stopped; the triage session acts next.",
-      "home": "step status-page-size-cap",
-      "id": "clear-archived-answers",
-      "kind": "decision",
-      "n": 1274,
-      "options": [
-        {
-          "gain": "The page holds only what still matters.",
-          "how": "The page's saved answers for 338 closed cards with no lane are deleted.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Those answers leave the page for good, and git's history becomes their only record."
-        },
-        {
-          "gain": "Nothing is deleted.",
-          "how": "Every saved answer stays on the page.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "The page keeps growing."
-        }
-      ],
-      "owner": "local_0103ac24-c4b3-41b1-a738-dbeed00fec6b",
-      "port": false,
-      "rank": 94,
-      "rankWhy": "Nothing is stopped on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Clear old answers",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May the 338 saved answers of closed cards be deleted from the page?",
-      "why": "The copies are checked, and the other 80 answers stay."
-    },
     "click-four-windows-lane-cards": {
       "added": "2026-12-11T20:29:25-06:00",
       "context": "Goal: Four Windows lanes start the work their cards describe.\nProblem (goal): four lane cards (task_bbfeb790, task_8bd69c8d, task_ccf8aa9e, task_3d721975) each wait for your click, and no lane can start one from a mail turn.\nBased on (notes): the Windows session reports all four still waiting at 20:25 CST Dec 11; I did not read the cards.\nDeparts from: main shows the four cards waiting \u2014 you click each one in the Windows app and its lane starts.\nWaiting on: four Windows lanes wait for your clicks; nothing else is stopped.",
@@ -1837,7 +1780,7 @@
     },
     "grants-limits-batch-3": {
       "added": "2026-12-23T01:14:53-06:00",
-      "context": "Goal: every grant and limit is one you have said yes to.\nProblem (rule): should these ten stay, since none has had your say?\nBased on (assumed): an audit sorted them against main, from the grants-list session's report.\nGrants: a computer session may set the main ruleset, remove old protection and delete a kept branch; delete a branch once its tip is archived or merged; lease-push its own branch.\nLimits: no destructive git; no killing another's process; no ruleset on stable yet; no GitHub pull request labels until you open that; the 15 old drafts are tagged, not closed; no override lifts the hard safety fences; override and model grants come only from your typed words or a full quote.\nDeparts from: the ten on main \u2014 option b changes or drops the ones you name.\nWaiting on: the grants interview; the grants-list session acts next.",
+      "context": "Goal: every grant and limit is one you have said yes to.\nProblem (rule): should these ten stay, since none has had your say?\nBased on (assumed): an audit sorted them against main, from the grants-list session's report.\nBased on (ruling): claude-md/grant-acts-the-cloud-refuses (2026-10-30 16:20), may be stale: the computer-session grants rest on it and it has changed since it was first given.\nBased on (ruling): claude-md/grant-relayed-yes (2026-11-07 13:10), may be stale: it says how a relayed yes counts, and you have not been asked whether to keep the grant that now rests on a full quote.\nGrants: a computer session may set the main ruleset, remove old protection and delete a kept branch; delete a branch once its tip is archived or merged; lease-push its own branch.\nLimits: no destructive git; no killing another's process; no ruleset on stable yet; no GitHub pull request labels until you open that; the 15 old drafts are tagged, not closed; no override lifts the hard safety fences; override and model grants come only from your typed words or a full quote.\nDeparts from: the ten on main \u2014 option b changes or drops the ones you name.\nWaiting on: the grants interview; the grants-list session acts next.",
       "home": "step grants-list-rulings-dec21",
       "id": "grants-limits-batch-3",
       "kind": "decision",
@@ -4096,72 +4039,6 @@
       "title": "Add a second alarm for an answer whose notice never went out?",
       "why": "The first check covers the normal case, and the second one costs a step on every build."
     },
-    "who-rebuilds-the-view-file": {
-      "added": "2026-12-11T15:31:57-06:00",
-      "context": "Goal: the file is fresh when you open the page, at no standing cost.\nProblem (rule): a CI job on every record commit is a new watcher; the page writer already runs each turn.\nBased on (ruling): CLAUDE.md: tracking that we build reads on demand inside a process already running.\nDeparts from: main \u2014 adds a rebuild of the phone page's view file, by the page writer in option a or by a new CI job in option b.\nWaiting on: nothing; the lane builds slice 2 on your pick.",
-      "earlier": [
-        {
-          "replied": "2026-12-11T19:39:00-06:00",
-          "reply": "I found no record that option A, the page writer rebuilding the file in its own turn, was ever tried and dropped for load. The view file is new in slice 2 of the phone page; the permission to build slice 2 lists it as new work. I searched the rulings, the step notes and the page items on the record branch. I did not search old session transcripts or the code, so an earlier try that left no record would not show. The item's own comparison is about cost, not a past failure: option A adds no new running process and the file may lag until the writer's next turn; option B adds a new job on many commits a day, with a race when two commits land together. Whether rebuilding the file would slow the page writer is unmeasured. The card stays open."
-        },
-        {
-          "replied": "2026-12-11T20:51:29-06:00",
-          "reply": "You asked me to check closed, open and draft pull requests, all of them. Done at 20:51 CST Dec 11 (a read-only scan by a subagent; GitHub read): 210 pull requests across ten searches, 116 merged, 70 closed without merging, 24 open (142 of the 210 are drafts). Result: no earlier try of option A (the page writer rebuilds the view file in its own turn) was dropped, and nothing in the history proposes a CI job for the view file. Option A is the work in progress: draft pull request 4668 (made about 01:52 UTC Dec 12) builds the view file in the same commit as the page-copy export, with no new CI job beyond 4 lines that run its test. Pull request 4598 (merged) already wrote the same plan into the decision about moving the page off Claude artifacts: the store writer writes the view file in the same commit as the write it reflects. So option A matches what the lane is already building, and option B has no support in the history. One part I did not read: which code calls the export (inferred from two older pull requests that the page writer runs it). The card stays open for your pick."
-        }
-      ],
-      "home": "step page-moves-off-artifacts",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-12T02:47:43.784Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "checked closed/open/draft prs (all of them)"
-      },
-      "n": 1144,
-      "options": [
-        {
-          "gain": "No new running process.",
-          "how": "No new job.",
-          "id": "the-page-writer",
-          "key": "a",
-          "label": "The page writer rebuilds and commits it in its own turn",
-          "lose": "An item added outside a writer turn shows at the next turn."
-        },
-        {
-          "gain": "Always fresh.",
-          "how": "A new job.",
-          "id": "a-ci-job",
-          "key": "b",
-          "label": "A CI job rebuilds it on every record-branch commit",
-          "lose": "A new job on many commits a day, plus a race when two land together."
-        }
-      ],
-      "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
-      "port": false,
-      "rank": 87,
-      "rankWhy": "Nothing is stopped; the lane builds slice 2 on your pick.",
-      "recommended": "a",
-      "ref": "step page-moves-off-artifacts (lane off-artifacts, slice 2)",
-      "replied": "2026-12-11T21:06:30-06:00",
-      "reply": "Option A is what the lane is already building, and nothing in the history supports option B. I read 210 pull requests (20:51 CST Dec 11): no earlier try of A was dropped, and none proposes a CI job. A draft pull request already builds the view file with the page-copy export. Not read: which code calls the export. Your pick is still needed.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Who rebuilds the view fi",
-      "shown": [
-        {
-          "id": "the-page-writer",
-          "key": "a",
-          "label": "The page writer rebuilds and commits it in its own turn"
-        },
-        {
-          "id": "a-ci-job",
-          "key": "b",
-          "label": "A CI job rebuilds it on every record-branch commit"
-        }
-      ],
-      "status": "open",
-      "title": "Who rebuilds the phone page's view file: the page writer or a CI job?",
-      "why": "The lane's pick: no new running process."
-    },
     "worker-hand-acts": {
       "added": "2026-12-10T21:44:39-06:00",
       "context": "Why yours: checked 21:50 CST Dec 10 on this Mac: no Cloudflare login (no wrangler folder, no Cloudflare variable set), no wrangler installed, and the gh login cannot act as a GitHub App (it gets 401 on the App call); a key and a login that must stay yours are yours to make. (measured 2026-12-10, ls of the wrangler folders failed, no CLOUDFLARE variable set, gh api /app answered 401)\nThese are your own acts for the Worker deploy, in order. None is needed today: they matter only once you have granted the deploy and slice 2 is merged. The lane will put the exact command for each in this item when it is time. The lane can do none of them: each uses your logins or makes a secret that must stay yours.",
@@ -4289,9 +4166,6 @@
     },
     "unsent-notice-alarm": {
       "filed": "2026-12-11T17:31:49-06:00"
-    },
-    "who-rebuilds-the-view-file": {
-      "filed": "2026-12-11T21:06:30-06:00"
     },
     "worker-hand-acts": {
       "filed": "2026-12-11T17:31:49-06:00",

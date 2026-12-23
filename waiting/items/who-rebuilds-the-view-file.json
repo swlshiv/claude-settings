@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T15:31:57-06:00",
+  "closed": "2026-12-23T01:28:55-06:00",
   "context": "Goal: the file is fresh when you open the page, at no standing cost.\nProblem (rule): a CI job on every record commit is a new watcher; the page writer already runs each turn.\nBased on (ruling): CLAUDE.md: tracking that we build reads on demand inside a process already running.\nDeparts from: main \u2014 adds a rebuild of the phone page's view file, by the page writer in option a or by a new CI job in option b.\nWaiting on: nothing; the lane builds slice 2 on your pick.",
   "earlier": [
     {
@@ -44,8 +45,8 @@
   "rankWhy": "Nothing is stopped; the lane builds slice 2 on your pick.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (lane off-artifacts, slice 2)",
-  "replied": "2026-12-11T21:06:30-06:00",
-  "reply": "Option A is what the lane is already building, and nothing in the history supports option B. I read 210 pull requests (20:51 CST Dec 11): no earlier try of A was dropped, and none proposes a CI job. A draft pull request already builds the view file with the page-copy export. Not read: which code calls the export. Your pick is still needed.",
+  "replied": "2026-12-23T01:28:55-06:00",
+  "reply": "Closed: the code already answers this. The export writes the view file in its own commit, merged in PR 4668 on Dec 22, so no separate job rebuilds it. Say so if you want a different one.",
   "repo": "swlshiv/claude-settings",
   "short": "Who rebuilds the view fi",
   "shown": [
@@ -60,7 +61,7 @@
       "label": "A CI job rebuilds it on every record-branch commit"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Who rebuilds the phone page's view file: the page writer or a CI job?",
   "why": "The lane's pick: no new running process."
 }
