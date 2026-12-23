@@ -439,8 +439,21 @@ class SessionStartSelfLineTests(SessionStartAgentWorktreeNoticeTests):
                 found = [line for line in lines if line.startswith("your own session:")]
                 self.assertEqual(len(found), 1, "not printed once: %r" % lines)
                 self.assertIn('session_id "self"', found[0])
-                self.assertIn("get_session takes no session_id", found[0])
+                self.assertIn("pass get_session no session_id", found[0])
                 self.assertEqual(self.last_stderr, "")
+
+    @unittest.skipIf(os.name == "nt", "the PATH without git is built from symlinks")
+    def test_a_machine_without_git_still_gets_the_self_line(self):
+        tools = os.path.join(self.root, "no-git-path")
+        os.makedirs(tools)
+        for tool in ("sh", "cat", "sed", "head", "dirname", "basename", "readlink"):
+            os.symlink(shutil.which(tool), os.path.join(tools, tool))
+        argv, env, payload, where = self.hook_launch()
+        env["PATH"] = tools
+        answer = subprocess.run(argv, input=payload, capture_output=True, text=True, env=env, cwd=where, timeout=120)
+        self.assertEqual((answer.returncode, answer.stderr), (0, ""))
+        lines = answer.stdout.splitlines()
+        self.assertEqual([line.split(":")[0] for line in lines], ["your own session"], lines)
 
 
 class SessionStartSessionHomeTests(SessionStartAgentWorktreeNoticeTests):

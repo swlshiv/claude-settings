@@ -59,7 +59,7 @@ tier_line() {
 # the tier line's condition can drop it. No raw id: the payload's session_id is not shown to be the desktop's id.
 # Cost: one builtin printf per start; no process, no file.
 self_line() {
-  printf '%s\n' 'your own session: in the desktop app, get_session, set_session_title and archive_session take session_id "self"; in a cloud session, get_session takes no session_id. send_message never takes "self". Never type your own id by hand.'
+  printf '%s\n' 'your own session: in the desktop app, get_session, set_session_title and archive_session take session_id "self"; in a cloud session, pass get_session no session_id for your own record. send_message never takes "self". Copy your own id from get_session, never from memory.'
 }
 
 command -v git >/dev/null 2>&1 || { tier_line; self_line; exit 0; }
