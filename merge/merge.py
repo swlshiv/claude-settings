@@ -3934,7 +3934,6 @@ ready_load_word = _rp.ready_load_word
 ready_busy_text = _rp.ready_busy_text
 records_body_covered = _rp.records_body_covered
 draft_ready_read = _rp.draft_ready_read
-draft_ready_covered = _rp.draft_ready_covered
 head_has_draft_workflow = _rp.head_has_draft_workflow
 closes_a_debt = _rp.closes_a_debt
 queue_judges_close = _rp.queue_judges_close

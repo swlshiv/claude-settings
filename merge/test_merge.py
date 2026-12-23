@@ -15868,7 +15868,7 @@ def unit_failed_line(name):
     return f"FAIL: {name} (merge.test_merge.TouchesRead.{name})"
 
 
-READY_SHA = "e" * 40  # the head the draft_ready_rows and draft_ready_covered cases read
+READY_SHA = "e" * 40  # the head the draft_ready_rows and draft_ready_read cases read
 
 class ReadyRunsHost(merge.Host):
     """The real Host with the reads the ready rows make scripted: `runs` answers the workflow runs of a head (`runs_of`: sha -> runs),

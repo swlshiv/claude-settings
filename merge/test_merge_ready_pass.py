@@ -449,7 +449,7 @@ class ReadyChecksRun(unittest.TestCase):
         return calls
 
     def checks_run(self, checks, events=None, head=None, workflows=None, covered=None, part=None, closes=None):
-        """Runs run_ready_checks as ci_job_calls does, with `covered` as its draft-run rows (draft_ready_covered's shape).
+        """Runs run_ready_checks as ci_job_calls does, with `covered` as its draft-run rows (the `covered` half of draft_ready_read).
         -> (the argv of each ci-job call, the text of a refusal or None). A refusal is the answer, never an error with a traceback.
         What run_ready_checks prints is kept in self.printed. `closes`, when given, makes it the pre-ready run (`pre`) of a head that
         closes a debt (True) or none (False): the debt read answers it, the clash read passes, and the debt-close lint adds
@@ -1423,7 +1423,7 @@ class DraftReady(tm.DraftReady):
             raise merge.Stop("the workflow runs of the head could not be read")
         self.assert_idle_mac_runs_the_row_and_marks_ready(read)
 
-    def test_a_red_check_with_an_unfinished_checks_run_refuses_as_red_not_as_waiting(self):  # control: the red gate comes before any wait
+    def test_a_red_check_with_an_unfinished_checks_run_refuses_as_red_not_as_waiting(self):  # control: a red head refuses before any wait
         self.host.state = "red: checks FAILURE"
         rc, out, ran, waits, opened = self.idle_with_unfinished_checks_run("completed")
         self.assertIn("has a red check", out, "a red check with the checks run unfinished was not refused as red: %s" % out)
@@ -2276,7 +2276,7 @@ class DraftReady(tm.DraftReady):
 
 
 class DraftReadyCovered(unittest.TestCase):
-    """merge.draft_ready_covered asks the host for the ready rows of the head, never for the records row (DRAFT_READY_NOT_READ). A read that
+    """merge.draft_ready_read asks the host for the ready rows of the head, never for the records row (DRAFT_READY_NOT_READ). A read that
     stops gives no row, and the run says that each row runs here."""
 
     def test_the_records_row_is_never_asked_of_the_draft_run(self):
@@ -2285,7 +2285,7 @@ class DraftReadyCovered(unittest.TestCase):
         def read(sha, groups):
             asked.extend(bare for group in groups.values() for _, bare in group)
             return {declared: ("pass", "https://x/2") for group in groups.values() for declared, _ in group}  # a host answers only the rows it is asked
-        got = merge.draft_ready_covered(unittest.mock.Mock(draft_ready_rows=read), {"head": READY_SHA}, [merge.RECORDS_STEP, "check invariants"])
+        got = merge.draft_ready_read(unittest.mock.Mock(draft_ready_rows=read), {"head": READY_SHA}, [merge.RECORDS_STEP, "check invariants"])[0]
         self.assertNotIn(merge.RECORDS_STEP, asked, "the draft run was asked for the records row, which reads the PR body: %r" % (asked,))
         self.assertEqual(got, {"check invariants": ("pass", "https://x/2")}, "the covered rows named the records row or lost the other: %r" % (got,))
 
@@ -2294,7 +2294,7 @@ class DraftReadyCovered(unittest.TestCase):
             raise merge.Stop("the workflow runs of the head could not be read")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            got = merge.draft_ready_covered(unittest.mock.Mock(draft_ready_rows=read), {"head": READY_SHA}, ["check invariants"])
+            got = merge.draft_ready_read(unittest.mock.Mock(draft_ready_rows=read), {"head": READY_SHA}, ["check invariants"])[0]
         self.assertEqual(got, {}, "a read that stopped left rows covered: %r" % (got,))
         self.assertIn("were not read from the draft run", out.getvalue(), "the stopped read was not named: %r" % out.getvalue())
 

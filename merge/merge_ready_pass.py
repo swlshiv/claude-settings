@@ -339,7 +339,7 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     `body`: the pull request's body for a run with no `pre` (pre_ready_rows). `part` is pre_ready_rows': "checks" or "debt" prints no pass line, and the caller says the returned line once every part it runs has passed. -> the pass line, which a run with no `part` has said.
     A FAIL is a LintFail, with the step lines and the log; an unknown is a plain Stop.
     `pre` is (root, host, info) for the pre-ready run: it reads the open-PR clash first (pre_ready_rows), then the debt-close lint, and any of them that is not a pass refuses the same way.
-    `covered` is {declared row: (verdict, link)} of the rows the draft run on GitHub already ran on this head (draft_ready_covered). A "pass" or "skip" row there is not run again; a "fail" row refuses, as a failed local row does,
+    `covered` is {declared row: (verdict, link)} of the rows the draft run on GitHub already ran on this head (draft_ready_read). A "pass" or "skip" row there is not run again; a "fail" row refuses, as a failed local row does,
     before any local run. The pass line still names every row of `checks`, and counts a covered skip. Every other row runs here, as when `covered` is empty.
     A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal.
     The first act is the disk floor (refuse_full_disk: a full disk refuses before the wait and before any ci-job run; owner, 22:58 CST Dec 6 2026), then the CPU wait (guard_load_brake.wait_for_cpu, caller `ready-checks`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"): no local test run starts while the CPU is over the brake's limit.
@@ -522,10 +522,6 @@ def draft_ready_read(host, info, checks):
             covered[row] = body_row
     return covered, unfinished
 
-def draft_ready_covered(host, info, checks):
-    """-> the `covered` half of draft_ready_read."""
-    return draft_ready_read(host, info, checks)[0]
-
 def head_has_draft_workflow(root, head):
     """True when the head's tree holds the draft workflow (Host.DRAFT_WORKFLOW), False when it does not. A read that fails or times out raises UnknownStop: a repo that may have the workflow is
     not read as one without it."""
@@ -667,8 +663,8 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
         read_rows = draft_ready_read(host, info, checks)
         if read_rows[1]:  # an unfinished run refuses at once: the lane is free, and no poll reads GitHub again. A head with no `checks` run at all is not this: its rows run here
             text = (READY_BUSY_UNFINISHED_FMT.format(sha=info["head"][:9], busy=ready_busy_text(load), n=n) if load.word == "ci" else  # an unread load has no number for ready_busy_text
-                    f"merge: the `checks` run of the draft on {info['head'][:9]} is not finished, so #{n} stays a draft and nothing was pushed. GitHub runs the ready rows now: "
-                    "run this again when the run ends (no tree and no ci-job run started here).")
+                    f"merge: the `checks` run of the draft on {info['head'][:9]} is not finished, so #{n} stays a draft and nothing was pushed. Run this again when it ends: "
+                    "a ready row the run did not cover runs here then (no tree and no ci-job run started here).")
             raise _m.Stop(f"{text} {READY_CHECKS_CITE}")
     sent = False  # this run pushed a page commit
     if not default:
