@@ -47,9 +47,9 @@ The picks inside those rulings are not the owner's words:
 ## Child repos
 
 - Each child is to call `actions/pages`. The files each child needs are: the tracked copy of the page deleted, the page listed in `.gitignore`, a workflow that calls the action, and `pages` in `keepBranches` and `ignoreChecks` of `.github/stamp.json`. A checkout with no `settings.json` gets the records page alone, with no catalog (the lane's pick, not the owner's words).
-- Session pick, not the owner's ruling, 2026-12-22 23:41 CST, under rule `parallelism-keep-going`, after a refuter agreed: land slice F's records part without waiting for the child repos that still track the page (banchi, q_max). The guard removals ship in the same change as the merge-tool removals.
+- Session pick, not the owner's ruling, 2026-12-22 23:41 CST, under rule `parallelism-keep-going`, after a refuter agreed: land slice F's records part without waiting for the child repos that still tracked the page then (banchi, q_max). The guard removals ship in the same change as the merge-tool removals.
 - Cost of that pick: such a repo gets no page rebuild until its own removal PR merges. Its docs check can go red when a listed record is deleted or renamed. The hand fix is to run the generator, or to drop the dead row.
-- Calls the action (2026-12-23): degen, joyous, home, mailaudit, ios-adblock. Still owed: banchi and q_max. frag-head-beta keeps no records, so it needs none.
+- Calls the action (2026-12-23): degen, joyous, home, mailaudit, ios-adblock, banchi. Still owed: q_max. frag-head-beta keeps no records, so it needs none.
 
 ## Reason
 
