@@ -39,7 +39,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 CHECK_REL = "lint/check_standin_signatures.py"
 CHECK = os.path.join(ROOT, "lint", "check_standin_signatures.py")
 REAL_PRODUCT = os.path.join(ROOT, "merge", "merge.py")
-REAL_TESTS = os.path.join(ROOT, "merge", "test_merge.py")
+REAL_TESTS = tuple(os.path.join(ROOT, "merge", name) for name in ("test_merge.py", "test_merge_lock.py"))
 SITES = 60
 BAD_SITE = 37
 RUN_FOLDER = None  # made in setUpModule, so an import leaks no folder
@@ -192,11 +192,13 @@ class ControlTests(unittest.TestCase):
         fixture_sh = defs_named(ast.parse(PRODUCT_STDOUT), "sh")[0]
         self.assertEqual(params(fixture_sh)[:4], params(real_sh[0])[:4],
                          "the fixture sh must take merge/merge.py's first four parameters, in order")
-        with open(REAL_TESTS, encoding="utf-8") as f:
-            real_stubs = [params(fn)[:4] for fn in defs_named(ast.parse(f.read()), "fake_sh")]
+        real_stubs = []
+        for path in REAL_TESTS:
+            with open(path, encoding="utf-8") as f:
+                real_stubs += [params(fn)[:4] for fn in defs_named(ast.parse(f.read()), "fake_sh")]
         stand_in = defs_named(ast.parse(single_patch(BROKEN_DEF)), "fake_sh")[0]
         self.assertIn(params(stand_in)[:4], real_stubs,
-                      "the fixture stand-in should take the same four parameters as a fake_sh in merge/test_merge.py")
+                      "the fixture stand-in should take the same four parameters as a fake_sh in merge/test_merge.py or merge/test_merge_lock.py")
         self.assertIn("stdout_only", keyword_names(PRODUCT_STDOUT),
                       "the fixture product must pass stdout_only= at a call site, as head() does")
         self.assertNotIn("stdout_only", params(stand_in),

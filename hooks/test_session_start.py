@@ -192,6 +192,8 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         else:
             for name in ("layout.py", "layout.json"):
                 shutil.copy(os.path.join(HERE, "..", "lint", name), os.path.join(pointer, "lint", name))
+            os.makedirs(os.path.join(pointer, "hooks"), exist_ok=True)  # layout.py switches its streams through it in its main block
+            shutil.copy(os.path.join(HERE, "utf8_streams.py"), os.path.join(pointer, "hooks", "utf8_streams.py"))
         if layout_json is not None:
             with open(os.path.join(pointer, "lint", "layout.json"), "w", encoding="utf-8") as handle:
                 handle.write(layout_json)
@@ -3597,6 +3599,7 @@ class SessionStartRulingLinesTests(SessionStartAgentWorktreeNoticeTests):
         # lint/_transcript.py loads hooks/shared_names.py by path; without it an import warns on stderr.
         os.makedirs(os.path.join(clone, "hooks"))
         shutil.copy(os.path.join(HERE, "shared_names.py"), os.path.join(clone, "hooks"))
+        shutil.copy(os.path.join(HERE, "utf8_streams.py"), os.path.join(clone, "hooks"))  # the lint tools it runs switch their streams through it in their main block
         vcs(clone, "add", "-A")
         vcs(clone, "commit", "-q", "-m", "claude-settings clone")
         fixture.point_ref(clone, fixture.STORE_REF, store, self.root)

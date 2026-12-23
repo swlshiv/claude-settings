@@ -271,6 +271,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
+    utf8_streams.force_utf8_streams()
     try:
         with git_reads.reads_bounded():  # the total-time cap on each read, which this hook's budget is sized on
             main()
