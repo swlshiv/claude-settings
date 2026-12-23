@@ -355,14 +355,26 @@ def output_file(base, job_id, idle):
 REMOTE_ENV = "CLAUDE_CODE_REMOTE"  # guard_core.is_cloud() reads this: exactly "true" in a cloud session
 
 
+# Runs the Stop mode of the module with git_reads.silence_window, the hook's silence window, cut to argv[2] seconds.
+WINDOW_DRIVER = """import os, runpy, sys
+mod, window = sys.argv[1], float(sys.argv[2])
+sys.path.insert(0, os.path.dirname(os.path.abspath(mod)))
+import git_reads
+git_reads.silence_window = lambda: window
+sys.argv = [mod, "--stop"]
+runpy.run_path(mod, run_name="__main__")
+"""
+
+
 def run_stop(transcript_path, base=None, stop_hook_active=False, quiet=None, stdin=None, nt=False,
-             module=None, now=None, path_first=None, long=None, remote=None):
+             module=None, now=None, path_first=None, long=None, remote=None, window=None):
     """Run the Stop mode the way the Stop hook does. Return (rc, stdout, stderr). module, when
     given, is the script run in place of MODULE. now, when given, is the clock of this Stop (epoch
     seconds), so a case can run an earlier Stop than the others. path_first, when given, is a folder put
     first on PATH, so a stub of lsof or ps in it runs in place of the tool. long, when given, is
     STALL_WATCH_LONG: the age in seconds at which a background agent blocks the Stop. remote, when given,
-    sets CLAUDE_CODE_REMOTE to "true" (True) or removes it (False); left None, the caller's env stands."""
+    sets CLAUDE_CODE_REMOTE to "true" (True) or removes it (False); left None, the caller's env stands. window,
+    when given, is the silence window in seconds, in place of the hook's."""
     mod = module or MODULE
     if not os.path.isfile(mod):
         raise Fail(f"{mod} is missing")
@@ -388,6 +400,8 @@ def run_stop(transcript_path, base=None, stop_hook_active=False, quiet=None, std
                    "transcript_path": transcript_path, "stop_hook_active": stop_hook_active}
         stdin = json.dumps(payload).encode("utf-8")
     argv = [PY, "-c", NT_DRIVER, mod] if nt else [PY, mod, "--stop"]
+    if window is not None:
+        argv = [PY, "-c", WINDOW_DRIVER, mod, str(window)]
     proc = subprocess.run(argv, input=stdin, capture_output=True, env=env, timeout=20)
     return proc.returncode, proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace")
 
@@ -3970,23 +3984,25 @@ def CI48_check_reads_only_the_transcript():
 
 @case
 def stalled_lsof_does_not_hang_stop():
-    """S21c. a lsof that never answers (a stub that sleeps 30 s) does not hang Stop: a quiet job is still listed
-    once, the stub was reached, and the Stop ends inside the hook timeout"""
+    """S21c. a lsof that stays silent past the silence window (cut to 2 s; the stub sleeps 15 s) is stopped: the stub
+    never gets to its end, a quiet job is still listed once, the stub was reached, and the Stop ends inside the
+    hook timeout"""
     if os.name != "posix" or not shutil.which("sh"):
         raise Skip("needs sh for the lsof stub, which this host lacks")
     base, bindir = new_dir(), new_dir()
     log = os.path.join(bindir, "calls.log")
     output_file(base, "bstalllsof600", 600)
-    stub_tool(bindir, "lsof", "exec sleep 30", log)
+    stub_tool(bindir, "lsof", "sleep 15 && echo lsof-finished >> %s" % shlex.quote(log), log)
     recs = moved("bstalllsof600")
     start = time.monotonic()
-    rc, out, err = run_stop(transcript(recs), base, path_first=bindir)
+    rc, out, err = run_stop(transcript(recs), base, path_first=bindir, window=2)
     elapsed = time.monotonic() - start
     problems = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
     msg = system_message(out, problems)
     calls = stub_calls(log)
     if "lsof" not in calls:  # the scope first: a stub that PATH never reached proves nothing
         return problems + [f"the lsof stub was not reached (stubs that ran: {calls})"]
+    problems += expect("lsof-finished" not in calls, "the silent lsof ran to its end: the silence window did not stop it")
     problems += listed_once(msg, "bstalllsof600")
     problems += stop_under_hook_timeout(elapsed)
     return problems
