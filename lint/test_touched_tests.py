@@ -634,9 +634,11 @@ class Selector(SelectorBase):
         it on the Linux leg. It names no new family file, so the rule must reach one by its pattern."""
         loader = "merge/test_merge_split_loader.py"
         text = "def test_loader():\n    assert True\n"
+        every_os = linux_checks([loader]) + "".join(  # a job on each system runs the suite, so the leg alone decides where it is listed
+            f"  {name}:\n    runs-on: {name}-latest\n    steps:\n      - run: python3 {loader}\n" for name in ("windows", "macos"))
         for path in ("merge/merge.py", "merge/merge_new_family.py", "merge/test_new_family.py"):
             with self.subTest(path=path):
-                base = with_checks({loader: text, path: "old = 1\n"}, linux_checks([loader]))
+                base = with_checks({loader: text, path: "old = 1\n"}, every_os)
                 windows, macos, linux, stdout = self.placed(base, {path: "new = 1\n"})
                 self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
                 self.assertIn(loader, linux, f"a change to {path} does not list {loader} on the Linux leg: {linux}")
