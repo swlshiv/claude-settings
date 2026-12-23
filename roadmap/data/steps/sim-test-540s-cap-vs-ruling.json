@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T04:56:04-06:00",
+ "id": "sim-test-540s-cap-vs-ruling",
+ "title": "sim-test still caps a simulator wait at 540 s against a newer ruling",
+ "why": "Two decisions disagree.",
+ "note": "bin/sim-test waits at most 540 s for a simulator lock or lease, kept by a pick of Dec 20, while own-hung-queued-child-stops-no-sim-cap (14:52 CST Dec 21) says sim-test keeps no 540 s cap.",
+ "source": "Grants-list lane (local_4a1b912b), 04:53 CST Dec 23; lane report, not rechecked."
+}

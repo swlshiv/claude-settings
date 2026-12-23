@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "todo",
+ "updatedAt": "2026-12-23T04:56:04-06:00",
+ "id": "haiku-probe-grant-text-misses-claude-p",
+ "title": "The Haiku probe grant text does not say it covers claude -p",
+ "why": "A ruling of 17:05 CST Dec 11 is not in the grant text.",
+ "note": "Ruling own-1127-a-haiku-probe-covers-claude-p is not yet in the Haiku probe grant in .claude/CLAUDE.md on main.",
+ "source": "Grants-list lane (local_4a1b912b), 04:53 CST Dec 23; lane report, not rechecked."
+}
