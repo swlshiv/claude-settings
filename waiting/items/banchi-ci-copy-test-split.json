@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T07:18:57-06:00",
+  "closed": "2026-12-23T07:21:27-06:00",
   "context": "Goal: every repo runs its checks the same shared way.\nProblem (rule): may banchi's CI change so its heavy checks run only in its merge queue, since a change in another repo needs your yes?\nBased on (ruling): own-child-repos-copy-test-split (2026-12-23 01:56), may be stale: you said child repos copy the split, not that banchi may change now.\nBased on (notes): on 12 banchi runs since its queue went on, a ready run took a median of 7.7 minutes and the split would make it about 1.8, the compliance session's count.\nDeparts from: main \u2014 the split is claude-settings only and banchi runs heavy checks at each ready mark; yes runs them once in its merge queue.\nWaiting on: nothing stopped; the shared pieces are being built first, and the compliance lane acts next.",
   "home": "step test-map-design",
   "id": "banchi-ci-copy-test-split",
@@ -28,6 +29,8 @@
   "rank": 115,
   "rankWhy": "The compliance lane asks it now.",
   "recommended": "a",
+  "replied": "2026-12-23T07:21:27-06:00",
+  "reply": "Withdrawn by the compliance chat: your standing ruling already lets a coordinator run this kind of lane in any child repo, and you ruled at 01:56 CST that child repos copy the split. The Coordinator handles banchi. Nothing for you to pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Banchi CI split",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May banchi's CI copy how claude-settings splits its checks between draft, ready and the merge queue?",
   "why": "It shortens the wait and proves the shared pieces in a second repo."
 }
