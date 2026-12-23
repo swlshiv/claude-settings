@@ -100,13 +100,10 @@ h2:focus, #olderText:focus { outline: none; }
 .state { display: inline-flex; align-items: center; gap: var(--space-2); }
 .meta .state { margin-inline-start: auto; }
 .state.open { color: var(--ink); font-weight: 600; }
-.words { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.words { min-width: 0; display: grid; align-content: start;grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .route { font-size: .9375rem; line-height: 1.45; display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
 .route .to { min-width: 0; max-width: 100%; display: flex; gap: var(--space-2); }
 .route .to b { font-weight: 400; color: inherit; }
-/* The heading already holds the thread's own address in full, so its repeat in each message keeps to one line. */
-.route .to.same .addr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.route .to.same wbr { display: none; }
 .route svg { flex: none; margin-top: .3em; color: var(--muted); }
 .mbody { max-width: 72ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mbody.clamp { display: -webkit-box; -webkit-line-clamp: 10; -webkit-box-orient: vertical; overflow: hidden; }
@@ -149,7 +146,7 @@ h2:focus, #olderText:focus { outline: none; }
 .keyform .hint { color: var(--muted); font-size: .9375rem; }
 
 @media (min-width: 961px) {
-  .main { grid-template-columns: 22rem minmax(0, 1fr); }
+  .main { grid-template-columns: 22rem minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .back { display: none; }
   .hdr .btn:hover { background: color-mix(in srgb, var(--on-hdr) 14%, transparent); }
   .threads { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 80px); max-height: calc(100vh - 104px); max-height: calc(100dvh - 104px); overflow-y: auto; overscroll-behavior: contain; grid-row: 1 / span 2; }
@@ -294,6 +291,7 @@ const STATES = {
   refreshing: ["Refresh, list kept", { ...loaded, phase: "reading" }],
   empty: ["Empty mailbox", { ...none, phase: "idle", messages: [], readAt: NOW }],
   gap: ["No message in the newest part", { ...none, phase: "idle", messages: [], older: CURSOR, readAt: NOW }],
+  gapagain: ["Older pressed, still no message", { ...none, phase: "idle", messages: [], older: CURSOR, readAt: NOW, added: [] }],
   error: ["First read failed", { ...none, phase: "failed", said: "{\"error\":\"mailbox read failed\"}" }],
   stale: ["Refresh failed, list kept", { ...loaded, phase: "failed", failedAt: new Date("2026-12-23T22:20:00Z") }],
   olderreading: ["Older, reading", { ...loaded, olderPhase: "reading" }],
@@ -370,7 +368,7 @@ function messageRow(m) {
   if (m.unreadable) {
     words.append(make("p", "", "The first line of this message is not a message header, so its sender and kind are unknown."), disclosure(keyOf(m), "Show the whole message", m.body));
   } else {
-    const route = make("p", "route"), to = make("span", m.to === m.addr ? "to same" : "to");
+    const route = make("p", "route"), to = make("span", "to");
     to.append(arrow(), make("span", "vh", "to "), putAddr(make("span", "addr"), m.to));
     route.append(make("span", "vh", "From "), putAddr(make("span", "addr"), m.from), to);
     const body = make("div", "mbody", m.body), more = make("button", "morebtn"), key = keyOf(m);
@@ -426,7 +424,7 @@ function render() {
     if (reading) $("skel").hidden = false;
     else if (S.phase === "failed") notice("The mail could not be read", "The mailbox may still hold messages. Try again in a minute.", "Try again", refresh, S.said);
     else if (S.phase === "stopped") notice("The read was stopped", "No mail was read.", "Try again", refresh);
-    else if (S.older) notice("No message in the newest part of the mailbox", S.olderPhase === "failed" ? "Older mail could not be read. Try again." : "Older mail may hold some.", S.olderPhase === "reading" ? "Stop" : "Older", older);
+    else if (S.older) notice("No message in the newest part of the mailbox", S.olderPhase === "failed" ? "Older mail could not be read. Try again." : S.added ? "The part before it holds none either. Older mail may still hold some." : "Older mail may hold some.", S.olderPhase === "reading" ? "Stop" : "Older", older);
     else notice("A message shows here when one session sends mail to another.", "", "Refresh", refresh);
     return;
   }
@@ -444,11 +442,13 @@ function render() {
   $("threadCount").textContent = `${shown.length} ${shown.length === 1 ? "message" : "messages"}${open ? `, ${open} open` : ""}`;
   $("msgs").replaceChildren(...shown.map(messageRow));
 
-  S.found ??= "";
+  /* What the last Older press added. An older page can hold nothing for the thread on screen, so the answer says so beside the button. */
+  const n = S.added ? S.added.length : 0, missed = S.added && $("thread").offsetParent !== null && !S.added.includes(current);
+  const added = !S.added ? "" : !n ? "No message in that part. " : `${n} older ${n === 1 ? "message" : "messages"} added${missed ? ", none in this thread" : ""}. `;
   const text = $("olderText"), since = day(new Date(list.reduce((a, m) => m.sent < a ? m.sent : a, list[0].sent)));
   text.className = S.olderPhase === "failed" ? "bad" : "";
   text.textContent = S.olderPhase === "reading" ? "Reading older mail" : S.olderPhase === "failed" ? "Older mail could not be read. The mail above is unchanged."
-    : S.found + (S.older ? `Mail to every address, back to ${since}.` : "This is all the mail.");
+    : added + (S.older ? `Mail to every address, back to ${since}.` : "This is all the mail.");
   $("older").hidden = !S.older; $("older").textContent = S.olderPhase === "reading" ? "Stop" : "Older";
   fitMore();
 }
@@ -456,17 +456,14 @@ function render() {
 /* Refresh and Older each turn into Stop while they read. chat.html calls GET /threads here and aborts it on Stop. */
 function refresh() {
   if (S.phase === "reading") { clearTimeout(pending); S = { ...S, phase: "stopped" }; return render(); }
-  S = { ...S, phase: "reading", olderPhase: undefined, found: "" }; render();
+  S = { ...S, phase: "reading", olderPhase: undefined, added: undefined }; render();
   pretend(() => { S = { ...S, ...loaded, messages: S.messages && S.messages.length ? S.messages : PAGE, older: S.messages && S.messages.length ? S.older : CURSOR }; render(); });
 }
 function older() {
   if (S.olderPhase === "reading") { clearTimeout(pending); S = { ...S, olderPhase: undefined }; return render(); }
   S = { ...S, olderPhase: "reading" }; render();
   pretend(() => {
-    const n = OLDER_PAGE.length, beside = $("thread").offsetParent !== null, here = OLDER_PAGE.some((m) => m.addr === current);
-    S = { ...S, messages: [...S.messages, ...OLDER_PAGE], older: null, olderPhase: undefined };
-    /* An older page can hold nothing for the open thread, so the answer says so beside the button. */
-    S.found = `${n} older ${n === 1 ? "message" : "messages"} added${beside && !here ? ", none in this thread" : ""}. `;
+    S = { ...S, messages: [...S.messages, ...OLDER_PAGE], older: null, olderPhase: undefined, added: OLDER_PAGE.map((m) => m.addr) };
     render();
     if (!S.older) $("olderText").focus({ preventScroll: true });
   });
@@ -500,9 +497,12 @@ function route() {
     if (document.body.dataset.view === "thread" && (was !== current || view === "list")) { $("threadName").focus({ preventScroll: true }); scrollTo(0, 0); }
     else if (view === "thread" && document.body.dataset.view === "list") { const row = [...document.querySelectorAll(".row")].find((r) => r.dataset.addr === was); if (row) row.focus(); }
   }
-  document.documentElement.dataset.sideways = document.documentElement.scrollWidth > document.documentElement.clientWidth; /* mockup only */
+  sideways();
 }
 
+/* Mockup only: marks a page that scrolls sideways, for a check of the saved render. */
+function sideways() { const d = document.documentElement; d.dataset.sideways = d.scrollWidth > d.clientWidth; }
+addEventListener("resize", sideways);
 /* Mockup only: the state and theme controls. */
 for (const [name, [label]] of Object.entries(STATES)) { const o = make("option", "", label); o.value = name; $("labState").append(o); }
 $("labState").addEventListener("change", () => { S = null; lastState = null; location.hash = hashFor({ s: $("labState").value, a: null }); });
