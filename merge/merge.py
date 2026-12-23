@@ -333,7 +333,8 @@ import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hook
 from own_session import own_session_link  # noqa: E402  the one reader of a body's session line (hooks/own_session.py)
 import gh_app  # noqa: E402  the one home of the GitHub App code (hooks/gh_app.py); the gh shim reads it too
 from gh_app import APP_TOKEN_FLOOR, net_method  # noqa: E402,F401
-import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
+import ruled_store  # noqa: E402,F401  the one reader of the ruling store (lint/ruled_store.py); merge/merge_review_read.py reads it as _m.ruled_store
+from check_guardset_lists import CI_SCOPE  # noqa: E402,F401  the scope script's path; merge/combine_train.py reads it as merge.CI_SCOPE
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
 from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402,F401  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels in merge/merge_audit_prs.py read it
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
@@ -3020,7 +3021,6 @@ def head_check_failed(state):
         return None
     return red
 
-CI_SCOPE = ".github/scripts/ci-scope.sh"  # the repo's one home of which jobs read which paths; merge/combine_train.py reads it
 def preview(root, cfg, cfgrel, n, host, lock, info=None):
     info = info or host.pr(n)
     refuse_bad_pr(info, lambda: info["base"] == cfg["defaultBranch"] and not info["draft"])  # a draft is previewed, so its silent undos show before it is marked ready. A conflict passes on the default base only: page_repair reads its paths, and names the repair
