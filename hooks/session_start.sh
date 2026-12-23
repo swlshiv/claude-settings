@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prints "checkout <toplevel> on <branch>, <n> dirty files" on start, resume, compact, clear and fork, after one origin refresh per git store. Grant lines print first, so a killed hook delivers them. On resume it says if the recorded worktree is gone, and tells a hat holder to retake its hat. Names the clone to cd to from the live pin. Warns on: core.worktree set in the shared git config; global rules that differ from this checkout; the claude-settings clone off main or behind origin; the default branch or local main behind or off origin; over 50 agent worktrees; a check or fetch that could not run; a page or grant file that differs from main's; a disarmed or unknown SessionEnd sweep. Prints the caution level or says it is unknown.
 # In a git tree it also patches the platform's Stop-hook script once so its unpushed nudge skips a merged branch; it says so when the patch is not applied.
-# Outside a git tree or without git, prints only the tier line and the own-session line. Always exits 0, nothing on stderr.
+# With no git tree, prints the tier and self lines only. Always exits 0, nothing on stderr.
 
 # A cloud install links this script through .cs-current. Run its real file, so each sibling read below belongs to the
 # generation this process started in (decision install-hooks-whole). The re-run sees its own real path, so it runs once.

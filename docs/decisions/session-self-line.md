@@ -8,7 +8,7 @@
 - The line is apart from the tier line, which prints only for cloud sessions and sessions with a remote session id.
 - An agent's compact start prints nothing, as before.
 - No raw id is printed: whether the hook's `session_id` matches the desktop `local_` id is unmeasured.
-- Cost, per session start: one `printf` builtin, no process, no file.
+- Cost, per session start: one `printf` builtin, no process, no file (unmeasured).
 
 Protected by `SessionStartSelfLineTests` in `hooks/test_session_start.py`, red before the line landed.
 
