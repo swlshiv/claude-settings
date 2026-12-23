@@ -85,7 +85,7 @@ MAIN_RUN_FAMILY = "merge/merge_main_run.py"  # the fifth family: the main-run ve
 MAIN_RUN_HANDLE = "_mr"  # the handle merge.py binds that family to: `_mr = load_family("merge_main_run.py")`
 QUEUE_FAMILY = "merge/merge_queue.py"  # the queue and enqueue family (decision merge-split-by-family)
 QUEUE_MOVED = ("queue_hint", "take_out_refusal", "take_out", "queue_section_clash", "queue_clash", "enqueue_step", "queue_merged",
-               "QUEUED_LINE", "AUTO_MERGE_LINE", "AUTO_MERGE_CALL")  # the names that family takes from merge.py: the move set is the claim kept here
+               "QUEUED_LINE")  # the names that family takes from merge.py: the move set is the claim kept here
 READY_PASS_FAMILY = "merge/merge_ready_pass.py"  # the seventh family: the ready pass, `merge N --ready` and the code only it calls (decision merge-split-by-family)
 READY_PASS_HANDLE = "_rp"  # the handle merge.py binds that family to: `_rp = load_family("merge_ready_pass.py")`
 READY_PASS_MOVE_SET = (  # the 59 names of the ready pass family: 57 of the 58 its cut moved out of merge.py (decision merge-split-by-family) and 2 added in the family file, in merge.py's rebind order
