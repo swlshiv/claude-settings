@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit 603fcc8fd4412c44fd0b16476457371fb5857976
+Built from commit 1f63fdc4dd4bee563a22a43c17aa3d8abd77fd5d
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -27,9 +27,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit d80cf677448e18da9310747a0798921f11b5faf7
+Built from store commit 62350e5830fa915dd81c0fc02cacc5868e93cb66
 
-Built from records commit 603fcc8fd4412c44fd0b16476457371fb5857976
+Built from records commit 1f63fdc4dd4bee563a22a43c17aa3d8abd77fd5d
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -73,7 +73,7 @@ Built from records commit 603fcc8fd4412c44fd0b16476457371fb5857976
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
 - record, no date: "Roster removal is retired; hatless roles keep no hand row" — lease, no step
-- record, no date: "A lane holds its step by a lease, not by its title" — lease, no step
+- record, 2026-12-22: "A lane holds its step by a lease, not by its title" — lease, no step
 - record, no date: "Only the lane gives a step lease back" — lease, no step
 - record, 2026-11-15: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step

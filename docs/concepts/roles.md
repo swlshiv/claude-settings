@@ -1,6 +1,6 @@
 # Concept: roles
 
-Built from commit 603fcc8fd4412c44fd0b16476457371fb5857976
+Built from commit 1f63fdc4dd4bee563a22a43c17aa3d8abd77fd5d
 
 Roles covers the session roles: coordinator, triage, batch runner, consultant, lane, and the owner's own sessions. It says what each role may do and what it may not do, how a session picks its hats, who spawns whom, and how roles hand work and words to each other. Agent roles, such as builder and reviewer, are not on this page. Each ruling or record that governs those roles is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -74,9 +74,9 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit d80cf677448e18da9310747a0798921f11b5faf7
+Built from store commit 62350e5830fa915dd81c0fc02cacc5868e93cb66
 
-Built from records commit 603fcc8fd4412c44fd0b16476457371fb5857976
+Built from records commit 1f63fdc4dd4bee563a22a43c17aa3d8abd77fd5d
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
@@ -196,7 +196,7 @@ Built from records commit 603fcc8fd4412c44fd0b16476457371fb5857976
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
 - record, no date: "Roster removal is retired; hatless roles keep no hand row" — lease, no step
-- record, no date: "A lane holds its step by a lease, not by its title" — lease, no step
+- record, 2026-12-22: "A lane holds its step by a lease, not by its title" — lease, no step
 - record, no date: "Only the lane gives a step lease back" — lease, no step
 - record, 2026-11-15: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
