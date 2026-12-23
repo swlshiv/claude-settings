@@ -425,6 +425,7 @@ QUEUE_ENTRY_GONE = "UNMERGEABLE"  # a merge-queue entry state: GitHub is about t
 REFUSED_CITE = "(decision standing-merge-grant, only a proven refusal reverts the claim: a refusal reply with the pull request still OPEN)"
 READ_CITE = "(decision no-merge-onto-red-main, a failed read refuses, and unknown is red)"
 GREEN_CITE = "(rule git-never-merge-failing-ci, a head whose checks are not green never merges)"
+READY_HEAD_CITE = "(decision draft-until-reviewed, a ready mark counts only at the head the ready checks ran on)"
 NO_CHECK_RAN = "no check ran on this head (every check skipped)"  # classify's red for a head whose every check skipped; a draft's run reads so
 NO_JOB_RAN = ": skipped, no job ran"  # the end of judge_runs' red entry for a workflow whose every run skipped; head_check_red reads that entry by this end
 RUN_URL_ID = re.compile(r"/actions/runs/(\d+)")
@@ -959,7 +960,7 @@ EMPTY_COMMIT_ROUTE = ("run CI on a new branch, never on the PR's branch: one emp
                       "`gh workflow run checks.yml --ref <new-branch>`); when the run ends, archive the branch on origin, then delete it, "
                       "with the two pushes joined by && or the guard refuses the delete: "
                       "`git push origin \"origin/<new-branch>:refs/heads/archive/<new-branch>\" && git push origin --delete <new-branch>`")  # the wording of skill ci-hygiene, step 5b
-READY_ROUTES = ("Mark ready in cloud by MCP update_pull_request draft=false; on a computer by `gh pr ready`, "
+READY_ROUTES = ("Mark ready in cloud by MCP update_pull_request draft=false, which the guard refuses to a lane (a lane hands the mark to a session on the owner's computer); on a computer by `gh pr ready`, "
                 "a GraphQL call a cloud session gets 403 on (route pr-ready-mcp-cloud, route pr-ready-gh-cli-cloud, route pr-ready-gh-cli-local)")
 DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true; on a computer by `gh pr ready --undo` "
                 "(route pr-draft-mcp-cloud, route pr-draft-gh-cli-local)")
@@ -1810,8 +1811,8 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None, unknown_ok=""):
         f"  {base} run: {verdict}" + ("" if verdict == "green" else f": {detail}. --confirm refuses it unless --base-red-ok \"<reason>\" is given." if refused
                                      else f": {detail}. {red_line(host)}. --confirm merges onto the red {base} (ruling Q5 v)."),
         "  base:   " + (current or f"holds {base}'s tip"),
-        "  claim:  " + (f"already claimed ({resumed}); " + ((f"run `merge {n} --confirm` on the draft first: it runs the ready checks (" + ", ".join(m["readyChecks"]) + f"), then refuses this head, so run `merge {n} --ready` after they pass: it names the ready mark (route pr-ready-mcp-cloud in cloud)"
-                         if m.get("readyChecks") else f"--confirm on the draft refuses this head, so run `merge {n} --ready`: it names the ready mark (route pr-ready-mcp-cloud in cloud)") if info["draft"] else "a run resumes at the wait")
+        "  claim:  " + (f"already claimed ({resumed}); " + ((f"run `merge {n} --confirm` on the draft first: it runs the ready checks (" + ", ".join(m["readyChecks"]) + f"), then refuses this head, so run `merge {n} --ready` after they pass: it stops and names the ready mark to do by hand"
+                         if m.get("readyChecks") else f"--confirm on the draft refuses this head, so run `merge {n} --ready`: it stops and names the ready mark to do by hand") if info["draft"] else "a run resumes at the wait")
                         if resumed and not trailer else trailer or "nothing to claim"),
         *([] if base == cfg["defaultBranch"] else [f"  ids:    stay pending: {base} is not the default branch ({cfg['defaultBranch']}); they are claimed when it merges there."]),
         f"  then:   push HEAD:{info['branch']} (the claim, if any), PUT pulls/<n>/merge with merge_method={m.get('method', '?')} and the head sha as the guard, no wait for checks. A confirm that pushes a claim stops there: run it again when the new head is green.",

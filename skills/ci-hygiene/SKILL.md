@@ -192,8 +192,13 @@ any, bumps them is set per repo.
    `--ready` step merges main into no head: a clean head is kept and the green draft run stands (owner, 21:53 CST Dec 7, 2026, extending pick 1072 a; decision `merge-needs-current-base`).
    Batches across sessions follow the same situation rule, in every repo (`git-integration-branch-merge`).
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`, a draft
-   create or a push to a draft, except a call that starts no watch (a failed call, or a background push in a form that decision `ci-wait-reads-run-status` lists under "Not watched"). A push to a ready PR starts no notice. Where main has no merge queue and the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call: `merge <pr> --role lane --step <step> --ready` (usage in `merge/merge.py`). When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
-   pr-ready-mcp-cloud). Never mark before `--ready` has run. When it says "stays a draft (", or when its Record-claim stop says to mark the PR ready by hand, mark by MCP, and at no other time. Then run `merge <pr> --confirm`. The tool's printed hint gives those last steps (decision `records-index-at-merge`). The same CI-wake notice is meant to follow (decision `ci-wait-reads-run-status`; unmeasured in cloud), so
+   create or a push to a draft, except a call that starts no watch (a failed call, or a background push in a form that decision `ci-wait-reads-run-status` lists under "Not watched"). A push to a ready PR starts no notice. Where main has no merge queue and the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call:
+   `merge <pr> --role lane --step <step> --ready` (usage in `merge/merge.py`). `--ready` makes the ready mark itself, in cloud by REST
+   (unmeasured, route pr-ready-gh-api-cloud). When it exits 0 with the line "stays a draft (", do what the reason after it says (on a
+   computer, `gh pr ready`). A cloud lane never marks by MCP: the guard refuses it. Never mark
+   before `--ready` has run. Then run `merge <pr> --confirm`. The tool's
+   printed hint gives those last steps (decision `records-index-at-merge`). The same CI-wake notice is meant to follow (decision
+   `ci-wait-reads-run-status`; unmeasured in cloud), so
    also wait on the PR subscription and a check-in. Never run `gh run watch`. One watch made 131 API calls in one minute (decision
    `ci-wait-reads-run-status`, CI waits read the run status). Never poll with a sleep loop. Repeated
    `gh run view` or `gh pr checks` calls are a poll. To wait for any other condition, use the
@@ -217,7 +222,7 @@ any, bumps them is set per repo.
     `gh pr create --draft` then `gh pr ready` fires two runs. Keep the draft state in the concurrency
     group (step 4). Otherwise the draft run cancels an in-progress ready run. A label run
     is the same case: keep a label run out of the main run's group (step 4).
-    Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call: `merge <pr> --role lane --step <step> --ready` (usage in `merge/merge.py`). When it exits 0 with the line "stays a draft (", mark ready by hand (`gh pr ready`, or in cloud MCP `update_pull_request`) and only after the draft run shows in `gh run list`. A ready sent seconds after the
+    Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call: `merge <pr> --role lane --step <step> --ready` (usage in `merge/merge.py`). When it exits 0 with the line "stays a draft (", do what the reason after it says (on a computer, `gh pr ready`), and only after the draft run shows in `gh run list`. A ready sent seconds after the
     PR opens can give both runs `draft=false`. One then cancels the other. Its cancelled check runs
     can stop the merge, even for an admin (claude-settings PR 381, Sonnet prompt judges).
     After `gh pr ready`, a run of only skipped jobs proves nothing. Wait for a run on the head that
