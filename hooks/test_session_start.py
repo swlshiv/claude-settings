@@ -1089,8 +1089,9 @@ class SessionStartHeldHatTests(LeaseOriginMixin, SessionStartAgentWorktreeNotice
 
     def test_the_take_line_adds_one_git_read_and_no_python_start_to_a_resumed_start(self):
         self.put_leases({"coordinator": lease_text("coordinator", SESSION, "coordinator")})
-        folder = GitFixtureMixin.make_git_shim(self)  # one folder shims git and python3
-        git_log = os.path.join(self.root, GIT_STARTS_LOG)
+        # Git starts come from git's own trace: on Windows the hook's python runs git.exe, which a PATH shim never sees.
+        folder = os.path.join(self.root, "shim")
+        git_log = os.path.join(self.root, GIT_TRACE_LOG)
         log = os.path.join(self.root, "python-starts.log")
         self.put(os.path.join(folder, "python3"), "#!/bin/sh\necho x >> '%s'\nexec '%s' \"$@\"\n" % (log, sys.executable))
         os.chmod(os.path.join(folder, "python3"), 0o755)
@@ -1098,9 +1099,9 @@ class SessionStartHeldHatTests(LeaseOriginMixin, SessionStartAgentWorktreeNotice
         def starts(source, session_id=SESSION):
             for path in (log, git_log):
                 open(path, "w").close()
-            lines = self.run_hook(source=source, path_dir=folder, session_id=session_id)
+            lines = self.run_hook(source=source, path_dir=folder, session_id=session_id, trace_file=git_log)
             # The temp file of one run has another name in the next, so it reads as one word.
-            git = collections.Counter(re.sub(r"\S*/tmp\.\S+", "TMP", line) for line in log_lines(git_log))
+            git = collections.Counter(re.sub(r"\S*/tmp\.\S+", "TMP", line) for line in trace_starts(git_log))
             return lines, len(log_lines(log)), git
 
         self.run_hook()  # the first start may do one-time work
@@ -1111,7 +1112,7 @@ class SessionStartHeldHatTests(LeaseOriginMixin, SessionStartAgentWorktreeNotice
         self.assertLessEqual(count, plain, "a resume of a holder starts more python than a plain start")
         added, dropped = git - plain_git, plain_git - git
         self.assertEqual((sum(added.values()), dict(dropped)), (1, {}), "a resume's git starts over a plain start: %r" % dict(added))
-        self.assertRegex(next(iter(added)), r" for-each-ref .*refs/remotes/origin/lease/", "the added start is not the lease ref read")
+        self.assertRegex(next(iter(added)), r"^for-each-ref .*refs/remotes/origin/lease/", "the added start is not the lease ref read")
         with self.subTest("a resume with no session id"):
             lines, _, bare = starts("resume", session_id=None)
             self.assertEqual((self.held_lines(lines), dict(bare - plain_git)), ([], {}), "a session with no id read the refs")
@@ -1943,6 +1944,12 @@ def log_lines(path):
         return [entry.strip() for entry in handle if entry.strip()]
 
 
+def trace_starts(path):
+    """Each git start in git's own trace (GIT_TRACE) at `path`, as its argv after `git`; the -C and -c options are gone
+    from it. [] when no trace exists."""
+    return [line.split("built-in: git ", 1)[1] for line in log_lines(path) if "built-in: git " in line]
+
+
 def grant_text(tag, count):
     """A grant file of `count` lines: the full-size state."""
     return "".join("%s grant line %d\n" % (tag, number) for number in range(count))
@@ -2101,13 +2108,7 @@ class GitFixtureMixin:
         if os.path.exists(trace):
             os.remove(trace)
         lines = self.run_checked(session_cwd=session_cwd, fetch_timeout=fetch_timeout, trace_file=trace)
-        starts = []
-        if os.path.exists(trace):
-            with open(trace, encoding="utf-8") as handle:
-                for entry in handle:
-                    if "built-in: git " in entry:
-                        starts.append(entry.split("built-in: git ", 1)[1].strip())
-        return lines, starts
+        return lines, trace_starts(trace)
 
     def make_git_stub(self, name, body):
         """A folder, named `name` under the run root, whose `git` logs its arguments to STUB_LOG in that folder, runs the
