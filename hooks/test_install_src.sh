@@ -1109,7 +1109,7 @@ case5() {
 }
 
 case6() {
-  name="case6: session_start.sh outside a git tree stays silent, exit 0"
+  name="case6: session_start.sh outside a git tree prints only the own-session line, exit 0"
   outside="$work/case6-not-a-repo"; cfg="$work/case6-cfg"
   mkdir -p "$outside" "$cfg"
   printf '@%s/CLAUDE.md\n' "$work/case6-checkout" > "$cfg/CLAUDE.md"
@@ -1124,7 +1124,8 @@ case6() {
     bad "$name" "exit $rc"
   elif [ "$errsize" != "0" ]; then
     bad "$name" "wrote to stderr"
-  elif [ -n "$out" ]; then
+  elif [ "$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')" != 1 ] || [ "${out#your own session: }" = "$out" ]; then
+    # decision session-self-line: every session gets that line.
     bad "$name" "unexpected output: $out"
   else
     ok "$name"
@@ -3966,7 +3967,7 @@ path_case5_top() {
 }
 
 caseF5() {
-  name="caseF5: outside a git tree with no pointer file, stays fully silent, exit 0"
+  name="caseF5: outside a git tree with no pointer file, prints only the own-session line, exit 0"
   outside="$work/caseF5-not-a-repo"; cfg="$work/caseF5-cfg"
   mkdir -p "$outside"
   # No CLAUDE_CONFIG_DIR contents at all: the pointer file itself is missing.
@@ -3981,7 +3982,8 @@ caseF5() {
     bad "$name" "exit $rc"
   elif [ "$errsize" != "0" ]; then
     bad "$name" "wrote to stderr"
-  elif [ -n "$out" ]; then
+  elif [ "$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')" != 1 ] || [ "${out#your own session: }" = "$out" ]; then
+    # decision session-self-line: every session gets that line.
     bad "$name" "unexpected output: $out"
   else
     ok "$name"
