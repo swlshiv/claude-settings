@@ -157,7 +157,8 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   const served = host && host.config ? `<script type="application/json" id="hostConfig">${JSON.stringify(host.config)}</script>\n${body}` : body;
   await page.route("**/*", (r) => {
     const url = r.request().url();
-    if (url === ORIGIN) return r.fulfill({ contentType: "text/html; charset=utf-8", body: served });
+    if (url === ORIGIN) return host && host.served ? host.page(r) : r.fulfill({ contentType: "text/html; charset=utf-8", body: served });
+    if (host && host.served && /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url)) return host.font(r);
     if (host && /^(state|send|undo|mail)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
     return r.abort();
   });
@@ -168,8 +169,11 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   if (platform) await page.addInitScript((p) => { Object.defineProperty(navigator, "platform", { get: () => p }); Object.defineProperty(navigator, "userAgentData", { get: () => undefined }); }, platform);
   if (clock) await page.clock.setFixedTime(new Date(clock));
   if (timers) await page.clock.install();
+  if (host && host.served) await page.addInitScript(() => { window.__blocked = []; document.addEventListener("securitypolicyviolation", (e) => window.__blocked.push(e.violatedDirective + " " + e.blockedURI)); });
   await page.goto(ORIGIN);
-  // A hosted page is loaded once its first read has settled; a case then asserts what it drew.
+  // A hosted page is loaded once its first read has settled; a case then asserts what it drew. A served one is asserted
+  // whole by its case: a route that serves no page must fail an assert there, not a wait here.
+  if (host && host.served) return page;
   if (host) { await page.waitForFunction("state.loaded"); return page; }
   // With no store there are no items to wait for: the page is loaded once its empty state is drawn.
   if (noStore) { await page.waitForFunction("state.loaded"); return page; }
@@ -16533,7 +16537,9 @@ const mailFile = (id, { kind, body, re = null, from = "page/phone" }) => ({ id, 
 
 // The store behind a hosted page. A case sets .view, .mail and .fail ("" | "502" | "offline" | "garbled") at any time.
 // .seen lists each /state request: its address, key, If-None-Match, and the status and ETag it got. config null: no block.
-function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } = {}) {
+// served: the page itself comes from the Worker's GET /, which reads it from branch stable, not from the stand-in. Then
+// .fonts lists each font request, and window.__blocked each thing the served policy refused.
+function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, served = false } = {}) {
   // .writes lists each POST with its parsed input and status. .done holds taken mail. .lose "PUT" or "DELETE": the next such call on the
   // mailbox lands and its reply is lost. .refuse: every send is answered 400 with nothing written, or, as a function of (path, input), each POST it
   // is true for.
@@ -16541,7 +16547,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
   // fails the file read. "lost": the Worker answers and the reply never reaches the page. .unlisted holds ids the mailbox listing leaves out while
   // the file is still there. .lost: GitHub access is gone, so every file read is 404 (the Worker reads "gone") and the listing fails.
   // .loseAt n: access is lost as the n-th /mail request arrives.
-  const store = { view, mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], asked: [], mailFail: "", unlisted: new Set(), lost: false, loseAt: 0 };
+  const store = { view, served, fonts: [], mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], asked: [], mailFail: "", unlisted: new Set(), lost: false, loseAt: 0 };
   const holds = {};
   // Holds the next reply on one path, "state", "undo" or "mail", after the Worker has worked it out. .seen resolves once it is held; .release() sends it.
   store.hold = (path) => {
@@ -16592,6 +16598,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
   };
   const github = async (url, opts = {}) => {
     if (String(url).endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "t", expires_at: "2999-01-01T00:00:00Z" }), { status: 201 });
+    if (String(url) === "https://raw.githubusercontent.com/swlshiv/claude-settings/stable/skills/waiting-page/page.html") return new Response(html, { status: 200 });
     if (String(url).includes("/contents/")) return contents(url, opts);
     if (store.lost) return new Response("{}", { status: 404 });
     // A git tree lists its files in name order.
@@ -16626,6 +16633,15 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR } } 
     else await fulfill("mail", r, { status: res.status, headers: Object.fromEntries(res.headers), body: seen.body }).catch(() => {});
     seen.done = true;
     [...waiters].forEach((look) => look());
+  };
+  store.page = async (r) => {
+    const res = await route(new Request(r.request().url()), HOST_ENV, { fetch: github, readView });
+    await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+  };
+  store.font = (r) => {
+    const sheet = r.request().url().startsWith("https://fonts.googleapis.com/");
+    store.fonts.push(sheet ? "sheet" : "file");
+    return r.fulfill(sheet ? { contentType: "text/css", body: "@font-face{font-family:probe;src:url(https://fonts.gstatic.com/probe.woff2)}" } : { contentType: "font/woff2", body: "" });
   };
   store.answer = async (r) => {
     if (r.request().method() === "POST") return write(r);
@@ -17368,4 +17384,51 @@ test("hosted writes: a kept read mark is let go once another device marks the as
   store.view = view(null);
   assert.ok(await poll(page), "no poll of the unread view");
   assert.equal(await mark(), null, "the kept read mark hid the other device's Mark unread");
+});
+
+// ---------------------------------------------------------------- the hosted page as the Worker's GET / serves it, under its own policy
+
+const shown = (page, it) => card(page, it).waitFor({ timeout: 5000 }).then(() => true, () => false);
+const HOSTILE = '<img src="x-hostile" onerror="window.__ran=1">';
+
+test("served page: GET / loads and draws an item, and its policy blocks none of its fonts, icon or styles", async (t) => {
+  const icon = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#27553f"/></svg>').toString("base64");
+  const view = viewOf({ items: [DECISION] });
+  view.meta.page.identity = { name: "Widgets", brand: "#27553f", icon };
+  const store = hostStore({ view, served: true });
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await shown(page, DECISION), "the page GET / serves draws no item");
+  await page.locator("#mark.icon img").waitFor({ state: "attached", timeout: 5000 }).catch(() => {});
+  await page.evaluate(() => document.fonts.load("12px probe").catch(() => {}));
+  assert.deepEqual([...new Set(store.fonts)].sort(), ["file", "sheet"], "the font stylesheet or a font file was not asked for");
+  assert.equal(await page.locator("#mark.icon img").count(), 1, "the repo's data: icon is not shown");
+  const styled = await page.evaluate(() => { const d = document.createElement("div"); d.innerHTML = '<i style="padding-left:7px"></i>'; document.body.append(d); return getComputedStyle(d.firstChild).paddingLeft; });
+  assert.equal(styled, "7px", "a style attribute the page writes does not apply");
+  // Only these three kinds are this case's claim: the markup scan in host/core.test.mjs covers inline handlers.
+  assert.deepEqual((await page.evaluate(() => window.__blocked)).filter((b) => /^(style|font|img)-/.test(b)), [], "the policy blocked a style, font or image the page asks for");
+});
+
+test("served page: item text holding an img onerror shows as text and runs nothing", async (t) => {
+  const item = mk("served-hostile", 901, { title: HOSTILE, context: HOSTILE });
+  const page = await openHost(t, hostStore({ view: viewOf({ items: [item] }), served: true })); if (!page) return;
+  assert.ok(await shown(page, item), "the page GET / serves draws no item");
+  assert.ok((await card(page, item).textContent()).includes(HOSTILE), "the hostile text is not shown as text");
+  assert.equal(await card(page, item).locator('img[src="x-hostile"]').count(), 0, "the item text became an element");
+  // The second wall: markup that did get in still runs no handler under the served policy.
+  const ran = await page.evaluate((markup) => new Promise((resolve) => {
+    const d = document.createElement("div"); d.innerHTML = markup;
+    d.firstChild.addEventListener("error", () => setTimeout(() => resolve(window.__ran ?? null), 0));
+    document.body.append(d);
+  }), HOSTILE);
+  assert.equal(ran, null, "an inline handler ran under the served policy");
+});
+
+test("served page: one Send reaches the mailbox", async (t) => {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }), served: true });
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await shown(page, DECISION), "the page GET / serves draws no item");
+  await takePick(page, DECISION);
+  await send(page);
+  const [sent] = await mailed(store, "answer", 1, "Send on the served page wrote no answer mail");
+  assert.deepEqual([sent.addr, sent.re, store.mail.length], [HOST_ADDR, DECISION.id, 1], "the mailbox does not hold the one answer for this address");
 });

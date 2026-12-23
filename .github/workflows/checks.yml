@@ -614,6 +614,7 @@ jobs:
           node --test testing/skip-locally-fail-in-ci.test.mjs
           bash actions/push-skip/test_action.sh
           bash actions/queue-scope/test_action.sh
+          python3 actions/touched-tests/test_action.py
 
       - name: Lane start helper and template suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_lane_start.py ')) }}
@@ -2138,6 +2139,18 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lane_ready_checks.py
 
+      - name: Lane lint PASS and hand-in cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_lane_pass.py
+
+      - name: Lane lint resume cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_lane_resume.py
+
+      - name: Lane lint mutation-run cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_lane_mutate.py
+
       - name: Merge audit and status-label cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_audit_prs.py
@@ -2157,6 +2170,10 @@ jobs:
       - name: Merge lock cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lock.py
+
+      - name: Merge role cases suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_merge_role.py
 
       - name: Merge records cases suite
         if: ${{ needs.scope.outputs.code == 'true' }}
@@ -4522,6 +4539,10 @@ jobs:
       - name: Merge PR list and release cases suite (Windows)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python merge/test_merge_pr_ledger.py
+
+      - name: Merge role cases suite (Windows)
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python merge/test_merge_role.py
 
       - name: Merge records cases suite (Windows)
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'merge_group') && (needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && (needs.scope.outputs.checks_windows_merge == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
