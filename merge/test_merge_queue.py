@@ -82,6 +82,24 @@ class QueueClash(tm.RecordsEnv):
         sh(o, "git", "push", "-q", "origin", name)
         return sh(o, "git", "rev-parse", "HEAD")
 
+    def test_a_cloud_enqueue_never_skips_the_clash_read(self):
+        # A cloud session enqueues by REST, so it owes the same clash read as a computer: a head that conflicts with an entry ahead never enqueues.
+        self.on("feat", {"clash.txt": "the head's side\n"})
+        entry = self.queue_entry("queued-cloud", {"clash.txt": "the entry's side\n"})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assert_conflict(head, entry, "clash.txt")
+        self.cfg = tempfile.mkdtemp(dir=self.t)
+        self.role_file = os.path.join(self.cfg, "state", "merge-role.json")
+        self.host.repo = merge.LANE_MERGE_REPO
+        with tm.CloudSession.cloud(self):  # the one home of a cloud session's environment and of a lane's role record
+            tm.CloudSession.put_role(self, "lane", step="feat")
+            rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a cloud confirm of a head that conflicts with an entry ahead was not refused:\n" + out)
+        self.assertEqual(self.host.cloud_enqueued, [], "the conflicting head was enqueued by the cloud route:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the entry ahead:\n" + out)
+        self.assertIn("clash.txt", out, "the refusal does not name the conflicting file:\n" + out)
+
     def assert_conflict(self, head, entry, path):
         """The scope the refusal rests on: git's merge-tree finds the head and the entry in conflict, on `path` alone."""
         sh(self.co, "git", "fetch", "-q", "origin")
@@ -364,6 +382,167 @@ class QueueClash(tm.RecordsEnv):
         self.assertEqual(self.host.enqueued, [], "the refused head was enqueued anyway:\n" + out)
         self.assertIn(SECTION_ON_MAIN, out, "the refusal does not name main's section file that holds 43880:\n" + out)
         self.assertNotIn("#9", out, "the refusal names the entry ahead, though main's section check refuses the head before the queue read:\n" + out)
+
+
+class CloudQueueHost(unittest.TestCase):
+    """The real merge.Host in a cloud session, over a fake REST that answers every route itself: the enqueue (PUT and DELETE on
+    pulls/<n>/ccr/auto_merge) and queue_entries (the gh-readonly-queue branches, then each entry's head). No case reaches GitHub."""
+    PROVEN, MOVED = "a" * 40, "b" * 40
+    ROUTE = "repos/%s/pulls/7/ccr/auto_merge" % tm.FAKE_REPO
+
+    def setUp(self):
+        self.sent, self.head, self.armed, self.queued = [], self.PROVEN, False, {}  # queued: number -> head of each queue branch
+        self.put, self.delete = (0, '{"enabled":true,"merge_method":"merge"}'), (0, "{}")
+        self.arms, self.joins, self.moves, self.fail_reads = True, False, False, ()  # what the PUT does; fail_reads: route parts whose GET fails
+        self.fail_after_put, self.build_window = False, tm.QUEUE_RULE["parameters"]["max_entries_to_build"]
+
+    def gh(self, args, cwd=None, **kw):
+        self.sent.append(list(args))
+        route = next((a for a in args if a.startswith("repos/")), "")
+        if "graphql" in args:
+            return 1, "HTTP 403: a cloud session has no GraphQL"
+        if "PUT" in args:
+            if self.moves:
+                self.head = self.MOVED
+            self.armed = self.arms
+            if self.joins:
+                self.queued[7] = self.head
+            if self.fail_after_put:
+                self.fail_reads = ("pulls/", "matching-refs")
+            if isinstance(self.put, Exception):
+                raise self.put
+            return self.put
+        if "DELETE" in args:
+            if not self.delete[0]:
+                self.armed = False
+            return self.delete
+        if any(part in route for part in self.fail_reads):
+            return 1, "HTTP 502: read-marker"
+        if "matching-refs/heads/gh-readonly-queue/main" in route:
+            return 0, json.dumps([{"ref": "refs/heads/gh-readonly-queue/main/pr-%d-%s" % (n, "c" * 40), "object": {"sha": "d" * 40}} for n in self.queued])
+        if "rules/branches/main" in route:
+            rule = {"type": "merge_queue", "parameters": dict(tm.QUEUE_RULE["parameters"], max_entries_to_build=self.build_window)}
+            return 0, json.dumps([rule])
+        number = int(re.search(r"/pulls/(\d+)$", route).group(1))
+        row = tm.REST.pull(number, self.head if number == 7 else self.queued[number], "feat", "main")
+        row["auto_merge"] = {"merge_method": "merge"} if self.armed and number == 7 else None
+        return 0, json.dumps(row)
+
+    @contextlib.contextmanager
+    def cloud_host(self):
+        host = merge.Host(repo=tm.FAKE_REPO, cwd=os.getcwd())
+        host.gh, host.base = self.gh, "main"
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}), unittest.mock.patch.object(merge, "APP_READS", False):
+            yield host
+
+    def enqueue(self):
+        """The cloud enqueue of #7 at PROVEN, through enqueue_step over the real Host. -> (ok, text): ok is True only when the run printed
+        QUEUED_LINE, and text is all it printed, with the reason of a refusal or a stop."""
+        out = io.StringIO()
+
+        def fail(why):
+            raise merge.Stop(why)
+
+        with self.cloud_host() as host, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                unittest.mock.patch.object(merge, "cancel_replaced_runs", lambda h: None), \
+                unittest.mock.patch.object(merge, "say_title_line", lambda *a: None):
+            try:
+                merge.enqueue_step(host, 7, self.PROVEN, {"base_repo": tm.FAKE_REPO}, {}, fail)
+            except merge.Stop as e:
+                print(e)
+        return merge.QUEUED_LINE in out.getvalue(), out.getvalue()
+
+    def writes(self):
+        return [(args[args.index("-X") + 1], args[1]) for args in self.sent if "-X" in args and "GET" not in args]
+
+    def test_an_armed_read_back_at_the_proven_head_is_a_success(self):
+        ok, why = self.enqueue()
+        self.assertEqual(self.writes(), [("PUT", self.ROUTE)], "the queue was not joined by one PUT on the route: %r" % self.sent)
+        self.assertIs(ok, True, why)
+
+    def test_a_queue_branch_for_the_pull_request_is_a_success(self):
+        # A green pull request joins the queue at once, and its auto-merge field then reads empty.
+        self.arms, self.joins = False, True
+        ok, why = self.enqueue()
+        self.assertIs(ok, True, "a pull request with its queue branch is not read as queued: %r" % why)
+
+    def test_a_head_that_moved_before_the_call_sends_nothing(self):
+        self.head = self.MOVED
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, "a head that is not the proven one is reported queued")
+        self.assertEqual(self.writes(), [], "a write was sent for a head that is not the proven one: %r" % self.sent)
+        self.assertIn(self.MOVED[:9], why, "the stop does not name the head the pull request moved to: %r" % why)
+
+    def test_a_head_that_moves_during_the_call_is_disarmed_and_stops(self):
+        self.moves = True
+        ok, why = self.enqueue()
+        self.assertEqual(self.writes(), [("PUT", self.ROUTE), ("DELETE", self.ROUTE)], "the unproven head was not disarmed: %r" % self.sent)
+        self.assertIs(ok, False, "an unproven head is reported queued")
+        self.assertIn(self.MOVED[:9], why, "the stop does not name the head the pull request moved to: %r" % why)
+
+    def test_a_disarm_that_fails_is_unknown(self):
+        self.moves, self.delete = True, (1, "HTTP 500: delete-marker")
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, "an unproven head is reported queued")
+        self.assertIn("UNKNOWN", why, "a failed disarm is not reported as unknown: %r" % why)
+
+    def test_a_read_back_with_nothing_armed_is_no_success(self):
+        self.arms = False
+        for put, marker in (((0, '{"note": "put-marker"}'), "put-marker"), ((1, "HTTP 403: refusal-marker"), "refusal-marker")):
+            with self.subTest(put=put):
+                self.put = put
+                ok, why = self.enqueue()
+                self.assertIs(ok, False, "nothing is armed and no queue branch exists, but it reads as queued")
+                self.assertIn(marker, why, "GitHub's answer did not reach the caller: %r" % why)
+
+    def test_a_lost_call_with_nothing_armed_is_unknown(self):
+        self.arms, self.put = False, merge.Stop("network-marker")
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, "a lost call with nothing armed reads as queued")
+        self.assertIn("UNKNOWN", why, "a network error reads as a refusal, not as unknown: %r" % why)
+
+    def test_a_failed_read_back_is_unknown(self):
+        self.fail_after_put = True
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, "an unread state reads as queued")
+        self.assertIn("UNKNOWN", why, "a failed read-back is not reported as unknown: %r" % why)
+
+    def test_the_queue_is_read_from_its_branches(self):
+        self.queued = {5: "e" * 40, 8: "f" * 40}
+        with self.cloud_host() as host:
+            try:
+                got = host.queue_entries()
+            except merge.Stop as e:
+                got = str(e)
+        self.assertEqual(sorted(got) if isinstance(got, list) else got, [(5, "e" * 40), (8, "f" * 40)], "a cloud session did not read the entries from the queue branches: %r" % (got,))
+
+    def test_a_failed_branch_or_entry_read_refuses(self):
+        self.queued = {5: "e" * 40}
+        for part in ("matching-refs", "pulls/5"):
+            with self.subTest(part=part):
+                self.fail_reads = (part,)
+                with self.cloud_host() as host, self.assertRaises(merge.Stop) as stopped:
+                    host.queue_entries()
+                self.assertIn("read-marker", str(stopped.exception), "the refusal does not carry the failed read's reason")
+
+    def clash_read_output(self):
+        """-> what queue_clash of #7 prints over the real queue read, with each entry clean."""
+        out = io.StringIO()
+        with self.cloud_host() as host, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                unittest.mock.patch.object(merge, "conflicting_files", lambda *a: ("clean", [])), \
+                unittest.mock.patch.object(merge._q, "queue_section_clash", lambda *a: ""):
+            try:
+                self.assertEqual(merge.queue_clash(host, os.getcwd(), 7, self.PROVEN, "origin/main"), "")
+            except merge.Stop as e:
+                self.fail("the queue read stopped: %s" % e)
+        return [line for line in out.getvalue().splitlines() if line.strip()]
+
+    def test_a_full_build_window_says_once_that_later_entries_are_unread(self):
+        self.build_window, self.queued = 2, {5: "e" * 40}
+        self.assertEqual(self.clash_read_output(), [], "a queue with room in its build window printed a line")
+        self.queued = {5: "e" * 40, 8: "f" * 40}
+        lines = self.clash_read_output()
+        self.assertEqual(len(lines), 1, "a full build window did not say its limit in one line: %r" % lines)
 
 
 class ReadyList:
