@@ -422,6 +422,40 @@ class SessionStartTierLineTests(SessionStartAgentWorktreeNoticeTests):
         self.assertEqual(self.role_lines(lines), [], "a tier line printed with an empty session id: %r" % lines)
 
 
+class SessionStartSelfLineTests(SessionStartAgentWorktreeNoticeTests):
+    """The "your own session" line prints once in every session, cloud or local, in a git tree or not, and does not
+    depend on the tier line (decision session-self-line)."""
+
+    # The 51-worktree case builds 51 worktrees; this class does not repeat it.
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None
+
+    def test_every_session_gets_the_self_line_once(self):
+        outside = self.outside_a_git_tree()
+        for name, kwargs in (("local", {}), ("cloud", {"remote": "true"}),
+                             ("local outside git", {"session_cwd": outside}),
+                             ("cloud outside git", {"remote": "true", "session_cwd": outside})):
+            with self.subTest(name):
+                lines = self.run_hook(**kwargs)
+                found = [line for line in lines if line.startswith("your own session:")]
+                self.assertEqual(len(found), 1, "not printed once: %r" % lines)
+                self.assertIn('session_id "self"', found[0])
+                self.assertIn("pass get_session no session_id", found[0])
+                self.assertEqual(self.last_stderr, "")
+
+    @unittest.skipIf(os.name == "nt", "the PATH without git is built from symlinks")
+    def test_a_machine_without_git_still_gets_the_self_line(self):
+        tools = os.path.join(self.root, "no-git-path")
+        os.makedirs(tools)
+        for tool in ("sh", "cat", "sed", "head", "dirname", "basename", "readlink"):
+            os.symlink(shutil.which(tool), os.path.join(tools, tool))
+        argv, env, payload, where = self.hook_launch()
+        env["PATH"] = tools
+        answer = subprocess.run(argv, input=payload, capture_output=True, text=True, env=env, cwd=where, timeout=120)
+        self.assertEqual((answer.returncode, answer.stderr), (0, ""))
+        lines = answer.stdout.splitlines()
+        self.assertEqual([line.split(":")[0] for line in lines], ["your own session"], lines)
+
+
 class SessionStartSessionHomeTests(SessionStartAgentWorktreeNoticeTests):
     """Rule session-home: a resumed session whose recorded worktree is gone gets one line that says
     so and names EnterWorktree, before any write. The record is `<primary>/.git/session-homes/<session_id>`.

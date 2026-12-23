@@ -151,16 +151,17 @@ _FETCH_QUIET_FLAGS = ("--no-tags", "--no-write-fetch-head", "--no-auto-maintenan
 _GIT_USAGE_EXIT = 129
 
 
-def fetch_remote(where: str, remote: str, timeout=None, prune: bool = False, hang=None) -> bool:
+def fetch_remote(where: str, remote: str, timeout=None, prune: bool = False, hang=None, branches=()) -> bool:
     """True when `git fetch --quiet <remote>` ran in `where` and succeeded: the remote's tracking refs now match the
     remote. The fetch writes tracking refs only (no tags, no FETCH_HEAD, no gc). A git older than 2.29 refuses those
     flags with a usage error, and the fetch then runs once more without them. A prompt is switched off, so a remote that
     wants a login fails at once, not at a stop. `prune` also deletes the tracking refs of branches the remote no
     longer has (`--prune`), for a caller that must not trust a ref the remote dropped. A refused, failed or stopped
-    fetch is False. `timeout` and `hang` are `_git`'s."""
+    fetch is False. `timeout` and `hang` are `_git`'s. `branches` names the only branches to fetch; none named fetches
+    what the remote is configured for."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     for flags in (_FETCH_QUIET_FLAGS, ()):
-        done = _git(where, "fetch", "--quiet", *(("--prune",) if prune else ()), *flags, remote, env=env, timeout=timeout, hang=hang)
+        done = _git(where, "fetch", "--quiet", *(("--prune",) if prune else ()), *flags, remote, *branches, env=env, timeout=timeout, hang=hang)
         if done is None:
             return False
         if done.returncode != _GIT_USAGE_EXIT:

@@ -1109,7 +1109,7 @@ case5() {
 }
 
 case6() {
-  name="case6: session_start.sh outside a git tree stays silent, exit 0"
+  name="case6: session_start.sh outside a git tree prints only the own-session line, exit 0"
   outside="$work/case6-not-a-repo"; cfg="$work/case6-cfg"
   mkdir -p "$outside" "$cfg"
   printf '@%s/CLAUDE.md\n' "$work/case6-checkout" > "$cfg/CLAUDE.md"
@@ -1124,7 +1124,8 @@ case6() {
     bad "$name" "exit $rc"
   elif [ "$errsize" != "0" ]; then
     bad "$name" "wrote to stderr"
-  elif [ -n "$out" ]; then
+  elif [ "$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')" != 1 ] || [ "${out#your own session: }" = "$out" ]; then
+    # decision session-self-line: every session gets that line.
     bad "$name" "unexpected output: $out"
   else
     ok "$name"
@@ -2017,12 +2018,16 @@ behind_fixture() {
 }
 
 # pointer_hook_run REMOTE: runs the hook in $co with the pointer config $cfg. REMOTE is the value of
-# CLAUDE_CODE_REMOTE; empty leaves it unset. Sets out, rc and errsize (the stderr byte count).
+# CLAUDE_CODE_REMOTE; empty leaves it unset. SOURCE, if given, sends hook input with that session source and runs
+# in $session_co, a session repo apart from the pointer clone; without it the input is empty and the hook runs in $co.
+# Sets out, rc and errsize (the stderr byte count).
 pointer_hook_run() {
+  hr_cwd=$co; hr_in=""
+  if [ -n "${2:-}" ]; then hr_cwd=$session_co; hr_in=$(printf '{"source":"%s","cwd":"%s"}' "$2" "$session_co"); fi
   if [ -n "$1" ]; then
-    out=$(cd "$co" && env CLAUDE_CODE_REMOTE="$1" CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/pointer-err")
+    out=$(cd "$hr_cwd" && printf '%s' "$hr_in" | env CLAUDE_CODE_REMOTE="$1" CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" 2>"$work/pointer-err")
   else
-    out=$(cd "$co" && env -u CLAUDE_CODE_REMOTE CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" < /dev/null 2>"$work/pointer-err")
+    out=$(cd "$hr_cwd" && printf '%s' "$hr_in" | env -u CLAUDE_CODE_REMOTE CLAUDE_CONFIG_DIR="$cfg" sh "$SESSION_START_SH_DEFAULT" 2>"$work/pointer-err")
   fi
   rc=$?
   errsize=$(wc -c < "$work/pointer-err" | tr -d '[:space:]')
@@ -2082,6 +2087,82 @@ caseF8() {
   else
     ok "$name"
   fi
+}
+
+# ---- caseF11, caseF12: which session sources fetch in a marked cloud clone ----
+# The clone is as install.sh makes it: depth 1, one branch, over file:// (a plain path ignores --depth), on main.
+# mirror_fixture NAME REF: behind_fixture's origin with a stable branch, and that clone of REF at $co, which the
+# pointer names. session_co is an empty repo with no origin, so no other check in the hook fetches in $co.
+mirror_fixture() {
+  behind_fixture "$1" 0
+  [ -z "$fx_err" ] || return 0
+  co="$work/$1-mirror"; session_co="$work/$1-session"
+  fx_log=$( { git -C "$extra" push -q origin main:stable \
+      && git clone -q --depth 1 --branch "$2" "file://$bare" "$co" \
+      && git -C "$co" checkout -q -B main \
+      && git -C "$co" config claude-settings.cloudMirror true \
+      && git init -q "$session_co" ; } 2>&1 ) || { fx_err="FIXTURE failed to build the mirror: $fx_log"; return 0; }
+  [ "$(git -C "$co" rev-parse --is-shallow-repository)" = true ] || fx_err="FIXTURE the mirror is not shallow"
+  printf '@%s/CLAUDE.md\n' "$co" > "$cfg/CLAUDE.md"
+}
+
+# mirror_move REF TAG: origin's REF moves by a merge of a side branch cut at the first commit, so a fetch with no
+# depth bound would bring history behind the new tip. Sets want to the new tip.
+mirror_move() {
+  fx_log=$( { cd "$extra" \
+      && git checkout -q -b "side-$2" "$(git rev-list --max-parents=0 main)" \
+      && echo "$2" > "side-$2.txt" && git add "side-$2.txt" && git commit -q -m "side $2" \
+      && git checkout -q main && git merge -q --no-ff -m "merge $2" "side-$2" \
+      && git push -q origin "main:$1" ; } 2>&1 ) || fx_err="FIXTURE failed to move origin's $1: $fx_log"
+  want=$(git -C "$bare" rev-parse "$1")
+}
+
+caseF11() {
+  name="caseF11: a compact, clear or fork start fetches the followed ref of a marked cloud clone at depth 1"
+  for f11 in stable:compact stable:clear stable:fork main:compact; do
+    ref=${f11%:*}; src=${f11#*:}
+    mirror_fixture "caseF11-$ref-$src" "$ref"
+    if [ -z "$fx_err" ]; then mirror_move "$ref" "$src"; fi
+    if [ -n "$fx_err" ]; then bad "$name" "$fx_err"; return; fi
+    if [ "$(git -C "$co" rev-parse "origin/$ref")" = "$want" ]; then bad "$name" "FIXTURE the mirror already has the new $ref"; return; fi
+    if [ "$ref" = main ]; then export CLAUDE_SETTINGS_REF=main; fi
+    pointer_hook_run true "$src"
+    unset CLAUDE_SETTINGS_REF
+
+    if [ "$rc" -ne 0 ]; then
+      bad "$name" "$src: exit $rc"; return
+    elif [ "$errsize" != "0" ]; then
+      bad "$name" "$src: wrote to stderr"; return
+    elif [ "$(git -C "$co" rev-parse "origin/$ref")" != "$want" ]; then
+      bad "$name" "$src: the mirror's origin/$ref did not advance"; return
+    elif [ "$(git -C "$co" rev-list --count "origin/$ref")" != 1 ]; then
+      bad "$name" "$src: the fetch pulled history behind the new tip"; return
+    elif [ "$(grep -c . "$co/.git/FETCH_HEAD")" != 1 ]; then
+      bad "$name" "$src: the fetch took more than the followed ref"; return
+    elif printf '%s\n' "$out" | grep -q 'commits behind\|freshness unknown'; then
+      bad "$name" "$src: a marked cloud clone printed a freshness line: $out"; return
+    fi
+  done
+  ok "$name"
+}
+
+caseF12() {
+  name="caseF12 (green control): a startup or resume start fetches nothing in a marked cloud clone"
+  mirror_fixture caseF12 stable
+  if [ -z "$fx_err" ]; then mirror_move stable one; fi
+  if [ -n "$fx_err" ]; then bad "$name" "$fx_err"; return; fi
+  had=$(git -C "$co" rev-parse origin/stable)
+  for src in startup resume; do
+    pointer_hook_run true "$src"
+    if [ "$rc" -ne 0 ]; then
+      bad "$name" "$src: exit $rc"; return
+    elif ! printf '%s\n' "$out" | grep -qF "checkout $session_co"; then
+      bad "$name" "$src: the hook did not run: no checkout line: $out"; return
+    elif [ "$(git -C "$co" rev-parse origin/stable)" != "$had" ]; then
+      bad "$name" "$src: the hook fetched in the mirror, which the refresh hook already does"; return
+    fi
+  done
+  ok "$name"
 }
 
 # ---- caseF9, caseF10: a pointer checkout detached at a commit, not on a branch ----
@@ -2346,11 +2427,12 @@ skills_case2() {
   rm -rf "$h"
 }
 
-# ---- cloud settings: the startup entries are dropped, and the refresh hook is the one startup entry ----
-# An entry fires on startup when its matcher is "", "*" or missing, or when the matcher, as an anchored regex,
-# matches the source "startup". The expected kept list is read from the repo's settings.json.
+# ---- cloud settings: on startup and resume only the refresh hook fires; every other source keeps its hooks ----
+# An entry fires on a source when its matcher is "", "*" or missing, or when the matcher, as an anchored regex,
+# matches the source. The assertions read what fires per source, never a matcher's spelling. The expected hooks are
+# read from the checkout's settings.json.
 cloud_settings1() {
-  name="cloud_settings1: cloud settings.json keeps the SessionStart entries that do not fire on startup, and its only startup entry is the refresh hook with no timeout field"
+  name="cloud_settings1: cloud settings.json fires only the refresh hook, with no timeout field, on startup and resume, and on compact, clear and fork the same SessionStart hooks as the checkout's settings.json"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/cloud_settings1-checkout"
   make_checkout "$co" "# cloud_settings1 content"
@@ -2370,10 +2452,19 @@ cloud_settings1() {
   stub_bin="$work/cloud_settings1-bin"; make_curl_stub "$stub_bin"
   out=$(cd "$co" && env -i "$REG_STUB_ENV" PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE=true \
         CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash ./install.sh --cloud 2>&1); rc=$?
-  fires='def fires: (.matcher // "") as $m | if ($m == "" or $m == "*") then true else ("startup" | test("^(" + $m + ")$")) end;'
-  want=$(jq -c "$fires"' [.hooks.SessionStart[] | select(fires | not)]' "$REPO_ROOT/settings.json")
-  got=$(jq -c "$fires"' [.hooks.SessionStart[] | select(fires | not)]' "$cfg/settings.json" 2>/dev/null)
-  starts=$(jq "$fires"' [.hooks.SessionStart[] | select(fires)] | length' "$cfg/settings.json" 2>/dev/null)
+  fires='def fires($s): (.matcher // "") as $m | if ($m == "" or $m == "*") then true else ($s | test("^(" + $m + ")$")) end;'
+  # The hooks that fire on source $1 in the settings file $2, as one JSON list.
+  fired() { jq -c --arg s "$1" "$fires"' [.hooks.SessionStart[] | select(fires($s)) | .hooks[]]' "$2" 2>/dev/null; }
+  session_starts=$(fired compact "$cfg/settings.json" | jq '[.[] | select(.command | contains("hooks/session_start.sh"))] | length' 2>/dev/null)
+  refresh_only=$(jq -c '[.hooks.SessionStart[-1].hooks[]]' "$cfg/settings.json" 2>/dev/null)
+  lost=""
+  for src in compact clear fork; do
+    [ "$(fired "$src" "$cfg/settings.json")" = "$(fired "$src" "$co/settings.json")" ] || lost="$lost $src"
+  done
+  beside=""
+  for src in startup resume; do
+    [ "$(fired "$src" "$cfg/settings.json")" = "$refresh_only" ] || beside="$beside $src"
+  done
   last=$(jq -r '.hooks.SessionStart[-1].matcher' "$cfg/settings.json" 2>/dev/null)
   tail_cmd=$(jq -r '.hooks.SessionStart[-1].hooks[0].command' "$cfg/settings.json" 2>/dev/null)
   # The refresh hook carries no timeout field. install.sh runs every dropped startup entry under it, and each of those has
@@ -2382,10 +2473,12 @@ cloud_settings1() {
 
   if [ $rc -ne 0 ]; then
     bad "$name" "install.sh exited $rc: $out"
-  elif [ "$got" != "$want" ]; then
-    bad "$name" "the SessionStart entries that do not fire on startup differ from the repo settings.json"
-  elif [ "$starts" != 1 ]; then
-    bad "$name" "expected one SessionStart entry that fires on startup, found ${starts:-none}"
+  elif [ "$session_starts" != 1 ]; then
+    bad "$name" "expected one SessionStart hook running session_start.sh on compact, found ${session_starts:-none}"
+  elif [ -n "$lost" ]; then
+    bad "$name" "the hooks that fire differ from the checkout's settings.json on:$lost"
+  elif [ -n "$beside" ]; then
+    bad "$name" "something other than the refresh hook alone fires on:$beside"
   elif [ "$last" != "startup|resume" ]; then
     bad "$name" "the startup entry is not the refresh hook: its matcher is ${last:-none}"
   elif [ "$tail_tmo" != none ]; then
@@ -3966,7 +4059,7 @@ path_case5_top() {
 }
 
 caseF5() {
-  name="caseF5: outside a git tree with no pointer file, stays fully silent, exit 0"
+  name="caseF5: outside a git tree with no pointer file, prints only the own-session line, exit 0"
   outside="$work/caseF5-not-a-repo"; cfg="$work/caseF5-cfg"
   mkdir -p "$outside"
   # No CLAUDE_CONFIG_DIR contents at all: the pointer file itself is missing.
@@ -3981,7 +4074,8 @@ caseF5() {
     bad "$name" "exit $rc"
   elif [ "$errsize" != "0" ]; then
     bad "$name" "wrote to stderr"
-  elif [ -n "$out" ]; then
+  elif [ "$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')" != 1 ] || [ "${out#your own session: }" = "$out" ]; then
+    # decision session-self-line: every session gets that line.
     bad "$name" "unexpected output: $out"
   else
     ok "$name"
@@ -10497,6 +10591,8 @@ run caseF7
 run caseF8
 run caseF9
 run caseF10
+run caseF11
+run caseF12
 run caseG1
 run caseG2
 run caseG3
