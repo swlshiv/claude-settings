@@ -5936,6 +5936,21 @@ class StatusJsonBuild(Fixture):
             self.assertNotIn(key, live, "a list was read though no row can be told from another repo's")
         self.assertRegex(live["read"], r"^unknown \(.*GitHub name", "live.read does not say the repo's GitHub name is unknown")
 
+    def test_the_page_knows_the_words_the_status_file_uses_for_left_out_rows_and_an_unknown_name(self):
+        # page.html tells these entries from a wrong-shape one by their words, so its two patterns are read from it here.
+        page = (HERE.parent / "waiting-page" / "page.html").read_text(encoding="utf-8")
+        words = {name: re.search(r"const %s = \(\w+\) => /(.+?)/\.test\(" % name, page) for name in ("isLeft", "noName")}
+        self.assertTrue(all(words.values()), "page.html holds no such pattern: %r" % words)
+        row = {"title": "Elsewhere", "branch": "x", "merged": True, "url": "https://github.com/acme/private-thing/pull/3"}
+        for many in (1, 2):
+            self.live_file(pulls=[dict(row, number=303 + i) for i in range(many)], landed=[dict(row, number=403 + i) for i in range(many)])
+            skipped = self.build_key(self.both_outputs()[2])["live"]["skipped"]
+            self.assertEqual([re.match(words["isLeft"][1], e)[1] if re.match(words["isLeft"][1], e) else e for e in skipped], ["open", "landed"],
+                             "the page does not read the build's left-out entries")
+        with mock.patch.object(build, "github_slug", return_value=None):
+            read = self.build_key(self.both_outputs()[2])["live"]["read"]
+        self.assertRegex(read, words["noName"][1], "the page does not read the build's unknown-name line")
+
 
 class ForkRecord(Fixture):
     """A fork worktree keeps its own waiting page and its own record branch, named in its extras file
