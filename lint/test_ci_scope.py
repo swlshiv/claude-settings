@@ -2286,13 +2286,13 @@ def runs_suite(step):
 SELECTOR = os.path.join("hooks", "mutate_guard.py")
 
 
-def whole_tree_suites():
-    """The names in WHOLE_TREE_SUITES, read by AST from the selector (hooks/mutate_guard.py), never imported: the selector's module code
-    would run. [] when the selector has no such constant."""
+def whole_tree_suites(constant="WHOLE_TREE_SUITES"):
+    """The names in WHOLE_TREE_SUITES, or in `constant`, read by AST from the selector (hooks/mutate_guard.py), never imported: the
+    selector's module code would run. [] when the selector has no such constant."""
     with open(os.path.join(REPO, SELECTOR), encoding="utf-8") as f:
         tree = ast.parse(f.read())
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "WHOLE_TREE_SUITES" for t in node.targets):
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == constant for t in node.targets):
             return list(ast.literal_eval(node.value))
     return []
 
@@ -2682,6 +2682,15 @@ class WholeTreeCensus(unittest.TestCase):
         self.assertEqual(census_hits({"hooks/test_f.py": run}), set(),
                          "a listing under a root named ROOT that a run folder binds reads no repository file")
 
+    def test_the_record_free_suites_are_whole_tree_suites_that_no_record_is_known_to_reach(self):
+        # Named failure: RECORD_FREE_SUITES names a suite that a record can turn red, so a records-only queue run leaves it out.
+        free = set(whole_tree_suites("RECORD_FREE_SUITES"))
+        self.assertTrue(free, f"{SELECTOR} must name the suites no record can turn red (RECORD_FREE_SUITES), and it names none")
+        self.assertEqual(sorted(free - set(whole_tree_suites())), [], "RECORD_FREE_SUITES must be a subset of WHOLE_TREE_SUITES")
+        on_records = {"lint/test_guard_inputs.py", "lint/test_checks_step_scope.py", "lint/test_report_guard_cannot.py",
+                      "lint/test_hook_catalog.py", "lint/test_compliance_probes.py"}
+        self.assertEqual(sorted(free & on_records), [], "these suites depend on a record, so they cannot be record-free")
+
 
 def successor_tree(name, selector_text=None, deriver_text=None):
     """A scratch tree with the scope script as the successor of this one, and a selector stub: the script finds its selector by its own
@@ -2714,6 +2723,44 @@ def readme_pick_run(stubs, scope_files=None):
         workflow = f.read()
     return run(["README.md"], event="merge_group", base="auto", existing=["README.md", *stubs, ".github/workflows/checks.yml"],
                base_texts={**stubs, ".github/workflows/checks.yml": workflow}, scope_files=scope_files)
+
+
+# The five records ci-scope.sh's `unmapped` arm names: a suite reads each under a name it builds at run time.
+UNMAPPED_RECORDS = ("docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "docs/decisions/standing-merge-grant.md",
+                    "docs/decisions/auto-mode-owner-acts.md", "docs/debts/windows-merge-dead-pid-trees.md")
+# The stub selector's two lists, so a case shows what the script does with any two lists.
+STUB_KEPT, STUB_FREE_A, STUB_FREE_B = "hooks/test_kept.py", "lint/test_free_a.py", "lint/test_free_b.py"
+STUB_WHOLE = (STUB_KEPT, STUB_FREE_A, STUB_FREE_B)
+
+
+def lists_stub(free=repr((STUB_FREE_A, STUB_FREE_B)), picks=""):
+    """A selector stub's source: WHOLE_TREE_SUITES is STUB_WHOLE, RECORD_FREE_SUITES is the source text `free` (None: not assigned),
+    and it prints `picks`."""
+    second = "" if free is None else f"RECORD_FREE_SUITES = {free}\n"
+    return f"WHOLE_TREE_SUITES = {STUB_WHOLE!r}\n{second}print({picks!r})\n"
+
+
+def record_folders():
+    """The four record folders, from their one home (lint/layout.json)."""
+    with open(os.path.join(REPO, "lint", "layout.json"), encoding="utf-8") as f:
+        kinds = json.load(f)["kinds"]
+    return [kinds[k]["path"] for k in ("decisions", "debts", "notes", "plans")]
+
+
+def one_record_per_folder():
+    """A record in each of the four folders, the last one nested. The stem is built here, so no suite holds a whole basename the
+    real selector could pick it by."""
+    stem = "-".join(("zz", "probe", "entry")) + ".md"
+    paths = [f"{folder}/{stem}" for folder in record_folders()]
+    paths[-1] = paths[-1].replace(stem, f"deeper/{stem}")
+    return paths
+
+
+def records_diffs():
+    """(label, run() arguments) for the same four records modified, added and deleted."""
+    paths = one_record_per_folder()
+    return (("modified", {"paths": paths, "existing": paths}), ("added", {"paths": paths}),
+            ("deleted", {"paths": [], "moves": {p: None for p in paths}}))
 
 
 @unittest.skipUnless(BASH, "bash not on PATH")
@@ -2758,7 +2805,63 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
                 suites = self.suites_of(got)
                 self.assertNotEqual(suites, "all", f"a {event} run picks its suites for a .py change beside a docs note, not all: {suites!r}")
                 self.assertIn(" hooks/test_limits.py ", suites, f"the {event} pick names the suite that imports the changed module: {suites!r}")
+                # A record beside a .py file is no records-only diff, so no record-free suite is left out.
+                self.assertEqual(sorted(set(whole_tree_suites()) - set(suites.split())), [],
+                                 f"a {event} run on a .py change beside a record keeps every whole-tree suite")
         self.assertSuitesAll(run(changed, draft=False, existing=existing, base_texts=texts))  # control: the same diff on a ready pull request
+
+    def test_a_folder_read_picks_only_its_readers(self):
+        # Named failure: a records-only queue run adds every whole-tree suite, the ones that no record can turn red included.
+        script = successor_tree("free_lists", lists_stub())
+        for event, mode in (("push", {"proven": True}), ("merge_group", {})):
+            for state, kw in records_diffs():
+                with self.subTest(event=event, records=state):
+                    got = run(event=event, base="auto", script=script, **mode, **kw)
+                    self.assertEqual(self.suites_of(got).split(), [STUB_KEPT],
+                                     f"{state} records on {event}: the list is the whole set minus the record-free one")
+        # The real selector and its own two lists give the same difference.
+        free = set(whole_tree_suites("RECORD_FREE_SUITES"))
+        self.assertTrue(free, f"{SELECTOR} names no record-free suite (RECORD_FREE_SUITES)")
+        got = run(event="merge_group", base="auto", **records_diffs()[0][1])
+        self.assertEqual(sorted(self.suites_of(got).split()), sorted(set(whole_tree_suites()) - free),
+                         "the real selector's list on a records-only diff is the whole set minus the record-free one")
+
+    def test_a_draft_run_on_a_records_only_diff_keeps_the_whole_set(self):
+        # Named failure: the records-only rule reaches a draft pull request, which only the owner can change.
+        script = successor_tree("free_draft", lists_stub())
+        for state, kw in records_diffs():
+            with self.subTest(records=state):
+                got = run(event="pull_request", draft=True, base="auto", script=script, **kw)
+                self.assertEqual(sorted(self.suites_of(got).split()), sorted(STUB_WHOLE), f"{state} records on a draft keep the whole set")
+
+    def test_a_diff_that_is_not_records_only_keeps_the_whole_set(self):
+        # Named failure: a diff that a record-free suite can depend on is read as records-only, so that suite is left out.
+        script = successor_tree("free_other", lists_stub())
+        first, last = "docs/decisions/a-first.md", "docs/notes/z-last.md"
+        diffs = [(record, [record]) for record in UNMAPPED_RECORDS]
+        diffs += [(other, [first, other, last]) for other in ("docs/map/x.md", "docs/plans/data.json")]
+        for label, paths in diffs:
+            with self.subTest(changed=label):
+                got = run(paths, event="merge_group", base="auto", existing=paths, script=script)
+                self.assertEqual(sorted(self.suites_of(got).split()), sorted(STUB_WHOLE), f"a diff with {label} keeps the whole set")
+
+    def test_a_record_free_suite_that_the_selector_picks_stays_in_the_list(self):
+        # Named failure: the list is (picks | whole) - free, so a suite the selector picked for the diff is dropped.
+        script = successor_tree("free_picked", lists_stub(picks=STUB_FREE_A))
+        got = run(event="merge_group", base="auto", script=script, **records_diffs()[0][1])
+        self.assertEqual(sorted(self.suites_of(got).split()), sorted((STUB_KEPT, STUB_FREE_A)),
+                         "the picked record-free suite stays, and the one that is not picked is left out")
+
+    def test_a_selector_with_no_plain_record_free_tuple_keeps_the_whole_set(self):
+        # Named failure: a selector without the list, or with a value that is no plain tuple of strings, drops suites or gives `all`.
+        shapes = (("absent", None), ("string", repr(STUB_FREE_A)), ("list", repr([STUB_FREE_A])),
+                  ("number", repr((STUB_FREE_A, 3))), ("computed", f"tuple([{STUB_FREE_A!r}])"))
+        for label, free in shapes:
+            with self.subTest(free=label):
+                script = successor_tree(f"free_shape_{label}", lists_stub(free=free))
+                got = run(event="merge_group", base="auto", script=script, **records_diffs()[0][1])
+                self.assertEqual(sorted(self.suites_of(got).split()), sorted(STUB_WHOLE),
+                                 f"RECORD_FREE_SUITES {label}: the list is what it was without one")
 
     def test_a_change_to_a_mapped_test_helper_picks_the_suite_that_reads_it(self):
         # Named failure: a queue run on hooks/limits.py picks no suite, so hooks/test_limits.py, which imports it, never runs there.
@@ -2839,9 +2942,8 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         # untested. Each data path is a modification of a file the base holds, paired with a .py change the selector maps. Green control:
         # the .py change alone narrows the run. A draft pull request is a code run too: its pick is the queue's, and it gives `all` for
         # the same paths. The README and the five records of ci-scope.sh's unmapped arm are paths no suite reads by name.
-        records = ("docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "docs/decisions/standing-merge-grant.md",
-                   "docs/decisions/auto-mode-owner-acts.md", "docs/debts/windows-merge-dead-pid-trees.md")
-        paths = ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md", "README.md", *records)
+        paths = ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md", "README.md",
+                 *UNMAPPED_RECORDS)
         for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
             for data in paths:
                 with self.subTest(event=event, data=data):
@@ -2948,6 +3050,151 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"], script=quick, hang_seconds=2, timeout=120)
         self.assertEqual(got.get("mods"), "true", f"control: a deriver that prints its flag at once adds it: {got}")
         self.assertEqual(got.get("checks_windows_merge"), "false", f"control: a deriver that prints its flag adds that flag alone: {got}")
+
+
+# Stub suites for RecordFreeCheck. Each finds the fixture's root from its own path. A record path written out in one of these is a
+# path the check sees a tracked file name, so each stub names only what its own cause needs.
+STUB_TOP = "import os, subprocess, sys\ntop = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+READS_TEXT = STUB_TOP + ("text = open(os.path.join(top, 'docs/decisions/some-choice.md'), encoding='utf-8').read()\n"
+                         "assert text == 'alpha\\n', 'READSTEXT saw another text'\n")
+# The record it needs is named in two parts, so no file holds the name whole and no junk stands in for it.
+NEEDS_A_RECORD = STUB_TOP + "assert os.path.exists(os.path.join(top, 'docs', 'plans', 'q' + '4.md')), 'the plan is gone'\n"
+# Green with the record gone, red on a junk text at its name: only a copy that junks an existing record's name sees it.
+READS_WHEN_THERE = STUB_TOP + ("path = os.path.join(top, 'docs/decisions/some-choice.md')\n"
+                               "if os.path.exists(path):\n"
+                               "    assert open(path, encoding='utf-8').read() == 'alpha\\n', 'WHENTHERE saw another text'\n")
+# Red on a record name with a space, which no record of the fixture holds.
+REDS_ON_A_SPACE = STUB_TOP + ("folder = os.path.join(top, 'docs', 'notes')\n"
+                              "names = os.listdir(folder) if os.path.isdir(folder) else []\n"
+                              "assert not [n for n in names if ' ' in n], 'a name with a space'\n")
+COMPARES_LS_FILES = STUB_TOP + ("names = subprocess.check_output(['git', 'ls-files', 'docs'], cwd=top, text=True).split()\n"
+                                "assert 'docs/notes/absent.md' not in names, 'a retired note is back'\n")
+LOOKS_FOR_A_WORD = STUB_TOP + ("word = 'retired-idea'\n"
+                               "assert not os.path.exists(os.path.join(top, 'docs', 'decisions', word + '.md')), 'the word is a record'\n")
+RED_ALWAYS = "import sys\nsys.exit('REDALWAYS has its own fault')\n"
+# A record-free suite: it reads code, and the five records of the `unmapped` arm, which the check leaves as they are.
+FREE_SUITE = STUB_TOP + (f"assert open(os.path.join(top, 'code.py'), encoding='utf-8').read() == 'X = 1\\n'\n"
+                         f"for record in {UNMAPPED_RECORDS!r}:\n"
+                         "    assert open(os.path.join(top, record), encoding='utf-8').read() == 'kept\\n', record\n")
+FAIL_TAIL = ": a record can turn it red: take it out of RECORD_FREE_SUITES"
+UNKNOWN_TAIL = ": red without the scrub too"
+
+
+class RecordFreeCheck(unittest.TestCase):
+    """testing/record_free.py runs each suite of RECORD_FREE_SUITES in a copy of the checkout whose records are scrubbed, so a suite
+    that a record can turn red is found. Each case runs it on a fixture checkout of stub suites."""
+
+    def fixture(self, suites, free="()"):
+        """A committed checkout with the real ci-scope.sh (its `unmapped` arm names the five records), a selector whose
+        RECORD_FREE_SUITES is the source text `free`, some records, and the stub suites {path: source}."""
+        top = tempfile.mkdtemp(dir=RUN_DIR)
+        with open(os.path.join(REPO, SCOPE_REL), encoding="utf-8") as f:
+            scope = f.read()
+        files = {SCOPE_REL: scope, "hooks/mutate_guard.py": f"WHOLE_TREE_SUITES = {free}\nRECORD_FREE_SUITES = {free}\n",
+                 "code.py": "X = 1\n", "docs/decisions/some-choice.md": "alpha\n", "docs/plans/q4.md": "a plan\n",
+                 **{record: "kept\n" for record in UNMAPPED_RECORDS}, **suites}
+        for name, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(top, name)), exist_ok=True)
+            with open(os.path.join(top, name), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        git(top, "init", "-q")
+        for key, value in (("user.email", "t@t"), ("user.name", "t"), ("commit.gpgsign", "false"), ("gc.auto", "0"),
+                           ("maintenance.auto", "false")):
+            git(top, "config", key, value)
+        git(top, "add", "-A")
+        git(top, "commit", "-qm", "base")
+        return top
+
+    def check(self, top, *suites):
+        """-> (exit code, stdout lines, all output) of the check on the checkout `top`. The timeout is this test's hang guard."""
+        env = dict(os.environ, TMPDIR=tempfile.mkdtemp(dir=RUN_DIR))
+        env.pop("VERDICT_HANG_SECONDS", None)
+        r = subprocess.run([sys.executable, os.path.join(REPO, "testing", "record_free.py"), "--root", top, *suites],
+                           cwd=RUN_DIR, env=env, capture_output=True, text=True, timeout=600)
+        return r.returncode, r.stdout.splitlines(), r.stdout + r.stderr
+
+    def state(self, top):
+        """The checkout's files and git state."""
+        files = {}
+        for folder, dirs, names in os.walk(top):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as f:
+                    files[os.path.relpath(os.path.join(folder, name), top)] = f.read()
+        return files, git(top, "rev-parse", "HEAD"), git(top, "for-each-ref"), git(top, "status", "--porcelain"), git(top, "worktree", "list")
+
+    def test_each_way_a_record_turns_a_suite_red_fails_it(self):
+        # Named failure: the scrub misses one way a record reaches a suite, or it writes in the checkout it reads.
+        red = {"lint/test_reads_text.py": READS_TEXT, "lint/test_needs_a_record.py": NEEDS_A_RECORD,
+               "lint/test_compares_ls_files.py": COMPARES_LS_FILES, "lint/test_looks_for_a_word.py": LOOKS_FOR_A_WORD}
+        top = self.fixture({**red, "lint/test_free.py": FREE_SUITE})
+        with open(os.path.join(top, "untracked.txt"), "w", encoding="utf-8") as f:
+            f.write("mine\n")
+        before = self.state(top)
+        code, lines, output = self.check(top, *red, "lint/test_free.py")
+        for name in red:
+            with self.subTest(suite=name):
+                self.assertIn(f"FAIL {name}{FAIL_TAIL}", lines, f"a record can turn {name} red: {output}")
+        self.assertIn("ok lint/test_free.py", lines, f"a suite that no record reaches is ok, the five records kept: {output}")
+        self.assertEqual(code, 1, f"a FAIL gives exit 1: {output}")
+        self.assertIn("READSTEXT saw another text", output, "a red suite prints the last lines of its output")
+        self.assertEqual(self.state(top), before, "the check must not write in the checkout it reads")
+
+    def test_a_suite_red_on_junk_at_a_record_it_reads_only_when_there_fails(self):
+        # Named failure: the check only removes records, so a suite that reads a named record when it is there passes.
+        top = self.fixture({"lint/test_reads_when_there.py": READS_WHEN_THERE})
+        code, lines, output = self.check(top, "lint/test_reads_when_there.py")
+        self.assertIn(f"FAIL lint/test_reads_when_there.py{FAIL_TAIL}", lines, f"junk at an existing record's name turns it red: {output}")
+        self.assertEqual(code, 1, output)
+
+    def test_a_suite_red_on_a_record_name_with_a_space_fails(self):
+        # Named failure: the copies hold no oddly named record, so a suite that a new record's name turns red passes.
+        top = self.fixture({"lint/test_reds_on_a_space.py": REDS_ON_A_SPACE})
+        code, lines, output = self.check(top, "lint/test_reds_on_a_space.py")
+        self.assertIn(f"FAIL lint/test_reds_on_a_space.py{FAIL_TAIL}", lines, f"a record name with a space turns it red: {output}")
+        self.assertEqual(code, 1, output)
+
+    def test_the_daily_workflow_runs_the_check_once(self):
+        # Named failure: the workflow costs more than its record states (more runs a day, jobs or run steps), or never runs the check.
+        path = os.path.join(REPO, ".github", "workflows", "record-free.yml")
+        self.assertTrue(os.path.isfile(path), f"no daily run of the check: {path} is not there")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        crons = re.findall(r"^\s*-\s*cron:\s*['\"]([^'\"]+)['\"]", text, re.M)
+        self.assertEqual(len(crons), 1, f"one schedule entry: {crons}")
+        self.assertRegex(crons[0], r"^\d+ \d+ \* \* \*$", "one run a day: a fixed minute and hour")
+        jobs = job_names(text)
+        self.assertEqual(len(jobs), 1, f"one job: {jobs}")
+        runs = [c for c in (step_commands(step) for step in step_blocks(job_block(text, jobs[0]))) if c]
+        self.assertEqual(len(runs), 1, f"one run step: {runs}")
+        self.assertTrue(any("testing/record_free.py" in line for line in runs[0]), f"the run step calls the check: {runs[0]}")
+
+    def test_record_free_suites_alone_exit_zero_and_are_the_default_list(self):
+        # Named failure: a free list that holds no record reader is not green, or a run with no SUITE does not read the list.
+        top = self.fixture({"lint/test_free.py": FREE_SUITE}, free=repr(("lint/test_free.py",)))
+        code, lines, output = self.check(top)
+        self.assertIn("ok lint/test_free.py", lines, f"the run with no SUITE runs RECORD_FREE_SUITES: {output}")
+        self.assertEqual(code, 0, f"all ok gives exit 0: {output}")
+
+    def test_a_suite_red_without_the_scrub_is_unknown(self):
+        # Named failure: a suite with its own fault is read as a record reader, or as ok.
+        top = self.fixture({"lint/test_red_always.py": RED_ALWAYS, "lint/test_reads_text.py": READS_TEXT})
+        code, lines, output = self.check(top, "lint/test_red_always.py")
+        self.assertIn(f"UNKNOWN lint/test_red_always.py{UNKNOWN_TAIL}", lines, f"red on the unscrubbed copy too: {output}")
+        self.assertIn("REDALWAYS has its own fault", output, "a red suite prints the last lines of its output")
+        self.assertEqual(code, 2, f"UNKNOWN with no FAIL gives exit 2: {output}")
+        code, lines, output = self.check(top, "lint/test_red_always.py", "lint/test_reads_text.py")
+        self.assertIn(f"FAIL lint/test_reads_text.py{FAIL_TAIL}", lines, output)
+        self.assertEqual(code, 1, f"a FAIL beside an UNKNOWN gives exit 1: {output}")
+
+    def test_an_empty_or_unreadable_list_is_not_a_pass(self):
+        # Named failure: a list that is empty or cannot be read runs nothing and exits 0.
+        control = self.fixture({"lint/test_free.py": FREE_SUITE}, free=repr(("lint/test_free.py",)))
+        self.assertEqual(self.check(control)[0], 0, "control: a list with one free suite passes")
+        for label, free in (("empty", "()"), ("unreadable", "tuple(names)")):
+            with self.subTest(free=label):
+                code, _, output = self.check(self.fixture({"lint/test_free.py": FREE_SUITE}, free=free))
+                self.assertEqual(code, 2, f"an {label} list gives exit 2: {output}")
 
 
 def suite_steps(text, job):
