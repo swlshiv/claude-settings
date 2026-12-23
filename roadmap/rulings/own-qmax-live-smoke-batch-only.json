@@ -1,0 +1,12 @@
+{
+ "id": "own-qmax-live-smoke-batch-only",
+ "at": "2026-12-23T13:13:00-06:00",
+ "title": "q_max: the paid live model check runs on a batch only, not on a single pull request",
+ "ruling": "Owner, 13:13 CST Dec 23, typed in the batch runner removal lane's chat (relayed), on page card 1308: he quoted \"b) No. Gain: no added spending. Lose: a broken prompt could land with nothing having tried it first.\" and wrote \"this\". So the paid check stays on batches only. Its home is q_max decision D-808 (a-batch-gets-a-live-model-smoke).",
+ "quote": "b) No. Gain: no added spending. Lose: a broken prompt could land with nothing having tried it first. this",
+ "source": "Message from lane local_197ccf93-9cc2-4212-b7af-4f1d37d3844c to triage, 13:13 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "batch-runner-out-of-child-repos"
+}
