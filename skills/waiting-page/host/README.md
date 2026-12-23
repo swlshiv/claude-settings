@@ -9,16 +9,17 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 
 - `message.mjs`: builds the message text. Held byte for byte to `hooks/mail.py` `build_message` by `message.test.mjs`.
 - `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves the
-  waiting page (page rules below) and `GET /form` a bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
+  page (page rules below) and `GET /form` a bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
 - `POST /undo` (undo rules below).
 - `GET /state?addr=`, `GET /status?addr=` and `GET /mail?addr=&id=` (read rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
 
 ## Page rules
 
-- `GET /` reads `skills/waiting-page/page.html` of `swlshiv/claude-settings` at branch `stable` on each load, raw, through the Contents API with the App token. So a page edit needs no deploy. That repo is public, so the App is not installed on it (decision `page-moves-off-claude-artifacts`, "His hand acts"). Cost: one request and one Contents read per load. Cite: core.mjs `PAGE_SOURCE` and `servePage`.
+- `GET /` reads `skills/waiting-page/page.html` of `swlshiv/claude-settings` at branch `stable` from `raw.githubusercontent.com`, with no token and no api.github.com call. So a page edit needs no deploy, and the page needs no App config. The route takes no key, so this keeps a stranger's loads off the App installation's API quota. Cost: one Worker request and one subrequest per load. Cite: core.mjs `PAGE_URL` and `servePage`.
+- The page can lag `stable`. The raw host sends `cache-control: max-age=300`, and the Worker's cache holds the reply by that header (`cf.cacheEverything`). The raw host has its own cache first, so the two can add up to about 10 minutes. Not measured on a deployed Worker.
 - It takes no key, and the HTML holds none.
-- `?addr=` picks the address, else the first of `ALLOWED_ADDRS`. One not listed gets 400 before any read. A failed read or a file with no script that runs gets 502.
+- `?addr=` picks the address, else the first of `ALLOWED_ADDRS`. One not listed gets 400 before any read. A 404, 429, 5xx or other non-200, a thrown read, an empty body or a file with no script that runs gets a plain 502.
 - The reply is a doctype, the viewport meta, the artifact host's base style, then the file, with the `hostConfig` block before its first script and a new nonce on each script tag that runs. Cite: core.mjs `addNonce`; core.test.mjs "GET / puts the CSP's nonce on the page's two real script tags, and on no script tag inside a string or comment".
 - The policy starts at `default-src 'none'` and allows:
 
@@ -89,7 +90,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `GET /mail?addr=<addr>&id=<id>` replies `{"state":"open"}` for a file in `mail/<addr>/`, `taken` for one in `done/<addr>/` and `gone` for neither. A failed read gets 502 "mail read failed", never `gone`. No page code calls it yet. Cite: core.mjs `readMailState`; core.test.mjs "GET /mail of a mail <where> answers 200 state <state>" and "GET /mail whose <place> read <what> gets 502 that names the mail read, and no state".
 - `/state` and `/status` replies carry a quoted ETag and `Cache-Control: no-store`. `If-None-Match` on it gets 304 with no body. The
   `/status` ETag hashes the status bytes. The `/state` ETag hashes the view bytes and the mail tree's object id. Cite: core.mjs `bytesReply` and `readRoute`; core.test.mjs "GET /state with If-None-Match equal to its ETag gets 304 with an empty body" and "GET /state's ETag changes when the mail tree changes, with the view unchanged".
-- `readView` and `readStatus` in `deps` default to a read from the GitHub contents API, `?ref=<branch>`, with the installation token, the raw media type and `cache: "no-store"` (core.mjs `readStoreFile`, and the defaults in `route`). The raw host is not used: its CDN serves a branch name's old bytes. Cite: core.test.mjs "GET /state makes at most three subrequests: the token, the view and the mail" and "GET /status reads the status file once, for the address".
+- `readView` and `readStatus` in `deps` default to a read from the GitHub contents API, `?ref=<branch>`, with the installation token, the raw media type and `cache: "no-store"` (core.mjs `readStoreFile`, and the defaults in `route`). These store reads do not use the raw host: its CDN serves a branch name's old bytes. Cite: core.test.mjs "GET /state makes at most three subrequests: the token, the view and the mail" and "GET /status reads the status file once, for the address".
 - `GET /state` finishes the mail read before it starts the view read. A capture writes the view and then takes the mail, so one that lands between the two reads leaves the answer in the reply. Cite: core.mjs `readRoute`; core.test.mjs "GET /state keeps an answer in the reply when a capture lands between its two reads".
 - A public store repo needs no App install: an installation token read a public repo its App is not installed on (200, contents API and GraphQL, probe at 14:33 CST Dec 22, 2026). A private store repo without the install is not tested.
 - Cloudflare's docs accept `cache: "no-store"` from compatibility date 2024-11-11 (flag `cache_option_enabled`), and wrangler.toml sets 2026-12-01. Not run under wrangler.
