@@ -417,17 +417,19 @@ def pd_hung_case():
     def picks(argv):
         return any(str(part).endswith("check_designs.mjs") for part in argv)
 
-    real_run, real_which, windows = _nowindow.run, shutil.which, []
+    real_which, windows = shutil.which, []
 
-    def seen(*args, **kwargs):
-        if args and picks(list(args[0])):
-            windows.append(kwargs.get("hang"))
-        return real_run(*args, **kwargs)
+    def recorder(real_run):
+        def seen(*args, **kwargs):
+            if args and picks(list(args[0])):
+                windows.append(kwargs.get("hang"))
+            return real_run(*args, **kwargs)
+        return seen
 
     repo = pd_repo("hung", PD_PAGE)
     with mock.patch.object(shutil, "which", lambda name, *a, **k: sys.executable if name == "node" else real_which(name, *a, **k)), \
-            mock.patch.object(_nowindow, "run", seen), \
-            silent_child(_nowindow, picks, '{"problem": null}\n') as reached:
+            silent_child(_nowindow, picks, '{"problem": null}\n') as reached, \
+            mock.patch.object(_nowindow, "run", recorder(_nowindow.run)):  # outside the swap: it sees the real command
         _calls, out, rows = pd_judged(pd_three(repo, ["hung-%d" % i for i in range(3)]), "hung")
     if not reached:
         return False, "scope: the checker was never started"
