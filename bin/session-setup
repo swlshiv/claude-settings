@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+# Launcher for session-setup: set up a checkout from the steps its repo names. No logic lives here; hooks/session_setup.py is the one home.
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+import session_setup  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(session_setup.main(sys.argv[1:]))

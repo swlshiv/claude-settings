@@ -17,6 +17,7 @@ cmdline_chunks.py
 cut_list.py
 decision_watch.py
 feedback_guard.py
+file_lock.py
 git_bash.py
 git_reads.py
 handoff_extract.py
@@ -40,6 +41,7 @@ route_match.py
 route_rows.json
 ruling_home.py
 send_text.py
+session_setup.py
 shared_names.py
 stale_install.py
 stall_watch.py

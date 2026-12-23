@@ -552,17 +552,9 @@ def lock_pr(pr, lock_dir):
 def lock_key(name, lock_dir):
     """Take the lock file named for `name` (a PR's url, or a merge's repo and sha) for the life of the process. False when another watcher holds it."""
     key = re.sub(r"[^A-Za-z0-9._-]+", "_", name)
-    os.makedirs(lock_dir, exist_ok=True)
-    fd = os.open(os.path.join(lock_dir, key + ".lock"), os.O_CREAT | os.O_RDWR)
-    try:
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        os.close(fd)
+    import file_lock  # the one home of the OS file lock (hooks/file_lock.py)
+    fd = file_lock.try_lock(os.path.join(lock_dir, key + ".lock"))
+    if fd is None:
         return False
     HELD.append(fd)
     return True
