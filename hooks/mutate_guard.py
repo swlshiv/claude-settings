@@ -5359,6 +5359,8 @@ RECORD_FREE_SUITES = (
     "lint/test_check_skill_model_rows.py", "lint/test_check_stable_readers.py", "lint/test_ci_job.py",
     "lint/test_hang_shell.py", "lint/test_lane_touched_fetch.py", "lint/test_layout.py",
     "lint/test_no_window_spawn.py", "lint/test_touched_tests.py", "skills/project-ops/tests/test_brief_from_step.py",
+    "actions/ste-lint/test_action.py", "hooks/test_session_start.py", "lint/test_check_glossary.py",
+    "lint/test_check_python_floor.py", "lint/test_stale_cites.py",
 )
 
 
