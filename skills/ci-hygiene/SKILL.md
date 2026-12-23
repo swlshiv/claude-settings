@@ -244,8 +244,8 @@ any, bumps them is set per repo.
     List when each job ends, not only the longest one. Jobs that end close together are one group.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
     tests the change does not touch instead (step 3). Use the runner's
-    own shard flag first (`snippets.md`, section 21). Balance the shards by measured seconds, not by
-    case count. Measure again after the merge, and say so when no saving shows. A split check proves
+    own shard flag first (`snippets.md`, section 21). Then read each shard's seconds. When one stays
+    long, balance by seconds where the runner can, else split its slowest file. Measure again after the merge, and say so when no saving shows. A split check proves
     that each suite runs in exactly one job, for the Windows, Linux and macOS splits. The repo's CI
     rule names its check.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and

@@ -432,24 +432,31 @@ no guard of yours. Shards count from 1.
 | [Jest](https://jestjs.io/docs/cli) | `npx jest --shard=1/3` |
 | pytest, with [pytest-split](https://github.com/jerry-git/pytest-split) | `pytest --splits 3 --group 1` |
 
-pytest-split balances by seconds. `pytest --store-durations` writes the times, and the repo keeps that file.
+Of these, only pytest-split balances by seconds. `pytest --store-durations` writes the times, and the repo
+keeps that file. The others split by file or by case count.
+
+`pr_full` and `tests` below are outputs of your own `scope` job (section 19). Use its names. Both tests
+read `!= 'false'`, so an output that is missing runs the suite and never skips it in silence.
 
 ```yaml
   suite:
-    needs: scope
+    needs: scope  # and your cheap static job (step 12)
     if: ${{ needs.scope.outputs.pr_full != 'false' }}  # skips on a draft, section 19
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false  # one red shard does not cancel the others
-      matrix: {shard: [1, 2, 3]}
+      matrix: {shard: [1, 2, 3]}  # the only axis: give a second system its own job
     steps:
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
+      - uses: actions/setup-node@<full-sha>  # your runner's setup and install
+        with: {node-version-file: .nvmrc, cache: npm}
+      - run: npm ci
       - name: Suite
-        if: ${{ needs.scope.outputs.shell_suite == 'true' || github.event_name != 'pull_request' }}
+        if: ${{ needs.scope.outputs.tests != 'false' || github.event_name != 'pull_request' }}
         env:
           SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ strategy.job-total }}  # counted from the matrix, so the two never differ
+          SHARDS: ${{ strategy.job-total }}  # jobs in the matrix, so a second axis would leave shards that never run
         run: npx vitest run --shard="$SHARD/$SHARDS"
 ```
 
@@ -461,7 +468,7 @@ pattern and the last line, and replace the `run:` above:
 set -euo pipefail
 case "$SHARD" in ''|*[!0-9]*) echo "bad shard: $SHARD"; exit 1 ;; esac
 [ "$SHARD" -ge 1 ] && [ "$SHARD" -le "$SHARDS" ] || { echo "shard $SHARD is not in 1 to $SHARDS"; exit 1; }
-mine=$(find tests -name 'test_*.py' | LC_ALL=C sort | awk -v i="$SHARD" -v n="$SHARDS" 'NR % n == i % n')
+mine=$(find tests \( -name 'test_*.py' -o -name '*_test.py' \) | LC_ALL=C sort | awk -v i="$SHARD" -v n="$SHARDS" 'NR % n == i % n')
 [ -n "$mine" ] || { echo "shard $SHARD has no file"; exit 1; }
 printf '%s\n' "$mine" | tr '\n' '\0' | xargs -0 python3 -m pytest
 ```
