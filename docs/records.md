@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 29bd30aebc677c6804b510f927c4c2362ba66b56
+Built from commit 80dd9c5b1e86814b0b8d72141bdaedabb01009e7
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -678,7 +678,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `lane-lint-hub-cost` | A change to a widely imported module makes lane lint pick most of the suites, and each picked CI step runs whole. | [`docs/debts/lane-lint-hub-cost.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lint-hub-cost.md) |
 | `lane-model-recheck` | Lane sessions run Sonnet for now. | [`docs/debts/lane-model-recheck.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-model-recheck.md) |
 | `lane-mutate-output-dropped` | `mutate_run_check` in the merge tool runs each mutation shard and keeps only the counts it parses from the output. | [`docs/debts/lane-mutate-output-dropped.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-mutate-output-dropped.md) |
-| `lane-ready-mark-mcp-cloud` | In cloud, `merge <pr> --ready --role lane --step <step>` passes the ready checks, then points at the MCP call `update_pull_request` with `draft=false` (route `pr-ready-mcp-cloud`), because the tool sends no GraphQL. | [`docs/debts/lane-ready-mark-mcp-cloud.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-ready-mark-mcp-cloud.md) |
+| `lane-ready-mark-mcp-cloud` | A cloud lane may be unable to mark its own pull request ready. | [`docs/debts/lane-ready-mark-mcp-cloud.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-ready-mark-mcp-cloud.md) |
 | `layout-kind-repeats-extras` | When `lint/layout.json` gains a kind that a rolled-out repo already lists in its `.claude/layout-extras.json`, `layout.kinds()` refuses that repo's extras file and ste_lint exits 2 on every lane there. | [`docs/debts/layout-kind-repeats-extras.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/layout-kind-repeats-extras.md) |
 | `layout-legacy-repos` | The layout's `legacy-repos` map lets two named repos keep their `todo` kind in a place of their own: q_max at `specs/todo.md`, home at `records`. | [`docs/debts/layout-legacy-repos.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/layout-legacy-repos.md) |
 | `layout-writer-key-stale` | The extras key `page-writer` holds the page writer's session id, or none. | [`docs/debts/layout-writer-key-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/layout-writer-key-stale.md) |
