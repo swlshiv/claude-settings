@@ -138,7 +138,7 @@ h2:focus, #olderText:focus { outline: none; }
 .quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9375rem; color: var(--muted); }
 .box textarea { display: block; width: 100%; min-height: 6.5rem; max-height: 40vh; max-height: 40dvh; padding: var(--space-2) var(--space-3); border: 1.5px solid var(--edge); border-radius: var(--r); background: var(--surface); line-height: 1.5; resize: vertical; field-sizing: content; }
 /* The key field needs the room more than the text he has finished. */
-.box:has(.sendkey:not([hidden])) textarea { min-height: 0; max-height: 5.5rem; }
+.box:has(.sendkey:not([hidden])) textarea { min-height: 44px; max-height: 5.5rem; }
 .box textarea[readonly] { background: var(--chip); color: var(--muted); resize: none; }
 .box [aria-invalid="true"] { border-color: var(--bad); }
 .fault { display: grid; gap: var(--space-1); max-width: 72ch; }
@@ -394,13 +394,21 @@ function messageRow(m) {
     if (isSession(m.from) && !answering) {
       const answer = make("button", "morebtn reply", drafts.get(draftKey(current, m))?.text ? "Continue reply" : "Reply");
       answer.type = "button"; answer.append(make("span", "vh", " to " + m.from));
-      answer.addEventListener("click", () => { openDraft(current, m); render(); $("text").focus({ preventScroll: true }); });
+      answer.addEventListener("click", () => { openDraft(current, m); render(); $("text").focus({ preventScroll: true }); showAnswered(); });
       acts.append(answer);
     }
     words.append(route, body, acts);
   }
   li.append(meta, words);
   return li;
+}
+
+/* The open box is stuck over the list: scroll the answered message up clear of it, its top staying under the header. */
+function showAnswered() {
+  const msg = document.querySelector(".msg.answering")?.getBoundingClientRect();
+  if (!msg?.height) return;
+  const under = msg.bottom - $("send").getBoundingClientRect().top, over = msg.top - document.querySelector(".hdr").getBoundingClientRect().bottom;
+  if (under > 0 || over < 0) scrollBy(0, Math.min(under, over));
 }
 
 /* Show more is there only when the clamp hides something. */
@@ -543,7 +551,8 @@ function drawSend() {
 /* One POST /chat/send. The draft and its id stay until a 200. */
 async function post(d) {
   const mine = d.stop = new AbortController(), key = stored(SEND_STORE), fromKey = document.activeElement === $("sendkey");
-  Object.assign(d, { phase: "sending", keyFault: undefined, said: undefined });
+  /* last is the text sent under this id, unsure until a reply says otherwise. */
+  Object.assign(d, { phase: "sending", keyFault: undefined, said: undefined, last: { text: d.text, id: d.id, unsure: true } });
   keep(d); render();
   /* The key field is gone now. The focus goes to the text, not to Stop, where a held Enter would stop the send. */
   if (fromKey) $("text").focus({ preventScroll: true });
@@ -568,12 +577,15 @@ async function post(d) {
   } else if (status === 502 && said.includes("taken by a different file")) {
     /* The same id can never be written, so the next try goes under a new one. */
     Object.assign(d, { phase: "taken", id: newId(), said });
+  } else if (status === 502 && /mailbox write refused \(4\d\d\)/.test(said)) {
+    Object.assign(d, { phase: "rejected", said });
   } else if (Object.hasOwn(PHASES, status)) {
     Object.assign(d, { phase: PHASES[status], said });
   } else {
     Object.assign(d, { phase: "failed", unsure: true, said });
   }
-  keep(d); render();
+  d.last = d.phase === "taken" ? undefined : { text: d.text, id: d.id, unsure: !!d.unsure };
+  keep(d); render(); showAnswered();
   if (d.phase === "key" && boxes.get(current) === d) $("sendkey").focus({ preventScroll: true });
 }
 
@@ -605,7 +617,7 @@ function submit() {
     const wrong = !key ? "blank" : key === stored(STORE) ? "chatkey" : !/^[\x21-\x7e]+$/.test(key) ? "refused" : "";
     if (d.phase !== "key" || wrong) {
       d.keyFault = d.phase === "key" ? wrong : undefined;
-      d.phase = "key"; keep(d); render();
+      d.phase = "key"; keep(d); render(); showAnswered();
       return $("sendkey").focus();
     }
     store(SEND_STORE, key);
@@ -685,7 +697,8 @@ function draw() {
   for (const m of [...list].sort((a, b) => b.sent.localeCompare(a.sent))) byAddr.has(m.addr) ? byAddr.get(m.addr).push(m) : byAddr.set(m.addr, [m]);
   const want = asked();
   document.body.dataset.view = byAddr.has(want) ? "thread" : "list";
-  current = byAddr.has(want) ? want : byAddr.keys().next().value;
+  /* With no address asked for, newer mail must not take the pane from a thread whose box is open. */
+  current = byAddr.has(want) ? want : boxes.has(current) && byAddr.has(current) ? current : byAddr.keys().next().value;
   const shown = byAddr.get(current), open = shown.filter((m) => m.box === "open").length;
   $("threads").hidden = $("thread").hidden = $("olderBox").hidden = false;
   $("rows").replaceChildren(...[...byAddr].map(threadRow));
@@ -821,8 +834,10 @@ $("send").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
 $("text").addEventListener("input", () => {
   const d = boxes.get(current);
   if (!d) return;
-  /* Changed text is a new message, so it gets a new id. The key ask stays open. */
-  Object.assign(d, { text: $("text").value, id: newId(), unsure: false, said: undefined });
+  /* Changed text is a new message, so it gets a new id. Text put back to what was last sent keeps that send's id, so it
+     cannot arrive twice. The key ask stays open. */
+  const text = $("text").value, again = d.last?.text === text ? d.last : null;
+  Object.assign(d, { text, id: again ? again.id : newId(), unsure: !!again?.unsure, said: undefined });
   if (d.phase !== "edit" && d.phase !== "key") { d.phase = "edit"; drawSend(); }
   keep(d);
 });
@@ -841,7 +856,8 @@ $("keyform").addEventListener("submit", (e) => {
 document.addEventListener("click", (e) => { if (!$("keymenu").contains(e.target)) $("keymenu").open = false; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("keymenu").open) { $("keymenu").open = false; $("keymenu").firstElementChild.focus(); } });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.key && !reading) refresh(); });
-addEventListener("resize", fitMore);
+/* A phone's keyboard resizes the view after the box has opened. */
+addEventListener("resize", () => { fitMore(); if (document.activeElement === $("text")) showAnswered(); });
 
 addEventListener("hashchange", () => {
   const was = current, view = document.body.dataset.view;

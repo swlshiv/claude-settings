@@ -142,7 +142,7 @@ h2:focus, #olderText:focus { outline: none; }
 .quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9375rem; color: var(--muted); }
 .box textarea { display: block; width: 100%; min-height: 6.5rem; max-height: 40vh; max-height: 40dvh; padding: var(--space-2) var(--space-3); border: 1.5px solid var(--edge); border-radius: var(--r); background: var(--surface); line-height: 1.5; resize: vertical; field-sizing: content; }
 /* The key field needs the room more than the text he has finished. */
-.box:has(.sendkey:not([hidden])) textarea { min-height: 0; max-height: 5.5rem; }
+.box:has(.sendkey:not([hidden])) textarea { min-height: 44px; max-height: 5.5rem; }
 .box textarea[readonly] { background: var(--chip); color: var(--muted); resize: none; }
 .box [aria-invalid="true"] { border-color: var(--bad); }
 .fault { display: grid; gap: var(--space-1); max-width: 72ch; }
@@ -495,13 +495,21 @@ function messageRow(m) {
     if (isSession(m.from) && !answering) {
       const answer = make("button", "morebtn reply", drafts.has(draftKey(current, m)) && drafts.get(draftKey(current, m)).text ? "Continue reply" : "Reply");
       answer.type = "button"; answer.append(make("span", "vh", " to " + m.from));
-      answer.addEventListener("click", () => { openDraft(current, m); render(); $("text").focus({ preventScroll: true }); });
+      answer.addEventListener("click", () => { openDraft(current, m); render(); $("text").focus({ preventScroll: true }); showAnswered(); });
       acts.append(answer, make("span", "newtag", "New: Reply"));
     }
     words.append(route, body, acts);
   }
   li.append(meta, words);
   return li;
+}
+
+/* The open box is stuck over the list: scroll the answered message up clear of it. */
+function showAnswered() {
+  const msg = document.querySelector(".msg.answering")?.getBoundingClientRect();
+  if (!msg?.height) return;
+  const under = msg.bottom - $("send").getBoundingClientRect().top, over = msg.top - document.querySelector(".hdr").getBoundingClientRect().bottom;
+  if (under > 0 || over < 0) scrollBy(0, Math.min(under, over));
 }
 
 /* Show more is there only when the clamp hides something. */
