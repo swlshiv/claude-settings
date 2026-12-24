@@ -41,6 +41,7 @@ CODES = ("!!", "??", "bz", "park", "rev", "mq", "W8", "fin")  # highest first
 SEP = " - "  # the old form, `<code> - <rest>`, which still reads
 OLD_CODES = {"held": "park", "wait": "W8"}  # in the old form only
 OWNER_CLEARS = ("!!", "??")  # the codes the owner's message ends
+NO_HIGHER = " and no higher code applies"  # the condition of each line that asks for a code a higher one can hide
 TURN_CODES = OWNER_CLEARS + ("bz",)  # codes that hide the one underneath and never come back
 COMES_BACK = ("park", "rev", "mq", "W8")  # the codes that show again once a code above them is removed
 CAP = 40  # characters of a whole title  # time-pinned-ok: bounds what the owner reads in the session list
@@ -306,7 +307,7 @@ def pr_opened_line(hook):
     out = ci_wake.streams(hook.get("tool_response"))[0]
     if not any(stall_watch.PR_FULL_URL.fullmatch(line.strip()) for line in out.splitlines()):
         return None
-    return reminder("rev", when="at the end of this turn, if this pull request is still in review and no higher code applies, ")
+    return reminder("rev", when="at the end of this turn, if this pull request is still in review%s, " % NO_HIGHER)
 
 
 MODES = {"--wrap-up": wrap_up_line, "--pr-opened": pr_opened_line}
