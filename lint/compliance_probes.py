@@ -278,7 +278,7 @@ TOKEN_FILE = re.compile(r"^(design[-_]?)?tokens\.(json|css|scss|ts|js|swift)$", 
 SCREENSHOT_SCRIPT = re.compile(r"(^|/)[^/]*(screenshot|shoot)[^/]*\.(sh|mjs|js|ts|py)$", re.I)
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|fixtures?|spec)/|(^|/)test_[^/]*$|\.(test|spec)\.[^/]+$", re.I)
 # The files the `waiter-loops` reading covers, tests aside: CI files and tool scripts, where a session or a job waits.
-WAITER_FILES = re.compile(r"^(\.github/workflows/|scripts/|tools/|bin/|Makefile$)|\.sh$")
+WAITER_FILES = re.compile(r"^(\.github/workflows/|scripts/|tools/|bin/|Makefile$)|\.sh$|(^|/)action\.ya?ml$")
 GENERATED = re.compile(r"(?<!not )\bgenerated\b|\bdo not edit\b", re.I)
 MAKE_TARGET = re.compile(r"^(screenshot|shoot)[\w-]*\s*:", re.M)
 NUM = r"(\d+|one|two|three|four|five|six)"
@@ -1263,7 +1263,9 @@ def slow_ui_tests(text, specs):
     shared = env is not None and runs_ui_tests("\n".join([env[0], *env[1]]), specs)
     names = ci_job_names(text)
     flow = CiWorkflow(text)
-    own = [job for job in names or [] if runs_ui_tests(flow.block(job), specs)]
+    # A job ends at the next top-level key, so an `env:` after `jobs:` is not read as the last job's.
+    own = [job for job in names or []
+           if runs_ui_tests(re.split(r"^\S", flow.block(job), maxsplit=1, flags=re.M)[0], specs)]
     if names is None or not (own or shared):
         return "runs UI tests in a place that no job can be read from"
     if shared:
@@ -3463,6 +3465,7 @@ def main_lines(argv):
 PASSING = ("in shape", "pass", "n/a", "parent-covered")
 EXCEPTIONS_FILE = "compliance_exceptions.json"  # beside this file
 EXCEPTION_FIELDS = ("row", "grade", "repo", "reason", "grant")  # each a non-empty string; `file` narrows a row
+EXCEPTION_KEYS = EXCEPTION_FIELDS + ("file",)  # any other key is a bad row: a misspelled `file` would widen it
 EXCEPTABLE_ROWS = ("ios: " + SLOW_TESTS,)  # the rows strict can excuse. A new row of the list adds its item here
 
 
@@ -3485,8 +3488,13 @@ def exception_rows(repo):
     for number, row in enumerate(listed, 1):
         lacks = [key for key in EXCEPTION_FIELDS
                  if not (isinstance(row, dict) and isinstance(row.get(key), str) and row[key].strip())]
+        extra = sorted(set(row) - set(EXCEPTION_KEYS)) if isinstance(row, dict) else []
         if lacks:
             fault = "no %s" % ", ".join(lacks)
+        elif extra:
+            fault = "unknown key %s" % ", ".join("`%s`" % key for key in extra)
+        elif "file" in row and not (isinstance(row["file"], str) and row["file"].strip()):
+            fault = "blank file"
         elif row["row"] not in EXCEPTABLE_ROWS:
             fault = "unknown row name `%s`" % row["row"]
         elif row["repo"] != "all" and row["repo"].casefold() not in names:

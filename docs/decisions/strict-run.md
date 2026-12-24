@@ -71,7 +71,7 @@ The reviewer of the child's pull request reads these.
 
 Fields: `row` (exact group and item), `grade` (the one grade it excuses), `repo` (a name in `docs/children.txt`, or `all`), `file` (optional: the one file of the child that the row covers), `reason` (the file is public, so no private detail), `grant` (his words, date and time).
 
-Strict prints each row it used, and counts it as no miss and no pass. Strict fails on: a row name it does not know (`EXCEPTABLE_ROWS`); a repo not in `docs/children.txt`; an empty field; a repo row whose item now passes. An `all` row unused in one child is not stale.
+Strict prints each row it used, and counts it as no miss and no pass. Strict fails on: a row name it does not know (`EXCEPTABLE_ROWS`); a repo not in `docs/children.txt`; an empty field; a blank `file`; an unknown key; a repo row whose item now passes. An `all` row unused in one child is not stale.
 
 A row with a `file` covers each job of that workflow, not one job.
 
