@@ -1964,7 +1964,7 @@ npm_locked_present() {
     if [ -f "$SRC/$np_l/package.json" ]; then printf '%s\n' "$np_l"; fi
   done < "$SRC/package-lock.json"
 }
-# npm_proven STAMP HASH: STAMP's first line is HASH, it lists at least one package, and each one still has its
+# npm_proven FILE HASH: FILE's first line is HASH, it lists at least one package, and each one still has its
 # package.json. Builtins only, so no process per package.
 npm_proven() {
   [ -f "$1" ] || return 1
@@ -1987,24 +1987,24 @@ if [ "$CLOUD" != 1 ] && [ -f "$SRC/package-lock.json" ]; then
     # The proof that node_modules is what `npm ci` would leave: a file in node_modules that only a passed `npm ci` writes,
     # with the hash of the flags, package.json and the lock, then the packages it installed. A missing, unreadable or
     # other hash, a listed package that is gone, or an input or hash tool that gives nothing, runs `npm ci`.
-    npm_stamp="$SRC/node_modules/.claude-settings-lock.sha256"
+    npm_proof="$SRC/node_modules/.claude-settings-lock.sha256"
     npm_flags="--ignore-scripts --no-audit --no-fund"
     set -- "$SRC/package-lock.json"
     [ ! -e "$SRC/package.json" ] || set -- "$SRC/package.json" "$@"
     lock_sha=""
     npm_in=$(cat "$@" 2>/dev/null) && lock_sha=$(printf '%s\n%s\n' "$npm_flags" "$npm_in" | sha256_of 2>/dev/null)
     npm_ok=0; npm_skipped=0
-    if [ "${#lock_sha}" = 64 ] && npm_proven "$npm_stamp" "$lock_sha"; then
+    if [ "${#lock_sha}" = 64 ] && npm_proven "$npm_proof" "$lock_sha"; then
       npm_ok=1; npm_skipped=1
       log "npm ci skipped in $SRC: node_modules matches package-lock.json"
     else
-      rm -f "$npm_stamp" 2>/dev/null
+      rm -f "$npm_proof" 2>/dev/null
       # shellcheck disable=SC2086  # the flags are words
       if npm_out=$(cd "$SRC" && npm ci $npm_flags 2>&1); then
         npm_ok=1
         log "npm ci ran in $SRC"
-        [ "${#lock_sha}" != 64 ] || { { printf '%s\n' "$lock_sha" && npm_locked_present; } > "$npm_stamp"; } 2>/dev/null \
-          || rm -f "$npm_stamp" 2>/dev/null
+        [ "${#lock_sha}" != 64 ] || { { printf '%s\n' "$lock_sha" && npm_locked_present; } > "$npm_proof"; } 2>/dev/null \
+          || rm -f "$npm_proof" 2>/dev/null
       else
         log "WARNING: npm ci failed in $SRC; the plain-english-map skill cannot load typescript until it passes. Last lines of its output:"
         printf '%s\n' "$npm_out" | tail -n 5 | while IFS= read -r l; do log "  $l"; done
