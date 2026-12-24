@@ -19,6 +19,10 @@ per batch, after the lease check and before the push loop, never on a captured m
 `designs` or `options` leaves on an item names `file` and `commit`, a full id that an origin ref holds with the file in it.
 The picture check reads each mockup at that commit. An unreadable transcript, and a picture check that cannot run,
 allow the write and print a note.
+The last of them is the item-question review (review_questions): the question reviewer's one model call on the items the
+batch writes a question on, never the reply review. A judge that fails refuses the question with the judge alert, unless
+its text holds an `Unvetted:` line. An owner override of the rule lifts one refusal. The call can take most of a command
+hook's time limit, so the caller gives the command a longer shell timeout.
 
 A capture adds the codes store-branch, sender, address and body, and its commit message holds a `Mail: <id>` line.
 When the mail is in neither mail/ nor done/ (the page took it back), the take calls uncapture(), which takes that record
@@ -30,7 +34,8 @@ A refusal exits 1, prints `refused: <code>` and leaves the branch. Codes: live-b
 lease, tip, changed, missing, match, view, collision, push, and the rule name of hooks/question_form.py for a write its
 item_hit or park_id_hit refuses; `unknown` for a fetch that failed. The record branch and the default branch are
 refused under live-branch, with no flag to lift it. The question checks add: message-time-matches-clock (an item's
-`added` ahead of the clock), mockup-home, option-labels-match-chat, design-commit and page-item-design.
+`added` ahead of the clock), mockup-home, option-labels-match-chat, design-commit, page-item-design, and the review's
+rule name (question-judge, or the past-ruling rule of hooks/question_form.py).
 
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
 the view. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
@@ -41,6 +46,8 @@ An item write reads one transcript when it sets options. One that sets designs o
 --tip (and fetches the branch when the checkout lacks --tip); each pictured item then costs two git processes per design,
 at most one fetch of origin's branches for the batch, and one node and Chromium start, from a temporary copy of page.html
 that is removed.
+A batch that writes a question also costs the reads of the repo's ruling records and at most one model call (one `claude`
+process), once however often the push is retried, with its guard.log line.
 """
 import argparse
 import json
@@ -48,6 +55,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -336,9 +344,10 @@ def note(rule, why):
     print("note: %s: unknown: %s" % (rule, why), file=sys.stderr)
 
 
-def judge_questions(top, branch, read_tip, writes):
+def judge_questions(top, branch, read_tip, writes, started):
     """The checks that protect the owner's questions, on a session's item writes. Each calls the judge that the
-    ArtifactData hook calls. Raises Refused."""
+    ArtifactData hook calls. `started` is the time.monotonic reading the model call's limit counts from. Raises
+    Refused."""
     items = [write for write in writes if write["collection"] == question_form.WAITING_ITEMS]
     if not items:
         return
@@ -366,6 +375,42 @@ def judge_questions(top, branch, read_tip, writes):
     if why:
         note("page-item-design", why)
     check_pictures(list(zip(pictured, read_mockups(top, pictured))))
+    review_questions(top, pairs, started)  # last: a code check refuses with no model call
+
+
+def review_questions(top, pairs, started):
+    """The item-question review on the (op, write) item `pairs`, by the hook's own review, with no reply. A batch with
+    no question makes no call. A failed judge's alert is printed whether the write is then refused or not."""
+    judged = question_form.judged_item_writes(pairs, top)
+    if not judged:
+        return
+    import call_judge
+    import decision_watch
+    session = os.environ.get(lease.LOCAL_ENV)
+    got = call_judge.review_page_writes({"session_id": session, "cwd": top}, judged, [], "", started)
+    alert = decision_watch.with_judge_alert(None)  # None when no judge call failed
+    if alert:
+        print(alert.get("hookSpecificOutput", {}).get("additionalContext") or alert["systemMessage"], file=sys.stderr)
+    if got.context:
+        print(got.context, file=sys.stderr)
+    if got.rule and not override_lifts(session, got.rule):
+        raise Refused(got.rule, "%s %s\n%s" % (got.reason.strip(), call_judge.QUESTION_CITE, override.offer(got.rule)))
+
+
+def override_lifts(session, rule):
+    """True when the owner's override lifts this refusal of `rule`, which spends a one-act grant. A failed read is no
+    lift."""
+    try:
+        lifted = override.take(session, None, override.now(), rule)
+        if lifted not in override.LIFTS:
+            return False
+        import guard_core
+        guard_core.set_log_session(session)
+        guard_core.record("store_write.py", lifted, rule, "store write")
+    except Exception:
+        return False
+    print("note: %s: lifted by the owner's override" % rule, file=sys.stderr)
+    return True
 
 
 def merged_items(top, branch, read_tip, writes):
@@ -677,6 +722,7 @@ def main(argv):
     parser.add_argument("--tip", required=True, help="the store branch commit the caller read")
     parser.add_argument("--writes", required=True)
     args = parser.parse_args(argv)
+    started = time.monotonic()
     try:
         top = must(os.getcwd(), "shape", ["rev-parse", "--show-toplevel"]).strip()
         check_branch(top, args.branch)
@@ -686,7 +732,7 @@ def main(argv):
         for write in writes:
             judge(write, top)
         check_lease(top)
-        judge_questions(top, args.branch, args.tip, writes)
+        judge_questions(top, args.branch, args.tip, writes, started)
         new = write_store(top, args.branch, lambda tip: batch_commit(top, args.branch, args.tip, writes, tip))
     except Refused as refused:
         print("refused: %s\n%s" % (refused.code, refused.detail))
