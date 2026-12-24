@@ -1767,7 +1767,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [scope, checks-guard, checks-guard-2, checks-guard-3, checks-guard-4]
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
-    # The unproven path runs the whole guard suite itself, and checks-guard's unsplit run measured slowest 27.2 min.
+    # The unproven path runs the whole guard suite itself, one process per CPU. In one process it took 102 min (decision debt-close-runs-retire).
     permissions:
       contents: read
       actions: read
@@ -1844,7 +1844,7 @@ jobs:
           HEAD_SHA="${HEAD_SHA:-${QUEUED_HEAD-}}"
           [ -z "${QUEUED_EVENT-}" ] || export GITHUB_EVENT_PATH="$QUEUED_EVENT"  # the check reads the PR body from this file
           [ -z "$GITHUB_REPOSITORY" ] || export GH_REPO="$GITHUB_REPOSITORY"  # gh finds the repository from the checkout, and the CLI runs from a scratch folder
-          export GUARD_JOBS="$(nproc)"  # with no shard proof the guard suite runs here, one process per CPU; unset means one process
+          export GUARD_SHARD=1/1  # with no shard proof the guard suite runs here: named as a shard, it takes one process per CPU, and a suite that narrows it keeps one
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
           git archive "origin/$BASE_REF" $(git ls-tree --name-only "origin/$BASE_REF" lint hooks bin) | tar -x -C "$scratch"

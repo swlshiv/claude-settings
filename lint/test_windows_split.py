@@ -5568,10 +5568,12 @@ class ChecksShardCases(unittest.TestCase):
                 self.assertEqual(outs.get("equal"), "true" if want_equal else "false", "%s: %s" % (label, got.stderr[-300:]))
                 self.assertEqual(outs.get(SHARD_TREE_OUT), tree_of(folder), "the tree output is not the group's tree")
 
-    def test_g6c_the_debt_step_runs_the_guard_suite_on_every_cpu(self):
-        """With no shard proof the step runs the whole guard suite. Unset, GUARD_JOBS means one process, which took 102 minutes."""
-        self.assertRegex(run_body(self.debt_step()), r'(?m)^\s*export GUARD_JOBS="\$\(nproc\)"',
-                         "the Debt retire step sets no process count, so the guard suite runs in one process")
+    def test_g6c_the_debt_step_names_the_whole_suite_as_a_shard_and_sets_no_process_count(self):
+        """With no shard proof the step runs the whole guard suite. Named as shard 1/1, it takes one process per CPU; unnamed, it took 102
+        minutes in one. Every Retire suite inherits the step's env, and hooks/test_guard.py refuses GUARD_JOBS beside MUTATE_ONLY."""
+        body = run_body(self.debt_step())
+        self.assertRegex(body, r"(?m)^\s*export GUARD_SHARD=1/1\b", "the Debt retire step names no shard, so the guard suite runs in one process")
+        self.assertNotRegex(body, r"\bGUARD_JOBS=", "GUARD_JOBS reaches a Retire suite that starts the guard suite with MUTATE_ONLY, and turns it red")
 
     def test_g7_the_proof_names_every_linux_guard_shard_and_one_it_omits_is_refused(self):
         raw = self.proof_raw()
