@@ -1954,27 +1954,57 @@ if [ -d "$DEST_DIR" ] && [ ! -L "$DEST_DIR" ] && [ "$CLOUD" != 1 ]; then
   if [ -z "$(ls -A "$DEST_DIR")" ]; then rmdir "$DEST_DIR" && log "removed $DEST_DIR (the repo no longer lands it)"; fi
 fi
 
+# npm_locked_present: the path of each package package-lock.json names whose package.json is there now, one per line.
+# Read after a passed `npm ci`, that is what it installed: an optional package of another platform is not there. npm
+# writes one `"node_modules/<name>": {` key per line.
+npm_locked_present() {
+  while IFS= read -r np_l; do
+    case "$np_l" in *'"node_modules/'*'": {'*) ;; *) continue ;; esac
+    np_l=${np_l#*\"}; np_l=${np_l%%\"*}
+    if [ -f "$SRC/$np_l/package.json" ]; then printf '%s\n' "$np_l"; fi
+  done < "$SRC/package-lock.json"
+}
+# npm_proven STAMP HASH: STAMP's first line is HASH, it lists at least one package, and each one still has its
+# package.json. Builtins only, so no process per package.
+npm_proven() {
+  [ -f "$1" ] || return 1
+  {
+    read -r np_h && [ "$np_h" = "$2" ] || return 1
+    np_n=0
+    while IFS= read -r np_p; do
+      [ -f "$SRC/$np_p/package.json" ] || return 1
+      np_n=1
+    done
+    [ "$np_n" = 1 ]
+  } 2>/dev/null < "$1"
+}
+
 # Packages that a skill loads (typescript, for plain-english-map): one `npm ci` in the clone root.
 # A skill is linked, so its real path is in the clone, and it finds the clone's node_modules. A failure
 # is logged and never fails the install. A cloud copy of a skill sits outside the clone, so cloud skips this.
 if [ "$CLOUD" != 1 ] && [ -f "$SRC/package-lock.json" ]; then
   if command -v npm >/dev/null 2>&1; then
-    # The proof that node_modules matches the lock: the lock's hash, in a file of node_modules that only a passed
-    # `npm ci` writes. A missing, unreadable or other hash, or a hash tool that gives none, runs `npm ci`.
+    # The proof that node_modules is what `npm ci` would leave: a file in node_modules that only a passed `npm ci` writes,
+    # with the hash of the flags, package.json and the lock, then the packages it installed. A missing, unreadable or
+    # other hash, a listed package that is gone, or an input or hash tool that gives nothing, runs `npm ci`.
     npm_stamp="$SRC/node_modules/.claude-settings-lock.sha256"
-    lock_sha=$(sha256_of 2>/dev/null < "$SRC/package-lock.json")
-    stamp_sha=""
-    [ ! -f "$npm_stamp" ] || { read -r stamp_sha < "$npm_stamp"; } 2>/dev/null
+    npm_flags="--ignore-scripts --no-audit --no-fund"
+    set -- "$SRC/package-lock.json"
+    [ ! -e "$SRC/package.json" ] || set -- "$SRC/package.json" "$@"
+    lock_sha=""
+    npm_in=$(cat "$@" 2>/dev/null) && lock_sha=$(printf '%s\n%s\n' "$npm_flags" "$npm_in" | sha256_of 2>/dev/null)
     npm_ok=0; npm_skipped=0
-    if [ "${#lock_sha}" = 64 ] && [ "$stamp_sha" = "$lock_sha" ]; then
+    if [ "${#lock_sha}" = 64 ] && npm_proven "$npm_stamp" "$lock_sha"; then
       npm_ok=1; npm_skipped=1
       log "npm ci skipped in $SRC: node_modules matches package-lock.json"
     else
       rm -f "$npm_stamp" 2>/dev/null
-      if npm_out=$(cd "$SRC" && npm ci --ignore-scripts --no-audit --no-fund 2>&1); then
+      # shellcheck disable=SC2086  # the flags are words
+      if npm_out=$(cd "$SRC" && npm ci $npm_flags 2>&1); then
         npm_ok=1
         log "npm ci ran in $SRC"
-        [ "${#lock_sha}" != 64 ] || { printf '%s\n' "$lock_sha" > "$npm_stamp"; } 2>/dev/null
+        [ "${#lock_sha}" != 64 ] || { { printf '%s\n' "$lock_sha" && npm_locked_present; } > "$npm_stamp"; } 2>/dev/null \
+          || rm -f "$npm_stamp" 2>/dev/null
       else
         log "WARNING: npm ci failed in $SRC; the plain-english-map skill cannot load typescript until it passes. Last lines of its output:"
         printf '%s\n' "$npm_out" | tail -n 5 | while IFS= read -r l; do log "  $l"; done
@@ -2001,18 +2031,29 @@ if [ "$CLOUD" != 1 ] && [ -f "$SRC/package-lock.json" ]; then
         pw_dir="${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright"; pw_why="Playwright default"
       fi
       log "playwright browsers land in $pw_dir ($pw_why)"
-      # The build is whole when playwright's own marker is in its folder. No answer (no node, a browsers.json that does
-      # not parse, a revision that varies by host) installs.
-      pw_rev=""
+      # The install command fetches the headless shell, ffmpeg and, on Windows, winldd. Each that browsers.json lists must
+      # hold playwright's own completion marker. No answer (no node, a browsers.json that does not parse, a revision that
+      # varies by host) installs.
+      pw_builds=""
       if [ "$npm_skipped" = 1 ]; then
-        pw_rev=$(node -e 'const b = require(process.argv[1]).browsers.find(x => x.name === "chromium-headless-shell");
-          if (!b.revisionOverrides) process.stdout.write(String(b.revision));' \
-          "$SRC/node_modules/playwright-core/browsers.json" 2>/dev/null) || pw_rev=""
+        pw_builds=$(node -e 'const all = require(process.argv[1]).browsers, out = [];
+          const names = ["chromium-headless-shell", "ffmpeg"].concat(process.platform === "win32" ? ["winldd"] : []);
+          for (const name of names) {
+            const b = all.find(x => x.name === name);
+            if (b && !b.revisionOverrides) out.push(name.replace(/-/g, "_") + "-" + b.revision);
+            else if (b || name === names[0]) process.exit(0);
+          }
+          process.stdout.write(out.join(" "));' "$SRC/node_modules/playwright-core/browsers.json" 2>/dev/null) || pw_builds=""
         # playwright reads a relative folder from the clone root, where it runs.
         case "$pw_dir" in /*|[A-Za-z]:*) pw_at=$pw_dir ;; *) pw_at="$SRC/$pw_dir" ;; esac
       fi
-      if [ -n "$pw_rev" ] && [ -f "$pw_at/chromium_headless_shell-$pw_rev/INSTALLATION_COMPLETE" ]; then
-        log "playwright install skipped for $SRC: chromium-headless-shell $pw_rev is there"
+      pw_whole=0
+      [ -z "$pw_builds" ] || pw_whole=1
+      for pw_b in $pw_builds; do
+        [ -f "$pw_at/$pw_b/INSTALLATION_COMPLETE" ] || pw_whole=0
+      done
+      if [ "$pw_whole" = 1 ]; then
+        log "playwright install skipped for $SRC: chromium-headless-shell and what it needs are there"
       elif pw_out=$(cd "$SRC" && npx playwright install chromium-headless-shell 2>&1); then
         log "playwright chromium-headless-shell installed for $SRC"
       else
