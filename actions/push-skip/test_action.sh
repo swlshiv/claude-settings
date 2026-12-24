@@ -35,7 +35,7 @@ grep -qF 'WORKFLOW: ${{ inputs.workflow }}' "$action" && ok "static: WORKFLOW is
 # Pinned: a copy of the action and its readers only, then a workspace that holds the child's workflow.
 pin="$work/pin"; caller="$work/caller"
 mkdir -p "$pin/actions" "$pin/.github/scripts" "$pin/.github/workflows" "$caller/.github/workflows"
-cp -r "$here" "$pin/actions/push-skip" && cp -r "$root/lint" "$pin/lint" \
+cp -r "$here" "$pin/actions/push-skip" && python3 -I -c 'import shutil, sys; shutil.copytree(sys.argv[1], sys.argv[2], ignore=shutil.ignore_patterns("__pycache__"))' "$root/lint" "$pin/lint" \
   && mkdir -p "$pin/hooks" && cp "$root/hooks/shared_names.py" "$root/hooks/utf8_streams.py" "$pin/hooks/" \
   && cp "$root/.github/scripts/nightly-skip.py" "$pin/.github/scripts/" && cp "$root/.github/workflows/checks.yml" "$pin/.github/workflows/checks.yml" \
   || { echo "FAIL - pin: the copy of the action and its readers failed"; exit 1; }
