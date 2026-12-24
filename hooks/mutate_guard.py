@@ -3425,7 +3425,7 @@ MUTATIONS = [
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      "guard", "lane-start-pass: a lane start that breaks all six lane-start rules"),
     # RULE roadmap-one-writer. A push to the record branch needs the role's proof: the hat lease the session holds (ruling 992a,
-    # _own_role_proved, read by record_writer_hit), or a lane's own tags with no set_session_tags call after them (_own_proved_tags).
+    # _own_role_proved, read by record_writer_hit), or a lane's push of its own handoff file from its branch (_lane_handoff_holds).
     ("roadmap-one-writer: the record writer's proof is always true, so any push to the record branch is allowed",
      '            if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):',
      '            if True or _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):', "guard",
