@@ -1,6 +1,6 @@
 # Concept: merging
 
-Built from commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
+Built from commit 28ba29453f32c0cece18df0888f651df3757cd57
 
 Merging covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. This page is split: its sibling, batches, covers how lanes are batched and combined when the situation calls for a batch. Review-record content, guard command shapes, role powers, and CI jobs and installs are covered on other pages. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -110,9 +110,9 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 50edce5019193deb03422e657ae26fc51bbb7a71
+Built from store commit e1eb713a263daa551d0b317787d5335a68305ee2
 
-Built from records commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
+Built from records commit 28ba29453f32c0cece18df0888f651df3757cd57
 
 - owner, 2026-12-07T23:40:54-06:00: `"yes, skip main-in on every clean merge"` — store own-1072-skip-main-in-clean-merge, step remerge-only-on-overlap
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
@@ -217,7 +217,7 @@ Built from records commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
 - record, 2026-11-01: A pull request carries its review record on the PR, ruling text: `Owner, 2026-11-01 04:26 CST, waiting-page item 113 a.` — pr-review-record, no step
 - record, 2026-11-28: How CI works in a private (paid) repo, ruling text: `This record says how CI works in a private (paid) repo.` — private-repos-no-ci, no step
 - record, 2026-11-21: A ready mark by MCP needs a ready pass on the head, ruling text: `` Question: may a session mark a pull request ready by the GitHub MCP update tool (draft false) when `merge <pr> --ready` has not passed its ready checks on that … `` — ready-mcp-mark-guard, no step
-- record, 2026-11-15: One records index page, rebuilt by the merge tool before ready, ruling text: `` Each repo that keeps records has one generated index page, `docs/records.md`. `` — records-index-at-merge, no step
+- record, 2026-12-12: The generated index lives on branch `pages`; the merge tool does not handle it, ruling text: `Each repo that keeps records has one generated index.` — records-index-at-merge, no step
 - record, 2026-11-02: "Child repos." — session-tiers, no step
 - record, 2026-11-10: "Session roles" — session-tiers, no step
 - record, 2026-11-10: "Plain names" — session-tiers, no step

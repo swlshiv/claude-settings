@@ -1,6 +1,6 @@
 # Concept: records-prose
 
-Built from commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
+Built from commit 28ba29453f32c0cece18df0888f651df3757cd57
 
 Records and prose covers how written records and prose are shaped, placed, cited, kept true and worded: decision records, debts and notes, the ruled store, cites to code or records, claim backing, and the plain-word rules. A merge-tool or guard step that only acts on records is listed here and on its own page. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -89,9 +89,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 50edce5019193deb03422e657ae26fc51bbb7a71
+Built from store commit e1eb713a263daa551d0b317787d5335a68305ee2
 
-Built from records commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
+Built from records commit 28ba29453f32c0cece18df0888f651df3757cd57
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -156,12 +156,12 @@ Built from records commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
 - record, no date: The new source-prose mode ships dark, ruling text: `` The comment-and-docstring mode of `ste_lint.py` stays off by default (`--source-prose` and `check_source`). `` — source-prose-lint-ships-dark, no step
 - record, 2026-11-01: The glossary meets the owner halfway, ruling text: `Owner, 2026-11-01 18:46 CST: a session reads what the owner types by meaning, and the glossary keeps one name per thing.` — glossary-meets-owner-halfway, no step
 - record, 2026-10-16: CLAUDE.md drops the prose of a rule that a guard or check enforces, ruling text: `Owner, 2026-10-16 23:53 CDT and 2026-10-17 00:40 CDT:` — claude-md-shrink, no step
-- record, 2026-10-16: A CLAUDE.md change is flagged, ruling text: `Owner, 2026-10-16: report only, no hold.` — claude-md-change-is-flagged, no step
+- record, 2026-10-16: A CLAUDE.md change is not flagged, ruling text: `Owner, 00:07 CST Dec 23, 2026: "report only also not needed".` — claude-md-change-is-flagged, no step
 - record, 2026-11-24: A held skill edit never holds up real work, ruling text: `A held skill edit never holds up real work.` — skill-edits-follow-work, no step
 - record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
 - record, 2026-10-17: cite-by-id refuses a message file the guard cannot read, ruling text: `` Owner, 2026-10-17 11:40 CDT (guard audit, finding 7): the guard refuses `git commit -F <file>` when it cannot read the file at hook time. `` — cite-by-id-refuses-unread-file, no step
 - record, 2026-11-06: Records in the plans home need a refuter line, ruling text: `Ruling: coordinator, 2026-11-06 12:37 CST, pick a.` — plan-needs-refuter, no step
-- record, 2026-11-15: One records index page, rebuilt by the merge tool before ready, ruling text: `` Each repo that keeps records has one generated index page, `docs/records.md`. `` — records-index-at-merge, no step
+- record, 2026-12-12: The generated index lives on branch `pages`; the merge tool does not handle it, ruling text: `Each repo that keeps records has one generated index.` — records-index-at-merge, no step
 - record, no date: The merge asks where else a landed ruling applies, ruling text: `When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies.` — where-else-judge-prints-places, no step
 - record, 2026-11-07: A brief's claim about main carries the probe that showed it, ruling text: `` Rule `brief-claim-has-probe` in `hooks/guard_brief.py` refuses an Agent or Task brief to a builder or a test-author that claims what main passes or refuses for … `` — brief-claim-has-probe, no step
 - record, 2026-10-16: Audit findings are reworked in a fixed order, ruling text: `Owner, 2026-10-16 10:50 CDT.` — audit-rework-order, no step

@@ -1,13 +1,12 @@
 # Concept: batches
 
-Built from commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
+Built from commit 28ba29453f32c0cece18df0888f651df3757cd57
 
 Batches covers how lanes are batched and combined when the situation calls for a batch. This page is split: its sibling, merging, covers how a pull request reaches main: who may merge, the merge tool's gates and mechanics, ready and draft, holds, red main, and branch cleanup. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
 ## Members
 
 - record: batch-freeze-lane-set
-- record: express-batch
 - ruling: own-self-merge-and-combine
 - ruling: own-merge-or-combine-by-speed
 - ruling: own-merge-or-hand-off-by-speed
@@ -42,9 +41,9 @@ Batches covers how lanes are batched and combined when the situation calls for a
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 50edce5019193deb03422e657ae26fc51bbb7a71
+Built from store commit e1eb713a263daa551d0b317787d5335a68305ee2
 
-Built from records commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
+Built from records commit 28ba29453f32c0cece18df0888f651df3757cd57
 
 - owner, 2026-11-15T18:24:00-06:00: `"this is correct. kind of. remember its either or depending on whats faster which is the isntruction u messaged batch runber a while ago, it applies conceptually here too"` — store own-merge-or-hand-off-by-speed, step lane-merges-own-pr-code
 - owner, 2026-11-15T14:12:00-06:00: `"x and y together was about doing either combinations or merging things alone and not having u decide only one route and instead either route is good u just need to judge off the outcome of speed so what the current situation decides whether to do x or y | kill these 7 after getting their handoff and hand them to ur subagents to resume"` — store own-merge-or-combine-by-speed, step rewrite-merge-decisions-for-lane-merge
@@ -77,5 +76,4 @@ Built from records commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
 - Coordinator message to triage 22:57 CST Nov 13 (relayed); filed by triage., 2026-11-13T22:59:00-06:00, store text: Owner 22:55 CST Nov 13 (relayed by the coordinator, from the consultant; triage did not see it): the wave-plan file on origin/roadmap is the one queue. It shows what is in CI, what is next in line, what is folding, and each lane row with its tracker and path. It is current at each merge. Runner 10 sends triage its fold state at each merge; triage updates the plan. — store own-plan-is-the-one-queue
 - plans/owner-rulings-2026-11-12.md@roadmap, bullet 26, 2026-11-12T14:05:00-06:00, store text: 14:05 CST (via retrospective, plan fbc11be): CI wall-time fixes join R55 express beside the merge-flow steps. Home: decision no-merge-during-batch-ci. CLOSED by the Dec 6 back-date sweep (own-ruled-entries-close-when-record-lands-a part 3): a duplicate of the 14:05 clause in r55. — store ow-26-q-max-past-rates-a
 - record, 2026-12-13: A batch's lane set freezes when its build starts, ruling text: `The session that builds a batch freezes its lane set when the build starts.` — batch-freeze-lane-set, no step
-- record, 2026-11-13: Ready express lanes share one express batch, ruling text: `Express lanes that are ready at the same time go to main in one express batch, ahead of every other lane (ruling R65).` — express-batch, no step
 <!-- concept-rulings:end -->

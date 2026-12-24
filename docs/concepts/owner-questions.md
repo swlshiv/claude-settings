@@ -1,6 +1,6 @@
 # Concept: owner-questions
 
-Built from commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
+Built from commit 28ba29453f32c0cece18df0888f651df3757cd57
 
 Owner-questions covers questions to the owner, their form, and the waiting page. A ruling or record belongs here when it governs whether, where and in what form a session asks the owner, how a question is vetted, or how the waiting page shows, stores, wakes on and reads back items and answers. Picks that stand in for a question belong too. Each ruling or record that does is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -80,9 +80,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 50edce5019193deb03422e657ae26fc51bbb7a71
+Built from store commit e1eb713a263daa551d0b317787d5335a68305ee2
 
-Built from records commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
+Built from records commit 28ba29453f32c0cece18df0888f651df3757cd57
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -136,7 +136,7 @@ Built from records commit 64ed66a944c15b79ab1d4e76fedf040191773b2b
 - record, 2026-11-01: "Every question is vetted, with no route around it" — questions-go-to-owner, no step
 - record, 2026-11-09: "A ruling with no record is invisible to the check" — questions-go-to-owner, no step
 - record, no date: "No outside advisor." — questions-go-to-owner, no step
-- record, no date: "The built-in advisor." — questions-go-to-owner, no step
+- record, 2026-12-23: "No built-in advisor" — questions-go-to-owner, no step
 - record, 2026-10-26: "The waiting page" — questions-go-to-owner, no step
 - record, 2026-11-01: "Same turn to the page" — questions-go-to-owner, no step
 - record, 2026-10-26: "No box while work runs" — questions-go-to-owner, no step
