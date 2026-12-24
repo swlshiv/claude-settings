@@ -1,0 +1,4988 @@
+[
+{
+"id": "3d-dummy-departs",
+"data": {
+"act": "park",
+"at": "2026-11-07T18:06:56.073Z",
+"item": "3d-dummy-departs",
+"n": 293,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "3d-dummy-layout",
+"data": {
+"act": "park",
+"at": "2026-11-07T18:06:56.073Z",
+"item": "3d-dummy-layout",
+"n": 291,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "3d-dummy-phone",
+"data": {
+"act": "park",
+"at": "2026-11-07T18:06:56.073Z",
+"item": "3d-dummy-phone",
+"n": 292,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "3d-dummy-port-source",
+"data": {
+"at": "2026-11-06T18:43:52.713Z",
+"choice": "a",
+"item": "3d-dummy-port-source",
+"n": 277,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "act-mac-delete-merged-branches",
+"data": {
+"at": "2026-12-06T05:12:02.794Z",
+"item": "act-mac-delete-merged-branches",
+"n": 803,
+"note": "this is a stale question, either needs to be closed or fully rewritten depending on the context."
+},
+"version": 1
+},
+{
+"id": "act-mac-sim-lease-read",
+"data": {
+"at": "2026-12-06T05:12:02.794Z",
+"item": "act-mac-sim-lease-read",
+"n": 876,
+"note": "this is a stale question, either needs to be closed or fully rewritten depending on the context."
+},
+"version": 1
+},
+{
+"id": "act-record-3264-new-head",
+"data": {
+"at": "2026-11-14T01:42:37.164Z",
+"choice": "a",
+"item": "act-record-3264-new-head",
+"label": "A: Yes: the same command form covers any head of PR #3264 (recommended)",
+"n": 790,
+"note": "",
+"optionId": "any-head"
+},
+"version": 1
+},
+{
+"id": "act-type-2bk5-draft-pr-yes",
+"data": {
+"at": "2026-11-12T21:22:18.345Z",
+"done": true,
+"item": "act-type-2bk5-draft-pr-yes",
+"n": 648,
+"note": "i think ia lrdy did this? if not "
+},
+"version": 1
+},
+{
+"id": "act-type-redrun-flags-yes",
+"data": {
+"at": "2026-11-12T20:13:05.793Z",
+"done": true,
+"item": "act-type-redrun-flags-yes",
+"n": 620,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "agent-cap-write-lift",
+"data": {
+"at": "2026-12-08T02:22:04.574Z",
+"choice": "a",
+"item": "agent-cap-write-lift",
+"label": "A: Keep the deny, with no override lift",
+"n": 1067,
+"note": "",
+"optionId": "keep-deny-no-lift"
+},
+"version": 1
+},
+{
+"id": "agent-push-main-deny",
+"data": {
+"at": "2026-11-13T06:50:40.341Z",
+"choice": "a",
+"item": "agent-push-main-deny",
+"n": 672,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "agent-start-queue-route",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "c",
+"item": "agent-start-queue-route",
+"label": "C: Leave agent starts as on main, and first take two process listings 120 seconds apart during the next brake to see what loads the machine",
+"n": 1140,
+"note": "",
+"optionId": "leave-agent-starts"
+},
+"version": 1
+},
+{
+"id": "allow-120-121-rekey-branch",
+"data": {
+"at": "2026-12-07T02:40:31.867Z",
+"choice": "a",
+"item": "allow-120-121-rekey-branch",
+"label": "A: Yes: re-key settings.json autoMode.allow entries 120 (Merge Review Record) and 121 (Lane Own Merge) to the lane branch, in the 3b-2 PR",
+"n": 1052,
+"note": "",
+"optionId": "rekey-in-3b2"
+},
+"version": 1
+},
+{
+"id": "answered-leaves-page",
+"data": {
+"at": "2026-11-10T15:06:48.914Z",
+"choice": "none",
+"item": "answered-leaves-page",
+"n": 477,
+"note": "relayed grants can just stay running "
+},
+"version": 1
+},
+{
+"id": "answers-guard-allows-delete",
+"data": {
+"at": "2026-11-12T21:46:25.248Z",
+"choice": "a",
+"item": "answers-guard-allows-delete",
+"n": 635,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "answers-guard-rebuild",
+"data": {
+"at": "2026-11-13T16:57:51.672Z",
+"choice": "none",
+"item": "answers-guard-rebuild",
+"label": "none of these",
+"n": 636,
+"note": "is this for scenarios where sometimes a decision gets labeled owner's pick when it was really a claude sesh? \"The audit found that two decision records credit you with my picks: the closed-front-window rule and the Clear Board refill.\" is an example of recent work from a repo that pulls in claude-settings "
+},
+"version": 1
+},
+{
+"id": "archive-guard-covers-lane-self-archive",
+"data": {
+"at": "2026-12-12T01:04:10.926Z",
+"choice": "c",
+"item": "archive-guard-covers-lane-self-archive",
+"label": "C: Measure first: run one throwaway Haiku lane, then pick a or b",
+"n": 1154,
+"note": "",
+"optionId": "measure-first-run"
+},
+"version": 1
+},
+{
+"id": "archive-guard-extend-or-probe-again",
+"data": {
+"at": "2026-12-12T02:00:54.393Z",
+"choice": "a",
+"item": "archive-guard-extend-or-probe-again",
+"label": "A: Extend the archive guard to the desktop archive tool",
+"n": 1166,
+"note": "i thought i already picked C did it already occur? now ig it's A then?",
+"optionId": "extend-the-archive"
+},
+"version": 1
+},
+{
+"id": "archive-guard-refused-70",
+"data": {
+"at": "2026-11-10T16:55:47.718Z",
+"choice": "none",
+"item": "archive-guard-refused-70",
+"n": 486,
+"note": "already addressing this "
+},
+"version": 1
+},
+{
+"id": "archive-idle-lease-verify",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "a",
+"item": "archive-idle-lease-verify",
+"label": "A: Archive it",
+"n": 1124,
+"note": "this shouldn't have to have been a question.",
+"optionId": "archive-it"
+},
+"version": 1
+},
+{
+"id": "artifact-pages-other-account",
+"data": {
+"at": "2026-11-04T23:44:40.230Z",
+"choice": "c",
+"item": "artifact-pages-other-account",
+"n": 217,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "ask-phase-out-rule",
+"data": {
+"at": "2026-11-10T15:14:51.829Z",
+"choice": "a",
+"item": "ask-phase-out-rule",
+"n": 480,
+"note": "basically it should be read receipts in a sense like after you've replied and i see where it's going next, i can just mark read (or fold idc about the vocabulary) and it then goes away basically i've acknowledged it"
+},
+"version": 1
+},
+{
+"id": "audit-hold-dead-agent",
+"data": {
+"at": "2026-12-12T02:47:43.784Z",
+"choice": "a",
+"item": "audit-hold-dead-agent",
+"label": "A: Allow one one-time check-in naming the audit agent about 11 minutes after it starts",
+"n": 1146,
+"note": "",
+"optionId": "allow-one-one"
+},
+"version": 1
+},
+{
+"id": "audit-hold-failure",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "a",
+"item": "audit-hold-failure",
+"label": "A: The session stops (fail closed)",
+"n": 1147,
+"note": "",
+"optionId": "the-session-stops"
+},
+"version": 1
+},
+{
+"id": "audit-hold-pickup",
+"data": {
+"at": "2026-12-12T02:47:43.784Z",
+"choice": "none",
+"commentOnly": true,
+"item": "audit-hold-pickup",
+"label": "comment",
+"n": 1145,
+"note": "yes correct"
+},
+"version": 1
+},
+{
+"id": "auto-mode-allow-lines",
+"data": {
+"at": "2026-11-06T18:58:16.910Z",
+"choice": [
+"c",
+"d"
+],
+"item": "auto-mode-allow-lines",
+"n": 278,
+"note": "how do these go against my ruling that a repo changes to fit a shared tool? also, the word \"never\" does too much firm heavy lifting, it should be moreso guindeliney-- a repo should change to fit the shared tool than the other way around etc \n\nwere these also all that we needed to add permisisons for we havent found anything else that gets refused atm? (also there was no way to reply to ur response i had to just edit the questiona nd my old response so that needs a fix too)("
+},
+"version": 1
+},
+{
+"id": "automode-three-more",
+"data": {
+"at": "2026-11-09T00:39:13.913Z",
+"choice": "a",
+"item": "automode-three-more",
+"n": 450,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "banchi-codex-guards",
+"data": {
+"at": "2026-11-04T13:56:29.078Z",
+"choice": "a",
+"item": "banchi-codex-guards",
+"n": 214,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "banchi-map-binary-hints",
+"data": {
+"at": "2026-11-06T19:08:48.782Z",
+"choice": "a",
+"item": "banchi-map-binary-hints",
+"n": 268,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "banchi-stale-drafts",
+"data": {
+"at": "2026-11-08T12:18:16.918Z",
+"choice": "a",
+"item": "banchi-stale-drafts",
+"n": 385,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "batch-ci-merge-matcher",
+"data": {
+"at": "2026-11-09T19:09:33.088Z",
+"choice": "a",
+"item": "batch-ci-merge-matcher",
+"n": 459,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "batch-flags-allow",
+"data": {
+"at": "2026-11-09T19:09:33.088Z",
+"choice": "a",
+"item": "batch-flags-allow",
+"n": 458,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "batch-label-allow-text",
+"data": {
+"at": "2026-11-13T16:57:51.672Z",
+"choice": "b",
+"item": "batch-label-allow-text",
+"label": "B: Widen the text to name the label",
+"n": 618,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "behind-main-line-for-lanes",
+"data": {
+"at": "2026-12-11T23:22:27.518Z",
+"choice": "none",
+"commentOnly": true,
+"item": "behind-main-line-for-lanes",
+"label": "comment",
+"n": 1108,
+"note": "I need someone on top of fixing the red shards. Ask windows consultant what work it's still got going on ideally it winds down for the weekend so i gotta know what's been in iits radar. and then tell the coordinator we need to address the full run being red right now and why is that and how to fix it. \n\n2. Calling checkout's head is local main or that worktree's main?\nMaybe, call me crazy, but maybe, claude-settings uniquely always points to main and stable is just the release for all other repos ? maybe you just cant have the governance and the engineer be split"
+},
+"version": 1
+},
+{
+"id": "bg-tail-lane-hooks",
+"data": {
+"at": "2026-11-10T20:04:02.088Z",
+"choice": "a",
+"item": "bg-tail-lane-hooks",
+"n": 496,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "brief-rule-push-line",
+"data": {
+"at": "2026-11-13T06:50:40.341Z",
+"choice": "a",
+"item": "brief-rule-push-line",
+"n": 673,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "builder-mutants",
+"data": {
+"at": "2026-11-08T23:19:23.230Z",
+"choice": "a",
+"item": "builder-mutants",
+"n": 447,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "builder-probe-round-4",
+"data": {
+"at": "2026-11-08T12:08:10.433Z",
+"choice": "a",
+"item": "builder-probe-round-4",
+"n": 396,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "builder-test-edit-scope",
+"data": {
+"at": "2026-11-08T18:16:52.345Z",
+"choice": "a",
+"item": "builder-test-edit-scope",
+"n": 437,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "busy-loop-before-caps-go",
+"data": {
+"at": "2026-12-12T01:04:10.926Z",
+"choice": "none",
+"commentOnly": true,
+"item": "busy-loop-before-caps-go",
+"label": "comment",
+"n": 1113,
+"note": "send a refuter on these options itself that u gave me like are these my only optoins and are the only godo ones "
+},
+"version": 1
+},
+{
+"id": "c108-no-repo-notice",
+"data": {
+"at": "2026-11-13T17:45:25.533Z",
+"choice": "a",
+"item": "c108-no-repo-notice",
+"label": "A: Say it once per session",
+"n": 8,
+"note": "accepted pick"
+},
+"version": 1
+},
+{
+"id": "c157-agent-lock-builds",
+"data": {
+"at": "2026-11-13T17:45:25.533Z",
+"choice": "a",
+"item": "c157-agent-lock-builds",
+"label": "A: As built: an agent lock does not keep them",
+"n": 35,
+"note": "accepted pick"
+},
+"version": 1
+},
+{
+"id": "c197-silent-tests",
+"data": {
+"at": "2026-11-13T17:45:25.533Z",
+"choice": "a",
+"item": "c197-silent-tests",
+"label": "A: Close the six notes as a mistake in the report",
+"n": 48,
+"note": "accepted pick"
+},
+"version": 1
+},
+{
+"id": "cap-alarm-cleared-run",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": "a",
+"item": "cap-alarm-cleared-run",
+"n": 549,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "cap-string-one-line-fix",
+"data": {
+"at": "2026-11-10T15:06:48.914Z",
+"choice": "a",
+"item": "cap-string-one-line-fix",
+"n": 473,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "challenger-more-places",
+"data": {
+"at": "2026-11-06T19:08:48.782Z",
+"choice": [
+"a",
+"b",
+"c"
+],
+"item": "challenger-more-places",
+"n": 284,
+"note": "these are good, i feel like certain debators should be opus btw not all shuold be sonnet and that there are probably more areas this can be used "
+},
+"version": 1
+},
+{
+"id": "chat-box-lines-on-page",
+"data": {
+"at": "2026-12-12T02:55:27.642Z",
+"choice": "c",
+"item": "chat-box-lines-on-page",
+"label": "C: Shorten both forms, keep one guard",
+"n": 1122,
+"note": "",
+"optionId": "shorten-both-forms"
+},
+"version": 1
+},
+{
+"id": "ci-alarm-plan-sign-off",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "a",
+"item": "ci-alarm-plan-sign-off",
+"label": "A: Sign off part A, and for part B add a small workflow that mails the coordinator",
+"n": 1109,
+"note": "sign off on part A for now, come back to me for part B",
+"optionId": "sign-a-and-b-mail"
+},
+"version": 1
+},
+{
+"id": "ci-cancel-example-drop",
+"data": {
+"at": "2026-11-08T16:05:45.527Z",
+"choice": "a",
+"item": "ci-cancel-example-drop",
+"n": 419,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "ci-cancel-go-in-lane",
+"data": {
+"at": "2026-11-08T16:19:52.426Z",
+"done": true,
+"item": "ci-cancel-go-in-lane",
+"n": 427,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "ci-red-job-posts-write-permission",
+"data": {
+"at": "2026-11-15T19:33:05.313Z",
+"choice": "a",
+"item": "ci-red-job-posts-write-permission",
+"label": "A: Yes, 31 jobs and the run-end comment as built",
+"n": 892,
+"note": "",
+"optionId": "yes-31-and-comment"
+},
+"version": 1
+},
+{
+"id": "ci-step-builder-spawn",
+"data": {
+"at": "2026-11-08T16:07:22.923Z",
+"done": true,
+"item": "ci-step-builder-spawn",
+"n": 417,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "claude-md-51-at-once",
+"data": {
+"at": "2026-12-06T23:57:36.000Z",
+"choice": "a",
+"item": "claude-md-51-at-once",
+"label": "A: Reword line 51 to say the red becomes the top lane after a rerun confirms it",
+"n": 1041,
+"note": "Relayed: he typed 'approved' at 17:51 CST Dec 6 in the Mac diplomat's chat under Windows' question; not a page save.",
+"optionId": "reword-line-51-after-rerun"
+},
+"version": 1
+},
+{
+"id": "clean-merge-of-main-unproven",
+"data": {
+"at": "2026-12-06T19:31:47.272Z",
+"choice": "none",
+"item": "clean-merge-of-main-unproven",
+"label": "none of these",
+"n": 1017,
+"note": "\"the goal line I wrote (\"main stays green after a merge\") was too strong; I rewrote it above. \" let coordinator know this is exactly part of the gap of having goal/gain/loss vetted/approved as part of the pre tool question use citations work its doing is purely for better questions like this here. \n\n\nanyways, as fory our question, im convinced we've gone back and forth 10192309190234 times as to how to determine this best, and my answer has always been whatever is most efficient, fast, and ressilient to silent undos. from that i believe the current system was made, with ur poitns echoed im sure the repo has gone that way many times before and we switched to this fater because it was too slow, now, could there be bigger picture something better here? yes? in which case maybe logs only is the right answer, but i also think ther'es just been so much work on this that i really need us to develop a backbone on here we even haven't solved merge queues i think and part of our github move to organization was all about CI / checks man"
+},
+"version": 2
+},
+{
+"id": "close-old-drafts-q6",
+"data": {
+"at": "2026-12-08T02:05:34.421Z",
+"choice": "none",
+"item": "close-old-drafts-q6",
+"label": "none of these",
+"n": 1064,
+"note": "i alrdy answered the lane that asked this "
+},
+"version": 1
+},
+{
+"id": "cloud-hooks-refresh-limit",
+"data": {
+"at": "2026-11-15T19:33:05.313Z",
+"choice": "b",
+"item": "cloud-hooks-refresh-limit",
+"label": "B: New gap: open a debt for a refresh on clear and fork",
+"n": 891,
+"note": "",
+"optionId": "new-gap-debt"
+},
+"version": 1
+},
+{
+"id": "cloud-refused-acts-any-repo",
+"data": {
+"at": "2026-11-04T23:44:40.230Z",
+"choice": "a",
+"item": "cloud-refused-acts-any-repo",
+"n": 219,
+"note": "i feel like cloud could do it it's just the setup script that the sesison first starts with and then tests doesn't work yanno?"
+},
+"version": 1
+},
+{
+"id": "code-scanning-bulk-dismiss-who",
+"data": {
+"at": "2026-12-06T05:09:56.308Z",
+"choice": "b",
+"item": "code-scanning-bulk-dismiss-who",
+"label": "B: A session dismisses after your grant that names the repo, the folder and the reason",
+"n": 1002,
+"note": "",
+"optionId": "grant-then-session-dismisses"
+},
+"version": 1
+},
+{
+"id": "code-scanning-non-shipped-pages",
+"data": {
+"at": "2026-12-06T20:28:48.415Z",
+"choice": "d",
+"item": "code-scanning-non-shipped-pages",
+"label": "D: Your combined route: a one-time clean up, a designer prose rule, cheap lints, and a path ignore for mockups once shipped code is proven scanned",
+"n": 1001,
+"note": "",
+"optionId": "cleanup-prose-lints-path-ignore"
+},
+"version": 3
+},
+{
+"id": "compact-resume-matcher",
+"data": {
+"at": "2026-11-10T01:22:41.162Z",
+"choice": "a",
+"item": "compact-resume-matcher",
+"n": 466,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "confirm-lint-bound-4115",
+"data": {
+"at": "2026-12-06T07:30:35.639Z",
+"choice": "a",
+"item": "confirm-lint-bound-4115",
+"label": "A: Yes, filed the way I meant it",
+"n": 1012,
+"note": "",
+"optionId": "yes-as-filed"
+},
+"version": 1
+},
+{
+"id": "confirm-review-record-filter",
+"data": {
+"at": "2026-12-06T07:31:06.907Z",
+"choice": "a",
+"item": "confirm-review-record-filter",
+"label": "A: Yes, filed the way I meant it",
+"n": 1011,
+"note": "\"so triage filed it as relayed and marked it as needing your word here. \" a relay is supposed to count as my word though?",
+"optionId": "yes-as-filed"
+},
+"version": 1
+},
+{
+"id": "confirm-ruled-entries-close",
+"data": {
+"at": "2026-12-06T07:31:06.907Z",
+"choice": "a",
+"item": "confirm-ruled-entries-close",
+"label": "A: Yes, filed the way I meant it",
+"n": 1010,
+"note": "",
+"optionId": "yes-as-filed"
+},
+"version": 1
+},
+{
+"id": "coordinator-goal-line-one-pr-count",
+"data": {
+"at": "2026-11-18T17:58:34.774Z",
+"choice": "b",
+"item": "coordinator-goal-line-one-pr-count",
+"label": "B: Keep line 1 as written: classify every orphan and close those with a merged replacement",
+"n": 950,
+"note": "use a haiku workflow as a first step to keep it cheaper the sorting/sifting at least",
+"optionId": "classify-and-close"
+},
+"version": 1
+},
+{
+"id": "coordinator-refuter-spawn",
+"data": {
+"at": "2026-11-09T19:09:33.088Z",
+"choice": "a",
+"item": "coordinator-refuter-spawn",
+"n": 460,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "coordinator-role-plan-approval",
+"data": {
+"at": "2026-12-08T02:05:34.421Z",
+"choice": "a",
+"item": "coordinator-role-plan-approval",
+"label": "A: Approve the plan as written",
+"n": 1066,
+"note": "i alrdy answered the lane that asked this ",
+"optionId": "approve-plan"
+},
+"version": 1
+},
+{
+"id": "create-hook-api-key",
+"data": {
+"at": "2026-12-12T03:02:13.510Z",
+"item": "create-hook-api-key",
+"n": 1150,
+"note": "mac side is done"
+},
+"version": 1
+},
+{
+"id": "cross-machine-message-test",
+"data": {
+"at": "2026-11-06T22:50:29.891Z",
+"item": "cross-machine-message-test",
+"n": 273,
+"note": "this wont work with diff accounts, but in general remote control works bc my phone and the laptops on any account work all the time"
+},
+"version": 1
+},
+{
+"id": "cs-1008-feedback-audit",
+"data": {
+"at": "2026-11-07T18:32:37.208Z",
+"choice": "b",
+"item": "cs-1008-feedback-audit",
+"n": 334,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "cs-1106-one-home-plan",
+"data": {
+"at": "2026-11-07T18:31:03.813Z",
+"choice": "none",
+"item": "cs-1106-one-home-plan",
+"n": 333,
+"note": "bring me all 6 questions here for me to answer each idnvidiaully with you giving me the yes / no analysis per question"
+},
+"version": 1
+},
+{
+"id": "cs-1247-cloud-acts-grant",
+"data": {
+"at": "2026-11-07T18:32:37.208Z",
+"choice": "none",
+"item": "cs-1247-cloud-acts-grant",
+"n": 335,
+"note": "idk what 219a means i need to see what you're talking about and i need you to tell me just what's the prompt to add edits to claude.md to the allow rule in auto mode so that way you can do it "
+},
+"version": 1
+},
+{
+"id": "cs-1421-press-merge",
+"data": {
+"at": "2026-11-07T19:12:42.618Z",
+"choice": "a",
+"item": "cs-1421-press-merge",
+"n": 346,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "debate-adopt",
+"data": {
+"at": "2026-11-06T18:43:46.898Z",
+"choice": [
+"a",
+"b",
+"d"
+],
+"item": "debate-adopt",
+"n": 279,
+"note": "how does C make sense in these options isn't that a separate thign? like where's the \"Debator agent\" in option c\n\narent there way more areas to add debators? also we'll need agian to decide a uniform word for them in a glossary etc lol"
+},
+"version": 1
+},
+{
+"id": "debate-glossary-word",
+"data": {
+"at": "2026-11-06T19:08:48.782Z",
+"choice": "b",
+"item": "debate-glossary-word",
+"n": 282,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "debt-notes-new-only",
+"data": {
+"at": "2026-11-16T01:13:07.051Z",
+"choice": "a",
+"item": "debt-notes-new-only",
+"label": "A: Freeze the old file; new notes only get their own files",
+"n": 904,
+"note": "",
+"optionId": "freeze-old-new-only"
+},
+"version": 1
+},
+{
+"id": "debt-notes-one-file-each",
+"data": {
+"at": "2026-11-16T00:37:54.574Z",
+"choice": "a",
+"item": "debt-notes-one-file-each",
+"label": "A: One file per note",
+"n": 903,
+"note": "",
+"optionId": "one-file-per-note"
+},
+"version": 1
+},
+{
+"id": "degen-179-ruling-words",
+"data": {
+"at": "2026-11-12T18:00:53.111Z",
+"item": "degen-179-ruling-words",
+"n": 469,
+"note": "is this still neeeded"
+},
+"version": 1
+},
+{
+"id": "degen-509-base-red-lift",
+"data": {
+"at": "2026-11-08T12:09:31.232Z",
+"choice": "none",
+"item": "degen-509-base-red-lift",
+"n": 404,
+"note": "i can have a local degen coorixnator merge it\u2014 judt 509?"
+},
+"version": 1
+},
+{
+"id": "degen-509-lift-in-runner9",
+"data": {
+"at": "2026-11-08T16:07:22.923Z",
+"done": true,
+"item": "degen-509-lift-in-runner9",
+"n": 415,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "degen-528-base-red-lift",
+"data": {
+"at": "2026-11-08T17:00:18.125Z",
+"choice": "none",
+"item": "degen-528-base-red-lift",
+"n": 430,
+"note": "i can have the degen orchestrator merge 528 (And other degen PRs if i'm told what they are)  if easier?"
+},
+"version": 1
+},
+{
+"id": "degen-native-check",
+"data": {
+"at": "2026-11-05T13:44:32.266Z",
+"choice": "b",
+"item": "degen-native-check",
+"n": 210,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "degen-ui-step-own-job",
+"data": {
+"at": "2026-11-05T13:49:11.413Z",
+"choice": "a",
+"item": "degen-ui-step-own-job",
+"n": 241,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "delete-private-test-page-copy",
+"data": {
+"at": "2026-12-24T07:26:01.377Z",
+"choice": "none",
+"commentOnly": true,
+"item": "delete-private-test-page-copy",
+"label": "comment",
+"n": 1330,
+"note": "if plumbing work is done yes delete"
+},
+"version": 1
+},
+{
+"id": "docs-only-recheck-at-merge",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "docs-only-recheck-at-merge",
+"label": "comment",
+"n": 1136,
+"note": "this doesnt sound relevant still is it"
+},
+"version": 2
+},
+{
+"id": "docs-only-round-one",
+"data": {
+"at": "2026-12-08T02:22:04.574Z",
+"choice": "none",
+"item": "docs-only-round-one",
+"label": "none of these",
+"n": 1065,
+"note": "is this because docs get their review in CI anyways or what"
+},
+"version": 1
+},
+{
+"id": "drain-1616-slice",
+"data": {
+"at": "2026-11-13T17:45:25.533Z",
+"choice": "a",
+"item": "drain-1616-slice",
+"label": "A: Wanted; carry the slice in a new lane (triage's pick)",
+"n": 717,
+"note": "",
+"optionId": "keep"
+},
+"version": 1
+},
+{
+"id": "drain-2156-any-filter",
+"data": {
+"at": "2026-11-15T17:57:48.288Z",
+"choice": "b",
+"item": "drain-2156-any-filter",
+"label": "B: Keep the widening",
+"n": 716,
+"note": "",
+"optionId": "keep"
+},
+"version": 1
+},
+{
+"id": "drain-lane-lint-local",
+"data": {
+"at": "2026-11-13T17:53:55.796Z",
+"choice": "b",
+"item": "drain-lane-lint-local",
+"label": "B: Follow pinned trees",
+"n": 714,
+"note": "change child repos too, and message retrospective it has contrexto n this -- i believe you have to follow pinned trees rather than being local otehrwise your work won't pass CI when it tries to reach main right? or am i misunderstanding",
+"optionId": "pinned"
+},
+"version": 1
+},
+{
+"id": "dropped-and-owner-steps",
+"data": {
+"at": "2026-12-12T02:55:27.642Z",
+"choice": "a",
+"item": "dropped-and-owner-steps",
+"label": "A: Read the eight dropped steps now and pick close or keep for each",
+"n": 1119,
+"note": "why not the further 82 btw?",
+"optionId": "read-the-eight"
+},
+"version": 1
+},
+{
+"id": "drops-lines-body-everywhere",
+"data": {
+"at": "2026-11-08T12:11:17.457Z",
+"choice": "a",
+"item": "drops-lines-body-everywhere",
+"n": 411,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "env-guard-reads-code",
+"data": {
+"at": "2026-11-08T12:08:10.433Z",
+"choice": "a",
+"item": "env-guard-reads-code",
+"n": 399,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "env-heredoc-held",
+"data": {
+"at": "2026-11-09T00:39:13.913Z",
+"choice": "a",
+"item": "env-heredoc-held",
+"n": 449,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "env-heredoc-net-negative",
+"data": {
+"at": "2026-11-09T19:09:33.088Z",
+"choice": "a",
+"item": "env-heredoc-net-negative",
+"n": 455,
+"note": "record the gap"
+},
+"version": 1
+},
+{
+"id": "export-item-checks",
+"data": {
+"at": "2026-11-06T20:17:22.777Z",
+"choice": "a",
+"item": "export-item-checks",
+"n": 298,
+"note": "shouldn't both A and B occur"
+},
+"version": 1
+},
+{
+"id": "export-scan-ip-closer",
+"data": {
+"at": "2026-11-09T20:58:34.119Z",
+"choice": "a",
+"item": "export-scan-ip-closer",
+"n": 465,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "export-scan-net-negative",
+"data": {
+"at": "2026-11-09T19:09:33.088Z",
+"choice": "a",
+"item": "export-scan-net-negative",
+"n": 456,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "express-quote-reader",
+"data": {
+"at": "2026-11-12T20:13:05.793Z",
+"choice": "b",
+"item": "express-quote-reader",
+"n": 624,
+"note": "for now at least"
+},
+"version": 1
+},
+{
+"id": "feedback-close-reads-content",
+"data": {
+"at": "2026-11-13T06:50:40.341Z",
+"choice": "a",
+"item": "feedback-close-reads-content",
+"n": 653,
+"note": "ask retrospective im not confident in a"
+},
+"version": 1
+},
+{
+"id": "findings-fix-check",
+"data": {
+"at": "2026-11-08T12:08:10.433Z",
+"choice": "a",
+"item": "findings-fix-check",
+"n": 394,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "fix-check-chain-cap",
+"data": {
+"at": "2026-11-08T16:19:30.041Z",
+"choice": "a",
+"item": "fix-check-chain-cap",
+"n": 426,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "fix-check-fail-carries",
+"data": {
+"at": "2026-11-12T20:13:05.793Z",
+"choice": "b",
+"item": "fix-check-fail-carries",
+"n": 633,
+"note": "is it even a good idea to give purely wording edits the full round checks"
+},
+"version": 1
+},
+{
+"id": "fix-check-model-all-prs",
+"data": {
+"at": "2026-11-08T21:04:02.088Z",
+"choice": "a",
+"item": "fix-check-model-all-prs",
+"n": 444,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "fix-check-older-reviewed-head",
+"data": {
+"at": "2026-11-18T17:04:47.081Z",
+"choice": "a",
+"item": "fix-check-older-reviewed-head",
+"label": "A: Accept any reviewed head that has its own record (default being built, recommended)",
+"n": 967,
+"note": "",
+"optionId": "any-reviewed-head"
+},
+"version": 1
+},
+{
+"id": "fix-check-which-round",
+"data": {
+"at": "2026-11-06T03:31:31.863Z",
+"choice": "b",
+"item": "fix-check-which-round",
+"n": 271,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "fix-check-width-after-merge",
+"data": {
+"at": "2026-11-08T12:08:10.433Z",
+"choice": "a",
+"item": "fix-check-width-after-merge",
+"n": 401,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "fix-checks-chain",
+"data": {
+"at": "2026-11-08T16:05:45.527Z",
+"choice": "b",
+"item": "fix-checks-chain",
+"n": 418,
+"note": "we can maybe allow a limit to chaining but allow it?"
+},
+"version": 1
+},
+{
+"id": "force-push-2207",
+"data": {
+"at": "2026-11-08T19:52:22.006Z",
+"choice": "a",
+"item": "force-push-2207",
+"n": 443,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "foreground-retry-after-background-refusal",
+"data": {
+"at": "2026-12-12T02:55:27.642Z",
+"choice": "b",
+"item": "foreground-retry-after-background-refusal",
+"label": "B: Let a foreground retry through when the program just refused the same text in the background",
+"n": 1125,
+"note": "i wonder if it could be bad briefs ",
+"optionId": "let-a-foreground"
+},
+"version": 1
+},
+{
+"id": "fresh-review-after-fail",
+"data": {
+"at": "2026-11-10T16:50:53.043Z",
+"choice": "none",
+"item": "fresh-review-after-fail",
+"n": 485,
+"note": "shouldnt they all read done after they are fixed?"
+},
+"version": 1
+},
+{
+"id": "frozen-cp-source-record",
+"data": {
+"at": "2026-11-08T12:13:18.499Z",
+"choice": "a",
+"item": "frozen-cp-source-record",
+"n": 408,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "git-after-cd-main-test-conflict",
+"data": {
+"at": "2026-11-16T19:28:29.306Z",
+"choice": "none",
+"item": "git-after-cd-main-test-conflict",
+"label": "none of these",
+"n": 912,
+"note": "message consultant unbiased and ask it to judge off of my conversation with it on which outcome i'd want"
+},
+"version": 1
+},
+{
+"id": "git-c-per-segment",
+"data": {
+"at": "2026-11-12T20:13:05.793Z",
+"choice": "a",
+"item": "git-c-per-segment",
+"n": 621,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "git-connector-add",
+"data": {
+"at": "2026-11-12T18:00:53.111Z",
+"item": "git-connector-add",
+"n": 558,
+"note": "hasn't this long since been added? also github connector is git? is it? and is that the best route? i thougth we noted the github connector is just a little buggy?"
+},
+"version": 1
+},
+{
+"id": "github-app-scope",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "github-app-scope",
+"label": "comment",
+"n": 1101,
+"note": "p sure this is long since built theres github apps for most/all my priv repos no?"
+},
+"version": 2
+},
+{
+"id": "goal-gap-2-wording",
+"data": {
+"at": "2026-11-18T17:04:47.081Z",
+"choice": "a",
+"item": "goal-gap-2-wording",
+"label": "A: Reword the goal: gap 2 is closed, the grant's home is the session-tiers bullet",
+"n": 960,
+"note": "",
+"optionId": "reword-goal-gap-2"
+},
+"version": 1
+},
+{
+"id": "grant-branch-delete-scope",
+"data": {
+"at": "2026-11-12T20:13:05.793Z",
+"choice": "a",
+"item": "grant-branch-delete-scope",
+"n": 632,
+"note": "any shivinate7, ssemwal-cdc, any repo that i'm github logged in to really"
+},
+"version": 1
+},
+{
+"id": "grant-catalogue-first-act",
+"data": {
+"at": "2026-11-10T15:06:48.914Z",
+"choice": "none",
+"item": "grant-catalogue-first-act",
+"n": 479,
+"note": "why does the order matter? "
+},
+"version": 1
+},
+{
+"id": "grant-client-fields-test",
+"data": {
+"at": "2026-11-06T18:36:55.244Z",
+"choice": "none",
+"item": "grant-client-fields-test",
+"n": 221,
+"note": "is this still valid? A is ok to do "
+},
+"version": 1
+},
+{
+"id": "grant-plan-signoff",
+"data": {
+"at": "2026-11-04T00:21:00.756Z",
+"choice": "a",
+"item": "grant-plan-signoff",
+"n": 152,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "grant-probe-headless-arm",
+"data": {
+"at": "2026-11-08T17:56:20.582Z",
+"choice": "a",
+"item": "grant-probe-headless-arm",
+"n": 435,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "grant-spawn-act",
+"data": {
+"at": "2026-11-06T19:08:48.782Z",
+"choice": "a",
+"item": "grant-spawn-act",
+"n": 285,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "granted-round-fail-holds",
+"data": {
+"at": "2026-11-12T21:46:25.248Z",
+"choice": "a",
+"item": "granted-round-fail-holds",
+"n": 625,
+"note": "as long as its flagged to me and doesn't go to sleep idling quietlky"
+},
+"version": 1
+},
+{
+"id": "guard-fix-check-sonnet",
+"data": {
+"at": "2026-11-07T20:44:58.216Z",
+"choice": "a",
+"item": "guard-fix-check-sonnet",
+"n": 351,
+"note": "are you gonna split the agent into two to solve this or jut add it in prose"
+},
+"version": 1
+},
+{
+"id": "guard-fix-pass-round3",
+"data": {
+"at": "2026-11-08T12:08:10.433Z",
+"choice": "a",
+"item": "guard-fix-pass-round3",
+"n": 402,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "guard-line-after-dash",
+"data": {
+"at": "2026-11-13T16:57:51.672Z",
+"choice": "none",
+"item": "guard-line-after-dash",
+"label": "none of these",
+"n": 629,
+"note": "ask an independent blidn agent its opionon"
+},
+"version": 1
+},
+{
+"id": "guard-line-null-values",
+"data": {
+"at": "2026-11-12T21:46:25.248Z",
+"choice": "a",
+"item": "guard-line-null-values",
+"n": 628,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "guard-round3-after-pass",
+"data": {
+"at": "2026-11-10T05:39:07.585Z",
+"choice": "a",
+"item": "guard-round3-after-pass",
+"n": 471,
+"note": "things like the net value test were onlymsupposed to be ambiguous scenarios where u cant finish/solve by the end of the rounds.."
+},
+"version": 1
+},
+{
+"id": "guard-rules-global-reask",
+"data": {
+"at": "2026-11-13T17:08:33.221Z",
+"choice": "none",
+"item": "guard-rules-global-reask",
+"label": "none of these",
+"n": 701,
+"note": "why isn't everything from claude-settings installed atop each and all of my repos? i don't think there's much stuff unqiue to claude-settings isn't practically everything made here fro all my repos or some isn't?"
+},
+"version": 1
+},
+{
+"id": "guard-rules-global-reask-2",
+"data": {
+"at": "2026-11-13T17:13:42.311Z",
+"choice": "none",
+"item": "guard-rules-global-reask-2",
+"label": "none of these",
+"n": 703,
+"note": "i thought i literally sent questions about this one already ?"
+},
+"version": 1
+},
+{
+"id": "guard-rules-stay-global",
+"data": {
+"at": "2026-11-13T17:03:26.838Z",
+"choice": "none",
+"item": "guard-rules-stay-global",
+"label": "none of these",
+"n": 606,
+"note": "i thought hooks apply to all repos though and are installedi n all of them, so how would they not be on all the repos that call claude-settings, or am i misunderstanding? "
+},
+"version": 1
+},
+{
+"id": "haiku-probe-covers-claude-p",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "a",
+"item": "haiku-probe-covers-claude-p",
+"label": "A: Yes, it covers that run",
+"n": 1127,
+"note": "",
+"optionId": "yes-it-covers"
+},
+"version": 1
+},
+{
+"id": "harness-worktree-issue",
+"data": {
+"act": "park",
+"at": "2026-11-10T15:14:51.829Z",
+"item": "harness-worktree-issue",
+"n": 462,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "hats-3b1-go",
+"data": {
+"at": "2026-12-06T05:10:44.123Z",
+"choice": "a",
+"item": "hats-3b1-go",
+"label": "A: Go: build 3b-1, and measure a cloud take first",
+"n": 999,
+"note": "",
+"optionId": "go-with-measure-first"
+},
+"version": 1
+},
+{
+"id": "hats-3b1-standing-role-proof",
+"data": {
+"at": "2026-12-06T07:10:08.119Z",
+"choice": "b",
+"item": "hats-3b1-standing-role-proof",
+"label": "B: The file stops being proof, and a standing session takes its lease by hand",
+"n": 1009,
+"note": "",
+"optionId": "file-stops-counting-take-by-hand"
+},
+"version": 1
+},
+{
+"id": "hats-3b2-cloud-lane-proof",
+"data": {
+"at": "2026-12-06T19:28:04.034Z",
+"choice": "b",
+"item": "hats-3b2-cloud-lane-proof",
+"label": "B: The lane's branch is one of its step's lane branches",
+"n": 998,
+"note": "",
+"optionId": "branch-is-a-step-lane-branch"
+},
+"version": 2
+},
+{
+"id": "hats-lane-takes-merge-hat",
+"data": {
+"at": "2026-12-06T04:05:01.519Z",
+"choice": "none",
+"item": "hats-lane-takes-merge-hat",
+"label": "none of these",
+"n": 994,
+"note": "this was intentional, anyone should be able to grab the leases that's the hwole point of hats was to get rid of the rigidity right "
+},
+"version": 1
+},
+{
+"id": "hats-lease-coord-consultant-expiry",
+"data": {
+"at": "2026-12-06T04:05:17.984Z",
+"choice": "a",
+"item": "hats-lease-coord-consultant-expiry",
+"label": "A: Coordinator and consultant leases are standing too, with no expiry",
+"n": 993,
+"note": "",
+"optionId": "standing-no-expiry"
+},
+"version": 1
+},
+{
+"id": "hats-part3-tag-scope",
+"data": {
+"at": "2026-12-06T04:06:20.957Z",
+"choice": "none",
+"item": "hats-part3-tag-scope",
+"label": "none of these",
+"n": 992,
+"note": "why is cloud so unique that they cant use the same git lease structure we're developing for local? "
+},
+"version": 1
+},
+{
+"id": "headless-token-reminted",
+"data": {
+"at": "2026-12-08T02:12:39.509Z",
+"choice": "b",
+"item": "headless-token-reminted",
+"label": "B: Leave the token and go to the API-key route",
+"n": 1069,
+"note": "",
+"optionId": "leave-token-go-api-key"
+},
+"version": 1
+},
+{
+"id": "held-1898-push-target",
+"data": {
+"at": "2026-11-08T12:11:17.457Z",
+"choice": "a",
+"item": "held-1898-push-target",
+"n": 413,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "held-cull-family-11",
+"data": {
+"at": "2026-11-12T20:13:05.793Z",
+"choice": "b",
+"item": "held-cull-family-11",
+"n": 630,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "held-model-ends-with-flow",
+"data": {
+"at": "2026-12-06T05:10:44.123Z",
+"choice": "a",
+"item": "held-model-ends-with-flow",
+"label": "A: A model named for one flow holds for that flow's spawns only",
+"n": 1000,
+"note": "",
+"optionId": "hold-ends-with-flow"
+},
+"version": 1
+},
+{
+"id": "held-model-report-end",
+"data": {
+"at": "2026-12-11T20:18:06.966Z",
+"choice": "a",
+"item": "held-model-report-end",
+"label": "A: Keep it and amend the ruling",
+"n": 1078,
+"note": "",
+"optionId": "keep-report-end"
+},
+"version": 1
+},
+{
+"id": "hold-which-fixes-start",
+"data": {
+"at": "2026-11-08T12:11:17.457Z",
+"choice": "a",
+"item": "hold-which-fixes-start",
+"n": 410,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "home-684-local-builds-done",
+"data": {
+"at": "2026-11-16T19:34:21.216Z",
+"choice": "none",
+"item": "home-684-local-builds-done",
+"label": "none of these",
+"n": 910,
+"note": "what that wasn't my wish my wish was just hey i'm moving local for now, there was never a transition to local, it's always both\n"
+},
+"version": 1
+},
+{
+"id": "home-artifact-input-shapes",
+"data": {
+"at": "2026-11-08T18:28:51.418Z",
+"done": true,
+"item": "home-artifact-input-shapes",
+"n": 440,
+"note": "These are taken from real calls in Home transcripts, with values blanked. Each path keeps only its first segment, and <id> stands for the rest.\n\ndb_write. ops is a list. One entry holds op, path and data, plus ifVersion when the document already exists. There is no separate collection key: the collection is the first segment of path. Paths seen: items/<id>, receipts/<id>, groups/<id>, meta/<id>.\n{\"slug\": \"\", \"ops\": [{\"op\": \"set\", \"path\": \"receipts/<id>\", \"data\": {\"read\": \"\"}}]}\n{\"slug\": \"\", \"ops\": [{\"op\": \"update\", \"path\": \"receipts/<id>\", \"ifVersion\": 1, \"data\": {\"filed\": \"\"}}]}\n\nThe op values are set, merge, update and delete. data can hold {\"__delete__\": true} to remove a field.\n\ndb_str_replace. path is always items/<id> in the calls found. field names one top-level field, such as context.\n{\"slug\": \"\", \"path\": \"items/<id>\", \"field\": \"context\", \"old_str\": \"\", \"new_str\": \"\", \"ifVersion\": 2}\ndb_get. path is <collection>/<id>. Forms seen: answers/<id>, items/<id>, receipts/<id>, meta/<id> (for example meta/page).\n{\"slug\": \"\", \"path\": \"answers/<id>\"}\npublish_files. files is a list, not a map. Each entry is {as, path}; the schema also allows uri, which the client fills in.\n{\"files\": [{\"as\": \"index.html\", \"path\": \"<abs path>\"}], \"title\": \"\", \"icon\": \"\"}\n{\"slug\": \"\", \"base_version\": \"\", \"label\": \"\", \"files\": [{\"as\": \"\", \"path\": \"<abs path>\"}]}\n\nTwo other tools take a collection rather than a path: db_query (collection, where, limit, orderBy) and db_list (collection, limit). collection is a bare name such as items."
+},
+"version": 1
+},
+{
+"id": "home-artifact-tool-names",
+"data": {
+"at": "2026-11-08T18:22:25.565Z",
+"done": true,
+"item": "home-artifact-tool-names",
+"n": 434,
+"note": "31 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__db_get\", \"input_keys\": [\"path\", \"slug\"]}\n24 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__db_list\", \"input_keys\": [\"collection\", \"limit\", \"slug\"]}\n1 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__db_query\", \"input_keys\": [\"collection\", \"limit\", \"orderBy\", \"slug\", \"where\"]}\n1 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__db_query\", \"input_keys\": [\"collection\", \"limit\", \"slug\", \"where\"]}\n1 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__db_query\", \"input_keys\": [\"collection\", \"slug\", \"where\"]}\n2 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__db_str_replace\", \"input_keys\": [\"field\", \"ifVersion\", \"new_str\", \"old_str\", \"path\", \"slug\"]}\n1 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__db_usage\", \"input_keys\": [\"slug\"]}\n30 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__db_write\", \"input_keys\": [\"ops\", \"slug\"]}\n1 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__declare_capabilities\", \"input_keys\": [\"base_version\", \"capabilities\", \"slug\"]}\n2 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__describe_capabilities\", \"input_keys\": []}\n4 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__get_artifact\", \"input_keys\": [\"slug\"]}\n2 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__guide\", \"input_keys\": [\"topic\"]}\n1 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__list_artifacts\", \"input_keys\": [\"limit\", \"query\"]}\n7 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__publish_files\", \"input_keys\": [\"base_version\", \"files\", \"label\", \"slug\"]}\n2 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__publish_files\", \"input_keys\": [\"files\", \"icon\", \"title\"]}\n1 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__read_artifact\", \"input_keys\": [\"limit\", \"slug\"]}\n5 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__read_comments\", \"input_keys\": [\"slug\"]}\n2 {\"type\": \"tool_use\", \"name\": \"mcp__claude-artifacts__watch\", \"input_keys\": [\"slug\"]}"
+},
+"version": 1
+},
+{
+"id": "hook-api-key-order",
+"data": {
+"at": "2026-12-08T02:12:39.509Z",
+"choice": "a",
+"item": "hook-api-key-order",
+"label": "A: Key first: the key wins over the token file",
+"n": 1071,
+"note": "",
+"optionId": "key-first"
+},
+"version": 1
+},
+{
+"id": "install-skill-fail-exit",
+"data": {
+"at": "2026-11-07T20:41:09.600Z",
+"choice": "a",
+"item": "install-skill-fail-exit",
+"n": 368,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "ios-a11y-audit-optional",
+"data": {
+"at": "2026-12-06T05:23:20.576Z",
+"choice": "a",
+"item": "ios-a11y-audit-optional",
+"label": "A: Make the audit optional for every repo, default off",
+"n": 1003,
+"note": "",
+"optionId": "audit-optional-for-all"
+},
+"version": 1
+},
+{
+"id": "judge-fix-typed-word",
+"data": {
+"at": "2026-11-06T23:31:42.432Z",
+"item": "judge-fix-typed-word",
+"n": 316,
+"note": "why are these staying open then? the questions area here is supposed to be like open Q&A, shouldn't it otehrwise juts be in roadmap tab if work is on the way or has been lodged as something to ask again later (debt to get back to / deferr)"
+},
+"version": 1
+},
+{
+"id": "judge-grant-scope",
+"data": {
+"at": "2026-11-06T19:51:19.001Z",
+"choice": "a",
+"item": "judge-grant-scope",
+"n": 295,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "keep-going-no-override",
+"data": {
+"at": "2026-12-07T02:40:31.867Z",
+"choice": "b",
+"item": "keep-going-no-override",
+"label": "B: A typed override lifts it",
+"n": 1047,
+"note": "",
+"optionId": "override-lifts-it"
+},
+"version": 1
+},
+{
+"id": "keep-going-refuse-unstarted",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "keep-going-refuse-unstarted",
+"label": "comment",
+"n": 1045,
+"note": "theres like a nudge already isn't there? "
+},
+"version": 3
+},
+{
+"id": "keep-going-text-read",
+"data": {
+"at": "2026-12-08T02:05:34.421Z",
+"choice": "b",
+"item": "keep-going-text-read",
+"label": "B: Also read Next lines that use future verbs",
+"n": 1046,
+"note": "",
+"optionId": "also-next-lines"
+},
+"version": 2
+},
+{
+"id": "lane-board-done-flag",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "none",
+"commentOnly": true,
+"item": "lane-board-done-flag",
+"label": "comment",
+"n": 1141,
+"note": "what is this done flag from the lane board im not familiar with it "
+},
+"version": 1
+},
+{
+"id": "lane-hold-end-trigger",
+"data": {
+"at": "2026-11-08T17:00:18.125Z",
+"choice": "none",
+"item": "lane-hold-end-trigger",
+"n": 424,
+"note": "as soon as we fix the underlying issue that caused piling up it immediately can be lifted "
+},
+"version": 1
+},
+{
+"id": "lane-lint-allow-reason",
+"data": {
+"at": "2026-11-09T19:09:33.088Z",
+"choice": "a",
+"item": "lane-lint-allow-reason",
+"n": 457,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "lane-lint-main-copy",
+"data": {
+"at": "2026-12-06T05:12:02.794Z",
+"choice": "none",
+"item": "lane-lint-main-copy",
+"label": "none of these",
+"n": 952,
+"note": "this is a stale question, either needs to be closed or fully rewritten depending on the context."
+},
+"version": 1
+},
+{
+"id": "lane-lint-push-needs-flag",
+"data": {
+"at": "2026-11-18T17:57:53.895Z",
+"choice": "a",
+"item": "lane-lint-push-needs-flag",
+"label": "A: Amend the allow entry and auto-mode-owner-acts so `--lane-lint` may push the main-in merge to the caller's own lane branch",
+"n": 951,
+"note": "",
+"optionId": "amend-entry"
+},
+"version": 1
+},
+{
+"id": "lane-model-sonnet",
+"data": {
+"at": "2026-11-08T18:21:05.563Z",
+"choice": "none",
+"item": "lane-model-sonnet",
+"n": 439,
+"note": "set to sonnet temporarily, have that reach main, and then leave a debt to check in on this again later "
+},
+"version": 1
+},
+{
+"id": "lane-scope-check-on-work-messages",
+"data": {
+"at": "2026-12-12T02:47:43.784Z",
+"choice": "a",
+"item": "lane-scope-check-on-work-messages",
+"label": "A: Check any message whose first line names a step or topic",
+"n": 1158,
+"note": "send a plan+refute to create a good solution between A and B and then it acts on it permitted by me ",
+"optionId": "check-any-message"
+},
+"version": 1
+},
+{
+"id": "lane-send-allow",
+"data": {
+"at": "2026-11-06T21:24:48.331Z",
+"choice": "a",
+"item": "lane-send-allow",
+"n": 301,
+"note": "yeah allow it, maybe we fix the judge itself for send messages though in genearl i think it's only blocked problematically "
+},
+"version": 1
+},
+{
+"id": "lane-send-allow-mac",
+"data": {
+"at": "2026-11-06T22:47:26.176Z",
+"item": "lane-send-allow-mac",
+"n": 307,
+"note": "Owner item 301 pick a (2026-11-06 15:24 CST): in settings.json, add \"mcp__claude-code-remote__send_message\" to permissions.allow, next to the other mcp__claude-code-remote__ entries. Change nothing else. Use EnterWorktree with name lane-send-allow, commit, push, and open a draft PR titled \"settings: allow send_message (item 301 a)\". Send the PR number and head to the claude-settings batch runner. Report the PR link.\n\nDraft PR is open. Now sending the number and head to the batch runner.\n\nDone\n\nBUILT: settings.json now allows mcp__claude-code-remote__send_message, placed after the archive_session entry. This is the only change. Draft PR: settings: allow send_message (item 301 a), head ce0e794c73d172718e4aebe54d9add930ef476fd, branch worktree-lane-send-allow.\n\nInput Needed\n\nI did not send the PR number and head to the batch runner. Neither the peer list nor the sessions list has a session by that name. The only other session in this repo is \u201cOwn Branch Lease Push settings.json\u201d, and I did not guess that it is the runner.\n\nNext\n\nUnstarted: none.\n\nCorrection\n\nDrop the Input Needed line. Decision pr-review-record (each PR carries a review record, and the batch runner finds reviewed, green PRs itself) says nothing is sent to a batch runner. Nothing was sent, and nothing is needed.\nNext, Unstarted: none.\nDraft PR 1364 is open with the one-line allow-list change in settings.json. I did not send it to the batch runner: no session by that name exists on this computer.\nWhich session should get the PR number and head?\nI'll forward it\n\nI'll forward it\n\nNoted. Nothing more to do here.\n\nPR: shivinate7/claude-settings#1364 \u00b7 settings: allow send_message\u2026"
+},
+"version": 1
+},
+{
+"id": "lane-without-pr-archiver",
+"data": {
+"at": "2026-12-11T23:22:27.518Z",
+"choice": "none",
+"commentOnly": true,
+"item": "lane-without-pr-archiver",
+"label": "comment",
+"n": 1086,
+"note": "what the fuck is the remote tool and ok seems this question card is now moot and u need to get me a new one yea?"
+},
+"version": 1
+},
+{
+"id": "late-handoff-checkpoint",
+"data": {
+"at": "2026-11-13T06:50:40.341Z",
+"choice": "none",
+"item": "late-handoff-checkpoint",
+"n": 676,
+"note": "is our setup script bad? i thought nudges to rewrite handoff trigger multiple times before compaction snd then theres snother trigger after compsction?"
+},
+"version": 1
+},
+{
+"id": "lease-push-allow-entry",
+"data": {
+"at": "2026-11-06T18:19:25.015Z",
+"item": "lease-push-allow-entry",
+"n": 262,
+"note": "could've just told me to do this in a local session: draft pr 1307"
+},
+"version": 1
+},
+{
+"id": "lease-push-no-sha",
+"data": {
+"at": "2026-11-06T19:08:48.782Z",
+"choice": "b",
+"item": "lease-push-no-sha",
+"n": 286,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "lease-push-own-branch",
+"data": {
+"at": "2026-11-05T13:49:11.413Z",
+"choice": "a",
+"item": "lease-push-own-branch",
+"n": 239,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "ledger-branch-public-names",
+"data": {
+"at": "2026-12-06T03:47:24.217Z",
+"choice": "none",
+"item": "ledger-branch-public-names",
+"label": "none of these",
+"n": 991,
+"note": "I'm pretty sure I literally have a ruling on file describing my stance on what actually is considered private or not, and this is not at all a concern of my privacy standards"
+},
+"version": 1
+},
+{
+"id": "ledger-unknown-rows",
+"data": {
+"at": "2026-12-06T05:12:02.794Z",
+"choice": "none",
+"item": "ledger-unknown-rows",
+"label": "none of these",
+"n": 962,
+"note": "this is a stale question, either needs to be closed or fully rewritten depending on the context."
+},
+"version": 1
+},
+{
+"id": "local-reach-plan",
+"data": {
+"at": "2026-11-06T21:24:48.331Z",
+"choice": "a",
+"item": "local-reach-plan",
+"n": 153,
+"note": "i think B and C can still work too though probably"
+},
+"version": 1
+},
+{
+"id": "local-time-hook-timeout",
+"data": {
+"at": "2026-12-08T02:12:39.509Z",
+"choice": "none",
+"item": "local-time-hook-timeout",
+"label": "none of these",
+"n": 1060,
+"note": "i think i told windows alrdy to raise it to 600s for now"
+},
+"version": 1
+},
+{
+"id": "lock-break-ruling-rewrite",
+"data": {
+"at": "2026-11-08T16:05:45.527Z",
+"choice": "a",
+"item": "lock-break-ruling-rewrite",
+"n": 421,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "lose-lines-name-a-source",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "lose-lines-name-a-source",
+"label": "comment",
+"n": 1342,
+"note": "I'm scared with option A that unmeasuered becomes a cop out"
+},
+"version": 1
+},
+{
+"id": "lucidity-ask-to-place",
+"data": {
+"at": "2026-12-07T01:08:02.000Z",
+"choice": "b",
+"item": "lucidity-ask-to-place",
+"label": "B: No: leave the Not placed box as a plain list",
+"n": 1037,
+"note": "Relayed: typed 19:05 CST Dec 6 in the Lucidity lane's chat: approved (to the lane's option 8b, do not build it).",
+"optionId": "no-ask-to-place"
+},
+"version": 3
+},
+{
+"id": "lucidity-claim-check",
+"data": {
+"at": "2026-12-06T23:27:43.208Z",
+"choice": "b",
+"item": "lucidity-claim-check",
+"label": "B: Add a refusal in lint/report_guard.py on a cause sentence without `unchecked` or `(measured <date>, <check>)`",
+"n": 1038,
+"note": "",
+"optionId": "refuse-cause-without-unchecked"
+},
+"version": 1
+},
+{
+"id": "lucidity-placed-rank-only",
+"data": {
+"at": "2026-12-06T23:27:43.208Z",
+"choice": "a",
+"item": "lucidity-placed-rank-only",
+"label": "A: Rank plus a one-line reason is enough; group and `alone` are optional",
+"n": 1036,
+"note": "",
+"optionId": "rank-plus-reason-is-placed"
+},
+"version": 1
+},
+{
+"id": "lucidity-reread-rule-home",
+"data": {
+"at": "2026-12-06T20:29:20.503Z",
+"choice": "none",
+"item": "lucidity-reread-rule-home",
+"label": "none of these",
+"n": 1021,
+"note": "B and C are for sure not the correct options as they don't mechanize anyhting, A makes them look really good but i'm unsure if A itself is the only correc toption or there's other mechanized options to consider?"
+},
+"version": 1
+},
+{
+"id": "mailaudit-matrix-push-skip",
+"data": {
+"at": "2026-12-06T05:12:02.794Z",
+"choice": "none",
+"item": "mailaudit-matrix-push-skip",
+"label": "none of these",
+"n": 917,
+"note": "this is a stale question, either needs to be closed or fully rewritten depending on the context."
+},
+"version": 1
+},
+{
+"id": "mailaudit-old-page-copy",
+"data": {
+"at": "2026-11-07T01:01:36.567Z",
+"choice": "a",
+"item": "mailaudit-old-page-copy",
+"n": 323,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "mailaudit-pages-docs-served",
+"data": {
+"at": "2026-12-06T21:52:18.887Z",
+"choice": "b",
+"item": "mailaudit-pages-docs-served",
+"label": "B: Leave Pages as it is; the clean up, prose rule and lints of option D go ahead",
+"n": 1027,
+"note": "",
+"optionId": "leave-pages-as-is"
+},
+"version": 1
+},
+{
+"id": "mailaudit-recent-opus",
+"data": {
+"at": "2026-11-06T19:19:23.661Z",
+"choice": "a",
+"item": "mailaudit-recent-opus",
+"n": 288,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "mailaudit-suite-push-skip-name",
+"data": {
+"at": "2026-12-06T21:52:18.887Z",
+"choice": "none",
+"item": "mailaudit-suite-push-skip-name",
+"label": "none of these",
+"n": 1006,
+"note": "eliminate options A and B and then ensure the plan/refute rounds that covered this eariler confirm C-E are the best four options that ought to remain as they stand (and if not rephrase them to give me four truly well written options"
+},
+"version": 4
+},
+{
+"id": "mailbox-default",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": [
+"a"
+],
+"item": "mailbox-default",
+"n": 556,
+"note": "windows as well now that windows works -- we're just waiting on mac i believe"
+},
+"version": 1
+},
+{
+"id": "merge-bare-call-stale-copy",
+"data": {
+"at": "2026-12-07T02:40:31.867Z",
+"choice": "none",
+"item": "merge-bare-call-stale-copy",
+"label": "none of these",
+"n": 1050,
+"note": "Explain the tradeoffs accurately between A and B\n\nAlso in general, I'm just surprised that items are not being pointed on stable I thought everything points to stable in these worktrees for the most part "
+},
+"version": 1
+},
+{
+"id": "merge-ready-allow-rule-vs-test",
+"data": {
+"at": "2026-11-16T00:12:03.575Z",
+"choice": "a",
+"item": "merge-ready-allow-rule-vs-test",
+"label": "A: Keep the allow rule and re-point the test",
+"n": 900,
+"note": "",
+"optionId": "keep-rule-repoint-test"
+},
+"version": 1
+},
+{
+"id": "merge-watch-timer-rule",
+"data": {
+"at": "2026-12-06T18:41:59.122Z",
+"choice": "a",
+"item": "merge-watch-timer-rule",
+"label": "A: Rule it under the same exception: CI wake covers both starts",
+"n": 1016,
+"note": "",
+"optionId": "rule-same-exception"
+},
+"version": 1
+},
+{
+"id": "messaging-ten-unknowns",
+"data": {
+"at": "2026-12-08T02:14:22.768Z",
+"choice": "a",
+"item": "messaging-ten-unknowns",
+"label": "A: Drop all ten, and close the two open messaging steps",
+"n": 1070,
+"note": "Remember to use our PR tagging system if that lane has found that all of those have been superceded by newer work they can be closed",
+"optionId": "drop-all-ten"
+},
+"version": 1
+},
+{
+"id": "mixed-merge-test-author-scope",
+"data": {
+"at": "2026-11-08T16:05:45.527Z",
+"choice": "a",
+"item": "mixed-merge-test-author-scope",
+"n": 420,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "model-call-api-key",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": "b",
+"item": "model-call-api-key",
+"n": 541,
+"note": "we can make it a network secret and/or store the key somewhere that keeps it hidden but still callable im open to ideas if you're worried about key safety"
+},
+"version": 1
+},
+{
+"id": "model-table-edit-counts-as-doc",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "b",
+"item": "model-table-edit-counts-as-doc",
+"label": "B: Accept it as docs",
+"n": 1137,
+"note": "",
+"optionId": "accept-it-as"
+},
+"version": 1
+},
+{
+"id": "msg-cap-feedback",
+"data": {
+"at": "2026-11-06T19:08:48.782Z",
+"choice": "b",
+"item": "msg-cap-feedback",
+"n": 281,
+"note": "surf the web to see if the variable is configurable and/or check the code/sourceodcs just like autocompact is a variable that can be set "
+},
+"version": 1
+},
+{
+"id": "msg-wait-checkin",
+"data": {
+"at": "2026-11-06T20:07:03.508Z",
+"choice": "none",
+"id": "msg-wait-checkin",
+"item": "msg-wait-checkin",
+"n": 290,
+"note": "are these really the two options i should consider?"
+},
+"version": 1
+},
+{
+"id": "mutate-harness-lane-run",
+"data": {
+"at": "2026-11-09T19:09:33.088Z",
+"choice": "a",
+"item": "mutate-harness-lane-run",
+"n": 463,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "new-page-designs-tab-build",
+"data": {
+"at": "2026-12-24T07:18:07.209Z",
+"choice": "a",
+"item": "new-page-designs-tab-build",
+"label": "A: Yes",
+"n": 1325,
+"note": "",
+"optionId": "now"
+},
+"version": 1
+},
+{
+"id": "new-page-writer-question-check",
+"data": {
+"at": "2026-12-24T07:18:07.209Z",
+"choice": "a",
+"item": "new-page-writer-question-check",
+"label": "A: Yes",
+"n": 1324,
+"note": "",
+"optionId": "run"
+},
+"version": 1
+},
+{
+"id": "next-mods-work",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "none",
+"commentOnly": true,
+"item": "next-mods-work",
+"label": "comment",
+"n": 1120,
+"note": "ask that lane to tell me what mods work stood at, what's enabled, what was undecided, in general catch me up on everything mod related ever on claude-settings from every aspect/angle.\n\nC and D also would be nice for now "
+},
+"version": 1
+},
+{
+"id": "no-undo-check-scope",
+"data": {
+"at": "2026-11-04T00:16:06.254Z",
+"choice": "a",
+"item": "no-undo-check-scope",
+"n": 167,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "no-undo-net-loss-dial",
+"data": {
+"at": "2026-11-04T23:44:40.230Z",
+"choice": "b",
+"item": "no-undo-net-loss-dial",
+"n": 220,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "note-edit-refreshes-seen",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": "none",
+"item": "note-edit-refreshes-seen",
+"n": 547,
+"note": "who argued for option A? it doesn't sound better so trying to understand if i am naive or not"
+},
+"version": 1
+},
+{
+"id": "note-one-term-check",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": "a",
+"item": "note-one-term-check",
+"n": 533,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "note-step-line-meaning",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "note-step-line-meaning",
+"label": "comment",
+"n": 1185,
+"note": "its just supposed to be reference material its tbd on if its closed or just relevant no? is two tags a good idea"
+},
+"version": 1
+},
+{
+"id": "notes-expiry-who-acts",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "notes-expiry-who-acts",
+"label": "comment",
+"n": 1181,
+"note": "i assume i'll have to make some sort of routine session on a cadence to sweep notes "
+},
+"version": 1
+},
+{
+"id": "notes-fix-guard-1-prompt",
+"data": {
+"at": "2026-11-08T12:13:31.885Z",
+"done": true,
+"item": "notes-fix-guard-1-prompt",
+"n": 395,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "notes-sweep-cross-dedup",
+"data": {
+"at": "2026-12-08T02:05:34.421Z",
+"choice": "b",
+"item": "notes-sweep-cross-dedup",
+"label": "B: Skip it and leave the survivors as pass 2 left them",
+"n": 1058,
+"note": "",
+"optionId": "skip-cross-dedup"
+},
+"version": 1
+},
+{
+"id": "old-drafts-3286-3578",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "old-drafts-3286-3578",
+"label": "comment",
+"n": 1118,
+"note": "have we not yet landed what model each agent runs? i thought we long since built the final table ?"
+},
+"version": 2
+},
+{
+"id": "one-home-q1-retired-phrase",
+"data": {
+"at": "2026-11-07T18:34:32.126Z",
+"choice": "a",
+"item": "one-home-q1-retired-phrase",
+"n": 337,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "one-home-q2-exception-word",
+"data": {
+"at": "2026-11-07T18:34:32.126Z",
+"choice": "a",
+"item": "one-home-q2-exception-word",
+"n": 338,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "one-home-q3-parent-pin",
+"data": {
+"at": "2026-11-07T18:34:32.126Z",
+"choice": "a",
+"item": "one-home-q3-parent-pin",
+"n": 339,
+"note": "isnt there a better way than both of these optoins tho "
+},
+"version": 1
+},
+{
+"id": "one-home-q4-word-floor",
+"data": {
+"at": "2026-11-07T18:34:32.126Z",
+"choice": "a",
+"item": "one-home-q4-word-floor",
+"n": 340,
+"note": "i dont really understand this question"
+},
+"version": 1
+},
+{
+"id": "one-home-q6-paraphrase",
+"data": {
+"at": "2026-11-07T18:34:32.126Z",
+"choice": "b",
+"item": "one-home-q6-paraphrase",
+"n": 341,
+"note": "i need a semantic meaning pass on thi s"
+},
+"version": 1
+},
+{
+"id": "oq-borderline-band-bulk-ok",
+"data": {
+"at": "2026-11-04T01:10:47.358Z",
+"choice": "b",
+"item": "oq-borderline-band-bulk-ok",
+"n": 198,
+"note": "this threshold shoild be ocnfigurable not set in stone "
+},
+"version": 1
+},
+{
+"id": "oq-d017-review-style",
+"data": {
+"at": "2026-11-04T01:10:47.358Z",
+"choice": "a",
+"item": "oq-d017-review-style",
+"n": 199,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "oq-filter-pill-what-if",
+"data": {
+"at": "2026-11-04T00:21:00.756Z",
+"choice": "a",
+"item": "oq-filter-pill-what-if",
+"n": 194,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "oq-money-thousands-totals",
+"data": {
+"at": "2026-11-04T12:45:09.394Z",
+"choice": "a",
+"item": "oq-money-thousands-totals",
+"n": 195,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "oq-partly-replaced-entry",
+"data": {
+"at": "2026-11-04T00:21:00.756Z",
+"choice": "a",
+"item": "oq-partly-replaced-entry",
+"n": 196,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "oq-ste-lint-shallow-base",
+"data": {
+"at": "2026-11-06T18:19:25.015Z",
+"choice": "none",
+"item": "oq-ste-lint-shallow-base",
+"n": 275,
+"note": "dont these answer options jump around a more uniform issue that needs addressing or no?"
+},
+"version": 1
+},
+{
+"id": "other-account-pages-to-git",
+"data": {
+"at": "2026-11-08T18:24:19.901Z",
+"item": "other-account-pages-to-git",
+"n": 438,
+"note": "there are two personal accounts -- why should it stop immediately? shouldnt it jsut be acknowledged that each of the personal accounts wont have all the artifacts at the moemnt"
+},
+"version": 1
+},
+{
+"id": "outbox-clearing-route",
+"data": {
+"at": "2026-11-13T06:50:40.341Z",
+"choice": "none",
+"item": "outbox-clearing-route",
+"n": 659,
+"note": "either works -as claude settings u shudnt need an override for B, u can just add the repo to ur session environment snd thrn act"
+},
+"version": 1
+},
+{
+"id": "outbox-scope",
+"data": {
+"at": "2026-11-13T06:50:40.341Z",
+"choice": "b",
+"item": "outbox-scope",
+"n": 658,
+"note": "children need to and will learn to pur those gripes in their outbox"
+},
+"version": 1
+},
+{
+"id": "override-py-stray-edit",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"done": true,
+"item": "override-py-stray-edit",
+"n": 551,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "owner-credit-guard",
+"data": {
+"at": "2026-11-13T17:08:33.221Z",
+"choice": "b",
+"item": "owner-credit-guard",
+"label": "B: Build the credit guard and merge #2971",
+"n": 699,
+"note": "",
+"optionId": "credit-guard-plus-2971"
+},
+"version": 1
+},
+{
+"id": "page-copies-public",
+"data": {
+"at": "2026-11-09T02:04:28.189Z",
+"choice": "a",
+"item": "page-copies-public",
+"n": 451,
+"note": "im open to making all repos private if that makes us happy"
+},
+"version": 1
+},
+{
+"id": "page-copies-read",
+"data": {
+"at": "2026-11-09T19:21:29.492Z",
+"done": true,
+"item": "page-copies-read",
+"n": 453,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "page-feedback-outbox-route",
+"data": {
+"at": "2026-11-10T17:59:28.522Z",
+"choice": "a",
+"item": "page-feedback-outbox-route",
+"n": 493,
+"note": "eventually session mailbox though -- you should find there already is a lot in the repo's outboxes for the claude-settings triage though. propose a plan to aggregate all of those findings so that the outbox clears from the other repos, and then let me know later how you'd want that mechanized\n"
+},
+"version": 1
+},
+{
+"id": "page-prs-runner10-merge",
+"data": {
+"at": "2026-11-16T03:02:24.287Z",
+"choice": "b",
+"item": "page-prs-runner10-merge",
+"label": "B: Yes, the named page PRs, each at its live head, when its lane lint passes and its review record is at that head",
+"n": 906,
+"note": "",
+"optionId": "merge-page-prs-class"
+},
+"version": 1
+},
+{
+"id": "past-ruling-check-reads-claude-settings-grants",
+"data": {
+"at": "2026-12-12T02:00:54.393Z",
+"choice": "a",
+"item": "past-ruling-check-reads-claude-settings-grants",
+"label": "A: Also read the claude-settings CLAUDE.md",
+"n": 1169,
+"note": "I thought all repos read claude.md?",
+"optionId": "also-read-the"
+},
+"version": 1
+},
+{
+"id": "past-ruling-stop-timeout",
+"data": {
+"at": "2026-11-08T23:19:23.230Z",
+"choice": "a",
+"item": "past-ruling-stop-timeout",
+"n": 446,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "past-ruling-undated-hold",
+"data": {
+"at": "2026-11-08T21:04:02.088Z",
+"choice": "a",
+"item": "past-ruling-undated-hold",
+"n": 445,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "phone-page-comments",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "a",
+"item": "phone-page-comments",
+"label": "A: Answers and comments in slice 2",
+"n": 1143,
+"note": "",
+"optionId": "answers-and-comments"
+},
+"version": 1
+},
+{
+"id": "phone-page-history-length",
+"data": {
+"at": "2026-12-12T01:04:10.926Z",
+"choice": "c",
+"item": "phone-page-history-length",
+"label": "C: Keep today's set: open items, rulings and unread closed lines",
+"n": 1142,
+"note": "",
+"optionId": "keep-todays-set"
+},
+"version": 1
+},
+{
+"id": "phone-page-state-route-reads-mail",
+"data": {
+"at": "2026-12-12T01:04:10.926Z",
+"choice": "a",
+"item": "phone-page-state-route-reads-mail",
+"label": "A: Return the view plus your open page messages, up to 100",
+"n": 1156,
+"note": "why up to 100",
+"optionId": "return-the-view"
+},
+"version": 1
+},
+{
+"id": "pick-1779-child-pages",
+"data": {
+"at": "2026-11-13T17:53:55.796Z",
+"choice": "a",
+"item": "pick-1779-child-pages",
+"label": "A: Runner 11 lanes it in each child repo (recommended)",
+"n": 721,
+"note": "note a bunch of data from all accounts was already exported to a branch on each child repo as common git and that needs to reflect in this, also message retro it has opinoins on this ",
+"optionId": "child-lanes"
+},
+"version": 1
+},
+{
+"id": "pick-1938-pin-design",
+"data": {
+"at": "2026-11-15T17:57:48.288Z",
+"choice": "a",
+"item": "pick-1938-pin-design",
+"label": "A: Keep `pin_tree`, port the per-step pins onto it, drop `--pinned` (coordinator's pick)",
+"n": 727,
+"note": "",
+"optionId": "archive"
+},
+"version": 1
+},
+{
+"id": "pick-2662-unarchive-lane",
+"data": {
+"at": "2026-11-13T17:03:26.838Z",
+"choice": "a",
+"item": "pick-2662-unarchive-lane",
+"label": "A: Unarchive the old lane (coordinator's pick)",
+"n": 698,
+"note": "accepted pick",
+"optionId": "unarchive"
+},
+"version": 1
+},
+{
+"id": "pick-2845-final-review",
+"data": {
+"at": "2026-11-12T19:26:31.863Z",
+"choice": "none",
+"item": "pick-2845-final-review",
+"n": 594,
+"note": "is this still relevant? "
+},
+"version": 1
+},
+{
+"id": "pick-2932-trailer-commit",
+"data": {
+"at": "2026-11-13T17:03:26.838Z",
+"choice": "a",
+"item": "pick-2932-trailer-commit",
+"label": "A: One trailer-only commit (coordinator's pick)",
+"n": 695,
+"note": "accepted pick",
+"optionId": "trailer-commit"
+},
+"version": 1
+},
+{
+"id": "pick-2999-replace-3143",
+"data": {
+"at": "2026-11-13T17:03:26.838Z",
+"choice": "a",
+"item": "pick-2999-replace-3143",
+"label": "A: New branch and PR #3143 (coordinator's pick)",
+"n": 694,
+"note": "accepted pick",
+"optionId": "fresh-branch"
+},
+"version": 1
+},
+{
+"id": "pick-3143-after-2963",
+"data": {
+"at": "2026-11-13T17:03:26.838Z",
+"choice": "a",
+"item": "pick-3143-after-2963",
+"label": "A: Wait for #2963, then retarget (coordinator's pick)",
+"n": 696,
+"note": "accepted pick",
+"optionId": "wait-retarget"
+},
+"version": 1
+},
+{
+"id": "pick-alarm-skip-named-run",
+"data": {
+"at": "2026-11-12T19:12:46.711Z",
+"choice": "a",
+"item": "pick-alarm-skip-named-run",
+"n": 608,
+"note": "accepted pick"
+},
+"version": 1
+},
+{
+"id": "pick-base-red-ok-allow-rule",
+"data": {
+"at": "2026-11-14T01:21:41.925Z",
+"choice": "c",
+"item": "pick-base-red-ok-allow-rule",
+"label": "C: Rule in settings.json too, with the test re-pointed (red then green)",
+"n": 786,
+"note": "",
+"optionId": "settings-too"
+},
+"version": 1
+},
+{
+"id": "pick-batch-label-allow-entry",
+"data": {
+"at": "2026-11-14T00:24:29.832Z",
+"choice": "b",
+"item": "pick-batch-label-allow-entry",
+"label": "B: settings.json autoMode.allow: add one entry named \"Merge Batch Label\" for `merge --batch-label <pr>`",
+"n": 759,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "pick-brief-role-labels",
+"data": {
+"at": "2026-11-12T21:22:18.345Z",
+"choice": "a",
+"item": "pick-brief-role-labels",
+"n": 591,
+"note": "idk if refusing session id is correct either? message retrospective it has soem context on this "
+},
+"version": 1
+},
+{
+"id": "pick-check-briefs-too",
+"data": {
+"at": "2026-11-12T21:22:18.345Z",
+"choice": "b",
+"item": "pick-check-briefs-too",
+"n": 644,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "pick-coord-1341-1359",
+"data": {
+"at": "2026-11-12T20:13:05.793Z",
+"choice": "a",
+"item": "pick-coord-1341-1359",
+"n": 627,
+"note": "accepted pick"
+},
+"version": 1
+},
+{
+"id": "pick-degen-note-own-triage",
+"data": {
+"at": "2026-11-13T17:45:25.533Z",
+"choice": "a",
+"item": "pick-degen-note-own-triage",
+"label": "A: Degen's triage clears it (triage's pick)",
+"n": 707,
+"note": "accepted pick",
+"optionId": "degen-triage"
+},
+"version": 1
+},
+{
+"id": "pick-draft-pr-now",
+"data": {
+"at": "2026-11-12T21:28:18.016Z",
+"choice": "a",
+"item": "pick-draft-pr-now",
+"n": 598,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "pick-express-3020-3141-3071",
+"data": {
+"at": "2026-11-13T17:45:25.533Z",
+"choice": "a",
+"item": "pick-express-3020-3141-3071",
+"label": "A: Express all three (coordinator's pick)",
+"n": 705,
+"note": "accepted pick",
+"optionId": "express-three"
+},
+"version": 1
+},
+{
+"id": "pick-guard-small-meaning",
+"data": {
+"act": "park",
+"at": "2026-11-14T01:21:41.925Z",
+"item": "pick-guard-small-meaning",
+"n": 782,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "pick-guard-writer-fix-pass",
+"data": {
+"at": "2026-11-10T15:06:48.914Z",
+"choice": "a",
+"item": "pick-guard-writer-fix-pass",
+"n": 474,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "pick-held-3476-successor",
+"data": {
+"at": "2026-11-15T17:30:50.078Z",
+"choice": "a",
+"item": "pick-held-3476-successor",
+"label": "A: Start a new round-1 lane that keeps only the Departs-first sentence (recommended by the coordinator)",
+"n": 869,
+"note": "",
+"optionId": "start-successor-lane"
+},
+"version": 1
+},
+{
+"id": "pick-joyous-tree-equal-skip",
+"data": {
+"at": "2026-11-13T18:11:30.646Z",
+"choice": "a",
+"item": "pick-joyous-tree-equal-skip",
+"label": "A: Allow the tree-equal skip in joyous (recommended)",
+"n": 729,
+"note": "",
+"optionId": "allow"
+},
+"version": 1
+},
+{
+"id": "pick-lane-lint-allow-entry",
+"data": {
+"at": "2026-11-15T17:30:50.078Z",
+"choice": "b",
+"item": "pick-lane-lint-allow-entry",
+"label": "B: Amend settings.json autoMode.allow entry \"Merge Tool Read Checks\" now, without the refusal words",
+"n": 863,
+"note": "",
+"optionId": "widen-now"
+},
+"version": 1
+},
+{
+"id": "pick-lane-mail-runner-only",
+"data": {
+"at": "2026-11-13T17:45:25.533Z",
+"choice": "a",
+"item": "pick-lane-mail-runner-only",
+"label": "A: Lane mail sends only from a batch-runner session (coordinator's pick)",
+"n": 709,
+"note": "accepted pick",
+"optionId": "runner-only"
+},
+"version": 1
+},
+{
+"id": "pick-lift-record-print-2701",
+"data": {
+"at": "2026-11-15T17:52:54.418Z",
+"choice": "a",
+"item": "pick-lift-record-print-2701",
+"label": "A: Type an override for this one print (the lane's recommendation)",
+"n": 879,
+"note": "",
+"optionId": "type-override-one-print"
+},
+"version": 1
+},
+{
+"id": "pick-mail-mac-hold-optout",
+"data": {
+"at": "2026-11-12T19:12:46.711Z",
+"choice": "a",
+"item": "pick-mail-mac-hold-optout",
+"n": 609,
+"note": "accepted pick"
+},
+"version": 1
+},
+{
+"id": "pick-mailbox-folder-wait",
+"data": {
+"at": "2026-11-13T17:45:25.533Z",
+"choice": "a",
+"item": "pick-mailbox-folder-wait",
+"label": "A: Wait for the Mac measurement (triage's pick)",
+"n": 706,
+"note": "accepted pick",
+"optionId": "wait-mac"
+},
+"version": 1
+},
+{
+"id": "pick-main-wake-via-pr",
+"data": {
+"at": "2026-11-12T19:26:31.863Z",
+"choice": "a",
+"item": "pick-main-wake-via-pr",
+"n": 611,
+"note": "accepted pick"
+},
+"version": 1
+},
+{
+"id": "pick-merge-under-batch-hold",
+"data": {
+"at": "2026-11-13T17:13:16.739Z",
+"choice": "a",
+"item": "pick-merge-under-batch-hold",
+"label": "A: Hold it behind #3049 (coordinator's pick)",
+"n": 702,
+"note": "accepted pick",
+"optionId": "hold-behind-3049"
+},
+"version": 1
+},
+{
+"id": "pick-old-prs-diff-close",
+"data": {
+"at": "2026-11-12T21:46:25.248Z",
+"choice": "a",
+"item": "pick-old-prs-diff-close",
+"n": 605,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "pick-override-rows-one-lane",
+"data": {
+"at": "2026-11-12T21:26:23.599Z",
+"choice": "a",
+"item": "pick-override-rows-one-lane",
+"n": 603,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "pick-page-checks-narrow",
+"data": {
+"at": "2026-11-12T21:26:23.599Z",
+"choice": "b",
+"item": "pick-page-checks-narrow",
+"n": 616,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "pick-post-old-head-rounds-2701",
+"data": {
+"at": "2026-11-15T17:37:01.046Z",
+"choice": "none",
+"item": "pick-post-old-head-rounds-2701",
+"label": "none of these",
+"n": 862,
+"note": "A is better than B but arent both bending for rules rather than thinking from outcomes"
+},
+"version": 1
+},
+{
+"id": "pick-pr-closer-runner",
+"data": {
+"at": "2026-11-13T17:45:25.533Z",
+"choice": "a",
+"item": "pick-pr-closer-runner",
+"label": "A: Batch runner 10 closes old PRs (coordinator's pick)",
+"n": 711,
+"note": "accepted pick",
+"optionId": "runner-closes"
+},
+"version": 1
+},
+{
+"id": "pick-qmax-backlog-read",
+"data": {
+"at": "2026-11-12T21:28:18.016Z",
+"choice": "a",
+"item": "pick-qmax-backlog-read",
+"n": 604,
+"note": "i thought a lot of q_max prs were from sessions that had their work paused "
+},
+"version": 1
+},
+{
+"id": "pick-queued-status-keeps",
+"data": {
+"at": "2026-11-16T19:36:29.460Z",
+"choice": "none",
+"item": "pick-queued-status-keeps",
+"label": "none of these",
+"n": 735,
+"note": "i think i agree with the third way, what does consultant think?"
+},
+"version": 1
+},
+{
+"id": "pick-readers-move-to-git",
+"data": {
+"at": "2026-11-13T20:28:07.074Z",
+"choice": "a",
+"item": "pick-readers-move-to-git",
+"label": "A: Move the readers to git (recommended)",
+"n": 734,
+"note": "",
+"optionId": "to-git"
+},
+"version": 1
+},
+{
+"id": "pick-refusal-drafts-line",
+"data": {
+"at": "2026-11-12T19:26:31.863Z",
+"choice": "a",
+"item": "pick-refusal-drafts-line",
+"n": 612,
+"note": "accepted pick"
+},
+"version": 1
+},
+{
+"id": "pick-relabel-fb-2056-1",
+"data": {
+"at": "2026-11-14T06:19:47.028Z",
+"choice": "c",
+"item": "pick-relabel-fb-2056-1",
+"label": "C: You, or a session you name, make the one edit (homed to step backlog-drain, or relabelled as not-a-grant). Coordinator recommends this.",
+"n": 818,
+"note": "",
+"optionId": "owner-edits"
+},
+"version": 1
+},
+{
+"id": "pick-relayed-grant-closed-item",
+"data": {
+"at": "2026-11-14T00:24:29.832Z",
+"choice": "a",
+"item": "pick-relayed-grant-closed-item",
+"label": "A: settings.json autoMode.allow: edit the entry holding the closed-item clause (\"Relayed Grant\", line 56) and its pinned test hooks/test_auto_mode_allow.py to match your 748 b",
+"n": 753,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "pick-retire-missing-deps",
+"data": {
+"at": "2026-11-13T06:50:40.341Z",
+"choice": "a",
+"item": "pick-retire-missing-deps",
+"n": 600,
+"note": "accepted pick"
+},
+"version": 1
+},
+{
+"id": "pick-stable-missing-fallback",
+"data": {
+"at": "2026-11-12T19:12:46.711Z",
+"choice": "a",
+"item": "pick-stable-missing-fallback",
+"n": 610,
+"note": "accepted pick"
+},
+"version": 1
+},
+{
+"id": "pick-sweep-row-owners",
+"data": {
+"at": "2026-11-13T17:03:26.838Z",
+"choice": "a",
+"item": "pick-sweep-row-owners",
+"label": "A: Split by row kind (coordinator's pick)",
+"n": 697,
+"note": "accepted pick",
+"optionId": "split-owners"
+},
+"version": 1
+},
+{
+"id": "pick-tiny-job-floor",
+"data": {
+"at": "2026-11-12T21:26:23.599Z",
+"choice": "a",
+"item": "pick-tiny-job-floor",
+"n": 587,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "pick-which-layer-asked-start",
+"data": {
+"at": "2026-11-14T06:19:47.028Z",
+"choice": "none",
+"item": "pick-which-layer-asked-start",
+"label": "none of these",
+"n": 809,
+"note": "land the report i gave and fix it\nFix: the Claude desktop app shows an \"Allow Claude to start the session?\" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool.\n\nProven cause (owner test, 2026-11-14 00:04 CST):\n- The desktop app (Claude.app 5.11492.5) counts any PreToolUse hook whose matcher lists mcp__ccd_session__start_session as an \"ask\" rule. It does so even when the hook answers \"allow\". In app.asar .vite/build: createCanUseTool -> _e -> t.i$ (aDr) -> iDr returns true for any non-built-in PreToolUse hook whose matcher covers the tool. A regex-like matcher such as * counts too. A remote flag (3650263018) marks start_session \"always_ask\", which is what makes this check run.\n- settings.json, hooks.PreToolUse entry 0 (the guard.py hook), lists mcp__ccd_session__start_session in its matcher. That alone causes the card on every start.\n- Test: with start_session removed from every PreToolUse matcher, a fresh Bypass session started a session with no card. With it restored, the card came back.\n- Public bug: anthropics/claude-code#103832 (open). permissions.allow and allow hooks don't help; they make it worse.\n\nWhat the guard checks on start_session today (hooks/guard.py): SESSION_TOOL at line 2913. The model floor in floor_hit (~3072). The START_TOOLS checks (~4074): handoff-unread and related start rules. A load-brake skip (~4170). guard.log shows real denies on it: handoff-unread and agent-model-floor.\n\nTask:\n1. Remove mcp__ccd_session__start_session from the PreToolUse matcher in settings.json. A broader regex matcher would also trigger the card, so don't use one.\n2. Keep the start checks some other way that adds no PreToolUse hook on this tool. Pick and justify one: (a) the same checks fire on the session's next gated tool call (handoff-unread already does on Bash/Edit); (b) a PostToolUse audit on start_session that flags a bad start (wrong model, unread handoff) and tells the session to stop the new session; (c) drop the checks for start_session, with a debt record. Say which checks are lost, and the harm.\n3. Tests: a test that settings.json's PreToolUse matchers never list mcp__ccd_session__start_session or a regex covering it, with a comment naming the app behaviour and issue #103832. Show it red first on the current settings.json. Update the guard tests that expect start_session to be judged at PreToolUse.\n4. Record: a decision record for \"start_session is not gated at PreToolUse\", citing the owner test and the app code path. Update any rule or doc that says the guard gates start_session.\n"
+},
+"version": 1
+},
+{
+"id": "pin-ahead-of-stable",
+"data": {
+"at": "2026-12-06T05:12:02.794Z",
+"choice": "none",
+"item": "pin-ahead-of-stable",
+"label": "none of these",
+"n": 954,
+"note": "this is a stale question, either needs to be closed or fully rewritten depending on the context."
+},
+"version": 1
+},
+{
+"id": "pin-ahead-of-stable-lag",
+"data": {
+"at": "2026-12-06T20:28:48.415Z",
+"choice": "a",
+"item": "pin-ahead-of-stable-lag",
+"label": "A: Pass an ahead pin once main has that commit",
+"n": 1007,
+"note": "\"Your 10:54 and 11:04 remarks are not in main's record; Windows suggests adding them to stable-branch.md as context for 70a. Still open on this item: whether PR 3551 still matters, which the Sim Manager is answering. Pick again when you have both.\"  has this not been rsolved???",
+"optionId": "pass-ahead-pin-once-main-has-it"
+},
+"version": 2
+},
+{
+"id": "plan-advisor-readers-921",
+"data": {
+"at": "2026-12-06T04:25:53.515Z",
+"choice": "none",
+"item": "plan-advisor-readers-921",
+"label": "none of these",
+"n": 996,
+"note": "Unless if I ask for them to be \"blind\" they are checked like makers (given they'll be ideating building) "
+},
+"version": 1
+},
+{
+"id": "pr-4430-close-reopen-fresh",
+"data": {
+"at": "2026-12-07T00:34:51.000Z",
+"choice": "a",
+"item": "pr-4430-close-reopen-fresh",
+"label": "A: Yes: close PR 4430 and reopen its work as a new draft PR starting at round 1",
+"n": 1044,
+"note": "Relayed: typed 18:32 CST Dec 6 in the Mac diplomat's chat: ure telling me it's just perpetually stuck? isn't this a gap if i weren't here? i'd say use 7a as a chceatcode for now, but this is a gap isn't it?",
+"optionId": "close-and-reopen-fresh"
+},
+"version": 1
+},
+{
+"id": "pr-4430-round-4-grant",
+"data": {
+"at": "2026-12-06T23:35:00.000Z",
+"choice": "a",
+"item": "pr-4430-round-4-grant",
+"label": "A: Yes: up to 3 more review rounds on PR 4430 if needed",
+"n": 1042,
+"note": "Relayed: typed 17:35 CST Dec 6 in the Mac diplomat's chat, relayed by the diplomat; not a page save.",
+"optionId": "grant-three-more-rounds"
+},
+"version": 1
+},
+{
+"id": "pr-4430-round-4-model",
+"data": {
+"at": "2026-12-07T00:11:06.000Z",
+"choice": "none",
+"item": "pr-4430-round-4-model",
+"label": "None of these",
+"n": 1043,
+"note": "Relayed: typed 18:08 CST Dec 6 in the Mac diplomat's chat: i thought i said haiku is fine for round 4 and that it can jsut have 3 fresh new rounds if needed",
+"optionId": "none"
+},
+"version": 1
+},
+{
+"id": "pr-pointer-comment-closed",
+"data": {
+"at": "2026-12-06T20:28:48.415Z",
+"choice": "a",
+"item": "pr-pointer-comment-closed",
+"label": "A: Allow one pointer line on each closed superseded PR, naming the replacing PR",
+"n": 1019,
+"note": "",
+"optionId": "pointer-on-superseded-only"
+},
+"version": 2
+},
+{
+"id": "pr-tag-set-one-home",
+"data": {
+"at": "2026-12-06T19:28:04.034Z",
+"choice": "a",
+"item": "pr-tag-set-one-home",
+"label": "A: One decision in claude-settings with the four statuses and the tagging rule; each repo cites it",
+"n": 1018,
+"note": "",
+"optionId": "one-decision-four-statuses"
+},
+"version": 1
+},
+{
+"id": "press-row-reflow",
+"data": {
+"at": "2026-11-09T00:39:13.913Z",
+"choice": "a",
+"item": "press-row-reflow",
+"n": 448,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "prior-work-depth-split",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "a",
+"item": "prior-work-depth-split",
+"label": "A: Ratify the split; S2b next",
+"n": 1130,
+"note": "explain what depth means?",
+"optionId": "ratify-the-split"
+},
+"version": 1
+},
+{
+"id": "prior-work-none-paren-f15",
+"data": {
+"at": "2026-12-08T02:05:34.421Z",
+"choice": "a",
+"item": "prior-work-none-paren-f15",
+"label": "A: Keep the code's cut and rewrite decision line 10",
+"n": 1048,
+"note": "",
+"optionId": "rewrite-decision-line-10"
+},
+"version": 2
+},
+{
+"id": "probe-grant-in-lane-chat",
+"data": {
+"at": "2026-11-08T16:07:22.923Z",
+"done": true,
+"item": "probe-grant-in-lane-chat",
+"n": 414,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "public-details-remove-old-branches",
+"data": {
+"at": "2026-12-12T02:00:54.393Z",
+"choice": "none",
+"commentOnly": true,
+"item": "public-details-remove-old-branches",
+"label": "comment",
+"n": 1167,
+"note": "show the exact detials flagged in the question here for me to review, im pretty sure i have a lax stance on privacy on my repos"
+},
+"version": 1
+},
+{
+"id": "push-skip-four-forms",
+"data": {
+"at": "2026-12-08T02:05:34.421Z",
+"choice": "d",
+"item": "push-skip-four-forms",
+"label": "D: Use claude-settings' way everywhere: one named job per piece, no split by GitHub",
+"n": 1035,
+"note": "the porblem with q_max's way is that it doesnt allow sharding right? also, realistically you keep a test matrix / test map no? ",
+"optionId": "one-key-per-shard"
+},
+"version": 4
+},
+{
+"id": "qmax-1011-batch",
+"data": {
+"at": "2026-11-04T12:22:11Z",
+"choice": "a",
+"item": "qmax-1011-batch",
+"n": 154,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "qmax-1040-base-red",
+"data": {
+"at": "2026-11-07T01:01:36.567Z",
+"choice": "a",
+"item": "qmax-1040-base-red",
+"n": 322,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "qmax-1040-d542-edit",
+"data": {
+"at": "2026-11-07T01:01:36.567Z",
+"choice": "a",
+"item": "qmax-1040-d542-edit",
+"n": 321,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "qmax-700-generic-vs-views",
+"data": {
+"at": "2026-11-07T19:12:42.618Z",
+"choice": "a",
+"item": "qmax-700-generic-vs-views",
+"n": 344,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "qmax-700-past-rates-views",
+"data": {
+"at": "2026-11-07T18:44:43.273Z",
+"choice": "a",
+"item": "qmax-700-past-rates-views",
+"n": 343,
+"note": "i would want you to first confirm it's trly not on main in any shape or form before doing this "
+},
+"version": 1
+},
+{
+"id": "qmax-browser-geom-diag",
+"data": {
+"at": "2026-11-07T18:06:56.073Z",
+"item": "qmax-browser-geom-diag",
+"n": 329,
+"note": "why can't this done in the cloud especially now that i've added the environment variables?"
+},
+"version": 1
+},
+{
+"id": "qmax-ci1-red-base",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": "a",
+"item": "qmax-ci1-red-base",
+"n": 539,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "qmax-d757-retire",
+"data": {
+"at": "2026-11-08T19:20:21.073Z",
+"choice": "b",
+"item": "qmax-d757-retire",
+"n": 441,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "qmax-local-postgres-mac",
+"data": {
+"at": "2026-11-08T18:29:41.920Z",
+"choice": "a",
+"item": "qmax-local-postgres-mac",
+"n": 354,
+"note": "whats the command?"
+},
+"version": 1
+},
+{
+"id": "qmax-neon-scope",
+"data": {
+"at": "2026-11-07T18:31:03.813Z",
+"choice": "b",
+"item": "qmax-neon-scope",
+"n": 332,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "qmax-neon-wt-branches",
+"data": {
+"at": "2026-11-08T17:49:02.892Z",
+"done": true,
+"item": "qmax-neon-wt-branches",
+"n": 361,
+"note": "Done:\n\nOTHER: I deleted 113 branches whose names start with wt- from Q_NEON, the q_max Neon project. None failed.\nOTHER: I listed the branches again after the deletes. 0 wt- branches remain. The project now has 2 branches: production (the default branch) and live-backup-2026-10-02. I did not touch either one.\n\nNext: Any of this checkout\u2019s 4 worktrees that used one of the deleted branches no longer has a working database. The worktree hook gives a new worktree its own branch when it is created."
+},
+"version": 1
+},
+{
+"id": "qmax-pastrates-bar-1440",
+"data": {
+"at": "2026-11-08T16:20:56.475Z",
+"choice": "none",
+"item": "qmax-pastrates-bar-1440",
+"n": 403,
+"note": "send pciture mockup visuals pls"
+},
+"version": 1
+},
+{
+"id": "qmax-pastrates-bar-1440-pics",
+"data": {
+"at": "2026-11-08T17:05:08.897Z",
+"choice": "none",
+"item": "qmax-pastrates-bar-1440-pics",
+"n": 428,
+"note": "i thin q_max has a whole filter/pill reshuffle going on anyways at the moment so this entire thing can be parked and addressed at a q_max session that actually builds rather than resolving it now "
+},
+"version": 1
+},
+{
+"id": "qmax-report-text-thousands",
+"data": {
+"at": "2026-11-06T22:53:19.766Z",
+"choice": "none",
+"item": "qmax-report-text-thousands",
+"n": 252,
+"note": "pick whichever is built for now and leave the question open/deferred"
+},
+"version": 1
+},
+{
+"id": "qmax-testers-branch",
+"data": {
+"at": "2026-11-08T21:12:25.349Z",
+"done": true,
+"item": "qmax-testers-branch",
+"n": 442,
+"note": "can you use the neon api in the q_max folder to create this neon branch db? \n\ncd ~\nnpx -y neonctl@latest branches create --project-id autumn-math-12676341 --name testers --parent production\n\nDone:\n\nOTHER: I made the Neon branch testers from production in project autumn-math-12676341. Branch id br-dawn-shape-a566s7hb, compute ep-billowing-wave-a5piab4s (us-east-2). I ran your neonctl command with the NEON_API_KEY from q_max\u2019s .env. The key was loaded into that one process only, and nothing was printed.\n\nDeviations: I tried the Neon connector first. Its account can\u2019t see this project (\u201cproject not found\u201d), so I used the CLI instead.\n\nNext: To get the branch\u2019s connection string, run neonctl connection-string testers --project-id autumn-math-12676341 with the same key.\n\nDone:\n\nOTHER: I made the Neon branch testers from production in project autumn-math-12676341. Branch id br-dawn-shape-a566s7hb, compute ep-billowing-wave-a5piab4s (us-east-2). I ran your neonctl command with the NEON_API_KEY from q_max\u2019s .env. The key stayed inside that one process, and nothing secret was printed.\nOTHER: I logged your request in the feedback inbox as fb-1506-1 (question, answered).\n\nDeviations: I tried the Neon connector first. Its account can\u2019t see this project (\u201cproject not found\u201d), so I used the CLI.\n\nNext: If you need the branch\u2019s connection string, I can get it with the same key and save it to a file you name, so the password stays out of chat."
+},
+"version": 1
+},
+{
+"id": "question-costs-read-from-code",
+"data": {
+"at": "2026-12-06T18:41:59.122Z",
+"choice": [
+"a"
+],
+"item": "question-costs-read-from-code",
+"label": [
+"A: The line saying what main does must name a file line"
+],
+"n": 1014,
+"note": "For b.. i think that \"lose\" specifically is much more necessary to cite well, I think gain is more dififcult to cite given it probably mentions stuff that aren't in existence yet? i'd send a plan to flesh out option B and then addd that to my answer. ",
+"optionId": [
+"main-side-must-cite"
+]
+},
+"version": 1
+},
+{
+"id": "quiet-chip-for-strip",
+"data": {
+"at": "2026-12-11T23:22:27.518Z",
+"choice": "a",
+"item": "quiet-chip-for-strip",
+"label": "A: Add the grey chip to the strip",
+"n": 1110,
+"note": "",
+"optionId": "add-quiet-chip"
+},
+"version": 1
+},
+{
+"id": "quoted-args-held-hole",
+"data": {
+"at": "2026-11-08T17:00:18.125Z",
+"choice": "a",
+"item": "quoted-args-held-hole",
+"n": 429,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "ratify-lane-picks-shared-savings",
+"data": {
+"at": "2026-12-12T02:51:56.607Z",
+"choice": "a",
+"item": "ratify-lane-picks-shared-savings",
+"label": "A: Ratify all four",
+"n": 1132,
+"note": "",
+"optionId": "ratify-all-four"
+},
+"version": 1
+},
+{
+"id": "read-b-one-id-reader",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "read-b-one-id-reader",
+"label": "comment",
+"n": 1129,
+"note": "\"past_rulings (in question_form)\" what does this mean? is it a hook too?"
+},
+"version": 4
+},
+{
+"id": "ready-lane-unreadable-record",
+"data": {
+"at": "2026-11-13T06:50:40.341Z",
+"choice": "a",
+"item": "ready-lane-unreadable-record",
+"n": 667,
+"note": "accepted pick"
+},
+"version": 1
+},
+{
+"id": "ready-merge-writes-records-page",
+"data": {
+"at": "2026-11-16T20:30:08.950Z",
+"choice": "none",
+"item": "ready-merge-writes-records-page",
+"label": "none of these",
+"n": 926,
+"note": "whatever is faster -- ask consultant to decide off that outcome"
+},
+"version": 1
+},
+{
+"id": "ready-stage-two-keep",
+"data": {
+"at": "2026-12-12T01:04:10.926Z",
+"choice": "none",
+"commentOnly": true,
+"item": "ready-stage-two-keep",
+"label": "comment",
+"n": 1063,
+"note": "approved trialing on degen how are we setting that up whats the plan"
+},
+"version": 1
+},
+{
+"id": "records-gloss-link-check",
+"data": {
+"at": "2026-11-07T20:41:09.600Z",
+"choice": "b",
+"item": "records-gloss-link-check",
+"n": 365,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "records-page-merge-override",
+"data": {
+"at": "2026-11-12T21:22:18.345Z",
+"choice": "a",
+"item": "records-page-merge-override",
+"n": 647,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "red-main-first-act",
+"data": {
+"at": "2026-12-06T19:28:33.211Z",
+"choice": "a",
+"item": "red-main-first-act",
+"label": "A: Rerun the failed jobs first; the revert-or-fix lane stays the top priority and opens if the rerun stays red",
+"n": 1015,
+"note": "",
+"optionId": "rerun-first"
+},
+"version": 2
+},
+{
+"id": "red-main-resume-on-green",
+"data": {
+"at": "2026-11-12T20:13:05.793Z",
+"choice": "none",
+"item": "red-main-resume-on-green",
+"n": 622,
+"note": "ask retrospective session to decide this since i spoke it on there though "
+},
+"version": 1
+},
+{
+"id": "red-run-needs-repo-cwd",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "a",
+"item": "red-run-needs-repo-cwd",
+"label": "A: Teach red-run a --cwd form",
+"n": 1133,
+"note": "",
+"optionId": "teach-red-run"
+},
+"version": 1
+},
+{
+"id": "red-run-none-line-passes",
+"data": {
+"at": "2026-12-12T02:47:43.784Z",
+"choice": "c",
+"item": "red-run-none-line-passes",
+"label": "C: A none line passes only for a comment-only change to the check",
+"n": 1138,
+"note": "D also seems like a good thing to have ",
+"optionId": "none-comment-only"
+},
+"version": 1
+},
+{
+"id": "red-scheduled-full-run-reaches-owner",
+"data": {
+"at": "2026-12-12T01:04:10.926Z",
+"choice": "b",
+"item": "red-scheduled-full-run-reaches-owner",
+"label": "B: Do a, and start a fix lane now for the sim-test timing case and the Windows file rename",
+"n": 1155,
+"note": "",
+"optionId": "do-a-and"
+},
+"version": 1
+},
+{
+"id": "refs-guard-held",
+"data": {
+"at": "2026-12-12T02:57:28.469Z",
+"choice": "none",
+"commentOnly": true,
+"item": "refs-guard-held",
+"label": "comment",
+"n": 1115,
+"note": "i would want a shared ecosystem then tho like why are we rebuilding the wheel if sometihng alreadh existed"
+},
+"version": 1
+},
+{
+"id": "refuter-row-scope",
+"data": {
+"at": "2026-11-10T15:06:48.914Z",
+"choice": "a",
+"item": "refuter-row-scope",
+"n": 478,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "relative-write-no-record-agent",
+"data": {
+"at": "2026-11-08T16:05:45.527Z",
+"choice": "none",
+"item": "relative-write-no-record-agent",
+"n": 416,
+"note": "dont these both have large trade offs?\n"
+},
+"version": 1
+},
+{
+"id": "relative-write-spawn-home",
+"data": {
+"at": "2026-11-08T16:19:30.041Z",
+"choice": "c",
+"item": "relative-write-spawn-home",
+"n": 425,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "relay-guard-lane-start",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "relay-guard-lane-start",
+"label": "comment",
+"n": 1134,
+"note": "so close the question then?"
+},
+"version": 2
+},
+{
+"id": "relay-guard-unreadable-body",
+"data": {
+"at": "2026-12-12T02:47:43.784Z",
+"choice": "none",
+"commentOnly": true,
+"item": "relay-guard-unreadable-body",
+"label": "comment",
+"n": 1135,
+"note": "why is the mail not being read that often?"
+},
+"version": 1
+},
+{
+"id": "relay-words-saved",
+"data": {
+"at": "2026-11-13T06:50:40.341Z",
+"choice": "b",
+"item": "relay-words-saved",
+"n": 652,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "relayed-yes-age-limit",
+"data": {
+"at": "2026-12-24T07:27:34.577Z",
+"choice": "e",
+"item": "relayed-yes-age-limit",
+"label": "E: Until the step it was given for closes",
+"n": 1148,
+"note": "",
+"optionId": "until-the-step-closes"
+},
+"version": 2
+},
+{
+"id": "relayed-yes-excluded-acts",
+"data": {
+"at": "2026-12-12T02:47:43.784Z",
+"choice": "none",
+"commentOnly": true,
+"item": "relayed-yes-excluded-acts",
+"label": "comment",
+"n": 1149,
+"note": "this quesiton is moot if the other onee xists now doesnt it"
+},
+"version": 1
+},
+{
+"id": "relayed-yes-how-far-everything",
+"data": {
+"at": "2026-12-12T02:00:54.393Z",
+"choice": [
+"a",
+"b",
+"d",
+"e"
+],
+"item": "relayed-yes-how-far-everything",
+"label": [
+"A: Hooks, environment writes and repo-side permission changes",
+"B: Wider merges: any relayer, any pull request, and the flags that lift merge checks",
+"D: Models above Sonnet, such as Fable, beside Opus",
+"E: Acts that cannot be undone"
+],
+"n": 1165,
+"note": "truly, everything should be permissible via a relay of my message now that i believe we have landed strong relay measuring of my word -- a problem with option C is ure saying relayed rulings won't work in cloud bc it wont have the chat? if it has a quote of me is that not passable?",
+"optionId": [
+"hooks-environment-writes",
+"wider-merges-any",
+"models-above-sonnet",
+"acts-that-cannot"
+]
+},
+"version": 1
+},
+{
+"id": "remerge-only-on-overlap-build",
+"data": {
+"at": "2026-12-08T02:14:22.768Z",
+"choice": "a",
+"item": "remerge-only-on-overlap-build",
+"label": "A: Start a builder lane now, so main joins a head only on file overlap",
+"n": 1072,
+"note": "",
+"optionId": "build-overlap-only-merge"
+},
+"version": 1
+},
+{
+"id": "rename-answered-section-sent",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "a",
+"item": "rename-answered-section-sent",
+"label": "A: Rename it to Sent",
+"n": 1123,
+"note": "",
+"optionId": "rename-it-to"
+},
+"version": 1
+},
+{
+"id": "reopen-answered-items-by-hand",
+"data": {
+"at": "2026-12-06T07:30:16.343Z",
+"choice": "a",
+"item": "reopen-answered-items-by-hand",
+"label": "A: Yes, reopen them by hand now and copy your words into each item first",
+"n": 1013,
+"note": "",
+"optionId": "reopen-by-hand-keep-words"
+},
+"version": 1
+},
+{
+"id": "reply-form-tab-order",
+"data": {
+"at": "2026-11-09T19:09:33.088Z",
+"choice": "a",
+"item": "reply-form-tab-order",
+"n": 454,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "report-base-own-branch",
+"data": {
+"at": "2026-11-12T21:22:18.345Z",
+"choice": "a",
+"item": "report-base-own-branch",
+"n": 637,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "resume-any-finished-agent",
+"data": {
+"at": "2026-11-08T12:11:17.457Z",
+"choice": "a",
+"item": "resume-any-finished-agent",
+"n": 409,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "retire-page-writer-key",
+"data": {
+"at": "2026-12-12T01:04:10.926Z",
+"choice": "none",
+"commentOnly": true,
+"item": "retire-page-writer-key",
+"label": "comment",
+"n": 1153,
+"note": "this may be stale now?"
+},
+"version": 1
+},
+{
+"id": "retry-once-unsafe-methods",
+"data": {
+"at": "2026-11-13T06:50:40.341Z",
+"choice": "c",
+"item": "retry-once-unsafe-methods",
+"n": 650,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "review-fix-check-round",
+"data": {
+"at": "2026-11-07T19:12:42.618Z",
+"choice": "a",
+"item": "review-fix-check-round",
+"n": 347,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "review-record-filter-flip-4394",
+"data": {
+"at": "2026-12-06T04:03:48.107Z",
+"choice": "none",
+"item": "review-record-filter-flip-4394",
+"label": "none of these",
+"n": 995,
+"note": "\"\nNo check at the moment the filter cuts the body.\" can you walk me through the pros and cons of that part? and do we fail or allow other commands piped into those filters?"
+},
+"version": 1
+},
+{
+"id": "reviewer-brief-unread",
+"data": {
+"at": "2026-11-06T21:24:48.331Z",
+"choice": "none",
+"item": "reviewer-brief-unread",
+"n": 299,
+"note": "should we run a version of B but also improve the reviewer agent so that way erviewr agents already start building things the rigth way "
+},
+"version": 1
+},
+{
+"id": "reviewer-eval-cases",
+"data": {
+"at": "2026-11-18T17:04:47.081Z",
+"choice": "a",
+"item": "reviewer-eval-cases",
+"label": "A: Keep only true reviewer misses; rescore once per batch on main's tip (recommended by the consultant)",
+"n": 968,
+"note": "",
+"optionId": "true-misses-once-per-batch"
+},
+"version": 1
+},
+{
+"id": "roadmap-blocks-child-repos",
+"data": {
+"at": "2026-12-06T05:38:42.363Z",
+"choice": "none",
+"item": "roadmap-blocks-child-repos",
+"label": "none of these",
+"n": 1008,
+"note": "each repo has its own leases like you currently cliam claude-settings' page writer it's not one lease lets banchi write in say joyous' repo, now, claude-settings is probs different tho -- banchi triage specifically is a session that already exists here, you can message it if you think the artifact is outdated and it needs to be rebuilt with the skill, but frankly that one time build doesn't rly matter what' smore important is mechanizing the ability of creating the correct page/aritfact in all repos mechanically in a sense?"
+},
+"version": 1
+},
+{
+"id": "roadmap-pages-publisher",
+"data": {
+"at": "2026-12-06T05:12:02.794Z",
+"choice": "none",
+"item": "roadmap-pages-publisher",
+"label": "none of these",
+"n": 970,
+"note": "this is a stale question, either needs to be closed or fully rewritten depending on the context."
+},
+"version": 1
+},
+{
+"id": "role-brief-printer-scope",
+"data": {
+"at": "2026-12-12T02:57:28.469Z",
+"choice": "b",
+"item": "role-brief-printer-scope",
+"label": "B: Also print a refuter brief and amend the plan-refuter decision",
+"n": 1117,
+"note": "",
+"optionId": "also-print-a"
+},
+"version": 1
+},
+{
+"id": "round-4-goal-text-guard",
+"data": {
+"at": "2026-11-18T17:04:47.081Z",
+"choice": "none",
+"item": "round-4-goal-text-guard",
+"label": "none of these",
+"n": 963,
+"note": "this sounds like an awfully vague thing to accomplish and sounds like it strays from my more outcome based thinking? "
+},
+"version": 1
+},
+{
+"id": "round3-after-r2-fail-only",
+"data": {
+"at": "2026-11-12T19:26:31.863Z",
+"choice": "b",
+"item": "round3-after-r2-fail-only",
+"n": 613,
+"note": "message retrospecitve -- this was long since already established"
+},
+"version": 1
+},
+{
+"id": "round3-fail-holds",
+"data": {
+"at": "2026-11-07T19:41:50.035Z",
+"choice": "a",
+"item": "round3-fail-holds",
+"n": 356,
+"note": "should we also consider reworking our 3 round program in terms of what models they use what prompts etc?"
+},
+"version": 1
+},
+{
+"id": "ruling-ref-first-token",
+"data": {
+"at": "2026-11-15T19:33:05.313Z",
+"choice": "a",
+"item": "ruling-ref-first-token",
+"label": "A: Strict first token: `<id> <prose>`",
+"n": 885,
+"note": "",
+"optionId": "strict-first-token"
+},
+"version": 1
+},
+{
+"id": "ruling-rename-counts-changed",
+"data": {
+"at": "2026-11-15T19:33:05.313Z",
+"choice": "b",
+"item": "ruling-rename-counts-changed",
+"label": "B: No, a pure rename is not a change",
+"n": 886,
+"note": "",
+"optionId": "rename-not-change"
+},
+"version": 1
+},
+{
+"id": "ruling-supersedes-names-id",
+"data": {
+"at": "2026-11-15T17:52:54.418Z",
+"choice": "b",
+"item": "ruling-supersedes-names-id",
+"label": "B: Check changed entries through a git diff of the store",
+"n": 881,
+"note": "",
+"optionId": "git-diff-store"
+},
+"version": 1
+},
+{
+"id": "runner-merge-needs-head",
+"data": {
+"at": "2026-11-09T19:09:33.088Z",
+"choice": "a",
+"item": "runner-merge-needs-head",
+"n": 461,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "runner11-sweep-clones",
+"data": {
+"at": "2026-11-13T17:13:16.739Z",
+"choice": "b",
+"item": "runner11-sweep-clones",
+"label": "B: Yes: runner 11 clones the 7 read-only",
+"n": 704,
+"note": "runner 11 is to merge in these repos too they're all children of claude-settings given we establish that by everythign under my github accounts no?",
+"optionId": "yes-runner-clones"
+},
+"version": 1
+},
+{
+"id": "scope-building",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": "a",
+"item": "scope-building",
+"n": 538,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "scope-git",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": "a",
+"item": "scope-git",
+"n": 535,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "scope-output",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": "a",
+"item": "scope-output",
+"n": 534,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "scope-verification",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": "a",
+"item": "scope-verification",
+"n": 536,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "search-before-spawn-scope",
+"data": {
+"at": "2026-12-06T03:49:11.780Z",
+"choice": "none",
+"item": "search-before-spawn-scope",
+"label": "none of these",
+"n": 921,
+"note": "would checking every spawn mean the goals of checking for prior work on buildings of tests be of value ? (i don't think reviewer kind roles make sense but stuff like test-authors might have some merit? ask sim manager as part of my broader concepts)"
+},
+"version": 1
+},
+{
+"id": "send-refusal-report-to-vendor",
+"data": {
+"at": "2026-12-12T02:51:56.607Z",
+"choice": "none",
+"commentOnly": true,
+"item": "send-refusal-report-to-vendor",
+"label": "comment",
+"n": 1126,
+"note": "yes file it as a ruling "
+},
+"version": 1
+},
+{
+"id": "session-tags-desktop-or-everywhere",
+"data": {
+"at": "2026-12-12T00:55:36.202Z",
+"choice": "none",
+"commentOnly": true,
+"item": "session-tags-desktop-or-everywhere",
+"label": "comment",
+"n": 1163,
+"note": "Need to verify if there was a reason cloud needed them, and if not ( i think a session is working on this already) they are removed"
+},
+"version": 1
+},
+{
+"id": "setup-pr-lint-unknown",
+"data": {
+"at": "2026-11-17T19:14:44.370Z",
+"choice": "b",
+"item": "setup-pr-lint-unknown",
+"label": "B: Change the merge tool so a setup PR whose own head stamp.json says \"none\" lints and merges from that stamp, with no flag; the change must cover the merge deadline too",
+"n": 929,
+"note": "",
+"optionId": "tool-lints-from-head-stamp"
+},
+"version": 1
+},
+{
+"id": "shared-savings-ruling-first-sentence",
+"data": {
+"at": "2026-12-12T02:51:56.607Z",
+"choice": "a",
+"item": "shared-savings-ruling-first-sentence",
+"label": "A: Keep it and mark it lane design",
+"n": 1131,
+"note": "",
+"optionId": "keep-it-and"
+},
+"version": 1
+},
+{
+"id": "shivpedia-plan-signoff",
+"data": {
+"at": "2026-11-06T18:58:16.910Z",
+"choice": "a",
+"item": "shivpedia-plan-signoff",
+"n": 150,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "shoot-touch-width",
+"data": {
+"at": "2026-11-08T16:20:56.475Z",
+"choice": "c",
+"item": "shoot-touch-width",
+"n": 423,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "silent-sessions-handoff-211",
+"data": {
+"at": "2026-11-10T16:50:10.008Z",
+"choice": "none",
+"item": "silent-sessions-handoff-211",
+"n": 487,
+"note": "retry sending a message again first, then after that those that fail can be read workflow style in haiku xhigh not sonnet\n"
+},
+"version": 1
+},
+{
+"id": "silent-undo-edit-pass",
+"data": {
+"at": "2026-11-07T21:01:51.965Z",
+"choice": "a",
+"item": "silent-undo-edit-pass",
+"n": 364,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "sim-lease-load-measure",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": "a",
+"item": "sim-lease-load-measure",
+"n": 554,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "sim-reuse-takes-lease",
+"data": {
+"at": "2026-11-07T18:31:03.813Z",
+"choice": "a",
+"item": "sim-reuse-takes-lease",
+"n": 336,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "sim-test-boot-frame-check",
+"data": {
+"at": "2026-11-08T18:00:51.125Z",
+"choice": "a",
+"item": "sim-test-boot-frame-check",
+"n": 433,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "sim-wallpaper-auto-delete",
+"data": {
+"at": "2026-11-13T06:50:40.341Z",
+"choice": "a",
+"item": "sim-wallpaper-auto-delete",
+"n": 674,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "sort281-round3-stack",
+"data": {
+"at": "2026-11-12T18:00:53.111Z",
+"choice": "none",
+"item": "sort281-round3-stack",
+"n": 501,
+"note": "is this still a real open question?"
+},
+"version": 1
+},
+{
+"id": "stale-drafts-read-rest",
+"data": {
+"at": "2026-11-15T19:33:05.313Z",
+"choice": "b",
+"item": "stale-drafts-read-rest",
+"label": "B: Give build.py a sessions read from a named source",
+"n": 889,
+"note": "",
+"optionId": "sessions-from-source"
+},
+"version": 1
+},
+{
+"id": "stale-drafts-sessions-source",
+"data": {
+"at": "2026-11-16T19:35:28.102Z",
+"choice": "none",
+"item": "stale-drafts-sessions-source",
+"label": "none of these",
+"n": 894,
+"note": "why wouldnt cloud sessions be able to refresh if it's let's say commitments pointed to the roadmap branch that never goes to main?"
+},
+"version": 1
+},
+{
+"id": "stall-log-kept",
+"data": {
+"at": "2026-11-08T12:09:31.232Z",
+"choice": "a",
+"item": "stall-log-kept",
+"n": 405,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "stall-watch-all-agents",
+"data": {
+"at": "2026-12-07T02:40:31.867Z",
+"choice": "a",
+"item": "stall-watch-all-agents",
+"label": "A: Yes: block Stop once for each open background agent with no check-in, and ask for one check-in at 30 minutes",
+"n": 1039,
+"note": "",
+"optionId": "widen-stall-watch-all"
+},
+"version": 1
+},
+{
+"id": "stall-watch-timer-rule",
+"data": {
+"at": "2026-11-06T18:19:25.015Z",
+"choice": "a",
+"item": "stall-watch-timer-rule",
+"n": 180,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "start-fast-forward-or-drop",
+"data": {
+"at": "2026-12-12T03:02:13.510Z",
+"choice": "none",
+"commentOnly": true,
+"item": "start-fast-forward-or-drop",
+"label": "comment",
+"n": 1077,
+"note": "why do we still have pins like that when we have main and stable why do pin system"
+},
+"version": 1
+},
+{
+"id": "start-four-shared-savings-lanes",
+"data": {
+"at": "2026-12-12T00:55:36.202Z",
+"choice": "a",
+"item": "start-four-shared-savings-lanes",
+"label": "A: Start all four, one lane each",
+"n": 1160,
+"note": "",
+"optionId": "start-all-four"
+},
+"version": 1
+},
+{
+"id": "start-windows-chunking-lane",
+"data": {
+"at": "2026-12-12T00:55:36.202Z",
+"item": "start-windows-chunking-lane",
+"n": 1157,
+"note": "It's already landing it with subagnets"
+},
+"version": 1
+},
+{
+"id": "status-tab-pr-list-scope",
+"data": {
+"at": "2026-11-18T17:04:47.081Z",
+"choice": "c",
+"item": "status-tab-pr-list-scope",
+"label": "C: Every open pull request, grouped by owner",
+"n": 964,
+"note": "",
+"optionId": "every-open-pr-by-owner"
+},
+"version": 1
+},
+{
+"id": "ste-child-repos",
+"data": {
+"at": "2026-11-04T00:16:06.254Z",
+"choice": "a",
+"item": "ste-child-repos",
+"n": 173,
+"note": "more importantly why do those repos have their own claude md thst holds a lot of repetition?"
+},
+"version": 1
+},
+{
+"id": "stop-hook-merged-branch",
+"data": {
+"at": "2026-11-09T19:09:33.088Z",
+"choice": [
+"b"
+],
+"item": "stop-hook-merged-branch",
+"n": 464,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "store-for-mail-and-page",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "store-for-mail-and-page",
+"label": "comment",
+"n": 1114,
+"note": "i think this is already decided isn't it? i told the git messaging and artifacts off cloud waiting page about this i remember neon and rendre were dropped and it was free cloudflare or maybe git"
+},
+"version": 3
+},
+{
+"id": "stray-push-existing-branch",
+"data": {
+"at": "2026-11-08T17:41:44.430Z",
+"choice": "a",
+"item": "stray-push-existing-branch",
+"n": 432,
+"note": "shouldn't it stay quiet rergardless?"
+},
+"version": 1
+},
+{
+"id": "subagent-payload-probe",
+"data": {
+"at": "2026-11-08T12:11:17.457Z",
+"choice": "a",
+"item": "subagent-payload-probe",
+"n": 412,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "tagging-q1-what-a-tag-is-for",
+"data": {
+"at": "2026-12-08T02:18:24.819Z",
+"choice": "c",
+"item": "tagging-q1-what-a-tag-is-for",
+"label": "C: A tag says why a PR closed, using the reason words already planned (wrapped, superseded, dead-end, unknown); the reasons that point to another PR carry that PR's number",
+"n": 1028,
+"note": "",
+"optionId": "tag-says-why-using-planned-words"
+},
+"version": 2
+},
+{
+"id": "tagging-q2-where-truth-lives",
+"data": {
+"at": "2026-12-08T02:18:24.819Z",
+"choice": "none",
+"item": "tagging-q2-where-truth-lives",
+"label": "none of these",
+"n": 1029,
+"note": "Are tags on B irreversible?"
+},
+"version": 2
+},
+{
+"id": "tagging-q3-open-merged-status",
+"data": {
+"at": "2026-12-11T20:18:46.017Z",
+"choice": "a",
+"item": "tagging-q3-open-merged-status",
+"label": "A: Open and merged PRs get no status; mailaudit's `live` is not a status",
+"n": 1030,
+"note": "",
+"optionId": "no-status-on-open-merged"
+},
+"version": 2
+},
+{
+"id": "tagging-q4-which-words",
+"data": {
+"at": "2026-12-08T02:18:24.819Z",
+"choice": "none",
+"item": "tagging-q4-which-words",
+"label": "none of these",
+"n": 1031,
+"note": "aren't untagged prs basically the same as lost / unknown and show that we need to resolve them? or they shd be tagged as such and closed?"
+},
+"version": 2
+},
+{
+"id": "tagging-q5-date-floor",
+"data": {
+"at": "2026-12-06T23:27:43.208Z",
+"choice": "a",
+"item": "tagging-q5-date-floor",
+"label": "A: Your one month: tag back to Nov 6, in files of 100, newest first",
+"n": 1032,
+"note": "that deicsion of nov 14 was supposed to be a first pass as we then continue going further back (note that windows session is to land this tagging work btw not the mac) so now we do one month back, and eventually the goal will be all.\n",
+"optionId": "floor-nov-6"
+},
+"version": 1
+},
+{
+"id": "tagging-q7-what-a-tag-changes",
+"data": {
+"at": "2026-12-06T23:27:43.208Z",
+"choice": "a",
+"item": "tagging-q7-what-a-tag-changes",
+"label": "A: A tag changes nothing, except that a `lost` row feeds step bulk-close-needs-ledger",
+"n": 1033,
+"note": "",
+"optionId": "tag-changes-nothing-but-lost-feeds-bulk-close"
+},
+"version": 1
+},
+{
+"id": "tagging-q8-who-keeps-true",
+"data": {
+"at": "2026-12-06T23:27:43.208Z",
+"choice": "a",
+"item": "tagging-q8-who-keeps-true",
+"label": "A: Each row carries its read date and the PR's state then; a reopened PR drops its closed word on the next read",
+"n": 1034,
+"note": "",
+"optionId": "row-carries-read-date"
+},
+"version": 1
+},
+{
+"id": "tagging-seven-leans",
+"data": {
+"at": "2026-12-06T21:52:18.887Z",
+"choice": "none",
+"item": "tagging-seven-leans",
+"label": "none of these",
+"n": 1026,
+"note": "ask me through the remaining six questions? are they hre in the page?"
+},
+"version": 1
+},
+{
+"id": "taken-791-2-revert-first",
+"data": {
+"at": "2026-11-15T17:39:47.156Z",
+"choice": "b",
+"item": "taken-791-2-revert-first",
+"label": "B: Overrule: the ruling reopens",
+"n": 856,
+"note": "",
+"optionId": "overrule-taken-791-2-revert-first"
+},
+"version": 1
+},
+{
+"id": "test-record-slowest-job-wording",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "test-record-slowest-job-wording",
+"label": "comment",
+"n": 1294,
+"note": "neither time limit nor slowest are appropriate words, both are wrong"
+},
+"version": 1
+},
+{
+"id": "tier-one-lane-tests-only",
+"data": {
+"at": "2026-11-18T17:37:18.515Z",
+"choice": "b",
+"item": "tier-one-lane-tests-only",
+"label": "B: Tests-only changes merge on passing checks alone, as the solo rule says",
+"n": 959,
+"note": "",
+"optionId": "checks-alone"
+},
+"version": 1
+},
+{
+"id": "tier-who-merges-conflict",
+"data": {
+"at": "2026-11-18T17:37:18.515Z",
+"choice": "a",
+"item": "tier-who-merges-conflict",
+"label": "A: They merge their own pull requests under the standing role; session-tiers is reworded to say so (recommended)",
+"n": 958,
+"note": "",
+"optionId": "own-prs-merge"
+},
+"version": 1
+},
+{
+"id": "time-limits-owner-picks",
+"data": {
+"at": "2026-12-11T23:22:27.518Z",
+"choice": "b",
+"item": "time-limits-owner-picks",
+"label": "B: Outsiders and owner picks, as the decision says today",
+"n": 1116,
+"note": "correct the decision, also note it shd be identifiable if its owner or outsider ",
+"optionId": "outsiders-and-owner-picks"
+},
+"version": 1
+},
+{
+"id": "time-limits-rows-no-basis",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "time-limits-rows-no-basis",
+"label": "comment",
+"n": 1179,
+"note": "no named exceptions except the ones i explicitly on record said are named exceptions ?"
+},
+"version": 1
+},
+{
+"id": "too-complex-which-steps-build",
+"data": {
+"at": "2026-12-12T02:51:56.607Z",
+"choice": [
+"a",
+"b",
+"c",
+"d"
+],
+"item": "too-complex-which-steps-build",
+"label": [
+"A: Compare the 8 always-refused sessions with the 38 never-refused",
+"B: One shape-line constant in hooks/agent_brief.py",
+"C: Print it from hooks/session_start.sh in worktree sessions",
+"D: Remeasure on version 2.1.337"
+],
+"n": 1128,
+"note": "",
+"optionId": [
+"compare-the-8",
+"one-shape-line",
+"print-it-from",
+"remeasure-on-version"
+]
+},
+"version": 1
+},
+{
+"id": "two-sessions-or-fused-triage",
+"data": {
+"at": "2026-12-11T23:05:39.343Z",
+"choice": "none",
+"commentOnly": true,
+"item": "two-sessions-or-fused-triage",
+"label": "comment",
+"n": 1151,
+"note": "We don't need to rule either way on this given our hats concept this is a moot question"
+},
+"version": 1
+},
+{
+"id": "uniform-answered-revisit",
+"data": {
+"at": "2026-11-12T21:46:25.248Z",
+"choice": "a",
+"item": "uniform-answered-revisit",
+"n": 643,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "unknown-read-one-rule",
+"data": {
+"at": "2026-11-06T18:39:19.396Z",
+"choice": "a",
+"item": "unknown-read-one-rule",
+"n": 276,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "unlisted-worktree-folders-what-to-do",
+"data": {
+"at": "2026-12-24T07:18:07.209Z",
+"choice": "b",
+"item": "unlisted-worktree-folders-what-to-do",
+"label": "B: Delete now",
+"n": 1329,
+"note": "",
+"optionId": "delete"
+},
+"version": 1
+},
+{
+"id": "unsent-notice-alarm",
+"data": {
+"at": "2026-12-24T21:11:18.265Z",
+"choice": "none",
+"commentOnly": true,
+"item": "unsent-notice-alarm",
+"label": "comment",
+"n": 1085,
+"note": "can i get more context on this question "
+},
+"version": 2
+},
+{
+"id": "usage-brake",
+"data": {
+"at": "2026-11-12T17:59:44.968Z",
+"choice": "a",
+"item": "usage-brake",
+"n": 540,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "ux-sink-badge-shift",
+"data": {
+"at": "2026-11-06T23:19:29.109Z",
+"choice": "a",
+"item": "ux-sink-badge-shift",
+"n": 318,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "waiting-page-data-home-store",
+"data": {
+"at": "2026-12-12T01:04:10.926Z",
+"choice": "a",
+"item": "waiting-page-data-home-store",
+"label": "A: Every page write reaches git with no export step",
+"n": 1164,
+"note": "A is correct, but it might go under the transition of off-artifacts first (ie maybe working on this for claude artifacts is far too large of an ask)",
+"optionId": "every-page-write"
+},
+"version": 1
+},
+{
+"id": "watchers-load-definition",
+"data": {
+"at": "2026-11-06T21:24:48.331Z",
+"choice": "a",
+"item": "watchers-load-definition",
+"n": 304,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "watchers-model-call-hooks",
+"data": {
+"at": "2026-11-06T18:19:25.015Z",
+"choice": "b",
+"item": "watchers-model-call-hooks",
+"n": 248,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "who-rebuilds-the-view-file",
+"data": {
+"at": "2026-12-12T02:47:43.784Z",
+"choice": "none",
+"commentOnly": true,
+"item": "who-rebuilds-the-view-file",
+"label": "comment",
+"n": 1144,
+"note": "checked closed/open/draft prs (all of them)"
+},
+"version": 1
+},
+{
+"id": "win-gcm-account-test-failed",
+"data": {
+"at": "2026-12-08T02:05:34.421Z",
+"choice": "a",
+"item": "win-gcm-account-test-failed",
+"label": "A: First run the same three calls from a hook-like start, then decide",
+"n": 1062,
+"note": "",
+"optionId": "test-from-hook-start"
+},
+"version": 1
+},
+{
+"id": "win-gcm-sign-in-window",
+"data": {
+"at": "2026-12-08T00:13:25.022Z",
+"choice": "none",
+"item": "win-gcm-sign-in-window",
+"label": "none of these",
+"n": 1059,
+"note": "all hooks are part of shivinate7 so using that account as the name for hooks should be fine"
+},
+"version": 1
+},
+{
+"id": "windows-run-per-lane",
+"data": {
+"at": "2026-11-08T12:08:10.433Z",
+"choice": "a",
+"item": "windows-run-per-lane",
+"n": 400,
+"note": ""
+},
+"version": 1
+},
+{
+"id": "worker-hand-acts",
+"data": {
+"at": "2026-12-11T23:22:36.554Z",
+"item": "worker-hand-acts",
+"n": 1099,
+"note": "so i need to do something here or no?"
+},
+"version": 1
+},
+{
+"id": "worker-slice-two-grant",
+"data": {
+"at": "2026-12-11T23:22:27.518Z",
+"choice": "a",
+"item": "worker-slice-two-grant",
+"label": "A: Grant the build of slice 2, no deploy",
+"n": 1097,
+"note": "",
+"optionId": "build-slice-two"
+},
+"version": 1
+},
+{
+"id": "zizmor-pin-move",
+"data": {
+"at": "2026-11-06T21:24:48.331Z",
+"choice": "b",
+"item": "zizmor-pin-move",
+"n": 302,
+"note": ""
+},
+"version": 1
+}
+]
