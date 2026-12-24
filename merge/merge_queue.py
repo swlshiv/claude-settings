@@ -124,17 +124,17 @@ def queue_clash(host, wt, n, sha, base_ref):
     an entry ahead adds (queue_section_clash, read against `base_ref`), else "". The text names each entry
     and its files; a conflict only in generated pages (is_generated_page) is said to be so, because those pages are rebuilt, not merged by hand. A read that could not run (the queue, a head the
     checkout lacks (the caller fetched the branch heads before the lock), a merge-tree that gave no answer, a section read) refuses (READ_CITE, a failed read refuses): it raises Stop, and nothing is enqueued. A clash found by another entry's read is reported first, with the unreadable entries named.
-    A cloud session reads only the entries in the build window (Host.cloud_queue_entries), and one line says so when they fill it.
-    Cost: one GraphQL read (in a cloud session one branch list read and one pull request read per entry) and one merge-tree per entry; for the section read, one `git diff` for the head; only when the head adds a section file, one `git diff` per entry, one blob read for the head's added section files and one per entry that adds a section file; only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
+    A cloud session reads the entries by their queue branches and the repo's newest events (Host.cloud_queue_entries), and one line says so when they fill the build window.
+    Cost: one GraphQL read (in a cloud session one branch list read, one event read and one pull request read per entry) and one merge-tree per entry; for the section read, one `git diff` for the head; only when the head adds a section file, one `git diff` per entry, one blob read for the head's added section files and one per entry that adds a section file; only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
     try:
         queued = getattr(host, "queue_entries", lambda: [])()
         entries = [(m, head) for m, head in queued if m != n]
     except _m.Stop as e:  # an unreadable queue refuses: a clash with an entry ahead cannot be ruled out (READ_CITE)
         raise type(e)(f"cannot read the merge queue, so a clash of #{n} with an entry ahead cannot be ruled out {_m.READ_CITE}. Nothing was enqueued. Run again.\n{e}") from e
-    if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # the REST read sees only the entries that have a branch: those in the build window
+    if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # the REST read sees the entries that have a branch and those the newest events name
         window = ((host.queue_rule() or {}).get("parameters") or {}).get("max_entries_to_build")
         if not isinstance(window, int) or len(queued) >= window:
-            _m.say(f"merge: the merge queue fills its build window ({len(queued)} entries read), and a cloud session cannot see a later entry, so a clash with one is unread.")
+            _m.say(f"merge: the merge queue fills its build window ({len(queued)} entries read), and a cloud session cannot see a later entry that an old event added, so a clash with one is unread.")
     if not entries:
         return ""
     clashes, unread = [], []
@@ -162,7 +162,7 @@ def queue_clash(host, wt, n, sha, base_ref):
 def enqueue_step(host, n, sha, info, lifts, fail, unlock=lambda: None):
     """The merge call under a merge_queue rule: enqueue `sha`, post the lift reasons in one comment, print QUEUED_LINE. -> 0. It never waits for the group run. The caller has read
     the clash with the entries ahead (queue_clash), and `unlock` releases its merge lock before the sweep of replaced runs. A cloud session has no
-    GraphQL (HTTP 403, route graphql-gh-api-cloud), so it enqueues by REST (Host.cloud_enqueue). A refused enqueue goes to `fail`, which reverts a claim this run pushed."""
+    GraphQL (HTTP 403, route graphql-gh-api-cloud), so it enqueues by REST (Host.cloud_enqueue); a pull request that is armed there and not seen in the queue is an UnknownStop, never QUEUED_LINE. A refused enqueue goes to `fail`, which reverts a claim this run pushed."""
     def note_lifts():  # no merge commit message carries the reasons: the queue writes it
         body = _m.lift_message(lifts)
         if body:
@@ -172,6 +172,9 @@ def enqueue_step(host, n, sha, info, lifts, fail, unlock=lambda: None):
                 _m.say(f"merge: #{n} UNKNOWN: the comment that names the lifted checks was not posted: {e}")
     cloud = _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true"
     ok, why = host.cloud_enqueue(n, sha) if cloud else host.enqueue(n, sha)
+    if ok is None:
+        note_lifts()  # the queue may still merge it on this run's proof
+        raise _m.UnknownStop(f"{why} {_m.UNKNOWN_CITE}")
     if not ok:
         fail("the enqueue was refused " + _m.REFUSED_CITE + ":\n" + why + ("\nLeave the enqueue to a session on the owner's computer." if cloud else ""))
     note_lifts()
