@@ -1454,9 +1454,50 @@ def case_final_flush_error_wakes_unknown():
     check("final flush raises: one CI unknown line", len(unknown) == 1, why(res))
 
 
+# (the call with a redirect, the plain call whose answer it must give). A redirect is the shell's, never gh's: its words name
+# no PR, no repo and no branch, and the `&` of `2>&1` or `>&2` ends no command.
+REDIRECTED_READY = [
+    ("gh pr ready 2>&1", "gh pr ready"),
+    ("gh pr ready >/dev/null", "gh pr ready"),
+    ("gh pr ready > /dev/null", "gh pr ready"),
+    ("gh pr ready 2>>log", "gh pr ready"),
+    ("gh pr ready &>log", "gh pr ready"),
+    ("gh pr ready 2>&1 | tail -3", "gh pr ready"),
+    ('gh pr ready > "$f"', "gh pr ready"),
+    ("gh pr ready 2>&1 12", "gh pr ready 12"),
+    ("gh pr ready >&2 12", "gh pr ready 12"),
+    ("gh pr ready > /dev/null hook-wave-2", "gh pr ready hook-wave-2"),
+    ("gh pr ready hook-wave-2 > /dev/null", "gh pr ready hook-wave-2"),
+    ("gh pr ready 12 > /dev/null -R o/r", "gh pr ready 12 -R o/r"),
+    ("gh pr ready > /dev/null -R o/r", "gh pr ready -R o/r"),
+    ("gh pr ready -R o/r 2> err.log", "gh pr ready -R o/r"),
+    ("gh pr ready 2>&1 -R o/r 12", "gh pr ready 12 -R o/r"),
+    ("gh pr ready --undo 2>&1", "gh pr ready --undo"),
+    ("gh pr ready 2>&1 --undo", "gh pr ready --undo"),
+]
+REDIRECTED_MERGE_READY = [
+    ("merge 5 --ready 2>&1", "merge 5 --ready"),
+    ("merge 5 --ready >/dev/null", "merge 5 --ready"),
+    ("merge 5 2>&1 --ready", "merge 5 --ready"),
+    ("merge --ready 2>&1 5", "merge --ready 5"),
+    ("merge 2>&1 5 --ready", "merge 5 --ready"),
+]
+REDIRECTED_DRAFT_CREATE = [
+    ("gh pr create --draft 2>&1", "gh pr create --draft"),
+    ("gh pr create 2>&1 --draft", "gh pr create --draft"),
+]
+# Read at launch from the command and a local repo, so these run against a tip_checkout with a github.com origin.
+REDIRECTED_BACKGROUND_PUSH = [
+    ("git push origin hook-wave-2 >/dev/null 2>&1", "git push origin hook-wave-2"),
+    ("git push origin 2>&1", "git push origin"),
+    ("git push 2>&1", "git push"),
+]
+
+
 def case_background_separator_starts_each_watch():
     """A single `&` separates commands too: each gh pr ready after it gets its own watch in the
-    same process. The `2>&1` redirect is no separator (a guard for any fix)."""
+    same process. A redirect is no separator and no argument: each call that starts a watch (ready, merge --ready, draft
+    create, background push) reads as it does without the redirect (the rows above)."""
     res = run_hook(bash("gh pr ready 12 & gh pr ready 13"), fixture(TWO_PRS, [GREEN, RED_B]))
     vs = verdicts_of(res)
     check("gh pr ready 12 & gh pr ready 13: one process, one CI line per PR (12 green, 13 red)",
@@ -1470,6 +1511,29 @@ def case_background_separator_starts_each_watch():
     guard_silent("single & inside double quotes is no separator", 'echo "a & gh pr ready 12"')
     guard_silent("single & inside single quotes is no separator", "echo 'a & gh pr ready 12'")
     guard_silent("single & after an unquoted # is comment text", "echo ok # a & gh pr ready 12")
+    mod = ci_wake_module()
+
+    def same_as_plain(rows, read):
+        for redirected, plain in rows:
+            got, want = read(redirected), read(plain)
+            check("%s: reads as `%s`" % (redirected, plain), got == want, "got=%r want=%r" % (got, want))
+
+    same_as_plain(REDIRECTED_READY, lambda c: mod.triggers(c, False))
+    same_as_plain(REDIRECTED_READY[:1], lambda c: mod.triggers(c, True))   # the PowerShell tool
+    check("a quoted > is part of the branch name, no redirect", mod.triggers("gh pr ready 'a>b'", False) == [("a>b", "")],
+          "got=%r" % (mod.triggers("gh pr ready 'a>b'", False),))
+    folder, _tip = tip_checkout()
+    git_run(folder, "remote", "add", "origin", "https://github.com/o/r.git")
+    url = "https://github.com/o/r/pull/12"
+    same_as_plain(REDIRECTED_MERGE_READY, lambda c: mod.merge_ready_calls(c, folder))
+    same_as_plain(REDIRECTED_DRAFT_CREATE, lambda c: mod.draft_calls(c, False, {"stdout": url}, folder))
+    same_as_plain(REDIRECTED_BACKGROUND_PUSH, lambda c: mod.background_pushes(c, False, folder))
+    # A plain call that reads as nothing would make its row's equality empty.
+    for rows, read in ((REDIRECTED_MERGE_READY, lambda c: mod.merge_ready_calls(c, folder)),
+                       (REDIRECTED_DRAFT_CREATE, lambda c: mod.draft_calls(c, False, {"stdout": url}, folder)),
+                       (REDIRECTED_BACKGROUND_PUSH, lambda c: mod.background_pushes(c, False, folder))):
+        for _redirected, plain in rows:
+            check("%s: the plain call names a watch" % plain, read(plain) != [], "got=[]")
 
 
 def case_lock_folder_unusable_wakes_unknown():
