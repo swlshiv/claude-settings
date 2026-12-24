@@ -1,1 +1,0 @@
-- train-bullet-three-names: merge/combine_train.py still says "round" for a dry fold step, though "round" is the glossary word for a review, and "fast checks" for the checks that `merge.readyChecks` names. The code should say "dry round" and "ready checks".

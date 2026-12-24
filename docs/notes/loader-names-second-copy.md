@@ -1,1 +1,0 @@
-- loader-names-second-copy: the never-raise suite (hooks/test_checks_never_raise.py) keeps its own loader names, `_FILE_LOADERS` (line 844), beside `_LOADERS` (line 4888) and `_load_profile` (line 4929) in hooks/mutate_guard.py. Both read literal loads, so the two copies can drift apart. Seen: 2026-12-14 x1

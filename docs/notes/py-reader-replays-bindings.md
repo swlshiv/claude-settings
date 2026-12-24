@@ -1,1 +1,0 @@
-- py-reader-replays-bindings: `_py_env_at` in hooks/guard_frozen.py reads every earlier binding again for each write of a python body. A probe of PR 5547's head took 1.5 s on 100 `if` blocks that grow one string with 30 writes, and 33 s on 300 blocks with 50 writes. No session writes such a body. Fix: keep the bindings read so far between two writes. Seen: 2026-12-23 x1

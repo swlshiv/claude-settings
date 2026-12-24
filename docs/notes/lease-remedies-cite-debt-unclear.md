@@ -1,1 +1,0 @@
-- lease-remedies-cite-debt-unclear: only `STEP_DUP_LEASE_REASON` cites the debt `lane-lease-never-given-back`; the brief and archive lease remedies do not. The slice 3a brief asked for the cite on remedies without saying which. The owner should say which remedies need it: a remedy where a dead lane's lease is the likely cause, or every lease remedy. Seen: 2026-12-21 x1

@@ -1,1 +1,0 @@
-- duty-sheet-owner-cite-unbacked: docs/plans/coordinator-duty-sheet.md (line 5) cites an owner approval at 11:03 CST Dec 10, 2026, with no record. The plan says so itself. origin/main and origin/roadmap hold no record of that approval. Record the approval or drop the claim. Seen: 2026-12-21 x1

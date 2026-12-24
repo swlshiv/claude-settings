@@ -1,1 +1,0 @@
-- item11-cites-ci-resolves: Item 11 of decision red-run-trailer-on-test-commits says a resolved pending line counts by "the match `ci_pending_gaps` makes". The one home of that match is `ci_resolves` in lint/check_red_run.py, which `ci_pending_gaps` calls. Point item 11 at `ci_resolves`. Seen: 2026-12-17 x1

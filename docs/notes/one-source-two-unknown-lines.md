@@ -1,1 +1,0 @@
-- one-source-two-unknown-lines: In hooks/question_form.py, one layout failure can print two unknown lines for the notes store: one from `_store_path` (line 3337) and one from `_note_lines` (line 3348). Seen: 2026-12-17 x1

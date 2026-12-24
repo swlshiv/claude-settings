@@ -1,1 +1,0 @@
-- reply-other-item-send-under-bar: A reply on another item pushes Send reply under the bottom bar (design review of PR #5316, head cde72cf0a4d, `skills/waiting-page/page.html`). Seen: 2026-12-22 x1

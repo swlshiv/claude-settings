@@ -1,1 +1,0 @@
-- zsh-override-skips-later-rules: `first_shell_hit` in `hooks/guard_zsh_var.py` calls `refuse` without `continue_on_lift`. An owner override exits the guard at once, so the later shell rules do not judge that call. Seen: 2026-12-23 x1

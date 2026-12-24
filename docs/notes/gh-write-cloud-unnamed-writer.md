@@ -1,1 +1,0 @@
-- gh-write-cloud-unnamed-writer: gh-write-cloud: a command earlier in the call that writes the body or input file without naming it, such as `python3 gen.py && gh api repos/o/r/pulls --input good.json`, is not seen, so the guard judges the old file. It needs a valid draft already at that path. Seen: 2026-12-23 x1

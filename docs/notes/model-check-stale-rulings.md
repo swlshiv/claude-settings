@@ -1,1 +1,0 @@
-- model-check-stale-rulings: no check compares a model check's instructions with newer rulings. The allowance in hooks/prose_judge.py for a current fact with its history in one clause, added Oct 7, 2026, survived the Oct 17, 2026 no-history ruling until the owner ruled it out on Dec 21, 2026. Seen: 2026-12-21 x1

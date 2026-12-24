@@ -1,1 +1,0 @@
-- record-writer-capability-gaps: In PR 5109 (a record-writer creates no new capability file), the folder check reads the unresolved path, so a folder symlink into a capability home passes (reviewer probe in a scratch repo; claude-settings tracks no such link). No case covers the Edit, MultiEdit or NotebookEdit create, or the fail-open read of the layout. Seen: 2026-12-19 x1

@@ -1,1 +1,0 @@
-- batch-high-load-forces-alone: In merge/combine_train.py a load at or over the load brake's CPU limit makes a batch go alone. High load must not force that. Seen: 2026-12-12 x1

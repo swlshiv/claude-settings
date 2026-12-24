@@ -1,1 +1,0 @@
-- lane-lint-default-read-text: merge/merge.py line 5052 says a failed default-branch read leaves the text off. The code at line 5057 sets the text to "default branch cannot be read", and line 5156 prints it. The comment is wrong. Fix: change the comment to say the text is printed. Decision: none. Seen: 2026-12-13 x1

@@ -1,1 +1,0 @@
-- commented-ci-step-case-unpinned: the docstring of `steps_named` in `merge/test_merge_lane_ready_checks.py` says a commented-out line is no CI step, and no case in `PreReadyDeclared` pins it for a commented copy of a moved step. A reviewer's probe on made-up text found it ignored. Seen: 2026-12-19 x1

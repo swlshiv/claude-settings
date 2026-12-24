@@ -1,1 +1,0 @@
-- page-mockup-exports: mockup pictures that lived only on a former Claude account are copied to branch `build/artifact-exports` (owner, 21:56 CST Dec 11 2026); the work lands when that branch merges. Seen: 2026-12-11 x1

@@ -1,1 +1,0 @@
-- send-text-quoted-var-read: The reader expands a variable inside single quotes. `v=body.md; mail send --body-file '$v'` reads `body.md`, though the shell passes the name `$v`. Anchor: `_expand` (hooks/send_text.py:468, `VARIABLE.sub(...)` over the word), which sees words after shlex has dropped the quotes. Seen: 2026-12-20 x1

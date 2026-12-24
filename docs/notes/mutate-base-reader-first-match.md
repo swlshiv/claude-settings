@@ -1,1 +1,0 @@
-- mutate-base-reader-first-match: `literal_assign` in `hooks/mutate_shared.py` reads the first module-level `MUTATIONS` assignment of a base `hooks/mutate_guard.py`, but the run takes the last. A base with two such assignments reads one way for `MUTATE_SINCE` and another way for the run. Seen: 2026-12-14 x1

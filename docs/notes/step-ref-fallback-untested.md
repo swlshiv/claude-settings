@@ -1,1 +1,0 @@
-- step-ref-fallback-untested: no case covers `_fast_refs` in `hooks/ruling_home.py` reading MAIN_REFS when `_step_refs` returns nothing, as on an unreadable record-branch key. The slow path reads every ref, so the answer does not change. See decision `copied-lists-fail`. Seen: 2026-12-21 x1

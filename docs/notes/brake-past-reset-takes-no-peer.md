@@ -1,1 +1,0 @@
-- brake-past-reset-takes-no-peer: A session past its own seven-day reset takes no peer reading: `accountReading` in `mods/session-board/hooks/lib.mjs` matches peers by that reset time, and theirs has moved on. Seen: 2026-12-13 x1

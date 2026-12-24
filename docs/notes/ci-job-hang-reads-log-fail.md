@@ -1,1 +1,0 @@
-- ci-job-hang-reads-log-fail: a hung step in bin/ci-job (rc 124, HANG line) reads unknown, or FAIL when its log holds an `::error` line; an install failure, a failed line before the suite or a missing tool keeps it unknown (decision hang-stop). Seen: 2026-11-24 x1

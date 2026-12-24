@@ -1,1 +1,0 @@
-- tarball-prune1-slow: tarball_prune1 (hooks/test_install_src.sh:1052) is slow on Windows (unmeasured). Seen: 2026-12-17 x1

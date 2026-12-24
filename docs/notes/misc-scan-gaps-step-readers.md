@@ -1,1 +1,0 @@
-- misc-scan-gaps-step-readers: Commit a76d9b09bb says "Exit 3" for a git read failure, but growth_cli in lint/test_ruled_store.py exits 2 for that case. The scan does not see `KEPT.update(...)` calls (none found at origin/main, unverified). Extensionless bin/ scripts are in step-readers-scan-skips-scripts. Seen: 2026-12-17 x1

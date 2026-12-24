@@ -1,1 +1,0 @@
-- prose-judge-5044-unbacked-line: The prose judge on pull request 5044 (merged as commit 077bfec577) flagged one unbacked line: docs/notes/judge-flags-hardening.md line 1. The judge's comment names that line only, not one claim in it. Its reason: no cited text was shown to check, and the line admits some claims are ungrepped, unknown or unmeasured. Seen: 2026-12-18 x1

@@ -1,1 +1,0 @@
-- round-4-record-reads-lane-4: A granted round 4 record reads 'lane round 4' after round 4 is recorded, and main's test pins that text (#4736 review). Seen: 2026-12-12 x1

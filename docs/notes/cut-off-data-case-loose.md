@@ -1,1 +1,0 @@
-- cut-off-data-case-loose: the cut-off data file case in `skills/roadmap/test_build.py` accepts any crash, so dropping the `folder != "meta"` test in `load` of `skills/roadmap/build.py` still passes it. See decision `copied-lists-fail`. Seen: 2026-12-22 x1

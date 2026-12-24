@@ -1,1 +1,0 @@
-- brief-steer-dead-ends-on-lease: the refusal of `brief_hit` for a changed topic steers to `create_session` (hooks/guard_merge.py, the steer lines). A create for the same step meets `_step_lease_hit` and is refused while the lease is live (`STEP_DUP_LEASE_REASON`), so the steer dead-ends when the step is unchanged. See decision `lease`. Seen: 2026-12-21 x1

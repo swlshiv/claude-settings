@@ -1,1 +1,0 @@
-- verdict-hides-owed-lines: `verdict python3 lint/compliance_probes.py lines . --base origin/main` prints only the verdict line. The owed `Rules checked:` lines are lost. Run it without `verdict` to see them. Seen: 2026-12-05 x1

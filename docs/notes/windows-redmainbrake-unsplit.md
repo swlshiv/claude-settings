@@ -1,1 +1,0 @@
-- windows-redmainbrake-unsplit: the move of the main-run cases left `RedMainBrake` unsplit on the Windows draft leg, so an edited main-run test file runs there as one item of about 32 minutes; `.github/scripts/touched-tests.py` allows `parts` only for `merge/test_merge.py` units, and the row in `.github/scripts/suite-seconds.json` still names that file. Seen: 2026-12-22 x1

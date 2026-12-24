@@ -1,1 +1,0 @@
-- old-shim-callers-unmoved: Decision precompact-handoff says the old-path shim, hooks/precompact_handoff.py, stays for one release, and names no step that moves its callers. Its docstring says live installed settings still run the old name. No record or check tracks that move before the shim is removed. Seen: 2026-12-13 x1

@@ -1,1 +1,0 @@
-- record-cites-live-code-mistake: Decision record-cites-live-code does not name the mistake that the new failing check stops. Found in the round 3 review of the design-notes cite check (pull request 5272). Seen: 2026-12-21 x1

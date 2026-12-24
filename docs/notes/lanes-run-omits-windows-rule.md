@@ -1,1 +1,0 @@
-- lanes-run-omits-windows-rule: The decision lanes-run-no-full-ci-job leaves out the Windows-only rule (#4700 review). Seen: 2026-12-12 x1

@@ -1,1 +1,0 @@
-- shown-line-prefix-credits-read: SHOWN_LINE_PREFIX in lint/report_guard.py still credits the Read tool (#4721 review). Seen: 2026-12-12 x1

@@ -1,1 +1,0 @@
-- cloud-build-always-exits-two: PR 4834 (batch-outside-queue-window lane). Under a merge queue, `combine_train.py --build` in a cloud session always exits 2. Its queue read gets the 403 answer a cloud session gets, reads as unknown, and the run builds nothing. No flag skips that read, with or without `--queue`. Decision `session-tiers` (session roles). Seen: 2026-12-14 x1

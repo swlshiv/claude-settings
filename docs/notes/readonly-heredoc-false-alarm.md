@@ -1,1 +1,0 @@
-- readonly-heredoc-false-alarm: rule `readonly-shell-write` refused a heredoc that wrote no file. Agents logged it with `guard-outcome`, which writes guard.log, a local file the repo does not hold, so the command is not recorded. Unmeasured: hooks/guard_readonly.py strips heredoc bodies per body, so the trigger is unknown. Seen: 2026-12-21 x1

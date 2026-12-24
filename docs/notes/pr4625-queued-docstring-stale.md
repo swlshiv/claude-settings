@@ -1,1 +1,0 @@
-- pr4625-queued-docstring-stale: the `question_problem` docstring (lint/report_guard.py:2480-2500) says a send to the page writer does not count when its result says queued (line 2486). The code counts it once `_queued_to` confirms it (line 2509). A queued send to the parent in a lane is checked the same way (line 2528). The docstring does not mention that. Seen: 2026-12-13 x1

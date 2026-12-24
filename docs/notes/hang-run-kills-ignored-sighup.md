@@ -1,1 +1,0 @@
-- hang-run-kills-ignored-sighup: with SIGHUP ignored, as under nohup, `_nowindow.run(hang=N)` still ends its child on SIGHUP, since `forward_signals` replaces the ignore; `run(timeout=N)` let it finish. Seen: 2026-12-21 x1

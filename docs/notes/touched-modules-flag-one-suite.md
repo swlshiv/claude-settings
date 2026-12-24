@@ -1,1 +1,0 @@
-- touched-modules-flag-one-suite: PR 4814 (never-raise reach, unmerged): `--modules` in `hooks/test_checks_never_raise.py` is wired to one suite. A second entry would run the whole suite. Seen: 2026-12-14 x1

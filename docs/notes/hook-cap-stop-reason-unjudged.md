@@ -1,1 +1,0 @@
-- hook-cap-stop-reason-unjudged: bin/hook-cap-test `classify` can never judge a Stop reason, because `_model_seen` leaves out the blocking-error record by design. Seen: 2026-12-02 x1

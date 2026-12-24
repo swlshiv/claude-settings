@@ -1,1 +1,0 @@
-- concept-clash-test-stale: in `merge/test_lane_lint.py`, the `CrossMeasure` comments on concept pages still describe the deleted block-only skip, and `test_a_concept_page_whose_merged_tree_cannot_be_read_...` fakes a tree read that nothing makes now. Seen: 2026-12-21 x1

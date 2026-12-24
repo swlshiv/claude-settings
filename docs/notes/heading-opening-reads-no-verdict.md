@@ -1,1 +1,0 @@
-- heading-opening-reads-no-verdict: A report that opens with a heading reads no verdict (#4706 review; the review counts 0 of 429 real reports). Seen: 2026-12-12 x1

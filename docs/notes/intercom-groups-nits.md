@@ -1,1 +1,0 @@
-- intercom-groups-nits: Left open when the groups build hit its cap of three design reads (2026-12-19). `/intercom to do: merge the PR` is refused because text that starts with `to` reads as a filter; a draft's `v: 2` has no reader. Fix: none yet; a new PR with its own three rounds. Seen: 2026-12-19 x1

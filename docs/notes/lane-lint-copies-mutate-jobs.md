@@ -1,1 +1,0 @@
-- lane-lint-copies-mutate-jobs: PR 4806 (long jobs split, merged): `merge/test_lane_lint.py` copies the shard job names as a literal list, `SHARD_JOBS`, from `lint/test_windows_split.py`. The copy has a stated reason. A rename in one file leaves the other stale. Seen: 2026-12-14 x1

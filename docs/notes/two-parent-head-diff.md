@@ -1,1 +1,0 @@
-- two-parent-head-diff: PR 4835 (touched-tests fetch, unmerged): a two-parent HEAD is diffed from HEAD^1, with no check that HEAD^2 is the PR head. No path here reaches that case. Seen: 2026-12-14 x1

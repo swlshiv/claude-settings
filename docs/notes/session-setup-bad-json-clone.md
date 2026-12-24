@@ -1,1 +1,0 @@
-- session-setup-bad-json-clone: In `hooks/session_setup.py`, with an invalid `.session-setup.json`, `copy_included` still copies an included file under a `clone` folder. Once the file is corrected, that folder counts as installed. Kept on purpose: it needs an unusual steps file. Seen: 2026-12-23 x1

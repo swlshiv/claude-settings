@@ -1,1 +1,0 @@
-- push-skip-proof-events-test-only: PROOF_EVENTS in actions/push-skip/push-skip.py feeds only a test (#4704 review). Seen: 2026-12-12 x1

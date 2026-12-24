@@ -1,1 +1,0 @@
-- rerun-unread-branch-is-dead: `Host.base_state` (merge/merge_host.py) prints "no job of it failed or was cancelled" for a run whose jobs were not read (`jobs is None`). That branch cannot run: actions/ci-alarm/clear_rule.py:514 reads the jobs of every cancelled newest run, so the decision's "not read" case is dead too. Seen: 2026-12-01 x1

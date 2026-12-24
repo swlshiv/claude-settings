@@ -1,1 +1,0 @@
-- reply-withdraw-send-unsent: The bar's Send, with a withdraw staged and words in a row's box, withdraws the answer, then says the question changed and leaves the words unsent (`skills/waiting-page/page.html`, lines 3899-3930 at 5e4351723ec: the send loop and the add loop's "That question changed: reload" path). Seen: 2026-12-22 x1

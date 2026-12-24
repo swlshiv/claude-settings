@@ -1,1 +1,0 @@
-- page-slide-cue-blank-edge: On a phone card, a wide picture whose right side is blank shows only a faint sign that it slides: the frame lines fade at the right edge. Nothing is lost when the hidden part is blank too, but a picture with an empty gap before a right column gets the same faint sign. Source: the #5465 design review. Seen: 2026-12-23 x1

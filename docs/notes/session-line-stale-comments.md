@@ -1,1 +1,0 @@
-- session-line-stale-comments: the comment over the MCP create check in `hooks/guard.py` (near line 2425) names only the confirm's read of the link, and the `pr-create-session-link` text in `FAMILIES` (`hooks/test_guard.py`, line 211) names only the MCP create. Both are narrower than the rule. Decision `pr-create-session-link`. Seen: 2026-12-13 x1

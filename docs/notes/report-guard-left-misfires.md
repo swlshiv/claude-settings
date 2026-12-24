@@ -1,1 +1,0 @@
-- report-guard-left-misfires: the answered-word check and the one-line relay check, on a reply of four labelled lines that open "Page item:", still refuse some correct replies; the report-guard false-alarm work of December 2026 left both unchanged. Seen: 2026-12-22 x1

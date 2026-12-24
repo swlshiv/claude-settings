@@ -1,1 +1,0 @@
-- page-skill-none-key-lease: skill `waiting-page`, in its sentence on a `none` key, names no lease limit, and with a live lease send id the pick guard does ask for a send (decision `questions-go-to-owner`). Seen: 2026-12-13 x1

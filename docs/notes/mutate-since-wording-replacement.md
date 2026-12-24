@@ -1,1 +1,0 @@
-- mutate-since-wording-replacement: PR 4804 (mutants added mode, merged): comments in `hooks/test_mutate_ci.py` say `MUTATE_SINCE` runs a row that lists with another replacement. The mode runs a row that differs in any field, so the wording is off. Seen: 2026-12-14 x1

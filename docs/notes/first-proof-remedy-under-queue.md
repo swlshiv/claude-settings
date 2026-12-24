@@ -1,1 +1,0 @@
-- first-proof-remedy-under-queue: FIRST_PROOF_REMEDY in merge/merge.py names a lane lint as the remedy for a pending proof, also under the merge queue (#4708 review). Seen: 2026-12-12 x1

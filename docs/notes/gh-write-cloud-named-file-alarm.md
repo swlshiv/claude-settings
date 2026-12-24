@@ -1,1 +1,0 @@
-- gh-write-cloud-named-file-alarm: gh-write-cloud: a false refusal when an earlier command only names the body or input file and is not on the guard's list of readers, such as `jq . good.json && gh api repos/o/r/pulls --input good.json` or `git commit -F <file>`. Running the create in a call of its own works. Seen: 2026-12-23 x1

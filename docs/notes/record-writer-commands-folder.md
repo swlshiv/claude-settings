@@ -1,1 +1,0 @@
-- record-writer-commands-folder: `.claude/commands/` carries no `capability` flag, so a record-writer can still create a slash command there (reviewer read of the code on PR 5109, not run; the refused list on page item 1191 does not name it). Seen: 2026-12-19 x1

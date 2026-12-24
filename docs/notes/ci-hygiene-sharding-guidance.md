@@ -1,1 +1,0 @@
-- ci-hygiene-sharding-guidance: owner, 2026-12-23 03:47 CST: check that the CI sharding measures are correct, and add sharding best practices to the ci-hygiene skill so they reach his child repos. Seen: 2026-12-23 x1

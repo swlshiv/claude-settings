@@ -1,1 +1,0 @@
-- batch-history-query-in-route: After PR 4047 (batch verdict) lands, merge/combine_train.py puts query values in the route: `pulls?state=closed` (line 215) and `actions/runs?head_sha=` (line 224). merge/merge_host.py's `Host.api` takes such values in `fields`. The fakes in testing/batch_history.py match those route strings (lines 70-78), so they move first. Seen: 2026-11-29 x1

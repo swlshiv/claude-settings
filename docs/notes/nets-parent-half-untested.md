@@ -1,1 +1,0 @@
-- nets-parent-half-untested: No case holds the "same as the parent" half of `nets_to_nothing` (lint/check_red_run.py). A mutant that drops that half passes all CiPendingCase cases. Seen: 2026-12-19 x1

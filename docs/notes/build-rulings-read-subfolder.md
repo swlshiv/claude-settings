@@ -1,1 +1,0 @@
-- build-rulings-read-subfolder: `skills/roadmap/build.py` does not walk up from a subfolder, and its rulings read ignores `--record-branch`. Seen: 2026-12-20 x1

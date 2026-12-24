@@ -1,1 +1,0 @@
-- guard-constant-rule-id: `lint/rule_audit.py --base` passes a family module's new rule id given as a constant name, such as the one in `hooks/guard_load_brake.py`, with no `Rule index:` line. Seen: 2026-12-23 x1

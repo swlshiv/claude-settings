@@ -1,1 +1,0 @@
-- probe-data-folder-move-forms: the folder-move check for a relative `hooks/probe.py` path (hooks/guard_frozen.py, about line 913) does not see `\cd`, `\pushd`, `source x.sh`, `z` or `{cd,dir}`, so a `--command` value still reads as data after them. Seen: 2026-12-19 x1

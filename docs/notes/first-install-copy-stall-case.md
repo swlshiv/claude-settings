@@ -1,1 +1,0 @@
-- first-install-copy-stall-case: no case stalls the first run of a local copy-mode install with links refused (a Windows uname). copystall1 and linkstall1 (hooks/test_install_src.sh:9552 and :9557) stall run 2 only. lock1sh (:4752) stalls a first cloud install, but asserts only the lock. Seen: 2026-12-17 x1
