@@ -8,6 +8,11 @@ Cost of a turn start: one git process (ls-remote) when the ref has not moved, an
 (ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 30 s, so on POSIX a hung remote costs
 the prompt at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-hang). A failure prints "mail unknown: <reason>", never "no mail".
 
+Cost of `mail status <id>`: at most three git invocations for an open or unknown id (ls-remote, fetch, ls-tree) and four for a
+taken one (plus one show). The fetch may spawn upload-pack, rev-list and `maintenance run --auto` children. It writes only inside
+the cache (objects, the mail ref, FETCH_HEAD): status moves no ref in the store and writes no message or log. A bad id is
+refused before any git call. Pinned by the StatusCommand cases in test_mail.py.
+
 Cost of `mail wait`: one process, one lock file, one seen file, and one ls-remote per interval (30 s) while the ref has not
 moved. A moved ref adds one fetch and one grep. A wake adds one show (the subject) and the grep's age lookup, one log. The
 seen file is written at the start and at a wake. A poll with no new message writes nothing else. Each `--also` address adds
@@ -28,7 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import limits  # noqa: E402  the one home of the limit rows
 import cut_list  # noqa: E402  the one home of a cut list's total line
-import git_reads  # noqa: E402  the one home of git's lock-loss text
+import git_reads  # noqa: E402  the one home of git's lock-loss text and a process start-time read
 
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds, read from the owner's rows mail-remote-seconds, mail-fetch-seconds,
@@ -36,7 +41,7 @@ REF = "refs/heads/mail"
 # hold a prompt on POSIX (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured above the old 3 s, and no error rate is measured.
 REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = (
     limits.limit(row) for row in ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds"))
-TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
+TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take, status and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
 SAFE = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
@@ -48,7 +53,9 @@ NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says 
 REF_RACE = git_reads.FETCH_LOCK_LOSS  # another writer moved the ref between git's read and its update, in the store or the cache
 FETCH_TRIES = 3
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
-WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
+WAIT_INTERVAL = 30  # time-pinned-ok: the poll gap, chosen from a measured ls-remote (decision session-messages)
+DEFAULT_CAP_SECONDS = 6600  # time-pinned-ok: a waiter's cap with no --max-seconds and no live session check, so an orphaned waiter ends
+NO_DEADLINE = 10 ** 12  # a lock's deadline when no --max-seconds was given: finite, so the lock stays valid JSON
 BODY_LIMIT = 160  # characters of a message's first body line that the wake line shows
 WAKE_MAX_NAMED = 5  # time-pinned-ok: only how many new messages one poll names in full, then one "showing K of N" line
 BASELINE_RETRY_SECONDS = 300  # how long a failed start read is retried before `mail wait` gives up with exit 2
@@ -204,11 +211,32 @@ def fetch(env, timeout=TRANSFER_BOUND, run=None):
 
 def sync(env, remote_bound):
     """Bring the cache to the remote tip. Returns the tip, or None for an empty store. `remote_bound` is the ls-remote
-    timeout, and every caller names it: bin/mail send, read and take pass TRANSFER_BOUND, since no prompt waits on them."""
+    timeout, and every caller names it: bin/mail send, read, take and status pass TRANSFER_BOUND, since no prompt waits on them."""
     tip = remote_tip(env, bound=remote_bound)
     if tip:
         fetch(env)
     return tip
+
+
+TAKEN_BY = re.compile(r"^Taken-by: (\S+) (\S+) (\S+)$")
+
+
+def message_status(env, mid):
+    """('open', None), ('taken', (taker, time) or None) or ('unknown', None) for one id under any folder. No write.
+    The id is matched by exact basename, so a folder of any depth (pc/host/repo/session) is found."""
+    tip = sync(env, TRANSFER_BOUND)
+    if not tip:
+        return "unknown", None
+    cache = cache_path(env)
+    name = "/%s.md" % mid
+    paths = must(["ls-tree", "-r", "-z", "--name-only", "--full-tree", tip], env, cache).split("\0")
+    hits = {kind: [p for p in paths if p.startswith(kind + "/") and p.endswith(name) and len(p) > len(kind) + len(name) + 1]
+            for kind in ("done", "mail")}
+    if hits["done"]:
+        text = must(["show", "%s:%s" % (tip, hits["done"][0])], env, cache)
+        stamped = [m for m in map(TAKEN_BY.match, text.splitlines()) if m]
+        return "taken", ((stamped[-1].group(1), stamped[-1].group(2)) if stamped else None)
+    return ("open", None) if hits["mail"] else ("unknown", None)
 
 
 def commit_tree(env, tip, adds, removes, message):
@@ -443,13 +471,13 @@ def _pid_alive(pid):
             kernel = ctypes.windll.kernel32
             handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
             if not handle:
-                return False
+                return ctypes.GetLastError() != 87  # only ERROR_INVALID_PARAMETER (no such process) is dead; 5 (access denied) means it exists
             code = ctypes.c_ulong()
             ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
             kernel.CloseHandle(handle)
             return bool(ok) and code.value == 259  # STILL_ACTIVE
         except Exception:
-            return True  # unknown reads as alive: the lock deadline still ends a stale waiter
+            return True  # unknown reads as alive: a lock whose pid reads alive and whose start is unreadable stays held until a start time or a deleted lock shows otherwise
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -460,13 +488,10 @@ def _pid_alive(pid):
 
 
 def _start_time(pid):
-    """The process start time in clock ticks since boot, or None where /proc has none. It tells a reused pid from the
-    process that wrote a lock."""
-    try:
-        with open("/proc/%d/stat" % pid, encoding="utf-8") as handle:
-            return float(handle.read().rpartition(")")[2].split()[19])
-    except (OSError, ValueError, IndexError):
-        return None
+    """The process start time in epoch milliseconds, or None when it cannot be read. It tells a reused pid from the
+    process that wrote a lock. None covers a dead pid and an unreadable read alike: a caller treats it as alive."""
+    started = git_reads._process_start_ms(pid)
+    return None if started is None or started is git_reads.PROCESS_START_UNREADABLE else started
 
 
 def _read_lock(path):
@@ -588,14 +613,16 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     (the first WAKE_MAX_NAMED, then one count line), and return the exit code:
     0 new mail. 2 not started: MAILBOX_REPO unset, no address, a live waiter holds the lock, the lock cannot be taken, or the
     baseline stayed unreadable for BASELINE_RETRY_SECONDS (bin/mail also exits 2 for a bad --interval or --max-seconds).
-    3 ended at max_seconds with no mail, or the lock was deleted, or the parent died. One waiter per address, held by a
+    3 ended with no mail: the lock was deleted, the parent died, or the session is gone (env CLAUDE_PID names the Claude
+    process; it is dead, or its start time changed, which is a reused pid; an unreadable start counts as alive). It also
+    ends at max_seconds when one is given. With none given, a live session check (CLAUDE_PID names a valid pid whose start
+    time read at start) leaves no time cap, and any other run ends at DEFAULT_CAP_SECONDS. One waiter per address, held by a
     lock file in the cache. `run_git` replaces git_bounded for every git call.
     The seen file, written only here and under that lock, holds per address the open ids already named or taken as a
     baseline. An open id missing from it wakes at the start. An address with no entry, or a file that cannot be read or
     written, takes what is open now as a quiet baseline."""
     run_git = run_git or git_bounded
     interval = interval or WAIT_INTERVAL
-    max_seconds = max_seconds or WAIT_MAX_SECONDS
     pid_alive, start_time = pid_alive or _pid_alive, start_time or _start_time
     pid = os.getpid() if pid is None else pid
     ppid = os.getppid() if ppid is None else ppid
@@ -606,9 +633,19 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     stem = os.path.join(cache, "wait-%s" % addrs[0].replace("/", "_"))
     path, seen_file = stem + ".lock", stem + ".seen"
     now = clock()
-    deadline = now + max_seconds
+    try:
+        session_pid = int(env.get("CLAUDE_PID") or 0) or None  # the app's own pid, not the wrapper subshell's ppid
+    except ValueError:
+        session_pid = None  # a bad value turns the session check off; the ppid check still applies
+    session_began = start_time(session_pid) if session_pid else None
+    if max_seconds:
+        deadline = now + max_seconds
+    elif session_began is not None:
+        deadline = None  # the session check is live: a dead or reused session pid ends the waiter, so no time cap is needed
+    else:
+        deadline = now + DEFAULT_CAP_SECONDS  # nothing else ends an orphaned waiter: only its parent and its lock do
     record = {"pid": pid, "ppid": ppid, "session": env.get("CLAUDE_CODE_SESSION_ID") or env.get("CLAUDE_CODE_REMOTE_SESSION_ID"),
-              "started": start_time(pid), "deadline": deadline}
+              "started": start_time(pid), "deadline": deadline or NO_DEADLINE}
     try:
         os.makedirs(cache, exist_ok=True)
         holder = _take_lock(path, record, now, pid_alive, start_time)
@@ -623,9 +660,17 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         raise SystemExit(128 + signum)
 
     def still_mine():
-        """False when the lock is gone or replaced, or the parent is dead: the session no longer wants this waiter."""
+        """False when the lock is gone or replaced, the parent is dead, or the session is gone: nothing wants this waiter."""
         held = _read_lock(path)
-        return bool(held) and held.get("pid") == pid and pid_alive(ppid)
+        if not (bool(held) and held.get("pid") == pid and pid_alive(ppid)):
+            return False
+        if session_pid:
+            if not pid_alive(session_pid):
+                return False
+            began = start_time(session_pid)
+            if began is not None and session_began is not None and began != session_began:
+                return False  # the pid now belongs to another process
+        return True
 
     try:
         previous = signal.signal(signal.SIGTERM, stop)
@@ -660,7 +705,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         if _write_seen(seen_file, known, named) and unnamed:
             print("\n".join(lines))
             return 0
-        while clock() < deadline:
+        while deadline is None or clock() < deadline:
             sleep(interval)
             if not still_mine():
                 break

@@ -1,0 +1,1 @@
+- mail-proof-to-unchecked: The feedback guard reads the body of a sent mail, never where it went. A well-formed wrong `--to` that no session reads still proves the item, since `mail send` checks no address (hooks/feedback_guard.py `_proves`, `_names_repo`). Decision: owner-feedback-inbox. Seen: 2026-12-20 x1

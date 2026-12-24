@@ -1,0 +1,1 @@
+- mail-to-consultant-guard: A mailed consult to the consultant backs no pick: it still needs a send tool (hooks/guard_search_claim.py `consultant_sent`). Decision: session-messages. Seen: 2026-12-20 x1

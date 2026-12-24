@@ -1,0 +1,1 @@
+- status-bare-id-case-dup: In hooks/test_mail.py the case `test_bare_id_of_a_nested_open_and_taken_message_still_reads_open_and_taken` repeats the open check and the bare-id controls of its neighbours: no code change fails one and passes the other. Seen: 2026-12-19 x1

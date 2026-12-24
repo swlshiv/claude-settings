@@ -1,0 +1,1 @@
+- agent-branch-unpushed: Nothing checks that an agent's finished branch reaches origin before its report is accepted: on 2026-12-17 a lane briefed three agents "no push" and never pushed their branches, so the work sat local-only in agent worktrees until the owner asked. Seen: 2026-12-17 x1

@@ -54,7 +54,7 @@ options, or a sentence ending in "?" outside quotes and backticks), it also bloc
 holds a qualifying act (`questions-reach-page`: every question goes to the page writer in the same
 turn it is asked, no clock). The turn is every record after the last
 incoming message, a peer's included; the ack of a send this turn made to the writer or the parent
-starts no turn. Owner-facing session: a send to
+starts no turn. A `mail send` that sent counts as a send. Owner-facing session: a send to
 the page writer (the `writer` in the newest meta/page read, else the send id of the repo's live lease/triage row, else its extras
 key `page-writer`), or an ArtifactData set, update or batch under
 collection items to this repo's page; the question box (main session) counts only in a repo with no page. Lane (own get_session record tagged cs-build:lane, or with a
@@ -242,7 +242,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, store_writes, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, EXIT_FAIL_RE, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, mail_sends, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, store_writes, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -2946,13 +2946,15 @@ def _is_page_writer(root):
 
 def _turn_acts(records, turn, acks):
     """(main-session tool uses, the send targets of each) in the turn. `turn` ends at the last incoming
-    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it."""
+    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it. A
+    `mail send` that sent (mail_sends) names its targets too."""
     cut = len(records) - len(turn)
     if cut and peer_sender(records[cut - 1]) in acks:
         idx = last_incoming_index(records, acks)
         turn = records if idx is None else records[idx + 1:]
     uses = [u for r in turn if not r.get("isSidechain") for u in tool_uses(r)]
-    return uses, [send_targets(u) for u in uses]
+    mailed = mail_sends(records)
+    return uses, [send_targets(u, mailed) for u in uses]
 
 
 def _queued_to(records, uses, sends, targets, aliases=None):
@@ -3032,7 +3034,8 @@ def question_problem(records, turn, text, hook, relayed=False):
     sentence), judged on `turn`, the records after the last incoming message (questions-reach-page). The
     ack of a send this turn made to the writer or the parent starts no turn. `relayed` (relayed_question) owes
     the same send for a peer's question that Input Needed quotes, which asks_a_question skips.
-    Owner-facing: a send to the page writer, or an items write to this repo's page. The writer is the newest
+    Owner-facing: a send to the page writer, or an items write to this repo's page. A send is a send tool's call, or a
+    `mail send` to `cloud/<writer id>` whose result holds its success line (`mail_sends`). The writer is the newest
     meta/page read's. With no such read at all (the key path), it is the send id of the live lease/triage row, else the
     layout's `page-writer` (the ack of a send to either starts no turn). A lease id beats a key of none.
     A key path turn reads the lease row before the extras file (`_triage_send_id`: one local git start, on that path
@@ -3040,8 +3043,8 @@ def question_problem(records, turn, text, hook, relayed=False):
     and a send to that id returns before the page read: the Cost lines on the key below are for a turn with none.
     A send to the newest read's writer does not count when its desktop result says queued or undelivered
     (`undelivered_tool_use_ids`). Delivery is not required there: a send with no result still counts.
-    A key path writer, lease or key, counts only for a send whose own result shows delivery (`delivered_tool_use_ids`) or a
-    failure of `session_inactive` (`inactive_tool_use_ids`: the writer is gone, the attempt meets the duty); a
+    A key path writer, lease or key, counts only for a send whose own result shows delivery (`delivered_tool_use_ids`, or
+    a mail send's success line) or a failure of `session_inactive` (`inactive_tool_use_ids`: the writer is gone, the attempt meets the duty); a
     send with no result, any other failed result or a non-delivered one does not. A transcript writer counts on the send alone.
     A repo whose extras key `page-writer` is none or N/A (`layout.page_writer_is_none`) has no writer: with no
     writer named in the transcript and no lease send id, its question passes with no send and no page item, and one note
@@ -3108,7 +3111,7 @@ def _question_route(records, turn, hook, text=None):
     if lane:
         if parent:
             acks[parent] = {parent} | PARENT_TARGETS
-            uses, sends = _turn_acts(records, turn, acks)
+        uses, sends = _turn_acts(records, turn, acks)
         wanted = ({parent} if parent else set()) | ({writer} if writer else set()) | PARENT_TARGETS
         # A queued send to the parent counts only once `_queued_to` confirms it, as the writer's does above.
         # The alias @parent, the form the remedy names, is the parent's id there.
@@ -3135,11 +3138,12 @@ def _question_route(records, turn, hook, text=None):
         if writer:
             acks[writer] = {writer}
             uses, sends = _turn_acts(records, turn, acks)
-            # A send counts when its result shows delivery (the cloud body or the desktop text), when it was queued
-            # and confirmed by `_queued_to`, or when it failed with session_inactive: no live writer exists to take
+            # A send counts when its result shows delivery (the cloud body, the desktop text or mail's success line), when
+            # it was queued and confirmed by `_queued_to`, or when it failed with session_inactive: no live writer exists to take
             # it. Any other failure, and no send at all, still refuse.
             queued, confirmed = _queued_to(records, uses, sends, {writer})
-            delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
+            delivered = (delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
+                         | set(mail_sends(records)))
             if any(writer in t and u.get("id") in delivered for u, t in zip(uses, sends)):
                 return chat_form(), ""
     page = layout.waiting_page(root) if root else "unknown"
@@ -3887,7 +3891,7 @@ CANNOT_TARGET_FIELDS = ("pullNumber", "pull_number", "branch", "head")
 # A failed try: the result's error flag or an exit code above zero as the shell result reports it. An HTTP 4xx or 5xx
 # in an ok result is output text, not a failure; only a relayed agent result, which has no exit of its own, reads it.
 # A loose word such as refused in a successful call's output is none of these.
-CANNOT_FAIL_RE = re.compile(r"^Exit code [1-9]")
+CANNOT_FAIL_RE = EXIT_FAIL_RE  # the pattern's home is lint/_transcript.py
 CANNOT_RELAY_FAIL_RE = re.compile(r"\bHTTP(?:/[\d.]+)?\s+[45]\d\d\b")
 CANNOT_PULLS_RE = re.compile(r"(?:^|/)pulls(/\d+)?(/merge)?/?(?:\?\S*)?$")
 CANNOT_TEXT_ROUTE_RE = re.compile(r"\bgh pr (create|merge|close|comment|ready|edit)\b|\bgit (push)\b")

@@ -1,0 +1,1 @@
+- send-text-grouped-mail-body: hooks/send_text.py reads no body for a `mail send` after `| & mail.cmd send` in PowerShell, inside `{ ...; }` or inside a `for` loop, as on main before the mailbox core; the feedback guard then blocks a real send once. Decision: session-messages. Seen: 2026-12-20 x1

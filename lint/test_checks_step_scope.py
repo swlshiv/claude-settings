@@ -284,6 +284,7 @@ DOC_STEPS = {
     'Landed-directory check fixture suite': ("skills", "decisions"),  # HelperHomeRecordTests reads the helper-home decision record
     'Artifact cite check': ("decisions", "other"),
     'Waiting page park relay prose suite': ("skills", "other"),
+    'Waiting page message route suite': ("skills", "decisions"),  # reads the routing reference (skills) and docs/decisions/session-messages.md
     'Map check': ("decisions", "map", "other"),  # reads the map pages and debt records; map.config.json sets no decisionsDir, so no decision record is read
     # Reads the three Markdown copies of the widening definition and the decision question-form (lint/test_widening_copies.py).
     'Widening copies suite': ("decisions", "rules", "skills"),
@@ -586,6 +587,7 @@ MAIN_STEPS = [
     'Waiting page grant held suite',
     'Waiting page question source suite',
     'Waiting page park relay prose suite',
+    'Waiting page message route suite',
     'Artifact cite fixture suite',
     'Artifact cite check',
     'Roadmap builder fixture suite',
