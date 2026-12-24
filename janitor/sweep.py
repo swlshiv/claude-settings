@@ -942,8 +942,9 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     default branch. FAST reads no remote and no push state here: the tree goes only when its HEAD is
     in the default branch (and idle 1 hour, unless attended), and with no BATCH nothing is
     proven, so it stays. One exception: ENTRY["pushed_head"] is a commit the fast sweep's one read
-    proved on a remote, set only for an unlocked, unmerged agent tree; the tree goes when HEAD is still
-    that commit and it is idle 4 hours, ATTENDED or not. OWN_LOCK_RULE (on by default) frees the calling session's own agent
+    proved on a remote, set only for an unlocked, clean, unmerged agent tree idle 4 hours, ATTENDED or not;
+    the merged and idle keeps are skipped, and `remove_worktree` keeps the tree if HEAD left that commit.
+    OWN_LOCK_RULE (on by default) frees the calling session's own agent
     lock once the tree is clean, merged, idle 30 minutes and unused; the agent-end reap turns it off.
     FINISHED_HOST_LOCK (off by default; only the agent-end reap sets it, for a tree whose agent is
     proven finished) lets a live agent lock pass when its holder is this process's own ancestor
@@ -1036,11 +1037,7 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
     if to_archive:
         pass  # the merged, pushed and idle keeps judge the tree again once its commits are archived
     elif fast and entry.get("pushed_head"):
-        if _head_of(path) != entry["pushed_head"] or entry.get("idle") is None:
-            return {"path": path, "action": "keep", "reason": "unreadable-subject"}
-        if entry["idle"] < AGENT_IDLE_SECONDS:
-            return {"path": path, "action": "keep",
-                    "reason": "recently-active: git activity %d minutes ago" % (entry["idle"] // 60)}
+        pass  # `_sweep_repo` proved the idle floor and the push before it set this
     elif fast:
         if batch is None:
             return {"path": path, "action": "keep", "reason": "unreadable-subject"}
@@ -3356,6 +3353,9 @@ def remove_worktree(root: str, path: str, decision: dict):
         decision.update(action="keep", reason="unpushed: HEAD moved after the archive; the archive stays at %s"
                         % decision.get("archive_ref"))
         return
+    if decision.get("pushed_head") and _head_of(path) != decision["pushed_head"]:
+        decision.update(action="keep", reason="unpushed: HEAD moved after the push-state read")
+        return
     if not unlock_for_removal(root, path, decision):
         return
     admin = _admin_dir(path)
@@ -4630,8 +4630,8 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
     --confirm, and only on stale registrations and husks: no worktree, branch or process work.
     "branches" reaps branches only (preview without --confirm), removes no worktree, and holds
     every branch any worktree has checked out. "fast" judges worktrees only, with no fetch and no
-    branch work: a tree goes only when its HEAD is already in the default branch, or it is an unlocked
-    agent tree idle 4 hours whose HEAD one live remote read proves pushed. The default branch must be a
+    branch work: a tree goes only when its HEAD is already in the default branch, or it is an unlocked,
+    clean agent tree idle 4 hours whose HEAD one live remote read proves pushed. The default branch must be a
     remote-tracking ref. `own_lock_rule` False keeps a tree
     that the caller's own agent lock holds (decide_worktree), for a caller still reading its tree."""
     if mode == "tier1":
@@ -4726,14 +4726,21 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
     to_judge = entries
     if mode == "fast" and not _past_deadline():
         # One read finds every tree whose HEAD is not in the default branch, and each is kept here, except an
-        # unlocked agent tree that is pushed. `decide_worktree` would run `git cherry` on it, which reads every
+        # unlocked, clean, idle agent tree that is pushed. `decide_worktree` would run `git cherry` on it, which reads every
         # commit the default branch gained since.
         # A read that failed proves no tree is in it, so every linked tree is kept.
         unmerged = _unmerged_heads(root, entries, base)
         early = [e for e in entries if (unmerged is None or e.get("head") in unmerged) and _is_linked_worktree(e["path"])]
         why = "unreadable-subject" if unmerged is None else UNMERGED_REASON
+        # A merge's sweep runs from a linked worktree; the agent trees lie under the primary checkout.
+        home = (git_reads.primary_checkout(root) if early else None) or root
         agents = [] if unmerged is None else [
-            e for e in early if e.get("head") and e.get("locked_reason") is None and _is_agent_worktree(root, e["path"])]
+            e for e in early if e.get("head") and e.get("locked_reason") is None and _is_agent_worktree(home, e["path"])]
+        # Only a tree that could go is worth a remote read. ROOT is the caller's own tree. Idle first: a
+        # young tree costs no status read.
+        agents = [e for e in agents if not _past_deadline() and not _same_folder(e["path"], root)
+                  and (worktree_idle_seconds(e["path"]) or 0) >= AGENT_IDLE_SECONDS
+                  and git_reads.porcelain(e["path"]) == []]
         # The push state, read once for the repository and only when a tree could use it. Held here, not in
         # the run's cache: merge's in-process sweep has none, and a failed read must not be asked per tree.
         live = _live_remote_heads(root) if agents else None
@@ -4760,6 +4767,8 @@ def _sweep_repo(root, confirm, restore_log_path, mode, attended, own_lock_rule):
                 and _fetch_throttled(root)):
             decision["reason"] += ": fetch throttled"  # no fetch and no ls-remote ran this window
         result["worktrees"].append(decision)
+        if entry.get("pushed_head"):
+            decision["pushed_head"] = entry["pushed_head"]  # `remove_worktree` reads HEAD against it
         if confirm and decision.get("unpushed_head") and not _past_deadline():
             # The second judgment keeps the archive flags: without them a dirty tree reads as plain dirty.
             _archive_unpushed(entry["path"], decision, lambda: decide_worktree(
@@ -5007,6 +5016,8 @@ def print_sweep_report(results, confirm: bool, out=sys.stdout):
         print("  strays under .claude/worktrees (kept): unknown (folder unreadable)", file=out)
     elif any(r.get("strays_unscanned") for r in results):
         print("  strays under .claude/worktrees (kept): unknown (not scanned in fast mode)", file=out)
+    elif any(r.get("refused") for r in results) and not any(r.get("strays") for r in results):
+        print("  strays under .claude/worktrees (kept): unknown (a refused repository was not scanned)", file=out)
     else:
         print("  strays under .claude/worktrees (kept): %d"
               % sum(len(r.get("strays") or []) for r in results), file=out)

@@ -1669,7 +1669,8 @@ def run_safe_sweep(root):
     tree idle 4 hours whose HEAD one live `ls-remote` proves pushed. It asks nothing. A tree its caller's own agent lock holds is kept too (own_lock_rule=False turns off the sweep's own-lock reap), since this process
     still reads it.
     Both triggers call it, so the sweep has one home: the lane lint's full disk floor (refuse_full_disk) and the confirm that just merged
-    (confirm). Cost (decision machine-load-brake, rule outcomes-mechanize-rules): one sweep per successful merge and one per floor hit. It starts
+    (confirm). Cost (decision machine-load-brake, rule outcomes-mechanize-rules): one sweep per successful merge and one per floor hit, and in
+    that sweep one `ls-remote` per remote, only when an agent tree could go (idle 4 hours, clean, unlocked). It starts
     no timer and no long-lived process. A sweep that cannot run or refuses never stops the caller: one line on stderr, and -> None.
     Otherwise -> the sweep_repo result."""
     try:
