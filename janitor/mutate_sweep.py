@@ -1757,6 +1757,11 @@ MUTATIONS = [
      '        return {"notArchived": "unpushed: the tree has uncommitted changes"}\n'
      '    if git_reads.porcelain(path) is None:\n',
      "test_agent_end_dirty_unpushed_tree_pushes_its_commits_and_keeps_its_files"),
+    ("dirty unpushed: a HEAD that moved after the archive is removed",
+     "sweep",
+     '    if decision.get("unpushed_head") and _head_of(path) != decision["unpushed_head"]:\n',
+     '    if False:\n',
+     "test_commit_after_the_dirty_archive_keeps_the_detached_tree"),
 ]
 
 

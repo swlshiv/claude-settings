@@ -11005,9 +11005,10 @@ def _aimed_at(path, argv, cwd):
 
 
 class AgentWorktreeReapTests(_BareOriginReads, unittest.TestCase):
-    """A clean tree under `.claude/worktrees/` with unpushed commits is, in this run, pushed to
+    """A tree under `.claude/worktrees/` with unpushed commits, clean or dirty, is, in this run, pushed to
     `archive/<branch>` (detached: `archive/<folder>`) and then removed with its local branch (rule
-    `shared-trees-archive-then-delete`); the archive cases (l) hold what keeps it.
+    `shared-trees-archive-then-delete`). A dirty tree's files go in one more commit on top. The archive cases
+    (l) and (m) hold what keeps it.
 
 The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the run these
     cases make) removes a finished agent's worktree, IN ADDITION to what the unattended rulings
@@ -11456,6 +11457,44 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 self.assertKept(tree, out)
         self.assertArchivedDirty(control[0], control[1], out, "ctl")
         self.assertEqual(self.archive_refs(self.repo), ["wt-ctl"], "a kept tree's commits were pushed")
+
+    def test_dirty_set_that_must_not_be_pushed_keeps_the_tree_after_its_commits(self):
+        """The commits go to the archive. The dirty files do not, so the tree and its branch stay."""
+        secret, nest = self.dirty_agent("sf"), self.dirty_agent("nest")
+        write(os.path.join(secret, "server.pem"), "not a real key\n")
+        make_repo(os.path.join(nest, "vendor", "lib"), {"x.txt": "nested\n"})
+        shas = {tree: self.head(tree) for tree in (secret, nest)}
+        control = self.dirty_control()
+        out = self.run_sweep(5)
+        for cause, tree in (("secret-named dirty file", secret), ("nested repository", nest)):
+            with self.subTest(cause=cause):
+                branch = self.branch_of[tree]
+                self.assertKept(tree, out)
+                self.assertEqual(self.archive_sha(self.repo, branch), shas[tree], "archive/%s is not the unpushed "
+                                 "HEAD alone. Report: %s" % (branch, self.lines_about(out, os.path.basename(tree))))
+                self.assertEqual(run_vcs(self.repo, "rev-parse", "-q", "--verify", "refs/heads/" + branch)
+                                 .stdout.strip(), shas[tree], "the branch of a kept tree was cut")
+        self.assertArchivedDirty(control[0], control[1], out, "ctl")
+
+    def test_commit_after_the_dirty_archive_keeps_the_detached_tree(self):
+        """The late commit leaves the files as archived, so only the read of HEAD sees it before the removal."""
+        tree = self.dirty_agent("moved", detach=True)
+        sha, real, landed = self.head(tree), sweep.archive_dirty_tree, []
+
+        def archive_then_commit(root, path, decision):
+            done = real(root, path, decision)
+            if done and _norm_path(path) == _norm_path(tree):
+                made = run_vcs(tree, *IDENT, "commit", "-q", "--allow-empty", "-m", "late")
+                require(made.returncode == 0, "commit after the archive failed: " + made.stderr)
+                landed.append(self.head(tree))
+            return done
+
+        with mock.patch.object(sweep, "archive_dirty_tree", archive_then_commit):
+            out = self.run_sweep(5)
+        self.assertTrue(landed and landed[0] != sha, "no commit landed after a dirty archive. Report: "
+                        + self.lines_about(out, "agent-moved"))
+        self.assertKept(tree, out)
+        self.assertEqual(self.head(tree), landed[0], "the late commit is no longer the tree's HEAD")
 
     def test_dirty_unpushed_tree_waits_4h_for_an_agent_and_24h_for_another(self):
         agent = self.dirty_agent("young")
