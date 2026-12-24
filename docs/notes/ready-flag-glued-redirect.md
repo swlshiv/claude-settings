@@ -1,0 +1,1 @@
+- ready-flag-glued-redirect: `lane_ready_hit` in hooks/guard_merge.py misses a ready mark whose flag has a redirect glued to it (`--ready>log`). The merge tool's own checks still run. Found by the round 2 review of PR 5595. Seen: 2026-12-23 x1

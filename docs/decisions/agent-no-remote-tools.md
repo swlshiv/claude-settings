@@ -2,7 +2,7 @@
 
 ## The ruling
 
-- An agent never starts, messages, tags or archives a session. It never sets a scheduled task, or attaches a repo or a computer. The session that spawned the agent makes that call. Rule `agent-no-remote-tools` refuses such a call from an agent.
+- An agent never starts, messages, tags or archives a session. It never sets a scheduled task or attaches a repo. The session that spawned the agent makes that call. An agent never attaches a computer either, and no session opens the computer folder card (rule `trust-card-in-build`). Rule `agent-no-remote-tools` refuses such a call from an agent.
 - An agent's call to an MCP tool that the `permissions.allow` list of settings.json does not cover is refused. Rule `agent-no-mcp-tools` refuses it at two entry points: the PreToolUse guard, for each MCP tool the guard matcher names, and the PermissionRequest entry, for the prompt of any MCP tool. An agent cannot answer the permission prompt the call would raise, so the call would wait with no one to answer.
 - An allow entry covers a call when it names the tool, its server, or a glob ending in `*`.
 - For agents, the remote server's other tools pass the PreToolUse guard: its read tools, and every tool outside the 20 outward names. A prompt for one that no allow entry covers is refused. The session's own calls pass.
