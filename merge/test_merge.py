@@ -10545,10 +10545,10 @@ LINT_STATES = {  # what ci-job answers for the batch head's lint, as ci_job_run 
     "unknown": ("unknown", ["unknown: lint-marker"], [], True),
 }
 
-def load_stand_in(case, per_cpu=None, limit=None, reads=None):
+def load_stand_in(case, per_cpu=None, limit=None, reads=None, memory_critical=False):
     """Stands the brake's CPU reading in for `case`: `per_cpu` is the 5-minute load per CPU (None is unread, which judges ok), `limit` the
     Busy limit the reading is judged by (the darwin row, on every platform), and the brake mode is normal. Each read of the load appends
-    to `reads` when given. The patches end with the case (addCleanup), so the live load is never read by a case that does not ask for it."""
+    to `reads` when given. `memory_critical` is the Mac's critical memory pressure reading. The patches end with the case (addCleanup), so the live load is never read by a case that does not ask for it."""
     def read():
         if reads is not None:
             reads.append("load")
@@ -10558,7 +10558,7 @@ def load_stand_in(case, per_cpu=None, limit=None, reads=None):
         if reads is not None:
             reads.append("mode")
         return guard_load_brake.MODE_NORMAL
-    stand_ins = [("read_load_per_cpu", read), ("brake_mode", mode)]
+    stand_ins = [("read_load_per_cpu", read), ("brake_mode", mode), ("_read_memory_critical", lambda: memory_critical)]
     if limit is not None:
         stand_ins.append(("cpu_limit", lambda platform=None, mode=None: limit))
     for name, stand_in in stand_ins:

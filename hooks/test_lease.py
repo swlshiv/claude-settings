@@ -1531,7 +1531,7 @@ STAND_IN = None  # the __main__ block sets it from --stand-in PATH (a path from 
 QUEUE_MISSING = "hooks/compile_queue.py is missing: the compile queue does not exist yet"
 COMPILE_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_HOME",
                 "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "COMPILE_QUEUE_FROM_SIM_TEST", "CI", "GITHUB_ACTIONS",
-                "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU", "COMPILE_QUEUE_PLATFORM")
+                "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU", "COMPILE_QUEUE_PLATFORM", "COMPILE_QUEUE_MEMORY_CRITICAL")
 HANG_S = 20  # a hang guard well above one case's run; each poll ends the moment its state holds, so no case waits on a clock
 SLOT_WAIT_CAP_S = 60  # a hang guard for a run that waits behind a holder or one store poll (5 s): well above that
 POLL_S = 0.05
@@ -1831,6 +1831,7 @@ class CompileCase(LeaseCase):
         for key in COMPILE_VARS:
             os.environ.pop(key, None)
         os.environ["COMPILE_QUEUE_LOAD_PER_CPU"] = "0.5"
+        os.environ["COMPILE_QUEUE_MEMORY_CRITICAL"] = "0"  # nor the host's memory pressure
         self.latch_dir = os.path.join(self.base, "latchs")
         self.events = os.path.join(self.base, "events.txt")
         os.makedirs(self.latch_dir)
