@@ -1032,6 +1032,22 @@ class OtherCase(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 """
+PASSING_SUITE = """import unittest
+
+
+class OtherCase(unittest.TestCase):
+    def test_other(self):
+        self.assertEqual(1, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+NEW_TEST = """
+
+def test_one_more():
+    assert 1
+"""
 MARKED_NODE = """import test from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
@@ -1121,6 +1137,47 @@ class PendingRedRunsCase(Fixture):
         self.assertTrue(any(sha[:7] in line and word in line.lower() for line in out.splitlines()),
                         "no line names %s and says %r:\n%s" % (sha[:7], word, out))
 
+    def line_of(self, sha, out):
+        """The step's one verdict line for `sha`, without its own prefix."""
+        lines = [line for line in out.splitlines() if line.startswith("pending-red-runs:") and sha[:7] in line]
+        self.assertEqual(len(lines), 1, "want one line for %s:\n%s" % (sha[:7], out))
+        return lines[0].removeprefix("pending-red-runs:").strip()
+
+    def pend_on_a_file_red_at_the_parent(self):
+        """ALPHA fails at the pending commit's parent; the pending commit adds one more test to it."""
+        self.start({ALPHA: MARKED_SUITE % self.mark(ALPHA)})
+        return self.pend(ALPHA, text=(MARKED_SUITE % self.mark(ALPHA)) + NEW_TEST)
+
+    def assertRedBeforeTheTestCommit(self, sha, rc, out):
+        self.assertEqual(rc, 1, "a file that is red before the test commit passed as proof:\n" + out)
+        text = self.line_of(sha, out)
+        self.assertTrue(text.startswith("FAIL:"), "the line is not a FAIL: %s" % text)
+        text = text.lower()
+        self.assertTrue("before" in text or "parent" in text, "the line does not say the file is red before the test commit: %s" % text)
+        self.assertTrue("red-run:" in text and "->" in text, "the line gives no real red line to write: %s" % text)
+        self.assertTrue("local" in text or "own computer" in text, "the line does not say to run it locally: %s" % text)
+        self.assertNotIn("red-run: ci ", text, "a `Red-run: ci` line clears no file the table does not list: %s" % text)
+
+    def test_a_file_already_red_at_the_parent_is_not_proof(self):
+        """A test that fails in the copy on unchanged code is red with or without the new cases. The controls: a file that
+        passes at the parent, and a named class the parent does not have yet, are still proven."""
+        self.start({ALPHA: MARKED_SUITE % self.mark(ALPHA), BETA: PASSING_SUITE, CRASH: PASSING_SUITE})
+        red_before = self.pend(ALPHA, text=(MARKED_SUITE % self.mark(ALPHA)) + NEW_TEST)
+        passed_before = self.pend(BETA)
+        new_class = self.pend(CRASH, " WidgetCase")
+        rc, out = self.prove()
+        self.assertRedBeforeTheTestCommit(red_before, rc, out)
+        for sha, name in ((passed_before, BETA), (new_class, CRASH + " WidgetCase")):
+            with self.subTest(control=name):
+                self.assertEqual(self.line_of(sha, out), "%s %s: assert" % (sha[:7], name), out)
+
+    def test_a_file_red_at_the_parent_is_reported_once_and_not_also_at_head(self):
+        sha = self.pend_on_a_file_red_at_the_parent()
+        self.product(3)
+        rc, out = self.prove()
+        self.assertRedBeforeTheTestCommit(sha, rc, out)
+        self.assertNotIn("not green at head", out.lower(), "the step also judged HEAD, though the parent is red:\n" + out)
+
     def test_red_at_the_test_commit_and_green_at_head_is_proof(self):
         self.start()
         sha = self.pend(ALPHA)
@@ -1149,7 +1206,12 @@ class PendingRedRunsCase(Fixture):
     def test_a_crash_on_import_is_no_red(self):
         self.start()
         sha = self.pend(CRASH, text="import no_such_module_here\n")
-        self.assertRefused(sha, *self.prove(), "crash")
+        rc, out = self.prove()
+        self.assertRefused(sha, rc, out, "crash")
+        text = self.line_of(sha, out).lower()
+        self.assertTrue("red-run:" in text and "->" in text, "the crash line gives no real red line to write: %s" % text)
+        self.assertTrue("local" in text or "own computer" in text, "the crash line does not say to run it locally: %s" % text)
+        self.assertNotIn("red-run: ci ", text, "a `Red-run: ci` line clears no file the table does not list: %s" % text)
 
     def test_a_named_class_that_is_green_is_refused_though_another_class_is_red(self):
         self.start()
