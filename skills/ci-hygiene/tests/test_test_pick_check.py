@@ -93,7 +93,8 @@ class Fixture:
         self.put(self.select, FAKE_SELECT % {"log": self.log, "picks": self.picks})
         self.number = 0
         git(self.root, "init", "-q", "-b", "main")
-        git(self.root, "remote", "add", "origin", "https://example.invalid/o/%s.git" % origin)
+        owned = origin if "/" in origin else "o/" + origin
+        git(self.root, "remote", "add", "origin", "https://example.invalid/%s.git" % owned)
         self.commit(TESTS, "base")
 
     def put(self, path, text):
@@ -212,14 +213,24 @@ class SkipAndRules(ReportCase):
         self.assertEqual(lines(done, "no-rule"), ["t/t7/__init__.py"], done.stdout)
 
 
-def step(text):
-    """A workflow whose one job has the steps `text`."""
-    return "on: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n" + text
+def step(text, on="on: push\n", job=""):
+    """A workflow whose one job has the steps `text`, under the trigger block `on`, with the further job key `job`."""
+    return "%sjobs:\n  lint:\n    runs-on: ubuntu-latest\n%s    steps:\n%s" % (on, "    %s\n" % job if job else "", text)
 
 
-ZIZMOR = "      - uses: o/claude-settings/actions/zizmor@%s\n" % ("a" * 40)
-CODE_CHECK = "      - uses: o/claude-settings/actions/code-check@%s\n" % ("a" * 40)
+ACTION = "      - uses: swlshiv/claude-settings/actions/%s@" + "a" * 40 + "\n"
+ZIZMOR, CODE_CHECK = ACTION % "zizmor", ACTION % "code-check"
+
+
+def both(key=""):
+    """The two action steps, each with the step key `key`."""
+    extra = "        %s\n" % key if key else ""
+    return ZIZMOR + extra + CODE_CHECK + extra
+
+
 ALWAYS_CHECKED = [".claude/layout-extras.json", ".github/stamp.json"]  # read by checks that need no workflow step
+CONFIG, DEPENDABOT = ".code-check.json", ".github/dependabot.yml"
+BOTH = [CONFIG, DEPENDABOT]
 ZIZMOR_READS = [".github/dependabot.yml", ".github/workflows/nightly.yaml", ".github/workflows/other.yml"]
 
 
@@ -229,10 +240,13 @@ def checked(done):
 
 
 class CheckedElsewhere(ReportCase):
-    def with_workflow(self, name, text, changed, picks=None):
-        """A fixture whose tracked workflow is `text`, with one change for each path of `changed`."""
-        fixture = Fixture(name, picks or {})
+    def with_workflow(self, name, text, changed, picks=None, origin="fixture", files=()):
+        """A fixture whose tracked workflow is `text`, with the other tracked `files` ({path: text}) and one change for
+        each path of `changed`."""
+        fixture = Fixture(name, picks or {}, origin=origin)
         fixture.put(".github/workflows/ci.yml", text)
+        for path, content in dict(files).items():
+            fixture.put(path, content)
         fixture.commit([], "add the workflow")
         for path in changed:
             fixture.squash(path)
@@ -257,10 +271,19 @@ class CheckedElsewhere(ReportCase):
                          "a checked-by path still runs every test:\n" + done.stdout)
 
     def test_a_workflow_check_excuses_only_when_a_step_runs_it(self):
-        changed = [".code-check.json", ".github/dependabot.yml"]
-        zizmor, code_check = [".github/dependabot.yml"], [".code-check.json"]
-        use = "o/claude-settings/actions/%s@v1"
+        zizmor, code_check = [DEPENDABOT], [CONFIG]
+        use = "swlshiv/claude-settings/actions/%s@v1"
+        dollar = step("      - uses: $/actions/zizmor\n      - uses: $/actions/code-check\n")
+        own = {"origin": "swlshiv/claude-settings",  # where `$/actions/` is claude-settings' own action
+               "files": {"actions/%s/action.yml" % name: "runs:\n  using: composite\n"
+                         for name in ("zizmor", "code-check")}}
         for name, text, excused in (
+                ("dollar-in-claude-settings", dollar, BOTH),
+                ("dollar-in-another-repo", dollar, []),
+                ("another-owner", step("      - uses: someone/other/actions/zizmor@v1\n"), []),
+                ("another-owners-fork", step("      - uses: someone/claude-settings/actions/zizmor@stable\n"), []),
+                ("a-local-action", step("      - uses: ./.github/actions/code-check\n"), []),
+                ("version-only", step("      - run: zizmor --version\n"), []),
                 ("shared-actions", step(ZIZMOR + CODE_CHECK), code_check + zizmor),
                 ("zizmor-only", step(ZIZMOR), zizmor),
                 ("code-check-only", step(CODE_CHECK), code_check),
@@ -275,12 +298,50 @@ class CheckedElsewhere(ReportCase):
                                          % (use % "zizmor", use % "code-check")), []),
                 ("untracked", step("      - run: make\n"), [])):
             with self.subTest(workflow=name):
-                fixture = self.with_workflow("runs-" + name, text, changed)
+                fixture = self.with_workflow("runs-" + name, text, BOTH,
+                                             **(own if name == "dollar-in-claude-settings" else {}))
                 if name == "untracked":
                     fixture.put(".github/workflows/local.yml", step(ZIZMOR + CODE_CHECK))
-                done = self.report(fixture, len(changed))
-                self.assertEqual((sorted(checked(done)), lines(done, "no-rule")),
-                                 (sorted(excused), sorted(set(changed) - set(excused))), done.stdout)
+                self.assert_excused(fixture, excused)
+
+    def assert_excused(self, fixture, excused):
+        """Of the two changes of BOTH, `excused` are checked-by and the rest are no-rule."""
+        done = self.report(fixture, len(BOTH))
+        self.assertEqual((sorted(checked(done)), lines(done, "no-rule")),
+                         (sorted(excused), sorted(set(BOTH) - set(excused))), done.stdout)
+
+    def test_a_step_that_cannot_run_or_fail_on_a_change_excuses_nothing(self):
+        keys = (("if-false", "if: false"), ("if-false-expression", "if: ${{ false }}"),
+                ("continue-on-error", "continue-on-error: true"))
+        dead = [("step-" + name, step(both(key))) for name, key in keys]
+        dead += [("job-" + name, step(both(), job=key)) for name, key in keys]
+        dead += [("run-or-true", step("      - run: zizmor . || true\n"))]
+        dead += [("on-" + name, step(both(), on=on)) for name, on in (
+            ("dispatch", "on:\n  workflow_dispatch:\n"),
+            ("dispatch-flow", "on: [workflow_dispatch]\n"),
+            ("schedule", "on:\n  schedule:\n    - cron: '0 1 * * *'\n"),
+            ("call-with-no-caller", "on:\n  workflow_call:\n"),
+            ("trigger-in-a-comment", "on:\n  workflow_dispatch:  # not push:\n  # pull_request:\n"))]
+        for name, text in dead:
+            with self.subTest(workflow=name):
+                self.assert_excused(self.with_workflow("dead-" + name, text, BOTH), [])
+
+    def test_a_step_that_can_run_on_a_change_still_excuses(self):
+        live = [("on-" + name, step(both(), on=on), {}) for name, on in (
+            ("pull-request", "on:\n  pull_request:\n    branches: [main]\n"),
+            ("pull-request-scalar", "on: pull_request\n"),
+            ("push-flow", "on: [push]\n"),
+            ("merge-group", "on:\n  merge_group:\n"),
+            ("dispatch-and-pull-request", "on: [workflow_dispatch, pull_request]\n"))]
+        off = "  off:\n    if: false\n    runs-on: x\n    steps:\n      - run: make\n"
+        caller = "on: pull_request\njobs:\n  call:\n    uses: ./.github/workflows/ci.yml\n"
+        live += [("if-not-cancelled", step(both("if: ${{ !cancelled() }}")), {}),
+                 ("if-another", step(both("if: github.event_name == 'pull_request'")), {}),
+                 ("beside-a-dead-job", step(both()) + off, {}),
+                 ("called", step(both(), on="on:\n  workflow_call:\n"), {".github/workflows/caller.yml": caller})]
+        for name, text, files in live:
+            with self.subTest(workflow=name):
+                self.assert_excused(self.with_workflow("live-" + name, text, BOTH, files=files), BOTH)
 
     def test_a_config_that_select_lists_a_test_for_keeps_its_grading(self):
         fixture = self.with_workflow("picked", step(ZIZMOR + CODE_CHECK),
@@ -301,6 +362,17 @@ class CheckedElsewhere(ReportCase):
 
 
 class DeletedPaths(ReportCase):
+    def test_a_gone_path_that_picks_more_than_half_is_not_shared(self):
+        for name, pick in (("more-than-half", TESTS[:3]), ("every-test", TESTS)):
+            with self.subTest(pick=name):
+                fixture = Fixture("gone-" + name, {"src/gone.py": pick, "src/held.py": pick})
+                fixture.commit(["src/gone.py"], "add the file")
+                fixture.remove("src/gone.py")
+                fixture.squash("src/held.py")  # the control: the same pick at a path HEAD holds
+                done = self.report(fixture, 2)
+                self.assertEqual((lines(done, "shared"), lines(done, "gone")),
+                                 (["src/held.py %d/4" % len(pick)], ["1"]), done.stdout)
+
     def test_a_path_that_head_does_not_hold_is_counted_as_gone(self):
         fixture = Fixture("deleted", {"src/one.py": [TESTS[0]]})
         fixture.commit(["src/old.py", "src/back.py", "src/held.py", ".github/stamp.json"], "add the files")
