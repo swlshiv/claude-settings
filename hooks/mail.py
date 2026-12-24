@@ -582,6 +582,24 @@ def _write_seen(path, known, named):
     return True
 
 
+def _wait_stem(env, addr):
+    """The path of `addr`'s waiter files, without the suffix: the one home of their name."""
+    return os.path.join(cache_path(env), "wait-%s" % addr.replace("/", "_"))
+
+
+def lacks_waiter(env, session_id, cwd, now):
+    """True when `mail wait` could start for this session and no live waiter holds its lock (the Stop check of
+    hooks/stall_watch.py). False where it would exit 2 for a cause seen with no network: MAILBOX_REPO unset, no address,
+    or a cache path that is not a folder. Cost: one lock file read, no process, no file written."""
+    if not env.get("MAILBOX_REPO") or held(env):
+        return False
+    cache = cache_path(env)
+    if os.path.exists(cache) and not os.path.isdir(cache):
+        return False
+    addrs = own_addrs(session_id, cwd, env)
+    return bool(addrs) and _lock_is_stale(_read_lock(_wait_stem(env, addrs[0]) + ".lock"), now, _pid_alive, _start_time)
+
+
 def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=None, pid=None, ppid=None,
          interval=None, max_seconds=None):
     """Block until `addrs` has an open message that no waiter has named, print one line for each new message
@@ -603,7 +621,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         print("mail wait: not started: %s" % ("MAILBOX_REPO is not set" if not env.get("MAILBOX_REPO") else "no address"))
         return 2
     cache = cache_path(env)
-    stem = os.path.join(cache, "wait-%s" % addrs[0].replace("/", "_"))
+    stem = _wait_stem(env, addrs[0])
     path, seen_file = stem + ".lock", stem + ".seen"
     now = clock()
     deadline = now + max_seconds
