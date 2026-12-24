@@ -144,7 +144,8 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
     area says "No ask is open." Pick: keep.
 20. Read failed (`#s=unknown`). When a read of the store fails, one strip in the due colour says
     "Part of this page could not be read", with one sentence per part and Try again. With the questions
-    unread it says only that they are missing. Unknown is not empty. Pick: keep. The mockup still draws
+    unread and none drawn it says only that they are missing. With some drawn it says that a newer one
+    may be missing. Unknown is not empty. Pick: keep. The mockup still draws
     the words of the replies read alone.
 
 ## Critique pass

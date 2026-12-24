@@ -34,11 +34,11 @@ No item needs an owner grant. Each pick below is the designer's.
 
 ## 4. What it searches, states `one` and `number`
 
-- Pick: number, title, short name, text, option labels, his note, his sent answer, step and repo. Sent questions too.
+- Pick: number, title, short name, text, option labels, his note, his sent answer, step and repo. Sent questions too, with the ones he marked read.
 - All the words must be there, in any order and in any of those places. Capitals and accents do not matter.
 - Departs from: the Status tab's `matching`, which needs the exact phrase. Here he knows roughly what a question was about.
 - "41" finds numbers that start with 41, and text with 41 in it. "#41" and "No. 41" find numbers only.
-- While a search is on, the Sent part is open. After Clear it goes back to how he left it.
+- While a search is on, the Sent part and its read questions are open. After Clear each goes back to how he left it.
 - Gain: rough words are enough. Loss: a short word such as "one" matches many texts.
 - Parked lines and Arbiter rulings are not searched, as the filters skip them today. Loss: a parked question is not found.
 
@@ -77,7 +77,7 @@ No item needs an owner grant. Each pick below is the designer's.
 - Take the set of matches when the words, Step or Repo change, and hold it. A new question is tested when it arrives. Otherwise a card can vanish while he edits the note that matched.
 - Do not narrow in the middle of a composed character (`isComposing`).
 - On a wide screen, typing while deep in the page shortens it. Bring the list's top under the header, and keep the list at least one window tall while a search is on. Without both, the box jumps.
-- Move the rail's 16 px top padding to its first part. A stuck box stops at the padding, so rows show above it. Set `scroll-padding-top` to the box's height, so a focused row is not under it.
+- Move the rail's 16 px top padding to its first part. A stuck box stops at the padding, so rows show above it. Set `scroll-padding-top` to the box's height, so the box never covers a focused row.
 - Mark words in the cards with the CSS Custom Highlight API behind a feature test, so no card's content changes. Without it, the cards show no marks.
 - Tests on "Clear filters", "Filters cleared." and the count in the filter bar need new expectations.
 - Checked in Chromium at 1280, 844 and 390: the box keeps its focus, caret and place through two redraws, and Enter, Escape and Clear do what item 6 says. Safari and Firefox: unchecked.

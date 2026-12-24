@@ -147,7 +147,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .tier > header { display: flex; align-items: center; }
 .tier > header h2 { font: 700 19px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
 .tier > header .ct { font: 600 13px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
-.empty { color: var(--muted); padding: 20px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface); }
+.empty { color: var(--muted); overflow-wrap: anywhere; padding: 20px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface); }
 
 /* Item card */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 2.4vw, 24px); display: grid; gap: 14px; align-content: start; scroll-margin-top: 64px; min-width: 0; }
@@ -405,7 +405,7 @@ ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; min-width: 0;
 .fcount b { color: var(--ink); font-variant-numeric: tabular-nums; }
 /* The Find box, its count and Clear are one kept block between the progress and the tiers. The parts before and after it are rebuilt; this one never is, so it keeps its caret. */
 .railpart { display: contents; }
-.rfind { display: grid; gap: 4px; min-width: 0; }
+.rfind { display: grid; gap: 6px; min-width: 0; }
 .rfbox { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .rfbox label { flex: none; font-size: 14px; font-weight: 600; }
 /* 16px text: an iPhone zooms the page into a field with less. */
@@ -431,7 +431,7 @@ ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; min-width: 0;
 @media (max-width: 960px) {
   .main > .rail:not([hidden]) { row-gap: 8px; }
   .rail .ov-prog { margin-bottom: 0; }
-  .rfind { position: relative; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+  .rfind { position: relative; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
   .rfbox { flex: 1 1 16rem; max-width: 26rem; }
   .rfind .fcount { flex: 1 1 14rem; justify-content: flex-start; gap: 12px; }
 }
@@ -440,6 +440,7 @@ ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; min-width: 0;
 /* A row in a search shows its whole title, and says where the words are when they are not in it. */
 @media (min-width: 961px) {
   .nchip.hit, .pairchips .nchip.hit { height: auto; min-height: 32px; padding-block: 6px; align-items: flex-start; text-align: start; line-height: 1.35; }
+  @media (pointer: coarse) { .nchip.hit, .pairchips .nchip.hit { min-height: 44px; } }
   .nchip.hit .nt { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.35; }
 }
 .nchip .nw { display: block; margin-top: 2px; font: 500 13px/1.35 var(--body); color: var(--muted); overflow-wrap: anywhere; }
@@ -1923,7 +1924,9 @@ const filterShown = (f, list) => stays("filter " + f.k, filterValues(f, list).le
 const byFilters = (it) => FILTERS.every((f) => !isSet(f) || f.of(it) === state.filter[f.k]);
 /* ---------- Find: the words narrow the list with Step and Repo, in one test. They last one visit, are stored nowhere, and read only what the page holds. ---------- */
 // Each UTF-16 unit folds to one unit, so a place in the folded text is the same place in the shown text.
-const fold = (t) => [...String(t)].map((c) => { const f = c.normalize("NFD")[0].toLowerCase(); return f.length === c.length ? f : c; }).join("");
+// A phone types a curly quote, and it matches a straight one.
+const CURLY = { "‘": "'", "’": "'", "“": '"', "”": '"' };
+const fold = (t) => [...String(t)].map((c) => { const f = CURLY[c] || c.normalize("NFD")[0].toLowerCase(); return f.length === c.length ? f : c; }).join("");
 // "No. 41", "no 41" and "#41" name a number only. A bare 41 is a number or a word.
 const findWords = () => fold(state.q).replace(/\bno\.?\s*(?=\d)/g, "#").split(/\s+/).filter((w) => w && w !== "#");
 const searching = () => findWords().length > 0;
@@ -1955,12 +1958,15 @@ function around(text, w) {
   return (a ? "…" : "") + text.slice(a, z).trim() + (z < text.length ? "…" : "");
 }
 // A question is tested once per search and the answer is held, so a note he edits, or the redraw each second, takes no card away. A question that arrives later is tested then.
+// One that the page writer rewords is tested again, which can bring its card in and never takes it away.
 const found = new Map();
 function findOf(it) {
-  if (!found.has(it.id)) {
+  const was = found.get(it.id);
+  if (was && was.it !== it && was.rec === JSON.stringify(it)) was.it = it;
+  if (!was || was.it !== it) {
     const ws = findWords(), at = ws.map((w) => (byNumber(it, w) ? ["", it.title] : placeOf(it, w))), ok = at.every(Boolean);
     const i = ok ? at.findIndex((p) => p[0] !== "") : -1;
-    found.set(it.id, { ok, why: i < 0 ? "" : at[i][0] + ": " + around(at[i][1], ws[i]) });
+    found.set(it.id, { it, rec: JSON.stringify(it), ok: ok || !!was && was.ok, why: i < 0 ? "" : at[i][0] + ": " + around(at[i][1], ws[i]) });
   }
   return found.get(it.id);
 }
@@ -3452,9 +3458,9 @@ function answeredEl(items, place, read) {
     reconcile(sub.el, [sub.head, ...part]);
     body.push(sub.el);
   });
-  if (!items.length && read.length) body.push(h("p", { class: "allread" }, "All read."));
+  if (!items.length && read.length && !searching()) body.push(h("p", { class: "allread" }, "All read."));
   body.push(...readItemsEls(read));
-  return sectionEl("answered", { cls: "sunk", glyph: "done", name: "Sent", count: items.filter((it) => !itemDropped(it)).length, open: on, listId: "ab", btnId: "b-answered", body,
+  return sectionEl("answered", { cls: "sunk", glyph: "done", name: "Sent", count: items.filter((it) => !itemDropped(it)).length + (searching() ? read.length : 0), open: on, listId: "ab", btnId: "b-answered", body,
     toggle: () => { state.answeredOpen = !state.answeredOpen; render(); },
     sub: repoFirst(plan) + (SENT_MOVE === "sink" ? "Your sent answers, newest first." : "Sent before this visit, newest first.") + (on ? " Read items clear on their own at the next load." : stamps.length ? " Newest " + fmt(new Date(Math.max(...stamps)).toISOString()) + "." : "") });
 }
@@ -3492,12 +3498,15 @@ function filterBar() {
   return fbar.el;
 }
 /* ---------- The Find box ---------- */
-const finder = { back: 0, went: "", sentOpen: true };
+const finder = { back: 0, went: "", sentOpen: true, readOpen: false };
 const findBox = h("input", { id: "findq", type: "search", placeholder: "No. or words", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search" });
-const findCount = h("p", { class: "fcount rest", role: "status", tabindex: "-1" });
+const findSays = h("span", { role: "status" }), findCount = h("p", { class: "fcount rest", tabindex: "-1" }, findSays);
 const findEl = h("div", { class: "rfind", role: "search" }, h("div", { class: "rfbox" }, h("label", { for: "findq" }, "Find"), findBox), findCount);
 const railTop = h("div", { class: "railpart" }), railBody = h("div", { class: "railpart" });
-const sentFound = () => state.items.filter((i) => isAnswered(i) && !itemAway(i) && matchesFilter(i));
+// A read question sits behind Show N read items. Words find it there. Step and Repo alone leave it out, as they leave that list whole.
+const readFound = () => (searching() ? state.items.filter((i) => isSunk(i) && itemAway(i) && matchesFilter(i)) : []);
+const inReach = (i) => searching() || !itemAway(i);
+const sentFound = () => state.items.filter((i) => isAnswered(i) && inReach(i) && matchesFilter(i));
 // The count and the one Clear for the words, Step and Repo. It changes only when its words do, so a screen reader hears each count once.
 function renderFind() {
   const on = filterOn(), open = openItems(), n = open.filter(matchesFilter).length, sent = on ? sentFound().length : 0;
@@ -3511,7 +3520,9 @@ function renderFind() {
     : says ? h("span", {}, "Cleared. Showing all ", h("b", {}, String(open.length)), ".") : null;
   // Clear stays the same button while the count changes, so it keeps its focus.
   const clear = $("fb-clear") || h("button", { class: "btn alt", type: "button", id: "fb-clear", onclick: clearFilters }, "Clear");
-  reconcile(findCount, [words, on ? clear : null].filter(Boolean));
+  // Only the count is announced: Clear sits outside the part a screen reader hears.
+  reconcile(findSays, [words].filter(Boolean));
+  reconcile(findCount, [findSays, on ? clear : null].filter(Boolean));
 }
 // Every change of the words, Step or Repo runs through here.
 function narrow(change) {
@@ -3523,9 +3534,12 @@ function narrow(change) {
   state.cleared = !on && (was || state.cleared);
   if (!was && on) { finder.back = at; finder.went = ""; }
   const kept = was && !on && finder.went ? $(finder.went) : null, y = kept ? kept.getBoundingClientRect().top : 0;
-  // A search opens the Sent part. It goes back to how he left it, unless he went to a question in it.
-  if (!looked && searching()) { finder.sentOpen = state.answeredOpen; state.answeredOpen = true; }
-  else if (looked && !searching()) state.answeredOpen = finder.sentOpen || !!(kept && kept.closest("#tier-answered"));
+  // A search opens the Sent part and its read questions. Each goes back to how he left it, unless he went to a question in it.
+  if (!looked && searching()) { finder.sentOpen = state.answeredOpen; finder.readOpen = state.showReadItems; state.answeredOpen = state.showReadItems = true; }
+  else if (looked && !searching()) {
+    state.answeredOpen = finder.sentOpen || !!(kept && kept.closest("#tier-answered"));
+    state.showReadItems = finder.readOpen || !!(kept && kept.closest("#readItemList"));
+  }
   render();
   const now = kept && $(finder.went), instant = (px) => scrollTo({ top: px, behavior: "instant" });
   if (now) instant(scrollY + now.getBoundingClientRect().top - y);
@@ -3538,7 +3552,8 @@ function narrow(change) {
 function clearFilters() { narrow(() => { findBox.value = state.q = ""; FILTERS.forEach((f) => { state.filter[f.k] = null; }); }); findCount.focus({ preventScroll: true }); }
 // Goes to a question: its card, or its line in the Sent part, which opens first.
 function goItem(it, focus) {
-  if (isSunk(it) && !withTriage(it) && !state.answeredOpen) { state.answeredOpen = true; render(); }
+  const away = itemAway(it) && !state.showReadItems;
+  if (away || (isSunk(it) && !withTriage(it) && !state.answeredOpen)) { state.answeredOpen = true; if (away) state.showReadItems = true; render(); }
   finder.went = $("item-" + it.id) ? "item-" + it.id : "line-" + it.n;
   jump(finder.went);
   const f = focus && ($("wl-" + it.id) || $("lrow-" + it.id) || $("t-" + it.id));
@@ -3554,7 +3569,7 @@ findBox.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || !searching()) return;
   e.preventDefault();
   // The exact number first, else the first match as the list draws it.
-  const ws = findWords(), exact = ws.length === 1 ? state.items.find((i) => String(i.n) === ws[0].replace("#", "") && !itemAway(i) && matchesFilter(i)) : null;
+  const ws = findWords(), exact = ws.length === 1 ? state.items.find((i) => String(i.n) === ws[0].replace("#", "") && inReach(i) && matchesFilter(i)) : null;
   const first = railBody.querySelector(".nchip.hit:not(.out)"), it = exact || (first && state.items.find((i) => "c-" + i.id === first.id));
   if (it) goItem(it, true);
 });
@@ -3565,7 +3580,7 @@ function emptyWords() {
   const sent = sentFound().length;
   if (sent) return ["No open question matches. " + (sent === 1 ? "One that you sent does" : sent + " that you sent do") + ", below."];
   const f = FILTERS.filter(isSet).map((x) => (x.k === "step" && !state.filter.step ? "no step" : x.name.toLowerCase() + " " + x.word(state.filter[x.k]))).join(" and ");
-  const more = f ? state.items.filter((i) => !itemAway(i) && byWords(i)).length : 0;
+  const more = f ? state.items.filter(byWords).length : 0;
   return ["No question matches ", h("b", {}, state.q.trim()), f ? " in " + f : "", ". ", more ? "Without the filter, " + more + (more === 1 ? " does." : " do.") : "Clear shows every question again."];
 }
 const CLOCK_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
@@ -3591,7 +3606,7 @@ function renderList() {
   // The sentence shows whenever no tier holds an item: a page whose only items are answered waits on nobody.
   const anyTier = TIERS.some((T) => by[T.k].length);
   if (anyTier) { const pl = placedLine(); if (pl) want.push(pl); }
-  if (filterOn() && !anyTier && openItems().length) want.push(h("div", { class: "empty", id: "empty-filter" }, h("p", { style: "margin:0" }, emptyWords())));
+  if (filterOn() && !anyTier && (openItems().length || searching())) want.push(h("div", { class: "empty", id: "empty-filter" }, h("p", { style: "margin:0" }, emptyWords())));
   // With the items unread the page knows neither that they are on the way nor that none waits, so it says neither.
   else if ((!state.items.length || !anyTier) && !(feed.failed.has("items") && !state.loaded)) {
     want.push(h("div", { class: "empty", id: "empty-top" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you. Sessions add an item here when they need your word."));
@@ -3648,7 +3663,7 @@ function renderList() {
     reconcile(te.el, [te.head, ...body]);
     want.push(te.el);
   }
-  const read = state.items.filter((it) => isSunk(it) && itemAway(it));
+  const read = searching() ? readFound() : state.items.filter((it) => isSunk(it) && itemAway(it));
   if (by.answered.length || read.length) want.push(answeredEl(by.answered, place, read));
   if (state.rulings.length) want.push(rulingsEl());
   const open = new Set(answerable().map((i) => i.id));
@@ -3993,7 +4008,7 @@ function renderRail() {
   });
   if (by.wait.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-wait", "aria-label": by.wait.length + " " + WAIT.name.toLowerCase(), onclick: (e) => { e.preventDefault(); jump("tier-wait"); } }, glyph(WAIT.k), WAIT.name, h("span", { class: "ct" }, String(by.wait.length))), headsOn(WAIT.k, by.repos.wait) ? repoRuns(by.repos.wait) : chipRow(by.wait)));
   // The Sent row: the section's chips. Its count is the section's size, and a press opens a folded section before it jumps.
-  const ans = answeredOrder(by.answered).filter((it) => !itemDropped(it)), ansPlan = answeredPlan(ans);
+  const ans = answeredOrder([...by.answered.filter((it) => !itemDropped(it)), ...readFound()]), ansPlan = answeredPlan(ans);
   if (ans.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-answered", "aria-label": ans.length + " sent", onclick: (e) => { e.preventDefault(); state.answeredOpen = true; render(); jump("tier-answered"); } }, glyph("done"), "Sent", h("span", { class: "ct" }, String(ans.length))), headsOn("answered", ansPlan) ? repoRuns(ansPlan) : chipRow(ans)));
   // One row for the rulings: no chips, so a ruling never counts as open or sent.
   if (state.rulings.length) kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-ruled", "aria-label": state.rulings.length + (state.rulings.length === 1 ? " ruling" : " rulings") + ", Arbiter rulings", onclick: (e) => { e.preventDefault(); state.rulingsOpen = true; render(); jump("tier-ruled"); } }, glyph("ruled"), "Arbiter rulings", h("span", { class: "ct" }, String(state.rulings.length)))));
@@ -5635,7 +5650,8 @@ document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); const rf = e.target.closest && e.target.closest(".replyform"); if (rf) { if (!rf.querySelector(".askgo").disabled) rf.tgt.send(); } else if (e.target.closest && e.target.closest("#askSheet")) sendAsk(); else sendAll(); return; }
   if (e.key === "Escape" && !$("askSheet").hidden) { closeSheet(); return; }
   if (e.target.closest && e.target.closest("#askSheet")) return;
-  if (e.target.closest && e.target.closest("textarea,input[type=text]")) return;
+  // A letter typed in a field is text, whatever the kind of field. An option's own radio or checkbox still takes its letter.
+  if (e.target.closest && e.target.closest("textarea,select,input:not([type=radio],[type=checkbox])")) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const fc = document.activeElement && document.activeElement.closest && document.activeElement.closest(".card");
   const it = byId(fc ? fc.id.replace("item-", "") : hoverItem);
