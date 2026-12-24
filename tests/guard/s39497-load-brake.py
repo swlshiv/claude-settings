@@ -1370,8 +1370,10 @@ lb_add("Workflow on 926 GB with 14.9 GB free: busy, refused",
 LB_PRESSURE = (re.compile(r"memory pressure", re.I),)
 lb_add("Agent on darwin, memory 40%, pressure critical: full, refused, names the pressure",
        lb_decision_check("Agent", None, "deny", LB_PRESSURE, background=False, fake=lb_fake("darwin", pressure=4)))
-lb_add("an agent's shell, pressure reading critical: full, refused",
-       lb_decision_check("Bash", lb_reading(memory_critical=True), "deny", LB_PRESSURE, tool_input={"command": "ls"},
+# Critical pressure alone stops no running agent (owner, 16:46 CST Dec 24 2026, "approved, id be interested in seeing how
+# thorughouly a plan for this can be made tho, but approved."): tests, builds and simulator starts wait, new agents stay refused.
+lb_add("an agent's shell, pressure reading critical: allowed, a running agent goes on",
+       lb_decision_check("Bash", lb_reading(memory_critical=True), "allow", tool_input={"command": "ls"},
                          agent="a0123456789abcdef"))
 for _level, _word in ((1, "normal"), (2, "warning"), ("unreadable", "unreadable")):
     lb_add("Agent on darwin, memory 40%%, pressure %s: allowed" % _word,
