@@ -13,8 +13,9 @@ with the `.md` paths left out unless every path is `.md`. The replay judges the 
 run that ran every test is judged the same. Only failures that the run's change caused are stored. `--replay-only`
 replays them and reads no history. `--profile-file` replays none and says so.
 It writes no file. Run it on a checkout that holds origin's default branch. Progress goes to stderr.
-A config path of `CHECKED_BY` that picks no test is `checked-by`, not `no-rule`, when the checkout runs that
-check. A changed path that HEAD does not hold is no `no-rule`: `gone` counts them. A profile's lockfile, or
+A config path of `CHECKED_BY` that picks no test is `checked-by`, not `no-rule`. For zizmor and code-check, only
+when a step of the checkout's workflows runs the check on a change. A changed path that HEAD does not hold is no
+`no-rule` and no `shared`: `gone` counts them. A profile's lockfile, or
 the package.json beside a package-lock.json, that picks every test is `every-test`, not `shared`.
 Exit 0: a complete report. Exit 1: a select failed, a listed test is missing or a stored run is missed. Exit 2:
 the report or a stored run could not be read, the picker of the stored runs failed, or a stored run is stale. A
@@ -35,11 +36,12 @@ sys.dont_write_bytecode = True  # the check writes no file
 HOME = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.path[:0] = [os.path.join(HOME, "hooks"), os.path.join(HOME, "lint")]
 import _nowindow  # noqa: E402
-from all_jobs_passed_rules import steps_part, yaml_scalar  # noqa: E402
+from all_jobs_passed_rules import job_key, needs_of, steps_part, unwrap, yaml_scalar  # noqa: E402
 from guard_core import basename, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, strip_redirections  # noqa: E402
 from workflow_steps import job_block, job_names, run_body, step_blocks, step_key  # noqa: E402
 import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES and WHOLE_TREE_SUITES
 import mutate_shared  # noqa: E402
+from shared_names import SETTINGS_REPO  # noqa: E402
 
 BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
@@ -81,9 +83,12 @@ CHECKED_BY = (
     (r"\.claude/layout-extras\.json", "layout probe"),
     (r"\.github/stamp\.json", "ci probe and merge tool"),
 )
-# The checks of CHECKED_BY that run only where a workflow step runs them: check -> the `uses:` values that do.
-STEP_CHECKS = {"zizmor": r"(^|/)actions/zizmor(@|$)|^zizmorcore/zizmor-action@",
-               "code-check": r"(^|/)actions/code-check(@|$)"}
+# The checks of CHECKED_BY that run only where a workflow step runs them: check -> the `uses:` values that do in any
+# repository. In claude-settings itself, `$/actions/<check>` does too.
+STEP_CHECKS = {check: r"^%s/actions/%s@[^@\s]+$" % (re.escape(SETTINGS_REPO), check) for check in ("zizmor", "code-check")}
+STEP_CHECKS["zizmor"] += r"|^zizmorcore/zizmor-action@"  # zizmor's own action
+CHANGE_EVENTS = {"pull_request", "push", "merge_group"}  # a workflow with none of these, and no caller, checks no change
+LOCAL_CALL = r"(?:\./|\$/)(%s)" % WORKFLOW_PATH  # a job's `uses:` of a reusable workflow of its own repository
 
 
 class Unread(Exception):
@@ -146,9 +151,26 @@ def select(root, command, path):
     return [line.strip() for line in output.splitlines() if line.strip()], None
 
 
+def swallowed(segments, ends, at):
+    """True when a `||` later in the list of segment `at` may turn its failure into success: any fallback other than
+    `false` or a non-zero `exit`."""
+    while ends[at] in ("|", "&&", "||"):
+        after = next((n for n in range(at + 1, len(segments)) if segments[n].strip()), None)
+        if after is None:
+            break
+        words = segment_tokens(strip_redirections(segments[after])) or []
+        if ends[at] == "||" and not (words[:1] == ["false"] or (words[:1] == ["exit"] and words[1:2] not in ([], ["0"]))):
+            return True
+        at = after
+    return False
+
+
 def runs_zizmor(script):
-    """True when a command of the shell text `script` is zizmor, by name or through `pipx run` or `uvx`."""
-    for segment in split_segments(strip_heredoc_bodies(script)):
+    """True when a command of the shell text `script` runs zizmor, by name or through `pipx run` or `uvx`, and its
+    failure fails the step. `--version` and `--help` run no audit."""
+    ends = []
+    segments = split_segments(strip_heredoc_bodies(script), ends)
+    for at, segment in enumerate(segments):
         words = segment_tokens(strip_redirections(segment)) or []
         start = resolve_command(words)
         if start is None:
@@ -158,26 +180,75 @@ def runs_zizmor(script):
             command, rest = "uvx", rest[1:]
         if command == "uvx":
             command = next((word for word in rest if not word.startswith("-")), "")
-        if re.split(r"[@=]", command)[0] == "zizmor":
+        if (re.split(r"[@=]", command)[0] == "zizmor" and not {"--version", "-V", "--help", "-h"} & set(rest)
+                and not swallowed(segments, ends, at)):
             return True
     return False
 
 
+def never_runs(condition):
+    """True when an `if:` value is the literal false."""
+    return unwrap(condition) == "false"
+
+
+def may_fail(value):
+    """True when a `continue-on-error:` value is not shown to be false."""
+    return unwrap(value) not in (None, "false")
+
+
+def running_jobs(text):
+    """The job blocks of a workflow that can run: no literal false `if:`, and no need of such a job unless the job's own
+    `if:` holds a status function that runs it anyway."""
+    blocks = {job: job_block(text, job) for job in job_names(text)}
+    off = {job for job, block in blocks.items() if never_runs(job_key(block, "if"))}
+    while True:
+        more = {job for job, block in blocks.items() if job not in off and off & set(needs_of(block) or [])
+                and not re.search(r"\b(?:always|cancelled|failure)\(\)", job_key(block, "if") or "")}
+        if not more:
+            return [block for job, block in blocks.items() if job not in off]
+        off |= more
+
+
+def is_settings_repo(root):
+    """True when the origin of the checkout at `root` is claude-settings, on any host."""
+    try:
+        url = mutate_shared._git(root, "remote", "get-url", "origin").strip().rstrip("/")
+    except ValueError:  # no origin
+        return False
+    url = url[:-4] if url.endswith(".git") else url
+    return "/".join(re.split(r"[/:\\]", url)[-2:]).lower() == SETTINGS_REPO.lower()
+
+
 def step_checks(root, tracked):
-    """The checks of STEP_CHECKS that a step of a tracked workflow runs. A workflow that cannot be read runs none."""
-    found = set()
+    """The checks of STEP_CHECKS that a step runs on a change: in a tracked workflow with a CHANGE_EVENTS trigger, or
+    one that such a workflow calls. A workflow that cannot be read runs none."""
+    from compliance_probes import ci_triggers, uncommented  # lazy: it reads this module's LINE_KINDS
+    texts, events = {}, {}
     for path in tracked:
         if not re.fullmatch(WORKFLOW_PATH, path):
             continue
         try:
             with open(os.path.join(root, path), encoding="utf-8") as handle:
-                text = handle.read()
+                texts[path] = handle.read()
         except (OSError, UnicodeError):
             continue
-        for job in job_names(text):
-            for step in step_blocks(steps_part(job_block(text, job))):
+        events[path] = set(ci_triggers("\n".join(uncommented(texts[path]))) or ())
+    own = is_settings_repo(root)
+    found = set()
+    live = [path for path in texts if events[path] & CHANGE_EVENTS]
+    for path in live:  # grows by the reusable workflows that a live job calls
+        for block in running_jobs(texts[path]):
+            if may_fail(job_key(block, "continue-on-error")):
+                continue
+            call = re.fullmatch(LOCAL_CALL, job_key(block, "uses") or "")
+            if call and "workflow_call" in events.get(call.group(1), ()) and call.group(1) not in live:
+                live.append(call.group(1))
+            for step in step_blocks(steps_part(block)):
+                if never_runs(step_key(step, "if")) or may_fail(step_key(step, "continue-on-error")):
+                    continue
                 uses, run = yaml_scalar(step_key(step, "uses") or ""), run_body(step) or ""
-                found.update(check for check, pattern in STEP_CHECKS.items() if re.search(pattern, uses))
+                found.update(check for check, pattern in STEP_CHECKS.items()
+                             if re.search(pattern, uses) or (own and uses == "$/actions/" + check))
                 if run == step_key(step, "run"):  # a one-line value: drop its quotes and YAML comment
                     run = yaml_scalar(run)
                 if runs_zizmor(run):
@@ -418,11 +489,11 @@ def report(args):
     locks = {part["lockfile"] for part in parts if part.get("lockfile")}
     locks |= {lock[:-len("-lock.json")] + ".json" for lock in locks
               if lock.rsplit("/", 1)[-1] == "package-lock.json"}
-    whole = [path for path, chosen in picks.items() if path in locks and chosen == every]
+    whole = [path for path, chosen in picks.items() if path in locks and path in held and chosen == every]
     out += ["no-rule: %s" % path for path, chosen in picks.items()
             if chosen is None and path in held and path not in failed_paths and path not in checked]
     out += ["shared: %s %d/%d" % (path, len(chosen), len(every)) for path, chosen in picks.items()
-            if chosen is not None and 2 * len(chosen) > len(every) and path not in whole]
+            if chosen is not None and 2 * len(chosen) > len(every) and path in held and path not in whole]
     out += ["checked-by: %s %s" % item for item in checked.items()]
     gone = sum(1 for path in picks if path not in held)
     if gone:
