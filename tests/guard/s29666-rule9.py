@@ -171,14 +171,15 @@ add("lane-one-topic: a start whose brief marker is past a preamble line is denie
     prompt=LANE_GRANT + "\nRead the brief file first.\nLane brief: icon-a. Topic: colors.", effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL, transcript=role_path("lane-start-listed"), env_path=LANE_START_PATH,
     carries="not the first line after the Grant line")
+# The Grant line also breaks lane-one-topic, which is judged first: the refusal lists lane-effort-pin after it.
 lane_add("lane-effort-pin: lane tag with a grant line that holds a template placeholder is denied", "deny",
     "lane-one-topic", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO,
     prompt="Grant: <owner words>, <time>\nDo the task in the brief file.", effort=LANE_EFFORT_FIELD,
-    model="sonnet", source_url=LANE_SOURCE_URL)
+    model="sonnet", source_url=LANE_SOURCE_URL, carries="lane-effort-pin: ")
 lane_add("lane-effort-pin: lane tag with a grant line that is only a comma is denied", "deny",
     "lane-one-topic", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO,
     prompt="Grant: ,\nDo the task in the brief file.", effort=LANE_EFFORT_FIELD,
-    model="sonnet", source_url=LANE_SOURCE_URL)
+    model="sonnet", source_url=LANE_SOURCE_URL, carries="lane-effort-pin: ")
 # A brief line with no Topic names nothing to hold the lane to. The refusal must not steer to create_session, because
 # this call is the start.
 add("lane-one-topic: a start whose brief line names no Topic is denied", "deny", "lane-one-topic", tool=LANE_TOOL,
