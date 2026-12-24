@@ -157,8 +157,9 @@ def own_record_and_created(transcript, own_id):
     return tags, parent, made
 
 
-def own_session_ccr(transcript, own_id):
-    """The whole `ccr` dict of the newest get_session result whose ccr.id is own_id. The branch and source fields
+def own_session_ccr(transcript, own_id, made=None):
+    """The whole `ccr` dict of the newest get_session result whose ccr.id is own_id, one with no tags field included.
+    With a `made` dict, the same read also fills it as created_sessions does. The branch and source fields
     of the record are read from it (lane-closes-after-records). With no such result, the newest desktop record of
     own_id: a bare object with no `ccr` and `sessionId` equal to own_id, whole. Else None. A desktop record feeds
     no tag reader: own_session_read never returns it.
@@ -170,20 +171,21 @@ def own_session_ccr(transcript, own_id):
     if not isinstance(transcript, (str, os.PathLike)):
         return None
     try:
-        return _scan(transcript, own_id, False)[3]
+        return _scan(transcript, own_id, False, made)[3]
     except (OSError, TypeError, ValueError, RecursionError):
         return None
 
 
 def _brief_start_tags(call_input):
     """The tags a create_session call with a brief line holds as a made session: its own tags, a cs-step tag for the step
-    of its brief line when it has no cs-step tag (a start's tag names the step when both are there), and a cs-repo tag for
-    the repo its source_url names when it has no cs-repo tag. None when the call has no brief line, so a call that never
-    named one is recorded as before. Only created_sessions reads it: the call's own record keeps the call's tags.
+    of its brief line when it has no cs-step tag (a start's tag names the step when both are there), a cs-topic tag for that
+    line's Topic when it has no cs-topic tag, and a cs-repo tag for the repo its source_url names when it has no cs-repo tag. None when the call has no brief line, so a call that never
+    named one is recorded as before. Only the made sessions of _scan hold it: the call's own record keeps the call's tags.
     The import is here, not at the top: hooks/stall_watch.py imports this module with no guard and must run with
     shared_names.py missing or stale (hooks/test_stall_watch_stop.py N4a, N4b); without it no brief line is read."""
     try:
-        from shared_names import REPO_TAG, STEP_TAG, lane_brief_step, lane_source_repo, lane_tags
+        from shared_names import (LANE_BRIEF_LINE, REPO_TAG, STEP_TAG, TOPIC_TAG, lane_brief_first_line,
+                                  lane_brief_step, lane_source_repo, lane_tags)
     except ImportError:
         return None
     step = lane_brief_step(call_input) if isinstance(call_input, dict) else ""
@@ -192,6 +194,9 @@ def _brief_start_tags(call_input):
     tags = [str(t) for t in lane_tags(call_input)]
     if not any(t.startswith(STEP_TAG) for t in tags):
         tags.append(STEP_TAG + step)
+    topic = LANE_BRIEF_LINE.match(lane_brief_first_line(call_input)).group("topic")
+    if topic and not any(t.startswith(TOPIC_TAG) for t in tags):
+        tags.append(TOPIC_TAG + topic)
     repo = lane_source_repo(call_input)
     if repo and not any(t.startswith(REPO_TAG) for t in tags):
         tags.append(REPO_TAG + repo)
@@ -230,7 +235,7 @@ def _scan(transcript, own_id, created, made=None):
                     continue
                 if block.get("type") == "tool_use" and str(block.get("name", "")).endswith("get_session"):
                     uses.add(block.get("id"))
-                elif created and block.get("type") == "tool_use" and str(block.get("name", "")).endswith("create_session"):
+                elif (created or made is not None) and block.get("type") == "tool_use" and str(block.get("name", "")).endswith("create_session"):
                     given = block.get("input", {}).get("tags") if isinstance(block.get("input"), dict) else None
                     brief_tags = _brief_start_tags(block.get("input"))
                     if brief_tags is not None:
@@ -265,7 +270,7 @@ def _scan(transcript, own_id, created, made=None):
                         made_id = _created_session_id(body, block.get("is_error") is True)
                         if made is not None and made_id:
                             made[made_id] = briefed.get(block.get("tool_use_id")) or creates[block.get("tool_use_id")][0]
-                        if made_id == own_id and block.get("tool_use_id") in creates:
+                        if created and made_id == own_id and block.get("tool_use_id") in creates:
                             (newest, parent), tagged_after, newest_ccr = creates[block.get("tool_use_id")], False, None
                         continue
                     if not isinstance(body, str):
@@ -280,6 +285,8 @@ def _scan(transcript, own_id, created, made=None):
                             newest, tagged_after, newest_ccr = ccr["tags"], False, ccr
                             found = ccr.get("parent_session_id")
                             parent = found if isinstance(found, str) and found else None
+                        elif ccr["id"] == own_id and "tags" not in ccr:
+                            newest_ccr = ccr  # a cloud record with no tags field: a record, but no tag reading
                     except (ValueError, KeyError, TypeError):
                         continue
     return newest, tagged_after, parent, newest_ccr if newest_ccr is not None else newest_desktop

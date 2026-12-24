@@ -4295,8 +4295,23 @@ ARCHIVE_OPEN_REASON = (
     "that pull request merges or is closed as replaced, then retry. (decision session-tiers, a lane closes only after its records pull request has landed)"
 )
 ARCHIVE_TAGS_REASON = (
-    "the target's record is a lane with no cs-step tag or no cs-repo tag, so the guard cannot find its "
-    "records pull request. Fix the lane's tags, run get_session on each target in one message, then archive them in the next message. " + ARCHIVE_CITE
+    "the target's record is a lane with no cs-step tag or no cs-repo tag, and no step lease of this checkout's origin names "
+    "it, so the guard cannot find its records pull request. Add the missing tag, run get_session on each target in one "
+    "message, then archive them in the next message. " + ARCHIVE_CITE
+)
+ARCHIVE_NO_BRANCH_REASON = (
+    "the target's record names no branch (external_metadata.current_branches is missing or empty), so the guard cannot tell "
+    "whether closing it strands work. Run get_session on each target in one message, then archive them in the next message. "
+    "If the record still names none, only the owner can lift this. " + ARCHIVE_CITE
+)
+ARCHIVE_NO_REPO_REASON = (
+    "no repo is known for the target: no step lease names it, this transcript holds no start call for it, and its record "
+    "names no GitHub repo, so the guard cannot read its branches. Run get_session on each target in one message, then "
+    "archive them in the next message. If the record still names none, only the owner can lift this. " + ARCHIVE_CITE
+)
+ARCHIVE_BRANCH_OPEN_REASON = (
+    "a pull request on a branch that the target's record names is still open, so closing the session now can strand that "
+    "work. Wait until that pull request merges or is closed as replaced, then retry. " + ARCHIVE_CITE
 )
 # A template: {remedy} is archive_read_remedy's wording.
 ARCHIVE_READ_REASON = (
@@ -4522,28 +4537,33 @@ def _covered(module, host, branch: str, tip, rows, pool) -> bool:
     return False
 
 
+def _named_branches(ccr):
+    """The non-null values of the record's external_metadata.current_branches. A record with no branch field, an empty
+    list or map, or only null values names none. A branch field that is not a map, and a value that is neither null nor a
+    string, are shapes the read does not know, so they raise."""
+    meta = ccr.get("external_metadata")
+    named = meta.get("current_branches") if isinstance(meta, dict) else None
+    if named is None or named == []:
+        named = {}
+    if not isinstance(named, dict):
+        raise RuntimeError("current_branches is not a map")
+    if any(b is not None and not isinstance(b, str) for b in named.values()):
+        raise RuntimeError("a current_branches value is not a string")
+    return [b for b in named.values() if b]
+
+
 def _stranded_branch(module, ccrs, tag_repos, slugs, open_rows) -> bool:
     """True when a branch of the lane is ahead of its repo's default branch (compare status ahead or diverged) and no
-    pull request covers it (_covered). The branches are the non-null values of each record's
-    external_metadata.current_branches, and, in each repo, the branches under a slug form (`<slug>`, `lane/<slug>`,
-    and their `-*` variants) that the records do not name, read from git/matching-refs/heads/<form>. A record with no
-    branch field, an empty list or map, or only null values names none. A branch field that is not a map, and a
-    value that is neither null nor a string, are shapes the read does not know, so they raise. A 404 on the compare
+    pull request covers it (_covered). The branches are those each record names
+    (_named_branches), and, in each repo, the branches under a slug form (`<slug>`, `lane/<slug>`,
+    and their `-*` variants) that the records do not name, read from git/matching-refs/heads/<form>. A 404 on the compare
     means the branch is not in that repo, so it is skipped in that repo. Any other failed read raises, and
     archive_hit refuses on it, naming the repo whose read failed (_ArchiveReadFailed). The caller holds one shared deadline over all the reads here (a nested
     shared_deadline would reset it). `open_rows` is each repo's open pull request list, already read. Every pull
     request read of a repo is judged together, so a replacement on another branch of the lane is in hand."""
     branches, repos = [], list(tag_repos)
     for ccr in ccrs:
-        meta = ccr.get("external_metadata")
-        named = meta.get("current_branches") if isinstance(meta, dict) else None
-        if named is None or named == []:
-            named = {}
-        if not isinstance(named, dict):
-            raise RuntimeError("current_branches is not a map")
-        if any(b is not None and not isinstance(b, str) for b in named.values()):
-            raise RuntimeError("a current_branches value is not a string")
-        branches += [b for b in named.values() if b]
+        branches += _named_branches(ccr)
         repos += [r for r in _branch_repos(ccr, tag_repos) if r not in repos]
     branches = list(dict.fromkeys(branches))
     defaults = {}
@@ -4596,18 +4616,19 @@ def _archive_transcripts(transcript: str, agent_id):
 
 
 def _archive_records(transcript: str, target, agent_id):
-    """The `ccr`, or the bare desktop record, of the target's newest get_session record in each transcript of
-    _archive_transcripts, None where one holds none.Each transcript is read once, and the tags and the branch read both come from that read. An agent file
+    """(ccrs, made): the `ccr`, or the bare desktop record, of the target's newest get_session record in each transcript of
+    _archive_transcripts, None where one holds none, and the sessions their start calls made (own_session.created_sessions).
+    Each transcript is read once, and the tags, the branch read and the start calls all come from that read. An agent file
     that does not exist holds no record; one that exists and cannot be read as a file (a folder, no read access)
     raises, because own_session_ccr reads it as no record. cost: one transcript read per transcript, no file written,
     no gh call."""
-    ccrs = []
+    ccrs, made = [], {}
     for path in _archive_transcripts(transcript, agent_id):
-        ccr = own_session.own_session_ccr(path, target)
+        ccr = own_session.own_session_ccr(path, target, made)
         if ccr is None and os.path.lexists(path) and not (os.path.isfile(path) and os.access(path, os.R_OK)):
             raise OSError("the transcript is not a readable file: " + path)
         ccrs.append(ccr)
-    return ccrs
+    return ccrs, made
 
 
 def _archive_tags(ccrs):
@@ -4649,14 +4670,14 @@ def _desktop_branch_landed(record) -> bool:
     return git_reads.branch_is_ancestor(where, "refs/remotes/origin/main", "refs/heads/" + branch) is True
 
 
-def _desktop_archive_hit(records):
+def _desktop_archive_hit(records, leased=False):
     """(matched, reason) when a desktop record of the target must stop its archive, else None. A record with a
-    parentSessionId is a lane; any other passes. A lane passes when its prState is MERGED or CLOSED. Any other
+    parentSessionId is a lane, and with `leased` (a live step lease names the target) each record is; any other passes. A lane passes when its prState is MERGED or CLOSED. Any other
     prState, or a prNumber with no state, is refused as open. With no pull request, a lane with a branch is
     refused unless that branch is in the local origin/main (_desktop_branch_landed), and one with no branch passes. Each
     record is judged, so any refusal wins."""
     for record in records:
-        if record.get("parentSessionId") in (None, ""):
+        if not leased and record.get("parentSessionId") in (None, ""):
             continue
         state = record.get("prState")
         if state in ARCHIVE_DESKTOP_DONE_STATES:
@@ -4675,10 +4696,10 @@ def _target_step_leases(root, target):
     return {name: record for name, record in found.items() if own_session.record_send_id(record.fields) == target}
 
 
-def _archive_lease_lanes(target, cwd):
-    """([(slug, repo)], unread) for the live step leases of this checkout's origin whose send id (own_session.record_send_id) is
-    `target`: the lanes that the target's own tags may not name. `unread` is True when the leases cannot be read, or one that names
-    the target holds no usable repo. No checkout or origin (_lease_checkout) gives ([], False): the tags decide. Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, all inside lease.READ_BUDGET_S."""
+def _lease_work(target, cwd):
+    """([(step, repo, topic)], unread) for the live step leases of this checkout's origin whose send id (own_session.record_send_id) is
+    `target`: the lanes that the target's own tags may not name. `topic` is "" when the lease holds none. `unread` is True when the leases cannot be read, or one that names
+    the target holds no usable repo. No checkout or origin (_lease_checkout) gives ([], False). Cost: one `ls-remote`, and for a lease record new to this process one fetch and one log, all inside lease.READ_BUDGET_S."""
     prefix = step_lease_name("")
     try:
         root, _repo = _lease_checkout(cwd)
@@ -4689,26 +4710,42 @@ def _archive_lease_lanes(target, cwd):
             repo = origin_slug(record.fields.get("repo", ""))
             if not repo or not _REPO_NAME.fullmatch(repo):
                 raise ValueError("the lease names no repo")
-            lanes.append((name[len(prefix):], repo))
+            lanes.append((name[len(prefix):], repo, record.fields.get("topic", "")))
     except (Exception, SystemExit):
         return [], True
     return lanes, False
 
 
+def _target_work(target, made, cwd):
+    """([(step, repo, topic)], unread): what `target` works on, the one reader of it for a record with no tags. From its
+    live step leases (_lease_work), else from this transcript's start call of it (`made`, own_session.created_sessions).
+    A repo or topic the source does not name is "". An unread lease reads no start call."""
+    work, unread = _lease_work(target, cwd)
+    if work or unread:
+        return work, unread
+    tags = made.get(target, [])
+    repos = _tag_values(tags, ARCHIVE_REPO_PREFIX) or [""]
+    topic = next(iter(_tag_values(tags, TOPIC_TAG_PREFIX)), "")
+    return [(step, repo, topic) for step in _tag_values(tags, ARCHIVE_STEP_PREFIX) for repo in repos], False
+
+
 def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str = ""):
-    """Return (matched, reason) when this archive call must be refused, else None. A target whose newest
-    get_session record in this session's transcript, or for an agent's call (`agent_id`, checked by the caller
-    against guard.AGENT_ID) in the agent's own transcript too, has no cs-build:lane tag passes, unless a live step lease
-    of `cwd`'s origin names it (_archive_lease_lanes): then it is a lane on that lease's step and repo, beside any tags. A
-    lane in either record is a lane. A lane is refused while any open pull request of its cs-repo has a head ref in
-    lane_head_refs of its cs-step slug, except an open draft whose head commit is already in its base (compare:
-    behind or identical). A lane is also refused while a branch of it (the records' current_branches, and the
-    repos' branches under its slug forms) is ahead of the repo's default branch with no covering pull request
-    (_stranded_branch). Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails
-    open. A failed open-list read (the list and the draft compares), a failed branch read and a failed lease read each refuse
-    with their own reason. All the gh reads share one MERGE_READ_TIMEOUT.
-    On the desktop tool, a target with no tagged record is judged by its desktop record alone
-    (_desktop_archive_hit), with no gh read."""
+    """Return (matched, reason) when this archive call must be refused, else None. The target's newest get_session
+    record is read in this session's transcript and, for an agent's call (`agent_id`, checked by the caller against
+    guard.AGENT_ID), in the agent's own transcript too.
+    A record with tags: a target with no cs-build:lane tag passes, unless a live step lease of `cwd`'s origin names it
+    (_lease_work): then it is a lane on that lease's step and repo, beside any tags. A lane in either record is a lane.
+    A record with no tags field is judged by its work, a lane or not: its step and repo (_target_work), and each branch
+    it names. It is refused when it names no branch, when no repo is known (_branch_repos too), and when a named branch
+    has an open pull request.
+    Either way the target is refused while any open pull request of its repo has a head ref in lane_head_refs of a step
+    of its, except an open draft whose head commit is already in its base (compare: behind or identical), and while a
+    branch of it (the records' current_branches, and the repos' branches under its slug forms) is ahead of the repo's
+    default branch with no covering pull request (_stranded_branch). Fails closed: any error in the reads is a refusal,
+    because the guard-wide crash path fails open. A failed open-list read (the list and the draft compares), a failed
+    branch read and a failed lease read each refuse with their own reason. All the gh reads share one MERGE_READ_TIMEOUT.
+    On the desktop tool, desktop records with no tagged record are judged by _desktop_archive_hit; when a live step
+    lease names the target, it is a lane there too, and the reads above run on the lease's step and repo."""
     if tool not in ARCHIVE_TOOLS:
         return None
     target = tool_input.get("session_id") if isinstance(tool_input, dict) else None
@@ -4723,28 +4760,35 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
             target = None
         if not target:
             return "archive of self with no resolvable own session", ARCHIVE_SELF_REASON
-    try:  # cost: one read of each transcript per archive call (two for an agent's call), for the tags and the branches
-        ccrs = _archive_records(transcript, target, agent_id) if transcript and isinstance(target, str) and target else []
+    try:  # cost: one read of each transcript per archive call (two for an agent's call)
+        ccrs, made = _archive_records(transcript, target, agent_id) if transcript and isinstance(target, str) and target else ([], {})
     except Exception:
-        ccrs = []
-    tags = _archive_tags(ccrs)
-    if tags is None and tool == ARCHIVE_DESKTOP_TOOL:
-        records = [c for c in ccrs if isinstance(c, dict) and "sessionId" in c]
-        if records:
-            return _desktop_archive_hit(records)
-    if tags is None:
+        ccrs, made = [], {}
+    records = [c for c in ccrs if isinstance(c, dict)]
+    if not records:
         return "archive with no record of the target", ARCHIVE_NO_RECORD_REASON
-    leased, unread = _archive_lease_lanes(target, cwd)  # a live step lease names the target a lane, whatever its tags say
+    tags = _archive_tags(records)
+    desk = [c for c in records if "sessionId" in c] if tags is None and tool == ARCHIVE_DESKTOP_TOOL else []
+    # A tagged record and a desktop record take no start call; a live step lease names each a lane.
+    work, unread = _lease_work(target, cwd) if tags is not None or desk else _target_work(target, made, cwd)
+    if desk:
+        hit = _desktop_archive_hit(desk, bool(work))
+        if hit:
+            return hit
     if unread:
         return "archive with an unreadable step lease", ARCHIVE_LEASE_READ_REASON
-    if ARCHIVE_LANE_TAG not in tags and not leased:
+    if desk and len(desk) == len(records) and not work:
         return None
-    slugs = [str(t)[len(ARCHIVE_STEP_PREFIX):].strip() for t in tags if str(t).startswith(ARCHIVE_STEP_PREFIX)]
-    repos = [str(t)[len(ARCHIVE_REPO_PREFIX):].strip() for t in tags if str(t).startswith(ARCHIVE_REPO_PREFIX)]
-    slugs, repos = list(dict.fromkeys(x for x in slugs + [s for s, _ in leased] if x)), list(dict.fromkeys(x for x in repos + [r for _, r in leased] if x))
-    if not slugs or not repos or not all(_REPO_NAME.fullmatch(r) for r in repos):
+    if tags is not None and ARCHIVE_LANE_TAG not in tags and not work:
+        return None
+    slugs = [str(t)[len(ARCHIVE_STEP_PREFIX):].strip() for t in tags or () if str(t).startswith(ARCHIVE_STEP_PREFIX)]
+    repos = [str(t)[len(ARCHIVE_REPO_PREFIX):].strip() for t in tags or () if str(t).startswith(ARCHIVE_REPO_PREFIX)]
+    slugs = list(dict.fromkeys(x for x in slugs + [w[0] for w in work] if x))
+    repos = list(dict.fromkeys(x for x in repos + [w[1] for w in work] if x))
+    if tags is not None and (not slugs or not repos or not all(_REPO_NAME.fullmatch(r) for r in repos)):
         return "archive of a lane with no step or repo tag", ARCHIVE_TAGS_REASON
-    lanes = [c for c in ccrs if isinstance(c, dict) and isinstance(c.get("tags"), list) and ARCHIVE_LANE_TAG in c["tags"]]
+    judge_record = tags is None and len(desk) < len(records)  # a desktop record names its branch another way
+    named = []
     reading_branches = False  # picks the reason a failed read refuses with
     reading = None  # the repo whose read is under way, the one an unreadable read's remedy may name
     module = None
@@ -4754,6 +4798,16 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
         # repo x branch, and one pulls read per branch that is ahead. A branch under a slug form adds one pulls read, and
         # one compare read when no open pull request covers it. A branch with a pull request adds one tip read, and a
         # closed unmerged one adds one compare read per distinct open or merged head among the rows already read.
+        if judge_record:
+            reading_branches = True
+            for record in records:
+                named += [b for b in _named_branches(record) if b not in named]
+                repos = _branch_repos(record, repos)
+            reading_branches = False
+            if not repos or not all(_REPO_NAME.fullmatch(r) for r in repos):
+                if not named:
+                    return "archive of a record that names no branch", ARCHIVE_NO_BRANCH_REASON
+                return "archive with no known repo", ARCHIVE_NO_REPO_REASON
         module = merge_module()
         if module is None:
             raise RuntimeError("the merge tool could not be loaded")
@@ -4765,12 +4819,18 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
                 for row in rows:
                     ref = str(row["head"]["ref"])
                     slug = next((s for s in slugs if ref in lane_head_refs(s)), None)
-                    if slug and row.get("draft") is True and _head_landed(module, repo, row):
+                    if not slug and ref not in named:
                         continue
+                    if row.get("draft") is True and _head_landed(module, repo, row):
+                        continue
+                    number = str(row.get("number", "?"))
                     if slug:
-                        return "archive of lane " + slug + " with open pull request " + str(row.get("number", "?")), ARCHIVE_OPEN_REASON
+                        return "archive of lane " + slug + " with open pull request " + number, ARCHIVE_OPEN_REASON
+                    return "archive with open pull request " + number + " on a named branch", ARCHIVE_BRANCH_OPEN_REASON
+            if judge_record and not named:
+                return "archive of a record that names no branch", ARCHIVE_NO_BRANCH_REASON
             reading_branches, reading = True, None
-            stranded = _stranded_branch(module, lanes, repos, slugs, open_rows)
+            stranded = _stranded_branch(module, records, repos, slugs, open_rows)
     except (Exception, SystemExit) as exc:
         if isinstance(exc, _ArchiveReadFailed):
             reading = exc.repo
