@@ -11066,12 +11066,13 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         commit of its own that is not on main, on local branch `wt-<name>` or (DETACH) on no
         branch. STATE: "pushed" is that commit pushed with `push origin HEAD:lane-<name>`, so a
         local branch has no upstream; "local" is never pushed; "ahead" is
-        pushed, then one more local commit."""
+        pushed, then one more local commit; "merged" adds no commit, so HEAD is in main."""
         path = path or os.path.join(self.repo, ".claude", "worktrees", "agent-" + name)
         branch = None if detach else "wt-" + name
         made = run_vcs(self.repo, "worktree", "add", "-q", path, *(["--detach"] if detach else ["-b", branch]))
         require(made.returncode == 0, "worktree add %r failed: %s" % (path, made.stderr.strip()))
-        self.commit(path, name + ".txt")
+        if state != "merged":
+            self.commit(path, name + ".txt")
         if state in ("pushed", "ahead"):
             lane = "lane-" + name
             pushed = run_vcs(path, "push", "-q", "origin", "HEAD:refs/heads/" + lane)
@@ -11624,9 +11625,12 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         write_session("fast-pushed-live", os.getpid(), this_process_start_ms(), live)
         self.addCleanup(os.remove, os.path.join(CFG, "sessions", "fast-pushed-live.json"))
         write(os.path.join(dirty, "new.txt"), "uncommitted\n")
+        # Its HEAD is in main, so the fast sweep judges it: only the no-push rule keeps its dirty file.
+        merged_dirty = self.agent("fk-merged", "merged")
+        write(os.path.join(merged_dirty, "new.txt"), "uncommitted\n")
         out = self.run_sweep(5, flags=self.FAST)
         self.assertRemoved(ctl, out, branch_cut=False)
-        for tree in (locked, live, dirty):
+        for tree in (locked, live, dirty, merged_dirty):
             self.assertKept(tree, out)
         self.assertEqual(self.archive_refs(self.repo), [], "a fast run pushed an archive")
 
