@@ -1710,6 +1710,11 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_red_run.py ')) }}
         run: python3 lint/test_check_red_run.py
 
+      - name: Branch sweep fixture suite
+        background: true
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_branch_sweep.py ')) }}
+        run: python3 lint/test_branch_sweep.py
+
       - name: Record slug fixture suite
         background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_record_slugs.py ')) }}
