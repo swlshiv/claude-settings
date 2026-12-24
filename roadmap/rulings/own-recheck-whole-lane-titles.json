@@ -1,0 +1,12 @@
+{
+ "id": "own-recheck-whole-lane-titles",
+ "at": "2026-12-23T20:18:00-06:00",
+ "title": "A turn end rechecks the whole lane title, not only the code",
+ "ruling": "Owner, 20:18 CST Dec 23, typed in the title lane's chat (relayed), on page card 1322: \"dont only that the whole titles of lanes as discussed which were to be relabeled to show what sessions are actually doing (so not just prefixes) never seem to be getting relabeled\" then \"not only that*\". The lane reads it as yes to the recheck, widened from the title code to the whole title. It is building it.",
+ "quote": "dont only that the whole titles of lanes as discussed which were to be relabeled to show what sessions are actually doing (so not just prefixes) never seem to be getting relabeled\" then \"not only that*",
+ "source": "Message from lane local_7a4d653e-f6ce-4be4-a8b3-a0b9d17544a1 to triage, 20:21 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "sessions-retitle-as-work-moves"
+}
