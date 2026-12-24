@@ -1,0 +1,1 @@
+- wrap-filed-comment-stale: In skills/waiting-page/tests/page.test.mjs, the comment above `WRAP_FILED` says the home label of an opened answer stays on one line with an ellipsis. Since #5676, the small page faults, it wraps. Source: fix check of #5676. Seen: 2026-12-24 x1

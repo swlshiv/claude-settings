@@ -146,6 +146,9 @@ if [ -n "$files" ]; then
       # The test-run signing opt-out helper: suites in every job import it.
       lint/_test_git.py|lint/_test_git.sh|lint/_test_git.mjs) on="$on $ALL " ;;
       bin/ci-job) on="$on code " ;;
+      # The forked-child harness that both lint/test_ios_ship.sh and lint/test_sim_test.sh source, so it takes the flags of both suites
+      # (one line: the two arms below set the same ones).
+      lint/_test_forked.sh) on="$on $S code " ;;
       # bin/ios-ship: macOS only. Its suite runs in the shell-macos job under /bin/bash 3.2 and in shell-macos-2 under bash on PATH.
       bin/ios-ship|lint/test_ios_ship.sh) on="$on $S code " ;;
       # bin/sim-test: the script is macOS only, like bin/ios-ship, but its suite fakes every macOS tool. The suite runs in the shell-macos and
