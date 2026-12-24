@@ -3,8 +3,8 @@ roster: the live hat leases of the repo (refs/remotes/origin/lease/<hat>, decisi
 transcript's list_sessions, get_session and create_session results show, and the senders of the messages it
 received (decision brief-ids-in-roster).
 
-hooks/guard_merge.py (merge role, archive proofs) and lint/report_guard.py (lane or
-owner-facing pick guard) both read it. It is its own small module so the Stop hook can import it
+hooks/guard_merge.py (merge role, archive proofs) and lint/report_guard.py (the parent
+address of its turn bounds and its consult and pick checks) both read it. It is its own small module so the Stop hook can import it
 without loading the whole guard.
 Cost: one transcript read per call, no file written. An agent's own record is a second file read, by the
 caller, through agent_transcript_path.
@@ -167,17 +167,15 @@ def move_tags(tags, call_input):
             op(tag_name(t) for t in given)
 
 
-def own_session_read(transcript, own_id, created=False):
+def own_session_read(transcript, own_id):
     """(tags, tagged_after, parent): the tags and parent_session_id of the newest get_session result
     whose ccr.id is own_id, else None for each, and whether a set_session_tags call follows that
-    result. With `created`, a create_session call whose result names own_id is a record too: its tags
-    are the call's input.tags, its parent is None unless the input names parent_session_id. The newest
-    record of either kind decides. Without it, only get_session counts."""
-    return _scan(transcript, own_id, created)[:3]
+    result. Only get_session counts."""
+    return _scan(transcript, own_id, False)[:3]
 
 
 def own_record_and_created(transcript, own_id):
-    """(tags, parent, made): the own record of own_session_read with `created` on, and made, the {session id: tags} of
+    """(tags, parent, made): the own record of own_session_read, a create_session call whose result names own_id counting too, and made, the {session id: (step, repo, topic)} of
     the sessions the transcript's create_session calls started and no archive_session call archived (created_sessions).
     One read of the transcript serves both."""
     made = {}
@@ -204,38 +202,26 @@ def own_session_ccr(transcript, own_id, made=None, under=None):
         return None
 
 
-def _brief_start_tags(call_input):
-    """The tags a create_session call with a brief line holds as a made session: its own tags, a cs-step tag for the step
-    of its brief line when it has no cs-step tag (a start's tag names the step when both are there), a cs-topic tag for that
-    line's Topic when it has no cs-topic tag, and a cs-repo tag for the repo its source_url names when it has no cs-repo tag. None when the call has no brief line, so a call that never
-    named one is recorded as before. Only the made sessions of _scan hold it: the call's own record keeps the call's tags.
+def _start_work(call_input):
+    """(step, repo, topic) of a create_session call: the step and Topic of its brief line (lane_brief_first_line) and the
+    repo its source_url names, lower case, "" for what it does not name. Tags are not read.
     The import is here, not at the top: hooks/stall_watch.py imports this module with no guard and must run with
-    shared_names.py missing or stale (hooks/test_stall_watch_stop.py N4a, N4b); without it no brief line is read."""
+    shared_names.py missing or stale (hooks/test_stall_watch_stop.py N4a, N4b); without it nothing is read."""
     try:
-        from shared_names import (LANE_BRIEF_LINE, REPO_TAG, STEP_TAG, TOPIC_TAG, lane_brief_first_line,
-                                  lane_brief_step, lane_source_repo, lane_tags)
+        from shared_names import LANE_BRIEF_LINE, lane_brief_first_line, lane_source_repo
     except ImportError:
-        return None
-    step = lane_brief_step(call_input) if isinstance(call_input, dict) else ""
-    if not step:
-        return None
-    tags = [str(t) for t in lane_tags(call_input)]
-    if not any(t.startswith(STEP_TAG) for t in tags):
-        tags.append(STEP_TAG + step)
-    topic = LANE_BRIEF_LINE.match(lane_brief_first_line(call_input)).group("topic")
-    if topic and not any(t.startswith(TOPIC_TAG) for t in tags):
-        tags.append(TOPIC_TAG + topic)
-    repo = lane_source_repo(call_input)
-    if repo and not any(t.startswith(REPO_TAG) for t in tags):
-        tags.append(REPO_TAG + repo)
-    return tags
+        return "", "", ""
+    if not isinstance(call_input, dict):
+        return "", "", ""
+    found = LANE_BRIEF_LINE.match(lane_brief_first_line(call_input))
+    step, topic = (found.group("step"), found.group("topic")) if found else ("", "")
+    return step.lower(), lane_source_repo(call_input).lower(), (topic or "").lower()
 
 
 def created_sessions(transcript):
-    """{session id: tags} of the sessions the create_session calls of a transcript started, minus each one an
+    """{session id: (step, repo, topic)} of the sessions the create_session calls of a transcript started, minus each one an
     archive_session call archived after its create: its result is there and is no error (an unarchive_session call after that restores it). A create whose
-    result names no session started none. A create with a brief line holds the tags of _brief_start_tags, so a start
-    with no tags is known by its step and repo. Cost: one read of the transcript; no file written, no process."""
+    result names no session started none. The values are _start_work of the call. Cost: one read of the transcript; no file written, no process."""
     made = {}
     _scan(transcript, None, True, made)
     return made
@@ -249,8 +235,8 @@ def _scan(transcript, own_id, created, made=None, under=None):
     bare = None  # a record with no tags field that follows newest_ccr
     newest_desktop = None
     creates = {}  # tool_use id -> (tags, parent) a create_session call set
-    briefed = {}  # tool_use id -> the made session's tags, for a create_session call with a brief line (_brief_start_tags)
-    archived = {}  # session id -> tags of a created session an archive_session call archived, for an unarchive
+    started = {}  # tool_use id -> (step, repo, topic) of each create_session call (_start_work)
+    archived = {}  # session id -> work of a created session an archive_session call archived, for an unarchive
     archives = {}  # tool_use id -> the session id an archive_session call names
     with open(transcript, encoding="utf-8") as handle:
         for line in handle:
@@ -267,9 +253,7 @@ def _scan(transcript, own_id, created, made=None, under=None):
                     uses.add(block.get("id"))
                 elif (created or made is not None) and block.get("type") == "tool_use" and str(block.get("name", "")).endswith("create_session"):
                     given = block.get("input", {}).get("tags") if isinstance(block.get("input"), dict) else None
-                    brief_tags = _brief_start_tags(block.get("input"))
-                    if brief_tags is not None:
-                        briefed[block.get("id")] = brief_tags
+                    started[block.get("id")] = _start_work(block.get("input"))
                     if isinstance(given, list):
                         named = block["input"].get("parent_session_id")
                         creates[block.get("id")] = ([str(t) for t in given], named if isinstance(named, str) and named else None)
@@ -291,15 +275,14 @@ def _scan(transcript, own_id, created, made=None, under=None):
                     ids = (block.get("input") or {}).get("session_ids") if isinstance(block.get("input"), dict) else None
                     if not isinstance(ids, list) or own_id in ids:
                         tagged_after = True
-                elif block.get("type") == "tool_result" and (block.get("tool_use_id") in uses or block.get("tool_use_id") in creates
-                                                                     or block.get("tool_use_id") in briefed):
+                elif block.get("type") == "tool_result" and (block.get("tool_use_id") in uses or block.get("tool_use_id") in started):
                     body = block.get("content")
                     if isinstance(body, list):
                         body = "".join(b.get("text", "") for b in body if isinstance(b, dict))
-                    if block.get("tool_use_id") in creates or block.get("tool_use_id") in briefed:
+                    if block.get("tool_use_id") in started:
                         made_id = _created_session_id(body, block.get("is_error") is True)
                         if made is not None and made_id:
-                            made[made_id] = briefed.get(block.get("tool_use_id")) or creates[block.get("tool_use_id")][0]
+                            made[made_id] = started[block.get("tool_use_id")]
                         if created and made_id == own_id and block.get("tool_use_id") in creates:
                             (newest, parent), tagged_after, newest_ccr = creates[block.get("tool_use_id")], False, None
                             bare = None
@@ -464,7 +447,7 @@ def lease_send_id(where, hat):
 
 def _listed_rows(parsed):
     """[(id, tags)] from one parsed get_session or list_sessions result: a record with an id, or a list of them under
-    `ccr.data`, `data` or `sessions`, or a bare list. A row with no string id or no list of tags is skipped."""
+    `ccr.data`, `data` or `sessions`, or a bare list. A row with no string id is skipped; one with no list of tags holds none."""
     if isinstance(parsed, dict):
         inner = parsed.get("ccr") if isinstance(parsed.get("ccr"), dict) else parsed
         if "id" in inner:
@@ -473,25 +456,17 @@ def _listed_rows(parsed):
             rows = next((inner[k] for k in ("data", "sessions") if isinstance(inner.get(k), list)), [])
     else:
         rows = parsed if isinstance(parsed, list) else []
-    return [(row["id"], [str(t) for t in row["tags"]]) for row in rows
-            if isinstance(row, dict) and isinstance(row.get("id"), str) and isinstance(row.get("tags"), list)]
+    return [(row["id"], [str(t) for t in row["tags"]] if isinstance(row.get("tags"), list) else []) for row in rows
+            if isinstance(row, dict) and isinstance(row.get("id"), str)]
 
 
 def _list_rows(body):
-    """(rows, has_more) of a list_sessions body: `{"ccr": {"data": [rows], "has_more": bool}}`, bare or in the
-    untrusted wrapper. Each row is (id, tags, archived). Raises ValueError, KeyError, TypeError or AttributeError when
-    the body is not that."""
-    ccr = _record_json(body)["ccr"]
-    rows, more = ccr["data"], ccr["has_more"]
-    if not isinstance(rows, list) or not isinstance(more, bool):
+    """[(id, archived)] of a list_sessions body: `{"ccr": {"data": [rows], "has_more": bool}}`, bare or in the
+    untrusted wrapper. Raises ValueError, KeyError, TypeError or AttributeError when the body is not that."""
+    rows = _record_json(body)["ccr"]["data"]
+    if not isinstance(rows, list) or not all(isinstance(row.get("id"), str) for row in rows):
         raise ValueError("not a list page")
-    found = []
-    for row in rows:
-        tags = row.get("tags") or []
-        if not isinstance(row.get("id"), str) or not isinstance(tags, list):
-            raise ValueError("not a session row")
-        found.append((row["id"], [str(t) for t in tags], "ARCHIVED" in str(row.get("session_status", "")).upper()))
-    return found, more
+    return [(row["id"], "ARCHIVED" in str(row.get("session_status", "")).upper()) for row in rows]
 
 
 def _peer_sender_ids(record):
@@ -538,39 +513,22 @@ def _transcript_blocks(transcript, senders=None):
 
 
 def list_sessions_read(transcript):
-    """(rows, whole) of the list_sessions reads in a transcript (rule lane-step-dup). `rows` maps each session id a read
-    showed to (tags, archived), the newest row deciding. `whole` is True when one chain of reads is the whole list: a
-    read with no cursor, then reads whose after_id is the previous page's last row id, the last with has_more false.
-    A tags, mine or before_id read lists only part of the sessions and breaks a chain, as does an after_id that is not
-    the previous page's last row id. A read whose text does not parse adds no rows and breaks the chain. A whole read
-    stays whole after later reads, because every session they show is a row here.
+    """{session id: archived} of the list_sessions reads in a transcript (rule lane-step-dup): every id a read showed, the
+    newest row deciding. A read whose text does not parse adds no rows.
     Cost: one read of the transcript; no file written, no process."""
-    rows, whole, chain = {}, False, None  # chain: the last row id of the newest page of an unbroken chain, else None
-    reads = {}  # tool_use id -> (after_id, partial) of a list_sessions call
+    rows, reads = {}, set()  # reads: the tool_use ids of list_sessions calls
     for block in _transcript_blocks(transcript):
-        given = block.get("input")
         if block.get("type") == "tool_use" and str(block.get("name", "")).endswith("list_sessions"):
-            partial = not isinstance(given, dict) or bool(given.get("before_id") or given.get("tags") or given.get("mine"))
-            after = given.get("after_id") if isinstance(given, dict) and not partial else None
-            reads[block.get("id")] = (after if isinstance(after, str) and after else None, partial)
+            reads.add(block.get("id"))
         elif block.get("type") == "tool_result" and block.get("tool_use_id") in reads:
             body = block.get("content")
             if isinstance(body, list):
                 body = "".join(b.get("text", "") for b in body if isinstance(b, dict))
             try:
-                page, more = _list_rows(body)
+                rows.update(_list_rows(body))
             except (ValueError, KeyError, TypeError, AttributeError):
-                chain = None
                 continue
-            for sid, tags, archived in page:
-                rows[sid] = (tags, archived)
-            after, partial = reads[block.get("tool_use_id")]
-            linked = not partial and (after is None or (chain is not None and after == chain))
-            if linked and not more:
-                whole, chain = True, None
-            else:
-                chain = page[-1][0] if linked and page else None
-    return rows, whole
+    return rows
 
 
 def _sessions_seen(transcript, senders):
@@ -581,10 +539,9 @@ def _sessions_seen(transcript, senders):
         if block.get("type") == "tool_use":
             for kind in ("list_sessions", "get_session", "create_session"):
                 if name.endswith(kind):
-                    given = block.get("input", {}).get("tags") if isinstance(block.get("input"), dict) else None
-                    kinds[block.get("id")] = (kind, given)
+                    kinds[block.get("id")] = kind
         elif block.get("type") == "tool_result" and block.get("tool_use_id") in kinds:
-            kind, given = kinds[block.get("tool_use_id")]
+            kind = kinds[block.get("tool_use_id")]
             body = block.get("content")
             if isinstance(body, list):
                 body = "".join(b.get("text", "") for b in body if isinstance(b, dict))
@@ -592,8 +549,8 @@ def _sessions_seen(transcript, senders):
                 continue
             if kind == "create_session":
                 created = _created_session_id(body, block.get("is_error") is True)
-                if created and isinstance(given, list):
-                    seen.append((created, [str(t) for t in given]))
+                if created:  # this session started it: it is known whatever repo it works in
+                    seen.append((created, None))
                 continue
             try:
                 seen += _listed_rows(_record_json(body))
@@ -604,8 +561,8 @@ def _sessions_seen(transcript, senders):
 
 def sessions_seen(transcript, senders=None):
     """[(id, tags)] for each session the transcript's get_session, list_sessions and create_session results show, each
-    sighting its own entry. A `senders` set gets the ids that sent this session a message, from the same read; any
-    other value collects none. A create_session result names the id and the call's input names the tags. A line or
+    sighting its own entry. A create's tags are None. A `senders` set gets the ids that sent this session a message, from the same read; any
+    other value collects none. A line or
     result that does not parse is skipped. The ids are data. Never raises, because the guard's checks must not crash on any
     input: a transcript it cannot read (no path, a missing file, a folder) is None, which is not the same as an empty list."""
     if not isinstance(transcript, (str, os.PathLike)):
