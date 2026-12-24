@@ -1,0 +1,12 @@
+{
+  "id": "compaction-record-version-claim-unbacked",
+  "title": "A record lists app version readings with no cited proof",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T02:48:54-06:00",
+  "why": "A reader cannot check what versions 2.1.337 to 2.1.355 were read to show.",
+  "note": "The merge check's prose judge on claude-settings#5626: docs/decisions/precompact-handoff.md:42 reports what binary versions 2.1.337, 2.1.346, 2.1.351 and 2.1.355 read for anchored facts and cites no file or text for it.",
+  "source": "The merge tool's output for claude-settings#5626, 02:45 CST Dec 24."
+}

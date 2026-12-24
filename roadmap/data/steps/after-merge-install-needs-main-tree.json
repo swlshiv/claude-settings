@@ -1,0 +1,12 @@
+{
+  "id": "after-merge-install-needs-main-tree",
+  "title": "The after-merge install step fails from a checkout without the script",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T02:48:54-06:00",
+  "why": "A merge run from the record checkout skips its install step.",
+  "note": "merge 5626 --confirm, run from the record branch checkout, gave 'bash: merge/install_from_main.sh: No such file or directory', exit 127. The merge landed. The command is a relative path, so it needs a checkout that holds the script.",
+  "source": "The merge tool's output for claude-settings#5626, 02:45 CST Dec 24."
+}
