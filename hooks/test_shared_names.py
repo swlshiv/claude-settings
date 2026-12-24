@@ -571,13 +571,11 @@ def case_guard_lane_tag_is_the_shared_object():
 
 
 def case_report_guard_lane_tag_is_the_shared_object():
-    """lint/report_guard.py holds LANE_TAG as shared_names.LANE_TAG, the one object. A literal copy of the same
-    string reads equal to it, so the case asks for identity."""
-    shared = _shared()
+    """lint/report_guard.py binds neither LANE_TAG nor CONSULTANT_TAG: it tells a lane by its branch, and reads no
+    session tag."""
     report_guard = importlib.import_module("report_guard")
-    got = getattr(report_guard, "LANE_TAG", None)
-    return got is shared.LANE_TAG, "report_guard.LANE_TAG=%r is shared_names.LANE_TAG: %s" % (
-        got, got is shared.LANE_TAG)
+    bound = [name for name in ("LANE_TAG", "CONSULTANT_TAG") if hasattr(report_guard, name)]
+    return not bound, "report_guard still binds %s" % ", ".join(bound)
 
 
 def case_guard_merge_binds_tag_prefixes_to_shared_names():
@@ -729,7 +727,7 @@ CASES = [
     ("(k2) build.py and the archive guard import lane_head_refs, with no copy of it or the lane/ prefix",
      case_one_home_for_lane_heads),
     ("(l) guard_load_brake.py holds LANE_TAG as shared_names' own object", case_guard_lane_tag_is_the_shared_object),
-    ("(l2) lint/report_guard.py holds LANE_TAG as shared_names' own object",
+    ("(l2) lint/report_guard.py binds no session tag",
      case_report_guard_lane_tag_is_the_shared_object),
     ("(l3) guard_merge binds ROLE_TAG_PREFIX and TOPIC_TAG_PREFIX to shared_names' tags, not literals",
      case_guard_merge_binds_tag_prefixes_to_shared_names),
