@@ -1002,6 +1002,8 @@ ARCH_NO_TAGS_LINES = {
     "arch-notags-start-branch": no_tags_lines(branches={"o/r": ARCH_COPY_BRANCH}, start_repo="o/r"),
     "arch-notags-lease": no_tags_lines(target=ARCH_LEASE_LANE),
     "arch-notags-desk": desk_call("d1", desk_record(DESK_LANE)),
+    "arch-notags-two-repos": no_tags_lines(branches={ARCH_REPO_SETTINGS: ARCH_BRANCH, ARCH_REPO_QMAX: ARCH_BRANCH}),
+    "arch-notags-start-main": no_tags_lines(branches={"o/r": "main"}, start_repo="o/r"),
     "arch-notags-default": no_tags_lines(branches={"": "main"}, sources=[ARCH_QMAX_SOURCE]),
     # A tagged lane record, then a newer record with no tags field that names only the default branch.
     "arch-notags-after-tagged": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_LANE_TAGS)
@@ -1064,6 +1066,21 @@ archive_refuse(ARCH_NO_TAGS + " that names only the default branch is refused",
                lacks=ARCH_NO_EVIDENCE_LACKS)
 archive_allow(ARCH_NO_TAGS + " whose named branch is gone from the remote after its pull request merged is allowed",
               role_path("arch-notags-branch"), fake_gh_path(ARCHINC_GONE_MERGED))
+# Each named branch is judged in the repo its key names: the same name held in another repo is no evidence for it.
+archive_refuse(ARCH_NO_TAGS + " whose branch name was never pushed to one of its two repos is refused",
+               role_path("arch-notags-two-repos"), fake_gh_path(ARCHINC_BEHIND), carries=("was never pushed to a repo",),
+               lacks=ARCH_NO_EVIDENCE_LACKS)
+archive_allow(ARCH_NO_TAGS + " whose branch name is contained in the default branch of both its repos is allowed",
+              role_path("arch-notags-two-repos"), fake_gh_path(ARCHINC_BEHIND_BOTH))
+archive_allow(ARCH_NO_TAGS + " whose named branch has an open draft already in its base is allowed",
+              role_path("arch-notags-copy"), fake_gh_path(ARCHNT_DRAFT))
+# A pull request whose head is the default branch is a fork's or a promotion's, not work on the named branch.
+archive_allow(ARCH_NO_TAGS + " naming main, started here, is allowed past an open pull request whose head is main",
+              role_path("arch-notags-start-main"), fake_gh_path(ARCHNT_MAINHEAD))
+# A desktop record has checks on the desktop tool only.
+archive_refuse("a desktop record sent through the cloud archive tool is refused",
+               role_path("arch-notags-desk"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=(ARCHIVE_TOOL,),
+               carries=("is a desktop record",), lacks=ARCHIVE_NO_RECORD_PIN)
 # A newer record with no tags field leaves the older tagged record's lane standing.
 archive_refuse("a lane stays a lane past a newer record with no tags field that names the default branch",
                role_path("arch-notags-after-tagged"), fake_gh_path(ARCHOPEN_LANE), carries=ARCHIVE_OPEN_PIN,
