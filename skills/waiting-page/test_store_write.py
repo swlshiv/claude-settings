@@ -995,6 +995,96 @@ class UndoCapture(MailSide):
         self.assertEqual(self.tip(), again, "the rerun committed again")
         self.assertEqual(self.doc("answers/item-0001"), held)
 
+    def page_undo_lands_before_the_move(self, mid):
+        """The page deletes the open mail `mid` as soon as the store push of its take lands."""
+        hook = os.path.join(self.bare, "hooks", "post-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write('#!/bin/sh\ngit --git-dir="%s" update-ref %s %s %s 2>/dev/null\nexit 0\n'
+                         % (self.mailbox.path.replace(os.sep, "/"), test_mail.REFUSED,
+                            self.mailbox.without(PAGE_ADDR, mid), self.mailbox.tip()))
+        os.chmod(hook, 0o755)
+
+    def take_undone(self, mid, rerun=False):
+        """Take `mid` while the page takes it back: between the two pushes, or, with `rerun`, after a take whose mail
+        push failed. -> the store tip the capture left."""
+        since = self.tip()
+        if rerun:
+            hook = self.refuse_pushes(self.mailbox.path)
+            self.assertNotEqual(self.take(mid).returncode, 0, "setup: a take the mail ref refused exited 0")
+            os.remove(hook)
+            self.mailbox.drop(PAGE_ADDR, mid)
+        else:
+            self.page_undo_lands_before_the_move(mid)
+            done = self.take(mid)
+            self.assertNotEqual(done.returncode, 0, "a take of a mail the page took back exited 0: " + done.stdout)
+        captured = self.git(self.bare, "log", "--format=%H", "--fixed-strings", "--grep=Mail: " + mid, STORE).split()
+        self.assertTrue(captured, "setup: the capture did not land before the undo")
+        self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)], [],
+                         "setup: the undone mail is still in the mailbox")
+        if not rerun:
+            return captured[-1]
+        self.assertEqual(self.tip(), captured[-1], "setup: the store moved past the capture")
+        done = self.take(mid)
+        self.assertNotEqual(done.returncode, 0, "the rerun of an undone mail exited 0: " + done.stdout)
+        return since if self.tip() == since else captured[-1]
+
+    def test_take_undone_after_capture_takes_the_record_back(self):
+        with self.subTest("first-answer"):
+            self.take_undone(self.mail("und-first", "answer", answer(3, T1, done=True), re="item-0003"))
+            self.assertIsNone(self.doc("answers/item-0003"), "the undone first answer is still stored")
+            self.assertIsNone(self.doc("receipts/item-0003"), "the undone first answer kept its receipt")
+        with self.subTest("replaced-answer"):
+            held = self.doc("answers/item-0001")
+            self.take_undone(self.mail("und-over", "answer", answer(1, T1, choice="b"), re="item-0001"))
+            self.assertEqual(self.doc("answers/item-0001"), held, "the replaced answer did not come back")
+            self.assertEqual(self.doc("receipts/item-0001"), {"filed": WHEN}, "the replaced answer lost its receipt")
+        with self.subTest("ask"):
+            self.take_undone(self.mail("und-ask", "ask", {"id": "ask-2", "text": "Can it wait?", "at": T1}))
+            self.assertIsNone(self.doc("asks/ask-2"), "the undone ask is still stored")
+            self.assertIsNotNone(self.doc("asks/ask-1"), "another ask went")
+        with self.subTest("withdraw"):
+            given = answer(2, T1, done=True)
+            self.give("und-given", given, "item-0002")
+            self.take_undone(self.mail("und-withdraw", "undo", undo("item-0002", T1, act="withdraw")))
+            self.assertEqual(self.doc("answers/item-0002"), given, "the undone Withdraw left the answer deleted")
+        self.assertViewMatches(self.tip())
+
+    def test_take_rerun_after_a_crash_and_an_undo_takes_the_record_back(self):
+        with self.subTest("untouched"):
+            self.take_undone(self.mail("rer-first", "answer", answer(3, T1, done=True), re="item-0003"), rerun=True)
+            self.assertIsNone(self.doc("answers/item-0003"), "the undone answer is still stored after the rerun")
+        # a newer answer landed after the capture: the undo is of the older one, so nothing is written
+        with self.subTest("a-newer-answer-since"):
+            mid = self.mail("rer-older", "answer", answer(3, T2, choice="a"), re="item-0003")
+            hook = self.refuse_pushes(self.mailbox.path)
+            self.assertNotEqual(self.take(mid).returncode, 0, "setup: a take the mail ref refused exited 0")
+            os.remove(hook)
+            newer = answer(3, T3, choice="b")
+            self.give("rer-newer", newer, "item-0003")
+            self.mailbox.drop(PAGE_ADDR, mid)
+            at = self.tip()
+            self.assertNotEqual(self.take(mid).returncode, 0, "the rerun of an undone mail exited 0")
+            self.assertEqual(self.tip(), at, "the rerun wrote over a newer answer")
+            self.assertEqual(self.doc("answers/item-0003"), newer)
+
+    def test_take_undone_writes_nothing_while_an_open_withdraw_names_the_record(self):
+        sent = answer(1, T1, choice="b")
+        # the Withdraw is still open: putting the earlier answer back would make it name nothing
+        with self.subTest("the-withdraw-names-it"):
+            withdraw = self.mail("opw-names", "undo", undo("item-0001", "2026-12-02T00:00:00Z", act="withdraw"))
+            captured = self.take_undone(self.mail("opw-sent", "answer", sent, re="item-0001"))
+            self.assertEqual(self.tip(), captured, "the store was written while a Withdraw of the record was open")
+            self.assertTaken(self.take(withdraw), withdraw)
+            self.assertIsNone(self.doc("answers/item-0001"), "the withdrawn answer is stored")
+        # control: a Withdraw of another time, or of another item, does not hold the undo back
+        with self.subTest("open-withdraws-of-other-records"):
+            held = answer(3, T1, choice="a")
+            self.give("opw-held", held, "item-0003")
+            self.mail("opw-other-time", "undo", undo("item-0003", T1, act="withdraw"))
+            self.mail("opw-other-item", "undo", undo("item-0002", T2, act="withdraw"))
+            self.take_undone(self.mail("opw-over", "answer", answer(3, T2, choice="b"), re="item-0003"))
+            self.assertEqual(self.doc("answers/item-0003"), held, "an unrelated Withdraw kept the undone answer")
+
 
 class CaptureNoLease(MailSide):
     holder = None

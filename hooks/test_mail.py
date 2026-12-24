@@ -329,6 +329,19 @@ class Store:
         update = ["update-ref", REFUSED, commit] + ([tip] if tip is not None else [])
         git(self.path, update, self.env)
 
+    def without(self, addr, mid):
+        """A commit on the tip that deletes the open message, as the page's Undo does; no ref moves."""
+        env = dict(self.env, GIT_INDEX_FILE=os.path.join(self.path, "drop.index"))
+        tip = self.tip()
+        git(self.path, ["read-tree", tip], env)
+        gone = "0 %s\tmail/%s/%s.md\n" % ("0" * len(tip), addr, mid)  # mode 0 drops the path; no work tree needed
+        git(self.path, ["update-index", "--index-info"], env, input_text=gone.encode("utf-8"))
+        tree = git(self.path, ["write-tree"], env).strip()
+        return git(self.path, ["commit-tree", tree, "-m", "page undo %s" % mid, "-p", tip], self.env).strip()
+
+    def drop(self, addr, mid):
+        git(self.path, ["update-ref", REFUSED, self.without(addr, mid)], self.env)
+
 
 class Machine:
     """One machine: its own home, its own cache, and a scratch checkout as its working directory."""
