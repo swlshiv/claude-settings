@@ -43,7 +43,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
   `page-moves-off-claude-artifacts`, "Store"); slice 2 is granted by ruling `own-1097-a` (17:22 CST Dec 11, 2026).
 - A comment and a park are sent as kind `answer` (ruling `own-1143-a-answers-comments-slice-two`). The Worker does not
   read the `body` of an `answer` or `ask`, so a comment keeps its `commentOnly` mark, which stops it reading as a pick. A comment must never read
-  as a grant; the mail mode of `page_grant.py`, not built yet, has to hold that.
+  as a grant: `page_grant.py --mail` never counts `choice` `none`, which a comment with no pick holds, or a park, which holds no choice.
 - `mail take` writes each body into the store. What each must hold is in decision `page-moves-off-claude-artifacts`,
   "Capture".
 - A read mark is kind `read` (decision `page-moves-off-claude-artifacts`, "Mark read"). Its `body` is the JSON text of
