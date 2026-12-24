@@ -1211,8 +1211,9 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
                 run = [step for argv in starts for step in step_names(argv)]
                 for step in [step for owner, step in map(job_and_step, names) if owner == job]:
                     self.assertIn(step, run, "the starts of job %s do not run %r: %s" % (job, step, starts))
-                for step in [step for owner, step in map(job_and_step, held) if owner == job]:
+                if want == 2:
                     self.assertNotIn("--cheap-first", starts[1], "the held suites' start of job %s runs the cheap phase again: %s" % (job, starts[1]))
+                for step in [step for owner, step in map(job_and_step, held) if owner == job]:
                     self.assertIn(step, step_names(starts[1]), "the held suite %r did not start in the second run: %s" % (step, starts[1]))
         self.assertEqual(gh_calls, [], "the ready run called gh for the cheap checks: %s" % gh_calls)
 

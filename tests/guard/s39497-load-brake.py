@@ -2494,6 +2494,15 @@ lb_add("a lane session that tags its own record after it, memory 97.2%: full, al
 lb_add("a lane session whose record is tagged on another session after it, memory 97.2%: full, refused",
        lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
                          own_env=LB_OWN, transcript=LB_LANE + role_tag_call("t1", session=ROLE_OTHER)))
+# A tag call that names no sessions may have named this one, so the lane record is stale after it.
+lb_add("a lane whose record is followed by a tag call that names no sessions, memory 97.2%: full, allowed, "
+       "the reader runs once",
+       lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN,
+                         transcript=LB_LANE + role_tag_call("t1", ids=False)))
+# A newer own record after the tag call is current again.
+lb_add("a lane whose record is read again after its own tag call, memory 97.2%: full, refused",
+       lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
+                         own_env=LB_OWN, transcript=LB_LANE + role_tag_call("t1") + role_call("g2", LB_LANE_TAGS)))
 
 # No own record, or a transcript that cannot be read, is no lane: allowed at full, and the reader still runs once.
 lb_add("a lane record for another session only, memory 97.2%: full, allowed, the reader runs once",
