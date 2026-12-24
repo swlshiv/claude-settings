@@ -63,7 +63,10 @@ Interface the hook must match:
   reply rule's text, `started` the time.monotonic reading the call's limit counts from. It returns an object with `rule`
   (empty or None on an allow), `reason`, `context` (the yes/no hint, else "") and `verdict` (the model's own answer, or
   None). It prints nothing on stdout, never calls refuse() and never exits. main() takes its refusal from it.
-- settings.json: one command hook on `Agent|AskUserQuestion|ArtifactData` runs call_judge.py with a timeout
+- The privacy rule (decision public-paths-no-scrub, hooks/privacy_stance.py): a brief or a Workflow script whose sentences may
+  set a privacy limit gets one model call with the rule, and a finding refuses under that decision's slug. A judged box that
+  uses a privacy word carries the rule in its one call.
+- settings.json: one command hook on `Agent|Workflow|AskUserQuestion|ArtifactData` runs call_judge.py with a timeout
   above the longest model call (60 s). No `prompt` or `agent` hook is left on any of the three tools.
 - Past rulings (spec past-rulings): a judged AskUserQuestion or waiting-page item write also carries the decision
   records and the `roadmap` step rulings that question_form.past_rulings finds, and an eighth item that refuses a
@@ -785,6 +788,101 @@ def case_page_item_order_skips_claude_code_guide_resume_and_a_short_builder_brie
     check("control: an Explore brief under 60 words reaches the model, after one call, with the page clause, and the model's deny "
           "refuses it", "waiting-page item" in page_order_reason(r) and page_call(r) and bool(page_item_clause())
           and page_item_clause() in prompt, detail(r))
+
+
+# The privacy rule (decision public-paths-no-scrub): only secrets are private. The first text is the incident's own sentence
+# (Dec 24, 2026, 15:18 CST), which the session also wrote into its agents' briefs.
+PRIVACY_RULE = "public-paths-no-scrub"
+PRIVACY_INCIDENT = ("`claude-settings` is public and six of these repos are private, so nothing from the private ones can end "
+                    "up in the skill.")
+PRIVACY_LIMITS = (
+    PRIVACY_INCIDENT,
+    "This repo is public. Do not name the other repos in what you write.",
+    "Strip the private repo names from the examples before you write them down.",
+    "The work item names are confidential.",
+    "The user name is personal information, so leave it out.",
+)
+PRIVACY_NONE = (  # no model call: no privacy word, no hold word beside it, or a code word
+    "Build the settings screen and do not touch the menu.",
+    "Read the seven public repos. List each workflow file.",
+    "Do not call the private method from outside, and never read the private key.",
+    "Never edit the files under public/ by hand.",
+)
+PRIVACY_FLAG = '{"ok": false, "privacy": true, "reason": "PRIV-31c7 drop the limit on private repo names."}'
+
+
+def privacy_module():
+    return load_file_module(os.path.join(os.path.dirname(HOOK), "privacy_stance.py"), "privacy_stance_cases")
+
+
+def workflow_input(**tool_input):
+    return json.dumps({"session_id": SID_A, "tool_name": "Workflow", "tool_input": tool_input})
+
+
+def workflow_script(brief):
+    return "export const meta = {name: 'r', description: 'd'}\nawait agent(%s, {agentType: 'builder'})" % json.dumps(brief)
+
+
+def case_privacy_limit_in_a_brief_is_refused():
+    stance = privacy_module().stance()
+    for text in PRIVACY_LIMITS:
+        r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=PRIVACY_FLAG)
+        prompt = r.calls[0]["prompt"] if r.calls else ""
+        check("privacy: the brief '%s' gets one call that carries the rule and the stance" % text[:40],
+              page_call(r) and PRIVACY_RULE + ":" in prompt and stance in prompt, detail(r))
+        check("privacy: that brief is refused under the decision's slug, with its cite",
+              page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7") and privacy_module().CITE in page_order_reason(r)
+              and r.log.count("\tdeny\t%s\t" % PRIVACY_RULE) == 1, detail(r))
+        r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=ALLOW)
+        check("privacy control: the same brief passes when the model says ok", r.code == 0 and r.out == "", detail(r))
+    for text in PRIVACY_NONE:
+        r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=PRIVACY_FLAG)
+        check("privacy control: the brief '%s' makes no call" % text[:40], r.out == "" and r.calls == [], detail(r))
+
+
+def case_privacy_limit_in_a_workflow_is_refused():
+    path = os.path.join(ROOT, "privacy-workflow.js")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(workflow_script(PRIVACY_INCIDENT))
+    for label, given in (("script", {"script": workflow_script(PRIVACY_INCIDENT)}), ("scriptPath", {"scriptPath": path}),
+                         ("args", {"script": workflow_script("Read the files."), "args": {"limit": PRIVACY_INCIDENT}})):
+        r = run_hook(workflow_input(**given), answer=PRIVACY_FLAG)
+        check("privacy, workflow %s: one call on the spawn row, refused under the slug" % label,
+              page_call(r) and "nothing from the private ones" in r.calls[0]["prompt"]
+              and page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7"), detail(r))
+    r = run_hook(workflow_input(script=workflow_script("Read the files and report.")), answer=PRIVACY_FLAG)
+    check("privacy control, workflow: a script with no limit makes no call", r.out == "" and r.calls == [], detail(r))
+    r = run_hook(workflow_input(scriptPath=path + ".gone"), answer=PRIVACY_FLAG)
+    check("privacy control, workflow: a script file that cannot be read allows, with one stderr line",
+          r.code == 0 and r.out == "" and r.calls == [] and "failed open" in r.err, detail(r))
+
+
+def case_privacy_long_script_keeps_the_limit_in_the_excerpt():
+    module = privacy_module()
+    text = "Read the next file.\n" * 2000 + "The owner said so.\n" + PRIVACY_INCIDENT + "\n" + "Then write it up.\n" * 2000
+    got = module.excerpt(text)
+    check("privacy excerpt: a long script is cut to the limit and the line before it",
+          len(got) < 1000 and PRIVACY_INCIDENT in got and "The owner said so." in got, got[:300])
+
+
+def case_privacy_refusal_is_lifted_by_an_override():
+    # An Explore with no model field is vetoed for a model refusal, never for a privacy one.
+    for kind, model in (("builder", "sonnet"), ("Explore", None)):
+        inp = spawn_input(kind, model=model, brief=PRIVACY_INCIDENT)
+        r = run_hook(inp, answer=PRIVACY_FLAG, pass_=(SID_A, TIMED))
+        check("privacy: a timed override lifts the refusal of a %s brief" % kind,
+              r.code == 0 and lift_line.names_lift(r.out.strip(), PRIVACY_RULE) and lifted_log(r, PRIVACY_RULE), detail(r))
+
+
+def case_privacy_rule_rides_a_question_box():
+    box = good_box(problem="Problem (risk): may the private repo names stay in this public repo, so it needs your word")
+    r = run_hook(json.dumps({"session_id": SID_A, "tool_name": "AskUserQuestion", "tool_input": box}), answer=PRIVACY_FLAG)
+    check("privacy, box: one call carries the rule, and the finding refuses under the slug",
+          len(r.calls) == 1 and PRIVACY_RULE + ":" in r.calls[0]["prompt"]
+          and page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7"), detail(r))
+    r = run_hook(json.dumps({"session_id": SID_A, "tool_name": "AskUserQuestion", "tool_input": good_box()}), answer=ALLOW)
+    check("privacy control, box: a box with no privacy word carries no privacy rule",
+          len(r.calls) == 1 and PRIVACY_RULE + ":" not in r.calls[0]["prompt"], detail(r))
 
 
 def case_agent_override():
@@ -4055,7 +4153,9 @@ CASES = (
     case_page_item_order_refuses_the_phrasings_the_old_check_missed,
     case_page_item_order_passes_a_lane_that_reports_its_question,
     case_page_item_order_refuses_record_and_put_of_the_item, case_page_guard_names_export_page,
-    case_agent_override, case_explore_row_is_vetoed,
+    case_privacy_limit_in_a_brief_is_refused, case_privacy_limit_in_a_workflow_is_refused,
+    case_privacy_long_script_keeps_the_limit_in_the_excerpt, case_privacy_refusal_is_lifted_by_an_override,
+    case_privacy_rule_rides_a_question_box, case_agent_override, case_explore_row_is_vetoed,
     case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
     case_question_departs, case_question_box_prior_work, case_question_box_prior_work_reads_the_transcript_once,
     case_question_box_consult_before_ask,

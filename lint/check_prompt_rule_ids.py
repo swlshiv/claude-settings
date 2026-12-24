@@ -69,6 +69,8 @@ PROMPT_CONSTANTS = {
         "PAGE_PROMPT": "prose",
         "NONE_DIRECTION_RULE": "prose",
         "WIDENING_TEMPLATE": "prose",
+        "WORKFLOW_PROMPT": "prose",
+        "PRIVACY_ANSWER": "prose",
     },
     "decision_watch.py": {"JUDGE_INSTRUCTIONS": "prose"},
     "feedback_guard.py": {"PROMPT": "prose"},

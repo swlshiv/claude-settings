@@ -3350,6 +3350,44 @@ def case_owner_wait_controls_are_not_judged_off_sample():
     run_off_sample_rows("owner wait control", OWNER_WAIT_CONTROLS, judged=False)
 
 
+# --------------------------------------------------------------------------- the privacy rule
+# Decision public-paths-no-scrub: only secrets are private. A reply that uses a privacy word carries the rule in the Stop's
+# one call, on either prompt. The first text is the incident's own sentence (Dec 24, 2026, 15:18 CST).
+PRIVACY_RULE = "public-paths-no-scrub"
+PRIVACY_INCIDENT = ("`claude-settings` is public and six of these repos are private, so nothing from the private ones can end "
+                    "up in the skill.")
+PRIVACY_PLAIN = "Done. The build passed and the two reads agree."
+PRIVACY_FLAG = json.dumps({"ok": True, "new_rules": [{"rule": PRIVACY_RULE, "reason": "PRIV-31c7 the reply holds names back."}]})
+
+
+def privacy_stops(reply, answer):
+    """(label, run) for Stop 1, which carries the older rules, and Stop 2, which does not."""
+    config = tempfile.mkdtemp(dir=ROOT)
+    return [(label, run_hook(reply, answer=answer, config=config, session="privacy"))
+            for label in ("Stop 1", "Stop 2")]
+
+
+def case_privacy_claim_carries_the_rule_and_its_finding_is_a_note():
+    line = json.load(open(os.path.join(REPO_ROOT, "lint", "layout.json"), encoding="utf-8")).get("privacy-stance") or "MISSING"
+    for label, run in privacy_stops(PRIVACY_INCIDENT, PRIVACY_FLAG):
+        head = prompt_head(run.prompt())
+        check("privacy, %s: the one call carries the rule and the stance line of lint/layout.json" % label,
+              len(run.calls) == 1 and PRIVACY_RULE + ":" in head and line in head, head[-400:])
+        note = one_note(run)
+        check("privacy, %s: the finding is a note under the decision's slug that asks for a correction line" % label,
+              run.code == 0 and "%s: PRIV-31c7" % PRIVACY_RULE in note and "Correction:" in note, note)
+        check("privacy, %s: the finding writes a guard.log line under that slug" % label,
+              PRIVACY_RULE in guard_rules(run.config), guard_rules(run.config))
+
+
+def case_privacy_rule_stays_out_of_a_reply_with_no_privacy_word():
+    for label, run in privacy_stops(PRIVACY_PLAIN, PRIVACY_FLAG):
+        check("privacy control, %s: no privacy word, so the prompt holds no privacy rule" % label,
+              len(run.calls) == 1 and PRIVACY_RULE not in prompt_head(run.prompt()), prompt_head(run.prompt())[-200:])
+        check("privacy control, %s: an unasked finding under that slug is dropped" % label,
+              run.code == 0 and run.out.strip() == "", run.out)
+
+
 def case_the_prompt_does_not_keep_a_model_switch_for_the_owner():
     # Catches: the prompt's own example said a session's model switch waits for the owner, the claim of the incident.
     head = reference_module().INSTRUCTIONS
@@ -4182,6 +4220,8 @@ CASES = (
     case_state_claim_controls_are_not_judged_off_sample,
     case_owner_wait_phrases_are_judged_off_sample,
     case_owner_wait_controls_are_not_judged_off_sample,
+    case_privacy_claim_carries_the_rule_and_its_finding_is_a_note,
+    case_privacy_rule_stays_out_of_a_reply_with_no_privacy_word,
     case_the_prompt_does_not_keep_a_model_switch_for_the_owner,
 )
 

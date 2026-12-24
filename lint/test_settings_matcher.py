@@ -1024,7 +1024,7 @@ class SendFillRow(unittest.TestCase):
 # Every judge in hooks/call_judge.py names a row of the model-per-role table (docs/decisions/agent-model-cap.md) by its key,
 # and the judge's model is that row's model (guard_agent_spawn.judge_rows reads both).
 RECORD = os.path.join(os.path.dirname(SETTINGS), "docs", "decisions", "agent-model-cap.md")
-ROW_NAMES = {"Agent": "Agent spawn judge", "AskUserQuestion": "question reviewer",
+ROW_NAMES = {"Agent": "Agent spawn judge", "Workflow": "Agent spawn judge", "AskUserQuestion": "question reviewer",
              "ArtifactData": "question reviewer"}  # first-cell words of each row; the question reviewer row covers both
 
 

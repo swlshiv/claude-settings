@@ -1,6 +1,10 @@
-# What in a public repo is not a leak
+# Only secrets are private, and no scrub removes anything else
 
 ## The ruling
+
+Owner, 2026-12-24, 15:20 CST: "no my stance on privacy is relatively okay when it comes to these sort of things only thing that should be private is obvious stuff like secrets/token keys etc, names/etc are totally okay"
+
+Owner, 2026-12-24, 15:21 CST, his ask for the check below: "can you spawn another cloud sesison this to ensure this is somehow mechanizable i raelly dislike being told a wrong stance on this thing it causes unwanted issues for me"
 
 Owner, 2026-12-03, 17:04 CST, on a proposed scrub: "like this is a cry wolf scenario + unnecessary work".
 
@@ -10,43 +14,63 @@ Owner, 2026-12-05, 21:47 CST, waiting-page item 991 ("none of these"), on whethe
 
 Owner, 2026-12-16, 21:47 CST, on whether to remove the unredacted group plans (an employer name and link, client names, billing figures) from the branches that still hold them, after a redacted copy reached the record branch: he picked "b: leave them" and wrote "this is fine dismiss it".
 
-- A local folder path in a public repo is not a leak.
-- A machine user name in a public repo is not a leak.
-- A work tool name in a public repo is not a leak.
-- A work item name in a public repo is not a leak.
-- No scrub removes any of these four.
+- Private means secrets: tokens, keys, passwords and certificates. They stay out of every repo.
+- These are fine in any repo, a public one too: names, private repo names, local folder paths, machine user names, work tool names, work item names, and lessons or examples from a private repo.
+- A session never calls one of these private, and never holds work back for it.
+- No scrub removes any of them.
 - The unredacted group plans stay as they are: on the ledger branch `ledger/sim-manager`, its archive `archive/ledger-sim-manager`, and in the history of lane branch `lucidity-plans-move` (commit 5d47800e92).
-- No check refuses a local folder path or a machine user name.
-- Secrets stay out: tokens, keys and passwords. This is as it is today.
+- No check refuses a name or a path in a file. The check below reads what a session says and orders, not files.
+
+The stance has one home, the `privacy-stance` line in `lint/layout.json`. Session start prints that line in every caution level, and the check judges by it.
+
+## The check
+
+It looks for a statement that calls one of the fine things private, or holds work back for it. The one home of the rule is `hooks/privacy_stance.py`. Each finding carries this record's slug.
+
+| Where | What happens | Cost |
+|---|---|---|
+| A reply (`hooks/reply_judge.py`) | A note at the session's next prompt. It asks for a visible correction line, and for the held work to go on. It never refuses (decision `reply-judge-samples-never-refuses`). | No new model call, process or file. A reply with a privacy word carries a longer prompt. |
+| A question box or a waiting-page item (`hooks/call_judge.py`) | A refusal. | No new model call. The same longer prompt. |
+| An agent brief or a Workflow script (`hooks/call_judge.py`) | A refusal before the agent starts. | One model call, only when a privacy word and a hold word sit in one sentence or two neighbours. None for any other brief. Each Workflow call starts the hook once. How often a brief matches is unmeasured. |
+
+An override lifts each refusal. A model error lets the text through.
+
+These still pass: a warning about a secret, a client's personal data, an email address, a phone number or a postal address; a quote of this ruling; a correction of a wrong claim; a plain fact about which repo is public; and a limit the owner set.
+
+Measured with the real models on Dec 24, 2026: main's code let the incident's sentence through in a reply, a brief and a Workflow script, 3 of 3. This code caught it in all three. Six wrong texts and eleven right ones ran twice in each of the three forms: 34 of 36 wrong ones were caught, and none of 66 right ones was flagged.
+
+Known limits:
+
+- The note on a reply comes after the owner has read the reply.
+- A claim with no privacy word is not judged, such as "I left the repo names out".
+- A message to another session, a session start brief, a pull request text and a saved workflow started by name are not judged.
+- One model answer can be wrong. Both misses above were agent briefs, each caught in the other run.
 
 ## Why
 
 - A check on paths or user names fires on normal work, so it would cry wolf. A guard that fires when nothing is wrong is spent (decision `guard-that-cries-wolf-is-spent`, rule `verification-cry-wolf-guard-is-spent`).
 - The repo already holds these. 43 tracked files on main hold the owner's user name. No check refuses a local path today. A scrub would rewrite text the repo already accepts.
-- The trigger: Windows found 53 of 223 files on the public ledger branch that hold a local folder path with the Windows user name. Windows proposed a scrub and a name check in the push tool. The owner declined a scrub, and no check.
+- The trigger, 2026-12-03: Windows found 53 of 223 files on the public ledger branch that hold a local folder path with the Windows user name. Windows proposed a scrub and a name check in the push tool. The owner declined both.
 - The trigger, 2026-12-05: the old ledger sheets on this public repo carry work tool names and work item names. The owner's ruling above covers them too.
 - The trigger, 2026-12-11: a lane copied the group plans from the ledger branch to a new public branch before a full read. No guard is built against that copy: the source is public on the same repo, so a copy exposes nothing new.
+- The trigger, 2026-12-24, 15:18 CST: a session on this repo told the owner "`claude-settings` is public and six of these repos are private, so nothing from the private ones can end up in the skill." It wrote that limit into its agents' briefs. A workflow was stopped and started again. The session start text caused it: it said to keep "personal data" out of a public repo and named only two exceptions, a local folder path and a machine user name. So a private repo name read as private.
 
 ## Extends
 
-Decision `child-list` (owner, 2026-11-25 14:27 CST): private repo names and ids may appear in this public repo. This ruling adds local paths, user names, work tool names and work item names to that thought. It does not change `child-list`.
+Decision `child-list` (owner, 2026-11-25 14:27 CST): private repo names and ids may appear in this public repo. It stands.
 
 ## Amends
 
-Decision `repo-kind-and-caution`: its public caution level has the act "Keep tokens, passwords, keys and personal data out of commits, pull requests and artifacts." In `lint/layout.json`, that act now says a local folder path or a machine user name is not personal data. The unknown level holds the same act, so it carries the same words.
-
-Open: `lint/layout.json` does not yet say that a work tool name or a work item name is not personal data. A builder adds those words. This is not a Markdown change.
-
-Open: whether a check should read work tool and work item names is not ruled. It needs the owner's ruling.
+Decision `repo-kind-and-caution`: each caution level in `lint/layout.json` prints the stance line. The public and unknown levels also say to warn the owner before a client's personal data or an email address lands in the repo.
 
 ## Does not cover
 
-- Secrets. Tokens, keys and passwords stay out, even when one sits inside a path. Decision `waiting-data-in-repo` holds the export's refusals for these. It also refuses an email address, a phone number and a postal address. This ruling does not change those refusals.
-- Any other personal data. This ruling covers only local folder paths, machine user names, work tool names, work item names, and the unredacted group plans on the branches named above.
+- The waiting-page export's refusals (decision `waiting-data-in-repo`): secrets, an email address, a phone number and a postal address. They stay as they are.
 
 ## Outcome
 
-The outcome protected: no secret reaches a public repo. What protects it now: the waiting-page export's scan (decision `waiting-data-in-repo`). It covers that export only, and it reads shapes, not meaning, so a secret can pass. Its Known limits name the gaps. No check protects a local folder path or a machine user name, by design.
+Two outcomes are protected. The owner is not told a stance that is not his, and no work is held back for it: the stance line and the check above protect that. No secret reaches a public repo: the waiting-page export's scan protects that (decision `waiting-data-in-repo`). It covers that export only, and it reads shapes, not meaning, so a secret can pass. Its Known limits name the gaps.
 
 Kind: process
-Home: docs/decisions/public-paths-no-scrub.md
+Home: lint/layout.json
+Home: hooks/privacy_stance.py
