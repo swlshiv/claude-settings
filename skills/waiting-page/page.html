@@ -1341,7 +1341,7 @@ body.sheet-open { overflow: hidden; }
 .replies.unread:empty { display: block; position: absolute; }
 .rstrip.unk { border-color: var(--due); }
 .rstrip.unk .rs-h h2 { color: var(--due); }
-.rs-empty { margin: 0; padding: 0 16px 8px 14px; font-size: 14px; font-weight: 400; color: var(--muted); }
+.rs-empty { margin: 0; padding: 12px 16px 14px; font-weight: 400; color: var(--muted); }
 .linkbtn { background: none; border: 0; padding: 0 4px; min-height: 44px; color: var(--acc); font-weight: 600; cursor: pointer; font-size: 14.5px; }
 .linkbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* In a sentence the button keeps its 44px target and does not push the lines apart. */
@@ -3974,15 +3974,18 @@ async function sendAll(list, solo, words) {
     const at = new Date().toISOString();
     let refused = false;
     for (const it of st) {
-      const d = words ? { note: state.draft[it.id].note } : eff(it), body = answerBody(it, d, at);
-      let prior = state.answers[it.id] || null;
+      const d = words ? { note: state.draft[it.id].note } : eff(it);
+      let body, prior = state.answers[it.id] || null;
       try {
         if (unseen) {
           const cur = await state.db.collection("answers").doc(it.id).get(), live = cur.exists ? cur.data() : null;
           // A saved answer the page does not show is left alone. The page then shows it.
           if (savedAs(it, live) && !(prior && newestTime(prior) === newestTime(live))) { state.answers[it.id] = live; held.push(it.n); continue; }
+          // A close keeps the kept pick of the stored record, so the body is built from what was just read.
+          if (live) state.answers[it.id] = live;
           prior = live;
         }
+        body = answerBody(it, d, at);
         await overAnswer(it.id, () => state.db.collection("answers").doc(it.id).set(body));
       } catch (e) {
         // In parts, so a crowded bar can keep the first words alone (fitBarNote).
