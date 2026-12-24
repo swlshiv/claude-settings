@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T17:11:00-06:00",
+  "closed": "2026-12-24T17:32:00-06:00",
   "context": "Goal: your typed override works on the seven protected settings, rules and hook paths in your Claude folder.\nProblem (rule): this loosens a guard on the files that control every session, and it goes live only through a pull request, so should the session open one?\nBased on (read): main changes only by pull request (CLAUDE.md).\nBased on (notes): on Dec 23 you approved letting your override lift hard limits, and said whether it gets built is your own act (card 1289).\nDeparts from: main, where no override unlocks these paths \u2014 the change adds your typed override.\nWaiting on: you; the session runs a review meanwhile and fixes what it finds.\nThe session is session_01MVD32MgSqMjfNMABMHAcEa, branch claude/practical-ride-1cgz54.",
   "home": "typed-override-lifts-hard-limits",
   "kind": "decision",
@@ -26,6 +27,8 @@
   "rankAt": "2026-12-24T17:11:00-06:00",
   "rankWhy": "A session is waiting on this answer.",
   "recommended": "a",
+  "replied": "2026-12-24T17:32:00-06:00",
+  "reply": "Yes, you told that session in its chat. It opens the pull request.",
   "repo": "swlshiv/claude-settings",
   "short": "Override on settings files",
   "shown": [
@@ -40,7 +43,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Open a draft pull request so your override unlocks your Claude settings files?",
   "why": "A draft changes nothing until it is reviewed and merged."
 }

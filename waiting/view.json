@@ -1442,52 +1442,6 @@
       "title": "When the page moves, remove the old page's checks right away?",
       "why": "After the switch these checks would watch a page nobody writes to."
     },
-    "open-pr-for-override-on-claude-files": {
-      "added": "2026-12-24T17:11:00-06:00",
-      "context": "Goal: your typed override works on the seven protected settings, rules and hook paths in your Claude folder.\nProblem (rule): this loosens a guard on the files that control every session, and it goes live only through a pull request, so should the session open one?\nBased on (read): main changes only by pull request (CLAUDE.md).\nBased on (notes): on Dec 23 you approved letting your override lift hard limits, and said whether it gets built is your own act (card 1289).\nDeparts from: main, where no override unlocks these paths \u2014 the change adds your typed override.\nWaiting on: you; the session runs a review meanwhile and fixes what it finds.\nThe session is session_01MVD32MgSqMjfNMABMHAcEa, branch claude/practical-ride-1cgz54.",
-      "home": "typed-override-lifts-hard-limits",
-      "kind": "decision",
-      "n": 1373,
-      "options": [
-        {
-          "gain": "Your override can soon work on these files.",
-          "how": "The session opens a draft, and the full checks start.",
-          "id": "open",
-          "key": "a",
-          "label": "Yes, open it",
-          "lose": "An agent that gets your override typed could then change the files that guard sessions."
-        },
-        {
-          "gain": "Nothing about the guard moves yet.",
-          "how": "The branch waits until you have looked at it.",
-          "id": "hold",
-          "key": "b",
-          "label": "No",
-          "lose": "Typing override keeps failing on these files."
-        }
-      ],
-      "rank": 12,
-      "rankAt": "2026-12-24T17:11:00-06:00",
-      "rankWhy": "A session is waiting on this answer.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Override on settings files",
-      "shown": [
-        {
-          "id": "open",
-          "key": "a",
-          "label": "Yes, open it"
-        },
-        {
-          "id": "hold",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Open a draft pull request so your override unlocks your Claude settings files?",
-      "why": "A draft changes nothing until it is reviewed and merged."
-    },
     "opus-third-review-override": {
       "added": "2026-12-24T17:01:00-06:00",
       "context": "Goal: reviews run on the model you chose, and nothing prompts you about it.\nProblem (rule): two things you said point different ways on whether your own override may still lift this, so only you can say.\nBased on (notes): on Nov 13 you said there is no Opus third review and nothing should try for one or say it can.\nBased on (notes): on Dec 13 you said you can always raise a model just by asking.\nBased on (read): the model record on main says your typed override lifts the third-review refusal (docs/decisions/agent-model-cap.md).\nDeparts from: main lets your typed override put a third review on Opus \u2014 option b makes the refusal final.\nWaiting on: nothing stopped; a session changes the rule only if you pick b.",
