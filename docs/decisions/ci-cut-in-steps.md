@@ -35,7 +35,7 @@ Owner, 2026-12-23 13:35 CST, "approved by Shivam".
 - A step whose result a later step needs stays in the row: checkout, setup, installs, `uses:` steps.
 - The wait step takes no `if:`, so it always runs. GitHub runs at most ten background steps at once.
 - R3 holds: a red suite stops no other step.
-- `checks-rest` stays in a row. Its `project-ops brief tool suite` has a time limit that goes red on a busy machine (run 51472415197, both tries).
+- `checks-rest` and `checks-rest-3` stay in a row. The `project-ops brief tool suite` in `checks-rest-3` has a time limit that goes red on a busy machine (run 51472415197, both tries).
 
 This is a process ruling.
 Home: .github/workflows/checks.yml

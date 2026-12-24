@@ -247,6 +247,15 @@ any, bumps them is set per repo.
     (2) Move a step off the longest job to a job with room. A move adds no setup.
     (3) Add shards. Each shard repeats the checkout and the setup. Shards past the account's
     concurrent-job limit queue, so count both first.
+    Before you add shards, read one log of the job. Compare its fixed start with its case time. Two halves
+    each pay the whole start, so a cut pays only where the cases are most of the time. Then count the
+    cases that a shard would select. A suite that is one case gives an empty second shard. Example, claude-settings run
+    51517345949: a Windows guard job had 25 s of start in 1222 s, so it halves well. A 1067 s suite beside it was
+    one case, so no shard can cut it.
+    Before you build, work out what each cut is worth. Take the job times of several runs of one kind. Scale the
+    jobs you plan to cut. Read the longest job that is left in each run. Stop where the next cut gains little.
+    Example: over 8 queue runs of claude-settings, five cuts take the middle of the longest jobs from 20.1 to 16.6 min.
+    A sixth gives 0.2 min more. This is a model, so measure again after the merge.
     List when each job ends, not only the longest one. Jobs that end close together are one group.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
     tests the change does not touch instead (step 3). Use the runner's
@@ -269,7 +278,8 @@ any, bumps them is set per repo.
     run. So try each job several times before you change it. When a suite goes red beside the others,
     run that suite on its own: as a normal step before the first background step, or after the wait.
     actionlint 1.7.12 refuses both keys, so a repo that runs it waits for a version that takes them.
-    claude-settings' own jobs do not use them yet.
+    claude-settings runs most of its lint jobs and its merge and install suites this way. The merge and install job took 1044 to 1201 s in a row
+    (3 queue runs) and 397 to 530 s side by side (5 queue runs), on Dec 23, 2026.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
@@ -281,6 +291,12 @@ any, bumps them is set per repo.
     is not in that list: it can pass an empty shard, and the other shards run its cases. A repo where a
     split dropped a case records that in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
     event (step 19).
+    Prove a move too. Read the workflow before and after with a YAML parser, and compare every step with its
+    `if:`, `shell:`, `env:` and `run:`. Only the steps you meant to change may differ. A text diff of a large move hides a lost step.
+    Then search the repo for each job id and step name that moved: tests, scripts and the path map of the scope
+    job. A new helper file that a suite imports needs a row in that map, or an edit to it starts no suite.
+    A tool that copies part of the repo to run a suite there, such as a mutation test, must copy the helper too. A check
+    that pins a step to its job can turn an older open branch red. Merge main into that branch.
 17. **Slice tests on a slow platform.** On PRs, run a platform-specific test slice. Run the full suite
     in the daily run. A repo may name a platform as slice-only, or keep its slow jobs off push runs. A
     job kept off an event that way carries the guard in a job-level `if:`, because a step-level skip

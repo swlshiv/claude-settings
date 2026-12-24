@@ -29,16 +29,16 @@ def lint_family(path):
 
 
 # The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2` and on,
-# read from the stamp), the hooks/ suites (LINUX_HOOK_JOBS), the other suites (checks-rest and checks-rest-2), the
+# read from the stamp), the hooks/ suites (LINUX_HOOK_JOBS), the other suites (checks-rest, checks-rest-2 and checks-rest-3), the
 # merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 4 shard jobs), the merge tool git-half suite (checks-merge-git, in 2 shard jobs),
 # the guard progress beat suite (checks-guard-progress) and the debt retire job (checks-debt-retire).
 # lint/test_windows_split.py checks that each suite runs in one of them.
 LINUX_HOOK_JOBS = ("checks-hooks", "checks-hooks-2", "checks-hooks-3", "checks-hooks-4")
-CHECKS_SUITE_JOBS = (*lint_family(MERGE_CONFIG), *LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-install-checkout-4", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
+CHECKS_SUITE_JOBS = (*lint_family(MERGE_CONFIG), *LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-rest-3", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-install-checkout-4", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
 # The lint jobs that stay in a row: each holds one suite, so nothing could run beside it.
 ONE_SUITE_LINT_JOBS = ("checks-4", "checks-5", "checks-8", "checks-12", "checks-14")
 # The jobs whose suite steps run side by side: `background: true` on each, then one `wait-all:` step (lint/test_windows_split.py
-# BackgroundSuites). checks-rest stays in a row: its `project-ops brief tool suite` has a time limit that goes red on a busy machine.
+# BackgroundSuites). checks-rest and checks-rest-3 stay in a row: the `project-ops brief tool suite` of checks-rest-3 has a time limit that goes red on a busy machine.
 BACKGROUND_JOBS = (*(job for job in lint_family(MERGE_CONFIG) if job not in ONE_SUITE_LINT_JOBS), "checks-merge-install", "checks-rest-2")
 
 
