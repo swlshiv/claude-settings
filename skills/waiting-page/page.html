@@ -5131,7 +5131,7 @@ const NONCE = (document.currentScript && document.currentScript.nonce) || "";
 // `doc` with the nonce on each script tag and no other change. The browser's parser says which "<script" is a tag: each one is marked in a
 // copy, and only a mark that parses as a script element's attribute counts.
 function withNonce(doc) {
-  if (!NONCE) return doc;
+  if (!NONCE || !hostConfig()) return doc;
   const ends = [...doc.matchAll(/<script(?=[\s\/>])/gi)].map((m) => m.index + m[0].length);
   const insert = (at, text) => at.reduceRight((out, i, n) => out.slice(0, i) + text(n) + out.slice(i), doc);
   const tags = new Set(), look = (root) => {
@@ -5150,16 +5150,18 @@ const noteDoc = (text) => "<p style='font:15px system-ui;padding:20px'>" + text 
 // What a card frame or a viewer frame holds.
 const frameDoc = (slug, state, focus) => MOCK_NOTE[slug] ? noteDoc(MOCK_NOTE[slug])
   : withNonce(withState(DESIGN_HTML[slug] || noteDoc("This design is missing from the page."), state) + LIGHT_SCRIPT + fitScript(focus));
-// Keeps the card being read where it is over a redraw that changes heights above it.
+// Keeps what the person is reading where it is over a redraw that changes heights above it: the focused element when it is in view (found
+// again by id, as a rebuilt card replaces it), else the first card that starts in view.
 function keepStill(redraw) {
   const band = document.querySelector(".hdr").getBoundingClientRect().bottom;
   const inView = (c) => { const r = c.getBoundingClientRect(); return r.bottom > band && r.top < innerHeight; };
   const cardsNow = [...document.querySelectorAll("#list article.card")];
-  const on = document.activeElement && document.activeElement.closest("#list article.card");
-  const mark = scrollY > 0 ? (on && inView(on) ? on : cardsNow.find((c) => inView(c) && c.getBoundingClientRect().top >= band) || cardsNow.find(inView)) : null;
+  const on = document.activeElement, held = on && on.id && on.closest("#list article.card") && inView(on) ? on : null;
+  const mark = held || (scrollY > 0 ? cardsNow.find((c) => inView(c) && c.getBoundingClientRect().top >= band) || cardsNow.find(inView) : null);
   const was = mark ? mark.getBoundingClientRect().top : 0;
   redraw();
-  const by = mark && mark.isConnected ? mark.getBoundingClientRect().top - was : 0;
+  const now = mark && (mark.isConnected ? mark : $(mark.id));
+  const by = now ? now.getBoundingClientRect().top - was : 0;
   if (Math.abs(by) > 0.5) { window.scrollBy(0, by); dY += by; } // dY: where closing the viewer scrolls back to
 }
 // Puts what is held where the page reads it, and redraws if that changed. A live frame takes its new text in place, so no card is moved.
