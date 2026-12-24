@@ -5424,8 +5424,8 @@ function withNonce(doc) {
     return out.slice(0, i) + ' nonce="' + NONCE + '"' + kept + rest.slice(to);
   }, doc);
 }
-// One of this page's own scripts, with the nonce.
-const ownScript = (text) => (NONCE && hostConfig() ? text.replace(/^<script>/, '<script nonce="' + NONCE + '">') : text);
+// One of this page's own scripts, with the nonce. Each one starts with "<script>".
+const ownScript = (text) => (NONCE && hostConfig() ? '<script nonce="' + NONCE + '"' + text.slice("<script".length) : text);
 // Each mockup held, as a card frame draws it: with the nonce, put on once, when it is read.
 const FRAMED = {};
 /* The hosted page's mockups go into DESIGN_HTML under designKey. MOCKS holds each one asked for and not held: `read` is its read in flight, or null
