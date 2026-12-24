@@ -130,13 +130,15 @@ class Starter(unittest.TestCase):
             self.assertIn(step, ci)
         self.assertNotIn("ui-test", ci)
         self.assertIn("github.event.pull_request.draft", ci)
-        # The shared action is pinned to @stable (ruling 68b, owner, 12:27 CST Dec 3 2026: the lint accepts @stable
-        # only; a full commit id is not approved). Every other action stays pinned to a full commit id.
+        # Each claude-settings action is pinned to @stable (ruling 68b, owner, 12:27 CST Dec 3 2026: the lint accepts
+        # @stable only; a full commit id is not approved). Every other action stays pinned to a full commit id.
         uses = re.findall(r"uses: (\S+)", ci)
-        shared = [use for use in uses if "/actions/all-jobs-passed@" in use]
-        self.assertEqual(len(shared), 1, "the workflow does not use the all-jobs-passed action exactly once")
-        self.assertEqual(shared[0], "swlshiv/claude-settings/actions/all-jobs-passed@stable",
-                         "the all-jobs-passed action is not pinned to @stable")
+        shared = [use for use in uses if use.startswith("swlshiv/claude-settings/")]
+        self.assertTrue(shared, "the workflow has no claude-settings action to check the pin of")
+        for use in shared:
+            self.assertRegex(use, r"@stable$", "%s is not pinned to @stable" % use)
+        self.assertEqual(len([use for use in shared if "/actions/all-jobs-passed@" in use]), 1,
+                         "the workflow does not use the all-jobs-passed action exactly once")
         others = [use for use in uses if use not in shared]
         self.assertTrue(others, "the workflow has no other action to check the pin of")
         for use in others:
