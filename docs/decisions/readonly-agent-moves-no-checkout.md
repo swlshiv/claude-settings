@@ -24,6 +24,7 @@ Test (`guard-guards-mistakes-only`): could Claude do this by mistake in normal w
 - A read-only agent in a linked worktree not named `agent-<agent_id>`, such as one made by EnterWorktree, reads as "no-record", so its git writes there are refused. Agent spawns with `isolation: worktree` get the `agent-<agent_id>` name, so normal work does not hit this.
 - A verb-level read of a refused verb, such as `git switch --help`, `git apply --check` or `gh pr checkout --help`, is refused: only stash and clean read their arguments.
 - An unquoted `git checkout` word after another command word (`echo git checkout x`) is read as the verb, as `session-home` reads it. Quoted text is not.
+- A `cd` into a new temp folder, then `;` or a newline, then a git write in one call, such as `mkdir -p T/new; cd T/new && git init -q; git commit --allow-empty -m x`. The write runs in the throwaway folder, so the refusal is false. Debt `readonly-cd-join-remedy` (the remedy is `&&`, not `;`).
 - A failed `READ_ONLY` load judges builders with no isolation too.
 
 Not hit: a read-only agent in its recorded home or red-run folder, a builder in its worktree, the main session, a throwaway repo under the temp folder or the agent's scratchpad, and every git read (`show`, `diff`, `log`, `status`, `blame`, `fetch`, `stash list`, `worktree list`, `-h`).
