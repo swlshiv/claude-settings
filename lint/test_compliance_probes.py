@@ -1909,6 +1909,58 @@ class ChildCi(unittest.TestCase):
         text = self.swap(self.detect(self.green()), "run: %s\n" % self.CHEAP_DETECT, step + "\n")
         return self.repo(self.reader(text, "needs.s.outputs.full == 'true'", needed=False))
 
+    def gated(self, step_if):
+        """A needed heavy job behind the output `skip` of a job `gate`, whose output step has the `if:` line `step_if`."""
+        text = self.job(self.green(), "gate", "    outputs:\n      skip: ${{ steps.d.outputs.skip }}\n",
+                        run='echo "skip=true" >> "$GITHUB_OUTPUT"' + step_if, step_id="d")
+        return self.job(text, "reads", "    needs: gate\n    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}\n")
+
+    def test_an_output_of_a_step_the_event_skips_is_empty(self):
+        lines = self.judge(self.repo(self.gated("\n        if: ${{ github.event_name == 'schedule' }}")), 1, "out",
+                           draft_skip="gap", queue_ready="pass")
+        self.assertIn("job reads ", lines["draft-skip"])
+        with self.subTest(case="the step runs on every event"):
+            self.judge(self.repo(self.gated("")), 2, "unknown", draft_skip="unknown", queue_ready="unknown")
+
+    # The child's `scope` job of skills/ci-hygiene/snippets.md, merge queue form. The action's answers have one home: actions/queue-scope.
+    QUEUE_SCOPE = "swlshiv/claude-settings/actions/queue-scope@stable"
+    STAGE_OUTPUTS = ("pr_full", "draft_unqueued", "draft_proven")
+
+    def scoped(self, uses=QUEUE_SCOPE, script=None, test="!= 'false'", skips=True, output="pr_full"):
+        """A job `scope` whose step `stage` is `uses`, or with `script` a tracked script of the child's own, and a heavy needed job
+        `shards` whose `if:` compares the output `pr_full` by `test`. `skips`: the rollup's `scope-skips` names `shards`.
+        `output`: the step output that the job output `pr_full` maps."""
+        outputs = "    outputs:\n" + "".join("      %s: ${{ steps.stage.outputs.%s }}\n"
+                                            % (name, output if name == "pr_full" else name) for name in self.STAGE_OUTPUTS)
+        text = self.job(self.green(), "scope", outputs, run="STEP", step_id="stage")
+        text = self.swap(text, "run: STEP\n", "run: bash .github/scripts/scope.sh\n" if script else "uses: %s\n" % uses)
+        text = self.job(text, "shards", "    needs: [scope]\n    if: ${{ !cancelled() && needs.scope.outputs.pr_full %s }}\n" % test)
+        if skips:
+            text = self.swap(text, "# every job above\n",
+                             "# every job above\n          scope-skips: '{\"shards\": [\"pr_full\"]}'\n")
+        repo = self.repo(text)
+        return repo.write(".github/scripts/scope.sh", script) if script else repo
+
+    def test_a_job_behind_the_shared_scope_actions_output_gets_the_actions_answer(self):
+        self.judge(self.scoped(), 0, "in shape", draft_skip="pass", queue_ready="pass")
+        with self.subTest(case="not named by scope-skips, and skips in the queue"):
+            lines = self.judge(self.scoped(test="== 'false'", skips=False), 1, "out", queue_ready="gap")
+            self.assertIn("job shards ", lines["queue-ready"])
+
+    def test_an_output_of_the_childs_own_script_stays_unknown(self):
+        script = ("case \"${EVENT:-}:${DRAFT:-}\" in\n"
+                  "  pull_request:true) echo \"pr_full=false\" >> \"$GITHUB_OUTPUT\" ;;\n"
+                  "  *) echo \"pr_full=true\" >> \"$GITHUB_OUTPUT\" ;;\n"
+                  "esac\n")
+        self.judge(self.scoped(script=script), 2, "unknown", draft_skip="unknown", queue_ready="unknown")
+
+    def test_a_scope_answer_the_shared_action_does_not_vouch_for_is_unknown(self):
+        for case, changed in (("pinned to @main", {"uses": self.QUEUE_SCOPE.replace("@stable", "@main")}),
+                              ("an output the action does not have", {"output": "full"}),
+                              ("another repo's action of that name", {"uses": "example/x/actions/queue-scope@stable"})):
+            with self.subTest(case=case):
+                self.judge(self.scoped(**changed), 2, "unknown", draft_skip="unknown")
+
     def test_a_detect_job_excuses_its_cheap_detect_step(self):
         block = ("run: |\n"
                  "          if [ -n \"$BASE\" ] && test -f x; then\n"
@@ -1923,7 +1975,11 @@ class ChildCi(unittest.TestCase):
                 ("a bash script under .github/scripts", "run: bash .github/scripts/ci-scope.sh"),
                 ("a python script under .github/scripts", "run: python3 .github/scripts/ci_scope.py"),
                 ("light commands and control words", block),
-                ("a bookkeeping action", "uses: actions/checkout@v4")):
+                ("a bookkeeping action", "uses: actions/checkout@v4"),
+                ("set -euo pipefail", "run: |\n          set -euo pipefail\n          git diff --name-only"),
+                ("|| true", 'run: git diff --name-only | grep -v md >> "$GITHUB_OUTPUT" || true'),
+                ("while read", "run: |\n          git diff --name-only | while read -r path; do\n"
+                               "            echo \"$path\"\n          done")):
             with self.subTest(case=case):
                 self.judge(self.detect_step(step), 0, "in shape", draft_skip="pass")
 
@@ -1937,7 +1993,12 @@ class ChildCi(unittest.TestCase):
                 ("inside a substitution", 'run: echo "full=$(yarn jest)" >> "$GITHUB_OUTPUT"'),
                 ("inside shell control words", "run: if true; then vite build; fi"),
                 ("a script outside .github/scripts", "run: bash scripts/scope.sh"),
-                ("an action outside the bookkeeping list", "uses: example/detect@v1")):
+                ("an action outside the bookkeeping list", "uses: example/detect@v1"),
+                ("after set -euo pipefail", "run: |\n          set -euo pipefail\n          yarn jest"),
+                ("before || true", "run: yarn jest || true"),
+                ("in a while read body", "run: |\n          git diff --name-only | while read -r path; do\n"
+                                         "            yarn jest \"$path\"\n          done"),
+                ("feeding a while read", "run: |\n          while read -r path; do echo \"$path\"; done < <(yarn jest)")):
             with self.subTest(case=case):
                 self.judge(self.detect_step(step), 2, "unknown", draft_skip="unknown")
         # A script shown to test may grade as a gap once it is read, so either grade holds it out.
@@ -1971,6 +2032,25 @@ class ChildCi(unittest.TestCase):
                           "# every job above\n          scope-skips: '{\"pr-only\": [\"full\"]}'\n")
         with self.subTest(case="scope-skips names it"):
             self.judge(self.repo(named), 0, "in shape", queue_ready="pass")
+
+    def test_a_step_the_queue_skips_that_may_hold_the_tests_is_unknown(self):
+        pr_only = "      - if: github.event_name == 'pull_request'\n        %s\n"
+        own_step = "      - id: gate\n        run: bash .github/scripts/gate.sh\n"
+        for case, step in (
+                ("a script not shown to be light", pr_only % "run: ./run-suite"),
+                ("a test command", pr_only % "run: npm test"),
+                ("an action of unknown weight", pr_only % "uses: example/check@v1"),
+                ("an `if:` on the output of the child's own script",
+                 own_step + "      - if: steps.gate.outputs.run == 'true'\n        run: npm test\n")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.step(self.green(), step)), 2, "unknown", queue_ready="unknown")
+        for case, step in (
+                ("no `if:`", "      - run: npm test\n"),
+                ("an `if:` true on merge_group", "      - if: github.event_name == 'merge_group'\n        run: npm test\n"),
+                ("a light step the queue skips", pr_only % "run: echo done"),
+                ("an artifact upload on failure", "      - if: failure()\n        uses: actions/upload-artifact@v4\n")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.step(self.green(), step)), 0, "in shape", queue_ready="pass")
 
     def test_jobs_outside_the_rollups_needs_are_not_judged(self):
         nightly = "    if: ${{ github.event_name == 'schedule' }}\n"
@@ -2051,6 +2131,8 @@ class ChildCi(unittest.TestCase):
     def test_a_diff_base_with_a_fallback_or_a_step_the_queue_skips_passes(self):
         env = "      - env:\n          BASE_REF: ${{ github.base_ref || 'main' }}\n        run: git diff \"origin/$BASE_REF...HEAD\"\n"
         url = '      - env:\n          BASE_URL: ${{ vars.SITE }}\n        run: curl "$BASE_URL"\n'
+        skipped = ("      - if: github.event_name == 'pull_request'\n        env:\n"
+                   '          BASE: ${{ github.event.pull_request.base.sha }}\n        run: git diff "$BASE" HEAD\n')
         for case, text in (
                 ("a key that only holds the word base", self.step(self.green(), url)),
                 ("a GITHUB_BASE_REF with a fallback",
@@ -2058,17 +2140,91 @@ class ChildCi(unittest.TestCase):
                 ("merge_group base", self.base_step("${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}")),
                 ("main", self.base_step("${{ github.event.pull_request.base.sha || 'main' }}")),
                 ("env falls back to main", self.step(self.green(), env)),
-                ("the step skips the queue", self.base_step("${{ github.event.pull_request.base.sha }}",
-                                                            "        if: ${{ github.event_name == 'pull_request' }}\n"))):
+                ("the step skips the queue", self.step(self.green(), skipped))):
             with self.subTest(case=case):
                 self.judge(self.repo(text), 0, "in shape", queue_ready="pass")
 
-    def test_a_base_the_shell_reads_only_on_a_pull_request_is_not_a_gap(self):
-        step = ("      - env:\n          EVENT: ${{ github.event_name }}\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
-                "        run: |\n          if [ \"$EVENT\" = pull_request ]; then git diff \"$BASE\" HEAD; fi\n")
-        code, out = self.repo(self.step(self.green(), step)).run("ci")
-        self.assertIn("  queue-ready: ", out)
-        self.assertNotIn("queue-ready: gap", out)
+    def shell_base(self, script, more="", step_id=None):
+        """A step of `lint` that runs `script` with the pull request base in BASE and the event in EVENT. `more` is
+        further steps after it. `step_id` is the step's `id`, for a later step that reads its outputs."""
+        first = "      - id: %s\n        env:\n" % step_id if step_id else "      - env:\n"
+        step = (first + "          EVENT: ${{ github.event_name }}\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
+                "          OTHER: x\n        run: |\n" + "".join("          %s\n" % line for line in script.split("\n")))
+        return self.repo(self.step(self.green(), step + more))
+
+    def test_a_diff_base_the_script_guards_passes(self):
+        for case, script in (
+                ("only on a pull request", 'if [ "$EVENT" = pull_request ]; then git diff "$BASE" HEAD; fi'),
+                ("only when set", 'if [ -n "$BASE" ]; then\n  git diff "$BASE" HEAD\nfi'),
+                ("a guarded diff whose output is thrown away",
+                 'if [ -n "$BASE" ]; then git diff --name-only "$BASE" > /dev/null 2>&1; fi'),
+                ("a guarded log", 'if [ -n "$BASE" ]; then git log --oneline "$BASE..HEAD"; fi'),
+                ("a guarded merge-base", 'if [ -n "$BASE" ]; then git merge-base "$BASE" HEAD; fi'),
+                ("a guarded diff after git's own -C", 'if [ -n "$BASE" ]; then git -C . diff --name-only "$BASE"; fi')):
+            with self.subTest(case=case):
+                self.judge(self.shell_base(script), 0, "in shape", queue_ready="pass")
+        with self.subTest(case="the heavy test in its own step, which the queue always runs"):
+            repo = self.shell_base('if [ "$EVENT" = pull_request ]; then git diff "$BASE" HEAD; fi',
+                                   more="      - run: npm test\n")
+            self.judge(repo, 0, "in shape", queue_ready="pass")
+        with self.subTest(case="GITHUB_BASE_REF only when set"):
+            run = ('      - run: |\n          if [ -n "$GITHUB_BASE_REF" ]; then\n'
+                   '            git diff "origin/$GITHUB_BASE_REF...HEAD"\n          fi\n')
+            self.judge(self.repo(self.step(self.green(), run)), 0, "in shape", queue_ready="pass")
+
+    def test_a_guard_that_does_not_cover_the_base_is_no_pass(self):
+        gated = "      - if: %s\n        run: npm test\n"
+        for case, script, *later in (
+                ("guards another variable", 'if [ -n "$OTHER" ]; then git diff "$BASE" HEAD; fi'),
+                ("used before the guard", 'git diff "$BASE" HEAD\nif [ -n "$BASE" ]; then echo ok; fi'),
+                ("used after the guard", 'if [ -n "$BASE" ]; then echo ok; fi\ngit diff "$BASE" HEAD'),
+                ("used in the else", 'if [ -n "$BASE" ]; then echo ok; else git diff "$BASE" HEAD; fi'),
+                ("a guard only in a comment", '# if [ -n "$BASE" ]; then\ngit diff "$BASE" HEAD'),
+                ("a guard only in a string", "echo 'if [ -n \"$BASE\" ]; then'\ngit diff \"$BASE\" HEAD"),
+                ("the guard wraps the test itself, on the event",
+                 'if [ "$EVENT" = pull_request ]; then npx jest --changedSince="$BASE"; fi'),
+                # No command in the guard reads the base, so this one is expected to read unknown already.
+                ("the guard wraps a test that names no base", 'if [ -n "$BASE" ]; then npm test; fi'),
+                # A guard that is not light is no pass: the probe cannot prove that an `else` runs the same tests in full.
+                ("an else that runs the same test in full",
+                 'if [ -n "$BASE" ]; then npx jest --changedSince="$BASE"; else npx jest; fi'),
+                ("an else that runs another test command",
+                 'if [ -n "$BASE" ]; then npx jest --changedSince="$BASE"; else npm test; fi'),
+                ("a variable made from the base, read outside the guard",
+                 '[ -n "$BASE" ] && RANGE="$BASE...HEAD"\ngit diff --name-only $RANGE'),
+                ("a variable printf makes from the base, read outside the guard",
+                 '[ -n "$BASE" ] && printf -v RANGE %s "$BASE"\ngit diff --name-only $RANGE'),
+                ("a step output made from the base, which gates the test",
+                 'if [ -n "$BASE" ]; then echo "files=$(git diff --name-only $BASE)" >> $GITHUB_OUTPUT; fi',
+                 gated % "steps.d.outputs.files != ''"),
+                ("a quoted step output made from the base, which gates the test",
+                 'if [ -n "$BASE" ]; then echo "files=$(git diff --name-only $BASE)" >> "$GITHUB_OUTPUT"; fi',
+                 gated % "steps.d.outputs.files != ''"),
+                ("a job variable made from the base, which gates the test",
+                 'if [ -n "$BASE" ]; then echo "files=$(git diff --name-only $BASE)" >> $GITHUB_ENV; fi',
+                 gated % "env.files != ''"),
+                ("a file made from the base, which gates the test",
+                 'if [ -n "$BASE" ]; then git diff --name-only "$BASE" > files.txt; fi',
+                 "      - run: if [ -s files.txt ]; then npm test; fi\n"),
+                ("a variable read makes from the base, read outside the guard",
+                 '[ -n "$BASE" ] && read -r RANGE <<< "$BASE"\ngit diff --name-only $RANGE'),
+                ("a variable a default expansion makes from the base, read outside the guard",
+                 '[ -n "$BASE" ] && : "${RANGE:=$BASE}"\ngit diff --name-only $RANGE'),
+                # A git command that keeps the base lets a later step read it under another name.
+                ("a guarded fetch of the base, diffed later as FETCH_HEAD",
+                 'if [ -n "$BASE" ]; then git fetch origin "$BASE"; fi',
+                 "      - run: git diff --quiet FETCH_HEAD HEAD\n"),
+                ("a guarded ref made at the base, diffed later",
+                 'if [ -n "$BASE" ]; then git update-ref refs/x "$BASE"; fi',
+                 "      - run: git diff --quiet refs/x HEAD\n"),
+                ("a guarded tag made at the base, diffed later",
+                 'if [ -n "$BASE" ]; then git tag x "$BASE"; fi',
+                 "      - run: git diff --quiet x HEAD\n")):
+            with self.subTest(case=case):
+                code, out = self.shell_base(script, "".join(later), step_id="d").run("ci")
+                self.assertIn("  queue-ready: ", out)
+                self.assertIn("queue-ready: unknown", out, "an empty base read as guarded")
+                self.assertIn(code, (1, 2), out)
 
     def test_a_diff_base_it_cannot_read_is_unknown(self):
         self.judge(self.repo(self.base_step("${{ steps.find.outputs.base }}")), 2, "unknown", queue_ready="unknown")
@@ -3862,8 +4018,13 @@ class Scorecard(unittest.TestCase):
         _, body = self.run_card(Repo(self), "Layout: out - a | b - c (d) e (src)\n")
         self.assertIn("| Layout | out | in shape | a \\| b - c (d) e | src |", body)
 
+    def test_a_child_with_no_ui_file_gets_no_ui_row(self):
+        _, body = self.run_card(Repo(self).write("src/a.py").write("README.md"), self.LINES)
+        self.assertIn("| Layout | out |", body)
+        self.assertNotIn("| STE lint on UI files |", body)
+
     def test_ui_file_gap_is_a_known_gap_row(self):
-        _, body = self.run_card(Repo(self), self.LINES)
+        _, body = self.run_card(Repo(self).write("src/App.tsx"), self.LINES)
         row = next(line for line in body.splitlines() if line.startswith("| STE lint on UI files |"))
         self.assertIn("| partial | in shape |", row)
         self.assertIn("known gap", row)
