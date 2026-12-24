@@ -1670,7 +1670,8 @@ def run_safe_sweep(root):
     still reads it.
     Both triggers call it, so the sweep has one home: the lane lint's full disk floor (refuse_full_disk) and the confirm that just merged
     (confirm). Cost (decision machine-load-brake, rule outcomes-mechanize-rules): one sweep per successful merge and one per floor hit, and in
-    that sweep one `ls-remote` per remote, only when an agent tree could go (idle 4 hours, clean, unlocked). It starts
+    that sweep one idle read per unlocked, unmerged agent tree, one `git status` per such tree idle 4 hours, and one `ls-remote` per remote only when one of
+    those is clean. The time this adds after a merge is unmeasured. It starts
     no timer and no long-lived process. A sweep that cannot run or refuses never stops the caller: one line on stderr, and -> None.
     Otherwise -> the sweep_repo result."""
     try:
