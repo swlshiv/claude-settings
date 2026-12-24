@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 321e608cc14737635a64341e67e0bcb4e8c4de54
+Built from commit 4630102a7c3b3d87bbb058807f9815fa01de86e0
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -695,6 +695,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `lowercase-pick-no-send-passes` | A reply whose Input Needed offers a pick in lowercase shapes the pick check does not read passes with no send to the page writer: `a.` lines, `**a**)` lines, a lowercase `a:` list (not read as a pick either; the gap is named here, not closed), or one line `a) x; b) y`. | [`docs/debts/lowercase-pick-no-send-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lowercase-pick-no-send-passes.md) |
 | `m365-allow-entries-unpinned` | No test pins the Microsoft 365 entries in `autoMode.allow` one by one. | [`docs/debts/m365-allow-entries-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/m365-allow-entries-unpinned.md) |
 | `mac-runner-state-persists` | Code from a same-repository pull request runs on the owner's Mac as the runner's guest account, not the owner's main account. | [`docs/debts/mac-runner-state-persists.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mac-runner-state-persists.md) |
+| `mail-state-claim-unchecked` | A session can send a git mail that says an act is done while the act still runs. | [`docs/debts/mail-state-claim-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mail-state-claim-unchecked.md) |
 | `mail-wait-outlives-app-restart` | On Windows, a background `mail wait` kept running after the Claude desktop app was quit and reopened. | [`docs/debts/mail-wait-outlives-app-restart.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mail-wait-outlives-app-restart.md) |
 | `mail-windows-timeout-hang` | On Windows, `subprocess.run` calls `communicate()` after a timeout, which waits for any helper child that still holds the pipe. | [`docs/debts/mail-windows-timeout-hang.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mail-windows-timeout-hang.md) |
 | `main-build-skips-pr-search` | On 2026-12-19 a session changed the guard beat step's cap with no search of open pull requests. | [`docs/debts/main-build-skips-pr-search.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/main-build-skips-pr-search.md) |
