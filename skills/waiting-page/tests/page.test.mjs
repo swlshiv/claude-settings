@@ -4,7 +4,7 @@
 // delete. No Playwright or no Chromium: skipped on a laptop, a fail in CI
 // (testing/skip-locally-fail-in-ci.mjs).
 // Seam: PAGE_UNDER_TEST is the page to load, for a red run against another copy.
-import { test, after } from "node:test";
+import { test as everyCase, after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -13,9 +13,13 @@ import { createHash, generateKeyPairSync } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { needEnv } from "../../../testing/skip-locally-fail-in-ci.mjs";
+import { shardCases } from "../../../testing/shards.mjs";
 import { runFolder, removeRunFolder } from "../../plain-english-map/tests/temp-root.mjs";
 import { route } from "../host/core.mjs";
 import { buildMessage } from "../host/message.mjs";
+
+// PAGE_SHARD=<i>/<n> runs every n-th case (testing/shards.mjs). The last line of this file closes the shard.
+const { test, done: shardDone } = shardCases(everyCase, "PAGE_SHARD");
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = process.env.PAGE_UNDER_TEST || path.join(HERE, "..", "page.html");
@@ -17614,3 +17618,5 @@ test("served page: one Send reaches the mailbox", async (t) => {
   const [sent] = await mailed(store, "answer", 1, "Send on the served page wrote no answer mail");
   assert.deepEqual([sent.addr, sent.re, store.mail.length], [HOST_ADDR, DECISION.id, 1], "the mailbox does not hold the one answer for this address");
 });
+
+shardDone();

@@ -6,8 +6,8 @@ Run it from the repository root:
     python hooks/test_wrappers.py
 
 Contract, from decision guard-hooks-fail-closed:
-- The guard entries (the PreToolUse guard; each PermissionRequest entry that runs rm_prompt_answer, one for Bash and one for
-  mcp__ tools) carry no `onFailure`: a timeout under load must not refuse every call.
+- The guard entries (the PreToolUse guard; each PermissionRequest entry that runs rm_prompt_answer, one for mcp__
+  tools and one for every other tool) carry no `onFailure`: a timeout under load must not refuse every call.
 - A guard whose script is missing exits 2 and prints a remedy line naming install.sh and install.ps1.
 - A guard whose script exists but has no python on PATH exits 2. Its remedy line names "Python"
   and both installers, so the reader installs Python 3 before running either one.
@@ -76,7 +76,7 @@ GUARDS = {
     "hooks/guard.py": "PreToolUse",
     "hooks/rm_prompt_answer.py": "PermissionRequest",
 }
-# guard script -> how many entries in that event run it: rm_prompt_answer.py answers a Bash prompt and an mcp__ prompt, one entry each
+# guard script -> how many entries in that event run it: rm_prompt_answer.py has one entry for MCP tools and one for every other tool
 ENTRY_COUNT = {"hooks/guard.py": 1, "hooks/rm_prompt_answer.py": 2}
 # scripts in the advisory class: they never deny
 MOVED = ("hooks/stall_watch.py", "hooks/sim_boot_record.py")
@@ -1225,7 +1225,7 @@ def wrapper_start_cases():
 def build_cases():
     settings = load()
     cases = []
-    cases.append(("guard entries: each guard script has its entry count, rm_prompt_answer on Bash and on mcp__",
+    cases.append(("guard entries: each guard script has its entry count, rm_prompt_answer on mcp__ and on every other tool",
                   check_guard_entry_count))
     for s in GUARDS:
         cases.append(("guard %s carries no onFailure" % s, case_on_failure(s)))

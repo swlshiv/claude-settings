@@ -32,7 +32,7 @@ Requirement, owner ruling own-1164-a (the every-write-reaches-git ruling; 19:04 
 - Designs. Decision `mockup-home` (the design-folder ruling, fb-1458-1, 2026-11-02 14:58 CST, option A) makes each mockup that a waiting item or a roadmap step names a file in the repo's design folder, `docs/design/` by default. Today the mockups are not files there. They live in `designData`, baked into the artifact, and no store holds them. Debt `page-only-copy-of-mockup` counts 33 of them (measured 2026-11-02). On the Worker, the Designs tab is empty in slice 2 (PR 8, as the brief names it; repo and content unread here, so unknown). The record branch already has a `designs/` folder: 195 files, 19.47 MB at a6a115a6b6 (measured 2026-12-11 19:21 CST), all 195 files are `d4-banchi-phone*`, banchi phone explorations.
   - Proposal, not built. It needs its own owner grant before any build. Each mockup that a waiting item or a roadmap step names becomes a file in git, in the repo's design folder. The Worker lists them through a new read route, GET `/designs`, and the Designs tab reads the list when it opens. How the Worker gets the list is open. One option, not in the brief: a roadmap build writes an index of those files, as it writes `status.json`. The 9.07 MB `designData` retires with the copy in `waiting/page/`. Slice: 3 for claude-settings, with the cutover; 4 for the other repos, which slice 4 already moves designData-only mockups out of. Needs: the owner's grant; each mockup committed to its design folder; a Worker code change with its deploy grant; a page edit to the Designs tab (no deploy); and Q8 for other repos' folders.
 - Contract: the phone page builds the message text in JS. A contract test holds it to `mail.HEADER`: Node runs the builder, then `HEADER` must parse the output and `open_messages` must list it. `mail.build_message` (`hooks/mail.py`) is the one Python home of the text.
-- The chat view of the mailbox is drafted in the section Chat view (draft plan, not granted), at the end of this record. It is one more view of this page, on the same host, with its own second key (see Host and key).
+- The chat view of the mailbox is planned in the section Chat view, at the end of this record. It is one more view of this page, on the same host, with its own second key (see Host and key).
 
 ### Parts: kept, replaced, retired
 
@@ -216,9 +216,9 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 - mailaudit's Worker holds no token and writes no git, so a Worker with an App token has no precedent.
 - Whether the deploy works from cloud or Windows is unknown.
 
-## Chat view (draft plan, not granted)
+## Chat view
 
-This is a draft for the owner to read. It grants no build and no deploy.
+The read-only half, slice (a), is built and not deployed. Sending, slice (b), has no grant (see Slices below).
 
 Order: the gaps first, then this view, then the switch to the git mailbox. The owner's words are below. Waiting-page item 1073 carries this order. It is closed and sits on the waiting page (origin/roadmap `waiting/items/messaging-revives-routing.json`), not on the roadmap.
 

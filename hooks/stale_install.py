@@ -78,7 +78,8 @@ SEEN_KEEP = 20
 SHORT = 7
 # The bound of one installer run is the limits row INSTALL_ROW, read in install_timeout; CLAUDE_SETTINGS_REINSTALL_TIMEOUT
 # replaces it. Each local git read stops on silence, not on a total time (git_reads.silence_window), and the first hung one
-# ends the reads. That bound, plus one silence window, plus TERM_GRACE, must stay under the hook's own timeout in
+# ends the reads. On an install with no _nowindow a read takes git_reads' own total bound, and with no git_reads either no
+# read runs. The installer's bound, plus one silence window, plus TERM_GRACE, must stay under the hook's own timeout in
 # settings.json, the command-hook-timeout row. The harness ends the advisory hook past it.
 INSTALL_ROW = "stale-install-run-seconds"
 # The cause in a failure line: the last line a known script prefix starts, within the last CAUSE_WINDOW bytes of the output,
@@ -168,15 +169,18 @@ def git_run(source, *args):
     if _read_hung:
         return None
     try:
-        stop = {}
-        if _nowindow is not subprocess:  # the stand-in module has no hang stop
-            import git_reads  # the one home of a hook read's silence window
-            stop["hang"] = git_reads.silence_window()
-        return _nowindow.run(["git", "-C", source, *args], capture_output=True, text=True, **stop)
+        import git_reads  # the one home of a hook's git read and its stop
+        if _nowindow is subprocess:  # no hang stop on this install: the read takes git_reads' own bound
+            why = []
+            done = git_reads._git(source, *args, why=why)
+            _read_hung = bool(why) and isinstance(why[0], subprocess.TimeoutExpired)
+            return done
+        return _nowindow.run(["git", "-C", source, *args], capture_output=True, text=True,
+                             hang=git_reads.silence_window())
     except subprocess.TimeoutExpired:  # _nowindow.ChildHung
         _read_hung = True
         return None
-    except OSError:
+    except (ImportError, OSError):  # ImportError: git_reads has not landed either; a hook never dies for it
         return None
 
 

@@ -36,8 +36,7 @@
 # touched plus the mandatory gates, and a nightly full run feeds stable (owner, 01:18 CST Dec 14 2026). Inputs (env): EVENT,
 # BASE_SHA (a pull request's base, a push's proven base, or a merge queue group's base_sha), HEAD_REF, GREEN_HEAD (optional: the sha green-head.sh prints, the pull request's newest earlier fully green head; a push may carry one too), PR_HEAD
 # (optional: the pull request's head sha; HEAD when unset). GREEN_HEAD turns the 14 job and suite flags off on a pull request or a push when it is an
-# ancestor of PR_HEAD and every path of the delta from it to PR_HEAD is docs/records.md
-# or a .py or .sh file that lint/comment_only.py reads as a change to comments only (a docstring is code); the lint flags keep their whole-PR values and
+# ancestor of PR_HEAD and every path of the delta from it to PR_HEAD is a .py or .sh file that lint/comment_only.py reads as a change to comments only (a docstring is code); the lint flags keep their whole-PR values and
 # mutation_report is false. The delta needs one path at least. Any unreadable read: no skip.
 # The last output lines are records_only_skip=true|false (true exactly in that case, and it stops every suite job), then skip_comment_delta:
 # true only on such a skip, when the delta holds a comment-only code file. The `checks` job still starts on it (checks.yml job-level if), since a lint reads the changed text.
@@ -142,6 +141,8 @@ if [ -n "$files" ]; then
       bin/verdict|bin/verdict.cmd|lint/test_verdict.py) on="$on $R $Z $X code " ;;
       # The fixture copy helpers: suites in every job copy the repo's modules through them.
       testing/tracked_tree.py|testing/tracked_tree.sh|testing/TrackedTree.ps1|testing/SharedRead.ps1) on="$on $ALL " ;;
+      # The shard switch: janitor/test_sweep.py, the merge/ shard suites and lint/test_report_guard.py import it.
+      testing/shards.py) on="$on $M $R $Z $X code sweep " ;;
       # The test-run signing opt-out helper: suites in every job import it.
       lint/_test_git.py|lint/_test_git.sh|lint/_test_git.mjs) on="$on $ALL " ;;
       bin/ci-job) on="$on code " ;;
@@ -158,8 +159,8 @@ if [ -n "$files" ]; then
       # bin/compile-queue: the compile queue's launcher; macOS only, and sim-test and ios-ship call it, so their job runs too.
       bin/compile-queue) on="$on $S code " ;;
       # bin/shoot: its suite installs Playwright and Chromium, so only these paths run it.
-      bin/shoot|lint/test_shoot.mjs|testing/skip-locally-fail-in-ci.mjs|testing/page_session_role_sort.test.mjs) on="$on code shoot " ;;
-      # actions/playwright-setup has seven callers: checks-shoot and checks-waiting-page (shoot), checks-guard, its shards 2 to 4 and checks-fixtureless (checks_guard). Each guard job also
+      bin/shoot|lint/test_shoot.mjs|testing/skip-locally-fail-in-ci.mjs|testing/shards.mjs|testing/page_session_role_sort.test.mjs) on="$on code shoot " ;;
+      # actions/playwright-setup has eight callers: checks-shoot and the two page suite jobs (shoot), checks-guard, its shards 2 to 4 and checks-fixtureless (checks_guard). Each guard job also
       # install the Playwright that .github/shoot pins (package-dir), so that dir takes this arm too. Set checks_guard
       # directly: the guard flag would also start the guard suites, which this action does not touch. A .md edit runs none of these jobs.
       actions/playwright-setup/*.md) ;;
@@ -541,11 +542,10 @@ print(" " + " ".join(sorted(set(picks.split()) | (set(whole) - left))) + " ")
   fi
 fi
 # A records-only change after a fully green head: the earlier head's run proved everything but the lints and the mutation report,
-# so only docs/records.md moved since. On a pull request the whole PR diff was read above (whole_read). A push has no PR diff to read:
+# so only comments moved since. On a pull request the whole PR diff was read above (whole_read). A push has no PR diff to read:
 # its GREEN_HEAD is the caller's word, and the ancestor and delta reads below hold it. A schedule, a dispatch and every other case keep
 # their flags.
-# The delta must hold a path, and each path must be docs/records.md
-# or a comment-only .py or .sh file (lint/comment_only.py; never this script, green-head.sh, queue-scope.sh or the files that judge it, listed in the case below: lint/comment_only.py,
+# The delta must hold a path, and each path must be a comment-only .py or .sh file (lint/comment_only.py; never this script, green-head.sh, queue-scope.sh or the files that judge it, listed in the case below: lint/comment_only.py,
 # lint/check_comment_narration.py and hooks/_nowindow.py, which would vouch for their own change; the judge also imports
 # lint/_guard_sections.py for the section header, and that file is not in the list). An empty delta, any other path,
 # an unreadable one or a head that is not an ancestor keeps `on`. A SCOPE_FILES run never skips: it reads no earlier head.
@@ -566,7 +566,6 @@ if [ -z "${SCOPE_FILES:-}" ] && { [ "$whole_read" = 1 ] || [ "${EVENT:-}" = push
   set --
   while IFS= read -r f; do
     case "$f" in
-      docs/records.md) ;;
       .github/scripts/ci-scope.sh|.github/scripts/green-head.sh|actions/queue-scope/queue-scope.sh|lint/comment_only.py|lint/check_comment_narration.py|hooks/_nowindow.py) delta_ok=false ;;
       *.py|*.sh) set -- "$@" "$f"; skip_comment=true ;;
       *) delta_ok=false ;;
@@ -589,7 +588,7 @@ else
   skip_comment=false
 fi
 # records_only_short_run: true when no test flag is on and every changed file sits in a records folder, docs/debts/ or docs/notes/ (ruling
-# MQa; owner pick RS, 20:43 CST Dec 3, 2026: folders, so CLAUDE.md, docs/map/, docs/decisions/, docs/records.md and any other path take the
+# MQa; owner pick RS, 20:43 CST Dec 3, 2026: folders, so CLAUDE.md, docs/map/, docs/decisions/ and any other path take the
 # full run). Only a pull request gets it, so a push keeps every job it ran before. The folder names come from lint/layout.json (kinds
 # debts and notes); an unreadable layout or diff leaves short=false.
 short=true
@@ -632,7 +631,7 @@ echo "suites=$suites" >> "$GITHUB_OUTPUT"
 # through that action. checks.yml reads pr_full in each heavy job's if and in the rollup's scope-skips, and passes the rollup, the queue-deferred
 # marker and ci-done on a draft only when draft_unqueued is "false": on a queued base the draft run is the one run before the queue (owner, 18:49 CST
 # Dec 13, 2026). The daily skips nothing on a queue run's pass: it is the full run that feeds stable (owner, 01:18 CST Dec 14 2026).
-# A lone copy of this script (merge/merge.py --express, merge/combine_train.py) has no sibling file, and the case below answers for no queue.
+# A lone copy of this script (merge/combine_train.py) has no sibling file, and the case below answers for no queue.
 if ! stage=$(BASE_REF="${BASE_REF:-main}" bash "$root/actions/queue-scope/queue-scope.sh" stage 2>/dev/null); then
   case "${EVENT:-}:${DRAFT:-}" in
     pull_request:true) stage=$'pr_full=false\ndraft_unqueued=true' ;;

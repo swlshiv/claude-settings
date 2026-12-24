@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The shared queue-scope action's fixture suite. queue-scope.sh runs against a stub gh, so nothing reaches the network. action.yml's
 # wiring is read and its run steps are run, and each stage output is read per event. ci-scope.sh runs the action folder's script and holds
-# no second copy of the rules, and a lone copy of it (merge/merge.py --express, merge/combine_train.py) still works with no sibling, with
+# no second copy of the rules, and a lone copy of it (merge/combine_train.py) still works with no sibling, with
 # the same stage answers. Each case prints ok or FAIL, and the exit is 0 only when every case is ok.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -199,16 +199,15 @@ case "$code" in *'actions/queue-scope/'*'.sh"'*) ok "ci-scope.sh runs a queue-sc
 case "$code" in *'rules/branches'*) no "ci-scope.sh holds a second copy of the rules read" ;; *) ok "ci-scope.sh holds no second rules read" ;; esac
 case "$code" in *'ready_for_review'*|*'BEFORE_RUN'*) no "ci-scope.sh holds a second copy of the ready-stage rules" ;; *) ok "ci-scope.sh holds no second ready-stage rules" ;; esac
 
-# A lone copy of the real ci-scope.sh: a fixture repo whose main holds it and no queue-scope.sh. The merge tool's two readers run that
-# copy, with REPO set and a gh that answers a queue rule, so the copy reaches its missing sibling. Only the ruling store reads of
-# express_refusal are stubbed: its script run is real.
+# A lone copy of the real ci-scope.sh: a fixture repo whose main holds it and no queue-scope.sh. The merge tool's reader runs that
+# copy, with REPO set and a gh that answers a queue rule, so the copy reaches its missing sibling.
 cat > "$work/lone.py" <<'PY'
 import os, subprocess, sys, tempfile
 root, work = sys.argv[1], sys.argv[2]
 for folder in ("merge", "hooks", "lint"):
     sys.path.insert(0, os.path.join(root, folder))
 import _test_git  # noqa: F401  test-run signing opt-out
-import combine_train, layout, merge
+import combine_train
 
 tempfile.tempdir = work
 repo = os.path.join(work, "lone")
@@ -231,10 +230,6 @@ for rel in (".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/gu
         put(rel, f.read().replace(b"\r\n", b"\n"))
 git("add", "-A")
 git("commit", "-qm", "main")
-git("checkout", "-q", "-b", "feat")
-put("docs/notes/lone.md", b"- lone: a note\n")
-git("add", "-A")
-git("commit", "-qm", "prose")
 
 bad = 0
 def check(passed, name, got):
@@ -242,11 +237,6 @@ def check(passed, name, got):
     bad |= not passed
     print("ok   " + name if passed else "FAIL %s: got %r" % (name, got))
 
-merge.fetch_branch = lambda *a, **k: "tip"
-merge.ruled_store.has_ruling = lambda *a, **k: True
-layout.record_branch = lambda *a, **k: "roadmap"
-got = merge.express_refusal(repo, repo, "main", {"body": "Ruling: r1", "branch": "feat"})
-check(got is None, "a lone copy: express_refusal passes a prose-only diff", got)
 got = combine_train.scope_all_on(repo, "main", {1: ["docs/notes/lone.md"], 2: ["zz-no-arm-names-this"]})
 check(got == {1: (False, ""), 2: (True, "")}, "a lone copy: scope_all_on reads both members", got)
 
@@ -273,6 +263,6 @@ for label, event, draft, action, want in (
     check(done.returncode == 0 and got == want, "a lone copy: the stage answers of %s" % label, (done.returncode, got, done.stderr))
 sys.exit(bad)
 PY
-GH_STUB_RULES="$queue" REPO=o/r python3 -I "$work/lone.py" "$root" "$work" || no "a lone copy of ci-scope.sh: the merge tool's readers"
+GH_STUB_RULES="$queue" REPO=o/r python3 -I "$work/lone.py" "$root" "$work" || no "a lone copy of ci-scope.sh: the merge tool's reader"
 
 exit "$bad"
