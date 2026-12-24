@@ -34,6 +34,14 @@ GUARD_SHARD=<i>/<n> or GUARD_SHARD=<i>-<n> runs every n-th selected case, starti
 every case, so CI can split the suite across jobs and drop none. A malformed value stops the run
 before a case runs.
 
+GUARD_JOBS=<k> runs this run's cases as k processes at once: shard i/n over k is the shards (i + j*n)/(n*k) for j = 0
+to k-1, each this file started again with GUARD_JOBS=1. Unset, k is the CPU count when GITHUB_ACTIONS is true,
+GUARD_SHARD is set and none of MUTATE_ONLY, GUARD_SECTION_DIR, GUARD_SECTIONS, GUARD_FAMILY and GUARD_TESTS is; else 1.
+The parts' stdout lines print unchanged as they come, one opt-in SKIP row once, and the parent's summary comes last with
+the sums. The parent exits 1 when a part exits non-zero or ends with no summary, when the parts select different case
+counts, or when their shares do not add up to the shard's. A malformed value, or k above 1 with MUTATE_ONLY or
+GUARD_SECTIONS, stops the run before a case runs.
+
 MUTATE_ONLY=<case text> runs only the cases whose name holds the text: a substring, with commas part of the
 name and no list syntax. It combines with GUARD_FAMILY and GUARD_SHARD in that order: family, then shard, then
 name. It builds the lazy fixtures only for the cases it runs. The eager fixtures (build_fixtures() and
@@ -120,6 +128,7 @@ atexit.register(shutil.rmtree, RUNNER_RUN, True)
 from precompact_handoff import PREMISE_KINDS  # noqa: E402,F401  the one home of the premise kinds
 import precompact_handoff as ph  # noqa: E402,F401  the one home of the handoff and flag paths
 import local_time  # noqa: E402,F401  the one home of the inbox paths
+import _nowindow  # noqa: E402  the one home of a child start with no console window
 import mutate_shared  # noqa: E402,F401  module_files: every module a copied guard may import
 import _guard_sections  # noqa: E402  the one home of the section folder, header read and faults
 sys.path.insert(0, os.path.join(HERE, "..", "testing", "case_times"))
@@ -132,6 +141,7 @@ VCS = "g" + "it"
 # The settings file sets the agent model to sonnet (decision agent-model-cap), and every guard run in
 # this suite inherits that. A case that tests the unset or empty default names its own `env`.
 os.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "sonnet"
+CI_RUN = os.environ.get("GITHUB_ACTIONS") == "true"  # read before the line below sets it
 # A local Mac requires the compile queue for a build or test shell (rule load-brake), so a case of another family that expects such a
 # command to pass would read the host. The suite runs with the queue off, as in CI; the load-brake cases clear this in lb_run.
 os.environ["GITHUB_ACTIONS"] = "true"
@@ -206,7 +216,7 @@ FAMILIES = {
     "lane-step-dup":"one live session per step (part one): a create_session tagged cs-step:<slug>, or a send_message brief naming that step, is refused when another live session in the cs-repo carries the step, and names that session; a session an earlier create_session of the transcript started counts as live until an archive_session call archives it; an archived carrier, a near-miss step, a carrier in another repo, and a whole list read that finds none pass; a brief to a target that carries the step passes unless the step lease refuses it, as it does while another session holds the lease; a brief to a non-holder is not refused by the lease when the lease's record has no send id or the sender's checkout is another repo than the target's cs-repo; a list read that is not whole, or cannot be read, is refused",
     "lane-step-dup-pr": "one open lane pull request per step (part two): a create_session tagged cs-step:<slug>, or a brief naming it, is refused while an open pull request in the cs-repo has the slug as its head (lane/<slug> counts), and names that pull request; `continues #N` or `replaces #N` in the brief passes when #N is that open pull request; a closed or merged pull request, or one on another slug, passes; a pull request read that cannot run is refused; a lane start or lane brief with no `Prior work:` line is refused (rule spawn-searches-existing-builds)",
     "brief-ids-in-roster": "a lane start (a create_session that tags a lane, whatever its prompt opens with) or a send_message with a Grant or Lane brief line anywhere in it (after a markdown lead), or with a Brief or Triage brief line (the standing sessions), is refused when it names a bare session id, roster id or not, since a brief names a slug or a role and the lane looks the id up; an id with a backtick or a double quote on both sides passes. The check reads no roster, so a repo with none is judged the same",
-    "target-id-in-roster": "a send_message whose target session_id is not in the sender's roster is refused: the roster is the live hat leases on origin (one ref per hat, each holding its lease record), plus the ids the sender's own transcript shows from list_sessions, get_session and create_session results tagged with its cs-repo; the refusal prints the lease rows. A target that a live lease names, or a listed id tagged with the sender's repo, passes. An override lifts it. With neither source readable it allows and prints one stderr line that says the roster is unknown",
+    "target-id-in-roster": "a send_message whose target session_id is not in the sender's roster is refused: the roster is the live hat leases on origin (one ref per hat, each holding its lease record), plus the ids the sender's own transcript shows from list_sessions, get_session and create_session results tagged with its cs-repo, plus the sender id of a message it received; the refusal prints the lease rows. A target that a live lease names, a listed id tagged with the sender's repo, or a received message's sender, passes. An override lifts it. With neither source readable it allows and prints one stderr line that says the roster is unknown",
     "message-time-matches-clock": "a send_message, or another tool in SEND_TOOLS, whose first non-blank line opens with a header stamp (a label of 1 to 4 words, then an optional comma, colon or spaced dash or a plain space, an optional [ or (, then H:MM or HH:MM with optional seconds, then CST or CDT in any case) is refused when the stamp is wrong for the clock: a CST or CDT label that is not the clock's zone, a dated stamp from 1 minute behind on, or an undated stamp from 1 minute behind through 60 minutes ahead; an undated stamp more than 60 minutes ahead, or 2 or more minutes behind, passes; a label whose first word is Owner or Owner's passes at or behind the clock and 1 minute ahead; a line that opens with a date is no header; a stamp later in the message, mid-line, on a status line, or on another tool passes. A Bash or PowerShell command that runs `mail send` is judged on the first non-blank line of its body (a heredoc, here-string, piped echo or --body-file), the same way; a command that only quotes the words sends nothing and passes. A dated ISO instant with an offset more than 1 minute ahead is refused too in `added` of an ArtifactData write to collection items (a whole instant, or a time fragment such as T20:24:00Z), `updatedAt` of a Write to a roadmap step file, each instant an Edit or MultiEdit writes to a roadmap step file (with or without a key), and the last literal `updatedAt` key in a Bash command (bare, quoted, or followed by `]`; then `:`, `=` or jq's `|=`; then a single- or double-quoted value); a time in prose, another field or collection, or a value with no offset passes",
     "sendmessage-session-id": "SendMessage whose to starts session_: refused, since a session_ id is not an agent name and delivery to one is unmeasured; mcp__claude-code-remote__send_message takes the session_id. A lane's built-in SendMessage whose to is the bare agentId of a spawn (a trailing ` [ref]` stripped): refused when that spawn had a name; a spawn with no name or a blank one passes, since the raw id is the only route to it; a name, main, an id no spawn holds, the older of two spawns that took one name, a send from an agent, a missing transcript and a session that is not a lane pass. Any other to, and that tool, pass this rule",
     "relay-grant-words": "a send_message or SendMessage with a line that opens Grant: (any case, after an optional list or quote lead) is refused unless the line is the owner's form, Grant: \"<exact words>\" (owner, <time>) covers <act>, its time reads as the receiver reads a grant line, and its words are a whole owner message, or one whole line of one, in the sender's own feedback log; the refusal names that form; a message with no such line passes unread",
@@ -374,6 +384,168 @@ def shard_of(items, shard):
 
 
 GUARD_SHARD = parse_shard(os.environ.get("GUARD_SHARD", ""))
+
+
+def parse_jobs(value):
+    """The process count from GUARD_JOBS, or its default when unset. Anything else stops the run."""
+    if not value:
+        narrowed = "GUARD_SECTIONS" in os.environ or any(os.environ.get(name) for name in (
+            "MUTATE_ONLY", "GUARD_SECTION_DIR", "GUARD_FAMILY", "GUARD_TESTS"))
+        return (os.cpu_count() or 1) if CI_RUN and os.environ.get("GUARD_SHARD") and not narrowed else 1
+    if not re.fullmatch(r"[1-9][0-9]*", value):
+        sys.exit("GUARD_JOBS=%r: want a whole number of 1 or more, or unset. Nothing ran." % value)
+    # A name filter makes each part count its own picks, and a section listing prints no summary.
+    if int(value) > 1 and (os.environ.get("MUTATE_ONLY") or "GUARD_SECTIONS" in os.environ):
+        sys.exit("GUARD_JOBS=%r does not combine with MUTATE_ONLY or GUARD_SECTIONS. Nothing ran." % value)
+    return int(value)
+
+
+PART_SELECTED = re.compile(r"GUARD_TESTS=\S+ GUARD_FAMILY=\S+: (\d+) cases selected to run")
+PART_SHARE = re.compile(r"GUARD_SHARD=\d+/\d+: (\d+) of those cases run in this shard")
+PART_PASS = re.compile(r"test_guard PASS: (?P<ran>\d+) of \d+ cases right, (?P<skipped>\d+) skipped")
+PART_WRONG = re.compile(r"test_guard FAIL: (?P<failed>\d+) of (?P<ran>\d+) cases wrong, (?P<skipped>\d+) skipped")
+PART_NONE = re.compile(r"test_guard FAIL: ran 0 cases .* (?P<skipped>\d+) skipped\)")
+PART_CANNOT = re.compile(r"test_guard: every check of .* \((?P<skipped>\d+) skipped, none ran\)")
+OPT_IN_LINE = "(opt-in family, not run unless named:"
+
+
+class Part:
+    """One process of a run in parts: the file its stdout goes to, and what has been read from it."""
+
+    def __init__(self, shard, path):
+        self.shard = shard
+        env = dict(os.environ, GUARD_SHARD=shard, GUARD_JOBS="1")
+        with open(path, "wb") as out:
+            self.proc = _nowindow.Popen([sys.executable, os.path.abspath(__file__)], stdout=out, env=env)
+        self.out = open(path, "rb")
+        self.held = b""  # the start of a line whose end is not written yet
+        self.selected = self.share = self.summary = None
+
+    def lines(self, last=False):
+        """The whole lines written since the last call, as bytes; with `last`, an unended line too."""
+        lines = (self.held + self.out.read()).split(b"\n")
+        self.held = lines.pop()
+        if last and self.held:
+            lines.append(self.held)
+            self.held = b""
+        return lines
+
+    def read(self, line):
+        """Keep what a line says about this part."""
+        text = line.decode("utf-8", "replace").rstrip("\r")
+        found = PART_SELECTED.fullmatch(text)
+        if found and self.selected is None:
+            self.selected = int(found.group(1))
+        found = PART_SHARE.fullmatch(text)
+        if found and self.share is None:
+            self.share = int(found.group(1))
+        for pattern in (PART_PASS, PART_WRONG, PART_NONE, PART_CANNOT):
+            found = pattern.match(text)
+            if found:
+                self.summary = (pattern, {key: int(value) for key, value in found.groupdict().items()})
+
+
+def run_parts(jobs):
+    """Run this shard as `jobs` processes, print their lines, then the summary of them all. -> the exit code."""
+    index, count = GUARD_SHARD
+    parts, signalled = [], []
+
+    def send(part, signum):
+        if part.proc.poll() is None:
+            if os.name == "nt":  # Windows sends no INT to a child; terminate is what it has
+                part.proc.terminate()
+            else:
+                part.proc.send_signal(signum)
+
+    def forward(signum, frame):
+        signalled.append(signum)
+        for part in parts:
+            send(part, signum)
+
+    signal.signal(signal.SIGTERM, forward)
+    signal.signal(signal.SIGINT, forward)
+    if os.name != "nt":
+        if signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:
+            signal.signal(signal.SIGHUP, forward)
+    for j in range(jobs):
+        if signalled:
+            break
+        shard = "%d/%d" % (index + j * count, count * jobs)
+        parts.append(Part(shard, os.path.join(RUNNER_RUN, "part-%d.out" % j)))
+        if signalled:  # a signal that landed while this part started missed it
+            send(parts[-1], signalled[0])
+    opt_in_rows, repeats = set(), 0
+    running = list(parts)
+    while running:
+        for part in list(running):
+            ended = part.proc.poll() is not None  # read before the file, so the last read holds every line
+            for line in part.lines(last=ended):
+                part.read(line)
+                if OPT_IN_LINE.encode() in line:  # every part prints the same rows: one of each is kept
+                    if line in opt_in_rows:
+                        repeats += 1
+                        continue
+                    opt_in_rows.add(line)
+                sys.stdout.buffer.write(line + b"\n")
+                sys.stdout.flush()
+            if ended:
+                part.out.close()
+                running.remove(part)
+        if running:
+            time.sleep(0.1)  # time-pinned-ok: how often the parts' output is read; it stops no run
+    if signalled:
+        return 128 + signalled[0]
+    return parts_summary(parts, repeats)
+
+
+def parts_summary(parts, repeats):
+    """Print the faults of the parts and the summed summary line. -> the exit code."""
+    index, count = GUARD_SHARD
+    faults = []
+    ran = failed = skipped = 0
+    for part in parts:
+        pattern, numbers = part.summary or (None, {})
+        rc = part.proc.returncode
+        ran += numbers.get("ran", 0)
+        failed += numbers.get("failed", 0)
+        skipped += numbers.get("skipped", 0)
+        none_ran = pattern is PART_NONE  # an empty share, or one of skips only: the sums below judge the whole run
+        if pattern is None:
+            faults.append("part GUARD_SHARD=%s ended with no summary line, exit %d" % (part.shard, rc))
+        elif rc and not none_ran and not (pattern is PART_CANNOT and rc == CANNOT_RUN):
+            faults.append("part GUARD_SHARD=%s exited %d" % (part.shard, rc))
+    skipped -= repeats
+    selected = sorted({part.selected for part in parts if part.selected is not None})
+    if len(selected) > 1:
+        faults.append("the parts selected different case counts: %s" % ", ".join(
+            "GUARD_SHARD=%s selected %s" % (part.shard, part.selected) for part in parts))
+    elif selected:
+        want = len(range(index - 1, selected[0], count))
+        have = sum(part.share or 0 for part in parts)
+        if have != want:
+            faults.append("the parts ran %d cases of this shard's %d" % (have, want))
+    for fault in faults:
+        say("test_guard FAIL: " + fault)
+    kinds = {part.summary[0] for part in parts if part.summary}
+    if not faults and PART_CANNOT in kinds and kinds <= {PART_CANNOT, PART_NONE}:
+        say("test_guard: every check of GUARD_FAMILY=%s skips on this system (%d skipped, none ran): exit %d, could "
+            "not run here" % (os.environ.get("GUARD_FAMILY"), skipped, CANNOT_RUN))
+        return CANNOT_RUN
+    if not faults and not ran:
+        say("test_guard FAIL: ran 0 cases (GUARD_SHARD=%d/%d over %d processes: %d skipped)"
+            % (index, count, len(parts), skipped))
+        return 1
+    if faults or failed:
+        say("test_guard FAIL: %d of %d cases wrong, %d skipped" % (failed, ran, skipped))
+        return 1
+    say("test_guard PASS: %d of %d cases right, %d skipped" % (ran, ran, skipped))
+    return 0
+
+
+GUARD_JOBS = parse_jobs(os.environ.get("GUARD_JOBS", ""))
+# The parent of a run in parts stops here: it builds no fixture and loads no section.
+if __name__ == "__main__" and GUARD_JOBS > 1:
+    sys.exit(run_parts(GUARD_JOBS))
 FAMILY = "misc"  # set at each section header below
 # TEMP_DIR is the temp folder the guard reads for the cases added while it is set, or None for the
 # system temp. add() records it, and decide() puts it in TMPDIR, TEMP and TMP for that guard run.
@@ -1302,7 +1474,9 @@ def run_cases():
     if RULE_EXACT not in RULE_EXACT_MODES:
         say("GUARD_RULE_EXACT=%r: want unset, 'report' or 'exact'. Nothing ran." % RULE_EXACT)
         return 2
-    problems = macos_arm_problems() if not os.environ.get("GUARD_SECTION_DIR") else []  # its rows name the repo's own sections
+    # its rows name the repo's own sections. A run of one named case (MUTATE_ONLY) does not need it.
+    checks_arms = not (os.environ.get("GUARD_SECTION_DIR") or os.environ.get("MUTATE_ONLY"))
+    problems = macos_arm_problems() if checks_arms else []
     if problems:
         for problem in problems:
             say("macos arm check FAIL: " + problem)
@@ -1423,6 +1597,8 @@ def run_cases():
         materialize_all()  # a log check names its fixtures in its own code, not in a case's fields
     for label, checker in logs:
         beat("log check, before it runs")
+        if "guard_merge" in sys.modules:  # a check that calls the guard here stands for a hook that starts now
+            sys.modules["guard_merge"].HOOK_START = time.monotonic()
         fixture0, clock0 = _FIXTURE_S[0], time.perf_counter()
         ok, note = checker()
         took = time.perf_counter() - clock0

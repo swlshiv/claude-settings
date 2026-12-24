@@ -173,7 +173,6 @@ FAKE_REPO = "owner/repo"  # the repository a FakeHost pull request's head and ba
 QUEUE_RULES = [{"type": "merge_queue", "parameters": {"merge_method": "MERGE", "grouping_strategy": "ALLGREEN", "max_entries_to_build": 5,
                 "max_entries_to_merge": 5, "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 0, "check_response_timeout_minutes": 90}}]
 QUEUE_RULE = QUEUE_RULES[0]
-AUTO_MERGE_CALL = "mcp__github__enable_pr_auto_merge"  # the MCP call a cloud confirm under a merge_queue rule prints (no GraphQL there, c53)
 
 LANDED_AT = "2026-12-01T20:20:00Z"  # a pull request's merged_at, as GitHub writes it
 LANDED_END = "to the merge (2026-12-01 14:20 CST)"  # how the pace wall-clock line ends for LANDED_AT
@@ -216,6 +215,7 @@ class FakeHost:
         self.named_checks = []  # (name, state, head) rows of the check runs a head holds, state a gh bucket (pass, fail, pending); check_state reads them
         self.labels, self.label_writes = {}, []  # labels: {PR number: [label names]} pr() reports; label_writes: each ("add", n, names) or ("remove", n, name) a sync made
         self.queue_ahead, self.queue_snapshots, self.queue_stop = [], [], None  # queue_ahead: (number, head) of each entry ahead, in queue order (queue_entries); queue_snapshots: each read of the queue; queue_stop: the reason a read stops with, in place of an answer (an unreadable queue)
+        self.cloud_enqueued, self.cloud_answer = [], (True, "")  # each cloud_enqueue call, and what it answers
         self.queue, self.enqueued, self.on_enqueue = None, [], None  # queue: the base's merge_queue rule a case sets (QUEUE_RULE), None for no queue; enqueued: each (n, sha) enqueue call; on_enqueue: a hook that runs inside the call, with the lock held
         self.lock_probe, self.queue_lock = None, []  # lock_probe: a callable Env sets to read the merge lock on origin (True while it is held); queue_lock: that read at each queue read, in order
         self.dequeued, self.dequeue_lock, self.on_dequeue = [], [], None  # dequeued: each n a take-out call removed from the queue; dequeue_lock: the merge lock's read inside each call; on_dequeue: a hook that runs inside the call, with the lock held
@@ -300,6 +300,10 @@ class FakeHost:
         if self.on_dequeue:
             self.on_dequeue()
         return True, ""
+
+    def cloud_enqueue(self, n, sha):  # the fake of Host.cloud_enqueue (the cloud's REST auto-merge route) -> (ok, why); cloud_answer scripts a refusal
+        self.cloud_enqueued.append((n, sha))
+        return self.cloud_answer
 
     def fast_only(self, sha):  # the fake of Host.fast_only: True when the head's suite jobs were skipped by the fast-PR flag (build D)
         return self.fast_only_on
@@ -8060,7 +8064,8 @@ class QueueEntriesRead(unittest.TestCase):
             {"position": 2, "state": "UNMERGEABLE", "pullRequest": {"number": 6, "headRefOid": "b" * 40}},
             {"position": 3, "state": "QUEUED", "pullRequest": {"number": 8, "headRefOid": "c" * 40}}]}}}}}
         host = merge.Host(["checks"], "main", minute=60, now=lambda: 0, pause=lambda s: None)
-        with unittest.mock.patch.object(host, "gh", lambda args, cwd=None: (0, json.dumps(body))):
+        with unittest.mock.patch.object(host, "gh", lambda args, cwd=None: (0, json.dumps(body))), \
+                unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": ""}):  # the GraphQL read is a computer's
             got = host.queue_entries()
         self.assertEqual(got, [(5, "a" * 40), (8, "c" * 40)], "the UNMERGEABLE entry was not left out of the entries ahead")
 

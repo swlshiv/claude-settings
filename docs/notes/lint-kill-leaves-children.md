@@ -1,0 +1,1 @@
+- lint-kill-leaves-children: a kill of `bin/ci-job --lint` (SIGKILL reaches only ci-job) leaves its temp log folder and up to one verdict child per worker running. The run ends near 380 s: 1 sample at 4 workers; below 4 CPUs the run is unmeasured (bin/ci-job run_step, merge/merge.py ci_job_run) Seen: 2026-12-23 x1

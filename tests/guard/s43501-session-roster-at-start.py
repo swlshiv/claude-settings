@@ -7,7 +7,8 @@ FAMILY = "brief-ids-in-roster"  # the role-word brief cases, and the decision re
 # 2. A send_message whose target session_id is not in the roster for the sender's repo is refused (rule
 #    target-id-in-roster). The roster is the live hat leases on origin (refs/remotes/origin/lease/<hat>), plus the ids
 #    the sender's own transcript shows from list_sessions, get_session and create_session results tagged with the
-#    sender's cs-repo. A CLAUDE.md hand row is no roster, and a lane's id on a lane notes line is no row either.
+#    sender's cs-repo, plus the sender id of each message the sender received (the record's origin field, never the
+#    message's text). A CLAUDE.md hand row is no roster, and a lane's id on a lane notes line is no row either.
 # 3. The decision record holds the owner's words, the ruling's time, the SessionStart roster and the target check.
 #
 # The fixtures are section 43300's roster repos (roster_repo, ROSTER_REPO, ROSTER_FULL, ROSTER_EMPTY, ROSTER_UNREADABLE)
@@ -103,8 +104,54 @@ def build_local_roster():
 
 lazy_fixture([ROSTER_LOCAL], build_local_roster)
 
+def tgt_tag(sender):
+    """The text a received message is shown as. Anyone can type it, so it names no sender."""
+    return '<cross-session-message from="%s">\nhello\n</cross-session-message>' % sender
+
+
+def tgt_peer(sender, body="hello", kind="peer"):
+    """The record the harness writes for a message this session received: origin names the sender."""
+    return json.dumps({"type": "user", "isMeta": True, "origin": {"kind": kind, "from": sender},
+                       "message": {"role": "user", "content": body}})
+
+
+def tgt_queued(sender):
+    """The record of a message that arrived during a turn: the origin sits on a queued_command attachment."""
+    return json.dumps({"type": "attachment", "attachment": {
+        "type": "queued_command", "commandMode": "prompt", "isMeta": True,
+        "origin": {"kind": "peer", "from": sender}, "prompt": "hello"}})
+
+
+def tgt_uds(sender):
+    """A message from a session on this computer: from is a socket path, and fromSession holds the sender id."""
+    return json.dumps({"type": "user", "isMeta": True,
+                       "origin": {"kind": "peer", "from": "uds:/tmp/fixture.sock", "fromSession": sender},
+                       "message": {"role": "user", "content": "hello"}})
+
+
+# Every way the lane's id can sit in a transcript with no received message from it, and records of a broken shape.
+TGT_QUOTED = [
+    role_said(tgt_tag(ROSTER_LANE)),  # typed or pasted: the tag
+    role_said(tgt_peer(ROSTER_LANE)),  # typed or pasted: a whole record
+    role_use("r1", "Read"),
+    role_result("r1", tgt_tag(ROSTER_LANE) + "\n" + tgt_peer(ROSTER_LANE)),  # a file that was read
+    tgt_peer("session_OTHERPEER01", body=tgt_tag(ROSTER_LANE) + "\n" + tgt_peer(ROSTER_LANE)),  # another peer's body
+    tgt_peer(ROSTER_LANE, kind="task-notification"),  # an origin that is not a peer
+    tgt_peer(ROSTER_LANE).replace('"isMeta": true', '"isMeta": false'),  # a peer record without the harness's mark
+    tgt_queued(ROSTER_LANE).replace('"kind": "peer"', '"kind": "task-notification"'),  # the same two on a queued message
+    tgt_queued(ROSTER_LANE).replace('"isMeta": true', '"isMeta": false'),
+    json.dumps({"type": "user", "isMeta": True, "origin": "peer", "message": {"role": "user", "content": "x"}}),
+    tgt_peer(7),
+    json.dumps([ROSTER_LANE]),
+]
+
 TGT_OWN = role_call("own", ["cs-build:coordinator", TGT_REPO_TAG], session=TGT_SELF, title="the sender")
 TGT_LINES = {
+    "peer-bridge": TGT_OWN + [tgt_peer("bridge:" + ROSTER_LANE)],
+    "peer-local": TGT_OWN + [tgt_peer(ROSTER_LOCAL_LANE)],
+    "peer-queued": TGT_OWN + [tgt_queued(ROSTER_LANE)],
+    "peer-uds": TGT_OWN + [tgt_uds(ROSTER_LOCAL_LANE)],
+    "peer-quoted": TGT_OWN + TGT_QUOTED,
     "own-only": TGT_OWN,
     "list-same": TGT_OWN + tgt_list("l1", [(ROSTER_LANE, ["cs-build:lane", TGT_REPO_TAG])]),
     "list-same-bare": TGT_OWN + tgt_list("l1", [(ROSTER_LANE, ["cs-build:lane", TGT_REPO_TAG])], wrapped=False),
@@ -141,7 +188,8 @@ def tgt_send(name, expected, target, transcript=None, cwd=ROSTER_REPO, env=None,
 tgt_send("target-id-in-roster: a target one character off a record row is refused, and the refusal prints the rows",
          "deny", ROSTER_NEAR, carries=TGT_RECORD_ROWS, lacks=(ROSTER_NEAR,))
 tgt_send("target-id-in-roster: a target in no source is refused while the sender's transcript is readable", "deny",
-         ROSTER_WRONG, transcript=tgt_path("own-only"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(ROSTER_WRONG,))
+         ROSTER_WRONG, transcript=tgt_path("own-only"), env=TGT_SELF_ENV,
+         carries=TGT_RECORD_ROWS + ("message you received",), lacks=(ROSTER_WRONG, "cs-repo"))
 tgt_send("target-id-in-roster: a lane id that sits only on a lane notes line is refused", "deny", ROSTER_LANE,
          carries=TGT_RECORD_ROWS, lacks=(ROSTER_LANE,))
 tgt_send("target-id-in-roster: a lane id seen only on a list row tagged with another repo is refused", "deny",
@@ -194,6 +242,24 @@ tgt_send("target-id-in-roster: a local lane seen on a list row tagged with the s
          ROSTER_LOCAL_LANE, transcript=tgt_path("list-local-same"), env=TGT_SELF_ENV)
 tgt_send("target-id-in-roster: a local lane the sender created, its result a Created session line, is allowed", "allow",
          ROSTER_LOCAL_LANE, transcript=tgt_path("create-local-line-same"), env=TGT_SELF_ENV)
+
+# The sender of a received message. It passes with no list read, in the cloud form (a `bridge:` prefix on the record's
+# `from`), and as a local id where the sender has no cloud id of its own, as on a Mac.
+tgt_send("target-id-in-roster: the sender of a received message, its from prefixed bridge:, is allowed", "allow",
+         ROSTER_LANE, transcript=tgt_path("peer-bridge"), env=TGT_SELF_ENV)
+tgt_send("target-id-in-roster: the local sender of a received message is allowed with no cloud session id", "allow",
+         ROSTER_LOCAL_LANE, cwd=ROSTER_LOCAL, transcript=tgt_path("peer-local"))
+tgt_send("target-id-in-roster: the sender of a uds message, named by fromSession, is allowed", "allow",
+         ROSTER_LOCAL_LANE, cwd=ROSTER_LOCAL, transcript=tgt_path("peer-uds"))
+tgt_send("target-id-in-roster: the sender of a message that arrived during a turn is allowed", "allow", ROSTER_LANE,
+         transcript=tgt_path("peer-queued"), env=TGT_SELF_ENV)
+tgt_send("target-id-in-roster: a target one character off a received message's sender is refused", "deny", TGT_NEAR_LANE,
+         transcript=tgt_path("peer-bridge"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(TGT_NEAR_LANE,))
+tgt_send("target-id-in-roster: an id that only typed text, a tool result or a message body holds is refused", "deny",
+         ROSTER_LANE, transcript=tgt_path("peer-quoted"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(ROSTER_LANE,))
+# The transcript is a folder and the lease refs read: the leases are the whole roster, so the send is still refused.
+tgt_send("target-id-in-roster: an unreadable transcript leaves the leases as the roster, and another id is refused", "deny",
+         ROSTER_LANE, transcript=ROSTER_REPO, env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(ROSTER_LANE,))
 
 # Fail open: neither source can be read. The send is allowed, and one stderr line says the roster is unknown. decide
 # drops a run's stderr, so this check runs the guard through a wrapper that writes its stderr to a file, and reads it.
