@@ -170,6 +170,8 @@ if [ -n "$files" ]; then
       merge/merge.py|merge/merge_*.py) on="$on $M $W $X code guard " ;;
       lint/layout.json|lint/layout.py) on="$on $M $R $Z $W $X code guard " ;;
       lint/check_silent_undo.py) on="$on $M code " ;;
+      # children.py: the guard and merge/merge_role.py import it. One arm sets every flag of a guard import, so the long lists below do not name it.
+      lint/children.py) on="$on $M $S code guard checks_guard shoot " ;;
       merge/*|bin/merge|bin/merge.cmd|.github/stamp.json) on="$on $M $S code " ;;
       actions/stamp/*.md) ;;
       actions/stamp/*) on="$on $R $Z $X $M code " ;;
