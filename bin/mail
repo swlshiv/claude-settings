@@ -75,14 +75,40 @@ def show(env, addrs, mid):
     return 0
 
 
+def waiting_store():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "skills", "waiting-page"))
+    import store_write  # skills/waiting-page/store_write.py; loaded only for a page mail
+    return store_write
+
+
+def uncapture(env, tip, addrs, mid, branch):
+    """Take a taken-back page mail's record out of the waiting store. False after a refusal."""
+    cache = mail.cache_path(env)
+
+    def open_mail(addr):
+        for path in mail.must(["ls-tree", "--name-only", tip, "--", "mail/%s/" % addr], env, cache).split():
+            if path.endswith(".md"):
+                head, _, body = mail.must(["show", "%s:%s" % (tip, path)], env, cache).replace("\r\n", "\n").partition("\n\n")
+                match = mail.HEADER.match(head)
+                if match:
+                    yield match.group(2), match.group(4), body
+
+    store_write = waiting_store()
+    try:
+        store_write.uncapture(branch, mid, addrs, open_mail)
+    except store_write.Refused as refused:
+        print("refused: %s\n%s" % (refused.code, refused.detail))
+        return False
+    return True
+
+
 def capture(text, mid, branch, addr):
     """Write a page mail into the waiting store before its take. False after a refusal, which leaves the mail open."""
     head, _, body = text.replace("\r\n", "\n").partition("\n\n")
     match = mail.HEADER.match(head)
     if not match or match.group(4) not in CAPTURE_KINDS:
         return True
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "skills", "waiting-page"))
-    import store_write  # skills/waiting-page/store_write.py; loaded only for a page mail
+    store_write = waiting_store()
     try:
         store_write.capture(branch, mid, match.group(4), addr, match.group(2), match.group(5), body)
     except store_write.Refused as refused:
@@ -100,6 +126,9 @@ def take(env, addrs, mid, store_branch=None):
         if not left:
             gone = ["done/%s/%s.md" % (addr, mid) for addr in addrs]
             done = mail.must(["ls-tree", "--name-only", tip, "--"] + gone, env, mail.cache_path(env)).split() if tip else []
+            # In neither folder, the page took it back: what a capture of it wrote comes out of the store.
+            if tip and not done and store_branch and not uncapture(env, tip, addrs, mid, store_branch):
+                return 1
             print("taken by another" if done else "no open message %s" % mid, file=sys.stderr)
             return 1
         text = mail.must(["show", "%s:%s" % (tip, left[0])], env, mail.cache_path(env))
