@@ -18,6 +18,7 @@ STEPDUP_CARRIER = "session_STEPDUPCARRIER01"  # a live lane on the topic that ca
 STEPDUP_NEW = "session_STEPDUPNEW01"          # a live lane on the same topic that carries no step of the brief
 STEPDUP_CARRIER_TAGS = ["cs-build:lane", "cs-topic:dup-topic", "cs-step:dup-step-a", "cs-repo:o/r"]
 STEPDUP_NEW_TAGS = ["cs-build:lane", "cs-topic:dup-topic", "cs-repo:o/r"]
+STEPDUP_NEW_STARTED = STEPDUP_NEW_TAGS + ["cs-step:dup-step-z"]  # STEPDUP_NEW's start call names another step
 STEPDUP_NEAR_TAGS = ["cs-build:lane", "cs-topic:dup-topic", "cs-step:dup-step-ab", "cs-repo:o/r"]
 STEPDUP_OTHER_REPO_TAGS = ["cs-build:lane", "cs-topic:dup-topic", "cs-step:dup-step-a", "cs-repo:other/repo"]
 STEPDUP_UPPER_TAGS = ["cs-build:lane", "cs-topic:dup-topic", "cs-step:DUP-STEP-A", "cs-repo:o/r"]
@@ -41,6 +42,17 @@ def stepdup_noise():
     return [role_use("b1", "Bash", {"command": "git status"}), role_result("b1", "ok")]
 
 
+def stepdup_new(tool_id="t0"):
+    """STEPDUP_NEW as a lane this session started on another step, then read: a brief's target takes its work from the start."""
+    return (role_create_call("start-new", STEPDUP_NEW_STARTED, session=STEPDUP_NEW)
+            + role_target_call(tool_id, STEPDUP_NEW_TAGS, target=STEPDUP_NEW, wrapped=True))
+
+
+def stepdup_started(tags, session=STEPDUP_CARRIER):
+    """The create_session call by which this session started `session` with `tags`."""
+    return role_create_call("start-carrier", tags, session=session)
+
+
 def stepdup_failed_create(tool_id, tags, body="Error: the session could not be created.", is_error=False):
     """One create_session call whose result is `body`: the call started no session, and its result names none. With
     `is_error`, the result carries is_error true, as a tool error does."""
@@ -56,11 +68,11 @@ STEPDUP_PAGE_B = stepdup_row("session_STEPDUPPAGEB", STEPDUP_LIVE, ["cs-build:la
 # Each fixture is one session's transcript: the reads the rule judges, in the order they were made.
 STEPDUP_LINES = {
     # One whole read of one page.
-    "stepdup-create-carrier": stepdup_list("l1", [STEPDUP_CARRIER_ROW]),
-    "stepdup-create-carrier-upper": stepdup_list("l1", [stepdup_row(STEPDUP_CARRIER, STEPDUP_LIVE, STEPDUP_UPPER_TAGS)]),
-    "stepdup-create-archived": stepdup_list("l1", [stepdup_row(STEPDUP_CARRIER, STEPDUP_ARCHIVED, STEPDUP_CARRIER_TAGS)]),
-    "stepdup-create-near": stepdup_list("l1", [stepdup_row(STEPDUP_CARRIER, STEPDUP_LIVE, STEPDUP_NEAR_TAGS)]),
-    "stepdup-create-other-repo": stepdup_list("l1", [stepdup_row(STEPDUP_CARRIER, STEPDUP_LIVE, STEPDUP_OTHER_REPO_TAGS)]),
+    "stepdup-create-carrier": stepdup_started(STEPDUP_CARRIER_TAGS) + stepdup_list("l1", []),
+    "stepdup-create-carrier-upper": stepdup_started(STEPDUP_UPPER_TAGS) + stepdup_list("l1", []),
+    "stepdup-create-archived": stepdup_started(STEPDUP_CARRIER_TAGS) + stepdup_list("l1", [stepdup_row(STEPDUP_CARRIER, STEPDUP_ARCHIVED, STEPDUP_CARRIER_TAGS)]),
+    "stepdup-create-near": stepdup_started(STEPDUP_NEAR_TAGS) + stepdup_list("l1", []),
+    "stepdup-create-other-repo": stepdup_started(STEPDUP_OTHER_REPO_TAGS) + stepdup_list("l1", []),
     "stepdup-create-empty": stepdup_list("l1", []),
     "stepdup-create-full": stepdup_list("l1", stepdup_fill(39) + [STEPDUP_CARRIER_ROW]),
     "stepdup-create-cut": stepdup_list("l1", [STEPDUP_CARRIER_ROW], cut=True),
@@ -76,21 +88,21 @@ STEPDUP_LINES = {
                                          + stepdup_list("l2", [], args={"after_id": STEPDUP_PAGE_A["id"]}),
     "stepdup-create-chain-incomplete": stepdup_list("l1", [STEPDUP_CARRIER_ROW], more=True),
     # A brief: the target is a lane on the brief's topic, read with get_session, then the list read.
-    "stepdup-send-carrier": role_target_call("t0", STEPDUP_NEW_TAGS, target=STEPDUP_NEW, wrapped=True)
-                            + stepdup_list("l1", [STEPDUP_CARRIER_ROW]),
-    "stepdup-send-self": role_target_call("t0", STEPDUP_CARRIER_TAGS, target=STEPDUP_CARRIER, wrapped=True)
+    "stepdup-send-carrier": stepdup_new("t0")
+                            + stepdup_started(STEPDUP_CARRIER_TAGS) + stepdup_list("l1", []),
+    "stepdup-send-self": stepdup_started(STEPDUP_CARRIER_TAGS) + role_target_call("t0", STEPDUP_CARRIER_TAGS, target=STEPDUP_CARRIER, wrapped=True)
                          + stepdup_list("l1", [STEPDUP_CARRIER_ROW]),
-    "stepdup-send-empty": role_target_call("t0", STEPDUP_NEW_TAGS, target=STEPDUP_NEW, wrapped=True)
+    "stepdup-send-empty": stepdup_new("t0")
                           + stepdup_list("l1", []),
-    "stepdup-send-no-read": role_target_call("t0", STEPDUP_NEW_TAGS, target=STEPDUP_NEW, wrapped=True),
-    "stepdup-send-target-only": role_target_call("t0", STEPDUP_CARRIER_TAGS, target=STEPDUP_CARRIER, wrapped=True),
+    "stepdup-send-no-read": stepdup_new("t0"),
+    "stepdup-send-target-only": stepdup_started(STEPDUP_CARRIER_TAGS) + role_target_call("t0", STEPDUP_CARRIER_TAGS, target=STEPDUP_CARRIER, wrapped=True),
     # A create_session chain. Each starts from one whole read of a full page of forty live lanes on other steps, with no
     # carrier of dup-step-a. The first create's result names STEPDUP_MADE, a session the list read never showed.
     "stepdup-chain-first": stepdup_list("l1", stepdup_fill(40)),
     "stepdup-chain-made": stepdup_list("l1", stepdup_fill(40)) + role_create_call("c1", STEP_CREATE_TAGS, session=STEPDUP_MADE),
     "stepdup-chain-made-send": stepdup_list("l1", stepdup_fill(40))
                                + role_create_call("c1", STEP_CREATE_TAGS, session=STEPDUP_MADE)
-                               + role_target_call("t2", STEPDUP_NEW_TAGS, target=STEPDUP_NEW, wrapped=True),
+                               + stepdup_new("t2"),
     "stepdup-chain-failed": stepdup_list("l1", stepdup_fill(40)) + stepdup_failed_create("c1", STEP_CREATE_TAGS),
     "stepdup-chain-archived": stepdup_list("l1", stepdup_fill(40)) + role_create_call("c1", STEP_CREATE_TAGS, session=STEPDUP_MADE)
                               + [role_use("a1", ARCHIVE_TOOL, {"session_id": STEPDUP_MADE}), role_result("a1", "ok")],
@@ -126,22 +138,25 @@ STEPDUP_LINES = {
                                + role_create_call("c1", STEP_CREATE_TAGS, body=json.dumps({"ccr": {"session_id": "session_NEST02"}})),
     "stepdup-nest-send": stepdup_list("l1", stepdup_fill(40))
                          + role_create_call("c1", STEP_CREATE_TAGS, body=json.dumps({"ccr": {"id": "session_NEST01", "title": "x"}}))
-                         + role_target_call("t2", STEPDUP_NEW_TAGS, target=STEPDUP_NEW, wrapped=True),
+                         + stepdup_new("t2"),
     "stepdup-nest-null": stepdup_list("l1", stepdup_fill(40))
                          + role_create_call("c1", STEP_CREATE_TAGS, body=json.dumps({"ccr": {"id": None}})),
     # An errored create whose result nests an id, and one whose result is an object with an id. Each started no session.
     "stepdup-nest-error": stepdup_list("l1", stepdup_fill(40))
                           + stepdup_failed_create("c1", STEP_CREATE_TAGS,
                                                   body=json.dumps({"ccr": {"id": "session_NEST03", "title": "x"}}), is_error=True),
+    # A cs-build:triage target that this session started on another step.
+    "stepdup-triage-started": stepdup_started(STEPDUP_NEW_STARTED, ROLE_OTHER)
+                              + role_target_call("t2", TRIAGE_TAGS, target=ROLE_OTHER) + LIST_NO_CARRIER,
     # A brief's lease arm: a whole read with no carrier, or with one, then the record of a target that carries no step.
     "stepdup-brief-empty": stepdup_list("l1", stepdup_fill(40))
-                          + role_target_call("t2", STEPDUP_NEW_TAGS, target=STEPDUP_NEW, wrapped=True),
+                          + stepdup_new("t2"),
     "stepdup-brief-holder-empty": stepdup_list("l1", stepdup_fill(40))
                                  + role_target_call("t2", STEPDUP_NEW_TAGS, target="session_1STEPDUPHOLD01", wrapped=True),
     "stepdup-brief-holder-carrier": stepdup_list("l1", stepdup_fill(39) + [STEPDUP_CARRIER_ROW])
                                    + role_target_call("t2", STEPDUP_NEW_TAGS, target="session_1STEPDUPHOLD01", wrapped=True),
     # The target carries the step and no cs-repo tag, so the lease of the checkout's origin judges it alone.
-    "stepdup-brief-carries-norepo": role_target_call("t0", ["cs-build:lane", "cs-topic:dup-topic", "cs-step:dup-step-a"],
+    "stepdup-brief-carries-norepo": stepdup_started(["cs-step:dup-step-a", "cs-topic:dup-topic"], STEPDUP_NEW) + role_target_call("t0", ["cs-build:lane", "cs-topic:dup-topic", "cs-step:dup-step-a"],
                                                      target=STEPDUP_NEW, wrapped=True),
     "stepdup-error-flat-id": stepdup_list("l1", stepdup_fill(40))
                              + stepdup_failed_create("c1", STEP_CREATE_TAGS, body='{"id":"session_ERR01"}', is_error=True),
@@ -382,7 +397,7 @@ stepdup_lease_send("a brief to a lane that carries the step and no cs-repo tag i
                    "deny", "stepdup-brief-carries-norepo", STEPDUP_NEW, STEPDUP_HELD, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",))
 # Refused: the target is no lane (cs-build:triage), and the step is still another session's.
 stepdup_lease_send("a lane brief to a cs-build:triage target is refused while another session holds the step's lease",
-                   "deny", "step-triage-listed", ROLE_OTHER, STEPDUP_HELD, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",))
+                   "deny", "stepdup-triage-started", ROLE_OTHER, STEPDUP_HELD, carries=STEPDUP_LEASE_REMEDY, lacks=("lease lift",))
 # Allowed: the target is the holder, so the brief starts no second lane, though its tags name no step.
 stepdup_lease_send("a brief to the step lease's own holder, whose tags name no step, is allowed",
                    "allow", "stepdup-brief-holder-empty", STEPDUP_HOLDER, STEPDUP_HELD)

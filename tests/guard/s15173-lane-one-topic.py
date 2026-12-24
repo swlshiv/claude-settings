@@ -161,10 +161,10 @@ LEASE_BRIEF_PATH = fake_gh_path(ARCHCLOSED) + os.pathsep + GIT_PATH
 # The gh stand-in alone, so `git remote get-url` cannot start here. The interpreter's folder is left out: on some hosts it holds git.
 LEASE_BRIEF_NOGIT_PATH = ARCHCLOSED
 LEASE_BRIEF_LINES = {
-    "lease-old-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
-    "lease-desk-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK, wrapped=True),
-    "lease-desk-other-lane": role_target_call("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK_OTHER, wrapped=True),
-    "lease-other-repo-lane": role_target_call("t0", LEASE_BRIEF_OTHER_REPO_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
+    "lease-old-lane": role_started_lane("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
+    "lease-desk-lane": role_started_lane("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK, wrapped=True),
+    "lease-desk-other-lane": role_started_lane("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK_OTHER, wrapped=True),
+    "lease-other-repo-lane": role_started_lane("t0", LEASE_BRIEF_OTHER_REPO_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
     # No lane tag, but its own steps: a brief for one of them then runs only the topic check, not the step-duplicate read.
     "lease-untagged-lane": role_target_call("t0", ["cs-step:icon-a", "cs-step:icon-b", "cs-repo:o/r"], target=LEASE_BRIEF_UNTAGGED,
                                             wrapped=True),
