@@ -140,16 +140,19 @@ tree's dirty state is archived on top of those commits before the removal. The
 agent end pushes its own tree's commits, dirty or not, and keeps the tree. A secret in a commit, a
 failed push, or any other run keeps the tree, and the reason starts `unpushed`.
 The conditions are in decision `when-a-worktree-may-be-removed`, "Unpushed
-commits". A repository with no remote keeps every worktree. A failed fetch
-adds `: fetch failed` to the reason of a tree kept as `unreadable-subject`. A
+commits". A repository with no remote keeps every worktree. A tree kept by a
+failed read has the reason `unreadable-subject: <what> could not be read`. A
+tree whose index holds an unmerged path is kept as `dirty`. A failed fetch is
+one `git fetch failed:` line for the repository, with git's own error. A
 SessionEnd run that skipped the fetch inside its 10-minute window adds `: fetch
-throttled` instead, and keeps a branch that only a remote-tracking ref proves
-safe. It keeps no other tree. The sweep judges other trees on the refs as they stand.
+throttled` to the reason of a tree kept by a failed read, and keeps a branch that
+only a remote-tracking ref proves safe. It keeps no other tree. The sweep judges
+other trees on the refs as they stand.
 
 Every `--confirm` run adds two more keeps. A tree that is not merged is kept
 until it has been idle long enough, and the reason is `unmerged`. A tree with
 git activity inside the idle limit is kept, and the reason is `recently-active`.
-A time that cannot be read keeps the tree (`unreadable-subject`). The limits,
+A time that cannot be read keeps the tree (`unreadable-subject: the idle time could not be read`). The limits,
 and what idle means, are in decision `when-a-worktree-may-be-removed`
 (when a worktree may be removed). Strict is the default, so a
 job that an older installer wrote is strict with no reinstall. A person passes
