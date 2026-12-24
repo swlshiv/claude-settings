@@ -82,11 +82,10 @@ def checkout_of(repo_dir):
     """-> (owner/name of the origin, casefolded, or "", and the branch, or "") of the checkout at `repo_dir` (None: the process directory).
     A failed read and a detached HEAD are "", so each comparison with a pull request refuses."""
     import git_reads  # hooks/git_reads.py, the one reader of git and of an origin URL, on sys.path from the top of merge.py
-    reads = []
-    for args in (("remote", "get-url", "origin"), ("symbolic-ref", "-q", "--short", "HEAD")):
-        done = git_reads._git(repo_dir or _m.os.getcwd(), *args)
-        reads.append(done.stdout.strip() if done is not None and done.returncode == 0 else "")
-    return (git_reads.origin_slug(reads[0]) or "").casefold(), reads[1]
+    root = repo_dir or _m.os.getcwd()
+    origin = (git_reads.github_repo(root, extras=None) or "").casefold()  # no layout extras: a file in a checkout must not name its repo
+    done = git_reads._git(root, "symbolic-ref", "-q", "--short", "HEAD")
+    return origin, done.stdout.strip() if done is not None and done.returncode == 0 else ""
 
 def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
     """A lane's confirm or ready mark is refused unless the pull request is in one of lane_merge_repos (the repo read from `h`, repo_full_name; a read that fails refuses).
