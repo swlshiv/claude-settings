@@ -867,8 +867,13 @@ def lift_passed_hit(tool: str, cwd: str) -> str:
 # ancestor") and one merge-tree, which writes the merged objects to the object store. Each read stops on a hang, and a
 # read that fails allows.
 FIX_VERIFIER_TOKEN = re.compile(r"\b[0-9a-f]{7,40}\b", re.IGNORECASE)
+# A pass word counts only right after a review word: a lint or CI pass on a commit does not make it a reviewed commit.
 FIX_VERIFIER_REVIEWED = re.compile(
-    r"\b(?:passed(?:[ \t]+(?:on|head))?|pass[ \t]+on|reviewed[ \t]+head)[ \t:`]*([0-9a-f]{7,40})\b", re.IGNORECASE)
+    r"\b(?:reviewed[ \t]+head|(?<!\bno )(?:round[ \t]+\d|review(?:er)?|fix[ \t]+(?:verifier|check))[ \t]+"
+    r"(?:passed(?:[ \t]+(?:on|head))?|pass[ \t]+on))[ \t:`]*([0-9a-f]{7,40})\b", re.IGNORECASE)
+# An agent's worktree name and a UUID hold hex words that are no commit.
+FIX_VERIFIER_NOT_COMMITS = re.compile(
+    r"\bagent-[0-9a-f]+\b|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", re.IGNORECASE)
 FIX_VERIFIER_OWED = re.compile(r"^[ \t]*Owed because:[ \t]*\S", re.MULTILINE)
 FIX_VERIFIER_CLEAN_MERGE_REASON = (
     "Only clean merges of main sit between %s and the live head %s, so no fix verifier is "
@@ -922,7 +927,7 @@ def fix_verifier_clean_merge_check(tool: str, tool_input, cwd: str):
                 or FIX_VERIFIER_OWED.search(brief)):
             continue
         # A token with no letter or no digit is a run id or a word, not a commit.
-        tokens = sorted({t for t in map(str.lower, FIX_VERIFIER_TOKEN.findall(brief))
+        tokens = sorted({t for t in map(str.lower, FIX_VERIFIER_TOKEN.findall(FIX_VERIFIER_NOT_COMMITS.sub(" ", brief)))
                          if not t.isdigit() and not t.isalpha()})
         reached = reviewed_under_clean_merges(cwd, brief, tokens) if len(tokens) > 1 and cwd else None
         if reached:
