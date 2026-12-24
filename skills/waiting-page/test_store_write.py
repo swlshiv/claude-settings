@@ -1087,6 +1087,18 @@ class UndoCapture(MailSide):
             self.take_undone(self.mail("rer-withdraw", "undo", body), rerun=True,
                              between=lambda: self.give("rer-withdraw-again", body, "-", kind="undo"))
             self.assertIsNone(self.doc("answers/item-0002"), "the rerun restored an answer a later Withdraw took")
+        # the owner answers again and withdraws that answer too: the last act is a Withdraw
+        with self.subTest("a-new-answer-withdrawn-since"):
+            self.give("rer-a1", answer(2, T2, done=True), "item-0002")
+
+            def answer_and_withdraw():
+                self.give("rer-a2", answer(2, T3, done=True), "item-0002")
+                self.give("rer-w2", undo("item-0002", T3, act="withdraw"), "-", kind="undo")
+                self.assertIsNone(self.doc("answers/item-0002"), "setup: the second Withdraw was not taken")
+
+            self.take_undone(self.mail("rer-w1", "undo", undo("item-0002", T2, act="withdraw")), rerun=True,
+                             between=answer_and_withdraw)
+            self.assertIsNone(self.doc("answers/item-0002"), "the rerun restored the answer before the one withdrawn last")
         # a Withdraw already taken back stays so: after a later Withdraw, another rerun of it writes nothing
         with self.subTest("already-taken-back"):
             body = undo("item-0003", T3, act="withdraw")
