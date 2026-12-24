@@ -4,10 +4,11 @@
 Run: python3 merge/test_merge_phase_timing.py
 merge.timed_phase(name) prints `merge: phase <name>: start`, then `merge: phase <name>: done in <N> s` on a normal exit. When the
 block raises, it prints `merge: phase <name>: stopped after <N> s` and re-raises. confirm wraps these phases in this order: lock,
+relayed-head (a run with --head), standing-refusal (a standing or other-lane cloud run), lint-check (a run that owes a lane lint), queue-hint (a ready pull request) (these four in main() of merge.py, before confirm), then lock,
 main-run, open-head, head-checks, record-claim (a run that pushes a claim), prove, merge-call. No debt-check phase: ruling R2 (owner, 14:07 CST Nov 10) moved the Retire run into CI.
 The after-merge steps are phases too, in this order: after-merge-lock (the wait only, not the steps under the lock), local-base,
 install (afterMerge), branch-delete, prose-judge, where-else, pace, safe-sweep. A step that does not run prints no line.
-The most lines a run prints: 30 (a PUT run that claims and merges in one run, 15 phases), 18 for a queue-merged pull request (9), 12 for an enqueue (6).
+The most lines a run prints: 38 (a cloud PUT run that claims and merges in one run, 19 phases), 18 for a queue-merged pull request (9), 16 for an enqueue with --head (8).
 Cases 1 and 2 drive the helper with a fake clock (merge.time.time), so no case sleeps. Cases 3 and 4 run merge.main through the
 scripted host of merge/test_merge.py: the Env fixture and its model guard come from there, a case extends it, and nothing is copied.
 Importing test_merge runs none of its cases.
@@ -15,7 +16,7 @@ Cost per case: a successful run prints two lines a phase, starts no thread, and 
 No case calls a model, installs or sweeps: the judges and the pace reader are stubs, afterMerge is `exit 0`, and tm.Env stubs the sweep.
 Temp files: each case's folder comes from tm.Env, which takes this run's folder (lint/_test_temp.py) and removes it at exit.
 """
-import ast, contextlib, io, os, re, sys, tempfile, threading, unittest, unittest.mock
+import ast, collections, contextlib, io, os, re, sys, tempfile, threading, unittest, unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -24,7 +25,7 @@ import test_merge as tm  # noqa: E402  the Env fixture, the scripted host and th
 import sweep  # noqa: E402  janitor/sweep.py, on the path test_merge sets
 import agent_end_reap  # noqa: E402  janitor/agent_end_reap.py, on the same path: its _log_lock is the after-merge lock
 
-PHASES = ("lock", "main-run", "open-head", "head-checks", "prove", "merge-call")  # the phases of a confirm with nothing to claim, in the order it runs them
+PHASES = ("queue-hint", "lock", "main-run", "open-head", "head-checks", "prove", "merge-call")  # a local confirm with no --head and nothing to claim, in order
 AFTER_PHASES = ("after-merge-lock", "local-base", "install", "branch-delete", "prose-judge", "where-else", "pace", "safe-sweep")  # once the merge landed
 PHASE_LINE = re.compile(r"merge: phase ([a-z-]+): (?:(start)|done in (\d+) s|stopped after (\d+) s)")
 
@@ -170,43 +171,68 @@ class Stopped(BaseException):
 
 
 CONFIRM_PATH = {"merge_confirm.py": ("confirm", "confirm_merged"), "merge_after_land.py": ("after_landed", "after_lock")}  # the functions of `merge N --confirm`, before the merge and after it
-# The calls of CONFIRM_PATH that need no timed_phase around them, by reason. A new call is in none of these, so it fails until it is wrapped or listed here.
+# The calls of CONFIRM_PATH that need no timed_phase around them, by reason, each with how many unwrapped calls each function makes of it. One more
+# call of a listed name, or a new name, fails until it is wrapped or counted here.
+def at(C=0, M=0, L=0, A=0):
+    """-> {function: unwrapped calls}. C is confirm, M confirm_merged, L after_landed, A after_lock."""
+    return {f: n for f, n in (("confirm", C), ("confirm_merged", M), ("after_landed", L), ("after_lock", A)) if n}
+
+
 NOT_PHASES = {
-    "prints, words or decides on values already read; no I/O of its own": (
-        "_m.say", "_m.head_not_green", "_m.head_check_failed", "_m.head_check_red", "_m.checks_read_of", "_m.proof_kw", "_m.waits_on_no_check",
-        "_m.needs_head_proof", "_m.is_integration_pr", "_m.lift_message", "_m.record_lift", "_m.is_net", "_m.stamp_stop", "_m.lock_limit",
-        "_m.HEAD_MOVED.format", "_m.PROOF_WAYS.format", "_m.MERGED_AS_LINE.format", "_m.MERGED_BY_QUEUE_LINE.format", "finish_after_merge", "_m.say_title_line", "_m.os.path.join", "_m.os.path.exists", "_m.os.makedirs", "_m.os.getpid", "_m.time.sleep"),
-    "a stop or a failure path, run only when the merge does not go on": ("_m.Stop", "_m.Held", "_m.NetStop", "_m.Unproven", "_m.revert_claim", "_m.shutil.rmtree"),
-    "scanned by this case itself, call by call": ("confirm_merged", "_m.after_landed", "_m.after_lock"),
-    "times itself: its wait is the after-merge-lock phase inside it, which ConfirmPhases pins": ("after_merge_lock",),
-    "the draft step, which never merges and prints the lines of its own ready checks": ("_m.draft_step", "draft_refusal"),
+    "prints, words or decides on values already read; no I/O of its own": {
+        "_m.say": at(C=6, M=1, L=5, A=1), "_m.waits_on_no_check": at(C=1), "_m.needs_head_proof": at(C=1), "_m.is_integration_pr": at(A=1),
+        "_m.lift_message": at(C=1), "_m.lock_limit": at(L=1), "_m.HEAD_MOVED.format": at(C=1), "_m.PROOF_WAYS.format": at(C=1),
+        "_m.MERGED_AS_LINE.format": at(C=1), "_m.MERGED_BY_QUEUE_LINE.format": at(M=1), "finish_after_merge": at(L=1), "_m.say_title_line": at(L=1),
+        "_m.os.path.join": at(C=2), "_m.os.path.exists": at(C=2), "_m.os.makedirs": at(C=2), "_m.os.getpid": at(C=2),},
+    "a stop or a failure path, run only when the merge does not go on": {
+        "_m.Stop": at(C=15, M=1), "_m.Unproven": at(C=1), "_m.revert_claim": at(C=2), "_m.shutil.rmtree": at(C=2),},
+    "scanned by this case itself, call by call": {
+        "confirm_merged": at(C=1), "_m.after_landed": at(C=1, M=1), "_m.after_lock": at(C=1, M=1),},
+    "times itself: its wait is the after-merge-lock phase inside it, which ConfirmPhases pins": {
+        "after_merge_lock": at(L=1),},
+    "the draft step, which never merges and prints the lines of its own ready checks": {
+        "_m.draft_step": at(C=2), "draft_refusal": at(C=1),},
 }
 # Calls that do read or write outside the process and have no phase. Each reason says why the time cannot matter or cannot be told apart; "unmeasured" marks
 # a time no run has measured. A call that is in neither table turns the case below red.
 UNTIMED = {
-    "one request, or one fetch of one branch, bounded by that request: a slow one has no other remedy than the network's": (
-        "host.pr", "host.queue_rule", "_m.queue_merged", "_m.relayed_head_holds"),
-    "the silent-undo scan prints its own lines, and the cited run is read inside it": ("_m.undo_check", "host.cited_run"),
-    "local git or stamp reads and writes of the clone, no network: short beside a phase": (
-        "_m.head_config_refusal", "_m.head_under_claims", "_m.refuse_dropped_lane", "_m.holds_base", "_m.section_clash",
-        "_m.base_stamp_config", "_m.own_claim", "_m.head_claim", "_m.claim_under_head", "_m.refuse_bad_pr", "_m.drop_worktree",
-        "_m.prose_judge_plan", "_m.where_else_plan"),
-    "git by hand: local, except the two fetches of a queue-merged pull request, whose time is unmeasured": ("_m.git",),
-    "the fetch of every branch head before an enqueue: one fetch, time unmeasured": ("_m.fetch_branch_heads",),
-    "runs on each default-branch confirm to learn whether there is a claim, so a phase would print on a run that claims nothing; time unmeasured": ("_m.do_claim",),
-    "one write of the merge lock": ("_m.extend_lock", "lock.release"),
-    "a few requests after the merge landed, each failure printing its own line: time unmeasured": (
-        "_m.cancel_replaced_runs", "_m.sync_type_labels", "_m.give_back_pr_lease", "save_judge_flags", "_m.close_members_landed"),
+    "one request, or one fetch of one branch, bounded by that request: a slow one has no other remedy than the network's": {
+        "host.pr": at(C=2), "host.queue_rule": at(C=1), "_m.queue_merged": at(C=1), "_m.relayed_head_holds": at(C=1),},
+    "the silent-undo scan prints its own lines, and the cited run is read inside it": {
+        "_m.undo_check": at(C=1), "host.cited_run": at(C=1),},
+    "local git or stamp reads and writes of the clone, no network: short beside a phase": {
+        "_m.head_config_refusal": at(C=1), "_m.head_under_claims": at(C=1), "_m.refuse_dropped_lane": at(C=1), "_m.holds_base": at(C=1),
+        "_m.section_clash": at(C=1), "_m.base_stamp_config": at(C=1), "_m.own_claim": at(C=1), "_m.head_claim": at(C=1),
+        "_m.claim_under_head": at(C=1), "_m.refuse_bad_pr": at(C=1), "_m.drop_worktree": at(C=1, M=1), "_m.prose_judge_plan": at(L=1),
+        "_m.where_else_plan": at(L=1),},
+    "git by hand: local, except the two fetches of a queue-merged pull request, whose time is unmeasured": {
+        "_m.git": at(C=8, M=4),},
+    "the fetch of every branch head before an enqueue: one fetch, time unmeasured": {
+        "_m.fetch_branch_heads": at(C=1),},
+    "runs on each default-branch confirm to learn whether there is a claim, so a phase would print on a run that claims nothing; time unmeasured": {
+        "_m.do_claim": at(C=1),},
+    "one write of the merge lock": {
+        "_m.extend_lock": at(C=1, L=1), "lock.release": at(C=2),},
+    "a few requests after the merge landed, each failure printing its own line: time unmeasured": {
+        "_m.cancel_replaced_runs": at(M=1), "_m.sync_type_labels": at(L=1), "_m.give_back_pr_lease": at(L=1), "save_judge_flags": at(A=1),
+        "_m.close_members_landed": at(A=1),},
 }
 
 
 def untimed_calls(source, functions):
-    """-> [(call name, line)] for each step call of `functions` in `source` that sits in no `with _m.timed_phase(...)` block. A step call is a
-    call of `_m.*`, `host.*`, `lock.*`, a function of the file, a callable parameter or an imported name; a builtin and a method of a local
-    value are not. A function defined inside one of `functions` is read where it is called, so its calls count as timed there."""
+    """-> [(function, call name, line)] for each step call of `functions` in `source` that sits in no `with _m.timed_phase(...)` block. A step
+    call is a call of `_m.*`, `host.*`, `lock.*`, a function of the file, a callable parameter, a name the file or the function imports
+    (`import x`, `from x import y`), or a local alias of one of those (`read = host.new_read`, then `read()`). A function defined inside one of
+    `functions` is read where it is called or passed as a value, so its calls count as timed there.
+    Not covered: a builtin (`open`); a method of a local value; a call through a container, an object attribute or a tuple unpacking; a step
+    passed as a value that is not such an inner function (`run(host.read)`); what a called helper does, in this file or another; and the
+    functions this scan is not given, main() of merge.py among them (its steps have their own cases in ConfirmPhases)."""
     tree = ast.parse(source)
     top = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
     found = []
+
+    def imports(nodes):
+        return {a.asname or a.name.split(".")[0] for n in nodes if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
 
     def dotted(node):
         parts = []
@@ -219,7 +245,8 @@ def untimed_calls(source, functions):
         root = top[function]
         inner = {n.name: n for n in ast.walk(root) if isinstance(n, ast.FunctionDef) and n is not root}
         args = {a.arg for a in ast.walk(root) if isinstance(a, ast.arg)}
-        imported = {a.asname or a.name for n in ast.walk(root) if isinstance(n, ast.Import) for a in n.names}
+        imported = imports(tree.body) | imports(ast.walk(root))
+        aliases = {}
 
         def visit(node, timed, open_inner):
             if isinstance(node, ast.FunctionDef):
@@ -232,16 +259,24 @@ def untimed_calls(source, functions):
                 for child in node.body:
                     visit(child, timed, open_inner)
                 return
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                value = node.value
+                if isinstance(value, ast.Call) and dotted(value.func) == "getattr":
+                    value = ast.Attribute(value.args[0], value.args[1].value)
+                real = dotted(value) if isinstance(value, (ast.Name, ast.Attribute)) else None
+                if real and (real.split(".")[0] in {"_m", "host", "lock"} | imported or real in top):
+                    aliases[node.targets[0].id] = real
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in inner and node.id not in open_inner:
+                for child in inner[node.id].body:  # an inner function, called or passed as a value
+                    visit(child, timed, open_inner | {node.id})
             if isinstance(node, ast.Call):
                 name, func = dotted(node.func), node.func
                 if isinstance(func, ast.Call) and dotted(func.func) == "getattr":  # getattr(host, "x", ...)(): a call of host.x
                     name = f"{dotted(func.args[0])}.{func.args[1].value}"
+                name = aliases.get(name, name)
                 head = name.split(".")[0] if name else None
-                if name in inner and name not in open_inner:
-                    for child in inner[name].body:
-                        visit(child, timed, open_inner | {name})
-                elif name and name != "_m.timed_phase" and not timed and (head in ("_m", "host", "lock") or name in top or name in args or head in imported):
-                    found.append((name, node.lineno))
+                if name and name not in inner and name != "_m.timed_phase" and not timed and (head in ("_m", "host", "lock") or name in top or name in args or head in imported):
+                    found.append((function, name, node.lineno))
             for child in ast.iter_child_nodes(node):
                 visit(child, timed, open_inner)
 
@@ -255,17 +290,26 @@ class StepsArePhases(unittest.TestCase):
     that a later step did not use is a gap). It reads the code with ast and runs none of it."""
 
     def test_each_confirm_step_is_in_a_timed_phase_or_listed(self):
-        listed = {name for group in (NOT_PHASES, UNTIMED) for names in group.values() for name in names}
+        listed = collections.Counter()
+        for group in (NOT_PHASES, UNTIMED):
+            for calls in group.values():
+                for name, per_function in calls.items():
+                    listed.update({(function, name): count for function, count in per_function.items()})
         found = []
         for file, functions in CONFIRM_PATH.items():
             with open(os.path.join(HERE, file), encoding="utf-8") as f:
-                found += [(file, name, line) for name, line in untimed_calls(f.read(), functions)]
-        self.assertIn("host.pr", {name for _f, name, _l in found}, "the scan did not find the confirm path's first read, so it reads nothing")
-        self.assertEqual([f"{file}:{line} {name}" for file, name, line in found if name not in listed], [],
-                         "these steps run outside `with _m.timed_phase(...)`: wrap each, or list it in NOT_PHASES with its reason")
+                found += [(file, function, name, line) for function, name, line in untimed_calls(f.read(), functions)]
+        self.assertIn("host.pr", {name for _f, _fn, name, _l in found}, "the scan did not find the confirm path's first read, so it reads nothing")
+        counted = collections.Counter((function, name) for _f, function, name, _l in found)
+        where = lambda key: [f"{file}:{line}" for file, function, name, line in found if (function, name) == key]
+        self.assertEqual([f"{f} {n}: {counted[f, n]} unwrapped, {listed[f, n]} listed, at {where((f, n))}"
+                          for f, n in sorted(set(counted) | set(listed)) if counted[f, n] != listed[f, n]], [],
+                         "the unwrapped steps differ from the listed counts: wrap the new one, or change its count in NOT_PHASES or UNTIMED with its reason")
 
     def test_the_scan_reports_a_new_unwrapped_step_and_no_wrapped_or_quoted_one(self):
         source = (
+            "import sweep\n"
+            "from x import y\n"
             "def after_lock(host):\n"
             "    def inner():\n"
             "        _m.read_inside()\n"
@@ -277,8 +321,16 @@ class StepsArePhases(unittest.TestCase):
             "    ''' + \"it's // _m.in_a_string()\"  # _m.in_a_comment()\n"
             "    text.strip()\n"
             "    _m.new_step()\n"
-            "    getattr(host, 'new_read', None)()\n")
-        self.assertEqual(untimed_calls(source, ("after_lock",)), [("_m.new_step", 11), ("host.new_read", 12)])
+            "    getattr(host, 'new_read', None)()\n"
+            "    sweep.slow()\n"
+            "    y()\n"
+            "    read = host.aliased\n"
+            "    read()\n"
+            "    def callback():\n"
+            "        _m.in_a_callback()\n"
+            "    sorted([], key=callback)\n")
+        self.assertEqual([(name, line) for _f, name, line in untimed_calls(source, ("after_lock",))],
+                         [("_m.new_step", 13), ("host.new_read", 14), ("sweep.slow", 15), ("y", 16), ("host.aliased", 18), ("_m.in_a_callback", 20)])
 
 
 class ConfirmPhases(tm.Env):
@@ -310,26 +362,52 @@ class ConfirmPhases(tm.Env):
         self.assertEqual(phase_pairs(out), [(p, k) for p in PHASES + AFTER_PHASES for k in ("start", "done")],
                          "the phase lines of a successful run are not each phase's start then done, in confirm's order, and no others")
 
-    def stopped_in(self, name, target, attribute, fault, merged=True, **steps):
+    def stopped_in(self, name, target, attribute, fault, merged=True, argv=(), **steps):
         """Run a confirm in which `target.attribute` is `fault`, which raises Stopped inside the step `name`. `merged`: the step comes after the merge."""
         self.set_steps(**steps)
         out = io.StringIO()
         with unittest.mock.patch.object(target, attribute, fault), self.assertRaises(Stopped):
-            self.run_merge_once("7", "--confirm", stdout=out)
+            self.run_merge_once("7", "--confirm", *argv, stdout=out)
         self.assertEqual(bool(getattr(self.host, "merged", False)), merged, out.getvalue())  # scope first: the fault came on the expected side of the merge
         self.assertEqual(phase_pairs(out.getvalue())[-2:], [(name, "start"), (name, "stopped")],
                          f"a fault inside the {name} step did not leave that phase's start and stopped lines as the last two")
 
     def test_a_run_that_claims_and_merges_prints_the_most_lines_a_run_can_print(self):
         self.set_steps(claim=True)
-        rc, out = self.run_merge_once("7", "--confirm")
+        with self.standing_cloud(), unittest.mock.patch.object(merge, "standing_refusal", return_value=""), \
+                unittest.mock.patch.object(merge, "Host", type(self.host)), unittest.mock.patch.object(merge, "lint_check", return_value=None):
+            rc, out = self.run_merge_once("7", "--confirm", "--head", self.head())
         self.assertEqual(rc, 0, out)  # scope first: one run claimed and merged
         self.assertTrue(getattr(self.host, "merged", False), out)
         self.assertRegex(out, r"merge: Record-claim: .* pushed to feat")
-        ran = ("lock", "main-run", "open-head", "head-checks", "record-claim", "prove", "merge-call") + AFTER_PHASES
+        ran = ("relayed-head", "standing-refusal", "lint-check", "queue-hint", "lock", "main-run", "open-head", "head-checks", "record-claim",
+               "prove", "merge-call") + AFTER_PHASES
         self.assertEqual(phase_pairs(out), [(p, k) for p in ran for k in ("start", "done")],
                          "a one-run claim and merge does not print each step's start then done, record-claim between head-checks and prove")
-        self.assertEqual(len(phase_pairs(out)), 30, out)
+        self.assertEqual(len(phase_pairs(out)), 38, out)
+
+    @contextlib.contextmanager
+    def standing_cloud(self):
+        """A cloud session that reads the standing merge role, so main() runs standing_refusal. The environment is tm.CloudSession's."""
+        self.cfg = os.path.join(self.t, "cfg")
+        with tm.CloudSession.cloud(self), unittest.mock.patch.object(merge, "read_merge_role", return_value=merge.STANDING_ROLE):
+            yield
+
+    def test_a_fault_in_the_relayed_head_read_prints_its_stopped_line(self):
+        self.stopped_in("relayed-head", merge, "relayed_head_holds", unittest.mock.Mock(side_effect=Stopped()), merged=False,
+                        argv=("--head", "0" * 40))
+
+    def test_a_fault_in_the_standing_refusal_prints_its_stopped_line(self):
+        with self.standing_cloud(), unittest.mock.patch.object(merge, "relayed_head_holds", return_value=True):  # a cloud confirm names a head
+            self.stopped_in("standing-refusal", merge, "standing_refusal", unittest.mock.Mock(side_effect=Stopped()), merged=False,
+                            argv=("--head", "0" * 40))
+
+    def test_a_fault_in_the_lint_check_prints_its_stopped_line(self):
+        with unittest.mock.patch.object(merge, "Host", type(self.host)):  # main() owes the lint to a Host alone
+            self.stopped_in("lint-check", merge, "lint_check", unittest.mock.Mock(side_effect=Stopped()), merged=False, claim=True)
+
+    def test_a_fault_in_the_queue_hint_prints_its_stopped_line(self):
+        self.stopped_in("queue-hint", merge, "queue_hint", unittest.mock.Mock(side_effect=Stopped()), merged=False)
 
     def test_a_fault_in_the_head_worktree_prints_its_stopped_line(self):
         self.stopped_in("open-head", merge, "add_worktree", unittest.mock.Mock(side_effect=Stopped()), merged=False)
@@ -389,7 +467,7 @@ class ConfirmPhases(tm.Env):
         self.assertNotEqual(rc, 0, out)  # scope first: the head was refused
         self.assertIn("a check is red: checks: fail", out)
         self.assertFalse(getattr(self.host, "merged", False), out)
-        self.assertEqual(phase_pairs(out), [("lock", "start"), ("lock", "done"), ("main-run", "start"), ("main-run", "done"),
+        self.assertEqual(phase_pairs(out), [("queue-hint", "start"), ("queue-hint", "done"), ("lock", "start"), ("lock", "done"), ("main-run", "start"), ("main-run", "done"),
                                             ("open-head", "start"), ("open-head", "done"), ("head-checks", "start"), ("head-checks", "stopped")],
                          "a refused head's phase lines do not end at head-checks stopped, with no prove or merge-call line")
 
@@ -465,8 +543,8 @@ class QueueConfirmPhases(tm.Env):
     def test_a_queue_run_prints_the_same_phase_lines_in_the_same_order(self):
         rc, out, _by, _none = self.run_queue_confirm()
         self.assertEqual(rc, 0, out)  # scope first: the run enqueued
-        self.assertEqual(phase_pairs(out), [(p, k) for p in ("main-run", "open-head", "head-checks", "prove", "enqueue-lock") for k in ("start", "done")],
-                         "a queue run's phase lines are not main-run, open-head, head-checks, prove, enqueue-lock, each a start then a done, and no others")
+        self.assertEqual(phase_pairs(out), [(p, k) for p in ("relayed-head", "queue-hint", "main-run", "open-head", "head-checks", "prove", "enqueue-lock") for k in ("start", "done")],
+                         "a queue run's phase lines are not relayed-head, queue-hint, main-run, open-head, head-checks, prove, enqueue-lock, each a start then a done, and no others")
 
 
 if __name__ == "__main__":
