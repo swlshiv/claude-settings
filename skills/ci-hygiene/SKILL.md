@@ -349,6 +349,9 @@ when a session reads a file it matches, so read the repo's rule by hand before y
     | `shared: <path> n/m` | the path picks more than half of the tests | Split the shared file, so each test loads only the part it uses. A file every test reads stays: record it |
     | `skip-any: K of N`, K low | few changes skip any test | Fix the `no-rule` and `shared` lines, the usual causes |
     | `whole-tree: <suite>` | the suite runs on every change | Move each check that reads named files to a suite those files pick. Record the rest |
+    | `checked-by: <path> <check>` | a shared check reads this config, and `select` printed no test for it | Nothing |
+    | `gone: <count>` | changed paths that HEAD does not hold, with no `no-rule` or `shared` line | Nothing |
+    | `every-test: <path>` | the profile's lockfile, or the `package.json` beside a `package-lock.json`, picks every test | Nothing |
     | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
     | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |
     | `pick-miss: <run>: <test>` | today's pick of a stored red run's changes leaves out a test that failed it | Fix `select`, or the queue's pick, until the stored run replays clean |
@@ -358,14 +361,17 @@ when a session reads a file it matches, so read the repo's rule by hand before y
     | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |
     | any other `ERROR` | the report could not be read | Unknown. Fix what the line names |
 
-    Only a printed test clears `no-rule`. The check has no "needs no test" answer. Find the cause:
+    `no-rule` clears by a printed test, or as `checked-by` or `gone`. `CHECKED_BY` in `pick_check.py` lists the
+    configs of `checked-by`. A `zizmor` or `code-check` config needs a workflow step that runs the check on a
+    change. For any other `no-rule` line, find the cause:
 
     - A test reads the path and `select` cannot see it. Teach `select` that link.
     - A test runs a script with no file extension, and that script imports the path. `select` must read
       such a script as code, by its first line. When a changed code file has no test, a queue run that picks
       by changed file runs every test. A test that only globs or lists the
       file's folder is not its test.
-    - Every test reads it, such as a config file. Print every test. The line then shows as `shared`.
+    - Every test reads it, such as a config file. Print every test. The line then shows as `shared`, or as
+      `every-test` for the lockfile and the `package.json` beside a `package-lock.json`.
     - No test covers it. A test-author extends or writes one, or you record the gap.
     - Never print an unrelated test to clear the line.
 

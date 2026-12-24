@@ -180,7 +180,8 @@ test-pick: how well the child picks the tests of a change. It runs skills/ci-hyg
   of that check, on the child and grades its report. It runs the child's own `select` command. Out: a
   `missing-test`, `no-rule` or `pick-miss` line. Partial: a `shared` line, or no judged change that skips a test.
   Unknown: a `stale-case` line, any other non-zero exit, a failed `select`, a hang, or no report, such as a repo
-  with no profile or a stale checkout. A `whole-tree` line is shown and not graded. Each item line holds one kind: three of its
+  with no profile or a stale checkout, or a line kind the probe does not know. A `whole-tree` line is shown and not
+  graded. A `checked-by`, `gone` or `every-test` line is information: it is not shown and gives no miss. Each item line holds one kind: three of its
   lines and their total. pick_check.py prints them all.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. For a child with a UI file
@@ -2894,6 +2895,17 @@ def probe_ci(root):
     return finish("ci", lines, "in shape", 0)
 
 
+def pick_line_kinds():
+    """pick_check.LINE_KINDS, read beside this file: a case may point PICK_CHECK at a stub."""
+    folder = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene")
+    sys.path.insert(0, folder)
+    try:
+        from pick_check import LINE_KINDS  # lazy: it loads the replay profiles
+    finally:
+        sys.path.remove(folder)
+    return LINE_KINDS
+
+
 def probe_test_pick(root):
     try:
         code, output, hung = _nowindow.run_until_hang([sys.executable, PICK_CHECK, "--root", root],
@@ -2912,6 +2924,10 @@ def probe_test_pick(root):
     if not found.keys() & {"missing-test", "no-rule", "pick-miss", "stale-case"} and (code != 0 or "changes" not in found):
         errors = [line for line in output.splitlines() if line.startswith(("ERROR ", "select-failed: "))]
         raise CannotRun("pick_check.py exited %d: %s" % (code, cut_list.joined(errors, 3) if errors else "no report"))
+    # An `ERROR` line may hold a colon, so its start reads as a kind.
+    unknown = sorted(kind for kind in found.keys() - set(pick_line_kinds()) if not kind.startswith("ERROR "))
+    if unknown:
+        raise CannotRun("pick_check.py printed an unknown line kind: %s" % cut_list.joined(unknown, 3))
     skips = found.get("skip-any", [""])[0]
     lines = []
     for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),

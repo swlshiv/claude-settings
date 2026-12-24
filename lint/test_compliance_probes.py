@@ -6107,6 +6107,13 @@ class TestPick(unittest.TestCase):
         self.assertEqual(self.graded(repo, 1, "test-pick: out - skip-any: 0 of 2 (pick_check.py)"),
                          ["  no-rule: gap - src/bare.py; total: 1 (pick_check.py)"])
 
+    def test_a_child_whose_only_uncovered_path_is_checked_elsewhere_is_in_shape(self):
+        repo = self.child({"src/one.py": self.TESTS[:1]}, ["src/one.py"], [".claude/layout-extras.json"])
+        code, out = repo.run("test-pick")
+        self.assertEqual((code, head(out)), (0, "test-pick: in shape - skip-any: 1 of 3 (pick_check.py)"), out)
+        items = [line for line in out.splitlines()[1:] if load_probes().ITEM_LINE.match(line)]
+        self.assertEqual(items, [], "a path that a shared check reads made a graded line")
+
     def test_a_shared_file_is_partial(self):
         repo = self.child({"src/hub.py": self.TESTS[:3]}, ["src/hub.py"])
         self.assertEqual(self.graded(repo, 1, "test-pick: partial - skip-any: 1 of 2 (pick_check.py)"),
@@ -6175,6 +6182,14 @@ class TestPick(unittest.TestCase):
     def test_a_profile_with_no_whole_tree_list_shows_no_item(self):
         code, out = self.stubbed("print('changes: 2\\nskip-any: 1 of 2\\nwhole-tree: none known for this profile')\n")
         self.assertEqual((code, out), (0, "test-pick: in shape - skip-any: 1 of 2 (pick_check.py)\n"))
+
+    def test_an_unknown_kind_of_report_line_is_not_a_pass(self):
+        report = "print('changes: 2\\nskip-any: 1 of 2\\n%s')\n"
+        code, out = self.stubbed(report % "checked-by: .github/stamp.json ci\\ngone: 2\\nevery-test: package-lock.json")
+        self.assertEqual((code, out), (0, "test-pick: in shape - skip-any: 1 of 2 (pick_check.py)\n"),
+                         "a known information line made a miss")
+        code, out = self.stubbed(report % "mystery: src/one.py")
+        self.unknown(out, code, "mystery")
 
 
 HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)? -->")
