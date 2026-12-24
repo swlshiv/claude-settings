@@ -82,7 +82,7 @@
 # has no effect, and a spawn write takes effect on a booted phone with no reboot).
 # Cost per run: child processes xcrun, sed, grep, head, mkdir, cat, rm and rmdir; after its own boot only, python3
 # (hooks/sim_boot_record.py --record: one simctl list and two ps, one line appended to sim-boots.jsonl); mv and find on a
-# takeover; one sleep per poll; one grep per new SpringBoard report; and xcodebuild. A reuse run lists the booted devices
+# takeover; one sleep per poll; one grep per new SpringBoard report; one short sh per exit (cleanup's pid read); and xcodebuild. A reuse run lists the booted devices
 # twice (before and under the device's lock). An own boot adds two sim-lease processes (take, give), one more simctl list
 # and one more rm (the PosterBoard store; no file written); one xcrun bootstatus and one xcrun spawn per label of the
 # list on an own boot, writing nothing, with one sleep per second while that step runs, for at most SIM_TEST_NOISE_WAIT s,
@@ -157,7 +157,9 @@ have_boot_lock=
 child=
 
 # stop_child: TERM the child, wait up to 10 s for it, then KILL it. A child that has not yet reset the tool's traps can drop
-# the TERM and go on to its command, so one still alive after 1 s gets a second TERM. During the noise step it also TERMs the child's own
+# the TERM and go on to its command, so one still alive after 1 s gets a second TERM. It goes to every child, whatever its age, so a
+# hold's CMD that traps TERM and still runs after 1 s runs its trap again: a trap that exits then cuts short the CMD's own EXIT
+# cleanup. compile-queue ignores a repeat only once its child runs; in its slot wait each TERM stops it again. During the noise step it also TERMs the child's own
 # child, the xcrun in flight; the xcrun's own children (a simctl helper) are not reached, bash 3.2 having no process group
 # for a background job.
 noise_step=
@@ -245,10 +247,13 @@ drop_boot_lock() {
 # mine is still booted. Later signals are ignored so the cleanup finishes.
 # Only the tool's own process runs it. A forked child keeps these traps until it resets them, so a TERM in that window
 # makes the child exit and run this, while the tool still holds everything. $$ is the tool's pid in the child too; the
-# sh prints the pid of the process that runs this (bash 3.2 has no BASHPID).
+# sh prints the pid of the process that runs this (bash 3.2 has no BASHPID). A read that gives nothing cleans up: the tool's
+# own process must not leave its simulator booted and its lease held.
 cleanup() {
   trap '' INT TERM HUP QUIT
-  [ "$(exec /bin/sh -c 'echo $PPID')" = "$$" ] || return 0
+  local me
+  me=$(exec /bin/sh -c 'echo $PPID')
+  [ -z "$me" ] || [ "$me" = "$$" ] || return 0
   if [ -n "$child" ] && kill -0 "$child" 2>/dev/null; then stop_child; fi
   if [ -n "$booted_by_me" ]; then record_boot; xcrun simctl shutdown "$booted_by_me"; fi
   [ -n "$have_lease" ] && "$self_dir/sim-lease" give --pid $$
