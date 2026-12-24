@@ -9712,6 +9712,20 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertIn("--lane-lint", out, "the refusal does not say to run the lint")
         self.assert_remedy_is_clean(out)
 
+    def test_the_preview_reads_the_head_checks_under_first_proof(self):
+        """The preview once said "head checks: green" under first-proof with no read, so a red or pending head looked ready to merge."""
+        self.workflow_base()
+        for rows, want in (([("all-jobs-passed", "fail", "")], "head checks: red: all-jobs-passed"),
+                           ([("checks", "pass", "")], "head checks: pending: all-jobs-passed"),
+                           ([("all-jobs-passed", "pass", ""), ("checks", "pass", "")], "head checks: green")):
+            with self.subTest(want=want):
+                self.set(checks_seq=[rows])
+                with self.cloud(CLAUDE_CODE_REMOTE=None, CLAUDE_CODE_REMOTE_SESSION_ID=None):
+                    rc, out = self.run_merge_once("7", host=self.gh_host(required="first-proof"))
+                self.assertEqual(rc, 0, out)
+                self.assertIn(want, out)
+                self.assertNotIn(MERGE_CALL, self.calls(), "a preview pressed the merge")
+
     def test_a_green_rollup_on_the_head_merges_under_first_proof(self):  # control: a green rollup is a proof
         self.workflow_base()
         self.set(checks_seq=[[("all-jobs-passed", "pass", ""), ("checks", "pass", "")]])

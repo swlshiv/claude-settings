@@ -589,7 +589,7 @@ def pinned_file(step, rel):
     sha = m.group(2)
     tree, why = pin_tree(sha)
     lead = "pin %s of %s: " % (sha[:7], m.group(1))
-    move = "; move the pin in a lane of its own"
+    move = "; pin the action at @stable, in a lane of its own"
     if why:
         return None, lead + why + move
     path = os.path.join(tree, rel)

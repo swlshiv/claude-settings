@@ -357,6 +357,34 @@ class Closes(Case):
         self.assertEqual(self.ran(), [("test_fail.py", self.dir)], "the failing Retire check did not run in the head folder")
         self.assertEqual(pairs(found), [("d-fail", "red")], "a failing Retire check gave no red finding")
 
+    def red_text(self, *lines):
+        """The finding's text for a suite that prints `lines` and exits 1."""
+        self.repo(debts={"d-red": retire_naming("tests/test_red.py")})
+        self.change(write={"tests/test_red.py": "import sys\nprint(%r)\nsys.exit(1)\n" % "\n".join(lines)}, rm=["docs/debts/d-red.md"])
+        found = self.findings()
+        self.assertEqual(pairs(found), [("d-red", "red")], "scope: the failing suite gave no red finding")
+        return found[0].text
+
+    # The line forms are hooks/test_guard.py's FAIL case line and unittest's ERROR heading; SKIP lines end a guard run.
+    SKIPS = ["SKIP  opt-in row %d" % i for i in range(8)]
+
+    def test_2b_a_red_suite_reports_its_failing_lines_first(self):
+        fail = "FAIL  allow (want deny )  [Bash       ] the case that broke  (at s1:2, input: x)"
+        error = "ERROR: test_other (__main__.Other.test_other)"
+        text = self.red_text("PASS  deny", fail, error, *self.SKIPS, "test_guard FAIL: 1 of 9 cases wrong, 8 skipped")
+        self.assertIn("exited 1: " + fail, text, "the first failing line does not lead the finding: %s" % text)
+        self.assertIn(error, text, "an ERROR line is missing from the finding: %s" % text)
+
+    def test_2c_many_failing_lines_stay_bounded(self):
+        fails = ["FAIL  case %03d %s" % (i, "x" * 150) for i in range(200)]
+        text = self.red_text(*fails, *self.SKIPS)
+        self.assertIn("exited 1: FAIL  case 000 ", text, "the first failing line does not lead the finding: %s" % text[:600])
+        self.assertLess(len(text), 5000, "200 long failing lines are not bounded")
+
+    def test_2d_a_red_suite_with_no_failing_line_reports_its_last_lines(self):
+        text = self.red_text("early", "a FAIL inside a line", "Traceback", "ValueError: the last line")
+        self.assertIn("ValueError: the last line", text, "with no FAIL or ERROR line the last lines are not shown: %s" % text)
+
     def test_3_a_retire_check_whose_interpreter_is_not_on_path_is_unknown_not_red(self):
         self.repo(debts={"d-mjs": "Delete the old helper. Check: `tests/test_pass.mjs`."})
         self.no_node()
@@ -554,6 +582,7 @@ class Closes(Case):
         found = self.findings()
         self.assertEqual(self.named_ran(), [("Bad.test_fail", "Bad.test_fail")], "scope: the named failing case did not run alone")
         self.assertEqual(pairs(found), [("d-bad", "red")], "a named case that fails gave no red finding")
+        self.assertIn("FAIL: test_fail (", found[0].text, "the finding does not name the failing case: %s" % found[0].text)
 
     def test_n3b_a_named_method_that_does_not_exist_is_red_not_unknown(self):
         self.repo(debts={"d-nomethod": retire_naming("tests/test_named.py::Bad.test_nope")})
