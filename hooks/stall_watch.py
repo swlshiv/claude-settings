@@ -1311,9 +1311,11 @@ def unquoted(command, keep_quoted=False, powershell=False):
 
 
 def joined_redirects(command, keep_quoted=False, powershell=False):
-    """unquoted() with the separator character of each redirect operator dropped (guard_core REDIRECT_JOINT), so
-    CI_SEGMENT splits at none: `2>&1` reads `2>1` and `&>log` reads `>log`, each still a redirect word."""
-    return REDIRECT_JOINT.sub("", unquoted(command, keep_quoted, powershell))
+    """unquoted() with the separator character of each redirect operator taken out (guard_core REDIRECT_JOINT), so
+    CI_SEGMENT splits at none: `2>&1` reads `2>1`, still a redirect word. The `&` of `&>` becomes a space, not
+    nothing: bash ends a word glued before it (`5&>log` is the word `5`, then `>log`)."""
+    text = unquoted(command, keep_quoted, powershell)
+    return REDIRECT_JOINT.sub(lambda m: " " if text.startswith("&>", m.start()) else "", text)
 
 
 def shell_calls(command, keep_quoted=False, powershell=False):

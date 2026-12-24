@@ -483,7 +483,7 @@ def draft_calls(command, powershell, reply, cwd):
     """-> [(selector, repo, (branch, pushed sha, folder))], the draft watches a shell call may start: one per ref a `git push`
     moved (selector ""), and one per PR URL a `gh pr create --draft` printed (the other three ""). A dry run is no push, and
     output with no moved ref or URL names nothing. folder is where the last push ran (its `git -C`), for `pushed_head`."""
-    from guard_core import _segment_git_c_target, segment_tokens
+    from guard_core import _segment_git_c_target, segment_tokens, strip_redirections
     from guard_merge import gh_call_of, git_call_of
     import stall_watch
     out, err = streams(reply)
@@ -492,7 +492,7 @@ def draft_calls(command, powershell, reply, cwd):
         git = git_call_of(segment)
         if git and git[0] == PUSH_WORD and not {"-n", "--dry-run"} & set(git[1]):
             folders.append(_segment_git_c_target(segment_tokens(segment)))
-        rest = gh_call_of(segment)
+        rest = gh_call_of(strip_redirections(segment))   # `--draft&>log` is --draft, then a redirect
         if rest and rest[:2] == ["pr", CREATE_WORD] and stall_watch.draft_flag(rest[2:]):
             creates += 1
     calls = []
