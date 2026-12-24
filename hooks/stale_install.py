@@ -78,7 +78,8 @@ SEEN_KEEP = 20
 SHORT = 7
 # The bound of one installer run is the limits row INSTALL_ROW, read in install_timeout; CLAUDE_SETTINGS_REINSTALL_TIMEOUT
 # replaces it. Each local git read stops on silence, not on a total time (git_reads.silence_window), and the first hung one
-# ends the reads. That bound, plus one silence window, plus TERM_GRACE, must stay under the hook's own timeout in
+# ends the reads. On an install with no _nowindow a read takes git_reads' own total bound, and with no git_reads either no
+# read runs. The installer's bound, plus one silence window, plus TERM_GRACE, must stay under the hook's own timeout in
 # settings.json, the command-hook-timeout row. The harness ends the advisory hook past it.
 INSTALL_ROW = "stale-install-run-seconds"
 # The cause in a failure line: the last line a known script prefix starts, within the last CAUSE_WINDOW bytes of the output,
