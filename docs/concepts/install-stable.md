@@ -1,6 +1,6 @@
 # Concept: install-stable
 
-Built from commit 196b0bc311546e22b5c58c7b205e41b97996ef90
+Built from commit 8d768cbbe178cfe619ca9c6892e117364a2c1286
 
 Install-stable covers install, the stable branch, and pins. It says how a session gets claude-settings onto a machine and keeps it fresh, which commit it follows (stable or main), and how tool, action and version pins are set and kept in step. Each ruling or record that governs those things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -18,6 +18,7 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 - record: install-sh-stays-off-windows
 - record: post-merge-hook-is-a-fallback
 - record: mods-install-via-marketplace
+- record: cloud-mods-before-launch
 - record: tool-pins
 - record: action-pins-follow-sessions
 - record: ci-pins-newest-interpreter
@@ -44,9 +45,9 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit f3313150f399f9a21704fa7c6a3f058bb694f655
+Built from store commit c52a2fc6ece14dca753b00400b84b5255f864148
 
-Built from records commit 196b0bc311546e22b5c58c7b205e41b97996ef90
+Built from records commit 8d768cbbe178cfe619ca9c6892e117364a2c1286
 
 - owner, 2026-11-16T12:59:00-06:00: `"Just keep stable matching main for now then if that's easiest / Probably is easiest; Like keep that as a match every time main merges stable goes ahead too"` — store stable-follows-main-every-merge, step github-billing-blocks-ci
 - owner, 2026-11-16T12:52:00-06:00: `"We should point everyone at main rather htan stable temporarily for this time."` — store point-everyone-at-main, step github-billing-blocks-ci
@@ -75,6 +76,7 @@ Built from records commit 196b0bc311546e22b5c58c7b205e41b97996ef90
 - record, 2026-12-15: install.sh is the one installer on every platform, ruling text: `owner, 2026-12-15 11:12 CST: install.sh is the one installer on every platform: Mac, Linux, cloud and Windows, with no post-merge hook.` — install-sh-stays-off-windows, no step
 - record, 2026-12-15: No installer writes a post-merge hook, ruling text: `` owner, 2026-12-15 11:12 CST: no installer writes a git post-merge hook. install.sh is the one installer on every platform (decision `install-sh-stays-off-window… `` — post-merge-hook-is-a-fallback, no step
 - record, no date: Mods install from the claude-settings GitHub marketplace, with no installer step, ruling text: `` The shared `settings.json` declares one marketplace, `claude-settings`, from the GitHub repo `swlshiv/claude-settings`, with `autoUpdate` set to true. `` — mods-install-via-marketplace, no step
+- record, 2026-12-24: A cloud session waits for its mods before the first turn, ruling text: `Owner, 2026-12-24, the brief of step cloud-mods-before-launch:…` — cloud-mods-before-launch, no step
 - record, 2026-11-25: A repo states each tool's version once; its CI and its machines match it, ruling text: `Owner, 2026-11-25, typed in the consultant's chat unless said:` — tool-pins, no step
 - record, 2026-10-26: CI pins of claude-settings actions, ruling text: `Owner, 2026-10-26 (gripe on the degen Duo batch): "doesn't this just mean CI is old? why would we conform".` — action-pins-follow-sessions, no step
 - record, 2026-11-24: CI pins the newest Python that passes its checks, ruling text: `Owner, 2026-11-24 20:38 CST, typed in the consultant's chat, agreeing to the pick "CI pins the newest Python that passes its checks":` — ci-pins-newest-interpreter, no step

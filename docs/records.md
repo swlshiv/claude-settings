@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 196b0bc311546e22b5c58c7b205e41b97996ef90
+Built from commit 8d768cbbe178cfe619ca9c6892e117364a2c1286
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -435,6 +435,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `claims-carry-backing` | Owner goal, 2026-11-06 11:36 CST: every definitive prose claim is backed and verifiable. | [`docs/decisions/claims-carry-backing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/claims-carry-backing.md) |
 | `claude-md-change-is-flagged` | Owner, 00:07 CST Dec 23, 2026: "report only also not needed". | [`docs/decisions/claude-md-change-is-flagged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/claude-md-change-is-flagged.md) |
 | `clock-fill-mark-only` | The owner ruled 40a on question 40. | [`docs/decisions/clock-fill-mark-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/clock-fill-mark-only.md) |
+| `cloud-mods-before-launch` | Owner, 2026-12-24, the brief of step cloud-mods-before-launch: "Our mods are loaded in every new cloud session from its first message, with nothing for me to do." | [`docs/decisions/cloud-mods-before-launch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/cloud-mods-before-launch.md) |
 | `cloud-start-hooks-run-fresh` | In a cloud session, `install.sh --cloud` runs the repo's startup hooks itself, after it has copied them into `~/.claude` (`START_CMDS` and `start_entry_watchdog` in install.sh). | [`docs/decisions/cloud-start-hooks-run-fresh.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/cloud-start-hooks-run-fresh.md) |
 | `compliance-defined` | Owner, 2026-10-31 15:04 CDT, waiting-page item 104: a claude-settings rule wins over a child repo's text on the same question, unless that text names the rule as a known exemption. | [`docs/decisions/compliance-defined.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/compliance-defined.md) |
 | `desktop-statusline-mod-limits` | The desktop-statusline mod (`mods/desktop-statusline`) shows a band on the desktop surface. | [`docs/decisions/desktop-statusline-mod-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/desktop-statusline-mod-limits.md) |
