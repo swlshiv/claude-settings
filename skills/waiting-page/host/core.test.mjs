@@ -1369,8 +1369,8 @@ for (const route of READ_ROUTES) {
 /* ---------- GET /design: one mockup of one item, at the commit its entry names ---------- */
 
 /* A GET of /design as the page sends it; `item: null` or `design: null` leaves that parameter out. */
-function designReq({ item = "q-1", design = "m1", key = KEY, ifNoneMatch = null } = {}) {
-  const query = Object.entries({ addr: ADDR, item, design })
+function designReq({ item = "q-1", design = "m1", commit = null, key = KEY, ifNoneMatch = null } = {}) {
+  const query = Object.entries({ addr: ADDR, item, design, commit })
     .filter(([, v]) => v !== null)
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join("&");
@@ -1548,6 +1548,58 @@ for (const [label, changed, file, commit] of [
     assert.notEqual(etagOf(second), etagOf(first), `ETag after the ${label} changed`);
   });
 }
+
+/* The page names the commit it draws, so a Worker whose view lags does not answer with another commit's file. */
+test("GET /design with a commit that the entry does not have gets a 404 of its own and reads no file, with a matching ETag too", async () => {
+  const w = designWorld();
+  const first = await run(w, designReq({ commit: COMMIT }));
+  assert.equal(first.status, 200, "control, the entry's own commit: status");
+  w.calls.length = 0;
+  for (const ifNoneMatch of [null, etagOf(first)]) {
+    const res = await run(w, designReq({ commit: OTHER_COMMIT, ifNoneMatch }));
+    assert.equal(res.status, 404, `another commit, If-None-Match ${ifNoneMatch}: status`);
+    assert.deepEqual(fileCalls(w).map((c) => c.url), [], "another commit: a file was read");
+    const moved = await res.text();
+    const none = await (await run(w, designReq({ design: "m9", commit: OTHER_COMMIT }))).text();
+    assert.notEqual(moved, none, "a moved commit reads the same as a design the item does not have");
+  }
+});
+
+/* ---------- GET /frame: the one fixed page "Open full size" opens ---------- */
+
+const frameReq = (method = "GET") => req({ key: null, body: null, method, path: "/frame" });
+
+test("GET /frame with no key is one fixed page under a sandbox policy, with no CORS header, cookie or upstream call", async () => {
+  const w = world();
+  const res = await run(w, frameReq());
+  assert.equal(res.status, 200, "GET /frame: status");
+  assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8", "GET /frame: content-type");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff", "GET /frame: nosniff");
+  assert.equal(res.headers.get("access-control-allow-origin"), null, "GET /frame: a CORS header");
+  assert.equal(res.headers.get("set-cookie"), null, "GET /frame: a cookie");
+  const policy = Object.fromEntries((res.headers.get("content-security-policy") || "").split(";").map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map(([name, ...values]) => [name, values.sort().join(" ")]));
+  const { "frame-src": frames = "", ...rest } = policy;
+  assert.deepEqual(rest, {
+    sandbox: "allow-scripts",
+    "default-src": "'none'",
+    "script-src": "'unsafe-inline'",
+    "style-src": "'unsafe-inline' https://fonts.googleapis.com",
+    "font-src": "https://fonts.gstatic.com",
+    "img-src": "blob: data:",
+    "frame-ancestors": "'none'",
+    "form-action": "'none'",
+    "base-uri": "'none'",
+  }, "GET /frame: the policy");
+  assert.ok(frames.split(" ").every((v) => ["", "'self'", "blob:", "data:"].includes(v)), "GET /frame: frame-src " + frames);
+  const body = await res.text();
+  assert.ok(!body.includes(ADDR), "GET /frame: the page names an address");
+  assert.equal(body, await (await run(w, frameReq())).text(), "GET /frame: two loads differ");
+  assert.equal(subrequests(w), 0, "GET /frame: subrequest count");
+});
+
+test("POST /frame gets 405", async () => {
+  assert.equal((await run(world(), frameReq("POST"))).status, 405, "POST /frame: status");
+});
 
 /* ---------- GET /state: the view bytes, the mail list, one GraphQL call, and its failures ---------- */
 
