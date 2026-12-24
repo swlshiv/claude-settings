@@ -1,0 +1,12 @@
+{
+  "id": "own-red-pr-leaves-queue-at-first-failed-job",
+  "at": "2026-12-24T01:28:00-06:00",
+  "title": "A red pull request leaves the merge queue at its first failed job",
+  "ruling": "Owner, 01:28 CST Dec 24, in the queue speed lane's chat (relayed): \"oh wait this is perfect i didnt even know this is possible yes do this\", on the option where the red pull request leaves the queue at its first failed job and its own run finishes in the background (card 1332, option a). The lane builds a trial as step queue-early-red.",
+  "quote": "oh wait this is perfect i didnt even know this is possible yes do this",
+  "source": "Mail 95ec09419b11 from cloud/session_01CTP6d4c6ZjfvXYJM8CnuNm, 01:52 CST Dec 24.",
+  "relayed": true,
+  "status": "open",
+  "supersedes_none": "new ground: no ruling said when a red entry leaves the queue",
+  "step": "cut-slow-queue-jobs"
+}
