@@ -1,0 +1,12 @@
+{
+ "id": "own-auto-mode-never-prompts",
+ "at": "2026-12-23T19:13:00-06:00",
+ "title": "Auto mode never prompts him",
+ "ruling": "Owner, 19:13 CST Dec 23, typed in the cloud parity lane's chat (relayed): \"fwiw my rule is that items should either all be allowed or declined in auto mode, nothign prompting me\". An item in auto mode is allowed or declined, never put to him as a prompt. It does not say which items are allowed. The lane builds it (step cloud-parity, hooks/rm_prompt_answer.py).",
+ "quote": "fwiw my rule is that items should either all be allowed or declined in auto mode, nothign prompting me",
+ "source": "Message from lane local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5 to triage, 19:15 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "cloud-parity"
+}
