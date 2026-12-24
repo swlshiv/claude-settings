@@ -7,7 +7,7 @@ judge() in hooks/guard.py registers finds an act no override lifts (decision own
 
 An override is the file <config dir>/state/override/<session_id>.json, {"kind": "once"|"timed",
 "until": ISO-8601 UTC}. It covers the session that typed it, and the session that receives a relay whose quote equals one
-whole record the owner typed in the sender's chat (grant_relayed). state/ is frozen against Claude's
+whole record the owner typed in the sender's chat, carried by an open roadmap step (grant_relayed). state/ is frozen against Claude's
 writes, so a session cannot grant itself an override. It is valid only while now < until.
   once   `override`, or `override <reason>`: the next refused act, or 10 minutes. An agent's call
          never spends it. The reason, on one line, goes to guard.log.
@@ -1394,7 +1394,7 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcri
         return _relay_refused(session_id, RELAY_UNMATCHED, "no whole record the owner typed equals the quote")
     if _is_end_word(matched[0][1]):  # ending a grant is no yes: it needs no step, and may be relayed again
         try:
-            return _relay_chain(session_id, matched[0][1], at, judge, scope_judge)
+            return grant(session_id, matched[0][1], at, transcript=None, source=RELAY_SOURCE)  # never a judge, which could grant
         except Exception as exc:
             return _relay_refused(session_id, RELAY_UNREAD, "the grant could not end (%s)" % " ".join(str(exc).split()))
     steps, why = _relay_steps(cwd, wanted)

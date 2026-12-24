@@ -4297,6 +4297,16 @@ def case_relay_end_word_needs_no_step():
               "got %r; log %r" % (ov_pass(cfg), ov_log(cfg)))
 
 
+def case_relay_end_word_never_grants():
+    """a relayed `opus off` with no hold to end writes none, even when the judge would answer opus: an end word skips the
+    step, so it reaches no judge"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("opus off")])
+    relay_opus(relay_text("opus off"), answer={"ok": True}, cfg=cfg, steps={})
+    check("relay: a relayed `opus off` with no hold writes no hold", opus_override(cfg) is None,
+          "got %r; log %r" % (opus_override(cfg), ov_log(cfg)))
+
+
 def case_relay_step_status_and_pr_forms():
     """a status reads in any case, an unknown status grants nothing, and a PR written `#12` is read"""
     for name, step, granted, decision in (
@@ -6263,6 +6273,7 @@ def suite_cases():
         case_relay_yes_ends_when_its_step_or_pr_closes,
         case_relay_first_use_needs_an_open_step,
         case_relay_end_word_needs_no_step,
+        case_relay_end_word_never_grants,
         case_relay_step_status_and_pr_forms,
         case_relay_reads_the_pr_from_github,
         case_relay_yes_stays_with_its_first_step,
