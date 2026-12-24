@@ -371,6 +371,35 @@ sh("readonly-shell-write: a main session with no agent checks out main, allowed"
 e7_allow("readonly-shell-write: an Explore in a repo under the temp folder checks out, allowed",
          "git checkout --detach", cwd=E7_TEMP_REPO)
 
+# A shared checkout is one the agent does not own. `gh pr checkout` switches its branch with no `git` word in the call,
+# and a folder named through a shell variable is unknown, so it is not shown to be the agent's own.
+e7_refuse("readonly-shell-write: shared checkout, an Explore's gh pr checkout is refused", "gh pr checkout 123")
+e7_refuse("readonly-shell-write: shared checkout, a reviewer's gh pr checkout --detach is refused",
+          "gh pr checkout 123 --detach", agent_type="reviewer")
+e7_refuse('readonly-shell-write: shared checkout, git -C "$D" switch is refused', 'git -C "$D" switch main')
+e7_refuse('readonly-shell-write: shared checkout, git -C "$D" checkout is refused', 'git -C "$D" checkout main')
+e7_refuse("readonly-shell-write: shared checkout, a comment opener in a string does not hide a later gh pr checkout",
+          'echo "# note"; gh pr checkout 123')
+e7_refuse("readonly-shell-write: shared checkout, a lone apostrophe in a string does not hide a later gh pr checkout",
+          'echo "don\'t" && gh pr checkout 123')
+e7_refuse("readonly-shell-write: shared checkout, a reviewer with no home runs git switch is refused", "git switch main",
+          agent_type="reviewer")
+e7_refuse("readonly-shell-write: shared checkout, git checkout -b is refused", "git checkout -b x")
+
+e7_allow("readonly-shell-write: shared checkout, gh pr view is allowed", "gh pr view 123")
+e7_allow("readonly-shell-write: shared checkout, gh pr diff is allowed", "gh pr diff 123")
+e7_allow("readonly-shell-write: shared checkout, gh pr checks is allowed", "gh pr checks 123")
+e7_allow('readonly-shell-write: shared checkout, git -C "$D" log is allowed', 'git -C "$D" log')
+e7_allow('readonly-shell-write: shared checkout, git -C "$D" show is allowed', 'git -C "$D" show HEAD')
+e7_allow("readonly-shell-write: shared checkout, gh pr checkout as quoted text is allowed", 'echo "gh pr checkout 1"')
+e7_allow("readonly-shell-write: shared checkout, gh pr checkout in a comment is allowed", "# gh pr checkout 1")
+e7_allow("readonly-shell-write: shared checkout, gh pr checkout on a line of a multi-line string is allowed",
+         'echo "one # two\ngh pr checkout 1"')
+e7_allow("readonly-shell-write: shared checkout, a builder's gh pr checkout in its own worktree is allowed",
+         "gh pr checkout 123", cwd=E7_HOME, agent_type="builder", agent_id=E7_HOME_AGENT)
+e7_allow("readonly-shell-write: shared checkout, a reviewer's gh pr checkout in its own worktree is allowed",
+         "gh pr checkout 123", cwd=E7_HOME, agent_type="reviewer", agent_id=E7_HOME_AGENT)
+
 # A reviewer with a recorded home moves the primary checkout of that home. Rule 0 (other-checkout) reads both forms and
 # refuses them before the readonly arm runs, so the rule named is other-checkout. The cwd is inside the home, so
 # worktree-home passes.
