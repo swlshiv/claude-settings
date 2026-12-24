@@ -23,7 +23,8 @@ never runs it. There is one path: the record branch's own worktree. Never write 
    `<label>` is this account's label in the registry's `links`. Without it the export prints the link's label, records
    no sightings and deletes nothing.
    `<file>` is the page that "Keep the page on main's code" step 1 already read. Its HTML lands in the copy as
-   `page/page.html`, written only when it changed.
+   `page/page.html`, written only when it changed. A run without `--page` is refused, because git would keep old page
+   code. After a republish, read the page again and export again. The script does not check how old `<file>` is.
    Name a collection that really emptied with `--allow-empty <collection>`. Without it, an emptied
    collection is `unknown`.
    A set that is older than the last commit on the copy folder is refused, unless that commit used it: list again.
