@@ -57,7 +57,7 @@ a turn end in these cases:
     export, else layout.path "waiting-data") holds an item under `items/` whose field n equals the number
     (Homes.filed_numbers). Only in a repo that names a waiting page. A read-back proves the filing too: after
     the owner's message, an ArtifactData get, list or query of collection `items` of the waiting page
-    (layout.artifact_id), with no out_dir, whose tool_result is no error and returns a document whose data n
+    (layout.is_waiting_page_url), with no out_dir, whose tool_result is no error and returns a document whose data n
     equals the number (Pages.read_back; local_time._documents reads the result). A read-back skips the copy
     read. A number in neither blocks. The remedy says to ask the page writer to export the waiting copy and
     to fetch the record branch, or to read the item back, and says the copy is read as of the last fetch: the
@@ -178,10 +178,11 @@ a turn end in these cases:
   - page-link-check (page_link_check, roadmap step surface-page-link-in-chat; beside export_check, with its
     fail-open rules and its no-second-block handling). It blocks a stop of the page writer's session when this
     turn (the records after the last owner or peer message) holds a successful write of an exported collection
-    to the waiting page and the last reply names no claude.ai artifact URL, either form, whose id is the page's
-    id (layout.artifact_id, compared whole). The reason names `https://claude.ai/artifact/<id>`. A repo with no
-    waiting page passes. Cost: the transcript read at each Stop, and one is_waiting_page_url read per distinct
-    write url when the writer wrote. Cases: hooks/test_page_link_check.py.
+    to the waiting page, or a store writer run that printed one, and no link answers that write: the written
+    claude.ai artifact URL (either form), or the hosted address (page_link_check states which answers which). The
+    reason names the unanswered link. A repo with no waiting page passes. Cost: the transcript read at each Stop,
+    and, when a page write was found, one is_waiting_page_url read per distinct write url and per hosted-shaped
+    url in a reply. Cases: hooks/test_page_link_check.py.
 Repeats (decision owner-feedback-inbox, "Repeats"): on every Stop, `stop_hook_active` or not, the
 guard judges the well-formed, open items, except `[repo]` items (feedback for another repo), whose ids
 the turn state's `judged` list does not hold. A
@@ -886,7 +887,7 @@ class Homes:
         return self._top[0]
 
     def reads_page_url(self, urls):
-        """True when one of `urls` names the waiting page of the cwd's repo (layout.artifact_id compares them).
+        """True when one of `urls` names the waiting page of the cwd's repo (layout.is_waiting_page_url).
         False when none does, the repo names no page, or the layout or git cannot be read: the copy decides."""
         if not urls:
             return False
@@ -2145,14 +2146,16 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
     "Print the page link"). `reason` is the block text when this session is the page writer, this turn (the
     records after the last owner or peer message) holds a successful ArtifactData write of an exported
     collection to the repo's waiting page, or a store writer run that printed one (_transcript.store_writes; no writer
-    read, and the link is the registered one), and the last reply names no link that answers the newest write. A write
-    to a claude.ai link is answered by a claude.ai artifact URL (either form) with the same id, compared whole by
-    layout.artifact_id: another account's link of the page does not answer it. A write to the hosted address is
-    answered by the hosted address (layout.is_waiting_page_url). A store writer run is answered by the registered link
-    or the hosted address. The refusal names the written link. The last reply is `last_message`, the hook's own
+    read, and the link is the registered one), and a write is left with no link that answers it. A write to a claude.ai
+    link is answered by a claude.ai artifact URL (either form) with its id, compared whole by layout.artifact_id; with
+    no hosted origin (layout.hosted_origin), the id of a newer claude.ai write of the turn answers it too. The hosted
+    address does not answer it. A write to the hosted
+    address is answered by the hosted address (layout.is_waiting_page_url). A store writer run is answered as a write
+    to the registered link, or by the hosted address. The refusal names the link of the newest unanswered write. The
+    last reply is `last_message`, the hook's own
     field, else the last assistant text of the turn. A repo with no waiting page, a session that is not the
     writer and a transcript that cannot be read pass with no note. A write to meta alone owes no link, and a write
-    is covered by a reply after it that names the link when a notice (a wake) comes after that reply. `note` is the systemMessage text only after a
+    is covered by a reply after it that answers it when a notice (a wake) comes after that reply. `note` is the systemMessage text only after a
     page write was found and a read of the repo or the layout failed: never a block. Cost: the transcript read
     at each Stop (shared with export_check's); a writer's page write adds one is_waiting_page_url read per distinct url."""
     try:
@@ -2183,31 +2186,47 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
             writes = sorted(writes + [(when, use_id, page) for when, use_id, _ in stored], key=lambda w: w[0])
         if not writes:
             return None, None
-        # the refusal names the link the newest write went to, whichever account's link of the page that is
-        written = writes[-1][2]
-        page_id = layout.artifact_id(written)
-        hosted = not ARTIFACT_URL.match(written)
-        from_store = writes[-1][1] in {use_id for _, use_id, _ in stored}
+        stored_ids = {use_id for _, use_id, _ in stored}
+        switching = layout.hosted_origin(root) is not None  # two addresses serve the page
 
-        # ruling own-page-link-require-written: only the written link answers; another account's link of the page does not
-        def names_page(text):
-            if not hosted and any(layout.artifact_id(m.group(0)) == page_id for m in ARTIFACT_URL.finditer(text)):
-                return True
-            return (hosted or from_store) and _hosted_link_in(layout, root, text)
+        # ruling own-page-link-require-written: another account's link of the page does not answer the newest write
+        def unanswered(text):
+            """The indexes of the writes that no link in `text` answers, newest first."""
+            ids = {layout.artifact_id(m.group(0)) for m in ARTIFACT_URL.finditer(text)}
+            hosted = _hosted_link_in(layout, root, text)
+            left, claude_link = [], False
+            for n in reversed(range(len(writes))):
+                _, use_id, written = writes[n]
+                if ARTIFACT_URL.match(written):
+                    # Its own claude.ai link answers it, never the hosted address. With no hosted origin, a newer
+                    # write's claude.ai link in the text answers it too.
+                    own = layout.artifact_id(written) in ids
+                    claude_link = claude_link or own
+                    ok = (own if switching else claude_link) or (use_id in stored_ids and hosted)
+                else:
+                    ok = hosted
+                if not ok:
+                    left.append(n)
+            return left
 
-        # A write is covered when a reply after it names the link and a notice came after that reply: the owner
-        # got the link, and a later wake brings no new write.
+        # A write is covered when a reply after it answers it and a notice came after that reply: the owner got the
+        # link, and a later wake brings no new write. The last reply answers for the rest.
         at = {u.get("id"): i for i, rec in enumerate(turn) for u in _transcript.tool_uses(rec)}
-        linked = [i for i, rec in enumerate(turn) if names_page(_last_text([rec]))]
         sealed = max(notices, default=-1)
-        if all(any(at.get(w[1], len(turn)) < i < sealed for i in linked) for w in writes):
-            return None, None
+        replies = [(i, set(unanswered(_last_text([rec])))) for i, rec in enumerate(turn[:max(sealed, 0)])
+                   if _last_text([rec])]
         reply = last_message if isinstance(last_message, str) and last_message else _last_text(turn)
-        if names_page(reply):
+        left = [n for n in unanswered(reply)
+                if not any(at.get(writes[n][1], len(turn)) < i and n not in missed for i, missed in replies)]
+        if not left:
             return None, None
+        # the refusal names the link of the newest write still unanswered
+        written = writes[left[0]][2]
+        claude = ARTIFACT_URL.match(written)
+        link = LINK_FORM % layout.artifact_id(written) if claude else written
     except layout.LayoutError as e:
         return None, FAIL_OPEN_LINK % (" ".join(str(e).split()) or type(e).__name__)
-    return LINK_REASON % (written if hosted else LINK_FORM % page_id), None
+    return LINK_REASON % link, None
 
 
 def main():

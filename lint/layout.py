@@ -373,7 +373,7 @@ def _names_hosted_page(root, url):
         return False
     if not slug or addr != ["repo/" + slug]:
         return False
-    return _from_page_extras(root, _hosted_origin_in, None) == "https://" + parts.netloc
+    return hosted_origin(root) == "https://" + parts.netloc
 
 
 def names_a_registered_artifact(root, artifact):
@@ -390,6 +390,7 @@ def names_a_registered_artifact(root, artifact):
 ARTIFACTS = "artifacts"  # the extras key: the registry, a list of {id, role, links, collections, export}
 WAITING_ROLE = "waiting-page"  # the role of the registry entry that is the repo's waiting page
 HOSTED_ORIGIN = "hosted-origin"  # the waiting entry's optional key: the one origin, as https://<host>, that serves the page
+ORIGIN = re.compile(r"https://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")  # the one form of a "hosted-origin" value
 ARTIFACT_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")  # a slug of 32 characters or fewer, as a record slug is (git-slug-then-claim-number)
 ROLE = re.compile(r"[a-z0-9][a-z0-9-]*")
 COLLECTION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
@@ -456,6 +457,9 @@ def _registry(root, found, where):
         role = item.get("role")
         if not isinstance(role, str) or not ROLE.fullmatch(role):
             raise LayoutError("%s: %s (id %s) role is not a lowercase slug" % (where, label, entry_id))
+        origin = item.get(HOSTED_ORIGIN) if role == WAITING_ROLE else None
+        if origin is not None and not (isinstance(origin, str) and ORIGIN.fullmatch(origin)):
+            raise LayoutError("%s: %s (id %s) hosted-origin is not https://<host>" % (where, label, entry_id))
         links = _links(item.get("links"), "%s: %s (id %s)" % (where, label, entry_id))
         no_export = item.get("export") is False  # the repo holds the page and never exports it: no collections, no path
         if no_export and role == WAITING_ROLE:  # the waiting page is the one entry a session must always export
@@ -554,6 +558,11 @@ def _hosted_origin_in(root, keys, where):
     """The "hosted-origin" value of the waiting-page registry entry in the extras dict `keys`, else None."""
     return next((entry.get(HOSTED_ORIGIN) for entry in _registry(root, keys.get(ARTIFACTS), where)
                  if entry["role"] == WAITING_ROLE), None)
+
+
+def hosted_origin(root):
+    """The "hosted-origin" value of `root`'s waiting page, None when it has none."""
+    return _from_page_extras(root, _hosted_origin_in, None)
 
 
 def _from_page_extras(root, read, none):
