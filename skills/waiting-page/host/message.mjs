@@ -30,3 +30,19 @@ export function buildMessage(mid, sender, to, kind, reId, attempt, body) {
   while (end > 0 && body.charCodeAt(end - 1) === 10) end--;
   return `Msg ${mid} from ${sender} to ${to} kind ${kind} re ${reId || "-"} try ${attempt}\nReply-to: ${sender}\n\n${body.slice(0, end)}\n`;
 }
+
+/* Port of mail.HEADER, held to it by message.test.mjs. No `m` flag: a header quoted in a body does not count. */
+const HEADER = /^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)/;
+// The line `mail take` appends (bin/mail take).
+const TAKEN_LINE = /\nTaken-by: \S+ \S+ [0-9a-f]{8}\n*$/;
+
+/* One mail file's text as {id, from, to, kind, re, attempt, body}, or null when its first line is no header. The body
+   is what follows the header block (header, Reply-to, blank line), without the Taken-by line. */
+export function parseMessage(text) {
+  const head = HEADER.exec(text);
+  if (!head) return null;
+  const [, id, from, to, kind, re, attempt] = head;
+  const blank = text.indexOf("\n\n");
+  const body = blank < 0 ? "" : text.slice(blank + 2).replace(TAKEN_LINE, "\n");
+  return { id, from, to, kind, re: re === "-" ? null : re, attempt: Number(attempt), body };
+}

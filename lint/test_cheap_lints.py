@@ -557,7 +557,7 @@ class DiffFlag(unittest.TestCase):
         A fixture workflow holds each row as a step in the job its prefix names (`checks-3:` is job checks-3,
         a row with no prefix is job checks), each passing (the records step needs the PR body), so the run names each row it
         reads and no other. Red on a stamp that drops one of the new rows: the premise fails, named."""
-        new_rows = ("Glossary homes and avoided names", "Cost line pins", CODE_CHECK, RECORDS_STEP, "Decisions on a concept page", TIME_PINNED)
+        new_rows = ("Glossary homes and avoided names", "checks-9:Cost line pins", CODE_CHECK, RECORDS_STEP, "checks-9:Decisions on a concept page", TIME_PINNED)
         rows = real_diff_rows()
         for name in new_rows:
             self.assertIn(name, rows, "the stamp's --diff rows (readyChecks less readyDiffSkip) do not hold %r: a --diff run cannot run that check" % name)
@@ -1378,8 +1378,8 @@ class CodeCheckReady(unittest.TestCase):
         self.assertEqual(rc, 0, "a ready run whose checks all pass did not exit 0: %r" % lines)
 
 
-# The ready entry of CI's step Time-pinned new-finding check (checks.yml job checks-3). The entry names its job; the bare name is the step's.
-TIME_PINNED = "checks-3:Time-pinned new-finding check"
+# The ready entry of CI's step Time-pinned new-finding check (checks.yml job checks-11). The entry names its job; the bare name is the step's.
+TIME_PINNED = "checks-11:Time-pinned new-finding check"
 TIME_PINNED_STEP = "Time-pinned new-finding check"
 # What that step runs and what its scope reads: the finder; the added-line reader it imports, with that reader's layout and move imports;
 # the hooks folder its imports read; and ci-scope.sh with the lists it reads. A missing list stops the script under CI's `bash -eo pipefail`
@@ -1391,13 +1391,13 @@ TIME_PINNED_LINE = "timeout = 30\n"  # a number bound to a name with a time word
 
 
 def time_pinned_case(case, lane_files, fixture_steps=(), extra_checks=()):
-    """A fixture repo for the checks-3 ready row. origin/main holds the records stub in job checks, the real Time-pinned new-finding check in
-    job checks-3 (checks.yml), and what that step and its scope read. The lane adds `lane_files` (path -> text). The stamp lists the real
+    """A fixture repo for the checks-11 ready row. origin/main holds the records stub in job checks, the real Time-pinned new-finding check in
+    job checks-11 (checks.yml), and what that step and its scope read. The lane adds `lane_files` (path -> text). The stamp lists the real
     readyChecks entries that this fixture's steps name, in the repo's own order, then `extra_checks`. `fixture_steps` are names of WORKFLOW's
     steps, added to job checks after the records stub. -> the repo path."""
     workflow = ("name: time-pinned fixture\non: pull_request\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
                 + records_stub() + "".join(fixture_step(name) for name in fixture_steps)
-                + "  checks-3:\n    runs-on: ubuntu-latest\n    steps:\n" + checks_step(TIME_PINNED_STEP, job="checks-3"))
+                + "  checks-11:\n    runs-on: ubuntu-latest\n    steps:\n" + checks_step(TIME_PINNED_STEP, job="checks-11"))
     ready_json = config_text([name for name in real_ready_checks() if name in (RECORDS_STEP, TIME_PINNED)] + list(extra_checks))
     repo = make_fixture(case, ready_json, workflow=workflow)
     for rel in TIME_PINNED_FILES:

@@ -23,14 +23,13 @@ item counts as answered when answers/<id>.json holds its number in either ref, o
 number and a lastAnswer key. A number found with no answer refuses. A number not in the store, a missing ref or
 registry, a layout or git error and a timeout allow, with one stderr line: unknown is not clear.
 
-Cost: no process unless a claim sentence exists. Then at most two git starts (for-each-ref, then one grep) under
-one 5 s deadline. No file is written here.
+Cost: no process unless a claim sentence exists. Then at most two git starts (for-each-ref, then one grep), each
+stopped only on a hang (git_reads.silence_window), with no total time. No file is written here.
 """
 import os
 import re
 import subprocess
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -42,7 +41,6 @@ RULE = "brief-checks-answered-claims-match-page"
 TEXT_FIELDS = {"SendMessage": "message", REMOTE_SERVER + "__send_message": "message",
                "mcp__ccd_session_mgmt__send_message": "message",
                REMOTE_SERVER + "__create_session": "prompt"}
-GIT_DEADLINE = 5  # seconds for the whole page read: the ref list, then the one grep
 CLAIM_WORD = re.compile(r"(?<![\w-])(?:answered|approved|ruled)(?![\w-])", re.I)
 ITEM_NUM = r"#?\d+[a-z]?"  # a letter after the number is the item's own suffix ("874d")
 ITEM_LIST = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+|\s*[&/]\s*)"
@@ -150,20 +148,20 @@ def _claims_word(report_guard, sentence):
 
 def read_page(root):
     """(set of item numbers in the store, set of answered numbers, why not). `why not` is "" when the store was
-    read, else the reason it was not. Two git starts at most, one deadline."""
+    read, else the reason it was not. Two git starts at most. A hung one raises _nowindow.ChildHung."""
     import feedback_guard
+    import git_reads
     import question_form
     layout = question_form._layout()
     try:
         branch, folder = feedback_guard.waiting_copy(layout, root)
     except layout.LayoutError as error:
         return set(), set(), "the layout is unreadable (%s)" % " ".join(str(error).split())[:100]
-    deadline = time.monotonic() + GIT_DEADLINE
     env = dict(os.environ, LC_ALL="C")
 
     def git(*args):
         done = _nowindow.run(["git", "-C", root, *args], stdin=subprocess.DEVNULL, capture_output=True, env=env,
-                             timeout=max(0.1, deadline - time.monotonic()))
+                             hang=git_reads.silence_window())
         return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
     wanted = ["refs/heads/" + branch, "refs/remotes/origin/" + branch]
