@@ -119,10 +119,10 @@ come from `$PY $P/skills/ci-hygiene/pick_check.py --root .`, and step 22 of `ci-
 
 | Score | When |
 | --- | --- |
-| out | a `missing-test` or `no-rule` line |
+| out | a `missing-test`, `no-rule` or `pick-miss` line |
 | partial | a `shared` line, or `skip-any: 0 of N` |
 | in shape | none of those |
-| unknown | the check cannot grade the repo: no profile, a stale or shallow checkout, a failed `select`, a hang. Do not fetch to fix it |
+| unknown | a `stale-case` line, or the check cannot grade the repo: no profile, a stale or shallow checkout, a failed `select`, a hang. Do not fetch to fix it |
 
 ## Records page
 
@@ -306,12 +306,24 @@ For in shape and out, the first line after the verdict is `  trusts: clone (<roo
 `$PY $P/lint/compliance_probes.py ci .` grades the jobs that `all-jobs-passed` needs, by skill `ci-hygiene`. The
 `pull_request` types hold `opened`, `synchronize`, `reopened` and `ready_for_review`. A job that tests or builds on a
 draft, or runs a script on macOS there, is a gap. A job is light when each step it runs on a draft is a bookkeeping
-action or a detect step: its script makes an output that gates other work, and each command in it is `git`, `echo`,
-`printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, or `bash` or `python3` running a script under
+action, the `queue-scope` action at `@stable`, or a detect step: its script makes an output that gates other work, and
+each command in it is `git`, `echo`, `printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, `set`, `true`,
+`read`, or `bash` or `python3` running a script under
 `.github/scripts/` (not read), beside shell control words. Any other command, an unreadable script, or a `uses:` step
 whose action is not in the bookkeeping list is not excused. Any other job on a draft, such as a lint job, is
-unknown, and so is an `if:` whose answer depends on an output's value. For the merge queue, each needed job runs on `merge_group` unless the
-rollup's `scope-skips` names it. The module docstring holds the exact rules and what is not read.
+unknown, and so is an `if:` whose answer depends on the value of an output that is not known. An output is known
+in two cases. A skipped step or job leaves it empty. The `queue-scope` action at `@stable` gets its values from the
+action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown.
+
+For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. In a needed job
+that runs or may run there, a step whose `if:` is false or unreadable there is unknown, unless it is light: a
+bookkeeping or `queue-scope@stable` action, or a script of light commands with no `.github/scripts/` call. A step only
+for after `failure()` or `cancelled()` is excused. A diff base
+that is empty there passes when the step's own script reads it only behind a guard: `if [ -n "$BASE" ]`, a test that
+the event is another one, or an `&&` list after either. The variable is one of the step's `env:` or
+`GITHUB_BASE_REF`. Each command is light, not a script, each `git` command only reads and prints (`git -C dir` and
+`git --no-pager` are read; any other option before the subcommand is not), and the script writes no file and uses no `read`, `::set-` command or `${N:=}`.
+The module docstring holds the rest.
 
 | Exit | Group line |
 | --- | --- |

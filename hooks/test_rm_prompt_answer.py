@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cases for hooks/rm_prompt_answer.py, a PermissionRequest hook on Bash. Standard library only.
+"""Cases for hooks/rm_prompt_answer.py, a PermissionRequest hook on every tool. Standard library only.
 
 Run it from the repository root:
 
@@ -14,7 +14,11 @@ The hook answers allow ONLY when all of these hold:
 - each such variable is assigned in the same command, and no value assigned to it is a critical
   path: `/`, the home folder, the cwd, or a parent of the cwd (the existing reading is
   `_rm_target_bad` in hooks/guard.py). The value is judged, not the joined path.
-Every other Bash request gets no output and exit 0, so the owner is still asked.
+Every other Bash request gets no output and exit 0, so the owner is still asked, except in auto mode.
+
+In auto mode the owner sees no prompt (decision auto-mode-owner-acts): each request that no other rule answers gets deny with
+AUTO_NO_PROMPT_REASON, also when a guard module will not import. A tool of QUESTION_TOOLS gets no output, since its prompt is
+the question itself.
 
 An MCP tool (`tool_name` starting `mcp__`) is judged apart from Bash. An agent's call (a truthy
 `agent_id`) gets deny with AGENT_NO_MCP_REASON from hooks/guard_rule9.py, whatever the server, with no
@@ -181,7 +185,7 @@ allow("rm-prompt: bypass, two guarded rm commands on two lines are allowed",
 
 # PASS THROUGH, mode: the same good form is not answered outside bypass mode.
 GOOD = 'S=/tmp/x; rm -rf "${S:?}"/build'
-for _mode in ("default", "plan", "acceptEdits", "auto", "dontAsk", "", "bogus", None):
+for _mode in ("default", "plan", "acceptEdits", "dontAsk", "", "bogus", None):
     silent("rm-prompt: good form in mode %r gets no answer" % (_mode,), GOOD, mode=_mode)
 silent("rm-prompt: a non-string permission_mode gets no answer", GOOD, mode=["bypassPermissions"])
 silent("rm-prompt: a non-Bash tool in bypass mode gets no answer", tool="Edit")
@@ -380,6 +384,34 @@ silent("rm-prompt: bad JSON that names an agent and an MCP tool gets no answer",
        raw='{"tool_name": "mcp__someserver__tool", "agent_id": "a0f1e2d3c4b5a6978", "tool_in')
 
 
+# AUTO MODE: nothing prompts the owner (decision auto-mode-owner-acts; owner, 19:13 CST Dec 23, 2026). A request no other rule
+# answers is refused with the auto reason. Each refusal row prints nothing on the old hook, so each is red there.
+def refuse_auto(name, tool, tool_input=None, agent_id=None, agent_type=None, grants=(), block=()):
+    CASES.append({"name": name, "kind": "auto", "stdin": mcp_payload(tool, tool_input, agent_id, agent_type, mode="auto"),
+                  "real_home": False, "grants": grants, "block": block})
+
+
+SED_STDIN = {"command": "sed -i -e 's/a/b/' /dev/stdin < /dev/null; gh api repos/o/r/pulls/1"}  # the form that prompted him
+refuse_auto("rm-prompt: auto, a Bash line that edits a device file is refused", "Bash", SED_STDIN)
+refuse_auto("rm-prompt: auto, the guarded rm that bypass mode allows is refused", "Bash", {"command": GOOD})
+refuse_auto("rm-prompt: auto, a Bash call with no command is refused", "Bash", {})
+refuse_auto("rm-prompt: auto, an Edit is refused", "Edit", {"file_path": "/tmp/x"})
+refuse_auto("rm-prompt: auto, a main session's MCP call is refused", MCP_TOOL, MCP_INPUT)
+refuse_auto("rm-prompt: auto, an agent's Bash call is refused", "Bash", SED_STDIN, agent_id=AGENT_ID, agent_type=GENERAL)
+refuse_auto("rm-prompt: auto, an agent's MCP call under an active timed override is refused, never a prompt", MCP_TOOL, MCP_INPUT,
+            agent_id=AGENT_ID, agent_type=GENERAL, grants=((SESSION, 0),))
+refuse_auto("rm-prompt: auto, a Bash call is refused when guard.py will not import", "Bash", SED_STDIN, block=("guard",))
+refuse_auto("rm-prompt: auto, a request with no tool name is refused", None)
+refuse_auto("rm-prompt: auto, a tool name that is a list is refused", ["Bash"])
+CASES.append({"name": "rm-prompt: auto, an agent's MCP call keeps the agent reason", "kind": "deny",
+              "stdin": mcp_payload(MCP_TOOL, MCP_INPUT, mode="auto"), "real_home": False, "grants": ()})
+for _tool in ("AskUserQuestion", "EnterPlanMode", "ExitPlanMode"):
+    silent("rm-prompt: auto, %s still reaches the owner" % _tool, raw=mcp_payload(_tool, {}, None, None, mode="auto"))
+for _mode in ("default", "bypassPermissions", "Auto"):
+    silent("rm-prompt: mode %r, a line that edits a device file gets no answer" % _mode,
+           raw=mcp_payload("Bash", SED_STDIN, None, None, mode=_mode))
+
+
 # IMPORT FAILURE: each row runs with one module unimportable. The scope is checked at build time, so each row's payload is the call
 # its name says. The MCP rows' controls are the refuse and silent rows above, which run the same payloads with nothing blocked.
 def blocked_case(name, scope, kind, stdin, module):
@@ -489,6 +521,12 @@ def check(case):
         return True, "no output, exit 0"
     if case["kind"] == "deny":
         return check_refusal(out)
+    if case["kind"] == "auto":
+        ok, note = check_refusal(out, exact=False)
+        if not ok:
+            return ok, note
+        message = json.loads(out)["hookSpecificOutput"]["decision"]["message"]
+        return ("auto mode" in message and "Input Needed" in message), "not the auto mode reason: %r" % message[:80]
     if case["kind"] == "fallback":
         return check_refusal(out, exact=False)
     try:

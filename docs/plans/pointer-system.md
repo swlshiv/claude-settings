@@ -100,8 +100,7 @@ process-only rulings live here.
   - The planned lanes are in scope.
   - A value cite matches the code as written.
   - Python only. A JavaScript value prints "unknown".
-  - The reverse list (code that nothing in prose cites) is report-only, the same form as decision
-    `claude-md-change-is-flagged` (a CLAUDE.md change is reported, never held).
+  - The reverse list (code that nothing in prose cites) is report-only.
 - Orchestrator, 2026-11-03 20:04 CST, process-only: a lone touched `.mjs` passes silently. The early
   return in `scan()` already does this in `stale-names-bound`.
 - Orchestrator, 2026-11-03 20:26 CST, process-only: JSON value cites are dropped. `value-cites` reads

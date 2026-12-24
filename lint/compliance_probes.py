@@ -149,35 +149,40 @@ hookpaths: a hook command of the child's tracked .claude/settings.json whose pro
   the rest of the command), `.claude/settings.local.json` and PowerShell quoting.
 ci: a child's CI against skill ci-hygiene, from tracked files: each workflow under .github/workflows that holds an
   all-jobs-passed job, and only the jobs that job needs (their own needs are followed). Readers and the `if:`
-  evaluator come from lint/all_jobs_passed_rules.py. An `if:` whose answer changes with the guessed output values is
-  unread. Three items. pull-request: `on: pull_request` types hold opened, synchronize, reopened and
+  evaluator come from lint/all_jobs_passed_rules.py. An output of a step whose `if:` is false for the event, or of
+  a job that does not run, is empty. The outputs of a step that uses QUEUE_SCOPE_USES come from running this
+  checkout's actions/queue-scope/queue-scope.sh, on a draft with and without a merge queue. Every other output, one
+  of a child's own script too, is guessed, and an `if:` whose answer changes with those values is unread. Three items. pull-request: `on: pull_request` types hold opened, synchronize, reopened and
   ready_for_review; with no pull_request trigger, a child that declares `visibility` private in
   .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
-  on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES action or a detect step: a step
+  on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES or QUEUE_SCOPE_USES action or a
+  detect step: a step
   whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, with a
   `run:` script that has no cpu_heavy_hits hit and only known light commands: a CI_LIGHT_COMMANDS word, or `bash` or
   `python3` with a script under .github/scripts/ (trusted, not read), beside the shell words if, then, elif, else, fi,
-  for, while, until, do, done, `!`, braces and parentheses. Any other command (`set`, `exit`, `case`, `[[`), a `shell:`
+  for, while, until, do, done, `!`, braces and parentheses. Any other command (`exit`, `case`, `[[`), a `shell:`
   that is not bash or sh, and a script not read in full (a folded `>` script, a value over several lines, an open
-  quote) leave the step unexcused. A `uses:` step is excused only by CI_LIGHT_USES. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
+  quote) leave the step unexcused. A `uses:` step is excused only by the two lists above. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
   CI_NOT_HEAVY does not match. A job is a gap when such a step runs, or when it is on macOS and another step that
   runs has a `run:` script or an action not in that list. Another `run:` step (a lint, an install, an unsure
   command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group
   trigger, a rollup that runs on merge_group, no needed job that skips on merge_group unless the rollup's
-  `scope-skips` names it, and no diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
-  env or a script is unknown, since the shell may guard it, and so is a script's bare `$GITHUB_BASE_REF`. Exit 1 on
-  any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
+  `scope-skips` names it, no step of such a job that may not run on merge_group and is not light (else unknown), and no
+  diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
+  env or a script is unknown, and so is a script's bare `$GITHUB_BASE_REF`, unless ci_guarded passes the step's own
+  script (a step's own `env:` variable or GITHUB_BASE_REF only). Exit
+  1 on any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
   reads itself, rulesets and branch protection.
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
   of that check, on the child and grades its report. It runs the child's own `select` command. Out: a
-  `missing-test` line or a `no-rule` line. Partial: a `shared` line, or no judged change that skips a test.
-  Unknown: any other non-zero exit, a failed `select`, a hang, or no report, such as a repo with no profile or
-  a stale checkout. A `whole-tree` line is shown and not graded. Each item line holds one kind: three of its
+  `missing-test`, `no-rule` or `pick-miss` line. Partial: a `shared` line, or no judged change that skips a test.
+  Unknown: a `stale-case` line, any other non-zero exit, a failed `select`, a hang, or no report, such as a repo
+  with no profile or a stale checkout. A `whole-tree` line is shown and not graded. Each item line holds one kind: three of its
   lines and their total. pick_check.py prints them all.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
-  the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
-  for the STE lint's gap on UI files, a known gap.
+  the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. For a child with a UI file
+  (ui_files), it adds the row for the STE lint's gap on UI files, a known gap.
 strict: every group but scorecard, and lint/find_copies.py, over one child in this process (decision `strict-run`).
   `hooks` reads this checkout. BASE_SHA is the child's origin/main, over any caller value. PR_BODY is empty and
   HEAD_SHA and GITHUB_EVENT_PATH are unset, so a caller's pull request body clears no gap of the child and an
@@ -200,6 +205,7 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
 import bisect
 import contextlib
 import difflib
+import functools
 import http.client
 import io
 import itertools
@@ -223,6 +229,7 @@ import ruled_store  # noqa: E402  the one home of a git status read of named pat
 import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
 from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
@@ -292,6 +299,11 @@ def read(root, rel):
             return handle.read()
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def ui_files(files):
+    """The paths in `files` that hold UI copy (lint/ui_suffixes.py)."""
+    return [f for f in files if os.path.splitext(f)[1].lower() in UI_SUFFIXES]
 
 
 def finish(group, lines, verdict, code):
@@ -497,7 +509,7 @@ def probe_design(root):
         item("token file", "gap", "no tokens file")
     else:
         item("token file", "partial", "%d token sources: %s" % (len(sources), ", ".join(sources)))
-    copy = sum(1 for f in screens if os.path.splitext(f)[1].lower() in UI_SUFFIXES)
+    copy = len(ui_files(files))
     if copy:
         lines.append("  ui copy: known gap - CI's STE step reads Markdown only, so %d UI file(s) get no sentence, bloat or double-negative check" % copy)
     else:
@@ -1458,7 +1470,8 @@ def scorecard(root):
                 rows.append(item_row(group, line))
         elif line.strip():
             notes.append(line.strip())
-    rows.append(UI_GAP_ROW)
+    if ui_files(tracked(root)):
+        rows.append(UI_GAP_ROW)
     text = "# Compliance scorecard\n\nRewritten in place on each run by compliance-check.\n\n"
     text += "| Group | Score | Gold standard | Gap | Source |\n| --- | --- | --- | --- | --- |\n"
     for name, score, gap, source in rows:
@@ -2133,6 +2146,8 @@ def probe_facts(root):
 # Actions whose whole work is bookkeeping. A job that runs only these, and no `run:` step, is light.
 CI_LIGHT_USES = ("actions/checkout@", "actions/labeler@") + tuple(
     "%s/actions/%s@" % (SETTINGS_REPO, name) for name in ("ci-done-comment", "ci-alarm", "push-skip", "all-jobs-passed"))
+# The one action whose outputs are read, at this ref only: a light step.
+QUEUE_SCOPE_USES = SETTINGS_REPO + "/actions/queue-scope@stable"
 # A cpu_heavy_hits hit that does not show a test or a build: a lint, an install, a clone, or a bare `make` whose target the
 # hit does not name. A script with only such hits is not shown to be heavy or light.
 CI_NOT_HEAVY = re.compile(
@@ -2153,7 +2168,14 @@ CI_BASE_VAR = re.compile(r"\$(?:GITHUB_BASE_REF\b|\{GITHUB_BASE_REF\})")  # a `$
 CI_EXPR = re.compile(r"\$\{\{(.*?)\}\}")
 CI_MAX_OUTPUTS = 5  # time-pinned-ok: a count of outputs one `if:` reads, no time
 # The only commands that leave a detect step light, each matched as the exact word, so `./test` is not `test`.
-CI_LIGHT_COMMANDS = frozenset(("git", "echo", "printf", "test", "[", "grep", "sed", "awk", "jq", "cut", "cat"))
+CI_LIGHT_COMMANDS = frozenset(("git", "echo", "printf", "test", "[", "grep", "sed", "awk", "jq", "cut", "cat",
+                               "set", "true", "read"))
+# What can carry a value past the guard: a write (a `>` not to /dev/null or a descriptor, git's `--output`, the step's
+# output or env file, a `::set-` command), `read`, or a `${NAME:=}`. `tee` and `mapfile` are not light commands.
+CI_PASSES_ON = re.compile(r""">(?!>?[ \t]*(?:["']?/dev/null["']?|&[ \t]*(?:\d+|-))(?![^\s;&|)]))"""
+                          r"|--output\b|GITHUB_(?:OUTPUT|ENV)\b|::set-(?:output|env)\b|\bread\b|\$\{\w+(?:\[[^]]*\])?:?=")
+CI_GIT_READS = frozenset(("diff", "log", "show", "rev-parse", "rev-list", "merge-base", "ls-files", "ls-tree",
+                          "cat-file", "diff-tree", "status", "name-rev", "describe"))  # git commands that only read and print
 CI_SHELL_WORDS = LOOP_KEYWORDS | {"fi", "done", "!", "}", ")"}  # words that stand before a command and run nothing
 CI_FD_AMP = re.compile(r"(?<=[<>])&(?=[\d-])|&(?=>)")  # the `&` of `2>&1` and `&>`, which backgrounds nothing
 
@@ -2262,15 +2284,18 @@ def ci_triggers(text):
     return events
 
 
-def ci_eval(expr, event, draft=False, results=None):
-    """True or False when every guessed value of the outputs `expr` reads gives that answer. None when they disagree or
-    `expr` cannot be read."""
+def ci_eval(expr, event, draft=False, results=None, known=None):
+    """True or False when every possible value of the outputs `expr` reads gives that answer. None when they disagree or
+    `expr` cannot be read. `known(ref, queued)` gives the value of an output on a base with or without a merge queue,
+    or None for one to guess."""
     from all_jobs_passed_rules import eval_value, unwrap  # lazy: it loads the rules of checks.yml
     inner = unwrap(expr)
     if not inner:
         return None
     refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
-    if len(refs) > CI_MAX_OUTPUTS:
+    # Both queue states, each with its own values: the outputs of one run stay together.
+    fixed = [[known(ref, queued) if known else None for ref in refs] for queued in (False, True)]
+    if any(row.count(None) > CI_MAX_OUTPUTS for row in fixed):
         return None
     values = list(dict.fromkeys(["true", "false", ""] + re.findall(r"'([^']*)'", inner)))
     for number, ref in enumerate(refs):
@@ -2281,7 +2306,8 @@ def ci_eval(expr, event, draft=False, results=None):
     actions = ("checks_requested",) if event == "merge_group" else ("opened", "synchronize", "reopened")
     answers = set()
     try:
-        for picked in itertools.product(values, repeat=len(refs)):
+        for picked in itertools.chain.from_iterable(
+                itertools.product(*(values if value is None else [value] for value in row)) for row in fixed):
             outs = {"o%d" % number: value for number, value in enumerate(picked)}
             answers.add(any(eval_value(inner, event, "false", draft=draft, results=results, needs=tuple(results or ()),
                                        values=outs, action=action) for action in actions))
@@ -2325,12 +2351,26 @@ def ci_whole_script(step):
     return ci_script(step).strip() or None
 
 
-def ci_light(step):
-    """True when each command of the step's script is known light: a CI_LIGHT_COMMANDS word, or `bash` or `python3` with
-    a script under .github/scripts/, which is not read. A script that cannot be read in full is not light."""
+def ci_light(step, child_scripts=True):
+    """True when the step's script can be read in full and ci_light_text reads it as light."""
     script = ci_whole_script(step)
-    if script is None:
-        return False
+    return script is not None and ci_light_text(script, child_scripts)
+
+
+def ci_light_step(step, child_scripts=True):
+    """True when `step` is shown to be light: a script that ci_light reads as light with no heavy hit, or a bookkeeping
+    or QUEUE_SCOPE_USES action."""
+    from all_jobs_passed_rules import step_key, yaml_scalar
+    if step_key(step, "run") is not None:
+        return not ci_heavy_hits(step) and ci_light(step, child_scripts)
+    uses = yaml_scalar(step_key(step, "uses") or "")
+    return uses.startswith(CI_LIGHT_USES) or uses == QUEUE_SCOPE_USES
+
+
+def ci_light_text(script, child_scripts=True, git_reads=False):
+    """True when each command of `script` is known light: a CI_LIGHT_COMMANDS word, or, with `child_scripts`, `bash` or
+    `python3` with a script under .github/scripts/, which is not read. With `git_reads`, a `git` command is light only when
+    its subcommand, after any `-C dir` or `--no-pager`, is in CI_GIT_READS."""
     texts, too_deep = _substitutions(strip_heredoc_bodies(script), arithmetic=False)
     for text, _ in texts:
         for segment in split_segments(text):
@@ -2343,12 +2383,154 @@ def ci_light(step):
                 if not words or words[0] == "for":  # a `for` header runs nothing; its body is in later segments
                     continue
                 command = GLUED_OPEN.sub("", words[0])
+                if command == "git" and git_reads:
+                    rest = words[1:]
+                    while rest[:1] in (["-C"], ["--no-pager"]):
+                        rest = rest[2 if rest[0] == "-C" else 1:]
+                    if not rest or rest[0] not in CI_GIT_READS:
+                        return False
                 if command in CI_LIGHT_COMMANDS:
                     continue
-                path = words[1] if command in ("bash", "python3") and len(words) > 1 else ""
+                path = words[1] if child_scripts and command in ("bash", "python3") and len(words) > 1 else ""
                 if "$" in path or not posixpath.normpath(path).startswith(".github/scripts/"):
                     return False
     return not too_deep
+
+
+def ci_uses_in(text, var):
+    """True when the shell `text` expands `$var`: outside single quotes, and not after a backslash."""
+    quote, at = "", 0
+    expands = re.compile(r"\$\{?[!#]?%s(?!\w)" % re.escape(var))
+    while at < len(text):
+        char = text[at]
+        if char == "\\" and quote != "'":
+            at += 2
+            continue
+        if char in "\"'" and quote in ("", char):
+            quote = "" if quote else char
+        elif char == "$" and quote != "'" and expands.match(text, at):
+            return True
+        at += 1
+    return False
+
+
+def ci_guard_test(command, var, events):
+    """True when `command` is a test that fails on a merge_group run, where `var` is empty: `-n "$var"`, or an event
+    variable of `events` equal to another event's name. An unquoted `[ -n $var ]` holds when `var` is empty."""
+    def expands(name):
+        return r"\$(?:%s|\{%s\})" % (re.escape(name), re.escape(name))
+
+    value = expands(var)
+    forms = [r'\[ +-n +"%s" +\]' % value, r'test +-n +"%s"' % value, r'\[\[ +-n +"?%s"? +\]\]' % value]
+    other = r"""(["']?)(?!merge_group\b)[a-z_]+\1"""
+    for event in events:
+        name = expands(event)
+        forms += [r'\[ +"%s" +==? +%s +\]' % (name, other), r'test +"%s" +==? +%s' % (name, other),
+                  r'\[\[ +"?%s"? +==? +%s +\]\]' % (name, other)]
+    return any(re.fullmatch(form, command) for form in forms)
+
+
+def ci_guarded(script, var, events):
+    """True when `script` expands `$var` only where a merge_group run never gets: in the `then` of an `if` on a
+    ci_guard_test, or later in its `&&` list. A name set from `var` counts as `var`. False when a command other than
+    such a test is not light (a child's script too: it may read `var` from the environment; a `git` command that does more
+    than read and print too: it may keep the base for a later step), or when the script has a
+    CI_PASSES_ON hit, a here-document, `printf -v`, `!` or a lone `&`, or sets `var` or an event variable."""
+    names = "|".join(re.escape(name) for name in (var, *events))
+    sets = (r"(?<![\w$])(?:%s)\+?=|\$\{(?:%s):?=|\b(?:read|for|unset)\b[^;\n]*(?<![\w$])(?:%s)\b"
+            r"""|\bprintf[\s\\]+["']?-v""" % (names, names, names))
+    if "<<" in script or re.search(sets, script):
+        return False
+    ends = []
+    segments = split_segments(script, ends)
+    # of each open `if`: [True in its `then`, its condition guards, its condition holds a `||`]
+    frames = []
+    made = set()  # names set from `var`: empty on merge_group too
+    guard, either, uses = False, False, False  # of the current `&&` list: a test guards it, it holds a `||`
+    for segment, end in zip(segments, ends):
+        command = segment.strip()
+        if len([part for part in _ampersand_split(CI_FD_AMP.sub("", command)) if part.strip()]) > 1:
+            return False  # a lone `&` starts a command that no test before it covers
+        while True:
+            word = re.match(r"(if|then|elif|else|fi|do|while|until|done|!|\{|\})(?:\s+|$)", command)
+            if not word:
+                break
+            word, command = word.group(1), command[word.end():]
+            if word == "if":
+                frames.append([False, False, False])
+                guard = either = False
+            elif word == "!":
+                return False  # a negated test or group turns the guard round
+            elif word in ("then", "elif", "else", "fi"):
+                if not frames:
+                    return False
+                guard = either = False
+                if word == "fi":
+                    frames.pop()
+                elif word == "then":
+                    frames[-1][0] = True
+                else:
+                    frames[-1] = [False, False, False]
+        if not command:
+            continue  # the line break after `&&` keeps the list
+        guarded = guard or any(frame[0] and frame[1] and not frame[2] for frame in frames)
+        test = ci_guard_test(command, var, events)
+        # The test of the event names no `var`, and the test of `var` may expand it anywhere.
+        if not test:
+            used = ci_uses_in(command, var)
+            uses = uses or used
+            used = used or any(ci_uses_in(command, name) for name in made)
+            if (used and not guarded) or not ci_light_text(command, child_scripts=False, git_reads=True):
+                return False
+            if used:
+                made.update(re.findall(r"(?<![\w$-])([A-Za-z_]\w*)\+?=", command))
+                made.update(re.findall(r"^for\s+(\w+)", command))
+        guard = guard or (test and not either and end != "|")  # a piped test stops nothing
+        either = either or end == "||"
+        if frames and not frames[-1][0]:
+            frames[-1][1], frames[-1][2] = guard, frames[-1][2] or either
+        if end not in ("&&", "|", "||"):
+            guard = either = False
+        elif end == "||":
+            guard = False
+    return uses and not CI_PASSES_ON.search(script)  # a later command or step would read it empty
+
+
+@functools.lru_cache(maxsize=None)
+def queue_scope_outputs(actions_dir, event, draft, queued):
+    """{output name: value} of the queue-scope action on one run, from running its own queue-scope.sh in `stage` mode, or
+    None when that cannot be done. The script reads only the base's rules, through `gh`: a shell function answers in its
+    place, so no token, network or child file is used. Only a pull_request draft or a merge_group run is asked: a ready
+    pull request can reach the script's read of an earlier run."""
+    folder = os.path.join(actions_dir, "queue-scope")
+    declared = ci_block(read(folder, "action.yml") or "", "outputs")
+    bash = find_git_bash()
+    if declared is None or bash is None or not (event == "merge_group" or (event == "pull_request" and draft)):
+        return None
+    queued = queued and event == "pull_request"  # no other run reads the rules
+    answer = """printf '%s' '[{"type":"merge_queue"}]'""" if queued else "return 1"
+    env = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ}
+    env.update(EVENT=event, DRAFT="true" if draft else "false", REPO="owner/repo", BASE_REF="main",
+               PY=sys.executable.replace("\\", "/"))
+    try:
+        code, out, hung = _nowindow.run_until_hang(
+            [bash, "--noprofile", "--norc", "-c", 'gh() { %s; }; python3() { "$PY" "$@"; }; . "$0" stage' % answer,
+             os.path.join(folder, "queue-scope.sh").replace("\\", "/")],
+            cwd=folder, env=env, stdin=subprocess.DEVNULL)
+    except OSError:
+        return None
+    printed = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+    if code != 0 or hung or printed.get("queued") != ("true" if queued else "false"):
+        return None
+    name, outputs = None, {}
+    for line in declared[1]:
+        entry = re.fullmatch(r"  ([\w-]+):\s*", line)
+        value = re.fullmatch(r"    value:\s*\$\{\{ *steps\.read\.outputs\.([\w-]+) *\}\}\s*", line)
+        if entry:
+            name = entry.group(1)
+        elif value and name and value.group(1) in printed:
+            outputs[name] = printed[value.group(1)]
+    return outputs
 
 
 def ci_heavy(step):
@@ -2362,6 +2544,7 @@ class CiWorkflow:
     def __init__(self, text):
         self.text = text
         self.states = {}
+        self.reading = set()  # the step outputs being read, so a cycle of `if:`s ends
 
     def block(self, job):
         from all_jobs_passed_rules import job_block
@@ -2412,7 +2595,8 @@ class CiWorkflow:
         for guess in ("success", "skipped"):
             results = {name: guess if state is None else "success" if state else "skipped"
                        for name, state in zip(ancestors, states)}
-            answers.add(ci_eval(condition_of(expr or "${{ success() }}"), event, draft, results))
+            answers.add(ci_eval(condition_of(expr or "${{ success() }}"), event, draft, results,
+                                self.known(job, event, draft)))
         return answers.pop() if len(answers) == 1 else None
 
     def steps(self, job):
@@ -2422,12 +2606,48 @@ class CiWorkflow:
     def step_runs(self, job, step, event, draft):
         from all_jobs_passed_rules import step_key
         expr = step_key(step, "if")
-        return True if expr is None else ci_eval(expr, event, draft, dict.fromkeys(self.ancestors(job), "success"))
+        return True if expr is None else ci_eval(expr, event, draft, dict.fromkeys(self.ancestors(job), "success"),
+                                                 self.known(job, event, draft))
+
+    def known(self, job, event, draft):
+        """ci_eval's `known` for an `if:` of `job`: the value of `steps.S.outputs.X` or `needs.J.outputs.O`, or None."""
+        def value(ref, queued):
+            kind, name, _, output = ref.split(".")
+            if kind == "steps":
+                return self.step_output(job, name, output, event, draft, queued)
+            if name not in self.needs(job) or self.block(name) is None:
+                return None
+            state = self.runs(name, event, draft)
+            if not state:
+                return None if state is None else ""
+            mapped = re.search(r"^    outputs:[ \t]*\n(?:(?:      .*)?\n)*?      %s:[ \t]*\$\{\{ *steps\.([\w-]+)\.outputs\."
+                               r"([\w-]+) *\}\}[ \t]*$" % re.escape(output), self.block(name) + "\n", re.M)
+            return self.step_output(name, mapped.group(1), mapped.group(2), event, draft, queued) if mapped else None
+        return value
+
+    def step_output(self, job, step_id, output, event, draft, queued):
+        """The value of one output of a step of `job`: "" when the step is skipped, the QUEUE_SCOPE_USES action's own
+        answer, else None."""
+        from all_jobs_passed_rules import step_key, yaml_scalar
+        step = next((step for step in self.steps(job) if step_key(step, "id") == step_id), None)
+        key = (job, step_id, event, draft)
+        if step is None or key in self.reading:
+            return None
+        self.reading.add(key)
+        try:
+            answer = self.step_runs(job, step, event, draft)
+        finally:
+            self.reading.discard(key)
+        if not answer:
+            return None if answer is None else ""
+        if yaml_scalar(step_key(step, "uses") or "") != QUEUE_SCOPE_USES:
+            return None
+        return (queue_scope_outputs(ACTIONS_DIR, event, draft, queued) or {}).get(output)
 
     def draft_load(self, job):
         """(grade, why) for a needed job that starts on a draft pull request. A gap is a shown test or build, or any script
         on macOS. What is neither that nor shown to be light is unknown."""
-        from all_jobs_passed_rules import job_key, step_key, yaml_scalar
+        from all_jobs_passed_rules import job_key, step_key
         if job_key(self.block(job), "uses"):
             return "unknown", "calls a reusable workflow, which is not read"
         steps = self.steps(job)
@@ -2445,11 +2665,8 @@ class CiWorkflow:
             detects = set()
         heavy, hidden = False, None
         for step, answer in running:
-            if step_key(step, "id") in detects and not ci_heavy_hits(step) and ci_light(step):
-                continue
-            uses = yaml_scalar(step_key(step, "uses") or "")
             script = step_key(step, "run") is not None
-            if not script and uses.startswith(CI_LIGHT_USES):
+            if (not script or step_key(step, "id") in detects) and ci_light_step(step):
                 continue
             if answer is None:
                 hidden = "has a step `if:` that cannot be read"
@@ -2479,8 +2696,11 @@ class CiWorkflow:
         return set()
 
     def queue_bases(self, job):
-        """(grade, why) for each diff base a needed job reads that is empty or unreadable on a merge_group run."""
-        from workflow_steps import step_with
+        """(grade, why) for each diff base a needed job reads that is empty or unreadable on a merge_group run, and for a
+        step that may not run there and is not shown to be light. A step only for after a failure or a cancel is no such
+        step. A script under .github/scripts/ is not read, so it is not shown to be light here."""
+        from all_jobs_passed_rules import step_key
+        from workflow_steps import step_map, step_with
         if self.runs(job, "merge_group", False) is False:
             return []
         head = re.split(r"^    steps:[ \t]*$", self.block(job), flags=re.M)[0]
@@ -2491,16 +2711,29 @@ class CiWorkflow:
             found.append(("unknown", "its steps cannot be read"))
         for step in steps:
             answer = self.step_runs(job, step, "merge_group", False)
+            after_failure = re.fullmatch(r"(?:\$\{\{)? *(?:failure|cancelled)\(\)(?: *\|\| *(?:failure|cancelled)\(\))* *(?:&&[^|]*?)?(?:\}\})?",
+                                         step_key(step, "if") or "")
+            dropped = ("unknown", "a step may not run on merge_group")
+            if answer is not True and not after_failure and not ci_light_step(step, False) and dropped not in found:
+                found.append(dropped)
             if answer is not False:
-                found += ci_base_values(step, step_with(step), answer is None)
+                found += ci_base_values(step, step_with(step), answer is None, ci_whole_script(step), step_map(step, "env"))
         return found
 
 
-def ci_base_values(text, with_map, unsure):
+def ci_base_values(text, with_map, unsure, script=None, env=None):
     """(grade, why) for each base expression in `text` that a merge_group run leaves empty or that cannot be read. Only
-    a `with:` input shows that an empty value reaches the tool as it is: the shell may guard an env or script value."""
+    a `with:` input shows that an empty value reaches the tool as it is: the shell may guard an env or script value.
+    With a step's `script` and `env:`, a value that ci_guarded covers is no finding."""
     found = []
-    if CI_BASE_VAR.search(text):
+    env = env or {}
+    events = ["GITHUB_EVENT_NAME",
+              *(name for name, raw in env.items() if re.fullmatch(r"\$\{\{ *github\.event_name *\}\}", raw))]
+
+    def covered(name):
+        return script is not None and ci_guarded(script, name, events)
+
+    if CI_BASE_VAR.search(text) and not covered("GITHUB_BASE_REF"):
         found.append(("unknown", "a script reads GITHUB_BASE_REF, which is empty on merge_group"))
     for line in text.split("\n"):
         key = re.match(r"\s*(?:- )?([\w-]+):", line)
@@ -2512,7 +2745,8 @@ def ci_base_values(text, with_map, unsure):
             value, shown = ci_base_value(expr), expr.strip()
             if value is None:
                 found.append(("unknown", "diff base `%s` cannot be read" % shown))
-            elif value:
+            elif value or (key and expr in env.get(key.group(1), "") and expr not in (script or "")
+                           and covered(key.group(1))):
                 continue
             elif not unsure and any(expr in item for item in with_map.values()):
                 found.append(("gap", "diff base `%s` is empty on merge_group" % shown))
@@ -2654,21 +2888,24 @@ def probe_test_pick(root):
         kind, colon, rest = line.partition(": ")
         if colon:
             found.setdefault(kind, []).append(rest)
-    # A missing test or a no-rule line is a finding even beside a failed select.
+    # A missing test, a no-rule line or a stored run's miss or stale line is a finding even beside a failed select.
     # A Python traceback also exits 1, so 1 alone is no report.
-    if not found.keys() & {"missing-test", "no-rule"} and (code != 0 or "changes" not in found):
+    if not found.keys() & {"missing-test", "no-rule", "pick-miss", "stale-case"} and (code != 0 or "changes" not in found):
         errors = [line for line in output.splitlines() if line.startswith(("ERROR ", "select-failed: "))]
         raise CannotRun("pick_check.py exited %d: %s" % (code, cut_list.joined(errors, 3) if errors else "no report"))
     skips = found.get("skip-any", [""])[0]
     lines = []
     for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),
+                        ("pick-miss", "gap"), ("stale-case", "unknown"),
                         ("shared", "partial"), ("whole-tree", None)):
         hits = [hit for hit in found.get(kind, []) if not hit.startswith("none known")]  # a profile with no whole-tree list
         if hits:
             detail = "%s (pick_check.py)" % cut_list.joined(hits, 3)
             lines.append("  %s: %s%s" % (kind, grade + " - " if grade else "", detail))
-    if "missing-test" in found or "no-rule" in found:
+    if found.keys() & {"missing-test", "no-rule", "pick-miss"}:
         verdict, code = "out", 1
+    elif "stale-case" in found:  # a stored run that was not judged proves nothing about the pick
+        verdict, code = "unknown", 2
     elif "shared" in found or skips.startswith("0 of "):
         verdict, code = "partial", 1
     else:

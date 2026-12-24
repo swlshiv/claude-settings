@@ -214,8 +214,8 @@ FG_LONG_ALL = FG_LONG + FG_LONG_ROSTER
 FG_LONG_LIMIT = {}  # no lane lint sets a time limit: check-timeout refuses any limit, so the background lint runs with none
 FG_LONG_FOREGROUND_ALLOWED = tuple(item for item in FG_LONG_ALL if item[0] not in FG_LONG_LIMIT)
 # THE MERGE TOOL. Its short sub-commands are exempt from this rule: the preview (`merge N`), `--ready`, `--confirm`,
-# `--confirm --head`, `-C <checkout>` (decision merge-confirm-repo), `--session NAME`, and `--express` (decision
-# express-batch), each also behind `env`. A foreground Bash call stops at 120 s by default (decision stall-watch).
+# `--confirm --head`, `-C <checkout>` (decision merge-confirm-repo), and `--session NAME`,
+# each also behind `env`. A foreground Bash call stops at 120 s by default (decision stall-watch).
 # The merge tool's own reader decides which segment runs the merge tool, so a git merge or a word inside a
 # string is not one. A lane lint is not exempt: decision fg-bash-while-bg names lint as a command the rule refuses, and a
 # lane lint is a long local test run. It is in FG_MERGE_TOOL only for the background cases, which set no time limit
@@ -226,7 +226,6 @@ FG_MERGE_TOOL_EXEMPT = (
     ("merge N --confirm --head", "merge 12 --confirm --head " + LT_HEAD),
     ("merge -C checkout N --confirm", "~/.claude/bin/merge -C ~/Developer/example-repo 12 --confirm"),
     ("merge N --confirm --session NAME", "merge 12 --confirm --session lane-x"),
-    ("merge N --confirm --express", "merge 12 --confirm --express"),
     ("merge N preview", "merge 12"),
     ("env-prefixed merge N --ready", "env -u AI_AGENT -u CLAUDECODE ~/.claude/bin/merge 12 --ready"),
     ("env-prefixed merge N --confirm --head",
@@ -318,10 +317,6 @@ fg_refuse("fg-bash-while-bg: a foreground merge N --confirm --session chained wi
           "merge 12 --confirm --session lane-x && pytest hooks/test_stall_watch.py", fg_path("bg-running"))
 fg_refuse("fg-bash-while-bg: a foreground merge N --confirm --session with a command substitution running pytest is refused while a background command runs",
           "merge 12 --confirm --session lane-x $(pytest hooks/test_stall_watch.py)", fg_path("bg-running"))
-fg_refuse("fg-bash-while-bg: a foreground merge N --confirm --express chained with a test run is refused while a background command runs",
-          "merge 12 --confirm --express && pytest hooks/test_stall_watch.py", fg_path("bg-running"))
-fg_refuse("fg-bash-while-bg: a foreground merge N --confirm --express with a command substitution running pytest is refused while a background command runs",
-          "merge 12 --confirm --express $(pytest hooks/test_stall_watch.py)", fg_path("bg-running"))
 fg_refuse("fg-bash-while-bg: a foreground merge N --confirm --lane-lint is refused while a background command runs",
           "merge 12 --confirm --lane-lint", fg_path("bg-running"))
 fg_refuse("fg-bash-while-bg: a foreground test run is refused while a background command runs",

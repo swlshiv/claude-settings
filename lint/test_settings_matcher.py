@@ -378,7 +378,7 @@ class Matcher(unittest.TestCase):
                         "no guard matcher covers %s: %r" % (tool, matchers))
 
     def test_guard_matcher_covers_mcp_update_pull_request(self):
-        # Rule records-page-ready refuses marking a pull request ready by MCP update_pull_request draft:false, so a guard matcher must see that call.
+        # Rule ready-mcp-mark-guard refuses marking a pull request ready by MCP update_pull_request draft:false, so a guard matcher must see that call.
         matchers = guard_matchers()
         tool = "mcp__github__update_pull_request"
         self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
@@ -1874,11 +1874,10 @@ class KeepRolesWithholdRemoteDesktop(AgentWithholds, unittest.TestCase):
         self.assertEqual(browser_withheld(["mcp__remote-devices"]), ["mcp__remote-devices"])
 
 
-# PermissionRequest entries (hooks/rm_prompt_answer.py answers a Bash prompt in bypass mode, and an agent's mcp__ prompt with a deny,
-# decision agent-no-remote-tools). One entry answers Bash; a second entry, matcher exactly mcp__.*, routes every mcp__ prompt to the
-# same wrapper. No PermissionRequest matcher alternates with `|`.
-PERMISSION_BASH_MATCHER = "Bash"
-PERMISSION_MCP_MATCHER = "mcp__.*"
+# The PermissionRequest entries (hooks/rm_prompt_answer.py). Together the two take the prompt of every tool, so in auto mode no tool's
+# prompt reaches the owner past the hook (decision auto-mode-owner-acts). The MCP entry stays exactly mcp__.*, the one form the owner
+# tested as raising no start-session card (decision agent-no-remote-tools). No PermissionRequest matcher alternates with `|`.
+PERMISSION_MATCHERS = ["^(?!mcp__).*$", "mcp__.*"]
 RM_HOOK = "rm_prompt_answer.py"
 
 
@@ -1901,17 +1900,14 @@ def alternation_matchers(rows):
 
 
 class PermissionRequestMatchers(unittest.TestCase):
-    def test_bash_entry_runs_rm_prompt_answer(self):
-        matchers = rm_prompt_matchers(permission_rows())
-        self.assertEqual(matchers.count(PERMISSION_BASH_MATCHER), 1,
-                         "want one PermissionRequest entry, matcher %r, running %s; the rows that run it have matchers %r"
-                         % (PERMISSION_BASH_MATCHER, RM_HOOK, matchers))
+    def test_two_entries_run_rm_prompt_answer(self):
+        self.assertEqual(rm_prompt_matchers(permission_rows()), PERMISSION_MATCHERS,
+                         "want the PermissionRequest entries %r, each running %s" % (PERMISSION_MATCHERS, RM_HOOK))
 
-    def test_mcp_entry_runs_rm_prompt_answer_under_exact_mcp_star(self):
-        matchers = rm_prompt_matchers(permission_rows())
-        self.assertEqual(matchers.count(PERMISSION_MCP_MATCHER), 1,
-                         "want one PermissionRequest entry, matcher exactly %r, running %s; the rows that run it have matchers %r"
-                         % (PERMISSION_MCP_MATCHER, RM_HOOK, matchers))
+    def test_each_tool_meets_exactly_one_entry(self):
+        for tool in ("Bash", "Edit", "Write", "WebFetch", "AskUserQuestion", "mcp__someserver__tool", "mcp__ccd_session__start_session"):
+            with self.subTest(tool=tool):
+                self.assertEqual(len([m for m in rm_prompt_matchers(permission_rows()) if re.fullmatch(m, tool)]), 1)
 
     def test_no_permission_request_matcher_alternates(self):
         rows = permission_rows()

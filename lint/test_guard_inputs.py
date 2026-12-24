@@ -192,7 +192,7 @@ TRACED_READS = (
     "tests/guard/s15866-sendmessage-session-id.py",
     "tests/guard/s15918-cite.py",
     "tests/guard/s16334-scratchpad-message.py",
-    "tests/guard/s16449-records-page-ready.py",
+    "tests/guard/s16449-ready-mark-fixture.py",
     "tests/guard/s16689-records-page.py",
     "tests/guard/s17500-conflict-markers.py",
     "tests/guard/s17973-octopus-push.py",
