@@ -619,9 +619,9 @@ def grant_override(raw, at):
             result = override.grant_override_ask(hook.get("session_id"), hook.get("prompt"), at,
                                                  transcript=hook.get("transcript_path"),
                                                  source=hook.get("source"))
-        if result is None:  # a relayed grant: only a quote that equals one whole record the owner typed in the sender's chat
+        if result is None:  # a relayed grant: a whole record the owner typed in the sender's chat, carried by an open step
             result = override.grant_relayed(hook.get("session_id"), hook.get("prompt"), at,
-                                            transcript=hook.get("transcript_path"))
+                                            transcript=hook.get("transcript_path"), cwd=hook.get("cwd"))
         if result:
             print(override_line(result))
     except (ValueError, AttributeError):
