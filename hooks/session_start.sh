@@ -806,14 +806,19 @@ if [ -n "$gm_default" ] && [ -n "$branch" ] && [ "$branch" != "$gm_default" ] &&
   fi
 fi
 
-# More than AGENT_WORKTREE_LIMIT `.claude/worktrees/agent-*` worktrees: one notice with the count
+# More than AGENT_WORKTREE_LIMIT agent worktrees (`.claude/worktrees/agent-*`, and a workflow agent's
+# `wf_<run>-<n>`): one notice with the count.
+# The name pattern below is a named copy (decision `copied-lists-fail`) of the names that janitor/sweep.py
+# `_is_agent_worktree` and `WF_TREE_NAME_RE` take. A pointer cannot work: a shell script cannot import the
+# Python pattern. `SessionStartAgentTreeNameTests.test_the_hook_counts_the_names_the_janitor_takes_as_agent_trees`
+# in hooks/test_session_start.py keeps the two equal.
 # Agent end and the janitor remove finished ones; this says when they
 # pile up anyway. Counted with grep from the one worktree listing read above (wl_out). A failed read is
 # reported as unknown, never as a count of zero.
 AGENT_WORKTREE_LIMIT=50
 if [ -n "$wl_out" ]; then
   if [ "$wl_ok" = 1 ]; then
-    aw_count=$(grep -c '^worktree .*/\.claude/worktrees/agent-[^/]*$' "$wl_out" 2>/dev/null)
+    aw_count=$(grep -E -c '^worktree .*/\.claude/worktrees/(agent-[^/]*|wf_[0-9a-f]+-[0-9a-f]+-[0-9]+)$' "$wl_out" 2>/dev/null)
     if [ -n "$aw_count" ] && [ "$aw_count" -gt "$AGENT_WORKTREE_LIMIT" ] 2>/dev/null; then
       printf 'checkout %s: %s agent worktrees exist, more than %s; remove the finished ones\n' \
         "$toplevel" "$aw_count" "$AGENT_WORKTREE_LIMIT"

@@ -532,7 +532,7 @@ export function modeInForce(text, now) {
     return end > now ? { mode, until: end } : normal
   } catch { return normal }
 }
-// The Mac CPU rows of hooks/limits.json under `mode`, the only platform with any: { busy, full } in load per CPU, or null when
+// The Mac CPU rows of hooks/limits.json under `mode`, the only ones a mode moves: { busy, full } in load per CPU, or null when
 // the text does not hold them.
 export function cpuLimits(text, mode) {
   try {

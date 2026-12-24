@@ -4279,29 +4279,16 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
 
 TRUST_TOOLS = ("mcp__claude-code-remote__confirm_repository_trust", "mcp__claude-code-remote__request_computer_folder")
 TRUST_REASON = (
-    "trust-card-in-build: this call opens an owner card that blocks every message into the session, and "
-    "this session's own record does not prove it has no cs-build tag. A cs-build session hands the act to "
-    "the owner or to an untagged session. A session with no record yet: run get_session (no "
-    "argument) alone in its own turn, then retry."
+    "trust-card-in-build: this call opens an owner card that blocks every message into the session, so no "
+    "session opens it. Tell the owner which folder or repository needs trust and why, and go on with work "
+    "that does not need it."
 )
 
 
-def trust_card_hit(tool: str, transcript: str) -> str:
-    """Return the tool name when it opens a trust card and the own record does not prove an untagged
-    session, else ''. Fails closed: any error in the reads is a refusal, because the guard-wide crash
-    path fails open."""
-    if tool not in TRUST_TOOLS:
-        return ""
-    try:  # cost: one transcript read, only on these two calls
-        from override import remote_session_id
-        own_id = remote_session_id()
-        if own_id and transcript:
-            tags, tagged_after = _own_session_read(transcript, own_id)
-            if tags is not None and not tagged_after and not any(str(t).startswith(ROLE_TAG_PREFIX) for t in tags):
-                return ""
-    except Exception:
-        pass
-    return tool
+def trust_card_hit(tool: str) -> str:
+    """Return the tool name when it opens the owner's trust card, else ''. Every session is refused alike, so no
+    tag, transcript or session id is read."""
+    return tool if tool in TRUST_TOOLS else ""
 
 
 # ---- archive_session: a lane closes only after its records pull request has left the open list
@@ -5517,10 +5504,10 @@ def brief_roster_hit(tool: str, tool_input, cwd: str):
 
 # ---- A send_message goes to an id the roster knows (rule target-id-in-roster)
 TARGET_ROSTER_REASON = (
-    "the target session id is in no roster source: not the id of a live hat lease, and not in "
-    "what your own list_sessions, get_session and create_session results show for this repo. A hand-typed id can wake "
-    "the wrong session or none. {rows} Copy the id from a row, or run list_sessions (every page, tag cs-repo:<owner>/<name>) "
-    "and take it from there, then send again. "
+    "the target session id is in no roster source: not the id of a live hat lease, not the sender of a message this "
+    "session received, and not in what your own list_sessions, get_session and create_session results show for this "
+    "repo. A hand-typed id can wake the wrong session or none. {rows} Copy the id from a row, from the message you "
+    "received, or from your own list_sessions or get_session result, then send again. "
     "(decision brief-ids-in-roster, every session knows the right ids from the harness)"
 )
 TARGET_UNKNOWN_LINE = ("target-id-in-roster: the roster is unknown (the hat lease refs and the transcript could not be "
@@ -5556,7 +5543,8 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
     """Return (matched, reason) when a send_message names a target session id that is in no roster source, else None.
     The parent alias (layout.PARENT_TARGETS) passes with no read. The roster is the live hat
     leases (own_session.lease_rows_read), the sender's parent id (parent_session_id of its own get_session record),
-    every lane the sender created whatever its cs-repo tag, and every id the sender's own transcript shows from
+    every lane the sender created whatever its cs-repo tag, the sender of each message the sender received
+    (own_session._peer_sender_ids), and every id the sender's own transcript shows from
     list_sessions, get_session and create_session with a cs-repo tag of the sender's repo (the cs-repo tags of its own
     record; with none read, every sighting counts). A lane has no row, so it counts only when the sender saw or made
     it. The reason prints the leases' rows and never the target. Cost: one local git read of the lease refs, two
@@ -5574,13 +5562,13 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
             return None
         rows = own_session.lease_rows_read(cwd)
         slugs, parent, made = _sender_facts(transcript, remote_session_id())
-        seen = None
+        seen, senders = None, set()
         if isinstance(transcript, str) and transcript:
-            seen = own_session.sessions_seen(transcript)
+            seen = own_session.sessions_seen(transcript, senders)
         if rows is None and seen is None:
             print(TARGET_UNKNOWN_LINE, file=sys.stderr)
             return None
-        known = {row[2] for row in rows or () if row[2]} | set(made)
+        known = {row[2] for row in rows or () if row[2]} | set(made) | senders
         if parent:
             known.add(parent)
         known |= {sid for sid, tags in seen or () if (slugs is None or any(repo_tag_names(t, s) for t in tags for s in slugs))}
