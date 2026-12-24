@@ -55,7 +55,7 @@ The claim is `lease/pr-<N>`, one for each pull request by its number, so a branc
 |---|---|
 | Absent, given back, or an act lease whose pids are dead | Passes |
 | Held by this session: its holder id or its `local_` id in `holder:`, or its `local_` id in `local:` | Passes |
-| Held live by another session, or the caller has no id | Refuses. The refusal names an id that a message can name, or says there is none |
+| Held live by another session; a caller with no id counts as another session | Refuses. The refusal names an id that a message can name, or says there is none |
 | Unreadable | Refuses as UNKNOWN. Run it again |
 
 A pull request the queue already merged is not judged. The owner lifts a dead holder's lease.
@@ -71,7 +71,7 @@ A taker recorded by its `local_` id in `holder:` gives back with `--holder <that
 
 **The lease ends at the merge.** The after-merge steps give it back when the merging session holds it (`give_back_pr_lease`). A give back that fails prints one line and stops nothing. Under a merge queue an enqueue keeps the lease, and the `--confirm` rerun after the queue's merge gives it back. A rerun on an already merged integration pull request runs no after-merge step, so it gives nothing back.
 
-**Cost.** Each `--ready` or `--confirm` starts at most one `ls-remote` while no lease exists, and at most four git processes when one does (`merge/test_merge_role.py`). A give back starts at most six more (measured once, not pinned). A rerun after the queue's merge reads the lease at most once, then. No file, timer or process is added.
+**Cost.** Each `--ready` or `--confirm` starts at most one `ls-remote` while no lease exists, and at most four git processes when one does (`merge/test_merge_role.py`). A give back that lands starts six more (measured once, not pinned). A rerun after the queue's merge reads the lease at most once. No file, timer or process is added.
 
 **Left out.** No push to the branch is checked (note `pr-lease-no-push-check`), and no draft takes the lease by itself (note `pr-lease-no-draft-claim`). A lease taken after the check is not seen.
 
