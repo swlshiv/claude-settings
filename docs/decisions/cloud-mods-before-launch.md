@@ -9,6 +9,8 @@ Owner, 2026-12-24, the brief of step cloud-mods-before-launch: "Our mods are loa
 - `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`: Claude Code installs the enabled plugins and loads them before the first turn.
 - `CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS=30000`: the wait for the marketplaces ends after 30 s, so a GitHub that never answers cannot hold the start.
 
+The same brief sets two limits: "Ask me before you change any environment's settings." A mod that is useless in a cloud session stays: "Do not remove it without my word."
+
 The plugin list stays in the shared `settings.json` (decision `mods-install-via-marketplace`). A local `settings.json` gets neither key: a local machine keeps its plugins on disk.
 
 ## The defect it stops
@@ -26,11 +28,11 @@ A new cloud container has the enabled plugins in `settings.json` and none on dis
 
 Measured in one cloud container on Dec 24, 2026, `claude -p` in a new config folder with no model reachable. Time from start to exit:
 
-- With no wait: 2.3 to 2.5 s, 4 runs, no mod loaded.
-- With the wait: 6.0 to 8.5 s, 6 runs, all six plugins loaded. The wait adds about 3.5 to 6 s to each new session.
-- With the wait and the plugins already on disk: 2.6 s, 1 run.
-- With GitHub refusing the connection: 2.4 s, 1 run, no mod loaded, and the session starts normally.
-- With a proxy that accepts and never answers: 32.7 s, 1 run. The 30 s bound ended the wait, and the session started with no mod.
+- With no wait: 2.3 to 2.5 s, 4 runs, not pinned, no mod loaded.
+- With the wait: 6.0 to 8.5 s, 6 runs, not pinned, all six plugins loaded. The wait adds about 3.5 to 6 s to each new session.
+- With the wait and the plugins already on disk: 2.6 s, 1 run, not pinned.
+- With GitHub refusing the connection: 2.4 s, 1 run, not pinned, no mod loaded, and the session starts normally.
+- With a proxy that accepts and never answers: 32.7 s, 1 run, not pinned. The 30 s bound ended the wait, and the session started with no mod.
 
 No new process type: Claude Code already ran the same install, behind the first turn.
 
