@@ -1,0 +1,1 @@
+- hung-retries-hold-new-question: on the hosted waiting page four mockup retries that hang can hold a new question about 35 s, not 5 s. A first try waits in the four-slot queue of `readMock` in `skills/waiting-page/page.html` behind retries that last up to 30 s. Found in round 3 of #5665 (F15). Seen: 2026-12-24 x1
