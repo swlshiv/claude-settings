@@ -8055,9 +8055,10 @@ def gu_gh(state="open", merged_at=None, draft=False, base="main", default="main"
     call's own --jq filter with jq, so it answers whatever fields the check asks `gh api repos/<o>/<r>/pulls/<n>` for."""
     if not shutil.which("jq"):
         raise Skip("needs jq for the gh stub, which this host lacks")
-    body = json.dumps({"state": state, "merged_at": merged_at, "merged": merged_at is not None, "draft": draft,
-                       "base": {"ref": base, "repo": {"default_branch": default, "full_name": GU_OWN}},
-                       "head": {"ref": OWN_HEAD, "sha": GU_HEAD, "repo": {"full_name": GU_OWN}}})
+    own = dict(full_name=GU_OWN)
+    body = json.dumps(dict(state=state, merged_at=merged_at, merged=merged_at is not None, draft=draft,
+                           base=dict(ref=base, repo=dict(own, default_branch=default)),
+                           head=dict(ref=OWN_HEAD, sha=GU_HEAD, repo=own)))
     return slow_gh("expr=; prev=\nfor a in \"$@\"; do case \"$prev\" in --jq|-q) expr=$a;; esac; prev=$a; done\n"
                    "body=%s\nif [ -n \"$expr\" ]; then printf '%%s' \"$body\" | jq -r \"$expr\"; else printf '%%s' \"$body\"; fi"
                    % shlex.quote(body))
