@@ -1292,7 +1292,8 @@ def drop_data_scripts(cmd: str) -> str:
     fed to python or node, whose script hands no string to a shell (`guard_env.script_spots`). A backtick or `$(` there
     runs nothing. A body a shell may run stays, and so does a script whose shell spots are any or cannot be told. The
     spans are the lane walk's alone, which reads `\\EOF`; main's walk finds no header there. A body this cannot read
-    stays: the merge role checks fail closed, and a crash of the guard would let the call through."""
+    stays: the merge role checks fail closed, and a crash of the guard would let the call through. It does not see a
+    shell that runs a script file the body writes, or one on another line that reads the body's output."""
     if "<<" not in cmd:
         return cmd
     try:
@@ -1302,16 +1303,21 @@ def drop_data_scripts(cmd: str) -> str:
 
 
 def _without_data_scripts(cmd: str) -> str:
-    (kept_at, _, spans), bodies, unclosed = _heredoc_walks(cmd)
+    kept_at, spans, owners = [], [], []
+    _, bodies, unclosed = _walk_heredocs(cmd, kept_at=kept_at, spans=spans, own_heads=owners)
     lines = cmd.split("\n")
     text = _without_message_values("\n".join(lines[at] for at in kept_at))
     if unclosed or _FED_SHELL(text):
         return cmd
     from guard_env import script_spots   # imported late: guard_env imports this file
     data = set()
-    for (quote, body, header), span in zip(bodies, spans):
+    for (quote, body, header), span, owner in zip(bodies, spans, owners):
         header = _without_message_values(header)
-        lang = script_language(header)
+        # The command word of the owner alone: another command on the header line, or an argument, may name
+        # another language. An owner that cannot be told names none, so its body stays.
+        tokens = segment_tokens(owner)
+        at = resolve_command(tokens) if tokens else None
+        lang = script_language(basename(tokens[at])) if at is not None else ""
         if (quote and lang in ("py", "js") and _feeds_data(header, True) and not _SHELL_FIRST(header)
                 and not _PIPED_SHELL(header) and not _runs_written_file(text, [header], _SHELL_RUNNER)
                 and not script_spots(body, lang, files=False)):
