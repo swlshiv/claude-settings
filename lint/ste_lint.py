@@ -1320,6 +1320,41 @@ _NAME = re.compile(r"[A-Za-z_$][\w$.:-]*")
 _ATTR_NAME = re.compile(r"[A-Za-z_$][\w$:-]*")
 
 
+def _regex_end(text: str, k: int) -> int:
+    """Index after the JavaScript regex literal that opens at k, or the end of its line when it never closes."""
+    k += 1
+    in_class = False
+    while k < len(text) and text[k] != "\n":
+        ch = text[k]
+        if ch == "\\":
+            k += 1
+        elif ch == "[":
+            in_class = True
+        elif ch == "]":
+            in_class = False
+        elif ch == "/" and not in_class:
+            return k + 1
+        k += 1
+    return k
+
+
+def _code_regex_end(text: str, i: int) -> Optional[int]:
+    """Index after the regex literal at the `/` at i of JavaScript code in an .astro file, else None: the `/`
+    stands where no operand can, or nothing on its line closes it."""
+    j = i - 1
+    while j >= 0 and text[j] in " \t\r\n":
+        j -= 1
+    before = text[j] if j >= 0 else ""
+    if before == ">" and text[j - 1:j] != "=":  # the end of a tag, not an arrow
+        return None
+    if before == "}" and text.startswith("/>", i):  # `{...props} />`
+        return None
+    if before not in _JSX_BEFORE and not re.search(r"(?<![\w$.])(?:return|yield|default)$", text[max(0, j - 8):j + 1]):
+        return None
+    end = _regex_end(text, i)
+    return end if end > i + 1 and text[end - 1] == "/" else None
+
+
 def _jsx_copy(text: str, copy: _UICopy) -> None:
     """Read JSX text nodes and string attributes from .tsx or .jsx source.
 
@@ -1390,7 +1425,7 @@ def _jsx_copy(text: str, copy: _UICopy) -> None:
                 k = min(n, end + 2)
                 continue
             if ch == "/" and prev_char(last) in _JSX_BEFORE:
-                k = skip_regex(k)
+                k = _regex_end(text, k)
                 last = k - 1
                 continue
             if ch == "<" and prev_char(last) in _JSX_BEFORE and \
@@ -1412,22 +1447,6 @@ def _jsx_copy(text: str, copy: _UICopy) -> None:
             last = k
             k += 1
         return n
-
-    def skip_regex(k):
-        k += 1
-        in_class = False
-        while k < n and text[k] != "\n":
-            ch = text[k]
-            if ch == "\\":
-                k += 1
-            elif ch == "[":
-                in_class = True
-            elif ch == "]":
-                in_class = False
-            elif ch == "/" and not in_class:
-                return k + 1
-            k += 1
-        return k
 
     def skip_ws(k):
         while k < n and text[k] in " \t\r\n":
@@ -1522,7 +1541,7 @@ _SWIFT_LOG_CALLS = {"NSLog", "os_log", "print", "debugPrint", "fatalError", "ass
 
 def _swift_log_call(name: str) -> bool:
     """True for a log call: one of the log functions, or a method of a receiver named `log` or `...logger`."""
-    parts = re.sub(r"\([^()]*\)", "", name).split(".")
+    parts = name.split(".")
     return parts[-1] in _SWIFT_LOG_CALLS or any(p.lower() == "log" or p.lower().endswith("logger") for p in parts[:-1])
 
 
@@ -1679,6 +1698,8 @@ def _front_matter_end(text: str, i: int) -> int:
         elif text.startswith("//", j):
             end = text.find("\n", j)
             j = len(text) if end < 0 else end
+        elif text[j] == "/" and _code_regex_end(text, j):
+            j = _code_regex_end(text, j)
         elif text[j] in "\"'":
             j = _quote_end(text, j)
         elif text[j] == "`":
@@ -1699,6 +1720,8 @@ def _brace_end(text: str, i: int) -> int:
         elif text.startswith("//", j) and text[j - 1] != ":":  # `http://` in the text of nested markup
             end = text.find("\n", j)
             j = len(text) if end < 0 else end
+        elif c == "/" and _code_regex_end(text, j):
+            j = _code_regex_end(text, j)
         elif c in "\"'" and not text[j - 1].isalnum():  # a quote after a letter is an apostrophe
             j = _quote_end(text, j)
         elif c == "`":

@@ -8,8 +8,8 @@ import re
 
 PLACEHOLDER = None  # the piece that stands for one `\(...)` interpolation
 
-# The dotted name a `(` belongs to, such as `print`, `Self.logger.error` or `Logger().error`.
-_CALLEE = re.compile(r"((?:[A-Za-z_]\w*(?:\([^()\n]*\))?[?!]?\s*\.\s*)*[A-Za-z_]\w*)\s*$")
+# The dotted name a `(` belongs to, such as `print` or `Self.logger.error`.
+_CALLEE = re.compile(r"((?:[A-Za-z_]\w*[?!]?\s*\.\s*)*[A-Za-z_]\w*)\s*$")
 # The argument label right before a string: `systemImage: "..."`.
 _LABEL = re.compile(r"([A-Za-z_]\w*)\s*:\s*$")
 _ESCAPES = {"n": " ", "t": " ", "r": " ", "0": " "}
@@ -94,6 +94,7 @@ def _string_end(src, i, hashes, triple, comments, strings, literal):
 def _code_end(src, i, comments, strings, calls, in_interpolation):
     """Scan code from i. In an interpolation, stop after its `)`."""
     stack = []
+    closed = {}  # the index of each `)` to the name of its call, so `Logger(...).error` keeps its receiver
     while i < len(src):
         if src.startswith("//", i):
             end = src.find("\n", i)
@@ -124,11 +125,18 @@ def _code_end(src, i, comments, strings, calls, in_interpolation):
                 i = k + 1  # a `#if` or `#warning` directive, not a raw string
         elif src[i] == "(":
             name = _CALLEE.search(src, max(0, i - 120), i)
-            stack.append(re.sub(r"[\s?!]", "", name.group(1)) if name else "")
+            dotted = re.sub(r"[\s?!]", "", name.group(1)) if name else ""
+            if name:  # a receiver that is itself a call, whatever brackets its arguments hold
+                j = name.start()
+                while j and src[j - 1] in " \t\n?!.":
+                    j -= 1
+                if j - 1 in closed and "." in src[j:name.start()]:
+                    dotted = closed[j - 1] + "." + dotted
+            stack.append(dotted)
             i += 1
         elif src[i] == ")":
             if stack:
-                stack.pop()
+                closed[i] = stack.pop()
             elif in_interpolation:
                 return i + 1
             i += 1
