@@ -27,7 +27,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 sys.path.append(os.path.join(REPO, "testing"))
 import slow_git  # noqa: E402  the short read window and the slow git (testing/slow_git.py)
 sys.path.insert(0, os.path.join(REPO, "hooks"))
-from shared_names import step_lease_name  # noqa: E402  the one home of the step lease name (decision lease); stdlib only
+from shared_names import LANE_BRIEF_LINE, lane_brief_first_line, step_lease_name  # noqa: E402  their one home; stdlib only
 
 RUN_FOLDER = _test_temp.run_folder()
 HELPER = os.path.join(REPO, "bin", "lane-start")
@@ -297,7 +297,8 @@ class LaneStartHelper(unittest.TestCase):
     def test_a_start_prints_one_json_object_with_the_create_session_fields(self):
         fields = self.start("--repo", OWNER_REPO)
         self.assertEqual(fields["title"], "%s: %s" % (SLUG, TOPIC))
-        self.assertCountEqual(fields["tags"], ["cs-build:lane", "cs-topic:" + TOPIC, "cs-step:" + SLUG, "cs-repo:" + OWNER_REPO])
+        # Ruling own-1163-tags-removed-everywhere (owner, 16:04 CST Dec 12 2026): a start writes no session tags.
+        self.assertNotIn("tags", fields, "bin/lane-start prints session tags, which are retired everywhere")
         self.assertEqual(fields["model"], LANE_MODEL_VALUE)
         self.assertEqual(fields["effort"], LANE_EFFORT_VALUE)
         self.assertEqual(fields["source_url"], ORIGIN_URL)
@@ -356,14 +357,13 @@ class LaneStartHelper(unittest.TestCase):
         self.assertEqual(len(FULL_SLUG), 32, "fixture setup failed: FULL_SLUG is %d characters" % len(FULL_SLUG))
         fields = self.start("--repo", OWNER_REPO, slug=FULL_SLUG)
         self.assertEqual(fields["title"], "%s: %s" % (FULL_SLUG, TOPIC))
-        self.assertIn("cs-step:" + FULL_SLUG, fields["tags"])
+        self.assertEqual(lane_brief_first_line(fields), "Lane brief: %s. Topic: %s." % (FULL_SLUG, TOPIC))
 
     def test_the_repo_defaults_to_the_origin_of_the_checkout(self):
         where = self.checkout()
         run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), cwd=where)
         self.assertEqual(run.returncode, 0, "bin/lane-start with no --repo exits %d: %s" % (run.returncode, run.stderr))
         fields = json.loads(run.stdout)
-        self.assertIn("cs-repo:" + OWNER_REPO, fields["tags"])
         self.assertEqual(fields["source_url"], ORIGIN_URL)
 
     def test_a_repo_flag_that_is_not_owner_name_is_refused_with_no_transcript(self):
@@ -379,7 +379,6 @@ class LaneStartHelper(unittest.TestCase):
         run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", "shivinate7/other-repo", cwd=where)
         self.assertEqual(run.returncode, 0, "bin/lane-start with --repo exits %d: %s" % (run.returncode, run.stderr))
         fields = json.loads(run.stdout)
-        self.assertIn("cs-repo:shivinate7/other-repo", fields["tags"])
         self.assertEqual(fields["source_url"], "https://github.com/shivinate7/other-repo")
 
     def test_the_helper_writes_no_file(self):
@@ -412,6 +411,23 @@ class LaneStartHelper(unittest.TestCase):
                 self.assertEqual(run.returncode, 0, "the helper refuses the slug: %s" % run.stderr)
                 self.assertEqual(json.loads(run.stdout)["title"], "%s: %s" % (slug, TOPIC))
 
+    def test_a_step_or_topic_the_brief_line_does_not_read_back_is_refused(self):
+        # The brief line and source_url are a start's only carriers, so the helper prints no start whose line reads as
+        # another step or topic than its input.
+        rows = (("a topic with a space", SLUG, "t u", "topic"), ("a topic with a closing dot", SLUG, "guard.", "topic"),
+                ("a topic with a star", SLUG, "guard*", "topic"), ("a slug with a dot", "fan.settings", TOPIC, "slug|step"))
+        for name, slug, topic, wrong in rows:
+            with self.subTest(name):
+                run = self.run_helper(slug, topic, GRANT, self.brief("Do the task.\n"), "--repo", OWNER_REPO)
+                self.assert_refused(run)
+                self.assertRegex(run.stderr, r"\b(%s)\b" % wrong, "the refusal does not name the wrong input")
+                for allowed in ("letters", "digits"):
+                    self.assertIn(allowed, run.stderr, "the refusal does not say which characters are allowed")
+        with self.subTest("control: every allowed character"):
+            found = LANE_BRIEF_LINE.match(lane_brief_first_line(self.start("--repo", OWNER_REPO, topic="guard_a-1")))
+            self.assertIsNotNone(found, "the printed prompt has no brief line that reads")
+            self.assertEqual((found.group("step"), found.group("topic")), (SLUG, "guard_a-1"))
+
     def test_a_brief_that_names_a_bare_session_id_is_refused_under_brief_ids_in_roster(self):
         run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Report to session_4711 when done.\n"), "--repo", OWNER_REPO)
         self.assert_refused(run, "brief-ids-in-roster")
@@ -435,7 +451,7 @@ class LaneStartHelper(unittest.TestCase):
         for step, repo in (("other-step", OWNER_REPO), (SLUG, "other/repo")):
             with self.subTest(step=step, repo=repo):
                 fields = self.start("--repo", OWNER_REPO, "--transcript", self.carrier_transcript(step, repo))
-                self.assertIn("cs-step:" + SLUG, fields["tags"], "the printed start does not carry its own step")
+                self.assertEqual(lane_brief_first_line(fields), LANE_BRIEF, "the printed start does not carry its own step")
 
     def test_an_unreadable_transcript_refuses_the_start_as_unknown(self):
         missing = os.path.join(self.work, "no-such-transcript.jsonl")
@@ -448,7 +464,7 @@ class LaneStartHelper(unittest.TestCase):
         no_read = os.path.join(self.work, "no-read.jsonl")
         open(no_read, "w", encoding="utf-8").close()
         fields = self.start("--repo", OWNER_REPO, "--transcript", no_read)
-        self.assertIn("cs-step:" + SLUG, fields["tags"], "the printed start does not carry its own step")
+        self.assertEqual(lane_brief_first_line(fields), LANE_BRIEF, "the printed start does not carry its own step")
 
     def test_the_repo_defaults_to_the_checkout_when_a_transcript_is_given(self):
         where = self.checkout()
