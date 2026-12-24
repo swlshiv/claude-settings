@@ -403,6 +403,55 @@ ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; min-width: 0;
 .fsel.on select { border: 2.5px solid var(--acc); font-weight: 700; }
 .fcount { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; min-height: 44px; font-size: 14.5px; color: var(--muted); }
 .fcount b { color: var(--ink); font-variant-numeric: tabular-nums; }
+/* The Find box, its count and Clear are one kept block between the progress and the tiers. The parts before and after it are rebuilt; this one never is, so it keeps its caret. */
+.railpart { display: contents; }
+.rfind { display: grid; gap: 4px; min-width: 0; }
+.rfbox { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rfbox label { flex: none; font-size: 14px; font-weight: 600; }
+/* 16px text: an iPhone zooms the page into a field with less. */
+.rfbox input { flex: 1 1 0; width: 100%; min-width: 0; min-height: 44px; padding: 6px 10px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--ground); color: var(--ink); font: 400 16px var(--body); appearance: none; -webkit-appearance: none; }
+/* One Clear: the browser's own cross is off, because Clear sits right below. */
+.rfbox input::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
+.rfbox input::placeholder { color: var(--muted); opacity: 1; }
+.rfind.on input { border: 2.5px solid var(--acc); padding: 5px 9px; }
+.rfind .fcount { flex-wrap: nowrap; justify-content: space-between; gap: 8px; line-height: 1.3; }
+/* At rest the line holds no words and takes no room, but stays in the page, so a screen reader hears its first count. */
+.rfind .fcount.rest { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
+.rfind .fcount .btn { flex: none; padding-inline: 12px; }
+@media (min-width: 961px) {
+  .rfind { position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  /* The rail's top padding moves to its first part. A stuck box stops at the rail's padding, so rows would show above it. */
+  .main > .rail:has(> .rfind:not([hidden])) { padding-top: 0; }
+  .rail:has(> .rfind:not([hidden])) .ov-prog { padding-top: 16px; }
+  .rail > .rfind:not([hidden]) + .railpart > .ov-tier:first-child { border-top: 0; padding-top: 0; }
+  .rail:has(> .rfind:not([hidden])) { scroll-padding-top: var(--find-h, 72px); }
+  /* While he searches, the row is at least a window tall, so a short result never pulls the box down the screen. */
+  .main.finding > .list { min-height: calc(100vh - 60px); min-height: calc(100dvh - 60px); align-content: start; }
+}
+@media (max-width: 960px) {
+  .main > .rail:not([hidden]) { row-gap: 8px; }
+  .rail .ov-prog { margin-bottom: 0; }
+  .rfind { position: relative; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+  .rfbox { flex: 1 1 16rem; max-width: 26rem; }
+  .rfind .fcount { flex: 1 1 14rem; justify-content: flex-start; gap: 12px; }
+}
+@media (max-width: 520px) { .rfbox { max-width: none; } .rfind .fcount { justify-content: space-between; } }
+@media (min-width: 961px) and (pointer: fine) { .rfind .fcount { min-height: 36px; } .rfind .fcount .btn { min-height: 32px; padding-block: 2px; } }
+/* A row in a search shows its whole title, and says where the words are when they are not in it. */
+@media (min-width: 961px) {
+  .nchip.hit, .pairchips .nchip.hit { height: auto; min-height: 32px; padding-block: 6px; align-items: flex-start; text-align: start; line-height: 1.35; }
+  .nchip.hit .nt { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.35; }
+}
+.nchip .nw { display: block; margin-top: 2px; font: 500 13px/1.35 var(--body); color: var(--muted); overflow-wrap: anywhere; }
+.nchip.ready .nw, .nchip.sent .nw { color: inherit; }
+.nchip.out { border-style: dashed; background: transparent; color: var(--muted); }
+/* The match is bold and underlined, never a colour alone, so it reads on each chip fill and in a contrast theme. A card's own words take the highlight, which can only underline. */
+mark.fm { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
+::highlight(found) { text-decoration: underline; text-decoration-thickness: 2px; }
+/* The rows are hidden under 961px, so the card says where the words are. */
+.fwhy { display: block; margin: 0; font-size: 14.5px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
+.frow .fwhy { grid-column: 2; }
+@media (min-width: 961px) { .fwhy { display: none; } }
 /* A group mate the filter does not match: shown with its group, muted, with the words. */
 .card.outside { background: transparent; border-style: dashed; }
 .card.outside .title { color: var(--muted); }
@@ -1517,7 +1566,7 @@ body.sheet-open { overflow: hidden; }
 <!-- /roadmap:data -->
 
 <script>
-const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, replying: {}, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
+const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, add: {}, adding: {}, waitOpen: {}, changing: {}, details: {}, moreReply: {}, allMsgs: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, replying: {}, sentPanels: [], lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, q: "", cleared: false };
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
 // What the owner types under a question that waits on triage. It lives apart from the answer drafts: it is added to the saved answer, never a new one.
 try { state.add = JSON.parse(localStorage.getItem("waiting.add") || "{}"); } catch (e) {}
@@ -1871,15 +1920,80 @@ const drawnAbove = new Set();
 const stays = (key, now) => { if (now && feed.answers) drawnAbove.add(key); return now || drawnAbove.has(key); };
 // A filter that would change nothing is absent: it needs two values among the open items. One that is set stays, so it can be cleared.
 const filterShown = (f, list) => stays("filter " + f.k, filterValues(f, list).length > 1) || isSet(f);
-const filterOn = () => FILTERS.some(isSet);
-const matchesFilter = (it) => FILTERS.every((f) => !isSet(f) || f.of(it) === state.filter[f.k]);
+const byFilters = (it) => FILTERS.every((f) => !isSet(f) || f.of(it) === state.filter[f.k]);
+/* ---------- Find: the words narrow the list with Step and Repo, in one test. They last one visit, are stored nowhere, and read only what the page holds. ---------- */
+// Each UTF-16 unit folds to one unit, so a place in the folded text is the same place in the shown text.
+const fold = (t) => [...String(t)].map((c) => { const f = c.normalize("NFD")[0].toLowerCase(); return f.length === c.length ? f : c; }).join("");
+// "No. 41", "no 41" and "#41" name a number only. A bare 41 is a number or a word.
+const findWords = () => fold(state.q).replace(/\bno\.?\s*(?=\d)/g, "#").split(/\s+/).filter((w) => w && w !== "#");
+const searching = () => findWords().length > 0;
+const answerTexts = (it) => { const sv = savedOf(it) || lastOf(it); return sv ? [pickLine(it).replace(/^You picked: /, ""), ...messagesOf(sv).map((m) => m.text).filter((x) => x !== LEGACY_NOTE)] : []; };
+// Each place a word may be, with the name the row shows for it. The title comes first and needs no name.
+const FIND_IN = [
+  ["", (it) => [it.title]],
+  ["Short name", (it) => [it.short]],
+  ["Text", (it) => [it.context, ...(Array.isArray(it.steps) ? it.steps : [])]],
+  ["Option", (it) => (Array.isArray(it.options) ? it.options : []).map((o) => o && o.label)],
+  ["Your note", (it) => [(state.draft[it.id] || {}).note, state.add[it.id]]],
+  ["Your answer", answerTexts],
+  ["Step", (it) => [stepOf(it)]],
+  ["Repo", (it) => [repoLabel(repoKey(it))]],
+];
+const byNumber = (it, w) => (/^#\d+$/.test(w) ? String(it.n).startsWith(w.slice(1)) : /^\d+$/.test(w) && String(it.n).startsWith(w));
+// Where a word is: [the place's name, its text], or null.
+function placeOf(it, w) {
+  if (w[0] === "#") return null;
+  for (const [name, of] of FIND_IN) { const text = of(it).find((x) => typeof x === "string" && fold(x).includes(w)); if (text) return [name, text]; }
+  return null;
+}
+// The words around the first match, cut at spaces.
+function around(text, w) {
+  const at = fold(text).indexOf(w), gap = /\s/;
+  let a = Math.max(0, at - 18), z = Math.min(text.length, at + w.length + 18);
+  while (a > 0 && !gap.test(text[a - 1])) a--;
+  while (z < text.length && !gap.test(text[z])) z++;
+  return (a ? "…" : "") + text.slice(a, z).trim() + (z < text.length ? "…" : "");
+}
+// A question is tested once per search and the answer is held, so a note he edits, or the redraw each second, takes no card away. A question that arrives later is tested then.
+const found = new Map();
+function findOf(it) {
+  if (!found.has(it.id)) {
+    const ws = findWords(), at = ws.map((w) => (byNumber(it, w) ? ["", it.title] : placeOf(it, w))), ok = at.every(Boolean);
+    const i = ok ? at.findIndex((p) => p[0] !== "") : -1;
+    found.set(it.id, { ok, why: i < 0 ? "" : at[i][0] + ": " + around(at[i][1], ws[i]) });
+  }
+  return found.get(it.id);
+}
+const byWords = (it) => !searching() || findOf(it).ok;
+// The text with each found word in a mark. It builds nodes, so an item's own text is never markup.
+function marked(text) {
+  const t = String(text), f = fold(t), on = new Array(t.length).fill(false), out = [];
+  findWords().filter((w) => w[0] !== "#").forEach((w) => { for (let i = f.indexOf(w); i >= 0; i = f.indexOf(w, i + w.length)) on.fill(true, i, i + w.length); });
+  for (let i = 0, j; i < t.length; i = j) { j = i; while (j < t.length && on[j] === on[i]) j++; const part = t.slice(i, j); out.push(on[i] ? h("mark", { class: "fm" }, part) : part); }
+  return out;
+}
+const whyEl = (it) => (searching() && findOf(it).ok && findOf(it).why ? h("span", { class: "fwhy" }, marked(findOf(it).why)) : null);
+// Marks the words in the cards without a change to any card. A browser with no highlight shows none.
+function paintFound() {
+  if (!window.CSS || !CSS.highlights || typeof Highlight !== "function") return;
+  if (!searching()) { CSS.highlights.delete("found"); return; }
+  const ws = findWords().filter((w) => w[0] !== "#"), ranges = [];
+  $("list").querySelectorAll(".title, .ctx, .opt .lab, .wt, .ftext, .rtitle").forEach((e) => {
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) { const n = walk.currentNode, f = fold(n.data); ws.forEach((w) => { for (let i = f.indexOf(w); i >= 0; i = f.indexOf(w, i + w.length)) { const r = new Range(); r.setStart(n, i); r.setEnd(n, i + w.length); ranges.push(r); } }); }
+  });
+  CSS.highlights.set("found", new Highlight(...ranges));
+}
+// The name filterOn covers the words too: whatever narrows the list.
+const filterOn = () => FILTERS.some(isSet) || searching();
+const matchesFilter = (it) => byFilters(it) && byWords(it);
 // A group never splits (as repoPlan): a member that fails the filter stays while a mate passes it.
 const passesFilter = (it) => !filterOn() || mates(it).some(matchesFilter);
 const outsideFilter = (it) => filterOn() && !matchesFilter(it) && passesFilter(it);
 // The open cards a head counts: with a filter on, only those it matches, as "Showing N of M" counts. An outside group mate is drawn but not counted.
 const counted = (it) => !isAnswered(it) && matchesFilter(it);
 // The words naming each filter that excluded a card, in the tag's own terms: "step c1", "no step", "repo y".
-const outsideWhy = (it) => FILTERS.filter((f) => isSet(f) && f.of(it) !== state.filter[f.k]).map((f) => f.k === "step" ? (f.of(it) ? "step " + f.of(it) : "no step") : "repo " + repoLabel(f.of(it))).join(" and ");
+const outsideWhy = (it) => { const f = FILTERS.filter((x) => isSet(x) && x.of(it) !== state.filter[x.k]).map((x) => x.k === "step" ? (x.of(it) ? "step " + x.of(it) : "no step") : "repo " + repoLabel(x.of(it))).join(" and "); return [byWords(it) ? "" : "search", f && "filter: " + f].filter(Boolean).join(", "); };
 // An item with no valid time counts as oldest, so it comes last among the new items (it is never seen, so seen items still follow it); a group sits at its latest member, as the Answered section does.
 const born = (x) => K(x).activity;
 // The order of two items that share a tier, group and age: latest activity, then higher n. A decision comes before other kinds in the calm tier.
@@ -2755,6 +2869,7 @@ function buildLine(it) {
     h("span", { class: "wlast" }, kept ? h("span", { class: "kp" }, standsShort(it, kept) + " ") : null, h("span", { class: "you" }, h("b", {}, "You:"), " " + last.text)),
     h("span", { class: "wmeta" }, h("span", { class: "wage" }, validT(last.at) ? "sent " + span(Date.now() - Date.parse(last.at)) + " ago" : ""), turnMark("tri")),
     h("span", { class: "chev", "aria-hidden": "true" })));
+  const fw = whyEl(it); if (fw) el.append(fw);
   if (open) el.append(lineBody(it, a, msgs, kept));
   return el;
 }
@@ -2771,7 +2886,7 @@ function lineBody(it, a, msgs, kept) {
   // A kept pick's band says what was done with the pick, so its row names only who is waited on.
   const waiting = h("p", { class: "msgrow await" },svgEl(CLOCK_SVG), h("span", {}, (kept ? "Waiting for " + ownerName(it) + (lane ? "." : "") : "Waiting for triage to reply." + (rc.filed ? " Filed in " + it.home + "." : rc.read ? " Read by " + it.owner + " " + fmt(rc.read, false) + "." : " It reads this at its next wake.")) + (lane ? " It waits on lane " + lane + "." : "")));
   return h("div", { class: "wlb", id: "wlb-" + it.id },
-    outsideFilter(it) ? h("span", { class: "outtag" }, "Outside filter: " + outsideWhy(it)) : null,
+    outsideFilter(it) ? h("span", { class: "outtag" }, "Outside " + outsideWhy(it)) : null,
     warnEls(it),
     kept ? keptBand(it, kept) : null,
     threadEl(it, same, sent, [waiting, h("div", { class: "msgrow msgbox" }, ta)], kept),
@@ -2925,7 +3040,7 @@ function buildCard(it) {
   const about = aboutOf(it);
   if (about) top.append(h("span", { class: "inrepo" }, "about " + about));
   if (showsAlone(it)) top.append(h("span", { class: "alone" }, svgEl(ALONE_SVG), placeFirst(it, showsAlone) ? "Stands alone" : h("span", { class: "sr" }, "Stands alone")));
-  if (outsideFilter(it)) top.append(h("span", { class: "outtag" }, "Outside filter: " + outsideWhy(it)));
+  if (outsideFilter(it)) top.append(h("span", { class: "outtag" }, "Outside " + outsideWhy(it)));
   // A lane and a wait share one span, so "waits on" is said once. The link is the wait only.
   const wt = waitsOf(it);
   const showLane = !!laneOf(it);
@@ -2934,7 +3049,7 @@ function buildCard(it) {
   else if (showLane) top.append(h("span", { class: "onlane" }, "waits on lane " + laneOf(it)));
   if (!saved && designsOf(it).some((d) => isSample(d.slug))) top.append(h("span", { class: "samptag" }, "samples/mockup"));
   if (!saved) top.append(h("span", { class: "hline" }, ...[...top.childNodes].slice(1)));
-  card.append(top, h("h3", { class: "title", id: "t-" + it.id }, it.title), ...warnEls(it));
+  card.append(top, h("h3", { class: "title", id: "t-" + it.id, tabindex: "-1" }, it.title), whyEl(it) || "", ...warnEls(it));
   // The reason the item sits where it does is a fact behind Details. What is missing stays in sight. It blocks nothing, so the box is no alert and
   // no status (it is not .status.broken).
   let why = null;
@@ -3122,7 +3237,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket()]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), searching() && findOf(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket()]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -3290,7 +3405,7 @@ function lineEl(it, dl) {
   if (!open) return h("article", { class: "askc folded withd rline", id: "line-" + n, "aria-labelledby": "lt-" + n },
     h("button", { class: "frow", type: "button", id: "lrow-" + k, "aria-expanded": "false", onclick: toggle }, glyph("done"),
       h("span", { class: "fhead" }, h("span", { class: "fno" }, "No. " + n), h("span", { class: "ftext", id: "lt-" + n }, shortOf(it)), mark, homeTag(it.home)),
-      pick ? h("span", { class: "fpick" }, pick) : null, h("span", { class: "freply" }, lineReply(it)), h("span", { class: "fgo" }, "Show answer", h("span", { class: "sr" }, " for No. " + n))),
+      pick ? h("span", { class: "fpick" }, pick) : null, h("span", { class: "freply" }, lineReply(it)), whyEl(it), h("span", { class: "fgo" }, "Show answer", h("span", { class: "sr" }, " for No. " + n))),
     side, markRowLine(g));
   // Opened in place, as an open ask: the answer, the reply and where it went. An open item keeps Change on its answer line.
   const rp = replyOf(it), answer = receipt(it, false);
@@ -3348,9 +3463,7 @@ function answeredEl(items, place, read) {
 const holdingForMeta = () => state.items.length > 0 && !metaSettled();
 /* ---------- The filter bar ---------- */
 // The bar's elements are kept, so a select keeps its focus across a render. Option text is "<value> (<count over all open items>)". An option's value is "=" and the filter value, so the no-value choice ("=") is distinct from All ("").
-const fbar = { el: null, sels: {}, count: null };
-function clearFilters() { FILTERS.forEach((f) => { state.filter[f.k] = null; }); state.cleared = true; render(); if (fbar.count) fbar.count.focus({ preventScroll: true }); }
-const clearBtn = (id) => h("button", { class: "btn alt", type: "button", id, onclick: clearFilters }, "Clear filters");
+const fbar = { el: null, sels: {} };
 function setOptions(e, opts, value) {
   const sig = JSON.stringify(opts);
   if (e.sig !== sig) { e.sel.replaceChildren(...opts.map(([v, t]) => h("option", { value: v }, t))); e.sig = sig; }
@@ -3360,13 +3473,10 @@ function filterBar() {
   const open = openItems(), fs = FILTERS.filter((f) => filterShown(f, open));
   // With no open item the bar stays only for a filter drawn or set on this visit: a set one still hides answered items.
   if (!fs.length) return null;
-  if (!fbar.el) {
-    fbar.count = h("p", { class: "fcount", role: "status", tabindex: "-1" });
-    fbar.el = h("div", { class: "fbar", role: "group", "aria-label": "Filter the open items" });
-  }
+  if (!fbar.el) fbar.el = h("div", { class: "fbar", role: "group", "aria-label": "Filter the open items" });
   const selectOf = (key, name, set) => {
     let e = fbar.sels[key];
-    if (!e) { const sel = h("select", { id: "fb-" + key, onchange: () => { set(sel.value); state.cleared = false; render(); } }); e = fbar.sels[key] = { sel, el: h("label", { class: "fsel" + (key === "step" ? " fstep" : "") }, h("span", {}, name), sel) }; }
+    if (!e) { const sel = h("select", { id: "fb-" + key, onchange: () => narrow(() => set(sel.value)) }); e = fbar.sels[key] = { sel, el: h("label", { class: "fsel" + (key === "step" ? " fstep" : "") }, h("span", {}, name), sel) }; }
     return e;
   };
   const kids = [];
@@ -3378,12 +3488,85 @@ function filterBar() {
     e.el.classList.toggle("on", val !== null);
     kids.push(e.el);
   });
-  const on = filterOn();
-  fbar.count.replaceChildren(...(on ? [h("span", {}, "Showing ", h("b", {}, String(open.filter(matchesFilter).length)), " of ", h("b", {}, String(open.length)), "."), clearBtn("fb-clear")]
-    : [h("span", {}, state.cleared ? "Filters cleared. Showing all " : "Showing all ", h("b", {}, String(open.length)), ".")]));
-  kids.push(fbar.count);
   reconcile(fbar.el, kids);
   return fbar.el;
+}
+/* ---------- The Find box ---------- */
+const finder = { back: 0, went: "", sentOpen: true };
+const findBox = h("input", { id: "findq", type: "search", placeholder: "Number or words", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search" });
+const findCount = h("p", { class: "fcount rest", role: "status", tabindex: "-1" });
+const findEl = h("div", { class: "rfind", role: "search" }, h("div", { class: "rfbox" }, h("label", { for: "findq" }, "Find"), findBox), findCount);
+const railTop = h("div", { class: "railpart" }), railBody = h("div", { class: "railpart" });
+const sentFound = () => state.items.filter((i) => isAnswered(i) && !itemAway(i) && matchesFilter(i));
+// The count and the one Clear for the words, Step and Repo. It changes only when its words do, so a screen reader hears each count once.
+function renderFind() {
+  const on = filterOn(), open = openItems(), n = open.filter(matchesFilter).length, sent = on ? sentFound().length : 0;
+  findEl.classList.toggle("on", searching());
+  $("qView").classList.toggle("finding", searching());
+  const says = on ? "on " + n + " " + open.length + " " + sent : state.cleared ? "cleared " + open.length : "";
+  if (findCount.dataset.says === says) return;
+  findCount.dataset.says = says;
+  findCount.classList.toggle("rest", !says);
+  const words = on ? h("span", {}, "Showing ", h("b", {}, String(n)), " of ", h("b", {}, String(open.length)), ...(sent ? [", and ", h("b", {}, String(sent)), " sent"] : []), ".")
+    : says ? h("span", {}, "Cleared. Showing all ", h("b", {}, String(open.length)), ".") : null;
+  // Clear stays the same button while the count changes, so it keeps its focus.
+  const clear = $("fb-clear") || h("button", { class: "btn alt", type: "button", id: "fb-clear", onclick: clearFilters }, "Clear");
+  reconcile(findCount, [words, on ? clear : null].filter(Boolean));
+}
+// Every change of the words, Step or Repo runs through here.
+function narrow(change) {
+  const was = filterOn(), looked = searching(), at = scrollY;
+  change();
+  found.clear();
+  const on = filterOn(), top = parseFloat(getComputedStyle($("rail")).top) || 0;
+  // Once nothing narrows the list, the line says so where Clear was, so a second press lands on nothing.
+  state.cleared = !on && (was || state.cleared);
+  if (!was && on) { finder.back = at; finder.went = ""; }
+  const kept = was && !on && finder.went ? $(finder.went) : null, y = kept ? kept.getBoundingClientRect().top : 0;
+  // A search opens the Sent part. It goes back to how he left it, unless he went to a question in it.
+  if (!looked && searching()) { finder.sentOpen = state.answeredOpen; state.answeredOpen = true; }
+  else if (looked && !searching()) state.answeredOpen = finder.sentOpen || !!(kept && kept.closest("#tier-answered"));
+  render();
+  const now = kept && $(finder.went), instant = (px) => scrollTo({ top: px, behavior: "instant" });
+  if (now) instant(scrollY + now.getBoundingClientRect().top - y);
+  else if (was && !on) instant(finder.back);
+  // Typing deep in the page shortens it, so the list's top comes under the header and the box does not jump.
+  else if (on && matchMedia("(min-width: 961px)").matches) { const to = $("list").getBoundingClientRect().top + scrollY - top; if (scrollY > to) instant(to); }
+  $("rail").scrollTop = 0;
+  fitRail();
+}
+function clearFilters() { narrow(() => { findBox.value = state.q = ""; FILTERS.forEach((f) => { state.filter[f.k] = null; }); }); findCount.focus({ preventScroll: true }); }
+// Goes to a question: its card, or its line in the Sent part, which opens first.
+function goItem(it, focus) {
+  if (isSunk(it) && !withTriage(it) && !state.answeredOpen) { state.answeredOpen = true; render(); }
+  finder.went = $("item-" + it.id) ? "item-" + it.id : "line-" + it.n;
+  jump(finder.went);
+  const f = focus && ($("wl-" + it.id) || $("lrow-" + it.id) || $("t-" + it.id));
+  if (f) f.focus({ preventScroll: true });
+}
+const typed = () => narrow(() => { state.q = findBox.value; });
+// A composed character (an accent, a Japanese word) narrows once it is whole.
+findBox.addEventListener("input", (e) => { if (!e.isComposing) typed(); });
+findBox.addEventListener("compositionend", typed);
+findBox.addEventListener("keydown", (e) => {
+  if (e.isComposing) return;
+  if (e.key === "Escape" && findBox.value) { e.preventDefault(); findBox.value = ""; typed(); }
+  if (e.key !== "Enter" || !searching()) return;
+  e.preventDefault();
+  // The exact number first, else the first match as the list draws it.
+  const ws = findWords(), exact = ws.length === 1 ? state.items.find((i) => String(i.n) === ws[0].replace("#", "") && !itemAway(i) && matchesFilter(i)) : null;
+  const first = railBody.querySelector(".nchip.hit:not(.out)"), it = exact || (first && state.items.find((i) => "c-" + i.id === first.id));
+  if (it) goItem(it, true);
+});
+$("list").addEventListener("focusin", (e) => { const c = filterOn() && e.target.closest("[id^='item-'], [id^='line-']"); if (c) finder.went = c.id; });
+// The sentence of a list the words and the filters leave empty.
+function emptyWords() {
+  if (!searching()) return ["No open item matches these filters. Clear shows every item again."];
+  const sent = sentFound().length;
+  if (sent) return ["No open question matches. " + (sent === 1 ? "One that you sent does" : sent + " that you sent do") + ", below."];
+  const f = FILTERS.filter(isSet).map((x) => (x.k === "step" && !state.filter.step ? "no step" : x.name.toLowerCase() + " " + x.word(state.filter[x.k]))).join(" and ");
+  const more = f ? state.items.filter((i) => !itemAway(i) && byWords(i)).length : 0;
+  return ["No question matches ", h("b", {}, state.q.trim()), f ? " in " + f : "", ". ", more ? "Without the filter, " + more + (more === 1 ? " does." : " do.") : "Clear shows every question again."];
 }
 const CLOCK_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 const svgEl = (markup) => { const d = document.createElement("span"); d.innerHTML = markup; return d.firstChild; };
@@ -3408,7 +3591,7 @@ function renderList() {
   // The sentence shows whenever no tier holds an item: a page whose only items are answered waits on nobody.
   const anyTier = TIERS.some((T) => by[T.k].length);
   if (anyTier) { const pl = placedLine(); if (pl) want.push(pl); }
-  if (filterOn() && !anyTier && openItems().length) want.push(h("div", { class: "empty", id: "empty-filter" }, h("p", { style: "margin:0" }, "No open item matches these filters. Clear filters above shows every item again.")));
+  if (filterOn() && !anyTier && openItems().length) want.push(h("div", { class: "empty", id: "empty-filter" }, h("p", { style: "margin:0" }, emptyWords())));
   // With the items unread the page knows neither that they are on the way nor that none waits, so it says neither.
   else if ((!state.items.length || !anyTier) && !(feed.failed.has("items") && !state.loaded)) {
     want.push(h("div", { class: "empty", id: "empty-top" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you. Sessions add an item here when they need your word."));
@@ -3753,7 +3936,9 @@ const unreadEl = h("section", { class: "rstrip unk", "aria-labelledby": "unreadH
   h("div", { class: "rs-h" }, h("h2", { id: "unreadH" }, "Part of this page could not be read")),
   h("p", { class: "rs-empty" }, unreadWords, " ", h("button", { class: "linkbtn", type: "button", onclick: () => location.reload() }, "Try again")));
 function renderUnread() {
-  const says = Object.keys(UNREAD_SAYS).filter((k) => feed.failed.has(k)).map((k) => UNREAD_SAYS[k]).join(" ");
+  // With no question drawn, only the first sentence is true. With the questions drawn before their read failed, none is missing but a newer one.
+  const none = feed.failed.has("items") && !state.items.length;
+  const says = Object.keys(UNREAD_SAYS).filter((k) => feed.failed.has(k) && (!none || k === "items")).map((k) => (k === "items" && !none ? "A newer question may be missing here." : UNREAD_SAYS[k])).join(" ");
   if (!says) { unreadEl.remove(); return; }
   if (unreadWords.textContent !== says) unreadWords.textContent = says;
   if (!unreadEl.isConnected) $("unread").append(unreadEl);
@@ -3764,12 +3949,14 @@ function jump(id) { const el = $(id); if (el) el.scrollIntoView({ behavior: "smo
 // The wide rail chip shows `short` when it is a text of 24 characters or fewer, else the title (cut with an ellipsis by the chip).
 const shortOf = (it) => typeof it.short === "string" && it.short.trim() && it.short.trim().length <= 24 ? it.short.trim() : it.title;
 function renderRail() {
-  if (holdingForMeta()) { $("rail").hidden = true; $("rail").replaceChildren(); return; }
-  const rail = $("rail"), by = sorted(), active = document.activeElement, focusId = active && rail.contains(active) ? active.id : "";
+  if (holdingForMeta()) { $("rail").hidden = true; return; }
+  const rail = $("rail"), by = sorted(), active = document.activeElement, focusId = active && (railTop.contains(active) || railBody.contains(active)) ? active.id : "";
+  // The parts and the Find box go in once. After that only the two parts are filled again.
+  if (railTop.parentNode !== rail) rail.replaceChildren(railTop, findEl, railBody, scrollCue());
   // An answer that waits on triage is not sent yet: a comment-only Send or a None of these with a note stays out of the count until triage replies and the owner answers.
   // A kept pick is sent though its question is open, unless a change of it is ready to go.
   const keptSent = (i) => !!keptOf(i) && !(state.changing[i.id] && draftReady(i));
-  const total = state.items.length, sent = state.items.filter((i) => (isAnswered(i) && !withTriage(i)) || keptSent(i)).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
+  const looking = searching(), total = state.items.length, sent = state.items.filter((i) => (isAnswered(i) && !withTriage(i)) || keptSent(i)).length, ready = staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
   rail.hidden = !total && !state.rulings.length;
   const kids = !total ? [] : [h("div", { class: "ov-prog" },
     h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"),
@@ -3778,7 +3965,9 @@ function renderRail() {
   // Whose turn a chip's question is; none for an answered one. A chip with no mark is the owner's turn.
   const turnOf = (it) => (withTriage(it) ? "tri" : !isSunk(it) && !isAnswered(it) ? "you" : "");
   const unsent = new Set(pendingAdds().map((i) => i.id));
-  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (turnOf(it) === "tri" ? " tri" : "") + (withTriage(it) ? (unsent.has(it.id) ? " ready" : "") : isSaved(it) || keptSent(it) ? " sent" + (rcOf(it).filed && !keptBack(it) ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (withTriage(it) ? (unsent.has(it.id) ? ", ready to send" : "") : isSaved(it) || keptSent(it) ? ", sent" : isByWait(it) ? ", sent, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : ""), title: it.title, onclick: () => { if (isSunk(it) && !withTriage(it) && !state.answeredOpen) { state.answeredOpen = true; render(); } jump($("item-" + it.id) ? "item-" + it.id : "line-" + it.n); } }, h("span", { class: "no" }, String(it.n)), h("span", { class: "nt" }, shortOf(it)), turnOf(it) === "tri" ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape("tri")) : null);
+  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (looking ? " hit" : "") + (outsideFilter(it) ? " out" : "") + (turnOf(it) === "tri" ? " tri" : "") + (withTriage(it) ? (unsent.has(it.id) ? " ready" : "") : isSaved(it) || keptSent(it) ? " sent" + (rcOf(it).filed && !keptBack(it) ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (withTriage(it) ? (unsent.has(it.id) ? ", ready to send" : "") : isSaved(it) || keptSent(it) ? ", sent" : isByWait(it) ? ", sent, waits on " + waitWords(waitsOf(it)) : draftReady(it) ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : "") + (outsideFilter(it) ? ", outside " + outsideWhy(it) : "") + (looking && findOf(it).ok && findOf(it).why ? ". " + findOf(it).why : ""), title: it.title, onclick: () => goItem(it) },
+    h("span", { class: "no" }, looking && findWords().some((w) => byNumber(it, w)) ? h("mark", { class: "fm" }, String(it.n)) : String(it.n)),
+    h("span", { class: "nt" }, looking ? marked(it.title) : shortOf(it), looking && findOf(it).ok && findOf(it).why ? h("span", { class: "nw" }, marked(findOf(it).why)) : null), turnOf(it) === "tri" ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape("tri")) : null);
   // The chips of a tier or of the Answered section, a group's chips side by side.
   const chipsOf = (list, into) => {
     const seen = new Set();
@@ -3811,10 +4000,13 @@ function renderRail() {
   kids.push(askRailRow());
   // The legend names the disc, and only while a disc is on the rail; the chips have no room for the words.
   if (kids.some((k) => k.querySelector(".tn"))) kids.splice(1, 0, h("p", { class: "tlegend", "aria-hidden": "true" }, h("span", {}, turnShape("tri"), TURN.tri)));
-  const was = rail.innerHTML;
-  rail.replaceChildren(...kids, scrollCue());
+  const was = railTop.innerHTML + railBody.innerHTML + findCount.dataset.says;
+  findEl.hidden = !total;
+  renderFind();
+  railTop.replaceChildren(...kids.slice(0, total ? 1 : 0));
+  railBody.replaceChildren(...kids.slice(total ? 1 : 0));
   // A render that changes nothing reads no layout: the page renders once a second.
-  if (rail.innerHTML !== was) fitRail();
+  if (railTop.innerHTML + railBody.innerHTML + findCount.dataset.says !== was) { rail.style.setProperty("--find-h", findEl.offsetHeight + 8 + "px"); fitRail(); }
   if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
 }
 // The rail ends above the send bar and no lower than the row it shares with the list. So it clears the bar before it sticks, and at the page's end it shrinks and stays under the header. With too little room left to read, it is not drawn.
@@ -3852,7 +4044,7 @@ function renderBar() {
     h("button", { class: "morebtn", type: "button", onclick: readReplies }, "Read it")));
   else {
     const needs = answerable().filter((i) => !isAnswered(i) && needsNote(i));
-    if (ready) { parts.push(h("b", {}, String(ready)), " ready"); const hid = [...st, ...adds].filter((i) => !isRuling(i) && !i.park && !passesFilter(i)).length; if (hid) parts.push(", ", h("b", {}, String(hid)), " of them hidden by your filters"); const why = [toPark && toPark + " to park", over && over + " overturn", pks && pks + " on " + (pks === 1 ? "a parked line" : "parked lines")].filter(Boolean); if (why.length) parts.push(" (" + why.join(", ") + ")"); parts.push(". "); }
+    if (ready) { parts.push(h("b", {}, String(ready)), " ready"); const hid = [...st, ...adds].filter((i) => !isRuling(i) && !i.park && !passesFilter(i)).length; if (hid) parts.push(", ", h("b", {}, String(hid)), " of them hidden by your " + [searching() && "search", FILTERS.some(isSet) && "filters"].filter(Boolean).join(" and ")); const why = [toPark && toPark + " to park", over && over + " overturn", pks && pks + " on " + (pks === 1 ? "a parked line" : "parked lines")].filter(Boolean); if (why.length) parts.push(" (" + why.join(", ") + ")"); parts.push(". "); }
     if (needs.length) parts.push(nList(needs.map((i) => i.n)) + (needs.length === 1 ? " needs a note before it can go. " : " need a note before they can go. "));
     if (left) parts.push(h("b", {}, String(left)), left === 1 ? " stays open." : " stay open.");
     if (state.items.length && !open.length) parts.push(h("b", {}, "All answered."));
@@ -5453,7 +5645,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 function render() {
-  settleItems(); carryWords(); renderList(); renderUnread(); renderStrip(); renderRail(); renderBar(); renderSent(); releaseSent();
+  settleItems(); carryWords(); renderList(); paintFound(); renderUnread(); renderStrip(); renderRail(); renderBar(); renderSent(); releaseSent();
   paintAskLines(); watchCards();
   FITS = FITS.filter((x) => x.f.isConnected); // frames of rebuilt cards are gone from the page
   const nd = allDesigns().length;
