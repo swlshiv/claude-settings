@@ -9165,8 +9165,7 @@ test("replies strip: control: with no unread reply the page draws no strip and n
 });
 
 // ---------------------------------------------------------------- reply from the strip (step strip-reply)
-// Contract: docs/design/strip-reply-notes.md, choices 1 to 6 and 8 to 10, and its table. Choice 7 (a row with unsent words) waits on the owner and no case
-// here reads it. The strip's controls are found by their words inside the row, never by an id, since the builder gives the strip's boxes ids of their own.
+// Contract: docs/design/strip-reply-notes.md, choices 1 to 10, and its table. The cases of choice 7 (a row with unsent words) are named "strip unsent:". The strip's controls are found by their words inside the row, never by an id, since the builder gives the strip's boxes ids of their own.
 const SR_WHO = "cs triage", SR_META = { writer: SR_WHO };
 const SR_WORDS = "Does it also name the pull request that went ahead?";
 const SR_ITEM = mk("sr-item", 61, { added: at(5), owner: SR_WHO, reply: "Red, not grey.", replied: REPLIED_AT });
@@ -9627,6 +9626,120 @@ for (const [kind, over, answers] of [
     assert.equal(await srBox(row).inputValue(), SR_WORDS, "the refused save lost his words");
   });
 }
+
+// ---------------------------------------------------------------- words not sent keep their row (step strip-unsent-reply-row)
+// Choice 7: a row whose words he typed in the strip stays after a fold, a Close or a reload, reads "Not sent:" with the words, and the strip's head says so.
+// It leaves once he sends or clears the words. Words typed on a card or in the Ask area bring no row back.
+const SU_HEAD = "It leaves once you close it, unless a reply is not sent.";
+const SU_ROUTES = [
+  { route: "add", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", load: (t, o) => srOpen(t, { answers: SR_KEPT, ...o }) },
+  { route: "draft", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", load: (t, o) => srOpen(t, o) },
+  { route: "about", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", load: (t, o) => srOpen(t, { over: { waits: { repo: "swlshiv/claude-settings", run: 123 }, lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, ...o }) },
+  { route: "ask", words: "Your ask", lead: "No, not by itself.", load: (t, o) => srAsk(t, o) },
+];
+const suStrip = async (page) => ((await stripOf(page).count()) ? flat(await stripOf(page).innerText()) : "");
+// Waits up to 3 s for the row, so a redraw or a reload has drawn it, then asserts it by name.
+async function suMustRow(page, words, when) {
+  const row = stripRow(page, words);
+  await row.waitFor({ state: "attached", timeout: 3000 }).catch(() => {});
+  assert.equal(await row.count(), 1, `the row with unsent words is gone ${when}`);
+  return row;
+}
+// The folded row's second line and the strip's head.
+async function suMustSay(page, row, lead, when) {
+  const line = flat(await headOf(row).innerText());
+  assert.ok(line.includes(`Not sent: ${SR_WORDS}`), `the row's second line does not read "Not sent:" with his words ${when}: "${line}"`);
+  assert.ok(!line.includes(lead), `the row's second line still shows the reply ${when}: "${line}"`);
+  assert.ok((await suStrip(page)).includes(SU_HEAD), `the strip's head does not add "unless a reply is not sent" ${when}`);
+}
+const suOpen = async (row) => { if ((await headOf(row).getAttribute("aria-expanded")) !== "true") await headOf(row).click(); };
+// The row's Close. An open box has a Close of its own, which shuts the box only.
+async function suClose(row) {
+  await suOpen(row);
+  const close = row.getByRole("button", { name: "Close", exact: true });
+  if (await srBox(row).count()) await close.click();
+  await close.click();
+}
+async function suGone(page, words, when) {
+  await holds(page, (w) => ![...document.querySelectorAll("section li.rs-row")].some((li) => li.textContent.includes(w)), words);
+  assert.equal(await stripRow(page, words).count(), 0, `the row stays ${when}`);
+}
+// After a reload the strip draws only once the store has delivered, so a row that should be gone is read after it has.
+async function suReload(page) {
+  await page.reload();
+  await page.waitForFunction("state.items.length > 0");
+  await frameWait(page, 3);
+}
+
+for (const k of SU_ROUTES) {
+  test(`strip unsent: ${k.route}: typed words keep the row through a fold, a Close and a reload, and it leaves once they are sent`, async (t) => {
+    const page = await k.load(t, { keepItems: true }); if (!page) return;
+    let row = await srRow(page, k.words);
+    assert.ok(!(await suStrip(page)).includes("unless a reply is not sent"), "the head speaks of an unsent reply before any word is typed");
+    await srType(row);
+    await headOf(row).click();
+    await suMustSay(page, row, k.lead, "after a fold");
+    await suClose(row);
+    row = await suMustRow(page, k.words, "after Close");
+    await suMustSay(page, row, k.lead, "after Close");
+    await suReload(page);
+    row = await suMustRow(page, k.words, "after a reload");
+    await suMustSay(page, row, k.lead, "after a reload");
+    await suOpen(row);
+    await srStart(row);
+    assert.equal(await srBox(row).inputValue(), SR_WORDS, "the box does not hold the unsent words after a reload");
+    await srSend(row).click();
+    assert.ok(await holds(page, (w) => !document.querySelector(".rstrip textarea") && document.querySelector(".rstrip").innerText.includes("Waiting for") && document.body.innerText.includes(w), SR_WORDS), "Send reply did not send the words");
+    await suClose(row);
+    await suGone(page, k.words, "after its words were sent and Close");
+  });
+
+  test(`strip unsent: ${k.route}: the row leaves once he clears the words`, async (t) => {
+    const page = await k.load(t, { keepItems: true }); if (!page) return;
+    let row = await srRow(page, k.words);
+    await srType(row);
+    await suClose(row);
+    row = await suMustRow(page, k.words, "after Close");
+    await suOpen(row);
+    await srStart(row);
+    await srBox(row).fill("");
+    await suClose(row);
+    await suGone(page, k.words, "after its words were cleared and Close");
+    await suReload(page);
+    await suGone(page, k.words, "after its words were cleared and a reload");
+  });
+}
+
+// The other three items' rows are read and closed, then words go in each one's card box, or the Ask area's box for the ask.
+const SU_CARD = mk("su-card", 63, { added: at(5), owner: SR_WHO, reply: "Card reply.", replied: REPLIED_AT });
+const SU_KEPT = mk("su-kept", 64, { added: at(5), owner: SR_WHO, reply: "Kept reply.", replied: REPLIED_AT });
+test("strip unsent: words typed on a card or in the Ask area bring no row back, while the row typed in the strip stays", async (t) => {
+  const page = await srOpen(t, { items: [SR_OTHER, SR_ITEM, SU_CARD, SU_KEPT], answers: answerOf(SU_KEPT, "a", { note: "Kept it.", followup: true }), dbExtra: { asks: { [SR_ASK.id]: SR_ASK } }, keepItems: true, clock: null }); if (!page) return;
+  const others = [`No. ${SU_CARD.n}`, `No. ${SU_KEPT.n}`, "Your ask"];
+  for (const words of others) {
+    await suClose(await srRow(page, words));
+    await suGone(page, words, "after Close with no words typed");
+  }
+  const mine = await srItemRow(page);
+  await srType(mine);
+  await suClose(mine);
+  await suMustRow(page, `No. ${SR_ITEM.n}`, "after Close");
+  await page.locator(`#n-${SU_CARD.id}`).fill("Typed on the card.");
+  await page.click(`#keptreply-${SU_KEPT.id}`);
+  await page.locator(`#add-${SU_KEPT.id}`).fill("Typed on the kept card.");
+  await page.click("#askFab");
+  await srUnfold(page);
+  await page.click(`#reply-${SR_ASK.id}`);
+  await page.locator(`#rt-${SR_ASK.id}`).fill("Typed in the Ask area.");
+  const only = async (when) => {
+    for (const words of others) assert.equal(await stripRow(page, words).count(), 0, `words typed outside the strip brought back the row of ${words} ${when}`);
+  };
+  await only("at once");
+  await suReload(page);
+  await suMustRow(page, `No. ${SR_ITEM.n}`, "after a reload");
+  await only("after a reload");
+  assert.equal(await page.locator(`#n-${SU_CARD.id}`).inputValue(), "Typed on the card.", "the card's words did not survive the reload, so the case proves nothing about them");
+});
 
 // ---------------------------------------------------------------- ask-phase-out: one line, then Mark read (step ask-phase-out)
 // Contract: docs/design/ask-phase-out-notes.md, sections 2 to 5 and 7; the mockup is docs/design/ask-phase-out.html.
