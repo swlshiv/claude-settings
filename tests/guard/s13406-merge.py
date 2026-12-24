@@ -1005,9 +1005,12 @@ def role_result(tool_id, text, tool_use_result=None):
 
 
 def role_record(tags, session=ROLE_OWN, title="a lane session"):
-    """The text get_session returns: a JSON object whose ccr block holds the record."""
-    return json.dumps({"ccr": {"id": session, "title": title, "tags": list(tags),
-                               "parent_session_id": "session_PARENT01"}})
+    """The text get_session returns: a JSON object whose ccr block holds the record. `tags` None leaves the field out, as a
+    record with no tags comes back."""
+    record = {"id": session, "title": title, "parent_session_id": "session_PARENT01"}
+    if tags is not None:
+        record["tags"] = list(tags)
+    return json.dumps({"ccr": record})
 
 
 def role_call(tool_id, tags, session=ROLE_OWN, title="a lane session"):
@@ -1074,22 +1077,45 @@ CREATE_SESSION = "mcp__claude-code-remote__create_session"
 ROLE_NEW = "session_ROLENEW01"  # the id a create_session call starts, and a send_message names
 
 
-def role_create_call(tool_id, tags, session=ROLE_NEW, plain=False, key="id", body=None, brief_step=None, repo=None):
+def lane_fields(tags, topic=None):
+    """The `prompt` and `source_url` of a lane start that names what `tags` spell: the Lane brief line of the first cs-step
+    tag, with the Topic of the cs-topic tag or `topic`, and the URL of the first cs-repo tag. The guard reads a start by
+    these two, never by its tags. A key the tags do not name is left out."""
+    def first(prefix):
+        return next((tag[len(prefix):] for tag in tags or () if tag.startswith(prefix)), None)
+    fields, step, named = {}, first("cs-step:"), first("cs-topic:") or topic
+    if step:
+        fields["prompt"] = "Lane brief: %s." % step + (" Topic: %s." % named if named else "")
+    if first("cs-repo:"):
+        fields["source_url"] = "https://github.com/" + first("cs-repo:")
+    return fields
+
+
+def role_create_call(tool_id, tags, session=ROLE_NEW, plain=False, key="id", body=None, brief_step=None, repo=None,
+                     topic="arch-topic"):
     """One paired create_session call that starts `session` with `tags`. Its result names the new id: as
     JSON {`key`: ...} when `plain` is False, else as plain text. Each shape has its own fixture. `body`, when given,
     is the result text as it stands, for a shape the other options do not build. `tags` None sends no tags. `brief_step` adds a prompt
-    that is the Lane brief line of that step, and `repo`, an owner/name, adds its source_url."""
+    that is the Lane brief line of that step, and `repo`, an owner/name, adds its source_url; without them, both follow
+    what `tags` spell (lane_fields)."""
     call = {"title": "a lane session"}
     if tags is not None:
         call["tags"] = list(tags)
+        call.update(lane_fields(tags))
     if brief_step:
-        call["prompt"] = lane_brief_line(brief_step, "arch-topic")
+        call["prompt"] = lane_brief_line(brief_step, topic)
     if repo:
         call["source_url"] = "https://github.com/" + repo
     if body is None:
         body = "Created session " + session + "." if plain else json.dumps({key: session})
     return [role_use(tool_id, CREATE_SESSION, call),
             role_result(tool_id, body)]
+
+
+def role_started_lane(tool_id, tags, target=ROLE_OTHER, wrapped=False):
+    """A lane this session started as `target` and then read: its create_session call, then its get_session record. A brief
+    to it is judged by the start call, so a case on a brief's target uses this shape, not the record alone."""
+    return role_create_call("start-" + tool_id, tags, session=target) + role_target_call(tool_id, tags, target, wrapped)
 
 
 def stepdup_row(sid, status, tags):
@@ -1227,32 +1253,31 @@ ROLE_LINES = {
     "repo-empty-tags": role_call("g1", []),
     # lane-one-topic shapes. A lane is one topic: its cs-topic tag, beside one or more cs-step tags. An older
     # lane has no cs-topic, so its cs-step tags alone judge a brief. The create shapes read the start of the lane.
-    "step-topic-lane": role_target_call("t1", STEP_TOPIC_TAGS),
-    "step-old-lane": role_target_call("t1", STEP_OLD_TAGS),
-    "step-triage": role_target_call("t1", TRIAGE_TAGS),
-    "step-lane-then-triage": role_target_call("t1", STEP_TOPIC_TAGS) + role_target_call("t2", TRIAGE_TAGS),
+    "step-topic-lane": role_started_lane("t1", STEP_TOPIC_TAGS),
+    "step-old-lane": role_started_lane("t1", STEP_OLD_TAGS),
+    "step-line-colors-tag-icons": role_create_call("c1", STEP_TOPIC_TAGS, brief_step="colors-a", topic="colors"),
     "step-create-json": role_create_call("c1", STEP_TOPIC_TAGS),
     "step-create-text": role_create_call("c1", STEP_TOPIC_TAGS, plain=True),
     # A lane read, then the target's tags set after it: the record is stale until it is read again.
-    "step-topic-lane-retagged": role_target_call("t1", STEP_TOPIC_TAGS) + role_tag_call("t2", session=ROLE_OTHER),
-    "step-old-lane-retagged": role_target_call("t1", STEP_OLD_TAGS) + role_tag_call("t2", session=ROLE_OTHER),
+    "step-topic-lane-retagged": role_started_lane("t1", STEP_TOPIC_TAGS) + role_tag_call("t2", session=ROLE_OTHER),
+    # A lane known by its record alone, and one this session started on colors whose newer record is tagged icons.
+    "step-record-only": role_target_call("t1", STEP_TOPIC_TAGS) + LIST_NO_CARRIER,
+    "step-start-colors-record-icons": role_create_call("c1", STEP_COLORS_TAGS, session=ROLE_OTHER)
+                                      + role_target_call("t2", STEP_TOPIC_TAGS),
     # A create_session result that names the new id as {"session_id": ...}, not {"id": ...}.
     "step-create-session-id": role_create_call("c1", STEP_TOPIC_TAGS, key="session_id"),
-    # The lane-step-dup shapes: a brief that names a step needs a whole list read first (section 42900). Each is a
-    # lane-one-topic shape above with LIST_NO_CARRIER after its lines.
-    "step-topic-lane-listed": role_target_call("t1", STEP_TOPIC_TAGS) + LIST_NO_CARRIER,
+    # The lane-step-dup shapes: each is a lane-one-topic shape above with LIST_NO_CARRIER, a whole list read, after its lines.
+    "step-topic-lane-listed": role_started_lane("t1", STEP_TOPIC_TAGS) + LIST_NO_CARRIER,
     "step-create-json-listed": role_create_call("c1", STEP_TOPIC_TAGS) + LIST_NO_CARRIER,
     "step-create-text-listed": role_create_call("c1", STEP_TOPIC_TAGS, plain=True) + LIST_NO_CARRIER,
     "step-triage-listed": role_target_call("t1", TRIAGE_TAGS) + LIST_NO_CARRIER,
-    "step-lane-then-triage-listed": role_target_call("t1", STEP_TOPIC_TAGS) + role_target_call("t2", TRIAGE_TAGS)
-                                    + LIST_NO_CARRIER,
     "step-create-session-id-listed": role_create_call("c1", STEP_TOPIC_TAGS, key="session_id") + LIST_NO_CARRIER,
     # A create_session for a lane that names a step, with the whole list read and no session on the step.
     "lane-start-listed": LIST_NO_CARRIER,
     # A lane on topic colors: the marker variants below are judged against it.
-    "step-colors-lane": role_target_call("t1", STEP_COLORS_TAGS),
+    "step-colors-lane": role_started_lane("t1", STEP_COLORS_TAGS),
     # A lane's record read as another session's untrusted text: wrapped, so the reader must find the JSON inside it.
-    "step-topic-lane-wrapped": role_target_call("t1", STEP_TOPIC_TAGS, wrapped=True),
+    "step-topic-lane-wrapped": role_started_lane("t1", STEP_TOPIC_TAGS, wrapped=True),
     "archive-wrapped-triage": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_TRIAGE_TAGS, wrapped=True),
     # The real shape, the nonce on both tags. Each fail-closed shape below holds the lane's own record, so a reader
     # that wrongly accepts it refuses with the open pull request's reason, not the no-record one.

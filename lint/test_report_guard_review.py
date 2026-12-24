@@ -25,8 +25,8 @@ review record for its live head. Choices pinned here:
   finds merge/merge.py, and a claim with no record still blocks. The copied layout (cloud) is the same, with regular
   files: the check finds merge/merge.py through the checkout the global rules file names.
 
-A lane is a session whose own get_session record is tagged cs-build:lane or names a parent. A session with no
-such record is owner-facing, and is never read for this check.
+A lane is a session whose checkout is on a lane/ branch, with or without a parent id. No tag makes or unmakes one.
+A session on any other branch is never read for this check.
 
 Each case runs the Stop hook as a subprocess. A stand-in `gh` comes first on PATH: it answers the REST reads from
 a state file, and logs each call's argv. No live GitHub is reached. The Stop runner, the transcript records and the
@@ -293,6 +293,7 @@ class ReviewRecordTests(unittest.TestCase):
         subprocess.run(["git", "init", "-q", self.repo], check=True, capture_output=True)
         subprocess.run(["git", "-C", self.repo, "remote", "add", "origin",
                         "https://github.com/example-owner/example-repo.git"], check=True, capture_output=True)
+        trg.checkout_on(self.repo)
         write_fake_gh(self.gh_dir)
         self.assertIsNotNone(shutil.which("gh", path=self.gh_dir), "the stand-in gh is not on its own PATH")
         self.serve()
@@ -374,13 +375,16 @@ class ReviewRecordTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         return json.loads(run.stdout) if run.stdout.strip() else None
 
-    def lane_record(self, tags=("cs-build:lane",), parent=None):
-        """This session's own get_session record. A lane tag or a parent id marks a lane."""
-        ccr = {"id": LANE_ID, "tags": list(tags), "parent_session_id": parent}
+    def lane_record(self, tags=None, parent=None):
+        """This session's own get_session record. `tags` None leaves the field out. The record marks no lane: the
+        repo's lane/ branch does."""
+        ccr = {"id": LANE_ID, "parent_session_id": parent}
+        if tags is not None:
+            ccr["tags"] = list(tags)
         return CALLS.call("mcp__claude-code-remote__get_session", {"session_id": LANE_ID},
                           result=json.dumps({"ccr": ccr}))
 
-    def lane_turn(self, reply, tags=("cs-build:lane",), parent=None, landed=False):
+    def lane_turn(self, reply, tags=None, parent=None, landed=False):
         """One lane turn: its own record, the peer message that starts it, and the reply. A landed turn has a
         human message and a git commit before the reply."""
         own = self.lane_record(tags, parent)
@@ -544,12 +548,41 @@ class ReviewRecordTests(unittest.TestCase):
         # Catches: a quote scanner that reads the text between two apostrophes as quoted, and so hides the claim.
         self.assert_blocked(self.stop(self.lane_turn("OTHER: don't merge yet; round 2 PASS on PR #12. Won't re-run it.")))
 
-    def test_lane_pass_blocks_under_either_lane_mark(self):
-        # Catches: a lane recognised by its tag only, or by its parent only.
-        for label, marks in (("tag only", {"tags": ("cs-build:lane",), "parent": None}),
-                             ("parent only", {"tags": (), "parent": PARENT})):
-            with self.subTest(label):
-                self.assert_blocked(self.stop(self.lane_turn(CLAIM, **marks)))
+    def test_lane_pass_blocks_on_a_lane_branch_with_or_without_a_parent(self):
+        # Catches: the review check asking for a parent or a remote id before it takes a lane/ branch for a lane.
+        owner_started = [trg.human("do the task"), trg.assistant_text(report(CLAIM))]
+        for label, records, env_id in (("no parent", self.lane_turn(CLAIM), True),
+                                       ("a parent", self.lane_turn(CLAIM, parent=PARENT), True),
+                                       ("no remote session id", owner_started, False)):
+            with self.subTest(lane=label):
+                self.serve()
+                out = self.stop(records, env_id=env_id)
+                self.assert_reads_of(PR)
+                self.assert_blocked(out)
+
+    def test_one_branch_read_a_stop_and_none_when_no_check_asks(self):
+        # Catches: each check reading the branch for itself (two reads), or the read made at every Stop (one read in
+        # the quiet turn). GIT_TRACE writes one line a git process.
+        pick = trg.QuestionReachesPageTests.PICK
+        both = "\n".join(["> **Done** " + CLAIM, "> **Input Needed** " + pick[0]] + ["> " + line for line in pick[1:]]
+                         + ["> **Next** wait"])
+        for label, reply, reads in (("a PASS claim and an unsent pick", both, 1),
+                                    ("no claim and no question", report("OTHER: read the code."), 0)):
+            with self.subTest(turn=label):
+                self.serve()
+                trace = os.path.join(self.run_dir, "trace-%d" % reads)
+                records = [*self.lane_record(parent=PARENT), trg.human("do the task"), trg.assistant_text(reply)]
+                with mock.patch.dict(os.environ, {"GIT_TRACE": trace}):
+                    out = self.stop(records)
+                text = ""
+                if os.path.exists(trace):
+                    with open(trace, encoding="utf-8", errors="replace") as handle:
+                        text = handle.read()
+                got = len(re.findall(r"built-in: git symbolic-ref -q --short HEAD\s*$", text, re.M))
+                self.assertEqual(got, reads, "branch reads in the Stop: %r" % (out,))
+                if reads:
+                    self.assertIn("Lane pick guard", out.get("reason", ""), "scope: the pick check did not ask")
+                    self.assert_reads_of(PR)
 
     def test_landed_lane_pass_without_a_record_blocks(self):
         # Catches: the check run on unlanded turns only, so a commit in the turn lets the claim through.
@@ -646,9 +679,9 @@ class ReviewRecordTests(unittest.TestCase):
         self.assertIn("UNKNOWN", (out or {}).get("systemMessage", ""), out)
 
     def test_exception_in_the_lane_check_emits_unknown_not_silence(self):
-        # Catches: an exception in the lane check, from the override import or the own-lane read, ending the check
+        # Catches: an exception in the lane check, from the import of its branch reader, ending the check
         # with no word. The claim is not blocked, and the reply says the check read unknown.
-        for label, module in (("override import", "override"), ("own-lane read", "own_session")):
+        for label, module in (("lane branch read", "guard_merge"),):
             with self.subTest(label):
                 self.serve()
                 out = self.stop(self.lane_turn(CLAIM), block=(module,))
@@ -780,6 +813,7 @@ class ReviewRecordTests(unittest.TestCase):
             self.assertNotEqual(git_tree, [commits[live]["tree"]], "fixture: the edited merge has git's clean merge tree")
         else:
             self.assertEqual(git_tree, [commits[live]["tree"]], "fixture: git's merge of old and main is not the live merge's tree")
+        self.git_in_repo("symbolic-ref", "HEAD", "refs/heads/" + trg.LANE_BRANCH)  # the session stays on its lane branch
         return {"old": old, "main": main, "live": live, "commits": commits, "compares": {f"{main}...main": "ahead"}}
 
     def serve_merge(self, merged):
@@ -813,16 +847,17 @@ class ReviewRecordTests(unittest.TestCase):
 
     def test_non_lane_pass_claim_is_not_read_or_blocked(self):
         # Catches: an owner-facing session read for the review check, or refused for a claim it does not own.
+        trg.checkout_on(self.repo, "main")
         with self.subTest("owner-facing, no session id"):
             out = self.stop([trg.human("do the task"), trg.assistant_text(report(CLAIM))], env_id=False)
             self.assertIsNone(out, out)
             self.assertEqual(self.gh_calls(), [])
-        with self.subTest("own record tagged coordinator, no parent"):
-            records = [*self.lane_record(tags=("coordinator",), parent=None), trg.human("do the task"),
+        with self.subTest("on main, a record with the old lane tag and a parent"):
+            records = [*self.lane_record(tags=("cs-build:lane",), parent=PARENT), trg.human("do the task"),
                        trg.assistant_text(report(CLAIM))]
             out = self.stop(records)
+            self.assertEqual(self.gh_calls(), [], "a session off a lane/ branch was read as a lane")
             self.assertIsNone(out, out)
-            self.assertEqual(self.gh_calls(), [])
 
     def test_lane_without_a_review_pass_claim_makes_no_read(self):
         # Catches: a reply with no review claim read for the check, or a test's verdict read as a review claim.

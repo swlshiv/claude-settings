@@ -116,9 +116,8 @@ Unmeasured: whether the Mac build has the same values; whether a scheduled-task 
 - One convention, plain text, so any harness can carry it. First line of a mailbox message:
   `Msg <id> from <addr> to <addr> kind request|inform|reply re <id or -> try <n>`. The addresses are set
   out under Design. Id: 12 lowercase hex characters (`secrets.token_hex(6)` in `hooks/mail.py`).
-  If a doorbell is built (open), its cloud `send_message` target is picked by all of its tags, in the forms of
-  skills/project-ops/templates/operating-model.md (`cs-repo:<owner>/<name>` plus `cs-build:<tier>` or
-  `cs-step:<step id>`).
+  If a doorbell is built (open), its cloud `send_message` target is the id its lease names
+  (`lease show <hat>`, or `lease show step-<step id>` for a lane).
 - `try` counts push attempts inside one `mail send`. A push race keeps the id and raises `try` by one.
   A new `mail send` is a new message with a new id. A `SendMessage` resend keeps the request id and raises
   `try` by one, so the peer guard's 30 s same-text check does not drop it. The mailbox does not pass
