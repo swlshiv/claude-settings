@@ -1665,8 +1665,8 @@ def landed_sweep():
 @outside_hook_reads
 def run_safe_sweep(root):
     """The one safe janitor sweep, run in this process on `root`: janitor/sweep.py sweep_repo in "fast" mode with confirm on and attended off. Fast
-    mode judges worktrees only, with no fetch, and reaps only a clean, idle tree already in the default branch that no lock holds, so it asks
-    nothing. A tree its caller's own agent lock holds is kept too (own_lock_rule=False turns off the sweep's own-lock reap), since this process
+    mode judges worktrees only, with no fetch, and reaps only a clean, idle tree that no lock holds: one already in the default branch, or an agent
+    tree idle 4 hours whose HEAD one live `ls-remote` proves pushed. It asks nothing. A tree its caller's own agent lock holds is kept too (own_lock_rule=False turns off the sweep's own-lock reap), since this process
     still reads it.
     Both triggers call it, so the sweep has one home: the lane lint's full disk floor (refuse_full_disk) and the confirm that just merged
     (confirm). Cost (decision machine-load-brake, rule outcomes-mechanize-rules): one sweep per successful merge and one per floor hit. It starts
