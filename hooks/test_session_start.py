@@ -35,6 +35,7 @@ import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is
 sys.path.insert(0, os.path.join(HERE, "..", "janitor"))
 import sweep  # noqa: E402  the home of the agent worktree name test (janitor/sweep.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
+import children  # noqa: E402  the one reader of the child list and of the repos a lane merges in (lint/children.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
 import lease  # noqa: E402  the hat lease records and the hats they name (hooks/lease.py)
 import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
@@ -162,6 +163,14 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             self.skipTest("this account cannot create a symlink: %s" % error)
         return link
 
+    def python_shim(self):
+        """A folder whose `python3` logs one line per start and runs the real interpreter. Returns the folder and the log path."""
+        folder = os.path.join(self.root, "shim")
+        log = os.path.join(self.root, "python-starts.log")
+        self.put(os.path.join(folder, "python3"), "#!/bin/sh\necho x >> '%s'\nexec '%s' \"$@\"\n" % (log, sys.executable))
+        os.chmod(os.path.join(folder, "python3"), 0o755)
+        return folder, log
+
     def add_agent_worktrees(self, count, name="agent-s%03d"):
         for _ in range(count):
             self.made += 1
@@ -243,7 +252,7 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             env["CLAUDE_CODE_REMOTE"] = remote
         if remote_session_id is not None:
             env["CLAUDE_CODE_REMOTE_SESSION_ID"] = remote_session_id
-        return sh_argv(path_dir, HOOK), env, payload, where
+        return sh_argv(path_dir, getattr(self, "hook", HOOK)), env, payload, where
 
     def run_hook(self, remote=None, fetch_timeout="30", session_cwd=None, source=None, compact=False,
                  remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION, agent_id=None):
@@ -670,7 +679,7 @@ class SessionStartAgentCompactTests(SessionStartAgentWorktreeNoticeTests):
 
 
 class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
-    """A cloud session in the lane merge repo that is not on a `lane/` branch gets one line on how it becomes a lane that merges its own work
+    """A cloud session in a repo a lane merges in (lint/children.py merge_repos) that is not on a `lane/` branch gets one line on how it becomes a lane that merges its own work
     (owner, 22:48 CST Dec 23, 2026, relayed: "Have part of the cloud sessions purview be mechanizing this"). A session the owner opens starts on another branch."""
 
     # The 51-worktree case builds 51 worktrees; this class does not repeat it.
@@ -688,6 +697,127 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         lines = self.run_hook(**run)
         self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
         return [line for line in lines if line.startswith(self.MARK)]
+
+    # Made-up repos: one of the owner's org, one of another owner. Sorted by name, as the list is.
+    CHILD = "swlshiv/made-up-child"
+    STRANGER = "someone/made-up-child"
+
+    def listed_clone(self):
+        """A claude-settings clone holding this checkout's hooks/ and lint/ and a made-up child list. The config's CLAUDE.md points
+        at it and the run's hook is its copy, so the clone beside the hook and the pointer clone are the same. Returns the list's path."""
+        self.point_at(folders=("hooks", "lint"))
+        clone = os.path.join(self.root, "pointer")
+        self.hook = os.path.join(clone, "hooks", "session_start.sh")
+        path = os.path.join(clone, "docs", "children.txt")
+        rows = sorted((self.CHILD, self.STRANGER) + children.OWN_OUTSIDE_ORG)
+        self.put(path, "".join("%s 2026-01-02\n" % name for name in rows))
+        return path
+
+    def move_origin(self, name):
+        if vcs(self.primary, "remote").stdout.split():
+            vcs(self.primary, "remote", "remove", "origin")
+        if not os.path.isdir(os.path.join(self.root, *name.split("/"))):
+            self.origin_at(name)
+        else:
+            vcs(self.primary, "remote", "add", "origin", os.path.join(self.root, *name.split("/")).replace("\\", "/"))
+
+    def test_the_route_prints_once_in_each_listed_repo_of_the_owner(self):
+        listed = sorted(children.merge_repos(self.listed_clone()) - {children.SELF.casefold()})
+        self.assertIn(self.CHILD, listed, "scope: the made-up child is not a merge repo of the fixture list")
+        self.assertNotIn(self.STRANGER, listed, "scope: another owner's repo is a merge repo of the fixture list")
+        for name in listed + ["SwlShiv/Made-Up-Child"]:
+            with self.subTest(origin=name):
+                self.move_origin(name)
+                self.assertEqual(len(self.route_lines(remote="true")), 1, "no single route line in a listed repo of the owner")
+
+    def test_no_route_in_an_unlisted_repo_or_a_listed_one_of_another_owner(self):
+        self.listed_clone()
+        self.move_origin(self.CHILD)
+        self.assertEqual(len(self.route_lines(remote="true")), 1, "control: no route in the listed repo of the owner")
+        for cause, name in (("not in the list", "swlshiv/made-up-unlisted"), ("another owner's", self.STRANGER)):
+            with self.subTest(cause):
+                self.move_origin(name)
+                self.assertEqual(self.route_lines(remote="true"), [], "a route in a repo that is %s" % cause)
+
+    def test_no_route_in_a_listed_repo_locally_or_on_a_lane_branch(self):
+        self.listed_clone()
+        self.move_origin(self.CHILD)
+        self.assertEqual(len(self.route_lines(remote="true")), 1, "control: no route in the listed repo of the owner")
+        with self.subTest("local"):
+            self.assertEqual(self.route_lines(), [])
+            self.assertEqual(self.route_lines(remote_session_id="cse_abc"), [])
+        with self.subTest("lane branch"):
+            vcs(self.primary, "switch", "-q", "-c", "lane/some-step")
+            self.assertEqual(self.route_lines(remote="true"), [])
+
+    def test_a_list_that_cannot_be_read_leaves_another_repo_with_no_route(self):
+        path = self.listed_clone()
+        self.move_origin(self.CHILD)
+        self.assertEqual(len(self.route_lines(remote="true")), 1, "control: no route with a readable list")
+        for cause, break_it in (("unparsable", lambda: self.put(path, "not a list line\n")), ("missing", lambda: os.remove(path))):
+            with self.subTest(cause):
+                break_it()
+                self.assertEqual(self.route_lines(remote="true"), [], "a route with a list that is %s" % cause)
+
+    def route_cost(self, **run):
+        """The number of python starts of one hook run, and its route lines."""
+        open(self.python_log, "w").close()
+        found = self.route_lines(path_dir=self.python_folder, **run)
+        return len(log_lines(self.python_log)), found
+
+    def counted_clone(self, origin):
+        path = self.listed_clone()
+        self.move_origin(origin)
+        self.python_folder, self.python_log = self.python_shim()
+        self.run_hook()  # the first start may do one-time work
+        return path
+
+    def test_claude_settings_keeps_its_route_with_no_list_and_no_added_python_start(self):
+        os.remove(self.counted_clone("swlshiv/claude-settings.git"))
+        off, found = self.route_cost(remote="true")
+        self.assertEqual(len(found), 1, "claude-settings lost its route with no child list")
+        vcs(self.primary, "switch", "-q", "-c", "lane/some-step")
+        on, _ = self.route_cost(remote="true")
+        self.assertGreater(on, 0, "control: the shim counted no python start")
+        self.assertEqual(off, on, "the claude-settings route started python")
+
+    def test_the_route_of_another_repo_costs_at_most_one_python_start(self):
+        self.counted_clone(self.CHILD)
+        for name, routes in ((self.CHILD, 1), ("swlshiv/made-up-unlisted", 0)):
+            with self.subTest(origin=name):
+                self.move_origin(name)
+                vcs(self.primary, "switch", "-q", "main")
+                local_off, _ = self.route_cost()
+                cloud_off, found = self.route_cost(remote="true")
+                vcs(self.primary, "switch", "-q", "-C", "lane/some-step")
+                local_on, _ = self.route_cost()
+                cloud_on, _ = self.route_cost(remote="true")
+                self.assertEqual(len(found), routes, "scope: the counted start prints %d route lines" % routes)
+                self.assertGreater(local_on, 0, "control: the shim counted no python start")
+                self.assertLessEqual(cloud_off - cloud_on, 1, "a cloud start off a lane branch added more than one python start")
+                self.assertEqual((local_off, cloud_on), (local_on, local_on), "a local or lane-branch start added a python start")
+
+    def test_the_route_opens_the_draft_with_a_typed_boolean_and_a_session_line(self):
+        self.origin_at("swlshiv/claude-settings.git")
+        found = self.route_lines(remote="true")
+        self.assertEqual(len(found), 1, "scope: expected one route line, found %r" % found)
+        for text in ("`gh api`", "-F draft=true", "`Session: <url>`"):
+            with self.subTest(text=text):
+                self.assertIn(text, found[0], "the route does not say %s" % text)
+        self.assertNotRegex(found[0], self.OWN_HEAD_ONLY, "claude-settings lanes may merge any pull request")
+
+    def test_outside_claude_settings_the_route_limits_the_merge_to_the_step_branch(self):
+        self.listed_clone()
+        self.move_origin(self.CHILD)
+        found = self.route_lines(remote="true")
+        self.assertEqual(len(found), 1, "no single route line in a listed repo of the owner")
+        self.assertRegex(found[0], self.OWN_HEAD_ONLY, "the route does not limit the merge to the step branch's pull request")
+        for text in ("-F draft=true", "`Session: <url>`"):
+            with self.subTest(text=text):
+                self.assertIn(text, found[0], "the route does not say %s" % text)
+
+    # "merges only the pull request whose head is its own step branch, from a checkout on that branch"
+    OWN_HEAD_ONLY = re.compile(r"only the (?:PR|pull request) whose head[^.]*step branch[^.]*checkout[^.]*branch")
 
     def test_a_cloud_session_off_a_lane_branch_gets_the_route_once(self):
         self.origin_at("swlshiv/claude-settings.git")
@@ -1318,11 +1448,8 @@ class SessionStartHeldHatTests(LeaseOriginMixin, SessionStartAgentWorktreeNotice
     def test_the_take_line_adds_one_git_read_and_no_python_start_to_a_resumed_start(self):
         self.put_leases({"coordinator": lease_text("coordinator", SESSION, "coordinator")})
         # Git starts come from git's own trace: on Windows the hook's python runs git.exe, which a PATH shim never sees.
-        folder = os.path.join(self.root, "shim")
+        folder, log = self.python_shim()
         git_log = os.path.join(self.root, GIT_TRACE_LOG)
-        log = os.path.join(self.root, "python-starts.log")
-        self.put(os.path.join(folder, "python3"), "#!/bin/sh\necho x >> '%s'\nexec '%s' \"$@\"\n" % (log, sys.executable))
-        os.chmod(os.path.join(folder, "python3"), 0o755)
 
         def starts(source, session_id=SESSION):
             for path in (log, git_log):
