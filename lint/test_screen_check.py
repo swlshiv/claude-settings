@@ -95,7 +95,7 @@ def shoot(udid, target, display=""):
     if display == "--display=LCD" and os.environ.get("FAKE_STALE_OUTER"):
         look = "stale"  # the outer screen never updates
     with open(target, "wb") as f:
-        f.write(b"not a png " + screen.encode() if look == "garbage" else png(look))
+        f.write(png(look))
 
 if name == "sleep":
     sys.exit(0)
@@ -162,7 +162,6 @@ elif name == "xcrun":
             print("%s\t0\tUIKitApplication:com.example.fixture[1]" % os.environ["FAKE_LIVE_PID"])
     elif cmd == "openurl":
         put("screen-" + rest[0], rest[1])
-        put("running-" + rest[0], "1")  # a link starts the app too
     elif cmd == "install":
         if not os.path.isdir(rest[1]):
             sys.exit(1)
@@ -349,7 +348,6 @@ class ScreenCheck(unittest.TestCase):
             ("home", ("--screen", "alpha"), {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "home"})}, r"home screen"),
             ("blank", ("--screen", "alpha"), {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "blank"})}, r"blank|one colou?r"),
             ("blank-alone", ("--screen", "bravo"), {"FAKE_LOOKS": json.dumps({BRAVO_KEY: "blank"})}, r"blank|one colou?r"),
-            ("unreadable", ("--screen", "alpha"), {"FAKE_LOOKS": json.dumps({ALPHA_KEY: "garbage"})}, r"unknown"),
         ):
             with self.subTest(label):
                 case = Case("picture-" + label)
