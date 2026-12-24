@@ -1264,7 +1264,7 @@ def gh_login_hit(data) -> str:
 WHY_YOURS_LINE = re.compile(r"^\s*Why yours:[ \t]*\S", re.I | re.M)
 WHY_YOURS_LABEL = re.compile(r"^[ \t]*Why yours\b", re.I | re.M)
 TASK_REASON = ("A task is yours to hand over only when no session can do it. If the cloud refused the "
-               "act, ask a session on the owner's computer first, by message or in your report to the "
+               "act, ask a session on the owner's computer first, by `mail send` or in your report to the "
                "session that started you. Then add a line to context that starts \"Why yours: "
                "<the check that showed no session could do it>\".")
 
