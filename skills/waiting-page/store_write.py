@@ -19,10 +19,14 @@ per batch, after the lease check and before the push loop, never on a captured m
 `designs` or `options` leaves on an item names `file` and `commit`, a full id that an origin ref holds with the file in it.
 The picture check reads each mockup at that commit. An unreadable transcript, and a picture check that cannot run,
 allow the write and print a note.
+Before the review, a batch that writes a question is applied to the branch tip with no push (batch_commit), so a refusal
+the tip already shows makes no model call and spends no grant.
 The last of them is the item-question review (review_questions): the question reviewer's one model call on the items the
 batch writes a question on, never the reply review. A judge that fails refuses the question with the judge alert, unless
 its text holds an `Unvetted:` line. An owner override of the rule lifts one refusal. The call can take most of a command
-hook's time limit, so the caller gives the command a longer shell timeout.
+hook's time limit, so the caller gives the command a longer shell timeout. A one-act grant that lifted a refusal is
+given back when the write is then refused (a push that fails or loses, or a doc another writer changed), so it lifts the
+next try within its own window.
 
 A capture adds the codes store-branch, sender, address and body, and its commit message holds a `Mail: <id>` line.
 When the mail is in neither mail/ nor done/ (the page took it back), the take calls uncapture(), which takes that record
@@ -48,6 +52,7 @@ at most one fetch of origin's branches for the batch, and one node and Chromium 
 that is removed.
 A batch that writes a question also costs the search of the repo's ruling records, which starts git, and at most one model
 call (one `claude` process), once however often the push is retried, with its guard.log line. A refusal or a lift adds one.
+It also costs, before the call, one more fetch, the doc reads, the node start and a commit that no ref holds.
 """
 import argparse
 import json
@@ -375,15 +380,22 @@ def judge_questions(top, branch, read_tip, writes, started):
     if why:
         note("page-item-design", why)
     check_pictures(list(zip(pictured, read_mockups(top, pictured))))
-    review_questions(top, pairs, started)  # last: a code check refuses with no model call
+
+    def dry_run(tip):
+        batch_commit(top, branch, read_tip, writes, tip)  # no ref holds the commit, and write_store pushes nothing
+
+    # last: a code check, and a refusal the branch tip already shows, come with no model call and spend no grant
+    review_questions(top, pairs, started, lambda: write_store(top, branch, dry_run))
 
 
-def review_questions(top, pairs, started):
+def review_questions(top, pairs, started, preflight):
     """The item-question review on the (op, write) item `pairs`, by the hook's own review, with no reply. A batch with
-    no question makes no call. A failed judge's alert is printed whether the write is then refused or not."""
+    no question makes no call; one with a question runs `preflight` first. A failed judge's alert is printed whether the
+    write is then refused or not."""
     judged = question_form.judged_item_writes(pairs, top)
     if not judged:
         return
+    preflight()
     import call_judge
     import decision_watch
     session = os.environ.get(lease.LOCAL_ENV)
@@ -473,7 +485,7 @@ def read_mockups(top, items):
 
 def check_pictures(pictured):
     """Run the page's picture check once per (item, mockups), on a copy of page.html whose designData holds them."""
-    for item, mockups in pictured:
+    for index, (item, mockups) in enumerate(pictured):
         try:
             with open(os.path.join(HERE, "page.html"), encoding="utf-8", newline="") as handle:
                 page = handle.read()
@@ -489,8 +501,10 @@ def check_pictures(pictured):
             code, text = 3, "%s: %s" % (type(err).__name__, err)
         if code == 1:
             raise Refused("page-item-design", "item %s: %s (decision page-item-design)" % (item["id"], text))
+        left = len(pictured) - index - 1 if code == page_check.CHECK_HUNG else 0  # a hung run ends the batch's checks
         if code != 0:
-            note("page-item-design", "item %s: %s" % (item["id"], text))
+            unchecked = ", %d item(s) after it not checked" % left if left else ""
+            note("page-item-design", "item %s: %s%s" % (item["id"], text, unchecked))
         if code == page_check.CHECK_HUNG:
             return
 
@@ -736,7 +750,11 @@ def main(argv):
             judge(write, top)
         check_lease(top)
         judge_questions(top, args.branch, args.tip, writes, started)
-        new = write_store(top, args.branch, lambda tip: batch_commit(top, args.branch, args.tip, writes, tip))
+        try:
+            new = write_store(top, args.branch, lambda tip: batch_commit(top, args.branch, args.tip, writes, tip))
+        except Refused:
+            override.give_back()  # the write did not land, so the grant its review spent lifts the next try
+            raise
     except Refused as refused:
         print("refused: %s\n%s" % (refused.code, refused.detail))
         return 1
