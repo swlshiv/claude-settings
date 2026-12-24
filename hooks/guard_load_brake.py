@@ -1,7 +1,7 @@
 """The guard's load brake family: the machine-load brake and the audit's disk cleanup.
 
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the start-call brake
-(load_hit), the running-agent and lane-session brakes, the background-lint brake, the load readings, and the cleanup
+(load_hit), the running-agent brake, the background-lint brake, the load readings, and the cleanup
 form that the owed compaction audit lets through while a full disk refuses the audit spawn.
 Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
 here; guard.py's header lists the earlier ones.
@@ -26,7 +26,6 @@ from guard_handoff import AUDIT_SPAWN_PASSED
 from guard_rule9 import SESSION_TOOL, SPAWN_TOOLS
 from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit, queue_required_hits
 from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
-from shared_names import LANE_TAG
 
 
 # THE MACHINE-LOAD BRAKE (decision machine-load-brake). A start call (a call that starts a lane or an agent) reads the machine's load once. Memory in
@@ -271,7 +270,7 @@ def cpu_limit(platform=None, mode=None):
 
 
 def cpu_full_limit(platform=None, mode=None):
-    """The reading at which a running agent's or a lane's shell and file writes stop, for `platform` (this machine's when none is
+    """The reading at which a running agent's shell and file writes stop, for `platform` (this machine's when none is
     given) and `mode` (as cpu_limit): the same unit as cpu_limit. None when that platform has no Full row, or a win32 row above 1."""
     return _mode_limit(CPU_FULL_LIMIT_BASE, platform, mode)
 
@@ -680,8 +679,7 @@ def load_hit(tool: str, tool_input) -> tuple:
 # A RUNNING AGENT (decision machine-load-brake, "Running agents"). An agent's own call that can fill a disk (a shell or
 # a file write) reads the load once, inside this hook that already runs for the call. Full refuses it, so an agent
 # stops even while its orchestrator waits on the owner. Busy lets it run. The orchestrator's own calls read nothing,
-# so the session that frees the disk is never braked by the full disk. A lane session (a session whose own record
-# carries the lane tag, lane_session_hit) is braked the same way on its own calls, since it is a lane too.
+# so the session that frees the disk is never braked by the full disk.
 RUNNING_AGENT_TOOLS = ("Bash", "PowerShell") + WRITE_TOOLS
 LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you changed files, first keep your work: one Bash call of only "
                            "`git add <paths> && git commit -m '<message>'` passes (in another folder, `git -C <dir>` on each). Then end your turn and report the reading "
@@ -738,7 +736,7 @@ def last_commit_call(tool: str, tool_input) -> bool:
 
 def running_agent_hit(payload, tool: str) -> tuple:
     """(rule reason, matched) when an agent's disk-filling call meets a full machine, else ("", ""). One read
-    per such call; none for the orchestrator or a lane session (lane_session_hit judges that), and none for a
+    per such call; none for the orchestrator, and none for a
     start call, which load_hit reads. The agent's last commit passes (last_commit_call)."""
     agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
     if is_cloud() or tool not in RUNNING_AGENT_TOOLS or not isinstance(agent_id, str) or not AGENT_ID.match(agent_id):
@@ -755,40 +753,9 @@ def running_agent_hit(payload, tool: str) -> tuple:
     return LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)
 
 
-LOAD_SESSION_FULL_REASON = ("the machine is full (%s). You are a lane: end your turn now and send this "
-                            "reading to your parent with send_message to @parent, which frees space or waits for the "
-                            "load to drop. " + LOAD_LANE_CITE)
-
-
-def lane_session_hit(payload, tool: str) -> tuple:
-    """(rule reason, matched) when a lane session's own disk-filling call meets a full machine, else ("", "").
-    A call with an agent_id is an agent's (running_agent_hit). The load is read once; the transcript is read only
-    at full, and an unread record or any error counts as no lane."""
-    if not isinstance(payload, dict) or is_cloud() or tool not in RUNNING_AGENT_TOOLS or payload.get("agent_id"):
-        return "", ""
-    try:  # fails closed: an unimportable override or an unread id is no lane, so the later checks still run
-        import override
-        own_id = override.remote_session_id()
-        if own_id is None:
-            return "", ""
-        reading = read_load()
-        full = load_full(reading) + cpu_full(reading)
-        transcript = payload.get("transcript_path")
-        if not full or not isinstance(transcript, str) or not transcript:
-            return "", ""
-        import own_session
-        tags, tagged_after, _parent = own_session.own_session_read(transcript, own_id)
-        names = [t.strip().casefold() for t in tags if isinstance(t, str)] if isinstance(tags, list) else []
-        if tagged_after or LANE_TAG not in names or any(n.startswith("cs-build:") and n != LANE_TAG for n in names):
-            return "", ""
-    except Exception:
-        return "", ""
-    return LOAD_SESSION_FULL_REASON % ", ".join(full), ", ".join(full)
-
-
 def cpu_full(reading) -> list:
     """The CPU reading as text when it is at or over the Full limit, else []. A start call's Full (load_full) leaves the CPU out:
-    the CPU Full limit stops a running agent's or a lane's shell and file writes only (owner, 22:05 CST Dec 6 2026).
+    the CPU Full limit stops a running agent's shell and file writes only (owner, 22:05 CST Dec 6 2026).
     An unread or malformed reading counts as normal."""
     if not isinstance(reading, dict):
         return []
