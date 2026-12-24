@@ -22,13 +22,13 @@ Slice 7, the archive guard: `archive_hit` already judges a record with no `tags`
 
 ## Closed and left
 
-Closed: the tag reads of start calls. `is_lane_create_session` reads the brief marker only. `created_sessions` holds (step, repo, Topic) per start, from the brief line and `source_url`. `step_dup_hit`, `brief_hit` and `topic_hit` read no tag. `lane_repo_tag_hit` and rule `lane-repo-tag` are removed. `lane-start-settings` checks that `source_url` is present.
+Closed: the tag reads of start calls. `is_lane_create_session` reads the brief marker only. `created_sessions` holds (step, repo, Topic) per start, from the brief line and `source_url`. `step_dup_hit`, `brief_hit` and `topic_hit` read no tag. `lane_repo_tag_hit` and rule `lane-repo-tag` are removed. `lane-start-settings` checks that `source_url` is present. The Stop report guard (`lint/report_guard.py`) reads no tag: a session is a lane when its checkout is on a `lane/` branch, and its parent id comes from its own `get_session` record.
 
 Left, still read as tags:
 - `archive_hit`: the tagged record path (`_archive_tags`, `ARCHIVE_TAGS_REASON`), which also reads an older tagged lane record of the same target.
 - `_scan` in `hooks/own_session.py`: a session's own record takes the tags of the create call that started it, when that call names its id. Sessions started before this change keep these tags in their transcripts, so both forms stay read here until this is removed.
 - `target_roster_hit` and `_sessions_seen`: the `cs-repo` tags of list and get rows, and of the sender's own record.
-- `lint/report_guard.py` and `hooks/guard_load_brake.py`: `LANE_TAG` and the consultant tag.
+- `hooks/guard_load_brake.py`: `LANE_TAG` and the consultant tag.
 - `merge --idle-lanes` and `skills/roadmap/build.py`: parked by ruling `own-live-file-park-and-stop-line`.
 - Writers: `bin/lane-start` prints tags; `lane_start_tags` builds them.
 - Names: the tag constants in `hooks/shared_names.py`, and the tests that pin them.
