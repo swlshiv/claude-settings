@@ -400,6 +400,7 @@ class CloudQueueHost(unittest.TestCase):
         self.closed = ()  # the numbers whose pull request reads closed
         self.bases = {}  # number -> base of a pull request that is not on main
         self.drops = False  # True: a removal event follows the PUT, and the queue branch stays, as when its deletion lags
+        self.forgets = 0  # how many of its newest events each read after the PUT misses, as a stale read does
         self.leaves = False  # True: the queue branch of the pull request is gone once the PUT is sent
         self.merges = False  # True: the queue has merged the pull request by the read-back
         self.fail_after_put, self.build_window = False, tm.QUEUE_RULE["parameters"]["max_entries_to_build"]
@@ -421,6 +422,8 @@ class CloudQueueHost(unittest.TestCase):
                 self.queued[7] = self.head
                 if self.event_on_join:
                     self.events.append((900, 7, "added_to_merge_queue"))
+            if self.forgets:
+                del self.events[-self.forgets:]
             if self.drops:
                 self.events.append((902, 7, "removed_from_merge_queue"))
             self.merged = self.merges
@@ -588,6 +591,19 @@ class CloudQueueHost(unittest.TestCase):
                 ok, why = self.enqueue()
                 self.assertIs(ok, False, "a queue branch that may be left over reads as an entry")
                 self.assertIn("UNKNOWN", why, "a pull request with a queue branch is reported as a refusal: %r" % why)
+                self.assertEqual(self.failed, [], "its claim was reverted")
+
+    def test_a_stale_event_read_after_the_call_proves_nothing(self):
+        # A read that misses the newest events ends at an older one, which differs from the one before the call and is no newer.
+        add, removal = "added_to_merge_queue", "removed_from_merge_queue"
+        past = [(2, 7, add), (3, 7, removal), (4, 7, add), (5, 7, removal)]
+        for state, script in (("it ends at an old add", {"arms": False, "forgets": 1}), ("it ends at an old removal, after a moved head", {"moves": True, "forgets": 2})):
+            with self.subTest(state):
+                self.setUp()
+                vars(self).update(script, events=list(past))
+                ok, why = self.enqueue()
+                self.assertIs(ok, False, "an old add reads as this call's join")
+                self.assertIn("UNKNOWN", why, "an old removal reads as a proof that nothing is queued: %r" % why)
                 self.assertEqual(self.failed, [], "its claim was reverted")
 
     def test_a_new_queue_branch_is_a_success_while_its_added_event_lags(self):

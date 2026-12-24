@@ -1400,10 +1400,13 @@ class Host:
                 raise unknown(f"{why} An earlier call may still stand.")
             return False, why
 
+        def newer(s):  # its newest queue event came after the read before the call: by id, since a stale read can end at an older event
+            return bool(s["event"]) and (not old or s["event"][0] > old[0])
+
         def queued(s):  # an add from before the call proves no join: the removal that ended it can lag
-            if s["event"] != old:
+            if newer(s):
                 return added(s)
-            return s["branch"] and (added(s) or not old or not before["branch"])  # a removal is newest and the branch is no newer: its deletion may lag
+            return s["branch"] and (added(before) or not old or not before["branch"])  # a removal is newest and the branch is no newer: its deletion may lag
 
         accepted, lost, answer = write("PUT", once=True)
         now = state(answer)
@@ -1416,7 +1419,7 @@ class Host:
             moved = f"the head moved from {sha[:9]} to {now['head'][:9]} during the call, and this run did not prove the new head."
             undone, _, undo = write("DELETE")
             left = state(f"{answer} {undo}")
-            removed = left["event"] is not None and left["event"] != old and not added(left) and not stood  # queued before the call: a late removal of that entry looks the same
+            removed = newer(left) and not added(left) and not stood  # queued before the call: a late removal of that entry looks the same
             if undone and removed and not (left["armed"] or left["branch"] or left["merged"]):
                 return False, f"{moved} The call was taken back: it is not armed, and a new event shows it left the queue."
             raise unknown(f"{moved} The call may still stand. {answer} {undo}")
