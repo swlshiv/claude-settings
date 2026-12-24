@@ -753,7 +753,9 @@ def as_artifact_data(name, inp):
         ops = inp.get("ops" if verb == "write" else "files")
         ops = ops if isinstance(ops, list) else []
         shaped["action"] = "batch"
-        shaped["writes"] = [dict({k: v for k, v in op.items() if k != "path"}, **_split_path(op.get("path")))
+        # the server takes a db_write_files document from its file, so an inline `data` there is never judged in its place
+        dropped = ("path",) if verb == "write" else ("path", "data")
+        shaped["writes"] = [dict({k: v for k, v in op.items() if k not in dropped}, **_split_path(op.get("path")))
                             for op in ops if isinstance(op, dict)]
         for write in shaped["writes"]:
             if write.get("op") == "merge":  # the server's merge writes fields as an update does: readers know update

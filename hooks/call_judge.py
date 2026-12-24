@@ -314,6 +314,10 @@ ASK_UNREAD = (
     "this session has not read ask %s, so the owner's words there are unknown. Run ArtifactData get on collection "
     "`asks` with each doc_id named and no out_dir, then send this write again. Never write `text`: it is the owner's."
 )
+UNREAD_FILE = (
+    "no document can be read from %s, so the write cannot be judged. Make each file_path name a readable file that "
+    "holds one JSON object, then send the write again."
+)
 # The ArtifactData actions that write an item. Any other action exits before a heavy import.
 PAGE_WRITE_ACTIONS = ("set", "update", "str_replace", "batch")
 
@@ -851,6 +855,15 @@ def _artifact_data(tool, args):
     return _transcript.as_artifact_data(tool, args)
 
 
+def _unread_files(args, cwd):
+    """The `file_path` of each write of a db_write_files call whose document does not read as a JSON object. Every check
+    reads such a document from the file, so one that does not read would pass them all."""
+    import question_form
+    return [str(w.get("file_path")) for w in args.get("writes") or []
+            if w.get("op") != "delete" and w.get("collection") in ("items", "asks")
+            and not isinstance(question_form._write_data(w, cwd), dict)]
+
+
 def _box_route_refusal(payload):
     """lint/report_guard.py box_problem for this box, or "" (step question-reaches-writer). A transcript that cannot be
     read or judged passes: the model judge below still reviews the question."""
@@ -929,6 +942,10 @@ def main():
         elif tool == DATA_TOOL:
             if args.get("action") not in PAGE_WRITE_ACTIONS or not writes_an_item(args):
                 return 0
+            if payload.get("tool_name") == shared_names.CLAUDE_ARTIFACTS_DB + "write_files":
+                unread_files = _unread_files(args, payload.get("cwd") or "")
+                if unread_files:
+                    return refuse(payload, tool, args, QUESTION_RULE, UNREAD_FILE % ", ".join(unread_files))
             import question_form
             import override  # the writer's record id, as guard.py reads it; the payload's id is a local UUID
             hit, writes = question_form.page_item_hit(args, payload.get("cwd") or "", override.remote_session_id())
