@@ -548,7 +548,7 @@ class ReviewRecordTests(unittest.TestCase):
         # Catches: a quote scanner that reads the text between two apostrophes as quoted, and so hides the claim.
         self.assert_blocked(self.stop(self.lane_turn("OTHER: don't merge yet; round 2 PASS on PR #12. Won't re-run it.")))
 
-    def test_lane_pass_blocks_under_either_lane_mark(self):
+    def test_lane_pass_blocks_on_a_lane_branch_with_or_without_a_parent(self):
         # Catches: the review check asking for a parent or a remote id before it takes a lane/ branch for a lane.
         owner_started = [trg.human("do the task"), trg.assistant_text(report(CLAIM))]
         for label, records, env_id in (("no parent", self.lane_turn(CLAIM), True),

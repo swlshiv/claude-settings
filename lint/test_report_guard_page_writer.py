@@ -214,8 +214,8 @@ class PageWriterTests(PickFixture, unittest.TestCase):
         self.assertNotEqual(refusal, "", "a delivered send to a session that is not the page writer passed the pick check")
 
     def holder_root(self, name):
-        """A repo on a lane branch whose lease/triage names this cloud session, with the lane id the session reads set."""
-        root = trg.checkout_on(self.lease_root(name, lease_fixture.lease_text("triage", SELF_ID)))
+        """A repo whose lease/triage names this cloud session, with the lane id the session reads set."""
+        root = self.lease_root(name, lease_fixture.lease_text("triage", SELF_ID))
         self.assert_row(root, SELF_ID)
         os.environ[REMOTE_ENV] = SELF_ENV
         return root

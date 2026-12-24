@@ -570,7 +570,7 @@ def case_guard_lane_tag_is_the_shared_object():
     return True, "guard_load_brake.LANE_TAG is shared_names.LANE_TAG"
 
 
-def case_report_guard_lane_tag_is_the_shared_object():
+def case_report_guard_binds_no_session_tag():
     """lint/report_guard.py binds neither LANE_TAG nor CONSULTANT_TAG: it tells a lane by its branch, and reads no
     session tag."""
     report_guard = importlib.import_module("report_guard")
@@ -728,7 +728,7 @@ CASES = [
      case_one_home_for_lane_heads),
     ("(l) guard_load_brake.py holds LANE_TAG as shared_names' own object", case_guard_lane_tag_is_the_shared_object),
     ("(l2) lint/report_guard.py binds no session tag",
-     case_report_guard_lane_tag_is_the_shared_object),
+     case_report_guard_binds_no_session_tag),
     ("(l3) guard_merge binds ROLE_TAG_PREFIX and TOPIC_TAG_PREFIX to shared_names' tags, not literals",
      case_guard_merge_binds_tag_prefixes_to_shared_names),
     ("(m) every config dir copy in the four hook modules sits only in an ImportError fallback of shared_names",

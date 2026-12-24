@@ -5918,8 +5918,9 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                 self.assert_blocked(out, "Lane pick guard", "its parent")
 
     def test_ln_red_off_a_lane_branch_no_tag_or_parent_makes_a_lane(self):
-        # Catches: a session read as a lane from its record. The record carries the old lane tag and a parent id, and
-        # the checkout is not on a lane/ branch, so the pick is the owner's: no send to the parent is asked for.
+        # Catches: a session read as a lane from its record. Off a lane/ branch an unsent pick is refused with the
+        # ordinary text, whatever tag and parent the record carries. A send to the parent the record names still
+        # counts, on any branch and by either name: a started session asks its parent (rule questions-go-to-owner).
         def state(name, branch=None, head=None, git=True):
             repo = self.make_repo(name)
             if not git:
@@ -5931,18 +5932,24 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                     handle.write(head + "\n")
             return repo
 
-        record = self.lane_record(tags=("cs-build:lane",))
+        tagged, bare = self.lane_record(tags=("cs-build:lane",)), self.lane_record()
         # With no checkout there is no page, so the consult rule is the judge there.
         for label, repo, judge in (("main", state("on-main", "main"), "Pick guard"),
                                    ("lanes/ near miss", state("near", "lanes/x"), "Pick guard"),
                                    ("detached HEAD", state("detached", head="1" * 40), "Pick guard"),
                                    ("no checkout", state("plain", git=False), "consult-before-ask"),
                                    ("failed branch read", state("broken", head="garbage"), "Pick guard")):
-            with self.subTest(checkout=label):
-                out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PICK))],
-                                env_id=self.LANE_ENV, repo=repo)
-                self.assertNotIn("Lane pick guard", (out or {}).get("reason", ""), "read as a lane off a lane branch")
-                self.assert_blocked(out, judge)
+            for kind, record in (("old lane tag", tagged), ("no tags", bare)):
+                with self.subTest(checkout=label, record=kind, turn="unsent"):
+                    out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PICK))],
+                                    env_id=self.LANE_ENV, repo=repo)
+                    self.assertNotIn("Lane pick guard", (out or {}).get("reason", ""), "read as a lane off a lane branch")
+                    self.assert_blocked(out, judge)
+                for target in (self.PARENT, "@parent"):
+                    with self.subTest(checkout=label, record=kind, turn="sent to " + target):
+                        self.assertIsNone(self.stop([*record, peer_msg("pick?"), *self.send(session_id=target),
+                                                     assistant_text(self.reply(self.PICK))],
+                                                    env_id=self.LANE_ENV, repo=repo), "the send to the parent did not count")
 
     def test_ln_red_lane_and_consultant_tags_together_stay_a_lane(self):
         # Catches: the consultant tag still read, so a consultant tag unmakes a lane that its branch makes.
