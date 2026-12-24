@@ -1,0 +1,12 @@
+{
+  "id": "gh-shim-order-unchecked",
+  "title": "Check that a session's gh is the app shim",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T01:54:57-06:00",
+  "why": "Plain gh can skip the shim, so session reads spend the owner's hourly GitHub limit.",
+  "note": "Debt record owed on main, home decision gh-api-budget. Measured 01:32 CST Dec 24: Homebrew gh came first on PATH. The shell profile order is fixed (owner 01:37 CST Dec 24, relayed: \"approved if striaghtforward to fix\"), and running sessions keep the old order until restarted. Still open: nothing checks that command -v gh is the shim; install.sh checks only its marker line. Retire: the installer or session start says so when it is not.",
+  "source": "Messages from the cloud setup lane, 01:34 and 01:38 CST Dec 24."
+}
