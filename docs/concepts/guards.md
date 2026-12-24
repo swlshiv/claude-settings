@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 3a7a5345733cce9916588cb02a6c41f62e3295cf
+Built from commit 5e684e5757a14e3a15c02db0e264070df2a0d7a8
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -150,7 +150,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit b9e5acf1c3c453285d6809e766ce2d6fe511a64e
 
-Built from records commit 3a7a5345733cce9916588cb02a6c41f62e3295cf
+Built from records commit 5e684e5757a14e3a15c02db0e264070df2a0d7a8
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -257,8 +257,7 @@ Built from records commit 3a7a5345733cce9916588cb02a6c41f62e3295cf
 - record, no date: "Not covered for lane sessions." — machine-load-brake, no step
 - record, no date: "Full only." — machine-load-brake, no step
 - record, no date: "Rule exception." — machine-load-brake, no step
-- record, no date: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
-- record, no date: "A queued test run goes to CI while the Mac is busy, by hand." — machine-load-brake, no step
+- record, 2026-12-23: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
 - record, 2026-12-06: "A heavy shell command at a busy CPU." — machine-load-brake, no step
 - record, no date: "The orchestrator is never braked on its own shell or writes, except a background lint start and a heavy shell command at a busy CPU." — machine-load-brake, no step
 - record, no date: "Which calls read." — machine-load-brake, no step
