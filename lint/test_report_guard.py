@@ -7437,6 +7437,18 @@ class UICopyLintTests(unittest.TestCase):
                     self.fail("the file is reported unread: %s" % error)
                 self.assertEqual(found, [("STE011", 4)])
 
+    def test_astro_markup_inside_braces_reads_comment_openers_as_text(self):
+        # `/*` and `//` in the text of markup open no comment. A real comment in code stays skipped.
+        for name, braces in (("block opener in markup text", "{a && <code>src/*</code>}"),
+                             ("line opener in markup text", "{a && <b>Use // now</b>}"),
+                             ("real comment in code", "{/* in order to } */ a}")):
+            with self.subTest(name):
+                try:
+                    found = self.at("a.astro", braces + "\n<p>In order to go.</p>\n")
+                except ValueError as error:
+                    self.fail("the file is reported unread: %s" % error)
+                self.assertEqual(found, [("STE011", 2)])
+
     def test_90_generic_and_comparison_are_not_jsx(self):
         text = ("function f<T>(a: Array<T>) { return a.length < 3 && b > 1; }\n"
                 "const g = <T,>(x: T) => x;\n"
