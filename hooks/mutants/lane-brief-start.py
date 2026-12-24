@@ -9,7 +9,7 @@ ROWS = [
     ("lane-brief-start: no call is a lane start, so no lane check fires",
      "    return any(LANE_BRIEF_MARKER_LINE.match(line.strip()) for line in prompt.splitlines())",
      "    return False",
-     "guard", "lane-start-settings: lane tag with no model is denied"),
+     "guard", "lane-start-settings: lane start with no model is denied"),
     ("lane-brief-start: every create_session with a prompt is a lane start",
      "    return any(LANE_BRIEF_MARKER_LINE.match(line.strip()) for line in prompt.splitlines())",
      "    return True",
