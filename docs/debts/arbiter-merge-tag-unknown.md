@@ -1,9 +1,9 @@
-# The arbiter's merge tag is unconfirmed
+# The arbiter cannot prove the merge role
 
-**What.** Owner pick c (waiting-page item 867, 2026-11-15 11:37 CST) lets the arbiter merge under the standing merge role. The guard reads a session's tags only for the names in `STANDING_HOLDERS`, and no production code names the arbiter's tag. Only a guard test fixture uses `cs-build:arbiter`. So the arbiter cannot join `STANDING_HOLDERS` until its tag is confirmed in a live session. Until then its merge is refused, which is the safe side, and the pick does not take effect.
+**What.** Owner pick c (waiting-page item 867, 2026-11-15 11:37 CST) lets the arbiter merge under the standing merge role. A session proves that role by a hat lease, and no hat lease names the arbiter. The guard reads no session tag. So its merge is refused, which is the safe side, and the pick does not take effect.
 
-**Where.** `hooks/guard_merge.py`, `STANDING_HOLDERS` and `role_proof_hit`. The fixture is `ARBITER_TAGS` in `tests/guard/s13406-merge.py`.
+**Where.** `STANDING_HATS` in `hooks/lease.py`, read as `STANDING_HOLDERS` by `role_proof_hit` in `hooks/guard_merge.py`.
 
 **Decision.** `session-tiers` (session roles), its standing merge role sub-bullets, the Arbiter follow-up bullet.
 
-**Retire.** Confirm the arbiter's tag in a live session's `get_session` record. Then add it to `STANDING_HOLDERS`, and rewrite the Arbiter follow-up bullet in place. The case that closes it is in `hooks/test_guard.py`: a record with the confirmed arbiter tag passes the standing tier, and a record without it is refused. The consultant's tag `cs-build:consultant` is already in `STANDING_HOLDERS`.
+**Retire.** Add a hat lease for the arbiter to `STANDING_HATS`, and rewrite the Arbiter follow-up bullet in place. The case that closes it is in `hooks/test_guard.py`: a session that holds the arbiter's lease passes the standing role, and one without it is refused.
