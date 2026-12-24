@@ -1,12 +1,12 @@
 {
  "id": "cloud-turn-ends-with-no-mail-waiter",
  "title": "A cloud session ends a turn with no mail waiter",
- "status": "todo",
+ "status": "doing",
  "phase": "next",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-24T12:46:11-06:00",
+ "updatedAt": "2026-12-24T16:17:20-06:00",
  "why": "It happened: the title-status follow-up lane ended several turns with no background mail wait until the owner asked why (its mail, 12:45 CST Dec 24).",
- "note": "Guard to build: a Stop-time line in a cloud session that has mail addresses and no running waiter. Today only skill waiting-page asks for the waiter. Check step fg-bash-reason-counts-mail-wait for shared waiter reading first.",
+ "note": "Guard to build: a Stop-time line in a cloud session that has mail addresses and no running waiter. Today only skill waiting-page asks for the waiter. Check step fg-bash-reason-counts-mail-wait for shared waiter reading first. Lane cloud-mail-waiter-guard started 16:15 CST Dec 24.",
  "source": "mail 67372b57cbd3"
 }
