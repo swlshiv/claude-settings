@@ -1,0 +1,12 @@
+{
+  "id": "own-delete-test-page-copy-after-plumbing",
+  "at": "2026-12-24T01:26:01-06:00",
+  "title": "Delete the private test page copy once the plumbing work is done",
+  "ruling": "Owner, saved on the waiting page at 01:26 CST Dec 24, card 1330: \"if plumbing work is done yes delete\". The yes holds only if the plumbing work is done; it covers the private test copy, its data and card 1307.",
+  "quote": "if plumbing work is done yes delete",
+  "source": "Page comment on item delete-private-test-page-copy.",
+  "relayed": false,
+  "status": "open",
+  "supersedes_none": "new ground: the first answer to this card",
+  "step": "page-moves-off-artifacts"
+}

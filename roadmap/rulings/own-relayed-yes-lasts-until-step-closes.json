@@ -1,0 +1,12 @@
+{
+  "id": "own-relayed-yes-lasts-until-step-closes",
+  "at": "2026-12-24T01:27:34-06:00",
+  "title": "A relayed yes counts until its step closes",
+  "ruling": "Owner, saved on the waiting page at 01:27 CST Dec 24, card 1148, pick e: a relayed yes is written on a roadmap step and ends when that step closes or its pull request merges or closes. No clock.",
+  "quote": "e",
+  "source": "Page answer on item relayed-yes-age-limit.",
+  "relayed": false,
+  "status": "open",
+  "supersedes_none": "new ground: the first answer to this card",
+  "step": "relayed-owner-words-count"
+}
