@@ -314,6 +314,9 @@ Swept to 2026-12-06, plus #4949 (added 2026-12-17) and the rows dated 2026-12-23
 
 | PR | Merged | Title | Area |
 |---|---|---|---|
+| #5639 | 2026-12-24 | Wake mail wait on open mail no waiter has named | mailbox |
+| #5615 | 2026-12-24 | Retry a mail send or take that loses the ref race | mailbox |
+| #5592 | 2026-12-24 | Note: chat view page review nits | chat-view |
 | #5579 | 2026-12-24 | Read-only chat view of the git mailbox on the page Worker (slice a) | chat-view |
 | #5575 | 2026-12-24 | A session can answer the session that messaged it | roster |
 | #5535 | 2026-12-23 | The hosted page stops showing a pick as sent once its mail is gone | receipt |
@@ -556,6 +559,5 @@ Open draft PRs, read from the GitHub REST API on 2026-12-23. Dates are the creat
 | PR | Date | Title | Verdict reason |
 |---|---|---|---|
 | #5082 | 2026-12-19 | HOLD: git mailbox core: mail status and the cloud route by mail send (do not ready or enqueue) | Hold. See Status. |
-| #5592 | 2026-12-24 | Note: chat view page review nits | Open draft (reopened 19:02 CST). Its note is not on main. Its slice, #5579, merged to main. No verdict yet. |
 | #5588 | 2026-12-23 | The records say what is proven about cloud sessions | No verdict yet. Carries #5580's ready mark, CI wake and closed debt. |
 
