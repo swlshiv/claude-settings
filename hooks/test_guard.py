@@ -35,7 +35,9 @@ every case, so CI can split the suite across jobs and drop none. A malformed val
 before a case runs.
 
 GUARD_JOBS=<k> runs this run's cases as k processes at once: shard i/n over k is the shards (i + j*n)/(n*k) for j = 0
-to k-1, each this file started again with GUARD_JOBS=1. Unset, k is the CPU count when GITHUB_ACTIONS is true,
+to k-1, each this file started again with GUARD_JOBS=1. A part keeps that GUARD_SHARD value, and the parts divide the
+shard's cases between them so that one alone, the first, holds every log check that builds all fixtures
+(split_over in testing/shards.py). Unset, k is the CPU count when GITHUB_ACTIONS is true,
 GUARD_SHARD is set and none of MUTATE_ONLY, GUARD_SECTION_DIR, GUARD_SECTIONS, GUARD_FAMILY and GUARD_TESTS is; else 1.
 The parts' stdout lines print unchanged as they come, one opt-in SKIP row once, and the parent's summary comes last with
 the sums. The parent exits 1 when a part exits non-zero or ends with no summary, when the parts select different case
@@ -134,6 +136,7 @@ import _guard_sections  # noqa: E402  the one home of the section folder, header
 sys.path.insert(0, os.path.join(HERE, "..", "testing", "case_times"))
 import case_times  # noqa: E402  the one home of per-case times (testing/case_times/, decision per-case-times)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))  # the lease record fixtures the roster sections import (testing/lease_fixture.py)
+from shards import split_over  # noqa: E402  how a shard's parts divide it (testing/shards.py)
 
 # Assembled, so this file never holds the token whole.
 ENV = "." + "env"
@@ -383,6 +386,11 @@ def shard_of(items, shard):
 
 
 GUARD_SHARD = parse_shard(os.environ.get("GUARD_SHARD", ""))
+# "<j>/<k>/<i>/<n>" in a part: it is part j (from 0) of the k that run shard i/n. Taken out of the environment, so a
+# runner that a check of this part starts is no part.
+GUARD_PART = os.environ.pop("GUARD_PART", "")
+# What building all fixtures costs, in cases: a CI process takes about as long over it as over 150 cases.
+FULL_BUILD_COST = 150
 
 
 def parse_jobs(value):
@@ -411,9 +419,9 @@ OPT_IN_LINE = "(opt-in family, not run unless named:"
 class Part:
     """One process of a run in parts: the file its stdout goes to, and what has been read from it."""
 
-    def __init__(self, shard, path):
+    def __init__(self, shard, part, path):
         self.shard = shard
-        env = dict(os.environ, GUARD_SHARD=shard, GUARD_JOBS="1")
+        env = dict(os.environ, GUARD_SHARD=shard, GUARD_JOBS="1", GUARD_PART=part)
         with open(path, "wb") as out:
             self.proc = _nowindow.Popen([sys.executable, os.path.abspath(__file__)], stdout=out, env=env)
         self.out = open(path, "rb")
@@ -470,7 +478,8 @@ def run_parts(jobs):
         if signalled:
             break
         shard = "%d/%d" % (index + j * count, count * jobs)
-        parts.append(Part(shard, os.path.join(RUNNER_RUN, "part-%d.out" % j)))
+        part = "%d/%d/%d/%d" % (j, jobs, index, count)
+        parts.append(Part(shard, part, os.path.join(RUNNER_RUN, "part-%d.out" % j)))
         if signalled:  # a signal that landed while this part started missed it
             send(parts[-1], signalled[0])
     opt_in_rows, repeats = set(), 0
@@ -1465,6 +1474,20 @@ def rule_exact_report(case, got, reason):
         say("rule-unset\t%s\t%s\t%s" % (case["family"], case["name"], case["expected"]))
 
 
+def builds_all(item):
+    """True for a log check, a (label, check) pair, that makes its process build every fixture. A case is a dict."""
+    return not isinstance(item, dict) and item[1] not in FIXTURELESS_CHECKS
+
+
+def own_items(items):
+    """The items this process runs, before the name filter: its shard of them, or a part's share of the whole shard."""
+    if GUARD_PART:
+        j, k, i, n = map(int, GUARD_PART.split("/"))
+        if GUARD_SHARD == (i + j * n, n * k):  # a part given any other shard takes the plain cut of it
+            return split_over(shard_of(items, (i, n)), k, builds_all, FULL_BUILD_COST)[j]
+    return shard_of(items, GUARD_SHARD)
+
+
 def run_cases():
     mode = os.environ.get("GUARD_TESTS", "")
     if mode not in GUARD_TESTS_MODES:
@@ -1511,7 +1534,7 @@ def run_cases():
         return not only or only in (item["name"] if isinstance(item, dict) else item[0])
     # One list, so a shard takes its share of the log checks too, and the shards stay disjoint. The name filter
     # comes after the shard, so a shard's share does not move when a name is given.
-    picked = [c for c in shard_of(cases + logs, GUARD_SHARD) if named(c)]
+    picked = [c for c in own_items(cases + logs) if named(c)]
     cases = [c for c in picked if isinstance(c, dict)]
     logs = [c for c in picked if not isinstance(c, dict)]
     say("guard cases, %d in all" % (len(CASES) + len(LOG_CHECKS)))
@@ -1592,7 +1615,7 @@ def run_cases():
     say("rule-total\t%d mismatches in %d cases with a rule, %d of them on a verdict that was right; "
         "%d deny or ask cases name no rule" % (RULE_EXACT_SEEN["mismatch"], RULE_EXACT_SEEN["rule"],
                                               RULE_EXACT_SEEN["mismatch_right"], RULE_EXACT_SEEN["unset"]))
-    if any(check not in FIXTURELESS_CHECKS for label, check in logs):
+    if any(builds_all(item) for item in logs):
         materialize_all()  # a log check names its fixtures in its own code, not in a case's fields
     for label, checker in logs:
         beat("log check, before it runs")
