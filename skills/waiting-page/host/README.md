@@ -109,7 +109,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - A failed or unreadable view or file read, a file missing at its commit included, gets 502. Cite: core.test.mjs "GET /design on <failure> gets 502 with a reason".
 - A `commit` that the view's entry does not have gets 404 with `"moved": true` and no file read: the view lags the page. The page treats every reply but 200 as a failed read and asks again after its next good `/state` read. Cite: core.mjs `designRoute`; core.test.mjs "GET /design with a commit that the entry does not have gets a 404 of its own and reads no file, with a matching ETag too".
 - `GET /frame` is the window "Open full size" opens: one fixed page, no key, no data, no upstream call, on this origin. It takes the mockup's HTML by `postMessage` from its opener only, on this origin only, once, drops the opener and shows the mockup in a sandboxed frame from a `data:` URL. Never `srcdoc` or `blob:` there: either would get the origin that holds the device key. Cite: core.mjs `FRAME_PAGE` and `framePage`; core.test.mjs "GET /frame with no key is one fixed page that may frame only a data: document and connect nowhere".
-- Chromium takes no URL over 2 MB, so a mockup over about 1.5 MB stays blank full size (1.4 MB shows, 1.6 MB does not; 2026-12-24). The largest mockup then in `docs/design/` was 561 KB.
+- Chromium takes no URL over 2 MB, so a mockup over about 1.5 MB stays blank full size (1.4 MB shows, 1.6 MB does not; 2026-12-24). The largest mockup then in `docs/design/` was 561 KB. Cite: measured by hand for pull request #5665; no test pins it. The largest file is `docs/design/page-device-key.html`.
 
 ## Chat view rules
 
