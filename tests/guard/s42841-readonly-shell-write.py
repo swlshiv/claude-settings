@@ -382,6 +382,9 @@ e7_refuse("readonly-shell-write: shared checkout, a comment opener in a string d
           'echo "# note"; gh pr checkout 123')
 e7_refuse("readonly-shell-write: shared checkout, a lone apostrophe in a string does not hide a later gh pr checkout",
           'echo "don\'t" && gh pr checkout 123')
+# `co` is the alias for `pr checkout` in gh's default config.
+e7_refuse("readonly-shell-write: shared checkout, an Explore's gh co, the default alias of pr checkout, is refused",
+          "gh co 123")
 e7_refuse("readonly-shell-write: shared checkout, a reviewer with no home runs git switch is refused", "git switch main",
           agent_type="reviewer")
 e7_refuse("readonly-shell-write: shared checkout, git checkout -b is refused", "git checkout -b x")
@@ -399,6 +402,38 @@ e7_allow("readonly-shell-write: shared checkout, a builder's gh pr checkout in i
          "gh pr checkout 123", cwd=E7_HOME, agent_type="builder", agent_id=E7_HOME_AGENT)
 e7_allow("readonly-shell-write: shared checkout, a reviewer's gh pr checkout in its own worktree is allowed",
          "gh pr checkout 123", cwd=E7_HOME, agent_type="reviewer", agent_id=E7_HOME_AGENT)
+# Reads that sit near the refused forms: a gh read, a search for the words, and a cd to an unnamed folder before a read.
+e7_allow("readonly-shell-write: shared checkout, gh run view is allowed", "gh run view 1")
+e7_allow("readonly-shell-write: shared checkout, a gh api read of a pull request is allowed", "gh api repos/o/r/pulls/1")
+e7_allow("readonly-shell-write: shared checkout, rg for gh pr checkout is allowed", 'rg "gh pr checkout" .')
+e7_allow('readonly-shell-write: shared checkout, cd "$D" then git log is allowed', 'cd "$D" && git log')
+e7_allow('readonly-shell-write: shared checkout, cd "$D" then ls is allowed', 'cd "$D" && ls')
+e7_allow("readonly-shell-write: shared checkout, a queued red-run is allowed",
+         "compile-queue run -- ~/.claude/bin/red-run origin/main -- python3 lint/x.py")
+
+# The role decides, not the folder: a builder switches the shared checkout under this rule.
+e7_allow("readonly-shell-write: shared checkout, a builder's gh pr checkout in the shared folder is allowed by this rule",
+         "gh pr checkout 123", agent_type="builder")
+e7_refuse('readonly-shell-write: shared checkout, cd "$D" then git switch is refused', 'cd "$D" && git switch main')
+e7_refuse('readonly-shell-write: shared checkout, cd "$D" then gh pr checkout is refused', 'cd "$D" && gh pr checkout 1')
+
+# A throwaway the same call makes under the temp folder, from a cwd outside any repo. The folder does not exist yet.
+RO_NEW = slash(os.path.join(RO_TEMP, "ro-new"))
+RO_URL = "https://example.test/r.git"
+ro_allow("readonly-shell-write: throwaway, mkdir, cd and git init then commit in a new temp folder is allowed",
+         "mkdir -p %s && cd %s && git init -q && git commit --allow-empty -m x" % (RO_NEW, RO_NEW))
+ro_allow("readonly-shell-write: throwaway, git clone into a new temp folder then cd and checkout is allowed",
+         "git clone -q %s %s && cd %s && git checkout abc" % (RO_URL, RO_NEW, RO_NEW))
+ro_allow('readonly-shell-write: throwaway, mkdir, cd "$D" and git init then commit is allowed',
+         'D=%s; mkdir -p "$D" && cd "$D" && git init -q && git commit --allow-empty -m x' % RO_NEW)
+ro_allow('readonly-shell-write: throwaway, git clone into "$D" then cd "$D" and checkout is allowed',
+         'D=%s; git clone -q %s "$D" && cd "$D" && git checkout abc' % (RO_NEW, RO_URL))
+ro_allow("readonly-shell-write: throwaway, git -C a new temp folder checkout is allowed",
+         "git -C %s checkout abc" % RO_NEW)
+ro_allow('readonly-shell-write: throwaway, cd "$D" to an existing temp folder then git commit is allowed',
+         'D=%s; cd "$D" && git commit -m x' % slash(E7_TEMP_REPO))
+ro_allow("readonly-shell-write: throwaway, git clone into a new temp folder then cd and gh pr checkout is allowed",
+         "git clone -q %s %s && cd %s && gh pr checkout 1" % (RO_URL, RO_NEW, RO_NEW))
 
 # A reviewer with a recorded home moves the primary checkout of that home. Rule 0 (other-checkout) reads both forms and
 # refuses them before the readonly arm runs, so the rule named is other-checkout. The cwd is inside the home, so
