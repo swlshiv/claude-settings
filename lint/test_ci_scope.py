@@ -3292,8 +3292,10 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
     def test_an_added_linux_suite_step_leaves_the_windows_flags_off(self):
         # The step has no if:, so it starts already and needs no flag. starting_flags alone would name one here (checks_guard).
         base = real_workflow()
-        head = swapped(base, ADD_BEFORE, plain_step() + ADD_BEFORE)
-        self.assertNarrow(workflow_run(base, head))
+        # A step that holds `background: true` is as plain: else a draft run picks more tests for it.
+        for name, extra in (("in the row", ""), ("in the background", "        background: true\n")):
+            with self.subTest(step=name):
+                self.assertNarrow(workflow_run(base, swapped(base, ADD_BEFORE, plain_step(extra) + ADD_BEFORE)))
 
     def test_an_edited_shoot_step_turns_on_shoot_and_no_guard(self):
         base = swapped(real_workflow(), ADD_BEFORE, shoot_step() + ADD_BEFORE)

@@ -410,6 +410,14 @@ class Unknowns(Job):
         self.assertIn("actions/checkout@abc", lines[0])
         self.assertNotIn("# v5", lines[0])
 
+    def test_a_wait_step_gives_no_line_and_a_step_with_nothing_to_run_is_unknown(self):
+        # Named failure: a wait step reads unknown, so every lane lint of a job that waits on background steps ends with exit 2.
+        wait = "      - name: Wait for every suite\n        wait-all:\n"
+        rc, lines, out = self.run_job(step("bg", "true", background="true"), wait)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out)
+        rc, lines, out = self.run_job(step("bare"))  # no run:, no uses:, no wait-all:
+        self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
+
     def test_an_if_it_cannot_read_is_unknown(self):
         rc, lines, out = self.run_job(step("ref", "true", **{"if": "${{ github.ref == 'refs/heads/main' }}"}))
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
