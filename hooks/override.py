@@ -316,7 +316,7 @@ def _length_end(at, number, unit):
     return at + (timedelta(hours=number) if unit and unit.lower() == "h" else timedelta(minutes=number))
 
 
-_relaying = False  # True while _relay_chain grants: the file then says that the words came by a relay
+_relaying = False  # True while the words of a relay or of a `system` source are granted: the file then says that he did not type them here
 
 
 def _write_override(session_id, path, kind, until, rule=None):
@@ -330,7 +330,7 @@ def _write_override(session_id, path, kind, until, rule=None):
     _sweep_claims(os.path.dirname(path))
     body = {"kind": kind, "id": uuid.uuid4().hex}  # the id gives each override its own claim marker
     if _relaying:
-        body["relayed"] = True
+        body["untyped"] = True
     if kind == SERVICE_KIND:
         body.update(name=rule, **({"session": session_id} if session_id else {}))
         _write(path, body)
@@ -1050,6 +1050,13 @@ def _grant_first_word(session_id, prompt, at, defer=True, source=None, transcrip
     path = _path(session_id)
     if not said or path is None or source not in FIRST_WORD_SOURCES or session_wrote(prompt, transcript):
         return None  # a check-in whose text starts with `override` is the session's own words (session_wrote)
+    global _relaying
+    if source == "system" and not _relaying:  # not known to be his typed words: the grant is marked, as a relay's is
+        _relaying = True
+        try:
+            return _grant_first_word(session_id, prompt, at, defer, source, transcript)
+        finally:
+            _relaying = False
     reason = " ".join(said.group(1).split())  # one log line: newlines and tabs fold to spaces
     word = WORD.fullmatch(reason)
     if not word and WORD.fullmatch(reason.split(" ")[0]):
@@ -2124,7 +2131,7 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=F
     be read, else None. With `scoped_only` a blanket override lifts nothing and is left unspent: the CPU wait's lift
     (guard_load_brake._owner_lift) takes only a grant the owner scoped to the rule. With `parent`, a scoped one-act grant
     that the process with that pid spent lifts too (_spent_by_parent): the spender's own child waits under the same grant.
-    A frozen path (FROZEN_RULE) is lifted only by a scoped grant that came by no relay."""
+    A frozen path (FROZEN_RULE) is lifted only by a scoped grant that the owner typed in this session (`untyped` marks any other)."""
     path = _path(session_id)
     if path is None:
         return None
@@ -2138,7 +2145,7 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=F
         return None  # a scoped grant lifts its own rule only, and a refusal of another rule leaves it unspent
     if (scoped_only or rule == FROZEN_RULE) and scope is None:
         return None
-    if rule == FROZEN_RULE and json.loads(raw.decode("utf-8")).get("relayed"):
+    if rule == FROZEN_RULE and json.loads(raw.decode("utf-8")).get("untyped"):
         return None
     if kind in ("timed", TIMED_RULE):
         return LIFTED

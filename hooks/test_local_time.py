@@ -4855,13 +4855,13 @@ def case_relay_frozen_path_grant_opens_nothing():
     if os.path.exists(path):
         with open(path, encoding="utf-8") as handle:
             held = json.load(handle)
-    check("relay: the relayed frozen-path grant is written, marked as relayed",
-          held.get("rule") == "frozen-path" and held.get("relayed") is True, "got %r" % (held,))
+    check("relay: the relayed frozen-path grant is written, marked as untyped",
+          held.get("rule") == "frozen-path" and held.get("untyped") is True, "got %r" % (held,))
     proc = guard_write(cfg, os.path.join(cfg, "settings.json"))
     stdout = proc.stdout if proc else ""
     check("relay: a Write to the config folder's settings.json stays refused under a relayed frozen-path grant",
           '"permissionDecision":"deny"' in stdout.replace(" ", "") and "frozen-path" in stdout, "stdout %r" % stdout[-300:])
-    held.pop("relayed", None)
+    held.pop("untyped", None)
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(held, handle)
     proc = guard_write(cfg, os.path.join(cfg, "settings.json"))
@@ -4869,6 +4869,16 @@ def case_relay_frozen_path_grant_opens_nothing():
     check("relay: the same grant without the relay mark, as typed words write it, opens the file",
           proc is not None and "permissionDecision" not in stdout and "override lifted: frozen-path" in stdout,
           "stdout %r" % stdout[-300:])
+
+
+def case_system_source_frozen_path_grant_opens_nothing():
+    """a prompt with source `system` that reads `override frozen-path 15m` leaves the config folder's settings.json refused"""
+    cfg = ov_cfg()
+    ov_type(cfg, "override frozen-path 15m", extra={"source": "system"})
+    proc = guard_write(cfg, os.path.join(cfg, "settings.json"))
+    stdout = proc.stdout if proc else ""
+    check("override: a frozen-path grant from a `system` prompt opens no frozen path",
+          '"permissionDecision":"deny"' in stdout.replace(" ", ""), "stdout %r" % stdout[-300:])
 
 
 def case_override_ask_judge_yes_grants():
@@ -6344,6 +6354,7 @@ def suite_cases():
         case_relay_from_the_receiving_session_grants_nothing,
         case_relay_blanket_override_leaves_a_frozen_path_refused,
         case_relay_frozen_path_grant_opens_nothing,
+        case_system_source_frozen_path_grant_opens_nothing,
         case_override_ask_judge_not_yes_keeps_the_main_result,
         case_override_ask_not_asked_grants_nothing,
         case_override_ask_off_word_leaves_the_override_standing,

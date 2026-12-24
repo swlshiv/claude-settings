@@ -144,16 +144,21 @@ Orchestrator's call, not an owner grant: the required unit, the role list, and t
 
 Owner, 2026-12-24 16:40 CST, typed in chat, above the list of seven `Edit(~/.claude/...)` deny entries: "I want some way of being able to say "override" and it lifts the denies on these". This changes his 2026-10-18 15:34 CDT ruling, which shut every frozen path to every override.
 
+Owner, 2026-12-24 17:14 CST, on the draft pull request of this change: "yes ull be granted for any pr here". The session reads "here" as this session.
+
 - Opened: `settings.json`, `CLAUDE.md`, `hooks/`, `lint/`, `agents/`, `janitor/` and `state/` in the config folder (`OVERRIDE_OPENS_FILES`, `OVERRIDE_OPENS_DIRS` in `hooks/guard_frozen.py`). Every other frozen path stays shut.
 - How: the guard refuses the write with `frozen-path`. He types `override`, which binds to that refusal and lifts the next one, once. `override frozen-path 15m` lifts each one until it ends.
-- The seven deny entries left `settings.json`. A deny entry refuses before the hook runs, so no override could lift it. The guard refuses the same writes, and the guard launcher blocks when the guard cannot run.
+- Links: the install links each file, and the edit tools refuse a link. So the link stays refused, with a hint, and spends no grant. The file it points at opens (`is_opened_link`, `_opened_link_target`).
+- The seven deny entries left `settings.json`. A deny entry refuses before the hook runs, so no override could lift it. The guard now reads more write forms for these names (`frozen_write_hit`): a relative path after a `cd`, a folder as the target, `touch`, `rsync`, `dd of=`, and an inline python or node script.
+- Known gap: a write the scan cannot see passes, such as one by a script file or a path built at run time. No deny entry stands behind it now.
+- Agent model cap: an edit of `settings.json` that leaves another cap value stays refused (`cap_moves`). A shell write of that file stays refused too, because the guard does not see its result.
 - Session's picks, not his words:
-  - `state/override` and `state/relay` stay shut (`GRANT_STORES`). They hold his grants. A session that could write there could grant itself an override, against "The owner's words only".
+  - `state/override` and `state/relay` stay shut (`GRANT_STORES`). They hold his grants. A session that could write there could grant itself an override, against "The owner's words only". A spelling the shell still expands, and a command that makes a link, stay shut for the same reason (`is_never_opened`).
   - A blanket grant, such as `override 15m`, opens no frozen path. It may be typed for another act.
-  - A relayed grant (`relayed` in the grant file) and an in service grant open none.
-- A lifted write does not end the check. Every later rule still judges the call, and a write that raises the agent model cap stays refused.
+  - A relayed grant, one from a `system` prompt (both `untyped` in the grant file) and an in service grant open none.
+- A lifted write does not end the check. Every later rule still judges the call.
 - Not covered: Claude Code's own permission check may still ask about, or refuse, a write under `~/.claude`. No hook lifts that.
-- Cost: no process start and no log write beyond the guard's own. A grant file gains one field on a relay.
+- Cost: no process start and no log write beyond the guard's own. Each shell call gets one more text scan, not pinned by a test: 1.3 ms by hand on 2026-12-24, over 200 runs.
 
 ## Outside every override
 

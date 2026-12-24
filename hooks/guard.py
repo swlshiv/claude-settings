@@ -771,7 +771,7 @@ while True:
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
         from guard_frozen import (
-            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, _holds_frozen, interpreter_write_hit, is_frozen, is_never_opened, is_project_config, project_config_shell_hit, shell_write_hit,
+            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, FROZEN_LINK_HINT, frozen_write_hit, interpreter_write_hit, is_frozen, is_never_opened, is_opened_link, is_project_config, project_config_shell_hit, shell_write_hit,
             is_protected, protected_reason, protected_shell_hit,
             PROJECT_FROZEN_FILES,  # noqa: F401  re-export: test_shared_names and test_wrappers read guard.PROJECT_FROZEN_FILES
         )
@@ -866,6 +866,7 @@ while True:
         from guard_model_cap import (
             SETTINGS_BASENAMES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AGENT_CAP_KEY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            cap_moves,
             AGENT_CAP_ASSIGN,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             CAP_CONTENT_FIELDS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             CAP_MAX_VALUE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -2077,7 +2078,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
     # 7. A frozen path. The command is read as a shell reads it: a script's own strings are text, and its
     # shell spots are lines of their own (`shell_write_hit`).
-    matched = shell_write_hit(raw, cwd, is_frozen, _holds_frozen)
+    matched = frozen_write_hit(raw, cwd)
     if matched:
         refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)
 
@@ -2187,13 +2188,13 @@ def readonly_agent(payload) -> bool:
     return isinstance(kind, str) and kind.strip().lower().rsplit(":", 1)[-1] in roles
 
 
-def never_lifted(payload, tool: str, tool_input: dict, cwd: str, frozen=is_frozen) -> bool:
+def never_lifted(payload, tool: str, tool_input: dict, cwd: str, own_frozen: bool = False) -> bool:
     """True when the call holds an act no owner override lifts (decision owner-override): a
     git location variable, a frozen path, a kill of pid 0, 1 or -1, a role or model guard, or a
     worktree-home refusal. refuse() asks this before it spends an override, because a lifted act ends the
     check, and the load brake asks it first, to leave such a shell or file write to its own rule.
-    `frozen` is the test of a frozen path. The frozen-path rule's own refusal passes is_never_opened, so the owner's
-    override opens the paths he named. Every other rule keeps is_frozen: a lift of theirs never carries a frozen write."""
+    `own_frozen` is set for the frozen-path rule's own refusal, so the owner's override opens the paths he named. For every
+    other rule a frozen write holds the veto: a lift of theirs never carries one."""
     POWERSHELL_CALL[0] = tool == "PowerShell"
     # role_model_check's above-row refusal is liftable (item 127 pick a); only its no-model refusal is never lifted.
     floor_model, floor_role = floor_call(tool, tool_input)  # the owner's own word for that model leaves the floor out of this list (step 9)
@@ -2204,13 +2205,17 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str, frozen=is_froze
     if tool in SHELL_TOOLS:
         raw = tool_input.get("command", "") or ""
         stripped = strip_heredoc_bodies(raw)
-        return bool(git_env_command_hit(raw, stripped) or shell_write_hit(raw, cwd, frozen, _holds_frozen)
+        return bool(git_env_command_hit(raw, stripped) or frozen_write_hit(raw, cwd, own_frozen)
                     or any(t and kills_group_pid(t) for t in map(segment_tokens, split_segments(stripped)))
                     or (shell_write_hit(raw, cwd, is_settings_file) and cap_change(raw))
                     or (agent_role(payload) == BUILDER_ROLE and builder_shell_test_hit(raw, stripped, cwd, tool)))
     role = agent_role(payload)
     for target in write_targets(tool_input) if tool in WRITE_TOOLS else ():
-        if (frozen(target, cwd) or (role and role_write_hit(role, tool_input, target, cwd, session_id_of(payload)))
+        if own_frozen and is_frozen(target, cwd) and not is_never_opened(target, cwd):
+            shut = is_opened_link(target, cwd) or (is_settings_file(target, cwd) and cap_moves(_resolved(target, cwd), tool_input))
+        else:
+            shut = is_frozen(target, cwd)
+        if (shut or (role and role_write_hit(role, tool_input, target, cwd, session_id_of(payload)))
                 or (is_settings_file(target, cwd) and cap_change_parts(write_content_parts(tool_input)))):
             return True
     return False
@@ -2295,7 +2300,7 @@ def judge(payload) -> None:
         tool_input = filled
         guard_core.CALL_REWRITE.append(filled)
     guard_core.set_override_veto(lambda: never_lifted(payload, tool, tool_input, cwd),
-                                 {"frozen-path": lambda: never_lifted(payload, tool, tool_input, cwd, is_never_opened)})
+                                 {"frozen-path": lambda: never_lifted(payload, tool, tool_input, cwd, own_frozen=True)})
     session_home_keep(payload, tool, cwd)  # rule session-home's record, kept before any refusal can end the call
     # 0, handoff-unread. After compaction, no call the guard judges runs from the main session until it reads its handoff.
     # Not in never_lifted: the owner may mean the call. A failed import of reread_check refuses as guard-crash at load.
@@ -2684,7 +2689,8 @@ def judge(payload) -> None:
 
         # 7. A frozen path. Only a writing tool reaches here, so a frozen path stays readable.
         if is_frozen(target, cwd):
-            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target, continue_on_lift=True)
+            refuse(tool, "deny", "frozen-path", FROZEN_REASON + (FROZEN_LINK_HINT if is_opened_link(target, cwd) else ""), target,
+                   continue_on_lift=True)
 
         # 7a. The handoff rules (handoff-sections, handoff-too-big, handoff-checked-stamp, handoff-item-desc). Not in never_lifted:
         # the owner may mean the write.

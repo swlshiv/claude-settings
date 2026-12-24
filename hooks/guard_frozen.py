@@ -217,28 +217,120 @@ OVERRIDE_OPENS_DIRS = tuple(os.path.normcase(name) for name in ("hooks", "lint",
 GRANT_STORES = (("state", "override"), ("state", "relay"))
 
 
+# A spelling the shell still expands or unescapes. The guard cannot tell which path it names, so no override opens it.
+_UNREAD_SPELLING = re.compile(r"[*?\[{$`]" + ("" if os.sep == "\\" else r"|\\"))
+FROZEN_LINK_HINT = " This name is a link, and the edit tools refuse a link: write the file it points at."
+
+
+def _config_rel(target: str) -> str:
+    """The path of `target` below the config directory, '' for the directory itself, None when it sits outside."""
+    for root in (os.path.normcase(os.path.normpath(guard_core.config_dir())),
+                 os.path.normcase(os.path.realpath(guard_core.config_dir()))):
+        if target == root:
+            return ""
+        if target.startswith(root + os.sep):
+            return target[len(root) + 1:]
+    return None
+
+
+def _override_opens(rel: str) -> bool:
+    parts = rel.split(os.sep)
+    return parts[0] in OVERRIDE_OPENS_DIRS if len(parts) > 1 else parts[0] in OVERRIDE_OPENS_FILES
+
+
+def _opened_link_target(resolved: str) -> bool:
+    """True when `resolved` is the file that an opened installed path links to. The install links each file, and the edit
+    tools refuse a link, so an edit names the target. The target's own folder gives the relative path, and the
+    installed name at that path must lead back to the same file."""
+    config = guard_core.config_dir()
+    roots = {os.path.dirname(os.path.realpath(os.path.join(config, "settings.json"))),
+             os.path.dirname(os.path.dirname(os.path.realpath(os.path.join(config, "hooks", "guard.py"))))}
+    for root in map(os.path.normcase, roots):
+        if resolved.startswith(root + os.sep):
+            rel = resolved[len(root) + 1:]
+            if _override_opens(rel) and os.path.normcase(os.path.realpath(os.path.join(config, rel))) == resolved:
+                return True
+    return False
+
+
 def is_never_opened(path: str, cwd: str) -> bool:
-    """True when the path is frozen and no override opens it. The literal spelling must name a path of OVERRIDE_OPENS under
-    the config directory: an installed file is a link into the clone, the pin or the mirror, so its resolved spelling
-    says nothing about what the owner named. Neither spelling may sit in a grant store."""
+    """True when the path is frozen and no override opens it. An opened path is one of OVERRIDE_OPENS by its installed
+    name, or the file such a name links to. Neither spelling may sit in a grant store."""
     if not is_frozen(path, cwd):
         return False
     try:
+        if _UNREAD_SPELLING.search(path):
+            return True
         literal, resolved = _literal_resolved(path, cwd), _resolved(path, cwd)
-        literal_root = os.path.normcase(os.path.normpath(guard_core.config_dir()))
-        resolved_root = os.path.normcase(os.path.realpath(guard_core.config_dir()))
-    except Exception:
-        return True
-    for target, root in ((literal, literal_root), (resolved, resolved_root), (resolved, literal_root)):
-        if target.startswith(root + os.sep):
+        rels = [_config_rel(literal), _config_rel(resolved)]
+        for rel in rels:
             # Lower case on every platform: a macOS disk reads `state/Override` as the store.
-            parts = tuple(target[len(root) + 1:].lower().split(os.sep))
+            parts = tuple(rel.lower().split(os.sep)) if rel else ()
             if any(parts[:len(store)] == store for store in GRANT_STORES):
                 return True
-    if not literal.startswith(literal_root + os.sep):
+        return not (rels[0] and _override_opens(rels[0]) or _opened_link_target(resolved))
+    except Exception:
         return True
-    parts = literal[len(literal_root) + 1:].split(os.sep)
-    return not (parts[0] in OVERRIDE_OPENS_DIRS if len(parts) > 1 else parts[0] in OVERRIDE_OPENS_FILES)
+
+
+def is_opened_link(path: str, cwd: str) -> bool:
+    """True when the path is a frozen name the install made as a link, which the edit tools refuse to write."""
+    try:
+        return is_frozen(path, cwd) and os.path.islink(_literal_resolved(path, cwd))
+    except Exception:
+        return False
+
+
+def _is_opened_folder(path: str, cwd: str) -> bool:
+    """True when the path is the config directory or one of its OVERRIDE_OPENS_DIRS: a copy into it, or its removal,
+    writes the frozen files it holds."""
+    try:
+        return _config_rel(_literal_resolved(path, cwd)) in ("",) + OVERRIDE_OPENS_DIRS
+    except Exception:
+        return False
+
+
+_MAKES_LINK = re.compile(r"\bln\b|\bmklink\b|\bSymbolicLink\b|\bJunction\b|\bcp\b[^\n;|&]*\s-[A-Za-z]*[ls]", re.IGNORECASE)
+_DD_OUTPUT = re.compile(r"\bdd\b[^\n;|&]*?\bof=(\"[^\"\n]+\"|'[^'\n]+'|[^\s;|&]+)")
+
+
+def frozen_write_hit(raw: str, cwd: str, never_opened: bool = False) -> str:
+    """The frozen path a shell command writes, else ''. With `never_opened`, only a path no override opens.
+
+    The first read is the frozen rule's own, over the whole frozen set. The others read more write forms, for the names
+    of OVERRIDE_OPENS under the config directory alone: a relative path after a `cd`, the forms of the protected-path
+    rule, a folder as the target, `dd of=`, and an inline python or node script. settings.json once refused some of
+    these by its own entries, which no override could lift."""
+    shell_text = strip_heredoc_bodies(raw, shells_only=True, per_body=True)   # a script fed to an interpreter is data here
+    makes_link = bool(_MAKES_LINK.search(raw))
+
+    def shut(path, where):
+        # A shell write of the config settings names no result to judge, so the agent model cap could move unseen.
+        # A new link could lead a later write of the same command into a grant store.
+        return is_frozen(path, where) and (makes_link or is_never_opened(path, where)
+                                           or basename(path).lower() == "settings.json")
+    predicate = shut if never_opened else is_frozen
+    hit = shell_write_hit(raw, cwd, predicate, _holds_frozen)
+    if hit:
+        return hit
+
+    def named(path, where):
+        try:
+            if _is_opened_folder(path, where):
+                rel = _config_rel(_literal_resolved(path, where))
+                return not never_opened or makes_link or rel in ("", os.path.normcase("state"))
+            rel = _config_rel(_literal_resolved(path, where))
+        except Exception:
+            return False
+        return bool(rel) and _override_opens(rel) and predicate(path, where)
+    hit = _shell_write_hit(shell_text, cwd, named, lambda path, where: False, follow_cd=True, command_position=True,
+                           script_data=True, protected=True)
+    if hit:
+        return hit
+    found = _DD_OUTPUT.search(shell_text)
+    if found and named(_unquoted(found[1]), cwd):
+        return found[1]
+    return interpreter_write_hit(raw, cwd, named)
 
 
 def is_project_config(path: str, cwd: str) -> bool:
