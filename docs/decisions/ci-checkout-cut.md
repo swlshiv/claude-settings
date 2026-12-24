@@ -22,7 +22,7 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 - `checks-9`: the Copied lists check reads the base..HEAD range (`lint/check_copied_lists.py`), and the Hook catalog check reads deleted records.
 - `checks-10`: `lint/test_ruled_store.py` `tree_sources` reads old commits of the checkout with `git archive`, and `assertReplayFlags` skips a case when a commit is missing.
 - `checks-11`: `find_time_pinned.py` reads `origin/$BASE_REF`.
-- `checks-13`: `lint/test_touched_tests.py` `git_blob` reads old commits' blobs with `git show` (line 2391), and skips a case when the commit is missing.
+- `checks-13`: `lint/test_touched_tests.py` `git_blob` reads old commits' blobs with `git show`, and skips a case when the commit is missing.
 - `checks-14`: `lint/test_compliance_probes.py` `test_this_repo_is_in_shape` reads the record branch of the checkout through `compliance_probes.waiting_copy`. With the branch absent, as at the default depth, the case passes without judging the waiting copy.
 - `checks-2` and `checks-8` keep `fetch-depth: 0` though no reader is known in either half left behind, because the split test wants both halves set up alike; this is a known departure from this rule.
 - `checks-debt-retire`: `git archive` and `check_debt_retire.py` read `origin/$BASE_REF` and the PR head.
