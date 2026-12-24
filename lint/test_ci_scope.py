@@ -5193,7 +5193,7 @@ class DebtCloseStartsShards(unittest.TestCase):
         short = "true" if event == "pull_request" else "false"
         self.assertEqual(got.get(split.SHORT_RUN_OUTPUT), short, f"{split.SHORT_RUN_OUTPUT} moved off {short}: {got}")
 
-    # Controls, green before the change.
+    # Controls: no whole-suite close, so no shard has a proof to give.
     def test_a_change_that_closes_no_whole_guard_suite_debt_keeps_the_shards_off(self):
         whole = f"`{self.WHOLE}` passes."
         closed = (("another suite", self.debt(f"`{self.OTHER}` passes.")),
