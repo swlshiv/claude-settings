@@ -30,11 +30,11 @@
     },
     {
       "gain": "Web and Swift screen text both get checked by one shared tool, and app repos can pass.",
-      "how": "The strict check runs the checker we have on web screens now, and the same checker learns to read Swift screens next.",
+      "how": "The strict check runs our checker on web and Swift screen text; an error counts as a miss, and the row names the text it does not read.",
       "id": "wire",
       "key": "c",
       "label": "Use our text checker, and teach it Swift",
-      "lose": "Until the Swift part lands, Swift screens stay unchecked and the row says so."
+      "lose": "Text that an app's code builds, as in home's web app, stays unread, and the row says so."
     }
   ],
   "owner": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",
