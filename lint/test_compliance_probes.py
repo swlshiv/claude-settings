@@ -2635,11 +2635,14 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
         return line
 
     def test_a_job_that_runs_the_action_on_a_draft_passes(self):
-        published = [block for block in snippet_blocks("### Child's edited-tests job") if "actions/touched-tests" in block]
-        self.assertEqual(len(published), 1, "the skill no longer publishes one edited-tests job")
-        published = self.swap(published[0], "<REPLAY_PROFILES name>", "q_max")
+        blocks = snippet_blocks("### Child's edited-tests job")
+        self.assertEqual([re.findall(r"runs-on: (\S+)", block) for block in blocks], [["ubuntu-latest"], ["windows-latest"]],
+                         "the skill no longer publishes a Linux and then a Windows edited-tests job")
+        # The Windows form keeps the triggers and permissions of the Linux one, so it publishes neither.
+        linux, windows = (block.replace("<REPLAY_PROFILES name>", "q_max") for block in blocks)
         for case, text in (
-                ("the published job", published),
+                ("the published Linux job", linux),
+                ("the published Windows job", linux.split("jobs:\n", 1)[0] + windows),
                 ("the fixture job", self.flow()),
                 ("another ref", self.flow(self.job(steps=self.STEP.replace("@stable", "@0123abc")))),
                 ("a quoted ref with a comment", self.flow(self.job(steps=self.STEP.replace(self.ACTION, '"%s"  # run them' % self.ACTION)))),
