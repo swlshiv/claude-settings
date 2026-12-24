@@ -4376,7 +4376,7 @@ def report_main(argv) -> int:
 # until mailaudit prints FAIL. app.test runs past the suite timeout, so it reads unusable.
 # home: parts js, py and addon. The add-on's suites need packages from its requirements file. HOME_ADDON_RUNNER
 # installs them, not `install`: a missing lockfile stops every part of a touched-tests run, and a home commit may
-# lack the file.
+# lack the file. The add-on's two run.sh files are left out of `code`: the mutant maker reads no .sh file.
 # ios_adblock: parts node and shell, suites that run alone on Linux. Left out: test_chrome_slice.sh (the node part),
 # test_build_rules.sh (reads an earlier build's output), test_merge_chunks.sh (needs a built converter).
 # joyous: no-public-price, redirects, phone-first and tour-pages need dist/ or a browser, so they read unusable.
@@ -4517,7 +4517,7 @@ REPLAY_PROFILES = {
             "select": HOME_SELECT,
         },
         "addon": {
-            "code": r"^addon/(homeapp-push/app/[^/]+\.py|adlist-publish/run\.sh)$",
+            "code": r"^addon/homeapp-push/app/[^/]+\.py$",
             "tests": r"^addon/(homeapp-push|adlist-publish)/tests/test_[^/]*\.py$",
             "argv": ["sh", "-c", HOME_ADDON_RUNNER, "{suite}"], "classify": "fail_line", "install": None,
             "sparse_skip": [], "select": HOME_SELECT,
