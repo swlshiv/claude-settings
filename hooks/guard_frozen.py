@@ -588,6 +588,9 @@ def _assign(table: dict, name: str, plus: str, parts, opens_group: bool) -> None
         table[name] = value
 
 
+_HEREDOC_MARK = re.compile(r"(?<!<)<<(?!<)")   # `<<` or `<<-`, never the here-string `<<<`
+
+
 def _heredoc_at(parts) -> int:
     """Offset in the word of an unquoted `<<` that opens a heredoc (not `<<<`), or -1."""
     offset = 0
@@ -595,7 +598,7 @@ def _heredoc_at(parts) -> int:
         if kind != "p":
             offset += len(text) + 2   # the quotes around the span
             continue
-        found = re.search(r"(?<!<)<<(?!<)", text)
+        found = _HEREDOC_MARK.search(text)
         if found:
             return offset + found.start()
         offset += len(text)
@@ -1148,9 +1151,11 @@ _CLOSERS = frozenset(("done", "fi", "esac"))
 
 def _output_may_be_taken(parsed, scans) -> bool:
     """True when something outside a segment's own pipeline may take what it prints: a group or a compound,
-    whose pipe or redirect stands after it, or an `exec` that redirects the shell. Read over the whole command,
+    whose pipe or redirect stands after it, a heredoc whose body a shell runs (the shell's pipe or redirect
+    stands on the header line), or an `exec` that redirects the shell. Read over the whole command,
     since a function or a redirect can carry the output far from the segment."""
-    return (any(_GROUP_MARK.search(_FD_DUP.sub("", plain)) for _unsafe, plain in scans)
+    return (any(_GROUP_MARK.search(_FD_DUP.sub("", plain)) or _HEREDOC_MARK.search(plain)
+                for _unsafe, plain in scans)
             or any(words[:1] and words[0] in _CLOSERS for words in parsed)
             or any(_unquoted(word).replace("\\", "") == "exec" for words in parsed for word in words))
 
