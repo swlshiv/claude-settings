@@ -4,6 +4,8 @@
 # a fresh process with nothing built. A check that names a lazy fixture path and does not call materialize is left out:
 # its folder is absent there, so it can pass for the wrong reason. A named check that is not listed still builds every
 # fixture. The fixtureless family holds each listed one to the outcome it gives with every fixture built.
+import ast
+
 NAMED_FIXTURELESS = (
     # s30130-rule9.py
     'split_segments: a comment starting a word ends its line, letter-before-# and quoted-# stay literal',
@@ -115,6 +117,42 @@ NAMED_FIXTURELESS = (
 NAMED_LABEL = "named fixtureless: each listed label is a log check or a skip row, and its check is fixtureless"
 
 
+def _lazy_named_unbuilt(check):
+    """The lazy fixture paths that `check` names, when neither it nor a section helper it names calls materialize; else [].
+    Read with ast, so text in a comment or a string is never a name. A helper outside tests/guard is not followed."""
+    named, calls, todo, seen, trees = set(), False, [check], set(), {}
+    folder = os.path.abspath(SECTION_DIR)
+    while todo:
+        func = todo.pop()
+        code = getattr(func, "__code__", None)
+        if code is None or code in seen or os.path.dirname(os.path.abspath(code.co_filename)) != folder:
+            continue
+        seen.add(code)
+        if code.co_filename not in trees:
+            with open(code.co_filename, encoding="utf-8") as handle:
+                trees[code.co_filename] = list(ast.walk(ast.parse(handle.read())))
+        cells = {}
+        for name, cell in zip(code.co_freevars, func.__closure__ or ()):
+            cells[name] = cell.cell_contents
+        values = list(func.__defaults__ or ())
+        for node in trees[code.co_filename]:
+            if not isinstance(node, (ast.FunctionDef, ast.Lambda)) or node.lineno != code.co_firstlineno:
+                continue
+            if getattr(node, "name", "<lambda>") != code.co_name:
+                continue
+            for inner in ast.walk(node):
+                if isinstance(inner, ast.Call) and getattr(inner.func, "id", "") == "materialize":
+                    calls = True
+                if isinstance(inner, ast.Name) and isinstance(inner.ctx, ast.Load):
+                    values.append(cells.get(inner.id, func.__globals__.get(inner.id)))
+        for value in values:
+            if isinstance(value, str) and any(path in LAZY for path in path_and_above(slash(value))):
+                named.add(slash(value))
+            elif callable(value):
+                todo.append(value)
+    return [] if calls else sorted(named)
+
+
 def named_fixtureless_case():
     logs = dict(LOG_CHECKS)
     skipped = {label for label, _check in SKIP_ROWS}
@@ -124,6 +162,11 @@ def named_fixtureless_case():
     lazy = [label for label in NAMED_FIXTURELESS if label in logs and logs[label] not in FIXTURELESS_CHECKS]
     if lazy:
         return False, "%d listed check(s) still build every fixture, such as %r" % (len(lazy), lazy[0])
+    unbuilt = [(label, _lazy_named_unbuilt(logs[label])) for label in NAMED_FIXTURELESS if label in logs]
+    unbuilt = [(label, paths) for label, paths in unbuilt if paths]
+    if unbuilt:
+        return False, "%d listed check(s) name a lazy fixture path and never call materialize, such as %r, which names %s" % (
+            len(unbuilt), unbuilt[0][0], os.path.basename(unbuilt[0][1][0]))
     return True, "all %d listed labels are fixtureless" % len(NAMED_FIXTURELESS)
 
 
