@@ -3448,9 +3448,9 @@ LANE_READY_REASON = (
 
 
 def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
-    """Return a label when a cloud session that is a claude-settings lane (_own_record_is_lane: the checkout `folder` shows it)
-    runs the merge tool's ready mark, else ''. A call is let through only when it names the lane role and a --step, and the pull
-    request it names has a head that is one of lane_head_refs of that step (_lane_ready_own_pr). A session whose checkout shows no lane is not judged
+    """Return a label when a cloud session that is a claude-settings lane (_own_record_is_lane: the checkout `folder` shows it),
+    or a call that names the lane role, runs a ready mark the lane may not make, else ''. A call is let through only when it names the lane role and a --step, and the pull
+    request it names has a head that is one of lane_head_refs of that step (_lane_ready_own_pr). A call that names no lane role, from a checkout that shows no lane, is not judged
     here: the repo proof (repo_proof_hit) still judges it. `transcript` is kept for the caller's signature and is not read. A script a wrapper hands on is read as a top-level call is (_nested_segments); one nested deeper
     than MERGE_NEST_DEPTH that holds the flag counts as a call. Cost: one parse per merge-tool segment, the checkout read when a ready flag is found,
     and one pull request read when the call names the lane role."""
@@ -3467,7 +3467,10 @@ def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
                 called = True   # an unreadable merge-tool segment fails closed, as the other clauses do
         if not called:
             continue
-        if _own_record_is_lane(transcript, folder) and (too_deep or not _lane_ready_own_pr(segment)):
+        # A call that names the lane role declares a lane's, so its head is checked whatever the checkout shows: a lane on the bare
+        # `<slug>` branch shows none (_checkout_is_lane), and role_proof_hit has proved the branch and not the pull request.
+        declared = not too_deep and role_call_of(segment) == ROLE_WITH_STEP
+        if (declared or _own_record_is_lane(transcript, folder)) and (too_deep or not _lane_ready_own_pr(segment)):
             return "merge --ready from a lane"
     return ""
 

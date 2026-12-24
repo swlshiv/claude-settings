@@ -38,7 +38,7 @@ The send half, under rule `sendmessage-session-id` (the rule that judges a SendM
 
 ## Cost
 
-- Per call: no file written. A built-in `SendMessage` with a non-empty `to` reads the session transcript for the spawns. A session with no cloud session id reads nothing. Only a `to` that is a named spawn's id runs the lane check, which starts git and may read the step lease over the network (`hooks/guard_merge.py` `_checkout_is_lane`).
+- Per call: no file written. A built-in `SendMessage` with a non-empty `to` reads the session transcript for the spawns. A session with no cloud session id reads nothing. Only a `to` that is a named spawn's id runs the lane check, which starts git and may read the step lease over the network.
 - Scan result: bare-id sends to a still-named spawn are rare; unmeasured. The scan is not kept in the repo and has no checked reader, so this record publishes no count.
 - Unmeasured for cloud lanes whose transcripts are not local. The scan judged a lane by the record's tags, which the guard no longer reads.
 - Method: a read-only scan, not kept in the repo. It calls the guard's `spawn_kinds`, `_own_record_is_lane` and `_AGENT_REF`.
