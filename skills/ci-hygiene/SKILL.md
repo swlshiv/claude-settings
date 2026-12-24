@@ -278,6 +278,9 @@ any, bumps them is set per repo.
     suite that depends on timing or on shared files can go red: two suites went red in both tries of that
     run. So try each job several times before you change it. When a suite goes red beside the others,
     run that suite on its own: as a normal step before the first background step, or after the wait.
+    When the same case turns two unrelated queue runs red, it is flaky: each red rebuilds every entry behind it, so find
+    its cause at once. One cause to look for: a test starts a program in the background, then polls its output file.
+    The file still holds the previous case's text until the program opens it. Empty the file before the start (claude-settings PR 5680).
     actionlint 1.7.12 refuses both keys, so a repo that runs it waits for a version that takes them.
     claude-settings runs most of its lint jobs and its merge and install suites this way. The merge and install job took 1044 to 1201 s in a row
     (3 queue runs, 51499989065 to 51501024971) and 397 to 530 s side by side (5 queue runs, 51504573747 to 51517345949), on Dec 23, 2026.
