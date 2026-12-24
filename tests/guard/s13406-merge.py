@@ -396,7 +396,7 @@ for _name, _command in (
 # A write that is no create passes, although it carries the fields of an allowed create, and so does a write beside an
 # allowed create.
 for _name, _command in (
-    ("PATCH on pulls", GH_DRAFT_OK + " -X PATCH"),
+    ("PATCH on pulls", GH_DRAFT_PULLS + " -X PATCH"),
     ("a POST to pulls/<n>/comments", GH_DRAFT_OK.replace("/pulls ", "/pulls/1/comments ")),
     ("a create whose head is a substitution that holds a gh write",
      GH_DRAFT_OK.replace("head=h", 'head="$(gh pr comment 5 --body hi)"')),
@@ -414,10 +414,53 @@ for _name, _command in (
 ):
     gh_create_refused("with no draft field, " + _name, _command)
 
+# A route the command does not spell as repos/<owner>/<repo>/pulls still reaches the pulls route, so a POST to it is a
+# create. A route that is wholly a variable names no route, so the head and base fields together mark the create.
+GH_ROUTE_REPO = "$(gh repo view --json nameWithOwner -q .nameWithOwner)"
+GH_HEAD_BASE = " -f title=t -f head=h -f base=main"
+GH_ROUTE_FORMS = (
+    ("a variable for owner/repo", 'gh api "repos/$GITHUB_REPOSITORY/pulls"'),
+    ("a substitution for owner/repo", 'gh api "repos/%s/pulls"' % GH_ROUTE_REPO),
+    ("owner/repo set from a substitution in the same call", 'REPO=%s; gh api "repos/$REPO/pulls"' % GH_ROUTE_REPO),
+    ("a for loop over owner/repo", 'for r in o/r o/s; do gh api repos/$r/pulls{fields}; done'),
+    ("a full API URL", "gh api https://api.github.com/repos/o/r/pulls"),
+    ("a query string", 'gh api "repos/o/r/pulls?x=1"'),
+)
+
+
+def gh_route_call(form, fields):
+    """`form` with `fields` as its flags: at the end, or where a loop form marks them."""
+    return form.replace("{fields}", fields) if "{fields}" in form else form + fields
+
+
+# No head and base here: an unread part of a route is a create whatever fields the call carries.
+for _name, _form in GH_ROUTE_FORMS:
+    gh_create_refused("on an unwritten route, %s," % _name, gh_route_call(_form, " -f title=t"))
+for _name, _command in (
+    ("a quoted variable as the whole route", 'gh api "$URL"' + GH_HEAD_BASE),
+    ("a bare variable as the whole route", "gh api $URL" + GH_HEAD_BASE),
+    ("a variable for owner/repo and for the method", 'gh api "repos/$GITHUB_REPOSITORY/pulls" -X "$M" -f title=t'),
+):
+    gh_create_refused("on an unwritten route, %s," % _name, _command)
+
+# A read of each form passes, and so do a whole-variable route that lacks head or base and any other route.
+for _name, _command in [("a read of " + name, gh_route_call(form, "")) for name, form in GH_ROUTE_FORMS] + [
+    ("a read of a whole-variable route", 'gh api "$URL"'),
+    ("a GET with head and base on a whole-variable route", 'gh api -X GET "$URL" -f head=h -f base=main'),
+    ("a POST with no head and base on a whole-variable route", 'gh api "$URL" -f title=t'),
+    ("a POST with head alone on a whole-variable route", 'gh api "$URL" -f head=h'),
+    ("a POST with base alone on a whole-variable route", 'gh api "$URL" -f base=main'),
+    ("a POST to an issues route with a variable for owner/repo", 'gh api "repos/$GITHUB_REPOSITORY/issues" -f title=t'),
+    ("a POST to pulls/<n>/comments with a variable for owner/repo",
+     'gh api "repos/$GITHUB_REPOSITORY/pulls/1/comments" -f body=hi'),
+]:
+    sh("gh-write-cloud: %s is allowed in a cloud session" % _name, _command, "allow", cwd=NOGIT, env=GH_DRAFT_ENV)
+
 # A local session keeps gh: a call that a cloud session refuses on the pulls route is allowed there.
 for _name, _command in (
     ("a create with no draft field", GH_DRAFT_PULLS + GH_DRAFT_FIELD),
     ("a create with input from stdin", "gh api repos/o/r/pulls --input -"),
+    ("a create on a whole-variable route", 'gh api "$URL"' + GH_HEAD_BASE),
 ):
     sh("gh-write-cloud: %s is allowed outside a cloud session" % _name, _command, "allow", cwd=NOGIT)
 
