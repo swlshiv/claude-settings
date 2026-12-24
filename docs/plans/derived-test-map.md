@@ -180,7 +180,7 @@ The measure is the wait to green, on the 24 runs above. Job-seconds count where 
 5. **The safety net, before a code change picks fewer tests by the new map.** One pull request:
    - The queue's pick moves out of `lint_suites_main` (`hooks/mutate_guard.py`) into one function that takes the changed paths, each path's status and a root. The queue and the replay both call it. A second copy would differ: the queue also adds the readers of an added file and each changed suite itself.
    - `pick_check.py` replays real red runs, stored one file each under the skill, because GitHub deletes old logs. A case holds the run, whether it ran everything, the changed paths with their status, and the failed tests. No path of a private repo is stored here.
-   - Its lines: `pick-miss` when the pick leaves a failed test out, and `stale-case`, which reads as unknown, when a stored path or test is gone. A miss found on a run that ran everything is a warning about the pick, not a break that got through.
+   - Its lines: `pick-miss` when the pick leaves a failed test out, and `stale-case`, which reads as unknown, when a stored path or test is gone. The replay judges the picker, not the whole queue run, so a miss counts on a run that ran everything too: such a run hides a dropped test until its path is narrowed.
    - A case in CI replays the stored runs on the real tree. Today CI runs only the fixtures of `pick_check.py`, so a change of the picker could lose a stored case and stay green.
    - First case: run 51420808795, where `settings.json` changed and `hooks/test_auto_mode_allow.py` failed. Today's pick holds that test.
    - It saves no time, and its own queue run is a full one.
