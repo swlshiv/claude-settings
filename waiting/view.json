@@ -1265,54 +1265,6 @@
       "title": "May a cloud session put its own dropped pull request back in the merge queue?",
       "why": "It gives cloud sessions the same rule your computer already has."
     },
-    "cloud-session-past-usage-brake": {
-      "added": "2026-12-24T07:23:02-06:00",
-      "context": "Goal: a cloud session does what a session on your computer does.\nProblem (money): the weekly limit resets only on Wed Dec 30 at 13:00 CST, so may this cloud session build past the usage brake for 2 hours now?\nBased on (notes): the brake read 83% at 04:17 CST, and its wind-down message, which comes at 88%, reached that session at 06:16 CST (the session's mail).\nBased on (read): the usage brake refuses new builder agents from 88% (docs/decisions/usage-brake.md:81).\nDeparts from: main, no new builder from 88% \u2014 this session builds for 2 hours.\nWaiting on: three pieces of cloud work; the cloud session acts on your answer.",
-      "home": "step cloud-parity",
-      "id": "cloud-session-past-usage-brake",
-      "kind": "decision",
-      "n": 1336,
-      "options": [
-        {
-          "gain": "Three pieces go on now: the queue exit for cloud sessions, the branch deletes, and the start text for the other repos.",
-          "how": "You also type the line override usage-brake 2h in that session\u2019s chat, since the page does not lift the brake by itself.",
-          "id": "lift",
-          "key": "a",
-          "label": "Yes",
-          "lose": "They use part of the last 12% of the week that every other session shares."
-        },
-        {
-          "gain": "The rest of the week\u2019s limit stays for urgent work.",
-          "how": "The session keeps its current work and starts no new builder.",
-          "id": "wait",
-          "key": "b",
-          "label": "No",
-          "lose": "The three pieces wait until Dec 30."
-        }
-      ],
-      "owner": "cloud/session_01CTP6d5NntYVq8bmFdo6BZ5",
-      "port": false,
-      "rank": 5,
-      "rankWhy": "The weekly limit is shared by every session.",
-      "recommended": "b",
-      "repo": "swlshiv/claude-settings",
-      "short": "Build past usage brake",
-      "shown": [
-        {
-          "id": "lift",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "wait",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May the cloud session build past the usage brake for 2 hours?",
-      "why": "It keeps the last of the week for work that cannot wait."
-    },
     "cloud-setup-installs-plugins": {
       "added": "2026-12-22T23:33:36-06:00",
       "context": "Goal: cloud sessions get the same plugins as your computer.\nProblem (goal): should the cloud setup script install plugins, which needs your word because it changes how every cloud session starts?\nBased on (read): cloud-setup.sh:1 opens a script that has no plugin or marketplace line.\nDeparts from: main \u2014 option a adds plugin installs to the cloud setup script.\nWaiting on: the cloud part of the mods cleanup; the mods lane acts next.",

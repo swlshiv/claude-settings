@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T07:23:02-06:00",
+  "closed": "2026-12-24T12:12:26-06:00",
   "context": "Goal: a cloud session does what a session on your computer does.\nProblem (money): the weekly limit resets only on Wed Dec 30 at 13:00 CST, so may this cloud session build past the usage brake for 2 hours now?\nBased on (notes): the brake read 83% at 04:17 CST, and its wind-down message, which comes at 88%, reached that session at 06:16 CST (the session's mail).\nBased on (read): the usage brake refuses new builder agents from 88% (docs/decisions/usage-brake.md:81).\nDeparts from: main, no new builder from 88% \u2014 this session builds for 2 hours.\nWaiting on: three pieces of cloud work; the cloud session acts on your answer.",
   "home": "step cloud-parity",
   "id": "cloud-session-past-usage-brake",
@@ -28,6 +29,8 @@
   "rank": 5,
   "rankWhy": "The weekly limit is shared by every session.",
   "recommended": "b",
+  "replied": "2026-12-24T12:12:26-06:00",
+  "reply": "The lane withdrew this at 12:11 CST Dec 24. The work moved to a new session on your new account, and no usage brake stops it. Nothing was lifted.",
   "repo": "swlshiv/claude-settings",
   "short": "Build past usage brake",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May the cloud session build past the usage brake for 2 hours?",
   "why": "It keeps the last of the week for work that cannot wait."
 }
