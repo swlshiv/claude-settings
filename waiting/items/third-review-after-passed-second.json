@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-24T01:51:33-06:00",
+  "context": "Goal: every reviewed change can reach main without opening a second pull request.\nProblem (rule): may a third review run when a small fix made after a passed second review fails its check, which needs your word because two records disagree?\nBased on (notes): your review rule says \"A failed fix verifier leads to the next round, never a later one.\"\nBased on (read): the review record says \"Round 3 runs only after a round 2 FAIL\" (docs/decisions/pr-review-record.md:66), so pull request 5512 was replaced (docs/debts/fresh-review-round2-pass-stuck.md).\nDeparts from: main refuses a third review after a passed second review \u2014 accepts it when a failed fix check stands between them.\nWaiting on: the merge tool change; the cloud lane does it on your yes.",
+  "home": "step review-after-round-3-form",
+  "id": "third-review-after-passed-second",
+  "kind": "decision",
+  "n": 1334,
+  "options": [
+    {
+      "gain": "A stuck change finishes on its own pull request.",
+      "how": "The merge tool accepts a third review after that failed fix check, and the record says so.",
+      "id": "third",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A change that passed once can use its third and last review."
+    },
+    {
+      "gain": "A passed second review always ends the reviews.",
+      "how": "The tool stays and the records say such a change moves to a new pull request.",
+      "id": "stay",
+      "key": "b",
+      "label": "No",
+      "lose": "Each such change costs a new pull request and a new first review."
+    }
+  ],
+  "owner": "cloud/session_01CTP6d6CQbLQRc7QBAtQhim",
+  "port": false,
+  "rank": 4,
+  "rankWhy": "A lane meets this rule again until it is settled.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Third review rule",
+  "shown": [
+    {
+      "id": "third",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "stay",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May a pull request get a third review when a small fix after a passed second review fails its check?",
+  "why": "It follows your review rule as written, and the limit stays at three."
+}

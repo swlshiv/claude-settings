@@ -1,9 +1,16 @@
 {
   "added": "2026-12-23T21:24:20-06:00",
+  "closed": "2026-12-24T01:19:21-06:00",
   "context": "Goal: your new page stops unclear questions from reaching you, as the page does today.\nProblem (rule): your approval of the Opus model names one check, so may the program that writes the new page make that check too?\nBased on (ruling): you approved the Opus model for this one question check on Oct 21.\nBased on (read): the check does not run when the new page is written (docs/decisions/page-moves-off-claude-artifacts.md:63).\nDeparts from: main runs the check only on writes to the page you use today \u2014 adds the same check on writes to the new page.\nWaiting on: nothing stopped; the lane adds the check before the new page takes over.",
   "home": "step page-moves-off-artifacts",
   "id": "new-page-writer-question-check",
   "kind": "decision",
+  "lane": "off-artifacts",
+  "lastAnswer": {
+    "at": "2026-12-24T07:18:07.209Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1324,
   "options": [
     {
@@ -28,6 +35,8 @@
   "rank": 20,
   "rankWhy": "Needed before the new page takes over.",
   "recommended": "a",
+  "replied": "2026-12-24T01:19:21-06:00",
+  "reply": "Filed: you picked a. The off-artifacts lane acts on it.",
   "repo": "swlshiv/claude-settings",
   "short": "Check on new page",
   "shown": [
@@ -42,7 +51,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May the new page run the same Opus check on your questions?",
   "why": "It keeps the check you have today."
 }

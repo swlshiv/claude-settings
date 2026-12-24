@@ -1,13 +1,13 @@
 {
   "answers": {
     "behind-main-line-for-lanes": {
-      "at": "2026-12-11T23:22:27.518Z",
+      "at": "2026-12-24T07:27:34.577Z",
       "choice": "none",
       "commentOnly": true,
       "item": "behind-main-line-for-lanes",
       "label": "comment",
       "n": 1108,
-      "note": "I need someone on top of fixing the red shards. Ask windows consultant what work it's still got going on ideally it winds down for the weekend so i gotta know what's been in iits radar. and then tell the coordinator we need to address the full run being red right now and why is that and how to fix it. \n\n2. Calling checkout's head is local main or that worktree's main?\nMaybe, call me crazy, but maybe, claude-settings uniquely always points to main and stable is just the release for all other repos ? maybe you just cant have the governance and the engineer be split"
+      "note": "is this resolved?"
     },
     "ci-alarm-plan-sign-off": {
       "at": "2026-12-11T23:05:39.343Z",
@@ -23,6 +23,15 @@
       "item": "create-hook-api-key",
       "n": 1150,
       "note": "mac side is done"
+    },
+    "delete-private-test-page-copy": {
+      "at": "2026-12-24T07:26:01.377Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "delete-private-test-page-copy",
+      "label": "comment",
+      "n": 1330,
+      "note": "if plumbing work is done yes delete"
     },
     "docs-only-recheck-at-merge": {
       "at": "2026-12-12T02:51:56.607Z",
@@ -103,13 +112,13 @@
       ]
     },
     "read-b-one-id-reader": {
-      "at": "2026-12-12T02:51:56.607Z",
+      "at": "2026-12-24T07:27:34.577Z",
       "choice": "none",
       "commentOnly": true,
       "item": "read-b-one-id-reader",
       "label": "comment",
       "n": 1129,
-      "note": "i dont understand why there's two homes there should just be one? also, it doesnt seem like these eere checking the roadmap branch btu that's kinda important no arent a lot of rulings over there now"
+      "note": "is this resolved"
     },
     "relay-guard-lane-start": {
       "at": "2026-12-11T23:05:39.343Z",
@@ -119,15 +128,6 @@
       "label": "comment",
       "n": 1134,
       "note": "zoom out and think about this and get back to me "
-    },
-    "relayed-yes-age-limit": {
-      "at": "2026-12-12T02:47:43.784Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "relayed-yes-age-limit",
-      "label": "comment",
-      "n": 1148,
-      "note": "i dislike time being associated to relays liket his  give me a better idea "
     },
     "report-claim-check-ship": {
       "act": "park",
@@ -146,13 +146,13 @@
       "note": "why do we still have pins like that when we have main and stable why do pin system"
     },
     "store-for-mail-and-page": {
-      "at": "2026-12-12T02:57:28.469Z",
+      "at": "2026-12-24T07:27:34.577Z",
       "choice": "none",
       "commentOnly": true,
       "item": "store-for-mail-and-page",
       "label": "comment",
       "n": 1114,
-      "note": "ok let me know and then resurface th equestion"
+      "note": "is this resolved?"
     },
     "unsent-notice-alarm": {
       "at": "2026-12-11T23:22:27.518Z",
@@ -868,26 +868,6 @@
       "title": "Do you sign off the wait for new agents, so I build it?",
       "why": "It stops the wasted starts at a small cost, though the hold itself and two sessions waking apart are not yet tested."
     },
-    "archive-keep-going-log-session": {
-      "added": "2026-12-23T16:41:26-06:00",
-      "context": "The session named Review the keep-going check log has its three pull requests merged and nothing running or uncommitted. It asked you in its own chat whether to archive it. Recommended: yes, which removes one finished session from your sidebar; you would have to unarchive it to ask a follow-up there.\nWhy yours: archiving a session is your choice, and the session asks you first.",
-      "home": "step live-copy-write-guard",
-      "id": "archive-keep-going-log-session",
-      "kind": "task",
-      "minutes": 1,
-      "n": 1320,
-      "owner": "local_76440a96-a557-4e97-aac7-7c74e570171d",
-      "port": false,
-      "rank": 800,
-      "rankWhy": "Housekeeping; nothing waits on it.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Archive a session",
-      "status": "open",
-      "steps": [
-        "In the chat of the session named Review the keep-going check log, answer yes to archive it, or keep it open."
-      ],
-      "title": "Archive the finished keep-going log session?"
-    },
     "batch-label-rule": {
       "added": "2026-12-19T13:48:55-06:00",
       "context": "Goal: keep only pull request ledger rules that can act.\nProblem (rule): the ledger decision says an integration pull request with the batch label reads as a batch run and goes red after 24 hours, but nothing ever sets that label.\nBased on (measured): on 2026-12-19 the label batch does not exist in claude-settings (GitHub returned not found), and merge/merge.py on main fb77aa92d0 only reads it.\nDeparts from: decision pr-ledger and the merge tool \u2014 the first option removes the batch label rule and the batch run act.\nWaiting on: nothing stopped; the lane changes nothing until your pick.\nSince Dec 19 15:17 CST: you asked whether the batching sessions should take this on. They hold the wider batch rules; the pick is still yours.",
@@ -1012,8 +992,8 @@
       "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
       "recommended": "a",
       "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "You ruled out building nothing, and said a count of 30 commits is the wrong measure. Still open for you: should a running lane be warned once its starting point is more than a day behind stable, or do you want another limit?",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Not resolved: nothing is built. You ruled out building nothing and a count of 30 commits. Still yours: should a lane be warned once its starting point is more than a day behind stable, or another limit?",
       "repo": "swlshiv/claude-settings",
       "short": "Behind-main line for lanes",
       "shown": [
@@ -1031,6 +1011,54 @@
       "status": "open",
       "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
       "why": "The lane's plan: the line already exists at start, so a once-per-head repeat is cheap and moves nothing."
+    },
+    "chat-view-send-half": {
+      "added": "2026-12-24T01:46:08-06:00",
+      "context": "Goal: send messages to your sessions from the chat view on any device.\nProblem (goal): no build grant for the sending half is recorded, so should the lane build it now?\nBased on (notes): the read-only half merged as pull request 5579 and the messaging lane found no branch building the sending half.\nBased on (notes): the send box writes git mail with the chat view's key.\nDeparts from: main has a chat view that only reads \u2014 adds a send box that writes git mail.\nWaiting on: the sending half; the messaging lane builds it on your yes.",
+      "home": "step messaging-via-git-goes-to-the-ro",
+      "id": "chat-view-send-half",
+      "kind": "decision",
+      "n": 1333,
+      "options": [
+        {
+          "gain": "You can message sessions from a phone or computer.",
+          "how": "The lane builds the send box and does not deploy it on its own.",
+          "id": "build",
+          "key": "a",
+          "label": "Yes, build it",
+          "lose": "The chat view key can then write mail, not only read it."
+        },
+        {
+          "gain": "The key can only read.",
+          "how": "The chat view stays read only.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "You keep messaging sessions in their own chats."
+        }
+      ],
+      "owner": "local_5e8491fb-7dcd-4576-9b09-aa358a0b23b8",
+      "port": false,
+      "rank": 3,
+      "rankWhy": "A lane or the merge queue waits on it.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Chat view send box",
+      "shown": [
+        {
+          "id": "build",
+          "key": "a",
+          "label": "Yes, build it"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should the sending half of the chat view be built now?",
+      "why": "It gives you the other half of the view you asked for."
     },
     "ci-alarm-plan-sign-off": {
       "added": "2026-12-11T13:51:49-06:00",
@@ -1171,6 +1199,8 @@
       "rankWhy": "Blocks four lanes but nothing urgent.",
       "recommended": "a",
       "ref": "step triage-windows-direct-line (Windows status mail 040556dd0392, 20:25 CST Dec 11, relayed by the diplomat)",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "One of the four Windows cards is obsolete and one looks covered already. Two still hold work that is not on main. Still yours: click those two or not.",
       "repo": "swlshiv/claude-settings",
       "short": "Click four Windows cards",
       "shown": [
@@ -1193,6 +1223,54 @@
       "status": "open",
       "title": "Will you click the four waiting lane cards in the Windows app so their lanes start?",
       "why": "Four clicks start four lanes; the cost to you is small and each lane is already briefed."
+    },
+    "cloud-requeue-pr-5595": {
+      "added": "2026-12-24T01:46:08-06:00",
+      "context": "Goal: finish retiring session tags everywhere.\nProblem (rule): your re-queue grant covers no cloud session, so may this one put pull request 5595 back once?\nBased on (read): the grant covers local sessions only (.claude/CLAUDE.md:43).\nBased on (notes): the lane saw one failure, a job helper that gave no answer in 25 seconds, in a file its change does not touch.\nDeparts from: main lets only a local session re-queue its own dropped pull request \u2014 adds one re-queue by this cloud session.\nWaiting on: pull request 5595; the cloud lane re-queues it on your yes.",
+      "home": "step session-tags-retired-readers-rest",
+      "id": "cloud-requeue-pr-5595",
+      "kind": "decision",
+      "n": 1331,
+      "options": [
+        {
+          "gain": "It can merge with no session on your computer.",
+          "how": "The cloud session puts pull request 5595 back in the queue, one time.",
+          "id": "once",
+          "key": "a",
+          "label": "Yes",
+          "lose": "One queue run is wasted if the failure is real."
+        },
+        {
+          "gain": "Your grant stays as written.",
+          "how": "A session on your computer re-queues it later.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "The pull request waits for a session on your computer."
+        }
+      ],
+      "owner": "cloud/session_01CTP6d6JHompqmqqNEe4hCR",
+      "port": false,
+      "rank": 1,
+      "rankWhy": "A lane or the merge queue waits on it.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Re-queue from cloud",
+      "shown": [
+        {
+          "id": "once",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "May the cloud session put its dropped pull request back in the merge queue once?",
+      "why": "It moves only that one pull request."
     },
     "cloud-setup-installs-plugins": {
       "added": "2026-12-22T23:33:36-06:00",
@@ -1342,8 +1420,8 @@
         "d"
       ],
       "ref": "step compaction-audit-before-reply (compaction-settings lane, 19:4x CST Dec 11)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "The compaction settings and the reminder have since changed. Still open for you: do you want a script that prints each compaction, or a one-time count of what the handoff audit catches?",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Your Dec 13 words settle the window and threshold, and approve the reminder change, which is not built. Still yours: the reader script, and the count of what the audit catches.",
       "repo": "swlshiv/claude-settings",
       "short": "Compaction follow-ups",
       "shown": [
@@ -1408,8 +1486,8 @@
       "rank": 89,
       "rankWhy": "Nothing is stopped; it is a five minute act that only you can do, after the code merges.",
       "ref": "step headless-api-key, ruling own-1071-a-key-first (lane api-key-claude-p, 15:3x CST Dec 11)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "The Mac key is done. Still open for you: is the new key also on the Windows PC and in the cloud settings, or is the Mac enough?",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "The Mac part is done: your new key answered a live check on Dec 17. I found no proof of a key on the Windows PC or in the cloud settings. Is the Mac enough?",
       "repo": "swlshiv/claude-settings",
       "short": "Create the hook API key",
       "status": "open",
@@ -1420,6 +1498,136 @@
         "For cloud sessions, add the key as the environment secret HOOK_API_KEY in your cloud environment settings (not proven yet: nobody has measured that a cloud secret reaches a hook child)."
       ],
       "title": "Create the hook API key and store it"
+    },
+    "critical-memory-running-helper": {
+      "added": "2026-12-24T02:03:20-06:00",
+      "context": "Goal: keep the Mac usable under many helpers without losing their finished work.\nProblem (rule): your ruling makes critical memory full with no time limit, so a two-second spike stopped two helpers for good, and changing that needs your word.\nBased on (ruling): critical memory counts as full whatever the share reads (your words, Dec 21).\nBased on (read): the check acts on one reading with no hold (hooks/guard_load_brake.py:813).\nDeparts from: main tells a running helper to stop at the first critical reading \u2014 it is told to retry, and stops after three refusals.\nWaiting on: nothing stopped; the lane builds your pick after its open pull requests.",
+      "home": "step memory-spike-stops-helpers",
+      "id": "critical-memory-running-helper",
+      "kind": "decision",
+      "n": 1335,
+      "options": [
+        {
+          "gain": "Memory is freed at the first critical reading.",
+          "how": "Nothing changes.",
+          "id": "instant",
+          "key": "a",
+          "label": "Keep the instant stop",
+          "lose": "A short spike ends long work for good."
+        },
+        {
+          "gain": "A short spike costs a minute, not the work.",
+          "how": "The helper is held about a minute and stopped only if memory is still critical.",
+          "id": "hold",
+          "key": "b",
+          "label": "Hold a minute, read again",
+          "lose": "A held call frees nothing and stalls calls your override lifts."
+        },
+        {
+          "gain": "No finished work is lost to memory.",
+          "how": "A running helper is never stopped for memory.",
+          "id": "starts",
+          "key": "c",
+          "label": "Refuse new starts only",
+          "lose": "Nothing sheds load while memory stays critical."
+        },
+        {
+          "gain": "A short spike costs one retry and no call is held.",
+          "how": "The call is refused as today and the helper retries, stopping after three refusals.",
+          "id": "retry",
+          "key": "d",
+          "label": "Refuse, retry, stop after three",
+          "lose": "The stop is not forced, since the helper must follow the text."
+        }
+      ],
+      "owner": "local_9e33becf-4e29-4348-888a-7b9b0a72b339",
+      "port": false,
+      "rank": 2,
+      "rankWhy": "It can lose long work again.",
+      "recommended": "d",
+      "repo": "swlshiv/claude-settings",
+      "short": "Critical memory stop",
+      "shown": [
+        {
+          "id": "instant",
+          "key": "a",
+          "label": "Keep the instant stop"
+        },
+        {
+          "id": "hold",
+          "key": "b",
+          "label": "Hold a minute, read again"
+        },
+        {
+          "id": "starts",
+          "key": "c",
+          "label": "Refuse new starts only"
+        },
+        {
+          "id": "retry",
+          "key": "d",
+          "label": "Refuse, retry, stop after three"
+        }
+      ],
+      "status": "open",
+      "title": "When memory is critical, how should a running helper be stopped?",
+      "why": "A short spike costs one retry, and no call is ever held."
+    },
+    "delete-private-test-page-copy": {
+      "added": "2026-12-24T01:13:26-06:00",
+      "context": "Goal: the plumbing check of your page leaves nothing behind.\nProblem (cannot undo): the private test copy and its own stored data have no other copy, so may the lane delete them, with test card 1307?\nBased on (read): the hand-over page says the test copy waits for your yes (docs/plans/waiting-page-handover/state.md:14).\nBased on (notes): card 1307 is already closed and the git copy holds its text.\nDeparts from: main keeps a private test copy and card 1307 \u2014 deletes both.\nWaiting on: nothing stopped; the lane deletes them on your yes.",
+      "home": "step page-moves-off-artifacts",
+      "id": "delete-private-test-page-copy",
+      "kind": "decision",
+      "lane": "waiting-page",
+      "lastAnswer": {
+        "at": "2026-12-24T01:26:01-06:00",
+        "choice": "none",
+        "note": "if plumbing work is done yes delete"
+      },
+      "n": 1330,
+      "options": [
+        {
+          "gain": "No second page that looks like the real one.",
+          "how": "The lane deletes the test copy, its data and card 1307.",
+          "id": "delete",
+          "key": "a",
+          "label": "Yes",
+          "lose": "The next plumbing check makes a new copy first."
+        },
+        {
+          "gain": "The next plumbing check can start at once.",
+          "how": "Nothing is deleted.",
+          "id": "keep",
+          "key": "b",
+          "label": "No",
+          "lose": "A stale look alike of the page stays in your list."
+        }
+      ],
+      "owner": "cloud/session_01CTP6d4hHMayXuxnD5z8rXf",
+      "port": false,
+      "rank": 26,
+      "rankWhy": "A stale copy could be mistaken for the real page.",
+      "recommended": "a",
+      "replied": "2026-12-24T01:57:00-06:00",
+      "reply": "Not deleted yet: the plumbing work is not done. The check passed, but two fixes it asked for are not on main. The lane deletes the copy when both are, and tells me.",
+      "repo": "swlshiv/claude-settings",
+      "short": "Delete test page copy",
+      "shown": [
+        {
+          "id": "delete",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "keep",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Delete the private test copy of the waiting page?",
+      "why": "A look alike page invites a mistake, and a new one is easy to make."
     },
     "delete-throwaway-branch-probe-pwsh": {
       "added": "2026-12-11T20:29:25-06:00",
@@ -1693,8 +1901,8 @@
       "rankWhy": "Nothing is stopped; the lane merges on green meanwhile.",
       "recommended": "a",
       "ref": "step docs-only-record-checks-diff (lane uniform-review, PR 4626, round 1 review)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "A check showed the cloud merge path already re-reads the changed files, but the reviewed list still trusts the typed docs-only line. Still open for you: should that list re-read the files too?",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "The gap is narrower than the title says: only the reviewed list trusts a typed docs-only line without reading the files. Still yours: should that list re-check?",
       "repo": "swlshiv/claude-settings",
       "short": "Docs-only re-check at me",
       "shown": [
@@ -1772,8 +1980,8 @@
       "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
       "recommended": "a",
       "ref": "step page-moves-off-artifacts (GitHub App scope, from the lane's 21:50 CST message)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "One GitHub App is now measured to be enough for public repos. Still open for you: deploy with it, and decide about a second read-only App only when a private repo needs the page?",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "The public-repo half is settled: a Dec 22 test showed the one App's token reads a public repo. Still yours, only for private repos later: a second read-only App, or decide when one first needs the page?",
       "repo": "swlshiv/claude-settings",
       "short": "One App or two",
       "shown": [
@@ -2268,8 +2476,8 @@
       "rankWhy": "Log only is on main; your pick decides whether anything stronger follows.",
       "recommended": "c",
       "ref": "Rule parallelism-keep-going; Windows roles lane question 8 (keep-going Q1)",
-      "replied": "2026-12-11T17:31:49-06:00",
-      "reply": "Plain answer: the log file exists, but nobody has found a line in it from this check. Two readings: the check has not fired since it was built (20:04 CST Dec 10), or it fires and writes no line. The consultant could not tell which. On the Windows PC the reader printed zero rows for it; on the Mac it printed rows for other rules and none for this one. A known cause of missing lines: a Stop that runs again after a block is not logged, by design. So both 'it works' and 'it never ran' stay unproven. The cheapest proof is a test that forces the check to fire, then reads the log; that is a build, and I have not asked for it. The item stays open for your pick of a to e.",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Yes, the log existed on this Mac: 13 lines from Dec 11 to Dec 22. That log-only check was removed since. Still open: whether any check may refuse, which you have not ruled.",
       "repo": "swlshiv/claude-settings",
       "short": "Keep-going: when to refuse",
       "shown": [
@@ -2511,102 +2719,6 @@
       "title": "Should a full Mac stop spawned sessions' commands, as it stops agents'?",
       "why": "A full Mac is slowing every session now."
     },
-    "new-page-designs-tab-build": {
-      "added": "2026-12-23T21:24:20-06:00",
-      "context": "Goal: your new page shows mockups from the day you switch.\nProblem (goal): the Designs tab of the new page is empty until someone builds it and that build needs your word, so may the lane build it now?\nBased on (ruling): on Nov 2 you made each repo's design folder the home of its mockups, which grants no build.\nBased on (read): the record says the Designs tab needs its own grant (docs/decisions/page-moves-off-claude-artifacts.md:33).\nDeparts from: main holds mockups inside the page you use today \u2014 adds a Designs tab that reads them from files in git.\nWaiting on: the Designs tab of the new page; the lane builds it on your yes.",
-      "home": "step page-moves-off-artifacts",
-      "id": "new-page-designs-tab-build",
-      "kind": "decision",
-      "n": 1325,
-      "options": [
-        {
-          "gain": "Mockups work on the new page from the first day.",
-          "how": "The lane puts each mockup in the design folder and builds the tab before the switch.",
-          "id": "now",
-          "key": "a",
-          "label": "Yes",
-          "lose": "The switch waits for this build."
-        },
-        {
-          "gain": "The switch can come sooner.",
-          "how": "The new page takes over with no Designs tab.",
-          "id": "later",
-          "key": "b",
-          "label": "No, switch without it",
-          "lose": "Questions with mockups show no picture until the tab is built."
-        }
-      ],
-      "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
-      "port": false,
-      "rank": 21,
-      "rankWhy": "Needed before the new page takes over.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Designs tab build",
-      "shown": [
-        {
-          "id": "now",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "later",
-          "key": "b",
-          "label": "No, switch without it"
-        }
-      ],
-      "status": "open",
-      "title": "May the lane build the Designs tab for the new page now?",
-      "why": "Your new page then loses nothing you use today."
-    },
-    "new-page-writer-question-check": {
-      "added": "2026-12-23T21:24:20-06:00",
-      "context": "Goal: your new page stops unclear questions from reaching you, as the page does today.\nProblem (rule): your approval of the Opus model names one check, so may the program that writes the new page make that check too?\nBased on (ruling): you approved the Opus model for this one question check on Oct 21.\nBased on (read): the check does not run when the new page is written (docs/decisions/page-moves-off-claude-artifacts.md:63).\nDeparts from: main runs the check only on writes to the page you use today \u2014 adds the same check on writes to the new page.\nWaiting on: nothing stopped; the lane adds the check before the new page takes over.",
-      "home": "step page-moves-off-artifacts",
-      "id": "new-page-writer-question-check",
-      "kind": "decision",
-      "n": 1324,
-      "options": [
-        {
-          "gain": "Unclear questions are still stopped before you see them.",
-          "how": "The program that writes the new page makes the same model call.",
-          "id": "run",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Opus use goes on, at most one call for each write."
-        },
-        {
-          "gain": "Page writes use no Opus.",
-          "how": "The new page is written with the plain code checks only.",
-          "id": "skip",
-          "key": "b",
-          "label": "No",
-          "lose": "Unclear questions can reach your page."
-        }
-      ],
-      "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
-      "port": false,
-      "rank": 20,
-      "rankWhy": "Needed before the new page takes over.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Check on new page",
-      "shown": [
-        {
-          "id": "run",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "skip",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May the new page run the same Opus check on your questions?",
-      "why": "It keeps the check you have today."
-    },
     "note-step-line-meaning": {
       "added": "2026-12-16T23:56:58-06:00",
       "context": "Goal: a note can carry a step line so its step can find it, like a ticket tag, with no new session to run.\nProblem (goal): the Step line can mean fixed by this step, found by it, or two keys, and your ruling at 08:42 CST Dec 17 that notes are tracked and not all solved changes which meaning fits.\nBased on (notes): lane backlog-health's plan and refuter verdict \"revise\" (relayed 23:54 CST Dec 16, read-only, nothing built, and I did not re-run its samples).\nBased on (notes): the lane relayed your typed words at 08:56 CST Dec 17, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\" and \"yeah rewrite em\", and reads them as favoring a label with no delete list.\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it says a repeat sighting refreshes the date, two sightings make a debt and an expired note is only listed, and your 08:42 CST Dec 17 words say notes are tracked, not all solved.\nDeparts from: main \u2014 a note carries no step line; the options add a Step: line to a note.\nWaiting on: nothing stopped; the lane's first act waits on your pick.\nEvidence: the lane measured that about 15 to 22 percent of 40 sampled notes fit a step and 31 of 40 fit none; in the old notes file 36 of 45 Step lines mean \"found by\" and were kept on purpose.\nEvidence: the refuter's changes: no merge-time shape check, counts go in the existing notes row, the parser reads every note and accepts the old forms, the rule for writers goes in the list of note-writing rules that every spawned agent is told, and a lane may name a step only if it will fix the note.",
@@ -2775,8 +2887,8 @@
       "rankWhy": "Nothing is stopped; the lane acts on your pick.",
       "recommended": "a",
       "ref": "step pr-backlog-clear (backlog-health lane, 15:20 CST Dec 11)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "Draft 3578 is closed on your word, and main has since changed two things draft 3286 held. Still open for you: archive and close draft 3286, or keep it parked?",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Half is settled: draft 3578 is closed. Still yours: archive and close draft 3286, or keep it parked?",
       "repo": "swlshiv/claude-settings",
       "short": "Old drafts 3286, 3578",
       "shown": [
@@ -2837,8 +2949,8 @@
       "rankWhy": "Nothing is stopped; one file moves after your yes.",
       "recommended": "a",
       "ref": "Rule file this-machine-msix-appdata.md (one Windows machine)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "You asked for a Windows plan and it is posted; one of its registry claims conflicts with a later probe. Still open for you: do you approve the plan once that claim is checked?",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Windows posted the plan you asked for on Dec 11; nothing from it is on main, and a later test disputes one of its claims. Still yours to approve or not.",
       "repo": "swlshiv/claude-settings",
       "short": "Packaged-app rule, wide",
       "shown": [
@@ -3136,8 +3248,8 @@
         "a"
       ],
       "ref": "Your 02:20 and 02:21 CST asks (relayed by the Mac lane); step option-cost-read-from-code (record branch 2031dfc01b); page item 995 (question 114); Plan agent (opus) and refuter plan relayed by the Mac lane 02:27 CST, not read first-hand by triage",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "Your pick of a stands. Still open for you: the plan for b, including its limit on unmeasured cost claims.",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Your option a is picked and not built yet. Still yours: yes or no on the posted plan for option b.",
       "repo": "swlshiv/claude-settings",
       "short": "Costs in questions: read first",
       "shown": [
@@ -3212,8 +3324,8 @@
       "rankWhy": "Nothing is stopped; the lane keeps working.",
       "recommended": "a",
       "ref": "decision shared-savings-every-surface (lane even-mechanization)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "You said there should be one reader of record ids, not two, but named neither. Still open for you: should the question checker's reader be that one?",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Not resolved: the handoff check and the question check still look up record ids with two different readers. Still yours: should the question check's reader be the one home?",
       "repo": "swlshiv/claude-settings",
       "short": "Read B id reader",
       "shown": [
@@ -3293,128 +3405,6 @@
       "status": "open",
       "title": "Check the Grant line of a lane start too, so a made-up grant cannot pass?",
       "why": "The messaging lane's changed pick (13:42 CST Dec 20): of the briefs on this Mac, 63 of 115 held a Grant line from Dec 6 to 12 and 0 of 98 from Dec 13 to 20, and a session may now start most lanes with no ask, so the line no longer decides whether a lane may start. Cloud sessions and create_session calls are not measured."
-    },
-    "relayed-yes-age-limit": {
-      "added": "2026-12-11T15:30:22-06:00",
-      "context": "Goal: your yes typed in one chat counts in another chat on your Mac, so you stop retyping it where the act runs.\nProblem (rule): the chat-match walkthrough needs two limits only you can set; no record fixes either, and the sender check on the messaging branch checks neither.\nBased on (ruling): your 10:41 and 11:03 CST Nov 25 words: any word relayed from you anywhere counts as yours, then a relayed word counts when matched to what you typed; a cloud relay that cannot be matched grants nothing until git messaging.\nBased on (notes): the relayed-owner-words lane's walkthrough on origin/ledger/sim-manager (commit fef7d45c8b). Its correction: PR 4619 on the messaging branch already adds a sender-side check of the Grant line; it judges neither the age nor the act. I did not read either.\nDeparts from: main \u2014 adds a chat-match route beside the page route and the narrow merge relay; the Nov 3 sign-off of a fixed grant word stays unbuilt.\nWaiting on: nothing; the lane builds nothing and waits on your answer.",
-      "earlier": [
-        {
-          "replied": "2026-12-11T19:39:00-06:00",
-          "reply": "\"Held model\" is the lane's wording, not yours, and I could not confirm the claim behind it. Everyday meaning: a held model is a stronger, costlier model (for example Opus) that you name for one task, so sessions may use it while that hold lasts. The item says 2 hours \"matches a held model's default\", meaning the hold lasts about as long. Example from this item: a yes you typed at 9 am would stop counting at 11 am. What I read: your ruling from 23:10 CST Dec 5 says a held model's hold ends when its flow ends, not after a time window, and a later ruling from 14:18 CST Dec 11 kept an end-at-report. Neither names 2 hours, so the item's reason looks unsupported. I read those records only; I did not read the lane's walkthrough. The choice still stands on its own merits: 30 minutes asks you to retype often, 2 hours covers a work session, 24 hours lets an old yes run an act you forgot. The relayed-words lane answered at 19:42 CST (its words, not checked by me): a held model is a model you name in your own typed words, which stays on for that task. It says it read a 2-hour limit on it in the agent-model rule on Nov 28, that a Dec 11 commit reworded that text, and that it has not re-read the current figure; so the 2 hours may come from an older text that no longer says that. The card stays open."
-        },
-        {
-          "replied": "2026-12-11T20:49:07-06:00",
-          "reply": "Noted: you dislike tying a relayed yes to time. I asked the lane for two or three other ideas for how a relayed yes should stop counting (for example one use per yes, or only for the topic it was given on), each with what it would stop and what it would let through, and I put them on this card for your pick. Nothing is built from the 2-hour, 30-minute or 24-hour options meanwhile. The card stays open."
-        },
-        {
-          "replied": "2026-12-11T20:51:45-06:00",
-          "reply": "You dislike tying a relayed yes to time, and asked for a better idea. The relayed-words lane sent three that use no clock (design only, nothing built; each has a precedent on main: the typed one-act override is used up by one use, the relayed merge yes is tied to one pull request and its head, and the step grant ends with its step). I added them as options D, E and F. The lane's lean is D (one use, only for the act and target you named), with E as the end for a yes that names a whole task. One more idea the lane noted: the yes ends when you later contradict it in the same chat; it needs a read of your chat, so Mac only, not in the cloud. The gap that D leaves: a yes never used still fires once, later. Pick one; the 2-hour, 30-minute and 24-hour options stay on the card but nothing is built from them."
-        }
-      ],
-      "home": "step relayed-owner-words-count",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-12T02:47:43.784Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "i dislike time being associated to relays liket his  give me a better idea "
-      },
-      "n": 1148,
-      "options": [
-        {
-          "gain": "Matches a held model's default; a yes from this morning cannot run an act tonight.",
-          "how": "A relayed yes older than 2 hours does not count.",
-          "id": "2-hours",
-          "key": "a",
-          "label": "2 hours",
-          "lose": "A slow day means asking again."
-        },
-        {
-          "gain": "The tightest window.",
-          "how": "Tightest window.",
-          "id": "30-minutes",
-          "key": "b",
-          "label": "30 minutes",
-          "lose": "You retype often."
-        },
-        {
-          "gain": "One yes covers the day.",
-          "how": "One yes covers the day.",
-          "id": "24-hours",
-          "key": "c",
-          "label": "24 hours",
-          "lose": "A stale yes can run an act you have since forgotten."
-        },
-        {
-          "gain": "A stale yes can do nothing but the single thing you named, and a replay of it does nothing.",
-          "how": "A relayed yes is used up the first time an act runs on it, and covers only the one act in your words on the one target (pull request, branch, file or session); it ends when that act is done or the target changes. No clock.",
-          "id": "one-use-named-act",
-          "key": "d",
-          "label": "One use, only for the act and target he named",
-          "lose": "A yes you never used still fires once, later, however old it is."
-        },
-        {
-          "gain": "A yes that names a whole task keeps working for that task and stops when the task is finished.",
-          "how": "The yes is written on a roadmap step and ends when that step closes or its pull request merges or closes. No clock.",
-          "id": "until-the-step-closes",
-          "key": "e",
-          "label": "Until the step it was given for closes",
-          "lose": "Any number of uses of the named kind while the step stays open, so a long-open step keeps a yes alive for a long time."
-        },
-        {
-          "gain": "The same yes can never cover a second act, and a replay does nothing.",
-          "how": "A relayed yes is used up the first time any act runs on it, tracked by its quote and time. No clock.",
-          "id": "one-use-only",
-          "key": "f",
-          "label": "One use per yes, for any act",
-          "lose": "A yes you forgot about can still fire once at any later time, and for any act the words allow."
-        }
-      ],
-      "owner": "local_9b636969-6aa4-4ad8-86b7-f68b1c10ec5a",
-      "port": false,
-      "rank": 91,
-      "rankWhy": "Nothing is stopped; the lane builds nothing meanwhile.",
-      "recommended": "d",
-      "ref": "step relayed-owner-words-count (relayed-owner-words lane, 15:16 CST Dec 11)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "You ruled out time limits. Still open for you: should a relayed yes end after one use for the act you named, or when the step it was for closes?",
-      "repo": "swlshiv/claude-settings",
-      "short": "Relayed yes age limit",
-      "shown": [
-        {
-          "id": "2-hours",
-          "key": "a",
-          "label": "2 hours"
-        },
-        {
-          "id": "30-minutes",
-          "key": "b",
-          "label": "30 minutes"
-        },
-        {
-          "id": "24-hours",
-          "key": "c",
-          "label": "24 hours"
-        },
-        {
-          "id": "one-use-named-act",
-          "key": "d",
-          "label": "One use, only for the act and target he named"
-        },
-        {
-          "id": "until-the-step-closes",
-          "key": "e",
-          "label": "Until the step it was given for closes"
-        },
-        {
-          "id": "one-use-only",
-          "key": "f",
-          "label": "One use per yes, for any act"
-        }
-      ],
-      "status": "open",
-      "title": "How old may a relayed yes be and still count?",
-      "why": "One use on the named act and target stops a stale yes from doing anything but the single thing you named, with no clock."
     },
     "report-after-work-stops": {
       "added": "2026-12-21T23:48:48-06:00",
@@ -3520,8 +3510,8 @@
       "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
       "recommended": "a",
       "ref": "Check on claims made from an unchecked premise (Lucidity lane)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "A judge now notes some uncited claims but never refuses. Still open for you: do you still want the report guard to refuse an unmarked cause sentence, although most hits were false?",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "The judge half has landed. Still yours: ship the refusal narrowed, warn only, or drop it.",
       "repo": "swlshiv/claude-settings",
       "short": "Report claim check",
       "shown": [
@@ -3789,8 +3779,8 @@
       "rankWhy": "Nothing is stopped; it replaces the earlier question you reframed.",
       "recommended": "a",
       "ref": "step page-moves-off-artifacts (platform comparison from the off-artifacts lane, 14:2x CST Dec 11)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "Git already holds the page data and the mail. Still open for you: do you want any database on top of git, or none for now?",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Partly: git already holds the page writes and the mail, and nothing built needs a database. Still yours: any database on top, or none for now?",
       "repo": "swlshiv/claude-settings",
       "short": "Store for mail and page",
       "shown": [
@@ -3972,6 +3962,54 @@
       "status": "open",
       "title": "Should the test record act on the slowest job of a run, instead of a job near its time cap?",
       "why": "No job has a time cap now."
+    },
+    "third-review-after-passed-second": {
+      "added": "2026-12-24T01:51:33-06:00",
+      "context": "Goal: every reviewed change can reach main without opening a second pull request.\nProblem (rule): may a third review run when a small fix made after a passed second review fails its check, which needs your word because two records disagree?\nBased on (notes): your review rule says \"A failed fix verifier leads to the next round, never a later one.\"\nBased on (read): the review record says \"Round 3 runs only after a round 2 FAIL\" (docs/decisions/pr-review-record.md:66), so pull request 5512 was replaced (docs/debts/fresh-review-round2-pass-stuck.md).\nDeparts from: main refuses a third review after a passed second review \u2014 accepts it when a failed fix check stands between them.\nWaiting on: the merge tool change; the cloud lane does it on your yes.",
+      "home": "step review-after-round-3-form",
+      "id": "third-review-after-passed-second",
+      "kind": "decision",
+      "n": 1334,
+      "options": [
+        {
+          "gain": "A stuck change finishes on its own pull request.",
+          "how": "The merge tool accepts a third review after that failed fix check, and the record says so.",
+          "id": "third",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A change that passed once can use its third and last review."
+        },
+        {
+          "gain": "A passed second review always ends the reviews.",
+          "how": "The tool stays and the records say such a change moves to a new pull request.",
+          "id": "stay",
+          "key": "b",
+          "label": "No",
+          "lose": "Each such change costs a new pull request and a new first review."
+        }
+      ],
+      "owner": "cloud/session_01CTP6d6CQbLQRc7QBAtQhim",
+      "port": false,
+      "rank": 4,
+      "rankWhy": "A lane meets this rule again until it is settled.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Third review rule",
+      "shown": [
+        {
+          "id": "third",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "stay",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "May a pull request get a third review when a small fix after a passed second review fails its check?",
+      "why": "It follows your review rule as written, and the limit stays at three."
     },
     "time-limits-margins-label": {
       "added": "2026-12-11T21:48:31-06:00",
@@ -4238,8 +4276,8 @@
       "rank": 40,
       "rankWhy": "Not needed until the deploy is granted and slice 2 is merged.",
       "ref": "step page-moves-off-artifacts (the deploy's hand acts, from the lane's 21:44 CST report)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "The Cloudflare login already works, and you have not granted the deploy. Still open for you: do the GitHub App, key and settings steps soon so the deploy can be asked, or leave them parked?",
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Only the Cloudflare login is done. The GitHub App, its key, the device key and the real addresses still need your hand, and only once a deploy is wanted.",
       "repo": "swlshiv/claude-settings",
       "short": "Worker hand acts",
       "status": "open",
@@ -4255,7 +4293,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-12T03:02:13.510Z",
+    "lastSend": "2026-12-24T07:27:34.577Z",
     "page": {
       "checked": "Rebuilt on the outlook2 account 2026-12-20 13:4x CST from main 51626c4efeb (page code) and record branch 99ee9d49490 (data); closed cards the owner marked read are in git only",
       "identity": {
@@ -4313,9 +4351,6 @@
       "filed": "2026-12-11T21:06:30-06:00"
     },
     "relay-guard-lane-start": {
-      "filed": "2026-12-11T21:06:30-06:00"
-    },
-    "relayed-yes-age-limit": {
       "filed": "2026-12-11T21:06:30-06:00"
     },
     "report-claim-check-ship": {

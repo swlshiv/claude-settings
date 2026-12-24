@@ -44,8 +44,8 @@
   "rankWhy": "Nothing is stopped; the lane keeps working.",
   "recommended": "a",
   "ref": "decision shared-savings-every-surface (lane even-mechanization)",
-  "replied": "2026-12-23T02:16:01-06:00",
-  "reply": "You said there should be one reader of record ids, not two, but named neither. Still open for you: should the question checker's reader be that one?",
+  "replied": "2026-12-24T02:27:51-06:00",
+  "reply": "Not resolved: the handoff check and the question check still look up record ids with two different readers. Still yours: should the question check's reader be the one home?",
   "repo": "swlshiv/claude-settings",
   "short": "Read B id reader",
   "shown": [

@@ -40,8 +40,8 @@
   "rankWhy": "Nothing is stopped; one file moves after your yes.",
   "recommended": "a",
   "ref": "Rule file this-machine-msix-appdata.md (one Windows machine)",
-  "replied": "2026-12-23T02:16:01-06:00",
-  "reply": "You asked for a Windows plan and it is posted; one of its registry claims conflicts with a later probe. Still open for you: do you approve the plan once that claim is checked?",
+  "replied": "2026-12-24T02:27:51-06:00",
+  "reply": "Windows posted the plan you asked for on Dec 11; nothing from it is on main, and a later test disputes one of its claims. Still yours to approve or not.",
   "repo": "swlshiv/claude-settings",
   "short": "Packaged-app rule, wide",
   "shown": [

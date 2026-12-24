@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-24T01:46:08-06:00",
+  "context": "Goal: finish retiring session tags everywhere.\nProblem (rule): your re-queue grant covers no cloud session, so may this one put pull request 5595 back once?\nBased on (read): the grant covers local sessions only (.claude/CLAUDE.md:43).\nBased on (notes): the lane saw one failure, a job helper that gave no answer in 25 seconds, in a file its change does not touch.\nDeparts from: main lets only a local session re-queue its own dropped pull request \u2014 adds one re-queue by this cloud session.\nWaiting on: pull request 5595; the cloud lane re-queues it on your yes.",
+  "home": "step session-tags-retired-readers-rest",
+  "id": "cloud-requeue-pr-5595",
+  "kind": "decision",
+  "n": 1331,
+  "options": [
+    {
+      "gain": "It can merge with no session on your computer.",
+      "how": "The cloud session puts pull request 5595 back in the queue, one time.",
+      "id": "once",
+      "key": "a",
+      "label": "Yes",
+      "lose": "One queue run is wasted if the failure is real."
+    },
+    {
+      "gain": "Your grant stays as written.",
+      "how": "A session on your computer re-queues it later.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "The pull request waits for a session on your computer."
+    }
+  ],
+  "owner": "cloud/session_01CTP6d6JHompqmqqNEe4hCR",
+  "port": false,
+  "rank": 1,
+  "rankWhy": "A lane or the merge queue waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Re-queue from cloud",
+  "shown": [
+    {
+      "id": "once",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May the cloud session put its dropped pull request back in the merge queue once?",
+  "why": "It moves only that one pull request."
+}

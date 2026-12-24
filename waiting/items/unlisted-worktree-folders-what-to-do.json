@@ -1,0 +1,70 @@
+{
+  "added": "2026-12-24T00:32:13-06:00",
+  "closed": "2026-12-24T01:19:21-06:00",
+  "context": "Goal: archive then remove finished agent worktrees, as you asked on Dec 23.\nProblem (cannot undo): 19 folders that git no longer lists hold about one gigabyte, and a delete with no copy cannot be undone, so what should the lane do with them?\nBased on (measured): 19 folders and 1.08 GB, counted by triage at 00:32 CST Dec 24.\nBased on (notes): for the same kind of folders in degen you said to leave them for now.\nBased on (notes): a read only check found every file of these folders already held in git, skipping installed packages and caches, and it does not see deleted or renamed files.\nDeparts from: main never touches a folder git does not list \u2014 removes these folders once.\nWaiting on: the lane does not touch the folders until you pick.",
+  "home": "step unlisted-worktree-folders-cleanup",
+  "id": "unlisted-worktree-folders-what-to-do",
+  "kind": "decision",
+  "lane": "load-brake",
+  "lastAnswer": {
+    "at": "2026-12-24T07:18:07.209Z",
+    "choice": "b",
+    "note": ""
+  },
+  "n": 1329,
+  "options": [
+    {
+      "gain": "The space comes back and nothing is lost.",
+      "how": "The lane copies every folder to one archive, then deletes the folders.",
+      "id": "copy",
+      "key": "a",
+      "label": "Copy first, then delete",
+      "lose": "The copy takes space until you clear it."
+    },
+    {
+      "gain": "The space comes back at once.",
+      "how": "The lane deletes the folders with no copy.",
+      "id": "delete",
+      "key": "b",
+      "label": "Delete now",
+      "lose": "Any file in them that was never pushed is gone for good."
+    },
+    {
+      "gain": "There is no risk to any file.",
+      "how": "Nothing is deleted or copied.",
+      "id": "leave",
+      "key": "c",
+      "label": "Leave them",
+      "lose": "One gigabyte stays, and the folders keep adding file watching load."
+    }
+  ],
+  "owner": "local_9e33becf-4e29-4348-888a-7b9b0a72b339",
+  "port": false,
+  "rank": 25,
+  "rankWhy": "Cannot be undone without a copy.",
+  "recommended": "b",
+  "replied": "2026-12-24T01:19:21-06:00",
+  "reply": "Filed: you picked b. The load-brake lane acts on it.",
+  "repo": "swlshiv/claude-settings",
+  "short": "19 leftover folders",
+  "shown": [
+    {
+      "id": "copy",
+      "key": "a",
+      "label": "Copy first, then delete"
+    },
+    {
+      "id": "delete",
+      "key": "b",
+      "label": "Delete now"
+    },
+    {
+      "id": "leave",
+      "key": "c",
+      "label": "Leave them"
+    }
+  ],
+  "status": "closed",
+  "title": "What do I do with 19 leftover worktree folders in claude-settings?",
+  "why": "A check found no file content that exists only in these folders."
+}

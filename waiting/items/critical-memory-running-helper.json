@@ -1,0 +1,74 @@
+{
+  "added": "2026-12-24T02:03:20-06:00",
+  "context": "Goal: keep the Mac usable under many helpers without losing their finished work.\nProblem (rule): your ruling makes critical memory full with no time limit, so a two-second spike stopped two helpers for good, and changing that needs your word.\nBased on (ruling): critical memory counts as full whatever the share reads (your words, Dec 21).\nBased on (read): the check acts on one reading with no hold (hooks/guard_load_brake.py:813).\nDeparts from: main tells a running helper to stop at the first critical reading \u2014 it is told to retry, and stops after three refusals.\nWaiting on: nothing stopped; the lane builds your pick after its open pull requests.",
+  "home": "step memory-spike-stops-helpers",
+  "id": "critical-memory-running-helper",
+  "kind": "decision",
+  "n": 1335,
+  "options": [
+    {
+      "gain": "Memory is freed at the first critical reading.",
+      "how": "Nothing changes.",
+      "id": "instant",
+      "key": "a",
+      "label": "Keep the instant stop",
+      "lose": "A short spike ends long work for good."
+    },
+    {
+      "gain": "A short spike costs a minute, not the work.",
+      "how": "The helper is held about a minute and stopped only if memory is still critical.",
+      "id": "hold",
+      "key": "b",
+      "label": "Hold a minute, read again",
+      "lose": "A held call frees nothing and stalls calls your override lifts."
+    },
+    {
+      "gain": "No finished work is lost to memory.",
+      "how": "A running helper is never stopped for memory.",
+      "id": "starts",
+      "key": "c",
+      "label": "Refuse new starts only",
+      "lose": "Nothing sheds load while memory stays critical."
+    },
+    {
+      "gain": "A short spike costs one retry and no call is held.",
+      "how": "The call is refused as today and the helper retries, stopping after three refusals.",
+      "id": "retry",
+      "key": "d",
+      "label": "Refuse, retry, stop after three",
+      "lose": "The stop is not forced, since the helper must follow the text."
+    }
+  ],
+  "owner": "local_9e33becf-4e29-4348-888a-7b9b0a72b339",
+  "port": false,
+  "rank": 2,
+  "rankWhy": "It can lose long work again.",
+  "recommended": "d",
+  "repo": "swlshiv/claude-settings",
+  "short": "Critical memory stop",
+  "shown": [
+    {
+      "id": "instant",
+      "key": "a",
+      "label": "Keep the instant stop"
+    },
+    {
+      "id": "hold",
+      "key": "b",
+      "label": "Hold a minute, read again"
+    },
+    {
+      "id": "starts",
+      "key": "c",
+      "label": "Refuse new starts only"
+    },
+    {
+      "id": "retry",
+      "key": "d",
+      "label": "Refuse, retry, stop after three"
+    }
+  ],
+  "status": "open",
+  "title": "When memory is critical, how should a running helper be stopped?",
+  "why": "A short spike costs one retry, and no call is ever held."
+}

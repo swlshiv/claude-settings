@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-24T01:46:08-06:00",
+  "context": "Goal: send messages to your sessions from the chat view on any device.\nProblem (goal): no build grant for the sending half is recorded, so should the lane build it now?\nBased on (notes): the read-only half merged as pull request 5579 and the messaging lane found no branch building the sending half.\nBased on (notes): the send box writes git mail with the chat view's key.\nDeparts from: main has a chat view that only reads \u2014 adds a send box that writes git mail.\nWaiting on: the sending half; the messaging lane builds it on your yes.",
+  "home": "step messaging-via-git-goes-to-the-ro",
+  "id": "chat-view-send-half",
+  "kind": "decision",
+  "n": 1333,
+  "options": [
+    {
+      "gain": "You can message sessions from a phone or computer.",
+      "how": "The lane builds the send box and does not deploy it on its own.",
+      "id": "build",
+      "key": "a",
+      "label": "Yes, build it",
+      "lose": "The chat view key can then write mail, not only read it."
+    },
+    {
+      "gain": "The key can only read.",
+      "how": "The chat view stays read only.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "You keep messaging sessions in their own chats."
+    }
+  ],
+  "owner": "local_5e8491fb-7dcd-4576-9b09-aa358a0b23b8",
+  "port": false,
+  "rank": 3,
+  "rankWhy": "A lane or the merge queue waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Chat view send box",
+  "shown": [
+    {
+      "id": "build",
+      "key": "a",
+      "label": "Yes, build it"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should the sending half of the chat view be built now?",
+  "why": "It gives you the other half of the view you asked for."
+}

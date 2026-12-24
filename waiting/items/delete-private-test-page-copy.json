@@ -1,0 +1,56 @@
+{
+  "added": "2026-12-24T01:13:26-06:00",
+  "context": "Goal: the plumbing check of your page leaves nothing behind.\nProblem (cannot undo): the private test copy and its own stored data have no other copy, so may the lane delete them, with test card 1307?\nBased on (read): the hand-over page says the test copy waits for your yes (docs/plans/waiting-page-handover/state.md:14).\nBased on (notes): card 1307 is already closed and the git copy holds its text.\nDeparts from: main keeps a private test copy and card 1307 \u2014 deletes both.\nWaiting on: nothing stopped; the lane deletes them on your yes.",
+  "home": "step page-moves-off-artifacts",
+  "id": "delete-private-test-page-copy",
+  "kind": "decision",
+  "lane": "waiting-page",
+  "lastAnswer": {
+    "at": "2026-12-24T01:26:01-06:00",
+    "choice": "none",
+    "note": "if plumbing work is done yes delete"
+  },
+  "n": 1330,
+  "options": [
+    {
+      "gain": "No second page that looks like the real one.",
+      "how": "The lane deletes the test copy, its data and card 1307.",
+      "id": "delete",
+      "key": "a",
+      "label": "Yes",
+      "lose": "The next plumbing check makes a new copy first."
+    },
+    {
+      "gain": "The next plumbing check can start at once.",
+      "how": "Nothing is deleted.",
+      "id": "keep",
+      "key": "b",
+      "label": "No",
+      "lose": "A stale look alike of the page stays in your list."
+    }
+  ],
+  "owner": "cloud/session_01CTP6d4hHMayXuxnD5z8rXf",
+  "port": false,
+  "rank": 26,
+  "rankWhy": "A stale copy could be mistaken for the real page.",
+  "recommended": "a",
+  "replied": "2026-12-24T01:57:00-06:00",
+  "reply": "Not deleted yet: the plumbing work is not done. The check passed, but two fixes it asked for are not on main. The lane deletes the copy when both are, and tells me.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Delete test page copy",
+  "shown": [
+    {
+      "id": "delete",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "keep",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Delete the private test copy of the waiting page?",
+  "why": "A look alike page invites a mistake, and a new one is easy to make."
+}

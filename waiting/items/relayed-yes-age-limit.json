@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T15:30:22-06:00",
+  "closed": "2026-12-24T01:55:31-06:00",
   "context": "Goal: your yes typed in one chat counts in another chat on your Mac, so you stop retyping it where the act runs.\nProblem (rule): the chat-match walkthrough needs two limits only you can set; no record fixes either, and the sender check on the messaging branch checks neither.\nBased on (ruling): your 10:41 and 11:03 CST Nov 25 words: any word relayed from you anywhere counts as yours, then a relayed word counts when matched to what you typed; a cloud relay that cannot be matched grants nothing until git messaging.\nBased on (notes): the relayed-owner-words lane's walkthrough on origin/ledger/sim-manager (commit fef7d45c8b). Its correction: PR 4619 on the messaging branch already adds a sender-side check of the Grant line; it judges neither the age nor the act. I did not read either.\nDeparts from: main \u2014 adds a chat-match route beside the page route and the narrow merge relay; the Nov 3 sign-off of a fixed grant word stays unbuilt.\nWaiting on: nothing; the lane builds nothing and waits on your answer.",
   "earlier": [
     {
@@ -17,11 +18,12 @@
   ],
   "home": "step relayed-owner-words-count",
   "kind": "decision",
+  "lane": "relayed-owner-words",
   "lastAnswer": {
-    "at": "2026-12-12T02:47:43.784Z",
-    "choice": "none",
+    "at": "2026-12-24T01:27:34-06:00",
+    "choice": "e",
     "commentOnly": true,
-    "note": "i dislike time being associated to relays liket his  give me a better idea "
+    "note": ""
   },
   "n": 1148,
   "options": [
@@ -80,8 +82,8 @@
   "rankWhy": "Nothing is stopped; the lane builds nothing meanwhile.",
   "recommended": "d",
   "ref": "step relayed-owner-words-count (relayed-owner-words lane, 15:16 CST Dec 11)",
-  "replied": "2026-12-23T02:16:01-06:00",
-  "reply": "You ruled out time limits. Still open for you: should a relayed yes end after one use for the act you named, or when the step it was for closes?",
+  "replied": "2026-12-24T01:55:31-06:00",
+  "reply": "Filed: e, a relayed yes lasts until its step closes. The lane builds that.",
   "repo": "swlshiv/claude-settings",
   "short": "Relayed yes age limit",
   "shown": [
@@ -116,7 +118,7 @@
       "label": "One use per yes, for any act"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How old may a relayed yes be and still count?",
   "why": "One use on the named act and target stops a stale yes from doing anything but the single thing you named, with no clock."
 }

@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-12T02:47:43.784Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-24T07:27:34.577Z",
+  "choice": "e",
   "item": "relayed-yes-age-limit",
-  "label": "comment",
+  "label": "E: Until the step it was given for closes",
   "n": 1148,
-  "note": "i dislike time being associated to relays liket his  give me a better idea "
+  "note": "",
+  "optionId": "until-the-step-closes"
 }

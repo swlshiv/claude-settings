@@ -40,8 +40,8 @@
   "rankWhy": "Nothing is stopped; the lane acts on your pick.",
   "recommended": "a",
   "ref": "step pr-backlog-clear (backlog-health lane, 15:20 CST Dec 11)",
-  "replied": "2026-12-23T02:16:01-06:00",
-  "reply": "Draft 3578 is closed on your word, and main has since changed two things draft 3286 held. Still open for you: archive and close draft 3286, or keep it parked?",
+  "replied": "2026-12-24T02:27:51-06:00",
+  "reply": "Half is settled: draft 3578 is closed. Still yours: archive and close draft 3286, or keep it parked?",
   "repo": "swlshiv/claude-settings",
   "short": "Old drafts 3286, 3578",
   "shown": [

@@ -74,8 +74,8 @@
   "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
   "recommended": "a",
   "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-  "replied": "2026-12-23T02:16:01-06:00",
-  "reply": "You ruled out building nothing, and said a count of 30 commits is the wrong measure. Still open for you: should a running lane be warned once its starting point is more than a day behind stable, or do you want another limit?",
+  "replied": "2026-12-24T02:27:51-06:00",
+  "reply": "Not resolved: nothing is built. You ruled out building nothing and a count of 30 commits. Still yours: should a lane be warned once its starting point is more than a day behind stable, or another limit?",
   "repo": "swlshiv/claude-settings",
   "short": "Behind-main line for lanes",
   "shown": [
