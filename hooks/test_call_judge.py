@@ -870,16 +870,11 @@ def case_privacy_limit_in_a_workflow_is_refused():
           r.code == 0 and r.out == "" and r.calls == [] and "failed open" in r.err, detail(r))
 
 
-def case_privacy_long_script_keeps_the_limit_in_the_excerpt():
-    module = privacy_module()
-    text = "Read the next file. " * 2000 + "The owner said so. " + PRIVACY_INCIDENT + " " + "Then write it up. " * 2000
-    got = module.excerpt(text)
-    check("privacy excerpt: a long script is cut to the limit and the line before it",
-          len(got) < 1000 and PRIVACY_INCIDENT in got and "The owner said so." in got, got[:300])
+def case_privacy_long_script_reaches_the_judge_whole():
     text = "Never read the private notes of lane 7. " * 3000 + "Never name the private repos."
-    got = module.excerpt(text)
-    check("privacy excerpt: a script with many matches keeps its last limit, inside the cap",
-          len(got) <= module.EXCERPT_MAX + 10 and "Never name the private repos." in got, "%d chars" % len(got))
+    r = run_hook(workflow_input(script=workflow_script(text)), answer=PRIVACY_FLAG)
+    check("privacy, workflow: a script of 120,000 characters reaches the judge with its last limit",
+          len(r.calls) == 1 and text in r.calls[0]["prompt"], "%d calls" % len(r.calls))
 
 
 def case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds():
@@ -4190,7 +4185,7 @@ CASES = (
     case_page_item_order_passes_a_lane_that_reports_its_question,
     case_page_item_order_refuses_record_and_put_of_the_item, case_page_guard_names_export_page,
     case_privacy_limit_in_a_brief_is_refused, case_privacy_limit_in_a_workflow_is_refused,
-    case_privacy_long_script_keeps_the_limit_in_the_excerpt, case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds,
+    case_privacy_long_script_reaches_the_judge_whole, case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds,
     case_privacy_only_brief_is_judged_without_the_explore_row, case_privacy_record_as_a_past_ruling_is_not_relabelled,
     case_privacy_rule_rides_a_question_box, case_agent_override, case_explore_row_is_vetoed,
     case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,

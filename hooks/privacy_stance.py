@@ -16,6 +16,9 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from shared_names import install_root  # noqa: E402  stdlib only: the one home of the install's root
 
 RULE = "public-paths-no-scrub"
 
@@ -39,7 +42,6 @@ FLAT = re.compile(
 # A sentence ends at its mark, at a blank line or before a list line. A single line break is a wrap, not an end.
 SENTENCE_END = re.compile(r"(?<=[.!?;])\s+|\n\s*\n|\n(?=\s*(?:[-*#>]|\d+[.)])\s)")
 ESCAPED_BREAK = re.compile(r"\\[nrt]")
-EXCERPT_MAX = 60000  # time-pinned-ok: a size cap in characters, not an item count, the form decision outsider-fixed-numbers allows; it bounds cost and latency only
 
 
 def plain(text) -> str:
@@ -53,44 +55,21 @@ def mentions(text) -> bool:
     return isinstance(text, str) and bool(SUBJECT.search(plain(text)))
 
 
-def _limit_spans(text):
-    """(sentences, spans): each span is the first and last sentence number around a privacy word: the one before it, its own
-    and the one after it, when its own is a flat claim or the three hold a hold word. A limit is often said in two
-    sentences, in either order: "The repo is public. Name no other repo."."""
-    parts = [part for part in SENTENCE_END.split(plain(text)) if part.strip()]
-    spans = [(max(0, i - 1), min(i + 1, len(parts) - 1)) for i, part in enumerate(parts)
-             if SUBJECT.search(part) and (FLAT.search(part) or HOLD.search(" ".join(parts[max(0, i - 1):i + 2])))]
-    return parts, spans
-
-
 def limits(text) -> bool:
     """True when `text` may set a privacy limit. For a brief, where a match costs a model call. A wide match is right here:
-    it costs one call, and the model decides."""
-    return isinstance(text, str) and bool(_limit_spans(text)[1])
-
-
-def excerpt(text) -> str:
-    """The part of `text` the judge reads. A text that fits EXCERPT_MAX comes back whole. A longer one gives the sentences
-    around each possible limit, one more before it, so a quoted ruling or a named secret beside it is seen. When
-    those are over the cap too, the middle goes, so a late limit stays."""
-    if len(text) <= EXCERPT_MAX:
-        return text
-    parts, spans = _limit_spans(text)
-    keep = sorted({n for first, last in spans for n in range(max(0, first - 1), last + 1)})
-    out, before = [], None
-    for n in keep:
-        if before is not None and n != before + 1:
-            out.append("[...]")
-        out.append(parts[n])
-        before = n
-    cut = "\n".join(out)
-    half = EXCERPT_MAX // 2
-    return cut if len(cut) <= EXCERPT_MAX else cut[:half] + "\n[...]\n" + cut[-half:]
+    it costs one call, and the model decides. A sentence with a privacy word counts when it is a flat claim, or when it, the
+    one before it or the one after it holds a hold word: a limit is often said in two sentences, in either order, as in
+    "The repo is public. Name no other repo."."""
+    if not isinstance(text, str):
+        return False
+    parts = [part for part in SENTENCE_END.split(plain(text)) if part.strip()]
+    return any(SUBJECT.search(part) and (FLAT.search(part) or HOLD.search(" ".join(parts[max(0, i - 1):i + 2])))
+               for i, part in enumerate(parts))
 
 
 def stance() -> str:
     """The owner's stance, one line, from its one home."""
-    lint = os.path.join(HERE, "..", "lint")
+    lint = os.path.join(install_root(HERE), "lint")
     if lint not in sys.path:
         sys.path.append(lint)
     import layout

@@ -951,10 +951,9 @@ def main():
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         shown = ""
         if private_only:
-            text = workflow_text(args) if tool == "Workflow" else args["prompt"]
-            if not privacy_stance.limits(text):
+            shown = workflow_text(args) if tool == "Workflow" else args["prompt"]
+            if not privacy_stance.limits(shown):
                 return 0
-            shown = privacy_stance.excerpt(text)
         elif tool == "AskUserQuestion":
             import question_form
             code_rule, matched = question_form.chat_hit(args)
