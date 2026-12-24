@@ -11092,8 +11092,9 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
 
     # ---- the run
 
-    def run_sweep(self, hours, rows=None, fail=None, flags=("--confirm",)):
+    def run_sweep(self, hours, rows=None, fail=None, flags=("--confirm",), watch=_watch_git):
         """One `sweep.py --confirm` run (or FLAGS), HOURS in the future, over the injected process table.
+        WATCH records the git calls; `_git_children` also sees a read that does not go through `subprocess.run`.
         Returns the report text (stdout and stderr)."""
         out = io.StringIO()
         env = {"PATH": self.shim + os.pathsep + os.environ.get("PATH", ""),
@@ -11109,7 +11110,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 mock.patch("time.time", lambda: real() + hours * 3600), \
                 mock.patch.object(sweep, "print_sweep_report", tee), \
                 _process_table(rows or {}), contextlib.redirect_stdout(out), \
-                contextlib.redirect_stderr(out), _watch_git(self.git_calls, fail):
+                contextlib.redirect_stderr(out), watch(self.git_calls, fail):
             sweep.main([self.repo, *flags, "--restore-log", self.restore_log])
         return out.getvalue()
 
@@ -11145,12 +11146,13 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         if branch:
             self.assertIn(branch, sweep.list_local_branches(self.repo) or [], "%s lost its branch" % name)
 
-    def assertRemoved(self, path, out):
+    def assertRemoved(self, path, out, branch_cut=True):
+        """BRANCH_CUT False: a fast run removes the tree and does no branch work."""
         name, branch = os.path.basename(path), self.branch_of[path]
         why = self.lines_about(out, name)
         self.assertFalse(os.path.isdir(path), "%s was kept. Report: %s" % (name, why))
         self.assertFalse(self.listed(path), "%s is still registered. Report: %s" % (name, why))
-        if branch:
+        if branch and branch_cut:
             self.assertNotIn(branch, sweep.list_local_branches(self.repo) or [],
                              "%s's local branch is still there. Report: %s" % (name, why))
 
@@ -11583,9 +11585,97 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.assertArchivesNothingThenTheFullRunDoes(tree, out)
 
     def test_fast_run_archives_nothing(self):
-        tree = self.agent("fa", "local")
+        tree, ahead = self.agent("fa", "local"), self.agent("fa-ahead", "ahead")
+        pushed = self.agent("fa-pushed")
         out = self.run_sweep(5, flags=("--confirm", "--fast"))
+        self.assertRemoved(pushed, out, branch_cut=False)  # the run freed a tree, so the keeps mean something
+        self.assertKept(ahead, out)
         self.assertArchivesNothingThenTheFullRunDoes(tree, out)
+
+    # ---- the fast sweep reads the push state
+
+    FAST = ("--confirm", "--fast")
+
+    def test_fast_removes_an_idle_pushed_unmerged_agent_and_wf_tree(self):
+        agent = self.agent("fp")
+        wf = self.agent("fpwf", path=os.path.join(self.repo, ".claude", "worktrees", WF_RUN) + "-1")
+        out = self.run_sweep(5, flags=self.FAST)
+        for tree in (agent, wf):
+            self.assertRemoved(tree, out, branch_cut=False)
+        self.assertEqual(self.archive_refs(self.repo), [], "a fast run pushed an archive")
+
+    def test_fast_keeps_a_pushed_tree_idle_under_4h(self):
+        tree = self.agent("fy")
+        out = self.run_sweep(3.9, flags=self.FAST)
+        self.assertKept(tree, out)
+        out = self.run_sweep(5, flags=self.FAST)  # the same tree, later: so the keep was the idle floor
+        self.assertRemoved(tree, out, branch_cut=False)
+
+    def test_fast_keeps_a_locked_a_live_and_a_dirty_pushed_tree(self):
+        locked, live, dirty, ctl = [self.agent(n) for n in ("fk-locked", "fk-live", "fk-dirty", "ctl")]
+        lock = run_vcs(self.repo, "worktree", "lock", locked, "--reason", "held by lane-x")
+        require(lock.returncode == 0, "locking failed: %s" % lock.stderr.strip())
+        write_session("fast-pushed-live", os.getpid(), this_process_start_ms(), live)
+        self.addCleanup(os.remove, os.path.join(CFG, "sessions", "fast-pushed-live.json"))
+        write(os.path.join(dirty, "new.txt"), "uncommitted\n")
+        out = self.run_sweep(5, flags=self.FAST)
+        self.assertRemoved(ctl, out, branch_cut=False)
+        for tree in (locked, live, dirty):
+            self.assertKept(tree, out)
+        self.assertEqual(self.archive_refs(self.repo), [], "a fast run pushed an archive")
+
+    def assertKeptWhenPushReadFails(self, fails):
+        """A fast run whose git read FAILS(argv) keeps a pushed tree and says the push state is unknown.
+        The same tree goes in a second run that answers. A merged tree needs no push state, so it goes either way."""
+        unknown = r"(?i)push[ -]state[^\n]*unknown|unknown[^\n]*push[ -]state"
+        tree, fired = self.agent("fr"), []
+        merged = _add_tree(self.repo, "merged")
+
+        def fail(argv, cwd):
+            if fails(argv):
+                fired.append(argv)
+                return True
+            return False
+
+        out = self.run_sweep(5, flags=self.FAST, fail=fail, watch=_git_children)
+        self.assertTrue(fired, "the push-state read never ran. Report: " + self.lines_about(out, "agent-fr"))
+        self.assertFalse(os.path.isdir(merged), "a failed push read kept a tree whose branch is in main")
+        self.assertKept(tree, out)
+        self.assertRegex(out, unknown, "the output does not say the push state is unknown")
+        out = self.run_sweep(5, flags=self.FAST)
+        self.assertRemoved(tree, out, branch_cut=False)
+        self.assertNotRegex(out, unknown, "a run that read the push state says it is unknown")
+
+    def test_fast_keeps_and_says_unknown_when_ls_remote_fails(self):
+        self.assertKeptWhenPushReadFails(lambda argv: "ls-remote" in argv)
+
+    def test_fast_keeps_and_says_unknown_when_the_push_rev_list_fails(self):
+        # `--ignore-missing` marks the other rev-list, the one that asks which heads main lacks.
+        self.assertKeptWhenPushReadFails(
+            lambda argv: _git_command(argv) == "rev-list" and "--ignore-missing" not in argv)
+
+    def test_fast_reads_the_push_state_once_for_the_repo(self):
+        trees = [self.agent("fc%d" % i) for i in range(3)]
+
+        def reads(flags):
+            out = self.run_sweep(5, flags=flags, watch=_git_children)
+            return (out, [c for c in self.git_calls if "ls-remote" in c],
+                    [c for c in self.git_calls if _git_command(c) == "rev-list" and "--ignore-missing" not in c])
+
+        _out, listed, walked = reads(())  # a full preview makes both reads: the recorder can see them
+        self.assertTrue(listed and walked, "scope: the recorder saw no ls-remote or no push-state rev-list")
+        out, listed, walked = reads(self.FAST)
+        self.assertEqual(len(listed), 1, "ls-remote calls for 3 trees: %r" % listed)
+        self.assertEqual(len(walked), 1, "push-state rev-list calls for 3 trees: %r" % walked)
+        for tree in trees:
+            self.assertRemoved(tree, out, branch_cut=False)
+
+    def test_fast_preview_names_a_pushed_tree_as_removable_and_keeps_it(self):
+        tree = self.agent("fv")
+        out = self.run_sweep(5, flags=("--fast",))
+        self.assertRegex(self.lines_about(out, "agent-fv"), r"\bREAP\b",
+                         "the preview does not name the tree as removable")
+        self.assertKept(tree, out)
 
     # ---- (d) uncommitted or untracked
 
@@ -12062,6 +12152,22 @@ class StrayFolderTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.folder, "notes.txt")),
                         "a confirm run deleted a file inside a stray folder")
         self.assertTrue(os.path.isfile(self.file), "a confirm run deleted x.bak")
+
+    def test_fast_run_says_the_strays_were_not_scanned(self):
+        give_remote(self.root)  # a fast run refuses a repository whose default branch is local only
+        lines = {}
+        for flags in ([], ["--fast"]):
+            refused, results, _calls = _run_main(self.root, flags)
+            self.assertIsNone(refused, REFUSED % refused)
+            self.assertIsNone(results[0]["refused"])
+            out = io.StringIO()
+            sweep.print_sweep_report(results, False, out=out)
+            lines[len(flags)] = [ln.strip() for ln in out.getvalue().splitlines()
+                                 if "strays under .claude/worktrees" in ln or "could not read" in ln]
+        self.assertEqual(lines[0], ["strays under .claude/worktrees (kept): 2"], "the full sweep lost its count")
+        self.assertEqual(len(lines[1]), 1, "no single strays line in the fast report: %r" % lines[1])
+        self.assertRegex(lines[1][0], r"(?i)\(kept\): unknown", "a fast run scanned no stray, yet gave a count")
+        self.assertNotIn("unreadable", lines[1][0], "the folder was never read, so it was not unreadable")
 
     def test_unreadable_worktrees_base_does_not_abort_the_run(self):
         """find_strays must not let a PermissionError on <root>/.claude/worktrees escape
