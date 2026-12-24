@@ -4,8 +4,8 @@
 A full run of test_guard.py can print nothing for minutes, and the stall watch then reports a stall on a
 healthy run. The runner owes a line at least every GUARD_HEARTBEAT seconds of quiet (default 60). The line
 goes to stderr, flushed, and is appended to STALL_WATCH_BEAT when that is set. Each run class runs test_guard.py
-on one family (GUARD_FAMILY=branch-worktree: 64 cases and one log check, 16-18 s per family run) and reads what it
-printed. The watch classes run that family under hooks/stall_watch.py with a short limit. The defs classes run
+on one family (FAMILY: cases and no log check of its own, so a family run does not build every fixture; the class
+FamilyBuildsNoFixture holds it to that) and reads what it printed. The watch classes run that family under hooks/stall_watch.py with a short limit. The defs classes run
 the beat's own defs with a fake clock, so no suite runs. Two cases judge by a count, not by wall time, so machine
 load cannot move them: DefaultIntervalOnFakeClock counts checkpoints on a fake clock, with the suite's own default
 line, and WatcherOnFakeClock runs stall_watch.watch() in this process on a fake clock, where each sleep is one tick
@@ -26,7 +26,7 @@ verdicts. GuardLoaderLocation pins where the cache lives and that a read-only or
 verdict. GuardLoaderCachePath pins that the longest guard cache path keeps its margin under Windows's path limit.
 GuardLauncher pins that the settings.json guard command names the launcher, and that without the launcher
 the same command falls back to the guard with the same verdict. Each runs test_guard.py as a child on one existing
-family of the real suite (LOADER_FAMILY), so a case costs one child run and no clock is read.
+family of the real suite (LOADER_FAMILY, the same family as FAMILY), so a case costs one child run and no clock is read.
 
     python3 hooks/test_guard_beat.py
 """
@@ -66,17 +66,17 @@ os.makedirs(CONFIG_DIR)
 SUITE = os.path.join(HERE, "test_guard.py")
 SUITE_CMD = [sys.executable, SUITE]
 WATCHER = os.path.join(HERE, "stall_watch.py")
-FAMILY = "branch-worktree"
+FAMILY = "sendmessage-session-id"  # builds no full fixture set, and holds both allow and deny cases
 TINY = "0.001"  # a quiet stretch of a millisecond: every checkpoint that finds one beats
 OFF = "100000"  # a quiet stretch no run reaches: the beat never fires
 WATCH_QUIET = "8"  # the watcher's limit in seconds: above the ~2 s import and registration, far below 300 s
-TIMEOUT = 2400 if os.name == "nt" else 900  # a bound against a hang, never an assert. On this PC alone one child run of hooks/test_guard.py on the branch-worktree family took 731 s, so Windows gets 2400 s; POSIX keeps 900 s
+TIMEOUT = 2400 if os.name == "nt" else 900  # a bound against a hang, never an assert. On this PC alone one child run of hooks/test_guard.py, on a family that built every fixture, took 731 s, so Windows gets 2400 s; POSIX keeps 900 s
 CLEAN_WAIT = 10.0  # seconds for a run's holders to end once the run is down: a hang cap, never a pause
 REAL_SECTIONS = os.path.normpath(os.path.join(HERE, "..", "tests", "guard"))  # the section files the runner loads
 PY_SLEEP = [sys.executable, "-c", "import time; time.sleep(300)"]  # a holder: it ends when the test ends it
 PY_IGNORES_TERM = [sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
                                          "print('ready', flush=True); time.sleep(300)"]
-DEFAULT_RUN_SECONDS = 32  # a short quiet stretch: 64 cases, a checkpoint before and after each, 0.25 s of quiet apart
+DEFAULT_RUN_SECONDS = 32  # a short quiet stretch: 128 checkpoints, 0.25 s of quiet apart
 FAKE_JOB_TICKS = 150  # the fake job ends at this watcher sleep: 30 fake seconds at 0.2 s a sleep
 FAKE_BEAT_TICKS = 35  # with beats on, the fake job writes one beat line every 35 sleeps: one each 7 fake seconds
 FAKE_PID = 0  # the fake watch's job pid; the faked job state ignores it
@@ -576,8 +576,8 @@ class BetweenCases(unittest.TestCase):
 class DefaultIntervalOnFakeClock(unittest.TestCase):
     """Control: with GUARD_HEARTBEAT unset, a short quiet stretch prints no beat at the suite's default interval. No
     suite runs. The defs are the suite's parse_heartbeat and beat, and the interval is the suite's own default line,
-    run with an empty environment, not a copy of it here. The stretch is counted on a fake clock: a checkpoint before
-    and after each of the family's 64 cases, 0.25 s of fake quiet apart, DEFAULT_RUN_SECONDS in all."""
+    run with an empty environment, not a copy of it here. The stretch is counted on a fake clock: a checkpoint every
+    0.25 s of fake quiet, DEFAULT_RUN_SECONDS in all."""
 
     def test_no_beat_in_a_short_quiet_stretch_at_the_default_interval(self):
         beat_file = os.path.join(RUN_FOLDER, "default-run-beat.txt")
@@ -1165,7 +1165,7 @@ class SuiteEnvDropsTheCallersKnobs(unittest.TestCase):
 # The child runs one existing family of the real suite: its allow and deny cases carry the expected verdicts, which
 # main gives uncached, so a family that passes under the loader gives the uncached verdicts. The family is small and
 # holds both kinds. A section folder of its own cannot run: the sections depend on one another (LOG_CHECKS_EXTRA).
-LOADER_FAMILY = "sendmessage-session-id"
+LOADER_FAMILY = FAMILY
 GUARD = os.path.join(HERE, "guard.py")
 LAUNCHER = os.path.join(HERE, "launch_guard.py")
 SETTINGS = os.path.join(REPO, "settings.json")
@@ -2152,6 +2152,37 @@ class GuardShardPartsByDefault(unittest.TestCase):
                 self.assertEqual(self.parts(**knobs), one, "the run started parts")
 
 
+class FamilyBuildsNoFixture(unittest.TestCase):
+    """A run of FAMILY does not build every fixture. A child loads test_guard.py, puts a marker and an exit in place of
+    the full build (materialize_all), and runs it on FAMILY. With an argument it first adds one log check to FAMILY that
+    is not fixtureless, which shows the marker does fire."""
+
+    DRIVER = ("import sys; sys.path.insert(0, %r); import test_guard\n"
+              "def built():\n"
+              "    print('FULL FIXTURE BUILD')\n"
+              "    sys.exit(3)\n"
+              "test_guard.materialize_all = built\n"
+              "if sys.argv[1:]:\n"
+              "    test_guard.LOG_CHECKS += (('planted: not fixtureless', lambda: (True, '')),)\n"
+              "    test_guard.LOG_FAMILY['planted: not fixtureless'] = test_guard.GUARD_FAMILY\n"
+              "sys.exit(test_guard.main())\n" % HERE)
+
+    def run_driver(self, *args):
+        return subprocess.run([sys.executable, "-c", self.DRIVER, *args], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", env=suite_env(), timeout=TIMEOUT)
+
+    def test_a_family_run_builds_no_full_fixture_set(self):
+        done = self.run_driver()
+        self.assertNotIn("FULL FIXTURE BUILD", done.stdout, "a run of the %s family builds every fixture: the beat "
+                         "suite would pay for it in each child run" % FAMILY)
+        self.assertIn(SUMMARY, done.stdout, done.stdout[-800:] + done.stderr[-800:])
+
+    def test_control_a_log_check_that_is_not_fixtureless_builds_it(self):
+        done = self.run_driver("plant")
+        self.assertIn("FULL FIXTURE BUILD", done.stdout, "the marker did not fire for a log check that is not "
+                      "fixtureless, so the case above proves nothing: %s" % done.stderr[-500:])
+
+
 class OneCaseRunLeavesTheArmCheckOut(unittest.TestCase):
     """macos_arm_problems() walks the syntax tree of every guard module, and a run of one named case (MUTATE_ONLY) does
     not need it. A child loads test_guard.py, puts a problem in place of the arm check, and runs it on FAMILY: a run
@@ -2160,7 +2191,7 @@ class OneCaseRunLeavesTheArmCheckOut(unittest.TestCase):
     DRIVER = ("import sys; sys.path.insert(0, %r); import test_guard\n"
               "test_guard.macos_arm_problems = lambda: ['stand-in arm problem']\n"
               "sys.exit(test_guard.main())\n" % HERE)
-    ONE_NAME = "branch: a plain branch call only lists, no delete flag"  # a case of FAMILY
+    ONE_NAME = "sendmessage-session-id: to a session_ id is refused"  # a case of FAMILY
 
     def run_driver(self, only=None):
         env = suite_env()
