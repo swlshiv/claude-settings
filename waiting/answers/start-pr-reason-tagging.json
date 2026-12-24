@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-24T23:47:40.282Z",
+  "choice": "none",
+  "commentOnly": true,
+  "item": "start-pr-reason-tagging",
+  "label": "comment",
+  "n": 1347,
+  "note": "have sessions not already started tagging prs they close?"
+}

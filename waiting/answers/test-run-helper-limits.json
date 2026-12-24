@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-24T23:47:40.282Z",
+  "choice": "none",
+  "commentOnly": true,
+  "item": "test-run-helper-limits",
+  "label": "comment",
+  "n": 1367,
+  "note": "\"Based on (notes): a helper cannot start its own helpers or new sessions, and your typed override lifts only the new-session part.\n\" why?\n"
+}

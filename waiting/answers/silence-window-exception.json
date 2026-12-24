@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-24T23:51:09.987Z",
+  "choice": "none",
+  "commentOnly": true,
+  "item": "silence-window-exception",
+  "label": "comment",
+  "n": 1375,
+  "note": "this has long since been fixed i believe do a bin prior work search on it if it hasn't been fixed im sure theres prs open on it recently even"
+}

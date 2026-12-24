@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T17:43:00-06:00",
+  "context": "Goal: no limit stays that you did not choose.\nProblem (rule): on Dec 13 you let these four be tagged, and you have not said whether that names them as exceptions.\nBased on (notes): the reply checker reads at most 3000 characters, 200 per item, and caps two files; it refuses nothing (hooks/reply_judge.py).\nBased on (ruling): own-only-recorded-named-exceptions (2026-12-24 15:11): only exceptions you named on record count.\nDeparts from: main keeps the four cuts \u2014 No removes them.\nWaiting on: nothing stopped; the limits work goes on around it.",
+  "home": "fixed-number-limits-census",
+  "kind": "decision",
+  "n": 1378,
+  "options": [
+    {
+      "gain": "The checker stays quick and cheap.",
+      "how": "A session records them as your exceptions.",
+      "id": "name",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Four fixed numbers stay."
+    },
+    {
+      "gain": "Nothing is cut from what it sees.",
+      "how": "The checker reads everything it is given.",
+      "id": "remove",
+      "key": "b",
+      "label": "No",
+      "lose": "Very long sessions make it slower and costlier."
+    }
+  ],
+  "rank": 53,
+  "rankAt": "2026-12-24T17:43:00-06:00",
+  "rankWhy": "The limits work asks it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Reply checker cuts",
+  "shown": [
+    {
+      "id": "name",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "remove",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Keep the four size cuts in the reply checker?",
+  "why": "They cut only what the checker reads and refuse nothing."
+}

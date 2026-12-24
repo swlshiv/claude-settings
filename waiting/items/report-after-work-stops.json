@@ -1,9 +1,15 @@
 {
   "added": "2026-12-21T23:48:48-06:00",
+  "closed": "2026-12-24T23:53:01Z",
   "context": "Goal: a report reaches you when work stops, not in the middle of it.\nProblem (rule): should the guard stop asking for a full report on a short mid-work note, which needs your word because you ruled on it once?\nBased on (ruling): every turn that pushes ends with the report, your words at 16:23 CST Nov 1, may be stale: you then asked for this question.\nBased on (assumed): in 14 days most missing-report refusals followed a reply of one or two lines, a second agent's count not rechecked.\nDeparts from: main asks for the report on every reply after a commit or push \u2014 option a lets a commit or push alone wait until running work stops.\nWaiting on: nothing stopped; the report-guard session acts next.",
   "home": "step report-guard-false-alarms-dec21",
   "id": "report-after-work-stops",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T23:47:40.282Z",
+    "choice": "b",
+    "note": ""
+  },
   "n": 1255,
   "options": [
     {
@@ -36,6 +42,8 @@
   "rank": 95,
   "rankWhy": "A review session waits on it.",
   "recommended": "a",
+  "replied": "2026-12-24T23:53:01Z",
+  "reply": "Recorded. The report guard will ask only after a merge or a new pull request.",
   "repo": "swlshiv/claude-settings",
   "short": "Report while running",
   "shown": [
@@ -55,7 +63,7 @@
       "label": "Keep it as it is"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the full report wait while work is still running?",
   "why": "A refuter gave both a and b as routes, and a keeps every report owed."
 }

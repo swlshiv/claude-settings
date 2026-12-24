@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T17:43:00-06:00",
+  "context": "Goal: a session hears its checks finish, and no limit stays that you did not choose.\nProblem (rule): on Nov 6 you named the watcher an exception to your timer rule, and you have not said whether that covers its time budget.\nBased on (notes): the watcher stops after 3300 seconds and says the run is still going (hooks/ci_wake.py).\nBased on (read): the record of your Nov 6 pick states that budget (docs/decisions/ci-wait-reads-run-status.md:41).\nDeparts from: main keeps the budget \u2014 No removes it and needs a new design.\nWaiting on: nothing stopped; the limits work goes on around it.",
+  "home": "fixed-number-limits-census",
+  "kind": "decision",
+  "n": 1377,
+  "options": [
+    {
+      "gain": "The watcher ends cleanly before the app cuts it.",
+      "how": "The record says your exception covers the budget.",
+      "id": "keep",
+      "key": "a",
+      "label": "Yes",
+      "lose": "One fixed number stays."
+    },
+    {
+      "gain": "No fixed number is left here.",
+      "how": "A session redesigns the watcher with no budget.",
+      "id": "drop",
+      "key": "b",
+      "label": "No",
+      "lose": "The app may cut the watcher with no message."
+    }
+  ],
+  "rank": 52,
+  "rankAt": "2026-12-24T17:43:00-06:00",
+  "rankWhy": "The limits work asks it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Check watcher budget",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "drop",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Keep the 55-minute budget of the check watcher?",
+  "why": "Without it the watcher can be cut silently."
+}

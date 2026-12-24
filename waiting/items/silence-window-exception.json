@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T17:43:00-06:00",
+  "context": "Goal: no run hangs for ever, and no limit stays that you did not choose.\nProblem (rule): you said only limits you named on record count, and you have not named this one.\nBased on (notes): a run that prints nothing and does no work for 600 seconds is stopped everywhere (hooks/_nowindow.py).\nBased on (ruling): own-only-recorded-named-exceptions (2026-12-24 15:11): only exceptions you named on record count.\nDeparts from: main has this limit with no named exception \u2014 Yes names it, No asks for another way.\nWaiting on: nothing stopped; the limits work goes on around it.",
+  "home": "fixed-number-limits-census",
+  "kind": "decision",
+  "n": 1375,
+  "options": [
+    {
+      "gain": "Stuck runs still stop on their own.",
+      "how": "A session records it as your exception.",
+      "id": "name-it",
+      "key": "a",
+      "label": "Yes",
+      "lose": "One fixed number stays."
+    },
+    {
+      "gain": "No fixed number is left here.",
+      "how": "A session designs a stop that uses no fixed number.",
+      "id": "another-way",
+      "key": "b",
+      "label": "No",
+      "lose": "Stuck runs need a new design first, and may hang meanwhile."
+    }
+  ],
+  "rank": 50,
+  "rankAt": "2026-12-24T17:43:00-06:00",
+  "rankWhy": "The limits work asks it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "600 s silence limit",
+  "shown": [
+    {
+      "id": "name-it",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "another-way",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Keep the 600-second silence limit that stops a stuck run?",
+  "why": "It is the one stop that works on every kind of stuck run."
+}

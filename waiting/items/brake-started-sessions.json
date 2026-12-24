@@ -1,8 +1,14 @@
 {
   "added": "2026-12-24T22:12:00Z",
+  "closed": "2026-12-24T23:53:01Z",
   "context": "Goal: a full Mac slows down on its own and stays recoverable.\nProblem (rule): stopping started sessions changes your rule and can halt their work midway, so should a full Mac do it?\nBased on (ruling): you ruled on Nov 4 that a worker session is stopped as a helper is.\nBased on (notes): today that stop needs a worker label and a cloud session number, and nobody has checked that any session on your Mac has both.\nBased on (notes): a change waiting to merge removes that stop, because the labels are being retired.\nDeparts from: main stops helpers and at most the labelled worker sessions \u2014 a yes stops every session recorded as started by another, except standing roles such as coordinator.\nWaiting on: nothing stopped; the session that raised this builds it on a yes.",
   "home": "load-brake-stops-spawned-sessions",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T23:47:40.282Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1361,
   "options": [
     {
@@ -26,6 +32,8 @@
   "rankAt": "2026-12-24T22:12:00Z",
   "rankWhy": "Your Mac is overloaded now.",
   "recommended": "a",
+  "replied": "2026-12-24T23:53:01Z",
+  "reply": "Recorded. A full Mac will stop started sessions, standing roles excepted. The build is owed.",
   "repo": "swlshiv/claude-settings",
   "short": "Brake started sessions?",
   "shown": [
@@ -40,7 +48,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a full Mac stop sessions that other sessions started?",
   "why": "It makes your Nov 4 pick work without the labels."
 }
