@@ -25,9 +25,9 @@ It drops from the batch each branch that a pull request or a lease now names, or
 
 The loop stops, with a warning, when a re-read fails or when a push gives no answer for a branch (a hang, no start, a remote error). The branches of a hung push are not counted as deleted, though some may be gone.
 
-Measured with git 2.43.0 against a local bare repo (path and `file://`): with a lease on each ref, one ref that moved, is already gone or that a server hook refuses is rejected alone, and the other refs of the push are deleted. A gone ref and a moved tip both read `stale info`, so the sweep reads the live branches again to count a gone one as deleted. GitHub's own answer is unmeasured.
+Measured with git 2.43.0 against a local bare repo (path and `file://`): with a lease on each ref, one ref that moved, is already gone or that a server hook refuses is rejected alone, and the other refs of the push are deleted. A gone ref and a moved tip both read `stale info`, so the sweep reads the live branches again to count a gone one as deleted. GitHub's own answer to a refused ref is unmeasured: the first live run met none.
 
-The push rate limit is unmeasured until the first live run. Each batch's line in that run's log gives the number deleted and the push's seconds.
+The first live run on GitHub (branch-sweep run 51658847302, 14:10 to 14:12 CST Dec 24, 2026) deleted 943 of 943 branches in 19 pushes. A push took 5.1 to 6.8 s, and the whole loop 140 s. GitHub refused nothing, so its push rate limit is above that pace and otherwise unknown. Each batch's line in a run's log gives the number deleted and the push's seconds.
 
 The workflow lint of the old pull request is dropped: the loop is Python, and `lint/test_branch_sweep.py` covers it.
 
