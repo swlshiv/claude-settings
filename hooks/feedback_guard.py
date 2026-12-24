@@ -1939,6 +1939,9 @@ def _ts(rec):
     return _transcript.parse_utc_timestamp(rec.get("timestamp"))
 
 
+_exported_write = _transcript.exported_write  # an ArtifactData input that writes a collection of the waiting copy
+
+
 def _scan_transcript(records, collections):
     """(writes, exports, results) of the non-sidechain records. `writes` is [(epoch, id, url)] for each
     ArtifactData write of an exported collection; `exports` is [(epoch, id)] for each shell call naming
@@ -1953,7 +1956,7 @@ def _scan_transcript(records, collections):
             if not isinstance(inp, dict) or when is None:
                 continue
             if name.startswith(ARTIFACT_DATA):
-                if _read_verb(use) is None and _transcript.exported_write(inp, collections, _tool_verb(name)) and isinstance(inp.get("url"), str):
+                if _read_verb(use) is None and _exported_write(inp, collections, _tool_verb(name)) and isinstance(inp.get("url"), str):
                     writes.append((when, use.get("id"), inp["url"]))
             elif name in SHELL_TOOLS and EXPORT_RUN.search(str(inp.get("command", ""))):
                 exports.append((when, use.get("id")))
