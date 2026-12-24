@@ -36,7 +36,7 @@ session transcripts, not a repo.
 | Shared trees | `git stash list` | no output (0 entries) <!-- hand:stash-empty --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` <!-- probe:hooks --> |
 | Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"` <!-- probe:hookpaths --> |
-| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `hang-stop` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `queue-ready` and `hang-stop` pass, or wait for compliance <!-- probe:ci --> |
+| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job, and for `edited-tests` and `hang-stop` every tracked workflow | exit 0. Items `pull-request`, `draft-skip`, `queue-ready`, `edited-tests` and `hang-stop` pass, or wait for compliance; `edited-tests` may be n/a <!-- probe:ci --> |
 | Test-pick | `$PY $P/lint/compliance_probes.py test-pick .` runs the `ci-hygiene` test-pick check on the child (Test pick, below) | exit 0 <!-- probe:test-pick --> |
 | Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a <!-- hand:own-ports-data n/a --> |
 | Git | `gh pr list --state merged --limit 20` and `git log --first-parent --no-merges --oneline -20 origin/main` | main moves only by PR <!-- hand:main-by-pr --> |
@@ -314,6 +314,10 @@ whose action is not in the bookkeeping list is not excused. Any other job on a d
 unknown, and so is an `if:` whose answer depends on the value of an output that is not known. An output is known
 in two cases. A skipped step or job leaves it empty. The `queue-scope` action at `@stable` gets its values from the
 action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown.
+
+`edited-tests` reads every tracked workflow. One job must run the pull request's edited test files on a draft push, with
+`actions/touched-tests` (skill `ci-hygiene` snippets, "Child's edited-tests job"). A child with no replay profile is
+unknown. A child with no file that its profile's `tests` pattern matches is n/a.
 
 `hang-stop` reads every tracked workflow (decision `hang-stop`). No job or step sets `timeout-minutes`, each `run:`
 step runs under the hang-shell line of skill `ci-hygiene` snippets, "Hang stop in a child repo", and its job has a

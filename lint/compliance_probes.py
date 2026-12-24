@@ -152,7 +152,7 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   evaluator come from lint/all_jobs_passed_rules.py. An output of a step whose `if:` is false for the event, or of
   a job that does not run, is empty. The outputs of a step that uses QUEUE_SCOPE_USES come from running this
   checkout's actions/queue-scope/queue-scope.sh, on a draft with and without a merge queue. Every other output, one
-  of a child's own script too, is guessed, and an `if:` whose answer changes with those values is unread. Four items. pull-request: `on: pull_request` types hold opened, synchronize, reopened and
+  of a child's own script too, is guessed, and an `if:` whose answer changes with those values is unread. Five items. pull-request: `on: pull_request` types hold opened, synchronize, reopened and
   ready_for_review; with no pull_request trigger, a child that declares `visibility` private in
   .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
@@ -174,6 +174,11 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
   env or a script is unknown, and so is a script's bare `$GITHUB_BASE_REF`, unless ci_guarded passes the step's own
   script (a step's own `env:` variable or GITHUB_BASE_REF only).
+  edited-tests, over every tracked workflow: a job with a TOUCHED_TESTS_ACTION step (claude-settings: or its local
+  action or draft selector) runs on a `synchronize` pull_request while a draft. One passing job passes. With none, an
+  unread job, `if:` or `on:` is unknown, a private child that waits for compliance with no such job is a known gap, and
+  the rest are gaps. No file that matches the `tests` of the child's replay profile (pick_check.profile_of) is n/a; no
+  profile is unknown. Not read: `paths:` and `branches:` filters, and a local action that wraps the shared one.
   hang-stop (decision hang-stop), over every tracked workflow: a gap for a `timeout-minutes` on a job or a step (file
   and line), for a `run:` step whose effective shell is not a hang-shell line or whose line runs another path than
   CI_CHILD_WRAPPER, and for a job with a `run:` step and no CI_DOWNLOADS `uses:` in it. claude-settings runs
@@ -212,6 +217,7 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   `strict: unknown - ...` (exit 2) or `strict: pass - ...` (exit 0), with the child and parent commits.
   It writes no file and no bytecode past its top imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
 """
+import argparse
 import ast
 import bisect
 import contextlib
@@ -2159,6 +2165,8 @@ CI_LIGHT_USES = ("actions/checkout@", "actions/labeler@") + tuple(
     "%s/actions/%s@" % (SETTINGS_REPO, name) for name in ("ci-done-comment", "ci-alarm", "push-skip", "all-jobs-passed"))
 # The one action whose outputs are read, at this ref only: a light step.
 QUEUE_SCOPE_USES = SETTINGS_REPO + "/actions/queue-scope@stable"
+# The shared action that runs the test files a pull request edits, at any ref.
+TOUCHED_TESTS_ACTION = "actions/touched-tests"
 # The lint and setup actions that are light on a draft only, and only where ci_runner_off_mac holds. In the queue, a lint
 # that may skip stays unknown.
 CI_DRAFT_LIGHT_USES = re.compile(r"actions/setup-(?:python|node)@.+|%s/actions/(?:code-check|zizmor|ste-lint"
@@ -3035,17 +3043,24 @@ def ci_local_actions(root, files, steps, parent, seen):
     return found, ran
 
 
+def ci_jobs_text(text):
+    """A workflow's text for the line readers: no comment, each key bare, and only jobs below `jobs:`."""
+    from workflow_steps import without_comments
+    cleaned = ci_plain_keys(without_comments(text.lstrip("\ufeff")))
+    parts = re.split(r"^jobs:[ \t]*$\n?", cleaned, maxsplit=1, flags=re.M)
+    if len(parts) == 2:  # a top-level key after `jobs:` moves above it
+        end = re.search(r"^\S", parts[1], re.M)
+        if end:
+            cleaned = "%s%s\njobs:\n%s" % (parts[0], parts[1][end.start():], parts[1][:end.start()])
+    return cleaned
+
+
 def ci_hang_stop(root, files, rel, text, parent):
     """[(grade, why, where)] of one workflow for the `hang-stop` item, empty when it is in shape. `parent`: it is claude-settings."""
-    from workflow_steps import job_block, step_value, without_comments, workflow_parts
+    from workflow_steps import job_block, step_value, workflow_parts
     wrapper = CI_OWN_WRAPPER if parent else CI_CHILD_WRAPPER
     try:
-        cleaned = ci_plain_keys(without_comments(text.lstrip("\ufeff")))
-        parts = re.split(r"^jobs:[ \t]*$\n?", cleaned, maxsplit=1, flags=re.M)
-        if len(parts) == 2:  # a top-level key after `jobs:` moves above it, so only jobs follow `jobs:`
-            end = re.search(r"^\S", parts[1], re.M)
-            if end:
-                cleaned = "%s%s\njobs:\n%s" % (parts[0], parts[1][end.start():], parts[1][:end.start()])
+        cleaned = ci_jobs_text(text)
         top, jobs = workflow_parts(cleaned)
         workflow_shell = ci_default_shell(top.split("\n"), "")
     except ValueError as err:
@@ -3088,6 +3103,96 @@ def ci_hang_stop(root, files, rel, text, parent):
     return found
 
 
+def ci_runs_edited_tests(step, parent):
+    """True when `step` runs the test files the pull request edits: the shared action, or in claude-settings its own
+    local action or its draft selector."""
+    from workflow_steps import step_value
+    uses = ci_scalar(step_value(step, "uses"))
+    if uses.startswith("%s/%s@" % (SETTINGS_REPO, TOUCHED_TESTS_ACTION)):
+        return True
+    if not parent:
+        return False
+    from compile_queue import DRAFT_SELECTOR  # the one home of the selector's path
+    return (uses in ("./" + TOUCHED_TESTS_ACTION, "$/" + TOUCHED_TESTS_ACTION)
+            or re.search(r"^[ \t]*python3?[ \t]+%s(?![\w.-])" % re.escape("/".join(DRAFT_SELECTOR)), ci_script(step),
+                         re.M) is not None)
+
+
+def ci_test_job_grade(flow, job, steps):
+    """(grade, why) of one job whose `steps` run the edited tests: whether a draft push runs one of them."""
+    events = ci_triggers(flow.text)
+    if events is None:
+        return "unknown", "`on:` has a shape that is not read"
+    if "pull_request" not in events:
+        return "gap", "its workflow has no pull_request trigger"
+    if events["pull_request"] is not None and "synchronize" not in events["pull_request"]:  # None: the default types
+        return "gap", "its pull_request types lack synchronize"
+    state = flow.runs(job, "pull_request", True)
+    if state is None:
+        return "unknown", "its `if:` or a job it needs cannot be read"
+    if not state:
+        return "gap", "it is skipped on a draft"
+    answers = [flow.step_runs(job, step, "pull_request", True) for step in steps]
+    if True in answers:
+        return "pass", "runs on each draft push"
+    if None in answers:
+        return "unknown", "the `if:` of its test step cannot be read"
+    return "gap", "its test step is skipped on a draft"
+
+
+def ci_edited_tests(root, files, workflows, parent):
+    """(grade, why, where) of the `edited-tests` item: the best job of any tracked workflow."""
+    from workflow_steps import job_block, workflow_parts
+    where = ".github/workflows"
+    sys.path.insert(0, os.path.dirname(PICK_CHECK))
+    try:
+        import pick_check  # the one home of a repository's replay profile
+    finally:
+        sys.path.pop(0)
+    try:
+        name, parts = pick_check.profile_of(argparse.Namespace(root=root, profile=None, profile_file=None))
+    except (pick_check.Unread, ValueError, OSError) as err:
+        return "unknown", "no replay profile: %s" % one_line(err), where
+    if not any(re.search(part["tests"], rel) for part in parts for rel in files):
+        return "n/a", "no file matches the `tests` pattern of profile %s" % name, where
+    found, unread = [], []  # (grade, why, file) of each job that runs the tests, and of each thing not read
+    for rel in workflows:
+        text = read(root, rel)
+        if text is None:
+            unread.append(("unknown", "cannot be read as UTF-8", rel))
+            continue
+        try:
+            flow = CiWorkflow(ci_jobs_text("\n".join(line.rstrip() for line in uncommented(text.lstrip("\ufeff")))))
+            jobs = workflow_parts(flow.text)[1]
+        except ValueError as err:
+            unread.append(("unknown", "cannot be read: %s" % err, rel))
+            continue
+        for job, _, _ in jobs:
+            try:
+                steps = [step for step in ci_job_steps(job_block(flow.text, job) or "")
+                         if ci_runs_edited_tests(step, parent)]
+            except ValueError as err:
+                unread.append(("unknown", "job %s cannot be read: %s" % (job, err), rel))
+                continue
+            if steps:
+                grade, why = ci_test_job_grade(flow, job, steps)
+                found.append((grade, "job %s: %s" % (job, why), rel))
+    for grade in ("pass", "unknown"):
+        best = next((item for item in found if item[0] == grade), None)
+        if best:
+            return best
+    if unread:  # a job that was not read may run them
+        return unread[0]
+    if found:
+        return found[0]
+    try:
+        if ci_waiting(root, files):
+            return "known gap", "waits for compliance: private repo, no required check", where
+    except CannotRun as err:
+        return "unknown", str(err), where
+    return "gap", "no job runs the test files a pull request edits", where
+
+
 def probe_ci(root):
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup
     files = set(tracked(root))
@@ -3111,6 +3216,10 @@ def probe_ci(root):
     if not rolled:
         lines.append("  rollup: unknown - no tracked workflow has an %s job" % rollup)
         grades.add("unknown")
+    edited = ci_edited_tests(root, files, workflows, parent)
+    lines.append("  edited-tests: %s - %s (%s)" % edited)
+    if edited[0] != "n/a":
+        grades.add(edited[0])
     lines += ["  hang-stop: %s - %s (%s)" % item for item in hang]
     grades |= {grade for grade, _, _ in hang}
     if not hang:
