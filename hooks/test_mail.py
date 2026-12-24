@@ -1592,9 +1592,10 @@ class RefRaceRetried(MailCase):
         other = git(store.path, ["commit-tree", "%s^{tree}" % store.tip(), "-p", store.tip(), "-m", "other writer"],
                     store.env).strip()
         ran = os.path.join(self.case, "push-raced")
+        marker = ran.replace("\\", "/")
         write_hook(os.path.join(store.path, "hooks", "pre-receive"),
                    "cat >/dev/null\n[ -e '%s' ] && exit 0\n: > '%s'\n"
-                   "env -u GIT_QUARANTINE_PATH git update-ref %s %s\n" % (ran, ran, REFUSED, other))
+                   "env -u GIT_QUARANTINE_PATH git update-ref %s %s\n" % (marker, marker, REFUSED, other))
         return ran
 
     def lose_the_fetch(self, store, machine):
@@ -1607,10 +1608,11 @@ class RefRaceRetried(MailCase):
         hook = os.path.join(self.case, "pack-hook")
         write_hook(hook, "if [ ! -e '%s' ]; then\n: > '%s'\n"
                    "env -u GIT_DIR git --git-dir='%s' fetch -q '%s' '+%s:%s' >&2\nfi\nexec \"$@\"\n"
-                   % (ran, ran, machine.cache, store.url, REFUSED, REFUSED))
+                   % (ran.replace("\\", "/"), ran.replace("\\", "/"), machine.cache.replace("\\", "/"), store.url,
+                      REFUSED, REFUSED))
         config = os.path.join(self.case, "race.gitconfig")
         with open(config, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("[uploadpack]\n\tpackObjectsHook = %s\n" % hook)
+            handle.write("[uploadpack]\n\tpackObjectsHook = %s\n" % hook.replace("\\", "/"))
         machine.env["GIT_CONFIG_GLOBAL"] = config  # git reads this hook key only from protected config
         return ran
 
