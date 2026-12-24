@@ -2385,9 +2385,12 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
 
     ACTION = ".github/actions/x/action.yml"
 
-    def local_action(self, action, uses):
-        """The green child, a job that runs the local action `uses`, and `action` as that action's file (None: no file)."""
-        repo = self.extra(self.wf(self.one(HANG_DOWNLOAD + "      - uses: %s\n" % uses)))
+    def local_action(self, action, uses, download=HANG_DOWNLOAD, inner=None):
+        """The green child, a job that runs the local action `uses` after `download`, `action` as that action's file
+        (None: no file) and `inner` as the file of a second action, ./.github/actions/y."""
+        repo = self.extra(self.wf(self.one(download + "      - uses: %s\n" % uses)))
+        if inner is not None:
+            repo.write(self.ACTION.replace("/x/", "/y/"), inner)
         return repo if action is None else repo.write(self.ACTION, action)
 
     @staticmethod
@@ -2407,6 +2410,14 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
                  "./.github/actions/${{ vars.ACTION }}")):
             with self.subTest(case=case):
                 self.hang(self.local_action(action, uses), want)
+        wrapped = self.composite(hang_line(shell="bash"))
+        outer = "name: x\nruns:\n  using: composite\n  steps:\n    - uses: ./.github/actions/y\n"
+        with self.subTest(case="a nested action's step with shell bash"):
+            self.hang(self.local_action(outer, path, inner=self.composite("bash")), "gap")
+        with self.subTest(case="only the action runs, and the job downloads nothing"):
+            self.hang(self.local_action(wrapped, path, download=""), "gap")
+        with self.subTest(case="a time cap on a composite step"):
+            self.hang(self.local_action(wrapped + "      timeout-minutes: 5\n", path), "gap")
 
     def published(self):
         """(the `defaults:` block, the download step) as section "Hang stop in a child repo" of the skill publishes them."""
