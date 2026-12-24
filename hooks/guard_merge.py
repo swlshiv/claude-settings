@@ -2848,7 +2848,7 @@ def _nested_segments_in(text: str, cwd: str, depth: int = 0):
 
 
 def _tags_name_lane_merge_repo(tags) -> bool:
-    """True when a cs-repo tag of the own record names LANE_MERGE_REPO: the only repo whose lanes hold the lane merge role. Own tags only, no REST read."""
+    """True when a cs-repo tag of the own record names LANE_MERGE_REPO, the settings repo. Own tags only, no REST read."""
     return any(repo_tag_names(tag, LANE_MERGE_REPO) for tag in tags)
 
 
