@@ -1800,8 +1800,14 @@ class ChildCiSteps:
     def base_step(self, expr, extra=""):
         return self.step(self.green(), "      - uses: example/check@v1\n%s        with:\n          base: %s\n" % (extra, expr))
 
-    def repo(self, text, stamp=None, extras=None, path=WORKFLOW):
+    # The child's replay profile is named by its origin, as pick_check.profile_of reads it. These fixtures hold no file
+    # that q_max's `tests` pattern matches, so `edited-tests` adds no grade to their verdict.
+    ORIGIN = "https://example.invalid/o/%s.git"
+
+    def repo(self, text, stamp=None, extras=None, path=WORKFLOW, origin="q_max"):
         repo = Repo(self)
+        if origin is not None:
+            repo.git("remote", "add", "origin", self.ORIGIN % origin)
         if text is not None:
             repo.write(path, text)
         if stamp is not None:
@@ -2519,6 +2525,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
         line = "defaults:\n  run:\n    shell: %s\n" % WORKFLOW_SHELL_LINE.replace(" bash {0}", " {0}")
         # Both workflows hold the parent's line, and the extra job holds no `uses:`: its own checkout has the wrapper.
         repo = settings_copy(self).write(self.WORKFLOW, self.swap(self.green(), HANG_DEFAULTS, line))
+        repo.git("remote", "add", "origin", self.ORIGIN % "claude-settings")
         repo.write(self.EXTRA, self.wf(self.one(self.RUN), top=line))
         self.hang(repo, "pass")
 
@@ -2579,6 +2586,172 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
             with open(os.path.join(repo.root, *self.EXTRA.split("/")), "wb") as handle:
                 handle.write(b"# \xff\n")
             self.hang(repo, "unknown", "extra.yml")
+
+
+class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
+    """The `edited-tests` item of `ci <child>`: a draft push runs the test files the pull request edits, through
+    actions/touched-tests, in any tracked workflow (decision child-ci-split)."""
+
+    TOUCHED = ".github/workflows/touched.yml"
+    TEST_FILE = "harness/tests/a.test.mjs"  # matches q_max's `tests` pattern
+    ON_DRAFT = "on:\n  pull_request:\n    types: [opened, synchronize, reopened, converted_to_draft]\n"
+    DRAFT_IF = "    if: ${{ github.event.pull_request.draft }}\n"
+    ACTION = "swlshiv/claude-settings/actions/touched-tests@stable"
+    STEP = "      - uses: %s\n        with:\n          profile: q_max\n" % ACTION
+    CODES = {"pass": (0, "in shape"), "known gap": (0, "in shape"), "n/a": (0, "in shape"), "gap": (1, "out"),
+             "unknown": (2, "unknown")}
+
+    @classmethod
+    def job(cls, more=DRAFT_IF, steps=STEP, name="touched"):
+        return "  %s:\n    runs-on: ubuntu-latest\n%s    steps:\n%s" % (name, more, steps)
+
+    @classmethod
+    def flow(cls, *jobs, on=ON_DRAFT):
+        return on + HANG_DEFAULTS + "jobs:\n" + "".join(jobs or (cls.job(),))
+
+    def child(self, *flows, test=TEST_FILE, origin="q_max", rollup=None, stamp=None, extras=None):
+        """The green child with `test` tracked (None: no test file) and each of `flows` as one more workflow."""
+        repo = self.repo(self.green() if rollup is None else rollup, stamp=stamp, extras=extras, origin=origin)
+        if test is not None:
+            repo.write(test)
+        for number, text in enumerate(flows):
+            repo.write(self.TOUCHED if number == 0 else ".github/workflows/more%d.yml" % number, text)
+        return repo
+
+    def item(self, repo):
+        """(exit code, group line, the one `edited-tests` line, the whole output) of `ci`."""
+        code, out = repo.run("ci")
+        lines = [line for line in out.splitlines() if line.startswith("  edited-tests: ")]
+        self.assertEqual(len(lines), 1, "not exactly one `edited-tests` item line: %r" % out)
+        return code, head(out), lines[0], out
+
+    def graded(self, repo, want, *named):
+        """The item's grade is `want`, its line names each of `named`, and the group verdict agrees."""
+        code, first, line, out = self.item(repo)
+        self.assertTrue(line.startswith("  edited-tests: %s - " % want), "not `edited-tests: %s`: %r" % (want, out))
+        for word in named:
+            self.assertIn(word, line)
+        self.assertEqual((code, first), (self.CODES[want][0], "ci: " + self.CODES[want][1]), out)
+        return line
+
+    def test_a_job_that_runs_the_action_on_a_draft_passes(self):
+        published = [block for block in snippet_blocks("### Child's edited-tests job") if "actions/touched-tests" in block]
+        self.assertEqual(len(published), 1, "the skill no longer publishes one edited-tests job")
+        step = "      - uses: %s\n"
+        for case, text in (
+                ("the published job", published[0]),
+                ("the fixture job", self.flow()),
+                ("another ref", self.flow(self.job(steps=step % self.ACTION.replace("@stable", "@0123abc")))),
+                ("a quoted ref with a comment", self.flow(self.job(steps=step % ('"%s"  # run them' % self.ACTION)))),
+                ("no job if", self.flow(self.job(more=""))),
+                ("a compound if that holds on a draft", self.flow(self.job(
+                    more="    if: ${{ !cancelled() && github.event.pull_request.draft }}\n"))),
+                ("default types", self.flow(on="on:\n  pull_request:\n")),
+                ("list form of on", self.flow(on="on: [pull_request]\n"))):
+            with self.subTest(case=case):
+                line = self.graded(self.child(text), "pass")
+                self.assertTrue(line.endswith("(%s)" % self.TOUCHED), line)
+
+    def test_the_item_follows_the_rollup_items_and_reads_every_workflow(self):
+        inside = self.swap(self.green(), "  all-jobs-passed:\n", self.job() + "  all-jobs-passed:\n")
+        with self.subTest(case="in the rollup's workflow, not in its needs"):
+            line = self.graded(self.child(rollup=inside), "pass")
+            self.assertTrue(line.endswith("(%s)" % self.WORKFLOW), line)
+        with self.subTest(case="after the rollup items"):
+            out = self.item(self.child(self.flow()))[3]
+            names = [line.split(":")[0].strip() for line in out.splitlines()[1:]]
+            self.assertLess(max(names.index(name) for name in ("pull-request", "draft-skip", "queue-ready")),
+                            names.index("edited-tests"), out)
+
+    def test_a_child_with_no_job_that_runs_the_action_is_a_gap(self):
+        run = self.job(steps=HANG_DOWNLOAD + "      - run: %s\n")
+        for case, text in (
+                ("no other workflow", None),
+                ("only in a comment", self.flow(self.job(steps=HANG_DOWNLOAD + "      # - uses: %s\n" % self.ACTION))),
+                ("only in a string", self.flow(run % ('echo "uses: %s"' % self.ACTION))),
+                ("only in a run block", self.flow(run % ("|\n          uses: %s" % self.ACTION))),
+                ("a multi-line string with comment openers and a lone quote", self.flow(run % (
+                    "|\n          echo \"don't /* # //\n          uses: %s\n          \"" % self.ACTION))),
+                ("another action", self.flow(self.job(steps=self.STEP.replace("touched-tests@", "push-skip@")))),
+                ("another owner", self.flow(self.job(steps=self.STEP.replace("swlshiv", "someone")))),
+                ("the parent's script form", self.flow(run % "python3 .github/scripts/touched-tests.py"))):
+            with self.subTest(case=case):
+                self.graded(self.child(*(() if text is None else (text,))), "gap")
+
+    def test_a_job_that_a_draft_skips_is_a_gap(self):
+        first = "  first:\n    runs-on: ubuntu-latest\n    if: false\n    steps:\n" + HANG_DOWNLOAD
+        for case, text in (
+                ("ready runs only", self.flow(self.job(more="    if: ${{ !github.event.pull_request.draft }}\n"))),
+                ("if false", self.flow(self.job(more="    if: false\n"))),
+                ("a job it needs is skipped", self.flow(first, self.job(more="    needs: first\n"))),
+                ("a step `if: false`",
+                 self.flow(self.job(steps=self.STEP.replace("- uses:", "- if: false\n        uses:"))))):
+            with self.subTest(case=case):
+                self.graded(self.child(text), "gap", "draft", self.TOUCHED)
+
+    def test_a_workflow_that_no_draft_push_starts_is_a_gap(self):
+        for case, on, named in (
+                ("no pull_request trigger", "on:\n  workflow_dispatch:\n  push:\n", "pull_request"),
+                ("types without synchronize", "on:\n  pull_request:\n    types: [opened, converted_to_draft]\n",
+                 "synchronize")):
+            with self.subTest(case=case):
+                self.graded(self.child(self.flow(on=on)), "gap", named, self.TOUCHED)
+
+    def test_a_job_that_cannot_be_read_is_unknown(self):
+        for case, text in (
+                ("an `if:` on a repo variable", self.flow(self.job(more="    if: ${{ vars.RUN_TESTS == 'yes' }}\n"))),
+                ("an `if:` over two lines",
+                 self.flow(self.job(more="    if: >-\n      github.event.pull_request.draft\n"))),
+                ("a needed job that is not there", self.flow(self.job(more="    needs: gone\n"))),
+                ("an `on:` flow mapping", self.flow(on="on:\n  pull_request: {types: [synchronize]}\n"))):
+            with self.subTest(case=case):
+                self.graded(self.child(text), "unknown", self.TOUCHED)
+
+    def test_one_passing_job_is_enough(self):
+        skipped = self.job(more="    if: false\n", name="never")
+        unread = self.job(more="    if: ${{ vars.X == 'y' }}\n", name="maybe")
+        no_trigger = self.flow(on="on:\n  workflow_dispatch:\n")
+        for case, flows in (
+                ("beside a skipped job", (self.flow(skipped, self.job()),)),
+                ("beside an unreadable job", (self.flow(unread, self.job()),)),
+                ("after a workflow with no trigger", (no_trigger, self.flow()))):
+            with self.subTest(case=case):
+                self.graded(self.child(*flows), "pass")
+
+    def test_a_private_child_with_no_required_check_waits_for_compliance(self):
+        waits = {"stamp": self.NONE, "extras": self.PRIVATE}
+        with self.subTest(case="no job"):
+            self.graded(self.child(**waits), "known gap", "waits for compliance: private repo, no required check")
+        with self.subTest(case="a job that a draft skips is still a gap"):
+            self.graded(self.child(self.flow(self.job(more="    if: false\n")), **waits), "gap")
+
+    def test_a_child_with_no_file_its_profile_calls_a_test_is_not_applicable(self):
+        for case, test in (("no test file", None), ("a test of another profile's shape", "tests/test_a.py")):
+            with self.subTest(case=case):
+                self.graded(self.child(test=test), "n/a")
+        with self.subTest(case="the second part of a two-part profile matches"):
+            self.graded(self.child(test="harness/tests/t1_a.py", origin="banchi"), "gap")
+
+    def test_a_child_with_no_profile_is_unknown(self):
+        for case, test, origin in (("a repo no profile names", self.TEST_FILE, "nobody-home"),
+                                   ("no test file either", None, "nobody-home"),
+                                   ("no origin", self.TEST_FILE, None)):
+            with self.subTest(case=case):
+                self.graded(self.child(test=test, origin=origin), "unknown")
+
+    def test_claude_settings_may_run_them_with_its_own_workflow(self):
+        rel = ".github/workflows/lane-touched-tests.yml"
+        with open(os.path.join(os.path.dirname(HERE), *rel.split("/")), encoding="utf-8") as handle:
+            own = handle.read()
+        for case, workflow, want in (("its own workflow", own, "pass"), ("without it", None, "gap")):
+            with self.subTest(case=case):
+                repo = settings_copy(self).write("lint/test_a.py")
+                repo.git("remote", "add", "origin", self.ORIGIN % "claude-settings")
+                repo.write(self.WORKFLOW, self.green())
+                if workflow is not None:
+                    repo.write(rel, workflow)
+                line = self.item(repo)[2]
+                self.assertTrue(line.startswith("  edited-tests: %s - " % want), line)
 
 
 class Playwright(unittest.TestCase):
