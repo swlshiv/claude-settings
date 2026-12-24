@@ -1,0 +1,12 @@
+{
+ "id": "own-strip-keeps-unsent-row",
+ "at": "2026-12-24T13:46:00-06:00",
+ "title": "A replies row with unsent words stays until sent or cleared",
+ "ruling": "Owner, 13:46 CST Dec 24, typed in the waiting-page lane's chat (relayed), card 1249 option a: a row with unsent words stays, marked Not sent, until he sends or clears them. It changes the earlier ruling that a row leaves at Close, for such a row only.",
+ "quote": "oh nice if the ewords can be preserved then yes do so great approved",
+ "source": "Mail d2276d1489d9. Card 1249.",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": "narrows the leave-at-Close ruling for rows with unsent words",
+ "step": "strip-unsent-reply-row"
+}
