@@ -1,0 +1,12 @@
+{
+ "id": "pr-5621-review-nits",
+ "title": "Review nits on the cloud retitle change",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T00:03:37-06:00",
+ "why": "The cloud lane listed review nits on PR 5621 (cloud sessions retitle themselves).",
+ "note": "(1) a refused rename call still counts as the title; (2) a title set by the owner or another session is invisible in the cloud, and the record's Limits do not say so; (3) title_in matches a None session id outside the cloud; (4) title_status.cloud() copies guard_core.is_cloud(); (5) stale lines in the title_status.py docstrings and the record's Cost section.",
+ "source": "Mail c8ffd97ae6ad from cloud/session_01CTP6d6nCLpHsVKRQv5d9ti, 00:02 CST Dec 24 (lane report, unchecked)."
+}
