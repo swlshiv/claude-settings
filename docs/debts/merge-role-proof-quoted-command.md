@@ -4,8 +4,8 @@
 
 **Where.** `LANE_READY_REASON` in `hooks/guard_merge.py`, and the check that refuses with it in `hooks/guard.py`.
 
-**Decision.** `session-tiers`
+**Decision.** `session-tiers` (a session's role decides which merge acts it may run)
 
-**Retire.** Closed when a case in `tests/guard/s13410-local-role.py` passes a python heredoc whose text quotes the ready command, and the same file still refuses a real ready mark on another pull request.
+**Retire.** Closed when `tests/guard/s29943-lane-may-mark-ready.py` holds a case that lets through a python heredoc whose text quotes the ready command, and its cases that refuse a real ready mark still pass. The proof is a `Retire-run:` line.
 
 Seen: 2026-12-24 x2
