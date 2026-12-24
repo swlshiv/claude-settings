@@ -5,8 +5,9 @@
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "updatedAt": "2026-12-24T00:24:25-06:00",
+ "updatedAt": "2026-12-24T00:28:54-06:00",
  "why": "The installer in the cloud container printed that Claude Code changed 7 compaction facts since 2.1.316; that session runs 2.1.358 (cloud lane report; new values unread). Decision precompact-handoff item 12 makes this triage's job.",
- "note": "Re-read the build, update hooks/cc_compaction_baseline.json and items 1 and 2 of the decision. A builder started 00:25 CST Dec 24 (triage).",
- "source": "Mail e4ff97e5fe6e from cloud/session_01CTP6d5NntYVq8bmFdo6BZ5, 00:22 CST Dec 24."
+ "note": "Draft PR 5626: 2.1.337 reads all facts as 2.1.316 did; 2.1.346, 2.1.351 and 2.1.355 read unknown for every fact (text the check searches is gone); 2.1.358 (cloud) unread. Items 1 and 2 unverified on current builds, baseline unchanged (builder report).",
+ "source": "Mail e4ff97e5fe6e from cloud/session_01CTP6d5NntYVq8bmFdo6BZ5, 00:22 CST Dec 24.",
+ "pr": 5626
 }

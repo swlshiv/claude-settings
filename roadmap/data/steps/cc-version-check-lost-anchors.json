@@ -1,0 +1,12 @@
+{
+ "id": "cc-version-check-lost-anchors",
+ "title": "The compaction check cannot read facts on current Claude Code builds",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T00:28:54-06:00",
+ "why": "On builds 2.1.346 and later every fact reads unknown, so a real change cannot be seen, and lost anchors print as changed facts (builder of PR 5626, report).",
+ "note": "Needs a new way to read the facts, or a separate unreadable message.",
+ "source": "Builder report on PR 5626, 00:28 CST Dec 24."
+}
