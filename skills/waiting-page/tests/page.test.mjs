@@ -2062,20 +2062,20 @@ test("a long link in the context never widens the page on a phone, and a long un
   const links = [{ label: word, url: "https://example.test/page" }];
   const drawn = (item) => ({ items: [item] }), answered = (item, over) => ({ items: [item], answers: answerOf(item, "a", over) });
   const ruled = mk("long-ruling", 84, { status: "closed", arbiter: true, home: "D-901", pick: "a", why: word, ruled: "2026-10-30T17:40:00Z" });
-  const alone = mk("long-alone", 85, option({ label: word })), replied = mk("long-reply", 86, { title: word, reply: word, replied: "2026-10-28T09:00:00Z" });
+  const alone = mk("long-alone", 85, option({ label: word })), replied = mk("long-reply", 86, { reply: word, replied: "2026-10-28T09:00:00Z" });
   const showNote = async (p) => { const b = p.getByRole("button", { name: /Show note/ }); if (await b.count()) await b.first().click(); };
   const causes = [];
-  for (const [what, opts, act] of [
-    ["the title", drawn(mk("long-title", 71, { title: word }))], ["the context", drawn(mk("long-context", 72, { context: word }))], ["the reason", drawn(mk("long-why", 73, { why: word }))],
-    ["an option label", drawn(mk("long-label", 74, option({ label: word })))], ["an option's how line", drawn(mk("long-how", 75, option({ how: word })))], ["an option's gain", drawn(mk("long-gain", 76, option({ gain: word })))],
-    ["an option's loss", drawn(mk("long-lose", 77, option({ lose: word })))], ["a task step", drawn({ ...TASK, id: "long-step", n: 78, steps: [word] })],
-    ["a task's link label", drawn({ ...TASK, id: "long-task-link", n: 79, links })], ["an option's link label", drawn(mk("long-option-link", 80, option({ links })))],
-    ["a group's head", { items: [mk("long-g1", 81, { group: "long" }), mk("long-g2", 82, { group: "long" })], groups: { long: { title: word, why: word } } }],
-    ["a multi question's sent line", answered(mk("long-multi", 83, { multi: true, pick: null, ...option({ label: word }) }), { choice: ["a", "b"] })],
-    ["a sent note", answered(mk("long-note", 87), { note: word }), showNote],
-    ["a ruling's why", { items: [DECISION, ruled] }],
-    ["the Sent alone card", { items: [alone, mk("long-mate", 88)], timers: true }, async (p) => { await choose(p, alone, "a"); await p.getByRole("button", { name: `Send No. ${alone.n} only`, exact: true }).click(); await p.locator(".solo").waitFor(); }],
-    ["a reply row", { items: [TASK, replied], answers: answerOf(replied, "a", { note: word }) }, async (p) => { await p.locator(".rs-btn").first().click(); await p.locator(".rs-reply").waitFor(); }],
+  for (const [at, what, opts, act] of [
+    [".title", "the title", drawn(mk("long-title", 71, { title: word }))], [".ctx", "the context", drawn(mk("long-context", 72, { context: word }))], [".recwhy", "the reason", drawn(mk("long-why", 73, { why: word }))],
+    [".opt .lab", "an option label", drawn(mk("long-label", 74, option({ label: word })))], [".opt .how", "an option's how line", drawn(mk("long-how", 75, option({ how: word })))], [".opt .tr", "an option's gain", drawn(mk("long-gain", 76, option({ gain: word })))],
+    [".opt .tr", "an option's loss", drawn(mk("long-lose", 77, option({ lose: word })))], ["ol.steps", "a task step", drawn({ ...TASK, id: "long-step", n: 78, steps: [word] })],
+    [".links a", "a task's link label", drawn({ ...TASK, id: "long-task-link", n: 79, links })], [".opt .links a", "an option's link label", drawn(mk("long-option-link", 80, option({ links })))],
+    [".bundle > header", "a group's head", { items: [mk("long-g1", 81, { group: "long" }), mk("long-g2", 82, { group: "long" })], groups: { long: { title: word, why: word } } }],
+    [".picks li", "a multi question's sent line", answered(mk("long-multi", 83, { multi: true, pick: null, ...option({ label: word }) }), { choice: ["a", "b"] })],
+    [".rnote", "a sent note", answered(mk("long-note", 87), { note: word }), showNote],
+    [".rwhy", "a ruling's why", { items: [DECISION, ruled] }],
+    [".solo b", "the Sent alone card", { items: [alone, mk("long-mate", 88)], timers: true }, async (p) => { await choose(p, alone, "a"); await p.getByRole("button", { name: `Send No. ${alone.n} only`, exact: true }).click(); await p.locator(".solo").waitFor(); }],
+    [".rs-reply", "a reply row", { items: [TASK, replied], answers: answerOf(replied, "a") }, async (p) => { await p.locator(".rs-btn").first().click(); await p.locator(".rs-reply").waitFor(); }],
   ]) {
     const long = await open(t, { ...opts, viewport: { width: 390, height: 844 } }); if (!long) return;
     if (act) await act(long);
@@ -2085,13 +2085,13 @@ test("a long link in the context never widens the page on a phone, and a long un
       if (over > 0) causes.push(`${what} at ${width} wide: the page scrolls sideways by ${over} px`);
       // A clip also stops the page scroll, and a card may stretch with its text. So each drawn run of the word must end inside its own box and
       // inside the list's column. Text cut by an ellipsis is meant to stay on one line, and a clamp may cut downwards.
-      const { hits, past } = await long.evaluate((w) => {
+      const { hits, past } = await long.evaluate(([w, sel]) => {
         const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), column = document.getElementById("list").getBoundingClientRect().right;
         let hits = 0, past = 0;
         while (walk.nextNode()) {
           const at = walk.currentNode.data.indexOf(w), el = walk.currentNode.parentElement;
           if (at < 0 || el.closest("#rail") || !el.checkVisibility() || el.getBoundingClientRect().width < 2) continue;
-          hits++;
+          if (el.closest(sel)) hits++;
           let cut = false;
           for (let e = el; e && !e.matches("article"); e = e.parentElement) cut = cut || getComputedStyle(e).textOverflow === "ellipsis" && getComputedStyle(e).overflowX !== "visible";
           if (cut) continue;
@@ -2101,8 +2101,8 @@ test("a long link in the context never widens the page on a phone, and a long un
           for (const r of range.getClientRects()) past = Math.max(past, r.right - edge);
         }
         return { hits, past: Math.round(past) };
-      }, word);
-      if (!hits) causes.push(`control: ${what} at ${width} wide: the word is not drawn, so nothing is measured`);
+      }, [word, at]);
+      if (!hits) causes.push(`control: ${what} at ${width} wide: the word is not drawn in ${at}, so its row measures nothing`);
       if (past > 1) causes.push(`${what} at ${width} wide: the word runs ${past} px past its box`);
     }
   }
