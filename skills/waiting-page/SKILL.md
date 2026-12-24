@@ -393,8 +393,12 @@ The writer also sets `lastAnswer` from the chat answer, with the time the owner 
 - Page mail (from `page/`, kind `answer`, `ask`, `read` or `undo`): the writer takes one at a time,
   in the order `mail read` lists it, and no sooner than 10 seconds after its `at`. The full command is
   `mail take --addr repo/<owner>-<repo> <id> --store-branch <store branch>`: the take command that
-  `mail` prints omits `--store-branch`. Rerun a failed take with the same id until it prints `taken`
-  or `no open message`.
+  `mail` prints omits `--store-branch`. It is done at `taken` or `no open message`. When it fails:
+  - `refused:` with `private`, `body`, `missing`, `sender` or `address`, on a mail `mail read` still
+    lists: leave it open, report it, and go on to the next mail.
+  - `refused:` with `lease`, `push`, `collision` or `unknown`, `mail unknown`, `not taken`, or any
+    refusal on a mail `mail read` no longer lists: rerun it with the same id before the next take.
+  - `taken by another`, or any other refusal: stop.
 - A session watches the page first (`ArtifactComments` action `watch` with the page URL) when it
   adds an item, takes the writer role, or inherits the writer role. A writer gets the URL from
   `meta/page`, or from the `Watch:` line of the project-ops role handoff

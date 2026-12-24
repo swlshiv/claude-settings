@@ -26,9 +26,9 @@ refused under live-branch, with no flag to lift it.
 
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
 the view. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
-most. A capture adds one git log over the branch for the mail id. An uncapture, run only by a take of a mail that is not
-there, is one fetch and one git log, and, when a capture is found, the doc reads, one git process per open mail and one
-push. No timer, no process left running, no file left behind.
+most. A capture adds one git log over the branch for the mail id; one whose answer, ask or withdraw the store already says
+pushes an empty commit. An uncapture, run only by a take of a mail that is not there, is one fetch and one git log, and,
+when a capture is found, a second git log, the doc reads, one git process per open mail and one push. No timer, no process left running, no file left behind.
 """
 import argparse
 import json
@@ -63,6 +63,7 @@ PAGE_SENDER = "page/"  # the Worker's `from` mark; only its mail is captured
 MARKED = (question_form.WAITING_ITEMS, question_form.WAITING_ASKS)  # the collections a read mark names
 MAIL_LINE = "Mail: "  # the commit message line that says which mail a capture wrote
 RECORD_LINE = "Mail-record: "  # with it, on a capture the page can take back: `<answer|ask|withdraw> <doc id>`
+HELD_LINE = "Mail-holds: "  # in place of RECORD_LINE, on a capture that wrote nothing: the store already said it
 UNDONE_LINE = "Uncapture: "  # the commit message line that says which mail's capture was taken back
 
 
@@ -264,7 +265,7 @@ def commit(top, tip, docs, writes, trailer=None):
         adds[VIEW_PATH] = view.view_of(docs).decode("utf-8")
     except view.ViewError as err:
         raise Refused("view", str(err))
-    message = "%sstore write: %s" % ("DELETE: " if deleted else "", ", ".join("%s/%s" % key for key in sorted(touched)))
+    message = "%sstore write: %s" % ("DELETE: " if deleted else "", ", ".join("%s/%s" % key for key in sorted(touched)) or "no doc")
     if trailer:
         message += "\n\n" + trailer
     cache = must(top, "push", ["rev-parse", "--absolute-git-dir"]).strip()
@@ -452,7 +453,12 @@ def capture(branch, mid, kind, addr, sender, re_id, text):
             return None
         docs = read_docs(top, tip)
         writes = captured_writes(docs, kind, target, body)
-        return commit(top, tip, docs, writes, trailer) if writes else None
+        if writes:
+            return commit(top, tip, docs, writes, trailer)
+        # An empty commit, so an earlier mail's uncapture leaves what this later one says too.
+        said_already = (record == "ask" or record == "answer" and docs[ANSWERS].get(target) == body
+                        or record == "withdraw" and docs[body["coll"]].get(target) is None)
+        return commit(top, tip, docs, [], "%s\n%s%s %s" % (line, HELD_LINE, record, target)) if said_already else None
 
     return write_store(top, branch, build)
 
@@ -498,6 +504,10 @@ def uncapture(branch, mid, addrs, open_mail):
         if found is None:
             return None
         sha, record, target = found
+        held = HELD_LINE + "%s %s" % (record, target)
+        later = must(top, "unknown", ["log", "--fixed-strings", "--grep=" + held, "--format=%B", "%s..%s" % (sha, tip)])
+        if held in later.splitlines():  # a whole line: ids prefix each other
+            return None
         coll = question_form.WAITING_ASKS if record == "ask" else ANSWERS
         parent = read_docs(top, sha + "^")[coll].get(target)
         captured = parent if record == "withdraw" else read_docs(top, sha)[coll].get(target)
