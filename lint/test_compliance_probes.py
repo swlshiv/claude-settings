@@ -1752,10 +1752,10 @@ class ChildCi(unittest.TestCase):
         text = self.swap(text, "  lint:\n", "  lint:\n" + self.GUARD)
         return self.swap(text, "    if: ${{ github.event_name == 'pull_request' }}\n", self.GUARD)
 
-    def job(self, text, name, body, needed=True, run=HEAVY, step_id=None, more=""):
+    def job(self, text, name, body, needed=True, run=HEAVY, step_id=None, more="", runner="ubuntu-latest"):
         first = "" if run is None else "      - %srun: %s\n" % ("id: %s\n        " % step_id if step_id else "", run)
         text = self.swap(text, "  all-jobs-passed:\n",
-                         "  %s:\n    runs-on: ubuntu-latest\n%s    steps:\n%s%s  all-jobs-passed:\n" % (name, body, first, more))
+                         "  %s:\n    runs-on: %s\n%s    steps:\n%s%s  all-jobs-passed:\n" % (name, runner, body, first, more))
         return self.swap(text, "      - lint\n", "      - lint\n      - %s\n" % name) if needed else text
 
     def detect(self, text, run=CHEAP_DETECT, needed=True, more=""):
@@ -1883,6 +1883,9 @@ class ChildCi(unittest.TestCase):
             with self.subTest(case=case):
                 text = self.job(self.green(), "static", "", run=None, more=self.uses("actions/checkout@v4", *actions))
                 self.judge(self.repo(text), 0, "in shape", draft_skip="pass", queue_ready="pass")
+        with self.subTest(case="checkout alone on macOS"):
+            text = self.job(self.green(), "static", "", run=None, more=self.uses("actions/checkout@v4"), runner="macos-latest")
+            self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
 
     def test_a_needed_job_that_runs_on_a_draft_is_a_gap(self):
         for case, text, name in (
@@ -1893,7 +1896,10 @@ class ChildCi(unittest.TestCase):
                 ("the guard under ||", self.job(self.green(), "late",
                                                 "    if: ${{ !github.event.pull_request.draft || github.event_name == 'pull_request' }}\n"), "late"),
                 ("a test run beside a shared lint action",
-                 self.job(self.green(), "suite", "", run="npm test", more=self.uses(self.LINT_ACTIONS[1])), "suite")):
+                 self.job(self.green(), "suite", "", run="npm test", more=self.uses(self.LINT_ACTIONS[1])), "suite"),
+                ("setup and a shared lint action on macOS",
+                 self.job(self.green(), "static", "", run=None, runner="macos-latest",
+                          more=self.uses("actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1])), "static")):
             with self.subTest(case=case):
                 lines = self.judge(self.repo(text), 1, "out", draft_skip="gap")
                 self.assertIn(name, lines["draft-skip"])
