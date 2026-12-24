@@ -151,7 +151,7 @@ PAGE_FILE = "index.html"
 PAGE_THREAD_REPLY_REASON = ("answer on the waiting page, not in a comment thread: rewrite the item the comment is about, "
                             "and say in one line in the session what changed. "
                             "(decision questions-go-to-owner, the answer goes on the page)")
-PAGE_STALE_REASON = ("this file is behind main's skills/waiting-page/page.html, so a publish would put old page code on the "
+PAGE_STALE_REASON = ("this file is behind main's skills/waiting-page/page.html, so a publish would put old page code on the "  # glossary-ok: the skill's own folder name
                      "page. Read the live page (Artifact action read, or claude-artifacts read_file of index.html), run the waiting-page skill's "
                      "stale_pages.py with `--page <saved live page> --write <out>`, and publish <out> to the same url. "
                      "(decision page-stale-publish, a waiting page behind main is not published)")
