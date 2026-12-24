@@ -157,7 +157,8 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
   on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES, QUEUE_SCOPE_USES or
-  CI_DRAFT_LIGHT_USES (a shared lint or a setup, only in a job not on macOS) action or a detect step: a step
+  CI_DRAFT_LIGHT_USES (a shared lint or a setup, only in a job whose `runs-on:` is a non-empty one-line literal, a scalar or a flow
+  list, with no `${{` and no `macos` in any letter case) action or a detect step: a step
   whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, with a
   `run:` script that has no cpu_heavy_hits hit and only known light commands: a CI_LIGHT_COMMANDS word, or `bash` or
   `python3` with a script under .github/scripts/ (trusted, not read), beside the shell words if, then, elif, else, fi,
@@ -2149,8 +2150,8 @@ CI_LIGHT_USES = ("actions/checkout@", "actions/labeler@") + tuple(
     "%s/actions/%s@" % (SETTINGS_REPO, name) for name in ("ci-done-comment", "ci-alarm", "push-skip", "all-jobs-passed"))
 # The one action whose outputs are read, at this ref only: a light step.
 QUEUE_SCOPE_USES = SETTINGS_REPO + "/actions/queue-scope@stable"
-# The lint and setup actions that are light on a draft only, and not on macOS. In the queue, a lint that may skip stays
-# unknown.
+# The lint and setup actions that are light on a draft only, and only where ci_runner_off_mac holds. In the queue, a lint
+# that may skip stays unknown.
 CI_DRAFT_LIGHT_USES = re.compile(r"actions/setup-(?:python|node)@.+|%s/actions/(?:code-check|zizmor|ste-lint"
                                  r"|claude-md-cites|silent-undo|readme-links|ruling-kind)@stable" % re.escape(SETTINGS_REPO))
 # A cpu_heavy_hits hit that does not show a test or a build: a lint, an install, a clone, or a bare `make` whose target the
@@ -2370,6 +2371,16 @@ def ci_light_step(step, child_scripts=True):
         return not ci_heavy_hits(step) and ci_light(step, child_scripts)
     uses = yaml_scalar(step_key(step, "uses") or "")
     return uses.startswith(CI_LIGHT_USES) or uses == QUEUE_SCOPE_USES
+
+
+def ci_runner_off_mac(block):
+    """True when the job's `runs-on:` shows that it is not macOS: a one-line literal, a scalar or a flow list, with no
+    expression and no `macos`. A block list, a map, a block scalar, an alias or a value over several lines shows nothing."""
+    from all_jobs_passed_rules import job_key
+    value = job_key(block, "runs-on") or ""
+    if not re.fullmatch(r"\[[^\[\]]*\]|[^\[{|>&*!].*", value) or "${{" in value or "*" in value or "macos" in value.lower():
+        return False
+    return not re.search(r"^    runs-on:.*\n(?:[ \t]*(?:#.*)?\n)*     [ \t]*[^ \t\n#]", block, re.M)
 
 
 def ci_light_text(script, child_scripts=True, git_reads=False):
@@ -2668,12 +2679,13 @@ class CiWorkflow:
         detects = set(re.findall(r"steps\.([\w-]+)\.outputs\.", outputs.group(1))) if outputs else set()
         if macos or not read_in_if:
             detects = set()
+        off_mac = ci_runner_off_mac(self.block(job))
         heavy, hidden = False, None
         for step, answer in running:
             script = step_key(step, "run") is not None
             if (not script or step_key(step, "id") in detects) and ci_light_step(step):
                 continue
-            if not (script or macos) and CI_DRAFT_LIGHT_USES.fullmatch(yaml_scalar(step_key(step, "uses") or "")):
+            if off_mac and not script and CI_DRAFT_LIGHT_USES.fullmatch(yaml_scalar(step_key(step, "uses") or "")):
                 continue
             if answer is None:
                 hidden = "has a step `if:` that cannot be read"
