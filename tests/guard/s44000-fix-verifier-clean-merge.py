@@ -132,6 +132,15 @@ fcm_case("a later pass on a plain commit under a clean merge, the live head shor
          "The live head is now %s, whose only new commit is a merge of origin/main with no conflict.\n"
          % (FCM_R, FCM_PLAIN, FCM_LOW[:7]))
 fcm_case("a named fix under a clean merge, with no pass word, is allowed", "allow", _fcm_brief(FCM_R, FCM_PLAIN, FCM_LOW))
+fcm_case("a lint pass on a fix nobody verified, under a clean merge, is allowed", "allow",
+         FIX_VERIFIER + " F1. Reviewed head: %s (round 1 FAIL). Fix: %s. Lint passed on %s. Live head: %s.\n"
+         % (FCM_R[:9], FCM_PLAIN[:9], FCM_PLAIN[:9], FCM_LOW[:9]))
+fcm_case("a brief that says no fix verifier passed on the fix is allowed", "allow",
+         FIX_VERIFIER + ". Reviewed head: %s (round 1 FAIL). No fix verifier passed on %s. Live head: %s.\n"
+         % (FCM_R[:9], FCM_PLAIN[:9], FCM_LOW[:9]))
+fcm_case("an agent's worktree path and a session id beside the two heads do not lift the refusal", "deny",
+         _fcm_brief(FCM_R, FCM_CLEAN2) + "Work in .claude/worktrees/agent-a381cce0374d6d97c. "
+         "Session 79c7c475-3897-4880-8765-44f3c9660fcb.\n")
 fcm_case("both heads named by short ids are refused", "deny", _fcm_brief(FCM_R[:7], FCM_CLEAN2[:7]))
 fcm_case("a hand-resolved clash is allowed", "allow", _fcm_brief(FCM_R2, FCM_CLASH))
 fcm_case("a merge edited with no clash is allowed", "allow", _fcm_brief(FCM_R, FCM_EDITED))
