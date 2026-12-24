@@ -181,7 +181,7 @@ def fg_allow(name, command, transcript, silent=False, **fields):
 # A foreground lane lint is refused by check-timeout at any limit, with or without background work, so the
 # foreground allow cases below leave it out.
 FG_LONG = (
-    ("verdict", "verdict python3 hooks/test_guard.py"),
+    ("verdict", "GUARD_FAMILY=stream verdict python3 hooks/test_guard.py"),
     ("pytest", "pytest hooks/test_stall_watch.py"),
     ("npm test", "npm test"),
     ("npm run build", "npm run build"),
@@ -207,7 +207,7 @@ FG_LONG_ROSTER = (
     ("docker build", "docker build -t app ."),
     # A queued run waits for the compile queue, then runs its command: it is as long as that command, and the guard reads through it.
     ("compile-queue run pytest", "compile-queue run -- pytest -q"),
-    ("compile-queue run with flags", "compile-queue run --wait 600 --work test -- python3 hooks/test_guard.py"),
+    ("compile-queue run with flags", "GUARD_FAMILY=stream compile-queue run --wait 600 --work test -- python3 hooks/test_guard.py"),
     ("git clone", "git clone https://example.invalid/repo.git"),
 )
 FG_LONG_ALL = FG_LONG + FG_LONG_ROSTER
