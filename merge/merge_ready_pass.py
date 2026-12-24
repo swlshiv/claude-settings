@@ -585,7 +585,7 @@ def ready_checks_while_waiting(root, checks, n, info, base, default, host=None, 
     tmp = wt = None
     try:  # the open is inside the try: a conflict with the base is a line to print before the unfinished run's refusal, not a stop that hides it
         tmp, wt = _m.open_worktree(root, info, base) if default else open_merge_worktree(root, info, base)
-        covered = read_covered if default and not _m.head_claim(wt) else {}  # a claim head stops the draft step, so it asks for no covered row
+        covered = read_covered if default and not _m.head_claim(wt) else {}  # a claim head stops the draft step, so no covered row is read
         run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks", named=info["head"], covered=covered)  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
         _m.say(READY_WAITING_PASS_FMT.format(sha=info["head"][:9]))  # the lane's own head
     except _m.Stop as e:
