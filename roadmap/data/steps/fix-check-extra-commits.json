@@ -1,0 +1,12 @@
+{
+ "id": "fix-check-extra-commits",
+ "title": "Nothing flags other content added before a fix check",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T18:44:01-06:00",
+ "why": "The extra commit fails the check and costs a full round.",
+ "note": "Nothing flags a commit that adds other content after a failed review round and before its fix check. A fix check may carry only the finding's fix (decision hold-unsafe-after-round-3, lines 15 and 49). Seen 2026-12-23 x1, relayed: PR 5588, commit 63f905e6a50 added two notes, so the fix check at 7eb18f04758 failed with all three findings fixed.",
+ "source": "Message from local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5 to triage, 18:43 CST Dec 23."
+}
