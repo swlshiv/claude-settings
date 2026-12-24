@@ -680,6 +680,14 @@ def git_reads_origin_local_path_case():
     return False, "origin_slug of a local path origin reads %r, want example-org/roster-fixture" % (got,)
 
 
+def git_reads_origin_scp_case():
+    """An scp origin, `user@host:owner/name.git`, reads the owner and name after the colon, never the host."""
+    got = _load_git_reads().origin_slug("git@github.com:example-org/roster-fixture.git")
+    if got == "example-org/roster-fixture":
+        return True, "an scp origin, git@github.com:example-org/roster-fixture.git, reads example-org/roster-fixture"
+    return False, "origin_slug of an scp origin reads %r, want example-org/roster-fixture" % (got,)
+
+
 def git_reads_origin_windows_drive_case():
     """A backslash Windows drive origin is a path, not an scp host:path, so origin_slug reads its owner and name."""
     got = _load_git_reads().origin_slug(r"D:\x\example-org\roster-fixture.git")

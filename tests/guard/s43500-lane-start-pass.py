@@ -14,7 +14,7 @@ FAMILY = "rule9"  # Change 1: the lane start rules, judged in one refusal
 LSP_TOKEN = "lane-start-pass"  # every label carries it, so MUTATE_ONLY=lane-start-pass runs these cases alone
 # The judge order of the five rules a lane start can break (guard.judge: brief_hit, brief_roster_hit,
 # floor_hit, lane_effort_hit, lane_start_settings_hit).
-# copy-of: hooks/guard_lane_start.py: the case states the expected judge order itself, and the all-six case goes red if they differ
+# copy-of: hooks/guard_lane_start.py: the case states the expected judge order itself, and the all-five case goes red if they differ
 LSP_ORDER = ("lane-one-topic", "brief-ids-in-roster", "agent-model-floor", "lane-effort-pin", "lane-start-settings")
 # One fragment per rule, taken from that rule's own remedy. Each fragment is in that remedy alone, so a one-rule case
 # can check that no other rule's remedy is printed.
@@ -221,7 +221,7 @@ def write_lsp_transcripts():
 
 
 lazy_fixture([role_path("lsp-step-carrier")], write_lsp_transcripts)
-# The red case: the start breaks lane-start-settings, the last of the six, and lane-step-dup follows it in judge order.
+# The red case: the start breaks lane-start-settings, the last of the five, and lane-step-dup follows it in judge order.
 add(LSP_TOKEN + ": a lane start that breaks lane-start-settings and holds a step a live lane carries is one refusal of two rules",
     "deny", LSP_ORDER[-1], tool=LANE_TOOL, cwd=LANE_REPO, transcript=role_path("lsp-step-carrier"),
     env_path=LANE_START_PATH,

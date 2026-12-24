@@ -38,4 +38,8 @@ ROWS = [
      "    else:\n        path = url\n",
      '    else:\n        path = url.partition(":")[2]\n',
      "guard", "origin_slug reads a local path origin"),
+    ("lane-brief-start: an scp origin keeps its host in the owner",
+     '    elif ":" in url.partition("/")[0]:\n',
+     '    elif False:\n',
+     "guard", "origin_slug reads an scp origin"),
 ]
