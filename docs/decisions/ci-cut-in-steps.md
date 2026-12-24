@@ -22,12 +22,12 @@ Owner, 2026-11-23 10:49 CST, "go", on the plan route.
 
 - In the `checks` job, every step after setup carries `!cancelled()`, combined with its own `if` where it has one.
 - A failed step stops none of the later steps. The job ends red, with each red step shown.
-- Exempt: the checkout and setup-python steps. They carry no guard.
+- Exempt: the checkout and setup-python steps, and a `wait-all:` step, which takes no `if:`. They carry no guard.
 
 R3 is a process ruling.
 Home: .github/workflows/checks.yml
 
-## R5: lint jobs run their suites side by side
+## Lint jobs run their suites side by side
 
 Owner, 2026-12-23 13:35 CST, "approved by Shivam".
 
@@ -37,7 +37,7 @@ Owner, 2026-12-23 13:35 CST, "approved by Shivam".
 - R3 holds: a red suite stops no other step.
 - `checks-rest` stays in a row. Its `project-ops brief tool suite` has a time limit that goes red on a busy machine (run 51472415197, both tries).
 
-R5 is a process ruling.
+This is a process ruling.
 Home: .github/workflows/checks.yml
 
 ## R4a: Windows base jobs on a pull request run with their scope flag
