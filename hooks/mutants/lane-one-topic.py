@@ -19,7 +19,11 @@ ROWS = [
      "    return bool(lane_brief_first_line(tool_input))",
      "guard", "a start whose brief marker is past a preamble line is denied"),
     ("lane-one-topic: a start whose brief line names no Topic passes",
-     '        if found and found.group("topic"):\n            return None',
+     '        if found and found.group("topic") and re.match(r"[*_`]*(?:\\.(?![A-Za-z0-9_-])|$)", first[found.end("topic"):]):\n            return None',
      "        if found:\n            return None",
      "guard", "a start whose brief line names no Topic is denied"),
+    ("lane-one-topic: a start whose Topic is read as its first piece passes",
+     '        if found and found.group("topic") and re.match(r"[*_`]*(?:\\.(?![A-Za-z0-9_-])|$)", first[found.end("topic"):]):',
+     '        if found and found.group("topic"):',
+     "guard", "a start whose Topic is two words is refused"),
 ]

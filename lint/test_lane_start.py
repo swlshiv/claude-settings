@@ -368,7 +368,7 @@ class LaneStartHelper(unittest.TestCase):
 
     def test_a_repo_flag_that_is_not_owner_name_is_refused_with_no_transcript(self):
         # With no transcript the guard judges no step, so only the helper can stop a source_url the real call refuses.
-        for repo in ("claude-settings", ORIGIN_URL):
+        for repo in ("claude-settings", ORIGIN_URL, "o/r/x"):
             with self.subTest(repo=repo):
                 run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", repo)
                 self.assert_refused(run)
