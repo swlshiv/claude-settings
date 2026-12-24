@@ -5,9 +5,10 @@
 Owner, 2026-11-04 07:56 CST (Cockpit item 204 a): the design reviewer runs beside review round 1,
 on the first built head, so design fixes ride the normal review rounds. Owner, 2026-10-26 (waiting-page
 item 15, answer b): a lane that touches a screen gets two design agents, except a
-text-only change (owner, 2026-11-03: design reviewer only). The designer runs on Opus. model-row-ok: ruling restated; the row is in `agent-model-cap`.
-The design reviewer runs on Sonnet at high effort (owner, 2026-11-13, items 756 and 776 a, and owner, 2026-12-12 15:49 CST, relayed by the coordinator). model-row-ok: ruling restated; the row is in `agent-model-cap`.
-`agent-model-cap` is the one home of model names.
+text-only change (owner, 2026-11-03: design reviewer only). The models of the designer and the design
+reviewer are in `agent-model-cap`, the one home of model names. Owner, 2026-11-13 (time not in the
+record; items 756 and 776 a) and owner, 2026-12-12 15:49 CST (relayed by the coordinator) set the design
+reviewer's model there.
 
 - The designer (`agents/designer.md`) runs before the builder. It draws one HTML mockup per changed
   screen, with a notes file, in the repo's design folder (the `design` kind in `lint/layout.json`).
