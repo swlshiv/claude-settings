@@ -39,8 +39,9 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 RUN = _test_temp.run_folder()  # removed when the suite ends
 # settings.json env sets MAILBOX_REPO for every session; local_time would read the live mailbox and print a second
-# line. These cases compare its one Central line, so no child sees a store.
-for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
+# line. These cases compare its one Central line, so no child sees a store. A cloud session's CLAUDE_CODE_REMOTE
+# adds output of its own, so no child sees that either.
+for _name in ("MAILBOX_REPO", "MAILBOX_CACHE", "CLAUDE_CODE_REMOTE"):
     os.environ.pop(_name, None)
 HOOKS_UNDER_TEST = os.environ.get("HOOKS_UNDER_TEST") or HERE  # a fixture copy of hooks/ may be scanned instead
 

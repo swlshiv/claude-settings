@@ -5139,10 +5139,10 @@ SCHEDULED_OPUS = "use opus reviewers for the build checks"
 SCHEDULED_TWENTY = "override 2h: stop it"  # exactly twenty characters: the shortest text the match reads
 
 
-def scheduled_call(tool, prompt):
-    """The assistant record of a CronCreate or ScheduleWakeup call that sent `prompt`, as the transcript holds it."""
+def scheduled_call(tool, prompt, field="prompt"):
+    """The assistant record of a check-in call that sent `prompt` in its input's `field`, as the transcript holds it."""
     return transcript_record("assistant", [{"type": "tool_use", "id": "toolu_fixture0001", "name": tool,
-                                            "input": {"prompt": prompt}}])
+                                            "input": {field: prompt}}])
 
 
 class CostTests(unittest.TestCase):
@@ -5343,14 +5343,15 @@ class CostTests(unittest.TestCase):
                         % (control["files"],))
 
     def test_a_scheduled_check_in_prompt_grants_nothing_and_asks_no_judge(self):
-        """A CronCreate or ScheduleWakeup prompt is text a session scheduled. When the fire runs, its own record is not on
+        """A CronCreate or ScheduleWakeup prompt, or a send_later message, is text a session scheduled. When the fire runs, its own record is not on
         disk, only the tool call that sent the prompt. An override or an Opus word in that text grants nothing, short
         transcript or full-size, and asks no judge. The owner's own `override 2h` after the check-in still grants."""
-        for tool in ("CronCreate", "ScheduleWakeup"):
+        for tool, field in (("CronCreate", "prompt"), ("ScheduleWakeup", "prompt"),
+                            ("mcp__claude-code-remote__send_later", "message")):
             for prompt in (SCHEDULED_OVERRIDE, SCHEDULED_OPUS):
                 for shape, filler in (("short", []), ("full-size", [assistant_turn("filler " * 60)] * FULL_SIZE_FILLER)):
                     run = self.fire(prompt, [[{"ok": True, "model": "opus"}, None]],
-                                    earlier=[scheduled_call(tool, prompt)] + filler, own_record=False)
+                                    earlier=[scheduled_call(tool, prompt, field)] + filler, own_record=False)
                     self.assertEqual(run["models"], [], "%s, %s transcript, %r: asks no judge; got %r"
                                      % (tool, shape, prompt, run["models"]))
                     self.assertFalse(grant_written(run), "%s, %s transcript, %r: writes no grant; got %r"

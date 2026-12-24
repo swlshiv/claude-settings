@@ -322,8 +322,8 @@ from shared_names import CI_CHECKIN_TOOLS  # noqa: E402  the one home of the che
 from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with hooks/guard.py and hooks/override.py
 from shared_names import QUIET_REPORT_MARK  # noqa: E402  the one home of the quiet-report mark, shared with hooks/start_check.py
 from shared_names import (  # noqa: E402  the one home of the machine tag names, so NOTIFICATION_TAGS repeats none of them (TASK_NOTIFICATION_TAG comes in below)
-    CI_MONITOR_EVENT_NAME, HAND_BACK_NAME, PEER_FRAME_NAME, SIDE_SESSIONS_EVENT_NAME, SYSTEM_REMINDER_TAG,
-    TEAMMATE_MESSAGE_NAME, WAKE_NAME, WEBHOOK_PAYLOAD_NAME)
+    CHILD_SESSION_EVENT_NAME, CI_MONITOR_EVENT_NAME, EVENT_NAME, HAND_BACK_NAME, PEER_FRAME_NAME, SIDE_SESSIONS_EVENT_NAME,
+    SYSTEM_REMINDER_TAG, TEAMMATE_MESSAGE_NAME, WAKE_NAME, WEBHOOK_PAYLOAD_NAME)
 from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check derives its frames from the lists, and the turn start reads a queued notice by them
 
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
@@ -1492,9 +1492,9 @@ NOTIFICATION_TAGS = {
     SIDE_SESSIONS_EVENT_NAME: None,
     CI_MONITOR_EVENT_NAME: None,
     "local-command-caveat": None,
-    "child-session-event": None,
+    CHILD_SESSION_EVENT_NAME: None,
     WAKE_NAME: "reason",
-    "event": "source",
+    EVENT_NAME: "source",
 }
 NOTIFICATION_RE = re.compile(
     "|".join(
