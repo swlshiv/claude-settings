@@ -159,3 +159,15 @@ sh("merge-role-proof: a standing session holding its coordinator lease in claude
 sh("merge-role-proof: a lane/<step> in claude-settings with only the old batch lease marks a PR ready is refused",
    SL_READY, "deny", rule="merge-confirm-repo", cwd=SL_BATCH_LANE_CS, env=LANE_READY_ENV, transcript=SL_TX,
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
+
+# The ready mark reads a heredoc body as the role flag does (s13406, "quoted heredoc"): data to a python reader, run by a shell.
+QH_READY_PY = 'python3 - <<\'E\'\ns = "run `' + SL_READY + '` by hand"\nE'
+sh("merge-role-proof: quoted heredoc: a lane's python script text that quotes the ready mark in backticks is data",
+   QH_READY_PY, "allow", silent=True, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+sh("merge-role-proof: quoted heredoc: a lane's bash body that holds a bare ready mark is refused",
+   "bash <<'E'\necho `" + SL_READY + "`\nE", "deny", rule=ROLE_RULE, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
+   env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+sh("merge-role-proof: quoted heredoc: a lane's python body hands the backticked ready mark to os.system, so it is refused",
+   'python3 - <<\'E\'\nimport os\nos.system("echo `' + SL_READY + '`")\nE', "deny", rule=ROLE_RULE, cwd=LANE_BR_FORM,
+   env=LANE_READY_ENV, transcript=SL_TX, env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
