@@ -1170,3 +1170,40 @@ sh("frozen heredoc var control: $F only printed by python in a quoted heredoc, t
 
 
 # =========================================================================== 6b. the model cap
+
+# A search word of a plain grep is not a write: `install` names a program only in command position. A grep whose output
+# or command text can still write stays refused.
+sh("frozen grep word: grep -n of a word that names a writer allows", "grep -n install " + CFG_HOOK,
+   "allow", cwd=NOGIT)
+sh("frozen grep word: grep -n of a word that names a writer, into head, allows", "grep -n install " + CFG_HOOK + " | head",
+   "allow", cwd=NOGIT)
+for _label, _command in (
+        ("a redirect onto a hook", "grep install x > " + CFG_HOOK),
+        ("a pipe into xargs rm", "grep -l rm " + CFG_HOOK + " | xargs rm"),
+        ("echoed text piped into sh", "echo rm " + CFG_HOOK + " | sh"),
+        ("a $( ) substitution that removes", "grep x $(rm " + CFG_HOOK + ")"),
+        ("a backtick substitution that removes", "grep x `rm " + CFG_HOOK + "`"),
+        ("a process substitution that removes", "grep x <(rm " + CFG_HOOK + ")")):
+    sh("frozen grep word: control, " + _label + " still denies", _command, "deny", "frozen-path", cwd=NOGIT)
+
+# The grep may stand inside a group or a compound whose OUTER pipe, redirect or closer feeds a command that runs or
+# removes what it prints. The `:;` or newline puts the grep in a segment of its own, so only a read of the whole
+# compound sees the consumer.
+_GREP = "grep -l rm " + CFG_HOOK
+for _label, _command in (
+        ("a brace group into xargs rm", "{ :; " + _GREP + "; } | xargs rm"),
+        ("a for loop into xargs rm", "for f in 1; do :; " + _GREP + "; done | xargs rm"),
+        ("a brace group split by newlines into xargs rm", "{\n" + _GREP + "\n} | xargs rm"),
+        ("a subshell ended by a semicolon into xargs rm", "( :; " + _GREP + "; ) | xargs rm"),
+        ("a while loop into xargs rm", "while false; do :; " + _GREP + "; done | xargs rm"),
+        ("an if block into xargs rm", "if true; then :; " + _GREP + "; fi | xargs rm"),
+        ("a case block into xargs rm", "case x in x) :; " + _GREP + ";; esac | xargs rm"),
+        ("a brace group into sh", "{ :; " + _GREP + "; } | sh"),
+        ("a brace group into a while read that removes", "{ :; " + _GREP + '; } | while read f; do rm "$f"; done'),
+        ("a brace group into a list that xargs rm reads", "{ :; " + _GREP + "; } > list; xargs rm < list"),
+        ("a heredoc script fed to bash into xargs rm", "bash <<'X' | xargs rm\n" + _GREP + "\nX"),
+        ("a heredoc script fed to bash into a list that xargs rm reads",
+         "bash <<X > list\n" + _GREP + "\nX\nxargs rm < list"),
+        ("a shell that exec redirects into a list that xargs rm reads",
+         "exec > list; " + _GREP + "; xargs rm < list")):
+    sh("frozen grep word: a grep in " + _label + " denies", _command, "deny", "frozen-path", cwd=NOGIT)
