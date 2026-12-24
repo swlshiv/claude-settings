@@ -30,7 +30,8 @@ SELECTOR = os.path.join(ROOT, ".github", "scripts", "touched-tests.py")  # its l
 REAL_LINE = "`Red-run: <command> -> <N> failed on <sha>`"
 # Not through red-run on the lane's own computer either: every red-run copy lacks git data.
 BY_HAND = ("make the red run on your own computer, in your own checkout at that commit and not through `red-run`, whose copy has no "
-           "git data. Then revert the commit and commit the tests again with " + REAL_LINE)
+           "git data. A busy Mac's queue does not refuse a Python run that names the new class or case. Then revert the commit and "
+           "commit the tests again with " + REAL_LINE)
 
 
 def load_selector():

@@ -48,7 +48,7 @@ Known limits:
 - A typed `ci` line still clears a file the long-file table lists, and nothing reads the run it names.
 - The parent run sees only a failure that is there without the new cases. A new case that fails because of the copy passes, unless the HEAD control runs after a product commit. The reviewer reads the cause.
 - A second `ci-pending` line on a file whose earlier pending cases are still red at its parent is refused. A line that names the new class or case is proven.
-- A test that reads the repo through git can be red or crash in the copy. A busy Mac's queue can still refuse its local red run and send it to CI, where the step answers `local`. The queue runs it here once the CPU is under the limit (debt `red-run-crashes-without-git`).
+- A test that reads the repo through git can be red or crash in the copy. A busy Mac's queue can still refuse its local red run and send it to CI, where the step answers `local`. The way out is to run the new class or case in your own checkout, not through `red-run`: the queue does not refuse a Python run that names one (debt `red-run-crashes-without-git`).
 - A case that Linux skips reads as green, so the step fails and the lane needs a local run.
 - A pure rename of a test file reads as a delete and an add, so it needs `Red-run: none: <reason>`.
 - A branch that merged a newer main carries main's commits in the range, and the CLI judges each like the rest. The push check leaves out the commits the default base holds.
