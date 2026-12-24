@@ -467,9 +467,12 @@ def _gh_field_kind(flag: str) -> str:
     return "input" if flag == "--input" else "typed" if flag in ("-F", "--field") else "raw"
 
 
-# The create a cloud session judges is a POST to the pulls route. `GH_PULLS_ROUTE` finds one, `GH_PULLS_PLAIN`
-# holds the route names the allowed form takes.
-GH_PULLS_ROUTE = re.compile(r"/?repos/[^/]+/[^/]+/pulls/?")
+# The create a cloud session judges is a POST to the pulls route. `GH_PULLS_ROUTE` finds one, also when a part before
+# `/pulls` is unread, and `GH_PULLS_PLAIN` holds the route names the allowed form takes.
+GH_PULLS_ROUTE = re.compile(r"(?:https?://api\.github\.com)?/?repos/(?:[^/]+/[^/]+|.*[$`\x01].*)/pulls/?(?:[?#].*)?")
+# A route that is one variable names no path, so only the fields of a create tell that it is one. The `\x02` of a
+# substitution's place keeps a substitution out.
+GH_VARIABLE_ROUTE = re.compile(r"[$\x01](?:[A-Za-z_]\w*|\d|\{[^\x02}]*\})")
 GH_PULLS_PLAIN = re.compile(r"/?repos/(?!\.\.?/)(\{owner\}|[\w.-]+)/(?!\.\.?/)(\{repo\}|[\w.-]+)/pulls")
 # What bash expands after a `$`. `$'...'` is a quoted string, which segment_tokens decodes.
 _GH_EXPANDS = re.compile(r"\$[A-Za-z0-9_({@*#?$!\[-]|`")
@@ -597,19 +600,30 @@ def _gh_draft_create(values, folder, call) -> str:
     return ""
 
 
+def _gh_pulls_call(args):
+    """gh_api_parts of the tokens after `api` when the route is, or may be, a pulls route, else None."""
+    values = []
+    parts = gh_api_parts(args, values)
+    if not parts:
+        return None
+    route = parts[2] or ""
+    names = {value.partition("=")[0] for kind, value in values if kind in ("raw", "typed")}
+    if GH_PULLS_ROUTE.fullmatch(route) or GH_VARIABLE_ROUTE.fullmatch(route) and {"head", "base"} <= names:
+        return parts
+    return None
+
+
 def _gh_is_create(args) -> bool:
     """True when the `gh api` tokens after `api` read as a POST to a pulls route."""
-    parts = gh_api_parts(args)
-    return bool(parts and (parts[0] or ("POST" if parts[1] else "GET")) == "POST"
-                and GH_PULLS_ROUTE.fullmatch(parts[2] or ""))
+    parts = _gh_pulls_call(args)
+    return bool(parts and (parts[0] or ("POST" if parts[1] else "GET")) == "POST")
 
 
 def _gh_method_unread(args) -> bool:
     """True when the `gh api` tokens after `api` name a pulls route with a method whose value is unknown, which may
     be a POST."""
-    parts = gh_api_parts(args)
-    return bool(parts and any(mark in parts[0] for mark in ("$", "`", _GH_UNREAD))
-                and GH_PULLS_ROUTE.fullmatch(parts[2] or ""))
+    parts = _gh_pulls_call(args)
+    return bool(parts and any(mark in parts[0] for mark in ("$", "`", _GH_UNREAD)))
 
 
 def _gh_create_judged(args, loose: bool, segment: str, folder, call) -> str:

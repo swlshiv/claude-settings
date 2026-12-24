@@ -13,19 +13,20 @@ The owner, 2026-12-23 CST, relayed by the step's Mac session:
 
 What this rule judges, and the bounds, which are the lane's:
 
-- Judged: a `gh api` POST to `repos/<owner>/<repo>/pulls`, in a cloud session only. A local session skips the rule.
+- Judged: a `gh api` POST to a pulls route, in a cloud session only. A local session skips the rule.
+- A pulls route is `repos/<owner>/<repo>/pulls`, also with a query, as an `api.github.com` URL, or with a variable or a substitution before `/pulls`. The allowed form takes only the plain route, so each other form is refused.
 - The allowed form: `draft` true as a typed field (`-F draft=true`), or `--input` a JSON file whose `draft` is `true`.
 - The body passes the same checks as a pull request opened by the GitHub MCP tool: it is not blank (decision `blank-pr-body-refused`) and it names the session (decision `pr-create-session-link`).
 - A create is judged on the words as the command holds them. The endpoint, the method, the field names, the `draft` value, the body value, the body file path and the `--input` path are written out. A variable or a substitution there is refused, even one the same call sets. `title`, `head` and `base` may hold one, inside double quotes.
 - A file that another command in the same call names is refused too. It passes when the guard knows that command as a reader.
 - Also refused: stdin, a file path that starts with `~`, and a relative file path where the guard cannot tell the folder, as after a `cd` that may not run.
-- A call whose route is held in a variable with no value the guard can read is not known to be a create, and passes.
+- A route that is wholly one variable, such as `"$URL"`, is a create when the call carries both a `head` and a `base` field. Without both it passes. A route that is wholly a substitution passes, and so does a whole-variable route whose `head` and `base` stand in an `--input` file.
 - The refusal names the allowed form, with its exact flags.
 - An override lifts it (decision `owner-override`).
 
 ## What passes, and why
 
-Every other `gh` write passes this rule: `gh pr` and `gh issue` writes, and `gh api` with a write method or a field on any other route. A computer may run the same command, so the cloud is held to the same rules and no others: `merge-checks`, `draft-pr`, `pr-body-empty-edit-guard`, `ready-mcp-mark-guard` and `pr-create-session-link`. No check is added for a raw merge, a ready mark or a queue join by `gh api`. No guard on either side reads a raw `gh api` merge (note `raw-gh-api-merge-unguarded`). The cloud proxy answers GraphQL, and so `gh pr` and `gh issue`, with a 403. A cloud session writes by REST, as with `gh api`, or by the GitHub MCP tools.
+Every other `gh` write passes this rule: `gh pr` and `gh issue` writes, and `gh api` with a write method or a field on any other route. A computer may run the same command, so the cloud is held to the same rules and no others, such as `merge-checks`, `draft-pr`, `pr-body-empty-edit-guard`, `ready-mcp-mark-guard` and `pr-create-session-link`. No check is added for a raw merge, a ready mark or a queue join by `gh api`. No guard on either side reads a raw `gh api` merge (note `raw-gh-api-merge-unguarded`). The cloud proxy answers GraphQL, and so `gh pr` and `gh issue`, with a 403. A cloud session writes by REST, as with `gh api`, or by the GitHub MCP tools.
 
 ## Incident
 

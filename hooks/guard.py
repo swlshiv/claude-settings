@@ -300,10 +300,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        unnamed spawn's id passes (decision agent-name-on-spawn). A missing or non-string `to`, an agent
                        name, @parent and the mcp__claude-code-remote__send_message tool pass. An override lifts it.
   draft-pr             deny. A `gh pr create` without `--draft`. (draft-until-reviewed)
-  gh-write-cloud       deny. In a cloud session, a `gh api` POST that opens a pull request and is not a draft, read
-                       whole, with a body that names the session. Judged per segment from the command word. Every
-                       other gh write passes this rule and meets the same rules as on a computer. A local session
-                       skips it. An override lifts it. (gh-write-cloud)
+  gh-write-cloud       deny. In a cloud session, a `gh api` POST that opens a pull request, unless the guard can read it
+                       whole as a draft with a non-blank body that names the session. Judged per segment from the command word.
+                       Every other gh write passes this rule and meets the same rules as on a computer. A local session skips
+                       it. An override lifts it. (gh-write-cloud)
   ready-pr-push        deny. A `git push` to the branch of an open ready pull request while its CI run is running, queued or
                        green, in a repo that uses the merge tool: a push cancels that run. A draft, a branch with no pull
                        request, a run with a red job, another branch, an archive push, a repo with no CI and the merge tool
@@ -322,7 +322,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        A missing or unreadable transcript is not judged. (ready-mcp-mark-guard)
   pr-create-session-link
                        deny. A pull request whose body does not name this session, in any repo and folder: by the MCP create tool, or
-                       by a desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
+                       by a cloud or desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
                        a desktop session's `Session: local_<uuid>` on a line of its own. The reason gives the line to add. A body
                        the guard cannot read holds no line. A body with the line, a session with no id and another tool pass.
                        An override lifts it. (pr-create-session-link)
