@@ -17,7 +17,9 @@ Owner, 18:48 CST Dec 13, 2026, typed in the title-status lane's chat:
 
 Owner, same chat: "no emojis they're not windows friednly" (21:49 CST Dec 16), "do !! rather than !YOU" (21:28 CST Dec 21), and "go" (14:51 CST Dec 22), the sign-off to build the set below. On what a message of his removes, 23:41 CST Dec 21: "that makes sense for !! ?? to be cleared but how does rev mq fin or wait held always get cleared by me tpying like i feel liek theres osme nuance here".
 
-The set, the order and the cadence are the lane's plan, which the sign-off accepted.
+Owner, 19:28 and 20:18 CST Dec 23, typed in the same chat: "lanes arent really live retitling themselves", and "not only that the whole titles of lanes as discussed which were to be relabeled to show what sessions are actually doing (so not just prefixes) never seem to be getting relabeled" (quoted whole but for his typed correction of "dont only").
+
+The set and the order are the lane's plan, which the sign-off accepted.
 
 ## The codes
 
@@ -33,22 +35,22 @@ A title is `<code> - <title>`. A title with no code means the session is working
 | `wait` | waiting on another session, an agent, a usage limit or a busy machine |
 | `fin` | done, safe to archive |
 
-The rest of the title never changes with a code. The one home of the codes and the separator is `hooks/title_status.py`.
+The words after the code say what the session is doing now, and change when that changes. An ending such as ` - C1` stays (`check_line` in `hooks/title_status.py`). The one home of the codes and the separator is `hooks/title_status.py`.
 
 ## When a title changes
 
 - A code is set at the end of a turn, never in the middle of work. Only the end of a `!!` or `??` comes earlier, with the owner's message.
 - The owner's message ends only `!!` and `??`. The message hook prints the rename line (`title_line` in `hooks/local_time.py`), and the session renames itself in that turn. `rev`, `mq`, `wait` and `fin` change when the work changes, and `held` when he lifts the hold.
-- A session renames itself only when the code it should show differs from the one it shows.
+- A session renames itself when the code, or what the words say, is no longer true.
 - A message that no person typed, such as a CI event, a check-in or another session's message, ends no code.
 - `fin` only when no work is left. A merge does not show that by itself.
 
 ## What prompts a rename
 
-No rules file carries the codes. A printed line does, at the moments a code changes:
+No rules file carries the codes. A printed line does:
 
 - the owner's typed message, while the title shows `!!` or `??`;
-- the next-step box (`!!` when the session marks itself blocked, `??` for any other question);
+- each next-step box (`wrap_up_line` in `hooks/title_status.py`): `!!` when the session marks itself blocked, `??` for any other question, else a check of the whole title;
 - a pull request opened (`rev`), from a hook that runs only on a shell call whose text holds `create`;
 - the merge tool's enqueue line (`mq`) and its after-merge run (`fin`).
 
@@ -65,4 +67,4 @@ No rules file carries the codes. A printed line does, at the moments a code chan
 
 ## Cost
 
-Per owner message: no new process and no file written (`hooks/test_title_status.py`), and no further read of the transcript: the title is the one the hook is given, else the one in the transcript's end that the message hook already reads (`hooks/test_feedback_inbox.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per code change: at most one rename call by the session.
+Per owner message: no new process and no file written (`hooks/test_title_status.py`), and no further read of the transcript: the title is the one the hook is given, else the one in the transcript's end that the message hook already reads (`hooks/test_feedback_inbox.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per title change: at most one rename call by the session. Each next-step box of a titled desktop session also puts a line in its context (`hooks/test_title_status.py`).

@@ -22,16 +22,29 @@ Owner, 2026-11-23 10:49 CST, "go", on the plan route.
 
 - In the `checks` job, every step after setup carries `!cancelled()`, combined with its own `if` where it has one.
 - A failed step stops none of the later steps. The job ends red, with each red step shown.
-- Exempt: the checkout and setup-python steps. They carry no guard.
+- Exempt: the checkout and setup-python steps, and a `wait-all:` step, which takes no `if:`. They carry no guard.
 
 R3 is a process ruling.
+Home: .github/workflows/checks.yml
+
+## Lint jobs run their suites side by side
+
+Owner, 2026-12-23 13:35 CST, "approved by Shivam".
+
+- In each job of `BACKGROUND_JOBS` (`lint/workflow_steps.py`), each suite and check step carries `background: true`, and one `wait-all:` step comes before the red-job wake step.
+- A step whose result a later step needs stays in the row: checkout, setup, installs, `uses:` steps.
+- The wait step takes no `if:`, so it always runs. GitHub runs at most ten background steps at once.
+- R3 holds: a red suite stops no other step.
+- `checks-rest` stays in a row. Its `project-ops brief tool suite` has a time limit that goes red on a busy machine (run 51472415197, both tries).
+
+This is a process ruling.
 Home: .github/workflows/checks.yml
 
 ## R4a: Windows base jobs on a pull request run with their scope flag
 
 Owner, 2026-11-23 10:28 and 10:49 CST, option a.
 
-- On a pull request, a Windows job's suite steps run only when its scope flag is set: `windows_guard` for the guard slice, and `pointer_windows`, `checks_windows`, `checks_windows_merge`, `checks_windows_sweep`, `checks_windows_rest` and `checks_windows_rest_2` (read by `checks-windows-rest-2` and `checks-windows-rest-3`) for the others. The checkout and setup-python steps of `checks-windows-guard`, `checks-windows-merge`, `checks-windows-rest`, `checks-windows-rest-2` and `checks-windows-rest-3` run on every ready pull request, gated on draft only. In `pointer-windows`, `checks-windows` and `checks-windows-sweep`, checkout (and setup-python where the job has it) waits on the job's scope flag. `checks-windows-sweep` also runs them when `sweep` is set. The narrow rule sets the flags, in the scope script `ci-scope.sh`. The 13 Windows shard jobs do not run on a pull request (decision `windows-prs-run-marked-tests`).
+- On a pull request, a Windows job's suite steps run only when its scope flag is set: `windows_guard` for the guard slice, and `pointer_windows`, `checks_windows`, `checks_windows_merge`, `checks_windows_sweep`, `checks_windows_rest` and `checks_windows_rest_2` (read by `checks-windows-rest-2`, `-3`, `-5`, `-6` and `-7`) for the others. The checkout and setup-python steps of `checks-windows-guard`, `checks-windows-merge`, `checks-windows-merge-state`, `checks-windows-merge-reads` and the nine `checks-windows-rest` jobs run on every ready pull request, gated on draft only. In `pointer-windows`, `checks-windows` and `checks-windows-sweep`, checkout (and setup-python where the job has it) waits on the job's scope flag. `checks-windows-sweep` also runs them when `sweep` is set. The narrow rule sets the flags, in the scope script `ci-scope.sh`. The 13 Windows shard jobs do not run on a pull request (decision `windows-prs-run-marked-tests`).
 - Scheduled and dispatched runs set every Windows flag, so they run every Windows step, shards included. They are the net.
 - Known gap: none for the daily skip. A push after the green daily makes the daily run every Windows shard.
 - Measure (consultant, 13:26 CST, not a ruling): on the last 40 merged pull requests (3764 to 3813), the merge flag was set on 18 under the narrow rule, against 29 by imports.

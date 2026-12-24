@@ -12,7 +12,7 @@ Build folders follow the worktree's 30-minute idle clock. The ending agent's own
 its own end, because a finished agent is often resumed there and would rebuild from nothing. A later agent end reaps them. The reap
 deletes a folder only when each check gives a confirmed yes. Any read that cannot tell means keep.
 
-1. The tree is another `<primary>/.claude/worktrees/agent-*` tree, not the ending agent's own tree and not a primary checkout.
+1. The tree is another agent's worktree (`agent-*` or `wf_<run>-<n>`, decision `when-a-worktree-may-be-removed`), not the ending agent's own tree and not a primary checkout.
 2. The tree is idle 30 minutes or more (`sweep.worktree_idle_seconds`, read before any `git status`). So is its newest dirty or
    untracked file (`edit_idle`): the admin-file clock misses edits not yet staged or committed. A deleted file counts by the own
    mtime of its nearest existing parent folder. `git status -z --untracked-files=normal` lists the paths, so a repository's
