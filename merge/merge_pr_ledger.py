@@ -150,7 +150,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
             row["state"], row["fix"] = state, rec and rec.get("fix")
             if state == "stale" and row["fix"] and row["fix"][3] == "FAIL":
                 held = [*(_m.own_records(n, bodies[:-1]) if bodies else _m.own_records(source, [r[0] for r in source_log[:-1]])), rec]
-                row["after_pass"] = _m.failed_after_pass(held) and _m.top_round(held) < _m.review_policy()[1]
+                row["after_pass"] = _m.failed_after_pass(held, _m.review_policy()[1])
             if state == "open":
                 row["next_round"] = pr_next_round(rec, _m.own_records(n, bodies[:-1]) if bodies else ()) if rec else 1
             log_state = state  # the log's own state, kept before a missing lane-lint turns the line's state into a lint state; lost_work_rows judges the log

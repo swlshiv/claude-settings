@@ -1996,7 +1996,7 @@ def round_three_refusal(a, earlier):
     def done(rec):
         return review_state(rec, rec["head"])[0] == "done"
     held_last = any(r[0] >= REVIEW_LAST_ROUND for e in earlier for r in e["rounds"])
-    if not held_last and failed_after_pass(earlier):
+    if failed_after_pass(earlier, REVIEW_LAST_ROUND):
         return "review had passed and a fix verifier then failed, so this pull request owes no further round: put the change in a new pull request, which starts at round 1."
     if min(r[0] for r in a.round) < REVIEW_LAST_ROUND:  # the record repeats the earlier rounds before its last one
         shown = {"head": a.head, "kind": a.kind or "normal", "net": a.net_value, "rounds": rounds, "fix": None}
