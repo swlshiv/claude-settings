@@ -1,1 +1,1 @@
-{"profile":"claude_settings","run":51420808795,"event":"merge_group","ran_all":false,"changes":[["M","settings.json"]],"failed":["hooks/test_auto_mode_allow.py"]}
+{"profile":"claude_settings","run":51420808795,"event":"merge_group","ran_all":true,"changes":[["M","settings.json"]],"failed":["hooks/test_auto_mode_allow.py"]}

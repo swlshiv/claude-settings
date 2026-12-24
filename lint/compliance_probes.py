@@ -171,9 +171,9 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   reads itself, rulesets and branch protection.
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
   of that check, on the child and grades its report. It runs the child's own `select` command. Out: a
-  `missing-test` line or a `no-rule` line. Partial: a `shared` line, or no judged change that skips a test.
-  Unknown: any other non-zero exit, a failed `select`, a hang, or no report, such as a repo with no profile or
-  a stale checkout. A `whole-tree` line is shown and not graded. Each item line holds one kind: three of its
+  `missing-test`, `no-rule` or `pick-miss` line. Partial: a `shared` line, or no judged change that skips a test.
+  Unknown: a `stale-case` line, any other non-zero exit, a failed `select`, a hang, or no report, such as a repo
+  with no profile or a stale checkout. A `whole-tree` line is shown and not graded. Each item line holds one kind: three of its
   lines and their total. pick_check.py prints them all.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. It adds the row
@@ -2610,7 +2610,7 @@ def probe_test_pick(root):
     skips = found.get("skip-any", [""])[0]
     lines = []
     for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),
-                        ("pick-miss", "gap"), ("stale-case", "unknown"), ("pick-warning", None),
+                        ("pick-miss", "gap"), ("stale-case", "unknown"),
                         ("shared", "partial"), ("whole-tree", None)):
         hits = [hit for hit in found.get(kind, []) if not hit.startswith("none known")]  # a profile with no whole-tree list
         if hits:

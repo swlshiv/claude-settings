@@ -7,15 +7,19 @@
 It reads the newest `--count` changes of origin's default branch and runs the profile's `select` once per
 changed file that is not `.md`, several runs at once. The profile is a replay profile of hooks/mutate_guard.py.
 It also replays the stored red runs of that profile, `skills/ci-hygiene/red_runs/<run id>.json` under `--root`:
-`pick-miss` when today's pick of the run's changes leaves a failed test out, `pick-warning` for the same on a run
-that ran everything, `stale-case` when a stored test or changed path is gone. claude_settings picks by the
-checkout's `queue_pick`, any other profile by its `select`. `--replay-only` replays them and reads no history.
+`pick-miss` when today's pick of the run's changes leaves a failed test out, `stale-case` when a stored test or
+changed path is gone. claude_settings picks by the checkout's `queue_pick`, any other profile by its `select`,
+with the `.md` paths left out unless every path is `.md`. The replay judges the picker, not the whole run, so a
+run that ran every test is judged the same. Only failures that the run's change caused are stored. `--replay-only`
+replays them and reads no history. `--profile-file` replays none and says so.
 It writes no file. Run it on a checkout that holds origin's default branch. Progress goes to stderr.
 Exit 0: a complete report. Exit 1: a select failed, a listed test is missing or a stored run is missed. Exit 2:
-the report could not be read, or a stored run is stale. A non-zero exit is never a pass. A `missing-test` or
-`pick-miss` line is a real finding. Any other non-zero exit is unknown.
+the report or a stored run could not be read, the picker of the stored runs failed, or a stored run is stale. A
+non-zero exit is never a pass. A `missing-test` or `pick-miss` line is a real finding. Any other non-zero exit is
+unknown.
 """
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -25,7 +29,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True  # the check writes no file
 # The skill folder is a link into the checkout, so the hooks sit beside its real path.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "hooks"))
+HOME = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+sys.path.insert(0, os.path.join(HOME, "hooks"))
 import _nowindow  # noqa: E402
 import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES and WHOLE_TREE_SUITES
 import mutate_shared  # noqa: E402
@@ -34,6 +39,11 @@ BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
 MOST_SELECTS = 8  # the most selects at once: each is a process of its own, on a computer other sessions share
 RED_RUNS = os.path.join("skills", "ci-hygiene", "red_runs")  # under --root: the stored red runs that checkout replays
+# The home of the records-only rule: the case arm that names the record folders, and the arm that names the records it
+# counts as unmapped. Both are read from this script's own checkout.
+SCOPE_SCRIPT = os.path.join(HOME, mutate_guard.SCOPE_SCRIPT)
+RECORD_ARM = re.compile(r'^\s*case "\$f" in ([^\s()]+)\) ;; \*\) records_only=0 ;; esac', re.M)
+UNMAPPED_ARM = re.compile(r"^\s*([^\s()*]+)\) unmapped=1 ;;", re.M)
 # Runs the picker of the checkout argv[1] on the changes of each stored run file that follows, and prints one JSON line.
 # A process of its own, so the checkout's mutate_guard and the modules beside it load, not this script's. The cases share
 # one parse of each file.
@@ -48,7 +58,8 @@ for path in sys.argv[2:]:
     with open(path, encoding="utf-8") as handle:
         pick = mutate_guard.queue_pick([tuple(change) for change in json.load(handle)["changes"]], sys.argv[1])
     picks.append(None if pick is None else sorted(pick))
-print(json.dumps({"picks": picks, "always": list(mutate_guard.WHOLE_TREE_SUITES)}))
+print(json.dumps({"picks": picks, "always": list(mutate_guard.WHOLE_TREE_SUITES),
+                  "free": list(getattr(mutate_guard, "RECORD_FREE_SUITES", ()))}))
 """
 
 
@@ -161,11 +172,12 @@ def path_tests(root, parts, path, is_test, answer):
 
 
 def stored_runs(root, name):
-    """[(file, case)] of the stored red runs of the profile `name` in the checkout at `root`, in file order."""
+    """([(file, case)] of the stored red runs of the profile `name` in the checkout at `root`, in file order, and one
+    `ERROR` line per file that cannot be read)."""
     folder = os.path.join(root, RED_RUNS)
     if not os.path.isdir(folder):
-        return []
-    found = []
+        return [], []
+    found, errors = [], []
     for entry in sorted(os.listdir(folder)):
         if not entry.endswith(".json"):
             continue
@@ -178,63 +190,104 @@ def stored_runs(root, name):
                       and all(isinstance(test, str) for test in case["failed"])
                       and all(isinstance(status, str) and isinstance(changed, str) for status, changed in case["changes"]))
         except (OSError, ValueError, KeyError, TypeError) as error:
-            raise Unread("%s cannot be read: %r" % (path, error))
+            errors.append("ERROR %s cannot be read: %r" % (path, error))
+            continue
         if not shaped:
-            raise Unread("%s cannot be read: a field has the wrong type" % path)
-        if case["profile"] == name:
+            errors.append("ERROR %s cannot be read: a field has the wrong type" % path)
+        elif case["profile"] == name:
             found.append((path, case))
-    return found
+    return found, errors
 
 
 def queue_picks(root, files):
-    """(the pick of each stored run file by the checkout's `queue_pick`, the suites that run on every run)."""
+    """(the pick of each stored run file by the checkout's `queue_pick`, the suites that run on every run, those of
+    them that a records-only run leaves out)."""
     argv = [sys.executable, "-B", "-c", PICKER, root] + files
-    code, output, hung = _nowindow.run_until_hang(argv, cwd=root, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    said = output.strip().splitlines()
-    if hung or code != 0:
-        raise Unread("the picker of %s %s: %s" % (root, "hung" if hung else "exited %d" % code, said[-1] if said else ""))
-    answer = json.loads(said[-1])
-    return [None if pick is None else set(pick) for pick in answer["picks"]], set(answer["always"])
+    try:
+        code, output, hung = _nowindow.run_until_hang(argv, cwd=root, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        said = output.strip().splitlines()
+        if hung or code != 0:
+            raise Unread("the picker of %s %s: %s" % (root, "hung" if hung else "exited %d" % code, said[-1] if said else ""))
+        answer = json.loads(said[-1])
+        picks = [None if pick is None else set(pick) for pick in answer["picks"]]
+        return picks, set(answer["always"]), set(answer["free"])
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+        raise Unread("the picker of %s gave no answer: %r" % (root, error))
+
+
+def records_only_test():
+    """A test of a changes list: every changed path is one that makes ci-scope.sh leave the record-free suites out."""
+    try:
+        with open(SCOPE_SCRIPT, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError as error:
+        raise Unread("the records-only rule cannot be read: %s" % error)
+    records, unmapped = RECORD_ARM.search(text), UNMAPPED_ARM.findall(text)
+    if not records or not unmapped:
+        raise Unread("the records-only rule is not found in %s" % SCOPE_SCRIPT)
+    folders = records.group(1).split("|")
+    never = {path for arm in unmapped for path in arm.split("|")}
+
+    def records_only(changes):
+        # A shell case `*` matches `/`, as fnmatch's does.
+        return bool(changes) and all(path not in never and any(fnmatch.fnmatchcase(path, folder) for folder in folders)
+                                     for _, path in changes)
+
+    return records_only
+
+
+def judged_changes(name, case):
+    """The changes of a stored run that the pick is judged on: a child profile leaves `.md` out, as `changes` does,
+    unless every change is `.md`."""
+    if name == OWN_PROFILE:
+        return case["changes"]
+    return [change for change in case["changes"] if not change[1].endswith(".md")] or case["changes"]
 
 
 def replay(root, name, parts, is_test, every):
     """(report lines, exit code, how many runs) of the stored red runs: 1 for a miss or a failed select, else 2 for a
-    stale case, else 0. A run with a gone changed path is not judged, since its pick is no longer the run's."""
-    runs = stored_runs(root, name)
+    stale case or an unread run or picker, else 0. A run with a gone changed path is not judged, since its pick is no
+    longer the run's. `name` is None for a profile file, which no stored run names, so none is read."""
+    if name is None:
+        return ["note: stored runs were not replayed, since --profile-file names no profile"], 0, 0
+    runs, errors = stored_runs(root, name)
 
     def exists(path):
         return os.path.isfile(os.path.join(root, path))
 
     stale, live = [], []
     for path, case in runs:
-        gone = [changed for status, changed in case["changes"] if status != "D" and not exists(changed)]
+        changed = judged_changes(name, case)
+        gone = [item for status, item in changed if status != "D" and not exists(item)]
         lost = [test for test in case["failed"] if not exists(test)]
         stale += ["stale-case: %d: %s" % (case["run"], item) for item in gone + lost]
         if not gone:
-            live.append((path, case, [test for test in case["failed"] if test not in lost]))
+            live.append((path, case, changed, [test for test in case["failed"] if test not in lost]))
 
-    broken = []
+    broken, judged = [], []  # judged: (run id, failed tests, the pick with the suites that always run)
     if name == OWN_PROFILE and live:
-        picks, always = queue_picks(root, [path for path, _, _ in live])
+        try:
+            picks, always, free = queue_picks(root, [path for path, _, _, _ in live])
+            records_only = records_only_test()
+        except Unread as error:
+            errors.append("ERROR %s" % error)
+        else:
+            judged = [(case["run"], failed, None if pick is None else pick | (always - free if records_only(changed) else always))
+                      for (_, case, changed, failed), pick in zip(live, picks)]
     else:
-        picks, always = [], set()
-        for _, case, _ in live:
+        for _, case, changed, failed in live:
             chosen = set()
-            for _, changed in case["changes"]:
-                tests, failed, _ = path_tests(root, parts, changed, is_test,
-                                              lambda command, item: select(root, command, item))
-                broken += failed
+            for _, item in changed:
+                tests, broke, _ = path_tests(root, parts, item, is_test,
+                                             lambda command, target: select(root, command, target))
+                broken += broke
                 chosen = None if tests is None or chosen is None else chosen | (tests & every)
-            picks.append(chosen)
+            judged.append((case["run"], failed, chosen))
 
-    misses, warnings = [], []
-    for (_, case, failed), pick in zip(live, picks):
-        if pick is None:
-            continue
-        kind, out = ("pick-warning", warnings) if case["ran_all"] else ("pick-miss", misses)
-        out += ["%s: %d: %s" % (kind, case["run"], test) for test in failed if test not in pick | always]
-    lines = misses + warnings + stale + broken
-    return lines, 1 if misses or broken else 2 if stale else 0, len(runs)
+    misses = ["pick-miss: %d: %s" % (run, test) for run, failed, pick in judged if pick is not None
+              for test in failed if test not in pick]
+    lines = misses + stale + broken + errors
+    return lines, 1 if misses or broken else 2 if stale or errors else 0, len(runs)
 
 
 def replay_only(args):
