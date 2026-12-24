@@ -1363,67 +1363,71 @@ class Host:
             raise _m.Stop(f"the pull request could not be read {_m.READ_CITE}: {type(e).__name__}: {e}") from None
         return {"head": head, "merged": merged, "armed": armed, "branch": n in self.queue_branch_prs(base), "event": self.last_queue_event(n)}
 
+    def auto_merge_call(self, n, method, once=False):
+        """One write on pulls/<n>/ccr/auto_merge, a cloud session's route into and out of the merge queue. -> (GitHub accepted the call, the reply was lost, the answer's text)."""
+        try:
+            c, out = self.api(f"pulls/{n}/ccr/auto_merge", method=method, once=once)
+        except _m.Stop as e:
+            return False, True, f"The {method} call did not finish: {e}"
+        return not c, False, f"GitHub answered the {method} call: {out}"
+
+    def queue_state_after(self, n, unknown, answer):
+        """cloud_queue_state after a write: a failed read leaves the write's effect unknown, so it raises the caller's `unknown`."""
+        try:
+            return self.cloud_queue_state(n)
+        except _m.Stop as e:
+            raise unknown(f"the read after the call failed: {e}. {answer}") from None
+
+    @staticmethod
+    def queue_added(s):
+        """The newest queue event of state `s` is an add."""
+        return bool(s["event"] and s["event"][1])
+
+    @staticmethod
+    def queue_newer(s, old):
+        """The newest queue event of state `s` came after `old`, the one read before the call: by id, since a stale read can end at an older event."""
+        return bool(s["event"]) and (not old or s["event"][0] > old[0])
+
     def cloud_enqueue(self, n, sha):
         """PUT pulls/<n>/ccr/auto_merge from a cloud session, which has no GraphQL, then read the state back. -> (ok, why).
         True: the pull request reads at the proven head `sha` and in the queue, by an added event newer than the call or by a queue branch that no removal event casts doubt on. None: armed at `sha` and not seen in the queue, after two more
         reads. False: a read proves that nothing is armed or queued, since the caller then reverts its claim. All else is an UnknownStop.
         The route takes no expected head, so the head is read before the PUT and after it. A head that moved in between is unproven: a DELETE on the route takes the call back. An empty read after it is
-        no proof, since a branch or an event can lag: only a removal event newer than the call is, of a pull request that was not armed or queued before it. What the DELETE does to a queue entry is unmeasured.
+        no proof, since a branch or an event can lag: only a removal event newer than the call is, of a pull request that was not armed or queued before it. Whether that DELETE takes an entry with a queue branch out of the queue is unmeasured.
         The PUT is sent once, a rate limit included: its wait is minutes, and a repeat could arm a head that moved. The DELETE may repeat.
         Not covered: a push after the last read, to a pull request that is armed and not yet queued. The None text warns of it."""
-        route = f"pulls/{n}/ccr/auto_merge"
-
         def unknown(why):
             return _m.UnknownStop(f"UNKNOWN: whether #{n} is in the merge queue is not known: {why} Nothing was reverted. Read #{n} on GitHub before you run again. {_m.UNKNOWN_CITE}")
-
-        def write(method, once=False):  # -> (GitHub accepted the call, the reply was lost, the answer's text)
-            try:
-                c, out = self.api(route, method=method, once=once)
-            except _m.Stop as e:
-                return False, True, f"The {method} call did not finish: {e}"
-            return not c, False, f"GitHub answered the {method} call: {out}"
-
-        def state(answer):
-            try:
-                return self.cloud_queue_state(n)
-            except _m.Stop as e:
-                raise unknown(f"the read after the call failed: {e}. {answer}") from None
-
-        def added(s):  # its newest queue event is an add
-            return bool(s["event"] and s["event"][1])
 
         try:
             before = self.cloud_queue_state(n)
         except _m.Stop as e:
             raise unknown(f"the read before the call failed, so nothing was sent: {e}.") from None
         old = before["event"]
-        stood = before["armed"] or before["branch"] or added(before)  # an earlier call may stand: GitHub can queue an armed pull request at any time, and the reads can lag that
+        stood = before["armed"] or before["branch"] or self.queue_added(before)  # an earlier call may stand: GitHub can queue an armed pull request at any time, and the reads can lag that
         if before["head"] != sha:
             why = f"the head moved from {sha[:9]} to {before['head'][:9]}, which this run did not prove. Nothing was sent."
             if stood:
                 raise unknown(f"{why} An earlier call may still stand.")
             return False, why
 
-        def newer(s):  # its newest queue event came after the read before the call: by id, since a stale read can end at an older event
-            return bool(s["event"]) and (not old or s["event"][0] > old[0])
-
         def queued(s):  # an add from before the call proves no join: the removal that ended it can lag
-            if newer(s):
-                return added(s)
-            return s["branch"] and (added(before) or not old or not before["branch"])  # a removal is newest and the branch is no newer: its deletion may lag
+            if self.queue_newer(s, old):
+                return self.queue_added(s)
+            return s["branch"] and (self.queue_added(before) or not old or not before["branch"])  # a removal is newest and the branch is no newer: its deletion may lag
 
-        accepted, lost, answer = write("PUT", once=True)
-        now = state(answer)
+        accepted, lost, answer = self.auto_merge_call(n, "PUT", once=True)
+        now = self.queue_state_after(n, unknown, answer)
         for _ in range(2):
             if now["head"] != sha or queued(now) or now["merged"] or not accepted:
                 break
             self.pause(_m.NET_PAUSE)
-            now = state(answer)
+            now = self.queue_state_after(n, unknown, answer)
         if now["head"] != sha:
             moved = f"the head moved from {sha[:9]} to {now['head'][:9]} during the call, and this run did not prove the new head."
-            undone, _, undo = write("DELETE")
-            left = state(f"{answer} {undo}")
-            removed = newer(left) and not added(left) and not stood  # queued before the call: a late removal of that entry looks the same
+            undone, _, undo = self.auto_merge_call(n, "DELETE")
+            left = self.queue_state_after(n, unknown, f"{answer} {undo}")
+            removed = self.queue_newer(left, old) and not self.queue_added(left) and not stood  # queued before the call: a late removal of that entry looks the same
             if undone and removed and not (left["armed"] or left["branch"] or left["merged"]):
                 return False, f"{moved} The call was taken back: it is not armed, and a new event shows it left the queue."
             raise unknown(f"{moved} The call may still stand. {answer} {undo}")
@@ -1436,9 +1440,65 @@ class Host:
         if now["armed"]:
             return None, (f"#{n} is armed at {sha[:9]} and not yet seen in the merge queue. GitHub queues it when its rules are met. Nobody may push to its branch: GitHub would queue the new head, "
                           f"which no check here proved. Nothing was reverted. Once it reads MERGED, run `merge {n} --confirm` again for the after-merge steps.")
-        if accepted or stood or now["branch"] or added(now):
+        if accepted or stood or now["branch"] or self.queue_added(now):
             raise unknown(f"nothing is armed, and no read shows that this call queued it. {answer}")
         return False, answer
+
+    def cloud_dequeue(self, n):
+        """DELETE pulls/<n>/ccr/auto_merge from a cloud session: take pull request n out of the merge queue, then read the state back. -> (ok, why).
+        The cloud reads no queue order, so the build window is read from the queue branches: a pull request with one is being built and stays. With none, its newest queue event
+        being an add makes it a waiting entry. A pull request that is armed and not queued is disarmed by the same call. Nothing is sent for any other state.
+        True: a read proves it. A waiting entry needs a removal event newer than the read before the call, with nothing armed and no queue branch, after at most two more reads.
+        why is "" for that, and the line to print for a pull request that was only armed. False: nothing was taken out, or it merged. All else is an UnknownStop.
+        A merge writes a removal event too, so the pull request is read once more after the events, before either True answer.
+        The DELETE is sent once, a rate limit included: its wait is minutes, and the entry can enter the build window in that time.
+        Not covered: a queue branch that appears between the read and the DELETE."""
+        def unknown(why):
+            return _m.UnknownStop(f"UNKNOWN: whether #{n} left the merge queue is not known: {why} Read #{n} on GitHub before you run again. {_m.UNKNOWN_CITE}")
+
+        try:
+            before = self.cloud_queue_state(n)
+        except _m.Stop as e:
+            raise unknown(f"the read before the call failed, so nothing was sent: {e}.") from None
+        old, queued = before["event"], self.queue_added(before)
+        if before["merged"]:
+            return False, "it reads MERGED. Nothing was sent."
+        if before["branch"]:
+            return False, "it has a queue branch, so it is being built. Nothing was sent."
+        if not (queued or before["armed"]):
+            return False, f"it is not an entry of the merge queue of {self.base}, and auto-merge is off. Nothing was sent."
+
+        def gone(s):
+            if s["armed"] or s["branch"]:
+                return False
+            if queued:
+                return self.queue_newer(s, old) and not self.queue_added(s)
+            return not (self.queue_newer(s, old) and self.queue_added(s))
+
+        accepted, lost, answer = self.auto_merge_call(n, "DELETE", once=True)
+        now = self.queue_state_after(n, unknown, answer)
+        for _ in range(2):
+            if now["merged"] or gone(now) or lost or not accepted:
+                break
+            self.pause(_m.NET_PAUSE)
+            now = self.queue_state_after(n, unknown, answer)
+        if now["merged"]:
+            return False, f"it reads MERGED after the call, so the queue merged it. {answer}"
+        if lost:
+            raise unknown(f"{answer}.")
+        if not accepted:
+            if all(now[key] == before[key] for key in ("armed", "branch", "event")):
+                return False, answer
+            raise unknown(f"the call was refused and the state changed. {answer}")
+        if not gone(now):
+            raise unknown(f"no read shows that it left. {answer}")
+        try:
+            merged = self.read_pr(n)["state"] == "MERGED"  # now's pull request read is older than its events read
+        except (_m.Stop, ValueError, KeyError, TypeError) as e:
+            raise unknown(f"the read after the call failed: {e}. {answer}") from None
+        if merged:
+            return False, f"it reads MERGED after the call, so the queue merged it. {answer}"
+        return True, "" if queued else f"merge: auto-merge of #{n} is off. It was armed and not yet in the merge queue of {self.base}. No pull request was merged."
 
     def to_draft(self, n):
         """Return pull request n to draft. -> (ok, why). Locally `gh pr ready <n> --undo`. A cloud session gets HTTP 403 on that GraphQL call, so
