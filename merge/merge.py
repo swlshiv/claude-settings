@@ -463,8 +463,6 @@ OFF_CITE = "(decision standing-merge-grant, the owner's grant for a repo decides
 TYPE_LABEL_CITE = "(decision pr-ledger, the merge tool alone sets a pull request's type labels, and a failed label write is reported as unknown and never stops the run)"
 REPO_CITE = "(decision merge-confirm-repo, -C names the checkout a merge acts in, so a -C that names no folder stops the merge)"
 
-SH_TIMEOUT = None  # seconds; the guard sets it, so a hung `gh` cannot outlast its hook
-
 def resolve_program(name, env=None):
     """Find the real program by full path, for sh(), block() and after_merge(). The lookup (PATHEXT on Windows, and Git Bash for `bash`,
     decision bare-bash-on-windows-can-resolve-to-the-wsl-stub) has one home, hooks/_nowindow.py `resolve_program`, which lint/report_guard.py calls too."""
@@ -473,24 +471,101 @@ def resolve_program(name, env=None):
         return home(name, env)
     return shutil.which(name, path=(env or os.environ).get("PATH")) or name  # the degraded path: no Git Bash lookup, as the helper is missing
 
-# Set only inside `shared_deadline`, below. A fixed per-call SH_TIMEOUT would let a hung `gh`
-# hold the read for each call in turn; one shared deadline bounds the whole read. `Host.head_read` makes four calls (five with a branch name, one more
-# run-list read when the check runs link more than one run) for one read, so it shares a single deadline across them instead: each call gets whatever of
-# that one budget the earlier calls left.
+# Set only inside `shared_deadline`, below: a total for the reads of one block, such as a ready mark's budget.
 _READ_DEADLINE = None
+# A process that runs as a hook calls enter_hook() on its copy of this module. This is a switch of its own, never a deadline.
+_HOOK = False
+_PATIENT = threading.local()  # .on inside patient_reads
+_START_NEEDS = 0  # seconds a read under a deadline must have left to start (start_rule); 0 asks for none
+_HUNG_SINKS = []  # the lists noting_hung fills
+
+def enter_hook():
+    """This copy of the tool runs inside a hook: a read with no deadline and no `timeout` stops only on the hook's silence window
+    (hook_window, decision hang-stop), and the tool retries no network error, waits out no rate limit and asks for no App token."""
+    global _HOOK
+    _HOOK = True
+
+def hook_window():
+    """The `hang=` of a hook's read: hooks/git_reads.silence_window."""
+    import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
+    return git_reads.silence_window()
+
+def no_retry():
+    """True where a read is sent once: under a deadline, or in a hook outside patient_reads."""
+    return _READ_DEADLINE is not None or (_HOOK and not getattr(_PATIENT, "on", False))
 
 @contextlib.contextmanager
-def shared_deadline(seconds):
-    """Give every `sh()` call made in this block one shared time budget (seconds) instead of the
-    fixed SH_TIMEOUT each would otherwise get. `seconds=None` is a no-op: sh() keeps using
-    SH_TIMEOUT alone, as it does everywhere outside this context."""
-    global _READ_DEADLINE
-    prior = _READ_DEADLINE
-    _READ_DEADLINE = (time.monotonic() + seconds) if seconds is not None else None
+def patient_reads():
+    """This thread's reads keep their network retries and rate-limit waits inside a hook too, each still under the silence
+    window: for the CI watch, which is a hook that waits."""
+    prior = getattr(_PATIENT, "on", False)
+    _PATIENT.on = True
     try:
         yield
     finally:
-        _READ_DEADLINE = prior
+        _PATIENT.on = prior
+
+@contextlib.contextmanager
+def shared_deadline(seconds):
+    """Give every `sh()` call made in this block one shared time budget (seconds). `seconds=None` sets none. The block asks for
+    no start rule until it sets one, so a cleanup's own budget inside a read's block is never refused a start."""
+    global _READ_DEADLINE, _START_NEEDS
+    prior = _READ_DEADLINE, _START_NEEDS
+    _READ_DEADLINE, _START_NEEDS = (time.monotonic() + seconds) if seconds is not None else None, 0
+    try:
+        yield
+    finally:
+        _READ_DEADLINE, _START_NEEDS = prior
+
+def deadline_left():
+    """Seconds left of the deadline of the running block, or None outside one."""
+    return None if _READ_DEADLINE is None else _READ_DEADLINE - time.monotonic()
+
+class NotStarted(subprocess.TimeoutExpired):
+    """A read that start_rule did not let start. `timeout` is the seconds it needed."""
+
+    not_started = True
+
+@contextlib.contextmanager
+def start_rule(needs):
+    """Inside a shared_deadline block, no read starts with less than `needs` seconds of the deadline left: it raises NotStarted."""
+    global _START_NEEDS
+    prior, _START_NEEDS = _START_NEEDS, needs
+    try:
+        yield
+    finally:
+        _START_NEEDS = prior
+
+def check_start():
+    left = deadline_left()
+    if _START_NEEDS and left is not None and left < _START_NEEDS:
+        raise NotStarted("a read", _START_NEEDS)
+
+@contextlib.contextmanager
+def noting_hung(sink):
+    """Each read of this block that a hang stop ends is appended to the list `sink`, wherever its error is caught later, so a
+    caller can tell a hung read from another unknown one. None notes nothing."""
+    if sink is None:
+        yield
+        return
+    _HUNG_SINKS.append(sink)
+    try:
+        yield
+    finally:
+        _HUNG_SINKS.pop()
+
+def noting_hung_reads(read):
+    """`read` with a keyword `hung`: a list that takes each of its reads that a hang stop ends (noting_hung). The answer
+    stays the same, so a hook that reads several records can end its group on the first hang."""
+    @functools.wraps(read)
+    def noted(*args, hung=None, **kwargs):
+        with noting_hung(hung):
+            return read(*args, **kwargs)
+    return noted
+
+def note_hung(cause):
+    for sink in _HUNG_SINKS:
+        sink.append(cause)
 
 UNATTENDED_GIT = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 
@@ -524,15 +599,28 @@ def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, ra
     if hang:
         return sh_until_hang(args, cwd, env, hang, stderr)
     kw = {"tree": True} if tree else {}
-    limits = [t for t in (SH_TIMEOUT, timeout) if t is not None]
-    timeout = max(0.05, _READ_DEADLINE - time.monotonic()) if _READ_DEADLINE is not None else min(limits) if limits else None
+    window = None
+    if _READ_DEADLINE is not None:
+        check_start()
+        timeout = max(0.05, deadline_left())
+    elif timeout is None and _HOOK:
+        window = hook_window()
+    bound = {"timeout": timeout} if window is None else {"hang": window}
+
+    def run(**how):
+        try:
+            return _nowindow.run(args, cwd=cwd, input=input, env=env, **how, **bound, **kw)
+        except subprocess.TimeoutExpired as e:
+            if window is not None:
+                note_hung(e)
+            raise
     if live_stderr:  # the child's stderr goes straight to ours; only its stdout is read
-        r = _nowindow.run(args, cwd=cwd, input=input, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=timeout, **kw)
+        r = run(stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
         return r.returncode, r.stdout.strip()
     if raw:  # the child's stdout as bytes, untouched: for a compare that must be byte for byte
-        r = _nowindow.run(args, cwd=cwd, input=input, env=env, capture_output=True, timeout=timeout, **kw)
+        r = run(capture_output=True)
         return r.returncode, r.stdout
-    r =_nowindow.run(args, cwd=cwd, input=input, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **kw)
+    r = run(capture_output=True, text=True, encoding="utf-8", errors="replace")
     if stdout_only and r.returncode == 0:
         return 0, r.stdout.strip()
     return r.returncode, (r.stdout + r.stderr).strip()
@@ -573,13 +661,24 @@ def branch_refspec(branch):
 def ancestry(cwd, tip, base):
     """(answer, cause): `ancestor`'s answer with the cause of a None, for a text that names it. The one home is hooks/git_reads.branch_ancestry."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.branch_ancestry(cwd, base, tip, hang=_nowindow.hang_seconds_default())
+    check_start()
+    answer, cause = git_reads.branch_ancestry(cwd, base, tip, hang=ancestry_window())
+    if answer is None and _HOOK and cause.startswith(("timed out after", "stopped on a hang")):
+        note_hung(cause)
+    return answer, cause
+
+def ancestry_window():
+    """The `hang=` of an ancestry read: the hook's silence window inside a hook, else the default stop."""
+    return hook_window() if _HOOK else _nowindow.hang_seconds_default()
 
 def ancestor(cwd, tip, base):
     """True when `tip` is reachable from `base`, False when it is not, None when git could not tell. A shallow clone
     that cut the history reads None, never False. The one home is hooks/git_reads.branch_is_ancestor."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.branch_is_ancestor(cwd, base, tip, hang=_nowindow.hang_seconds_default())
+    if _HUNG_SINKS:  # ancestry keeps the cause, which names a hang
+        return ancestry(cwd, tip, base)[0]
+    check_start()
+    return git_reads.branch_is_ancestor(cwd, base, tip, hang=ancestry_window())
 
 RULE_FILES = ("claude.md", ".claude/claude.md")  # lower case: the match ignores case. Plus each file under RULE_PREFIX (decision claude-md-change-is-flagged)
 RULE_PREFIX = "output-styles/"
@@ -1057,8 +1156,8 @@ def refuse_dropped_lane(wt, base_ref, sha, unknown_ok=""):
 # ------------------------------------------------------------------ the flow
 
 def host_default_branch(root):
-    # time.sleep is looked up at call time, so a test's patch of it holds. No retry inside `shared_deadline`, as in Host.gh.
-    c, out, n = retry_net(lambda: sh(["gh", "api", "repos/{owner}/{repo}", "-X", "GET"], cwd=root, stdout_only=True), lambda s: time.sleep(s), NET_RETRIES if _READ_DEADLINE is None else 0, "`gh api repos`")
+    # time.sleep is looked up at call time, so a test's patch of it holds. No retry where no_retry says so, as in Host.gh.
+    c, out, n = retry_net(lambda: sh(["gh", "api", "repos/{owner}/{repo}", "-X", "GET"], cwd=root, stdout_only=True), lambda s: time.sleep(s), 0 if no_retry() else NET_RETRIES, "`gh api repos`")
     if is_net(c, out):
         raise NetStop(f"network error from `gh api repos`, still failing after {n} retries. Run again.\n{out}")
     try:

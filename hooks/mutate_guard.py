@@ -2384,10 +2384,6 @@ MUTATIONS = [
      '    index = resolve_command(tokens)\n    if index is None or basename(tokens[index]) not in ("gh", "gh.exe"):\n        return None\n    rest, root, group = tokens[index + 1:], [], []',
      '    index = next((i for i, t in enumerate(tokens) if basename(t) in ("gh", "gh.exe")), None)\n    if index is None:\n        return None\n    rest, root, group = tokens[index + 1:], [], []',
      "guard", 'merge-checks: the words of a merge in an echo are no merge'),
-    ("merge-checks: the read has no time limit",
-     '            module.SH_TIMEOUT = MERGE_READ_TIMEOUT',
-     '            module.SH_TIMEOUT = None', "guard",
-     'merge-checks: a gh slower than the guard waits is unknown'),
     ("bare-merge: a stamp with a merge block reads as not using the merge tool",
      '"merge" in config', 'False', "guard",
      'bare-merge: gh pr merge in a repo with a merge block denies'),
@@ -5972,6 +5968,9 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         os.makedirs(os.path.join(root, "lint"), exist_ok=True)
         shutil.copy(os.path.join(HERE, "..", "lint", "_transcript.py"), os.path.join(root, "lint"))
         tracked_tree.copy_tracked(root, "actions/ci-done-comment", root=os.path.dirname(HERE))
+        # The Stop's lsof read stops on silence, and the check that sees silence is bin/verdict beside the hooks folder.
+        os.makedirs(os.path.join(root, "bin"), exist_ok=True)
+        shutil.copy(os.path.join(HERE, "..", "bin", "verdict"), os.path.join(root, "bin"))
         copy_path = os.path.join(tree, "stall_watch.py")
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
