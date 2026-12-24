@@ -1,0 +1,12 @@
+{
+ "id": "batch-runner-removal-child-findings",
+ "title": "Findings left after the batch runner left the child repos",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T18:28:33-06:00",
+ "why": "Stale text and two false reads stay in child repos.",
+ "note": "Relayed by lane local_197ccf93, unchecked. (1) home and degen CLAUDE.md say a PR merges on green CI but their CI is dispatch only; home's CI line still says only a revert merges onto red main. (2) standing-merge-grant and session-tiers still hold degen and home 'until a setup PR' though both have requiredChecks none. (3) check_debt_retire prints UNKNOWN with exit 0 (mailaudit). (4) q_max D-762 still says work reaches main by an integration branch; its smoke trigger misses src/services/modelClient.ts, src/utils/modelRequest.ts, resilience.ts, package.json. (5) home's main checkout cannot fast-forward: untracked records/rollback/unifi-site-id-2026-11-15/ is in the way. (6) ci-wait main-run line read claude-settings PRs with the same number as a child PR, twice. PR 5562 (leftovers) waits on PR 5451.",
+ "source": "Message from local_197ccf93-9cc2-4212-b7af-4f1d37d3844c to triage, 18:28 CST Dec 23."
+}
