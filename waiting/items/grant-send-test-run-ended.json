@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-24T08:26:58-06:00",
+  "context": "Goal: a busy Mac sends queued test runs to CI by itself, with no words a session must remember.\nProblem (rule): your grant to send a waiting test run to CI still tells a session to wait on the Mac for a red run, the queue now sends that run to CI itself, and the grant is your typed text.\nBased on (read): the grant says it ends when the compile queue does this by itself, and keeps a red run on the Mac (.claude/CLAUDE.md:45).\nBased on (read): the queue now prints that a red run does not run here and to push it (hooks/compile_queue.py:1595).\nDeparts from: the grant bullet in .claude/CLAUDE.md on main \u2014 the bullet goes, and the load brake record says what the queue does now.\nWaiting on: nothing stopped; the memory session edits the two records on your pick.",
+  "home": "step compile-queue-wait-says-push",
+  "id": "grant-send-test-run-ended",
+  "kind": "decision",
+  "n": 1337,
+  "options": [
+    {
+      "gain": "The rule has one home, the words the queue prints.",
+      "how": "The session deletes the grant bullet and the load brake record says what the queue does now.",
+      "id": "remove",
+      "key": "a",
+      "label": "Remove the grant",
+      "lose": "Your grant\u2019s wording leaves the file, and only git history keeps it."
+    },
+    {
+      "gain": "Sessions still read those three cases at session start.",
+      "how": "The bullet stays and names only what stays on the Mac: a mutant, a build, a Mac-only test.",
+      "id": "trim",
+      "key": "b",
+      "label": "Trim it",
+      "lose": "A second home for the rule can go stale again."
+    },
+    {
+      "gain": "Your typed text is not edited.",
+      "how": "Nothing is edited.",
+      "id": "keep",
+      "key": "c",
+      "label": "Leave it",
+      "lose": "A session may wait on the Mac for a red run that the queue refuses."
+    }
+  ],
+  "owner": "local_9e33becf-4e29-4348-888a-7b9b0a72b339",
+  "port": false,
+  "rank": 12,
+  "rankWhy": "A rule text and the code disagree.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Ended test-run grant",
+  "shown": [
+    {
+      "id": "remove",
+      "key": "a",
+      "label": "Remove the grant"
+    },
+    {
+      "id": "trim",
+      "key": "b",
+      "label": "Trim it"
+    },
+    {
+      "id": "keep",
+      "key": "c",
+      "label": "Leave it"
+    }
+  ],
+  "status": "open",
+  "title": "Remove your grant to send a waiting test run to CI, now that the queue does it?",
+  "why": "The grant names its own end, and the queue prints the remedy when it is needed."
+}
