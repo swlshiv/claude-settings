@@ -201,18 +201,17 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
                        and a grep of it pass. Judged last, after every other family, so a call another rule refuses keeps
                        that rule's id. Text: hooks/guard_merge.py (BARE_CALL_REASON). (merge-bare-call)
-  merge-confirm-repo   deny. In a cloud session, a merge-tool call with --confirm whose checkout (the -C or
+  merge-confirm-repo   deny. In a cloud session, a merge-tool call with --confirm or --ready whose checkout (the -C or
                        --repo-dir value as the merge tool's own parser reads it, else the `cd X &&` directory, else
-                       the working directory) has a repo (`git_reads.github_repo`) that no cs-repo tag of the
-                       session's own newest get_session record names (`repo_tag_names`), or when a
-                       set_session_tags follows that record. No record, an unreadable checkout or unparseable
-                       flags is a refusal. --lane-lint is not judged. A local session is not judged here, and the
-                       merge tool reads no merge role for it. (merge-confirm-repo)
+                       the working directory) proves neither arm: its branch is a lane branch of the lane's step in
+                       a repo of the owner's (outside claude-settings, also the pull request's own head branch), or
+                       the session holds a live hat lease on its origin. No tag is read. An unreadable checkout or
+                       unparseable flags is a refusal. --lane-lint is not judged, nor is a local session.
+                       (merge-confirm-repo)
   roadmap-one-writer   deny. A `git push`, also one inside `bash -c`, `sh -c` or `eval`, whose destination is
                        the checkout's record branch (lint/layout.py record_branch) or `roadmap`, except a
-                       dry run, unless the session's own get_session record (read
-                       from the transcript) shows the tag cs-build:triage with no set_session_tags after
-                       it. No record, no transcript or no env id is a refusal. An override lifts it.
+                       dry run, unless the session holds the triage lease, or pushes its own lane's handoff file
+                       from that lane's branch. No tag is read. An override lifts it.
   trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from every session. It reads
                        no tag, transcript or env id. An override lifts it.
   lane-closes-after-records

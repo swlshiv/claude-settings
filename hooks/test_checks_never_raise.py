@@ -336,12 +336,13 @@ def tokens_of(text):
 
 LANE_START_REPO_TAGS = ("cs-repo:swlshiv/claude-settings", "cs-repo:o/r")
 LANE_START_URL = "https://github.com/swlshiv/claude-settings"
+LANE_START_BRIEF = "Lane brief: fuzz-step. Topic: fuzz.\n"
 
 
 def lane_start_hits_for(rng, text, env):
     """The hits lane_start_hits returns for a drawn lane start: a list of (rule, reason, matched) strings, one per broken
-    rule, in judge order. Nine draws in ten are a create_session with the lane tag and drawn fields, so most lists hold
-    rules; the rest are a call with no lane tag and hold none, which refuse_lane_start must pass through."""
+    rule, in judge order. Nine draws in ten are a create_session with a Lane brief line and drawn fields, so most lists
+    hold rules; the rest are a call with no brief line and hold none, which refuse_lane_start must pass through."""
     if rng.random() < 0.1:
         return guard.lane_start_hits(guard.CREATE_SESSION_TOOL, {"tags": [text], "prompt": text}, env.cwd, env.transcript)
     tags = ["cs-build:lane", rng.choice(LANE_START_REPO_TAGS + (text,))]
@@ -350,7 +351,8 @@ def lane_start_hits_for(rng, text, env):
     tool_input = {
         "tags": tags,
         "effort": rng.choice((guard.LANE_EFFORT, "high", text)),
-        "prompt": rng.choice(("Grant: fuzz owner words, 13:19 CST Nov 10\n" + text, text, "/effort medium")),
+        "prompt": rng.choice(("Grant: fuzz owner words, 13:19 CST Nov 10\n" + LANE_START_BRIEF + text,
+                              "Lane brief: " + text, "/effort medium\n" + LANE_START_BRIEF)),
         "title": rng.choice(("Lane fuzz-step: do it", text)),
         "model": rng.choice(("sonnet", "haiku", text)),
         "source_url": rng.choice((LANE_START_URL, None, text)),
