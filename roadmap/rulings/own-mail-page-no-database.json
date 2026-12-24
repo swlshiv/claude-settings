@@ -1,0 +1,11 @@
+{
+ "id": "own-mail-page-no-database",
+ "at": "2026-12-24T15:11:00-06:00",
+ "title": "No database for mail or the page",
+ "ruling": "Owner, saved on the waiting page at 15:11 CST Dec 24, card 1114, as a comment with no option picked: The new page and the session mail use no database: free Cloudflare serves the page, and git holds the page data and mail.",
+ "quote": "i think this is already decided isn't it? i told the git messaging and artifacts off cloud waiting page about this i remember neon and rendre were dropped and it was free cloudflare or maybe git",
+ "source": "answers/store-for-mail-and-page on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "page-moves-off-artifacts"
+}

@@ -1,0 +1,12 @@
+{
+ "id": "packaged-app-warning-shared",
+ "title": "Share the store-style Windows app warning with every Windows PC",
+ "status": "todo",
+ "phase": "now",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T16:06:39-06:00",
+ "why": "Card 1040 waits on the owner: the warning lives on one PC only.",
+ "note": "Plan of Dec 11: roadmap commit 0d268a262d, waiting/items/packaged-app-rule-wide.json. One line of it failed a test (docs/decisions/install-sh-stays-off-windows.md, the HKCU Environment probe).",
+ "source": "card 1040"
+}

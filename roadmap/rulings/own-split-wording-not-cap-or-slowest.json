@@ -1,0 +1,11 @@
+{
+ "id": "own-split-wording-not-cap-or-slowest",
+ "at": "2026-12-24T15:11:00-06:00",
+ "title": "Neither time limit nor slowest",
+ "ruling": "Owner, saved on the waiting page at 15:11 CST Dec 24, card 1294, as a comment with no option picked: The test rules word the split of a check job with neither \"time limit\" nor \"slowest\".",
+ "quote": "neither time limit nor slowest are appropriate words, both are wrong",
+ "source": "answers/test-record-slowest-job-wording on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "ci-hygiene-sharding-guidance"
+}

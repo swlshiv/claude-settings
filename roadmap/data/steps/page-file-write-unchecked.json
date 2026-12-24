@@ -1,0 +1,12 @@
+{
+ "id": "page-file-write-unchecked",
+ "title": "The page-write checks do not see the file-based write tool",
+ "status": "todo",
+ "phase": "now",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T16:06:39-06:00",
+ "why": "The hook matcher names db_write, db_str_replace and db_delete, not db_write_files, so a page write from files skips every page check.",
+ "note": "Found by triage Dec 24 reading settings.json; no write was sent that way.",
+ "source": "settings.json PreToolUse matcher"
+}

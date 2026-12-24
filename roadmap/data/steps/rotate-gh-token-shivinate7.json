@@ -5,8 +5,8 @@
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-22T11:22:57-06:00",
+ "updatedAt": "2026-12-24T16:06:39-06:00",
  "why": "A failing hook test printed the whole environment, a live gh OAuth token of shivinate7 included, into local logs and a builder agent's transcript (lane hang-helper's report, 11:22 CST Dec 22; not checked by triage).",
- "note": "The owner's act: revoke GitHub CLI and sign in again. The lane says the public CI log holds no token-shaped string, and it is fixing the test.",
+ "note": "The owner's act: revoke GitHub CLI and sign in again. The lane says the public CI log holds no token-shaped string, and it is fixing the test. From card 1262 (closed Dec 24): Note on rotate-gh-token-shivinate7 that it waits on gh-token-out-of-process-arguments, and put the task back on the page when the fix is on stable.",
  "source": "Lane hang-helper session message to triage, 11:22 CST Dec 22."
 }

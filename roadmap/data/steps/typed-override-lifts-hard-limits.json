@@ -1,0 +1,12 @@
+{
+ "id": "typed-override-lifts-hard-limits",
+ "title": "The owner's typed override lifts the never-lifted hard limits",
+ "status": "todo",
+ "phase": "now",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T16:06:39-06:00",
+ "why": "The owner approved it (ruling own-typed-override-lifts-hard-limits); docs/decisions/owner-override.md \"Outside every override\" still holds on main.",
+ "note": "Not built. The ruling says the grants-list lane does not write the change, so who builds it is the owner's own act.",
+ "source": "mail c748b1f2ffe0; card 1288"
+}

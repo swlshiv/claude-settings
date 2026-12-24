@@ -1,0 +1,11 @@
+{
+ "id": "own-close-lane-start-quote-check",
+ "at": "2026-12-24T15:11:00-06:00",
+ "title": "No quote check on lane starts",
+ "ruling": "Owner, saved on the waiting page at 15:11 CST Dec 24, card 1134, as a comment with no option picked: Close the question: no check of quoted owner words is added to lane starts.",
+ "quote": "so close the question then?",
+ "source": "answers/relay-guard-lane-start on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "messaging-via-git-goes-to-the-ro"
+}

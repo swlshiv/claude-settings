@@ -1,11 +1,11 @@
 {
  "title": "Whether a comment-only lint check change still needs a Red-run line",
- "status": "todo",
+ "status": "dropped",
  "phase": "now",
  "blockedBy": [],
  "repo": "swlshiv/claude-settings",
- "updatedAt": "2026-12-22T18:42:46-06:00",
+ "updatedAt": "2026-12-24T16:06:48-06:00",
  "why": "Open owner question from lane judged-by-main-plan.",
- "note": "Waits on page card 1266. Its first home step was already done.",
+ "note": "Waits on page card 1266. Its first home step was already done. From card 1266 (closed Dec 24): Close step comment-only-lint-check-red-run-line: main stays as it is.",
  "source": "triage, re-homing an open page card"
 }

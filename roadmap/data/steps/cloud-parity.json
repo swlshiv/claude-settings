@@ -6,7 +6,7 @@
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
  "why": "Owner, 00:09 CST Dec 23: test a cloud lane and fix the known gaps at once.",
- "note": "Lane local_874fd1dc plans the builds. Points at steps cloud-cpu-gating-measure, cloud-heavy-check-brake, cloud-bin-on-path, cloud-branch-delete, cloud-snapshot-age-check, cloud-mod-bands-missing, lane-lint-cloud-time-limit, cloud-precompact-handoff-stale, gh-write-cloud-no-pr-route, and debts lane-ready-mark-mcp-cloud and cloud-enqueue-no-clash-read. Also: explore the simulator in cloud (ruling own-cloud-simulator-explore). Dec 24 12:11: holder is cloud/session_01MVD32MiZq6ovXGprsvw6Cb, replacing 01CTP6d5NntYVq8bmFdo6BZ5. It withdrew card 1336.",
+ "note": "Lane local_874fd1dc plans the builds. Points at steps cloud-cpu-gating-measure, cloud-heavy-check-brake, cloud-bin-on-path, cloud-branch-delete, cloud-snapshot-age-check, cloud-mod-bands-missing, lane-lint-cloud-time-limit, cloud-precompact-handoff-stale, gh-write-cloud-no-pr-route, and debts lane-ready-mark-mcp-cloud and cloud-enqueue-no-clash-read. Also: explore the simulator in cloud (ruling own-cloud-simulator-explore). Dec 24 12:11: holder is cloud/session_01MVD32MiZq6ovXGprsvw6Cb, replacing 01CTP6d5NntYVq8bmFdo6BZ5. It withdrew card 1336. From card 1281 (closed Dec 24): Cloud parity lane: in a cloud session, check each plugin in settings.json enabledPlugins; add the install of any missing one to cloud-setup.sh and update the debt line.",
  "source": "Message from the Cloud Setup session (local_874fd1dc), Dec 23.",
- "updatedAt": "2026-12-24T12:12:26-06:00"
+ "updatedAt": "2026-12-24T16:06:39-06:00"
 }
