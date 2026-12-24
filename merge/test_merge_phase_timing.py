@@ -3,10 +3,11 @@
 
 Run: python3 merge/test_merge_phase_timing.py
 merge.timed_phase(name) prints `merge: phase <name>: start`, then `merge: phase <name>: done in <N> s` on a normal exit. When the
-block raises, it prints `merge: phase <name>: stopped after <N> s` and re-raises. confirm wraps five phases in this order: lock,
-main-run, head-checks, prove, merge-call. No debt-check phase: ruling R2 (owner, 14:07 CST Nov 10) moved the Retire run into CI.
-The after-merge steps are phases too, in this order: after-merge-lock (the wait only, not the steps under the lock), install (afterMerge),
-branch-delete, prose-judge, where-else, pace, safe-sweep. A step that does not run prints no line.
+block raises, it prints `merge: phase <name>: stopped after <N> s` and re-raises. confirm wraps these phases in this order: lock,
+main-run, open-head, head-checks, record-claim (a run that pushes a claim), prove, merge-call. No debt-check phase: ruling R2 (owner, 14:07 CST Nov 10) moved the Retire run into CI.
+The after-merge steps are phases too, in this order: after-merge-lock (the wait only, not the steps under the lock), local-base,
+install (afterMerge), branch-delete, prose-judge, where-else, pace, safe-sweep. A step that does not run prints no line.
+The most lines a run prints: 30 (a PUT run that claims and merges in one run, 15 phases), 18 for a queue-merged pull request (9), 12 for an enqueue (6).
 Cases 1 and 2 drive the helper with a fake clock (merge.time.time), so no case sleeps. Cases 3 and 4 run merge.main through the
 scripted host of merge/test_merge.py: the Env fixture and its model guard come from there, a case extends it, and nothing is copied.
 Importing test_merge runs none of its cases.
@@ -23,8 +24,8 @@ import test_merge as tm  # noqa: E402  the Env fixture, the scripted host and th
 import sweep  # noqa: E402  janitor/sweep.py, on the path test_merge sets
 import agent_end_reap  # noqa: E402  janitor/agent_end_reap.py, on the same path: its _log_lock is the after-merge lock
 
-PHASES = ("lock", "main-run", "head-checks", "prove", "merge-call")  # the five phases confirm wraps, in the order it runs them
-AFTER_PHASES = ("after-merge-lock", "install", "branch-delete", "prose-judge", "where-else", "pace", "safe-sweep")  # once the merge landed
+PHASES = ("lock", "main-run", "open-head", "head-checks", "prove", "merge-call")  # the phases of a confirm with nothing to claim, in the order it runs them
+AFTER_PHASES = ("after-merge-lock", "local-base", "install", "branch-delete", "prose-judge", "where-else", "pace", "safe-sweep")  # once the merge landed
 PHASE_LINE = re.compile(r"merge: phase ([a-z-]+): (?:(start)|done in (\d+) s|stopped after (\d+) s)")
 
 
@@ -180,20 +181,22 @@ NOT_PHASES = {
     "times itself: its wait is the after-merge-lock phase inside it, which ConfirmPhases pins": ("after_merge_lock",),
     "the draft step, which never merges and prints the lines of its own ready checks": ("_m.draft_step", "draft_refusal"),
 }
-# Calls that do read or write outside the process and have no phase today: decision merge-phase-timing names none for them. Known gap, not a ruling.
+# Calls that do read or write outside the process and have no phase. Each reason says why the time cannot matter or cannot be told apart; "unmeasured" marks
+# a time no run has measured. A call that is in neither table turns the case below red.
 UNTIMED = {
-    "a read of the pull request or of the host's cache before or between phases": (
-        "host.pr", "host.queue_rule", "_m.queue_merged", "_m.relayed_head_holds",
-        "host.cited_run"),
-    "a git read or write of the clone, before the claim or around the merge call": (
-        "_m.git", "_m.open_worktree", "_m.add_worktree", "_m.drop_worktree", "_m.head_config_refusal", "_m.head_under_claims", "_m.undo_check",
-        "_m.refuse_dropped_lane", "_m.holds_base", "_m.section_clash", "_m.base_stamp_config", "_m.own_claim", "_m.head_claim", "_m.claim_under_head",
-        "_m.refuse_bad_pr", "_m.fetch_branch_heads"),
-    "the claim and its push (the silent-undo scan above prints its own lines)": (
-        "_m.do_claim", "_m.commit_claim", "_m.push_branch", "_m.wait_claimed_head", "wait", "_m.extend_lock", "lock.release"),
-    "a short after-merge write or read": (
-        "_m.cancel_replaced_runs", "_m.sync_type_labels", "ff_main", "_m.give_back_pr_lease", "_m.prose_judge_plan", "_m.where_else_plan",
-        "_m.close_members_landed", "save_judge_flags"),
+    "one request, or one fetch of one branch, bounded by that request: a slow one has no other remedy than the network's": (
+        "host.pr", "host.queue_rule", "_m.queue_merged", "_m.relayed_head_holds"),
+    "the silent-undo scan prints its own lines, and the cited run is read inside it": ("_m.undo_check", "host.cited_run"),
+    "local git or stamp reads and writes of the clone, no network: short beside a phase": (
+        "_m.head_config_refusal", "_m.head_under_claims", "_m.refuse_dropped_lane", "_m.holds_base", "_m.section_clash",
+        "_m.base_stamp_config", "_m.own_claim", "_m.head_claim", "_m.claim_under_head", "_m.refuse_bad_pr", "_m.drop_worktree",
+        "_m.prose_judge_plan", "_m.where_else_plan"),
+    "git by hand: local, except the two fetches of a queue-merged pull request, whose time is unmeasured": ("_m.git",),
+    "the fetch of every branch head before an enqueue: one fetch, time unmeasured": ("_m.fetch_branch_heads",),
+    "runs on each default-branch confirm to learn whether there is a claim, so a phase would print on a run that claims nothing; time unmeasured": ("_m.do_claim",),
+    "one write of the merge lock": ("_m.extend_lock", "lock.release"),
+    "a few requests after the merge landed, each failure printing its own line: time unmeasured": (
+        "_m.cancel_replaced_runs", "_m.sync_type_labels", "_m.give_back_pr_lease", "save_judge_flags", "_m.close_members_landed"),
 }
 
 
@@ -282,10 +285,12 @@ class ConfirmPhases(tm.Env):
     """A scripted confirm run through merge.main, on the fixture's FakeHost. leave_no_pending_record leaves the lane nothing to claim, so the
     one run reaches merge-call. A run with a claim to push stops after prove and merges on a second run: that run is not a one-run case."""
 
-    def set_steps(self, install=True, delete=True, judges=True):
+    def set_steps(self, install=True, delete=True, judges=True, claim=False):
         """Choose which after-merge steps run: the base's afterMerge and deleteBranch, and whether the two judges have a plan. The judges'
         runs and the pace reader are stubs."""
         cfg = dict(tm.CONFIG, merge=dict(tm.CONFIG["merge"], afterMerge=["exit 0"] if install else [], deleteBranch=delete))
+        if claim:  # feat keeps its pending record, and with no required check the run claims, pushes and merges in one go
+            cfg["merge"]["requiredChecks"] = "none"
         tm.put_base_config(self, tm.json.dumps(cfg))
         plan = "plan" if judges else None
         for name, value in (("prose_judge_plan", plan), ("where_else_plan", plan), ("prose_judge_run", []), ("where_else_run", []),
@@ -293,7 +298,8 @@ class ConfirmPhases(tm.Env):
             patch = unittest.mock.patch.object(merge, name, return_value=value)
             patch.start()
             self.addCleanup(patch.stop)
-        self.leave_no_pending_record()
+        if not claim:
+            self.leave_no_pending_record()
 
     def test_a_successful_run_prints_each_phase_start_then_done_in_order(self):
         self.set_steps()
@@ -304,15 +310,45 @@ class ConfirmPhases(tm.Env):
         self.assertEqual(phase_pairs(out), [(p, k) for p in PHASES + AFTER_PHASES for k in ("start", "done")],
                          "the phase lines of a successful run are not each phase's start then done, in confirm's order, and no others")
 
-    def stopped_in(self, name, target, attribute, fault):
-        """Run a confirm in which `target.attribute` is `fault`, which raises Stopped inside the after-merge step `name`."""
-        self.set_steps()
+    def stopped_in(self, name, target, attribute, fault, merged=True, **steps):
+        """Run a confirm in which `target.attribute` is `fault`, which raises Stopped inside the step `name`. `merged`: the step comes after the merge."""
+        self.set_steps(**steps)
         out = io.StringIO()
         with unittest.mock.patch.object(target, attribute, fault), self.assertRaises(Stopped):
             self.run_merge_once("7", "--confirm", stdout=out)
-        self.assertTrue(getattr(self.host, "merged", False), out.getvalue())  # scope first: the fault came after the merge
+        self.assertEqual(bool(getattr(self.host, "merged", False)), merged, out.getvalue())  # scope first: the fault came on the expected side of the merge
         self.assertEqual(phase_pairs(out.getvalue())[-2:], [(name, "start"), (name, "stopped")],
                          f"a fault inside the {name} step did not leave that phase's start and stopped lines as the last two")
+
+    def test_a_run_that_claims_and_merges_prints_the_most_lines_a_run_can_print(self):
+        self.set_steps(claim=True)
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(rc, 0, out)  # scope first: one run claimed and merged
+        self.assertTrue(getattr(self.host, "merged", False), out)
+        self.assertRegex(out, r"merge: Record-claim: .* pushed to feat")
+        ran = ("lock", "main-run", "open-head", "head-checks", "record-claim", "prove", "merge-call") + AFTER_PHASES
+        self.assertEqual(phase_pairs(out), [(p, k) for p in ran for k in ("start", "done")],
+                         "a one-run claim and merge does not print each step's start then done, record-claim between head-checks and prove")
+        self.assertEqual(len(phase_pairs(out)), 30, out)
+
+    def test_a_fault_in_the_head_worktree_prints_its_stopped_line(self):
+        self.stopped_in("open-head", merge, "add_worktree", unittest.mock.Mock(side_effect=Stopped()), merged=False)
+
+    def test_a_fault_in_the_claim_push_prints_its_stopped_line(self):
+        self.stopped_in("record-claim", merge, "push_branch", unittest.mock.Mock(side_effect=Stopped()), merged=False, claim=True)
+
+    def test_a_fault_in_the_local_base_move_prints_its_stopped_line(self):
+        self.stopped_in("local-base", merge._al, "ff_main", unittest.mock.Mock(side_effect=Stopped()))
+
+    def test_a_pull_request_the_queue_merged_prints_open_head_then_each_after_merge_step(self):
+        self.set_steps()
+        self.land_queue_merge(after="exit 0")  # its own base config: afterMerge is `exit 0` and no branch delete
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(rc, 0, out)  # scope first: the after-merge steps ran and passed
+        self.assertIn("the merge queue merged #7", out)
+        ran = ("open-head",) + tuple(p for p in AFTER_PHASES if p != "branch-delete")
+        self.assertEqual(phase_pairs(out), [(p, k) for p in ran for k in ("start", "done")],
+                         "a queue-merged pull request's phase lines are not open-head and then the after-merge steps")
 
     def test_a_fault_in_the_after_merge_lock_wait_prints_its_stopped_line(self):
         real = agent_end_reap._log_lock
@@ -354,7 +390,7 @@ class ConfirmPhases(tm.Env):
         self.assertIn("a check is red: checks: fail", out)
         self.assertFalse(getattr(self.host, "merged", False), out)
         self.assertEqual(phase_pairs(out), [("lock", "start"), ("lock", "done"), ("main-run", "start"), ("main-run", "done"),
-                                            ("head-checks", "start"), ("head-checks", "stopped")],
+                                            ("open-head", "start"), ("open-head", "done"), ("head-checks", "start"), ("head-checks", "stopped")],
                          "a refused head's phase lines do not end at head-checks stopped, with no prove or merge-call line")
 
     def test_a_step_that_does_not_run_prints_no_line_and_the_run_costs_no_thread_or_file(self):
@@ -369,7 +405,7 @@ class ConfirmPhases(tm.Env):
         self.assertEqual(new_threads, [], "the run left a thread alive that was not alive before it")
         self.assertEqual(os.listdir(tmp_root), [], "the run left a file in its temp root")
         self.assertEqual(tm.sh(self.co, "git", "status", "--porcelain", "--untracked-files=all"), "", "the run left a file in its clone")
-        ran = PHASES + ("after-merge-lock", "pace", "safe-sweep")
+        ran = PHASES + ("after-merge-lock", "local-base", "pace", "safe-sweep")
         self.assertEqual(phase_pairs(out), [(p, k) for p in ran for k in ("start", "done")],
                          "with no afterMerge, no branch delete and no judge plan, the phase lines are not those of the steps that ran")
 
@@ -429,8 +465,8 @@ class QueueConfirmPhases(tm.Env):
     def test_a_queue_run_prints_the_same_phase_lines_in_the_same_order(self):
         rc, out, _by, _none = self.run_queue_confirm()
         self.assertEqual(rc, 0, out)  # scope first: the run enqueued
-        self.assertEqual(phase_pairs(out), [(p, k) for p in ("main-run", "head-checks", "prove", "enqueue-lock") for k in ("start", "done")],
-                         "a queue run's phase lines are not main-run, head-checks, prove, enqueue-lock, each a start then a done, and no others")
+        self.assertEqual(phase_pairs(out), [(p, k) for p in ("main-run", "open-head", "head-checks", "prove", "enqueue-lock") for k in ("start", "done")],
+                         "a queue run's phase lines are not main-run, open-head, head-checks, prove, enqueue-lock, each a start then a done, and no others")
 
 
 if __name__ == "__main__":
