@@ -304,7 +304,7 @@ Mechanics that carry out the rulings above. They are not owner rulings.
   - A standing lease has no expiry, so a held lease does not show that its holder still runs. Read the holder with `get_session`: an ended or archived one is no active coordinator, and the owner lifts its lease. A read that cannot run is unknown.
 - **Session start** (lane L3). In a cloud session (`CLAUDE_CODE_REMOTE=true`), or in a session whose `CLAUDE_CODE_REMOTE_SESSION_ID` is set, `hooks/session_start.sh` prints one fixed line, in any working folder, git or not. The line tells the session to read its own record with `get_session`, and gives the check above.
   - The hook cannot read the role itself. `get_session` and `list_sessions` are MCP tools only, and a hook never calls the sessions API with a token.
-  - A session with neither value prints no line. A local lane with an own id needs the line, so that the load brake can read its own record (decision `machine-load-brake`, the machine-load brake).
+  - A session with neither value prints no line. A local session with an own id gets the line too, so that it learns how its session role is proved.
   - Cost: at most two env reads in the hook already running. No network, no new process, no timer, no file written. `hooks/test_session_start.py` proves the line prints once in cloud or with an own id, in a git folder or not, and never with neither.
 
 ## Why

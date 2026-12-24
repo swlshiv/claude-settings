@@ -22,19 +22,18 @@ Slice 7, the archive guard: `archive_hit` already judges a record with no `tags`
 
 ## Closed and left
 
-Closed: the tag reads of start calls. `is_lane_create_session` reads the brief marker only. `created_sessions` holds (step, repo, Topic) per start, from the brief line and `source_url`. `step_dup_hit`, `brief_hit` and `topic_hit` read no tag. `lane_repo_tag_hit` and rule `lane-repo-tag` are removed. `lane-start-settings` checks that `source_url` is present. The Stop report guard (`lint/report_guard.py`) reads no tag: a session is a lane when its checkout is on a `lane/` branch, and its parent id comes from its own `get_session` record.
+Closed: the tag reads of start calls. `is_lane_create_session` reads the brief marker only. `created_sessions` holds (step, repo, Topic) per start, from the brief line and `source_url`. `step_dup_hit`, `brief_hit` and `topic_hit` read no tag. `lane_repo_tag_hit` and rule `lane-repo-tag` are removed. `lane-start-settings` checks that `source_url` is present. The Stop report guard (`lint/report_guard.py`) reads no tag: a session is a lane when its checkout is on a `lane/` branch, and its parent id comes from its own `get_session` record. The load brake (`hooks/guard_load_brake.py`) reads no tag: it brakes agents and starts, and no lane session's own light calls.
 
 Left, still read as tags:
 - `archive_hit`: the tagged record path (`_archive_tags`, `ARCHIVE_TAGS_REASON`), which also reads an older tagged lane record of the same target.
 - `_scan` in `hooks/own_session.py`: a session's own record takes the tags of the create call that started it, when that call names its id. Sessions started before this change keep these tags in their transcripts, so both forms stay read here until this is removed.
 - `target_roster_hit` and `_sessions_seen`: the `cs-repo` tags of list and get rows, and of the sender's own record.
-- `hooks/guard_load_brake.py`: `LANE_TAG` and the consultant tag.
 - `merge --idle-lanes` and `skills/roadmap/build.py`: parked by ruling `own-live-file-park-and-stop-line`.
 - Names: the tag constants in `hooks/shared_names.py`, and the tests that pin them.
 
 ## Picks that keep what main does
 
-- The load brake's tag check runs only where a local session holds a cloud session id in its env, which is unmeasured. Measure it; if none does, delete the check. Local lanes get no new brake.
+- The load brake's tag check is deleted: no start writes the tag it read. Local lanes get no new brake.
 - A lane dropped for a bad slug still prints an unknown line.
 - An untagged lane is still listed as before.
 - The slice 7 gate is a command, with no new CI check.
