@@ -292,11 +292,14 @@ def write_store(top, branch, build):
     raise Refused("collision", "other writers landed first %d times" % PUSHES)
 
 
-def write_lines(docs, writes):
-    """One line per write of `writes`, for the Stop hooks; `docs` is the store after them."""
+def write_lines(docs, writes, held):
+    """One line per write of `writes`, for the Stop hooks; `docs` is the store after them, `held` the items before them,
+    which a deleted item takes its n from."""
     for write in writes:
         line = "%s%s %s/%s" % (shared_names.STORE_WRITE_PREFIX, write["op"], write["collection"], write["doc_id"])
-        item = docs[write["collection"]].get(write["doc_id"]) if write["collection"] == question_form.WAITING_ITEMS else None
+        item = None
+        if write["collection"] == question_form.WAITING_ITEMS:
+            item = docs[write["collection"]].get(write["doc_id"], held.get(write["doc_id"]))
         n = item.get("n") if isinstance(item, dict) else None
         yield "%s n=%s" % (line, n) if str(n).isdigit() else line
 
@@ -312,8 +315,9 @@ def batch_commit(top, branch, read_tip, writes, tip, lines):
     if changed:
         raise Refused("changed", "changed since %s: %s" % (read_tip, ", ".join(changed)))
     docs = read_docs(top, tip)
+    held = dict(docs[question_form.WAITING_ITEMS])
     new = commit(top, tip, docs, writes)
-    lines[:] = write_lines(docs, writes)
+    lines[:] = write_lines(docs, writes, held)
     return new
 
 
