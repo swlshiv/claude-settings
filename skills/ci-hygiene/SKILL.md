@@ -248,7 +248,8 @@ when a session reads a file it matches, so read the repo's rule by hand before y
     (2) Move a step off the longest job to a job with room. A move adds no setup.
     (3) Add shards. Each shard repeats the checkout and the setup. Shards past the account's
     concurrent-job limit queue, so count both first.
-    Before you add shards, read one log of the job. Compare its fixed start with its case time. Two halves
+    Before you add shards, look for one setup that many processes repeat, and build it once.
+    Then read one log of the job. Compare its fixed start with its case time. Two halves
     each pay the whole start, so a cut pays only where the cases are most of the time. Then count the
     cases that a shard would select. A suite that is one case gives an empty second shard. Example, claude-settings run
     51517345949: a Windows guard job had 25 s of start in 1222 s, so it halves well. A 1067 s suite beside it was

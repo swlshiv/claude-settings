@@ -1201,12 +1201,14 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertEqual(self.true_set(run(["hooks/compile_queue.py"], existing=["hooks/compile_queue.py"])),
                          {"checks_windows_rest", "checks_macos", "code", "guard", "shell_macos", "shoot"})
 
-    # testing/shards.py picks which cases of a sharded suite run. janitor/test_sweep.py, the merge/ shard suites and lint/test_report_guard.py
-    # import it. Named failure: an edit that drops cases sets `code` alone, so no Windows, macOS or sweep job that shards by it runs.
+    # testing/shards.py picks which cases of a sharded suite run. janitor/test_sweep.py, the merge/ shard suites, lint/test_report_guard.py
+    # and hooks/test_guard.py import it. Named failure: an edit that drops cases sets `code` alone, so no Windows, macOS, sweep or guard job
+    # that shards by it runs.
     def test_a_shard_switch_edit_turns_on_every_job_that_shards_by_it(self):
         got = run(["testing/shards.py"], existing=["testing/shards.py"])
         for reader, flags in (("janitor/test_sweep.py", ["sweep", "checks_windows_sweep", "checks_macos"]),
-                              ("merge/test_merge.py", ["checks_windows_merge"]), ("lint/test_report_guard.py", ["code", "checks_windows_rest"])):
+                              ("merge/test_merge.py", ["checks_windows_merge"]), ("lint/test_report_guard.py", ["code", "checks_windows_rest"]),
+                              ("hooks/test_guard.py", ["guard", "checks_guard"])):
             with self.subTest(reader=reader):
                 self.assertFlags(got, want_true=flags)
 

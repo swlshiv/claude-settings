@@ -141,8 +141,8 @@ if [ -n "$files" ]; then
       bin/verdict|bin/verdict.cmd|lint/test_verdict.py) on="$on $R $Z $X code " ;;
       # The fixture copy helpers: suites in every job copy the repo's modules through them.
       testing/tracked_tree.py|testing/tracked_tree.sh|testing/TrackedTree.ps1|testing/SharedRead.ps1) on="$on $ALL " ;;
-      # The shard switch: janitor/test_sweep.py, the merge/ shard suites and lint/test_report_guard.py import it.
-      testing/shards.py) on="$on $M $R $Z $X code sweep " ;;
+      # The shard switch: janitor/test_sweep.py, the merge/ shard suites, lint/test_report_guard.py and hooks/test_guard.py import it.
+      testing/shards.py) on="$on $M $R $Z $X code guard sweep " ;;
       # The test-run signing opt-out helper: suites in every job import it.
       lint/_test_git.py|lint/_test_git.sh|lint/_test_git.mjs) on="$on $ALL " ;;
       bin/ci-job) on="$on code " ;;
