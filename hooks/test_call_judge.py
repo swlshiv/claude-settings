@@ -57,6 +57,12 @@ Interface the hook must match:
   set or update whose data has non-empty `options`, and never otherwise, never on AskUserQuestion or Agent. question_form.WIDENS_KEY
   is the one home of the mark's key, "widens", and WIDENING_RULE contains it. The cases read both with load_file_module, never a
   copy, and a missing name fails its checks with a named cause, never a crash.
+- The review seam: review_page_writes(payload, judged, replies, ruled, started) is the one home of the item and reply
+  review, for a caller that is not this hook (the page's store writer). `judged` is what
+  question_form.judged_item_writes gives, `replies` the reply entries with the owner's words already in them, `ruled` the
+  reply rule's text, `started` the time.monotonic reading the call's limit counts from. It returns an object with `rule`
+  (empty or None on an allow), `reason`, `context` (the yes/no hint, else "") and `verdict` (the model's own answer, or
+  None). It prints nothing on stdout, never calls refuse() and never exits. main() takes its refusal from it.
 - settings.json: one command hook on `Agent|AskUserQuestion|ArtifactData` runs call_judge.py with a timeout
   above the longest model call (60 s). No `prompt` or `agent` hook is left on any of the three tools.
 - Past rulings (spec past-rulings): a judged AskUserQuestion or waiting-page item write also carries the decision
@@ -3949,7 +3955,99 @@ def case_yes_no_refusal_without_the_key_gets_no_hint():
     check("yes/no refusal without the key: the deny output holds no yes/no text", YES_NO_PHRASE not in r.out, detail(r))
 
 
+# The review seam (the interface above). Each case runs a small script as the hook, so the model stub, the fresh config
+# folder and the captured stdout of run_hook hold for the direct call too.
+SEAM = "review_page_writes"
+SEAM_SENTINEL = "SEAMSENTINEL-4b1e"
+SEAM_LOAD = r'''
+import contextlib, importlib.util, io, json, os, sys, time
+HOOK = %r
+sys.path.insert(0, os.path.dirname(HOOK))
+spec = importlib.util.spec_from_file_location("call_judge", HOOK)
+call_judge = importlib.util.module_from_spec(spec)
+sys.modules["call_judge"] = call_judge
+spec.loader.exec_module(call_judge)
+'''
+SEAM_DIRECT = r'''
+import override, question_form
+review = getattr(call_judge, "review_page_writes", None)
+out = {"missing": review is None}
+if review is not None:
+    payload = json.loads(sys.stdin.read())
+    cwd = payload["cwd"]
+    hit, writes = question_form.page_item_hit(payload["tool_input"], cwd, override.remote_session_id())
+    judged = question_form.judged_item_writes(writes, cwd)
+    replies = [dict(entry) for entry in question_form.reply_item_writes(writes, cwd)]
+    printed = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(printed):
+            got = review(payload, judged, replies, "A reply is as long as the comment needs." if replies else "",
+                         time.monotonic())
+        out.update(rule=got.rule or "", reason=got.reason or "", context=got.context or "")
+    except SystemExit as exc:  # guard_core.refuse exits 0: an exit here is the defect, never a pass
+        out["exited"] = str(exc.code)
+    out["printed"] = printed.getvalue()
+print(json.dumps(out))
+'''
+SEAM_REPLACED = r'''
+import types
+call_judge.review_page_writes = lambda *args, **kwargs: types.SimpleNamespace(
+    rule="question-judge", reason=%r, context="", verdict=None)
+sys.exit(call_judge.hook_main())
+'''
+
+
+def seam_script(name, body):
+    path = os.path.join(ROOT, name + ".py")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(SEAM_LOAD % HOOK + body)
+    return path
+
+
+def case_review_seam_returns_its_verdict():
+    # A caller outside the hook gets each outcome as data: no hook output, no exit, one model call.
+    direct = seam_script("seam-direct", SEAM_DIRECT)
+    reply = page_input("update", reply_update(reply_pair("P13")["reply"], "whats this mean/about"))
+    rows = (  # label, input, model answer, model fails, rule, text in the reason, text in the context
+        ("an item the judge rejects", page_input("set", good_page_item()), PAGE_FLAG, False,
+         "question-judge", "plain effect", ""),
+        ("an item whose model call fails", page_input("set", good_page_item()), ALLOW, True,
+         "question-judge", "Unvetted:", ""),
+        ("an allowed yes/no item", page_input("set", good_page_item()), '{"ok": true, "yes_no": true}', False,
+         "", "", "yes/no"),
+        ("a reply the judge rejects", reply, REPLY_FLAG, False, REPLY_RULE, "", ""),
+    )
+    for label, stdin, answer, fail, rule, reason, context in rows:
+        r = run_hook(stdin, answer=answer, model_fail=fail, hook=direct)
+        try:
+            got = json.loads(r.out)
+        except ValueError:
+            got = {}
+        if got.get("missing"):
+            check("review seam: call_judge has %s(), so the review can run outside main()" % SEAM, False,
+                  "call_judge has no %s: the item and reply review is only inside main()" % SEAM)
+            return
+        check("review seam: %s comes back as rule %r" % (label, rule),
+              got.get("rule") == rule and reason in got.get("reason", "?") and context in got.get("context", "?"),
+              "got=%r %s" % (got, detail(r)))
+        check("review seam: %s prints nothing, does not exit and makes one model call" % label,
+              got.get("printed") == "" and "exited" not in got and len(r.calls) == 1 and "\tdeny\t" not in r.log,
+              "got=%r %s" % (got, detail(r)))
+
+
+def case_review_seam_is_the_hooks_own():
+    # One home: with the function replaced, the hook refuses with its answer and asks no model itself. A copy of the
+    # review left in main() makes its own call and allows.
+    r = run_hook(page_input("set", good_page_item()), answer=ALLOW,
+                 hook=seam_script("seam-replaced", SEAM_REPLACED % SEAM_SENTINEL))
+    check("review seam: the hook refuses with what %s() returns" % SEAM,
+          r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and SEAM_SENTINEL in r.reason(),
+          "main() reviewed the item itself: " + detail(r))
+    check("review seam: the hook makes no model call beside %s()" % SEAM, len(r.calls) == 0, detail(r))
+
+
 CASES = (
+    case_review_seam_returns_its_verdict, case_review_seam_is_the_hooks_own,
     case_agent_refusal, case_builder_spawn_makes_no_model_call, case_non_string_prompt_behaves_as_main,
     case_page_item_order_refuses_a_write_order_on_the_model_call,
     case_page_item_order_clause_says_the_lane_reports_its_question, case_page_item_order_passes_a_brief_that_forbids_the_item,
