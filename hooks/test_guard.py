@@ -965,8 +965,9 @@ def load_sections(section_dir):
     for name, _, text in sorted(sections, key=lambda section: section[1]):
         before = len(globals().get("LOG_CHECKS", ()))  # the first section to define LOG_CHECKS starts from none
         exec(compile(text, os.path.join(section_dir, name), "exec"), globals())
+        SECTION_LOGS[name] = [label for label, _check in globals().get("LOG_CHECKS", ())[before:]]
         if SECTION_NAMES is not None:  # a log check a section adds to LOG_CHECKS directly is that section's
-            for label, _check in globals().get("LOG_CHECKS", ())[before:]:
+            for label in SECTION_LOGS[name]:
                 SECTION_OWNERS.setdefault(("log", label), set()).add(name)
 
 
@@ -1136,6 +1137,7 @@ if os.name != "nt":  # Windows has no SIGHUP
 SECTION_NAMES = [p for p in os.environ["GUARD_SECTIONS"].split(",") if p] if "GUARD_SECTIONS" in os.environ else None
 SECTION_OWNERS = {}  # ("case", name) or ("log", label) -> the section file names that registered it
 LOADED_SECTIONS = set()  # the section file names load_sections ran
+SECTION_LOGS = {}  # section file name -> the labels it added to LOG_CHECKS directly on this system
 _loading = {"folder": None}  # the section folder load_sections is running
 
 
