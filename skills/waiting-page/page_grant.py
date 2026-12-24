@@ -27,7 +27,8 @@ Verdict, one line on stdout, then exit:
   unknown: REASON                                exit 2. No readable registry or waiting-page entry, a fetched file that is
                                                  not one JSON object, or a crash.
 Counted only when all hold:
-  1. Rule 2's stamp is used up first. Then --page-url is the same artifact (layout.artifact_id) as the registry's `waiting-page` entry.
+  1. Rule 2's stamp is used up first. Then --page-url names the repo's page (layout.is_waiting_page_url): the registry's
+     claude.ai artifact or its hosted address.
   2. DIR came from this fetch: `--new-fetch` made it (its stamp names DIR), no check used it before, it holds nothing
      but answers/ID.json and items/ID.json, and no file in it is older than the stamp. A folder made by hand, a reused
      folder (an answer the owner withdrew stays in it, as a re-fetch of an absent doc saves no file), or a file copied
