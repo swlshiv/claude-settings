@@ -1,0 +1,12 @@
+{
+ "id": "title-check-prints-on-machine-messages",
+ "title": "The title check prints on machine messages in cloud sessions",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T14:27:52-06:00",
+ "why": "Cloud sessions get about 451 characters of title check on messages no person typed (child session events, GitHub events, plain check-ins).",
+ "note": "Owes a debt record on main for message_line in hooks/title_status.py (title lane, PR 5731). Also noted: on main, child-session-event and github-webhook-activity messages get the rename that drops \"??\" (there before this PR). docs/decisions/session-title-status.md shortens a 13:33 quote without marking it, and its claim that a hook cannot write the words or pick the code is wider than measured.",
+ "source": "mail 124032a89d5d"
+}
