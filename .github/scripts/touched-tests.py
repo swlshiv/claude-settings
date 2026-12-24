@@ -1193,6 +1193,25 @@ def green_head_skip(tracked, cache):
     return True
 
 
+def linux_command(path):
+    """(command, None) when the Linux leg can run the whole file `path` (from the repo root, the current folder), else
+    (None, why). The one home of that read: the queue's `draft_run_takes` and pending-red-runs.py ask it."""
+    heavy = reason(path, HEAVY)
+    if not is_test(path):
+        return None, "it is not a test file by name"
+    if heavy and path not in PLAIN_HEAVY:
+        return None, heavy
+    setup = reason(path, NEEDS_SETUP) or reason(path, LINUX_NEEDS_SETUP)
+    if setup:
+        return None, setup
+    command, env = command_for(path, os_runs()["linux"], env_ok=True)
+    if command is None:
+        return None, f"no Linux job of {CI_PATH} runs it"
+    if env:
+        return None, LINUX_ENV_PREFIX_WHY.format(words=" ".join(env))
+    return command, None
+
+
 def diff_base():
     """The commit every diff of this run starts from. The job's checkout is the pull request merged with the current main, so HEAD has
     two parents: HEAD^1 is the main tip it merged onto, and HEAD^2 the pull request's head. BASE_SHA is the commit the pull request

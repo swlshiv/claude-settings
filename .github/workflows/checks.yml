@@ -302,6 +302,16 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_red_run.py --base "origin/$BASE_REF"
 
+      # The proof of each `Red-run: ci-pending` line: the lane's test file runs at its own commit and must be red (decision
+      # red-run-trailer-on-test-commits). It runs test code, so it takes no token. The script is not under lint/: bin/ci-job reads
+      # `python3 lint/...` as a lint step and would run these tests on a Mac.
+      - name: Pending red run check
+        background: true
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_red_run == 'true' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 .github/scripts/pending-red-runs.py --base "origin/$BASE_REF"
+
       # Judges base..HEAD for a KEPT pair that lint/test_ruled_store.py adds with no Reader-added trailer. It reads that one file and the
       # range's commit messages through lint/check_red_run.py, so it shares the Red-run trailer's flag: the flag also turns on for a change
       # to check_red_run.py or the guard files it imports. Exit 2 (git cannot read the range) fails the step, as an unread base fails the lints above.
