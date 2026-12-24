@@ -5,8 +5,8 @@
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-24T16:06:39-06:00",
+ "updatedAt": "2026-12-24T16:37:11-06:00",
  "why": "The owner approved it (ruling own-typed-override-lifts-hard-limits); docs/decisions/owner-override.md \"Outside every override\" still holds on main.",
- "note": "Not built. The ruling says the grants-list lane does not write the change, so who builds it is the owner's own act.",
+ "note": "Not built. The ruling says the grants-list lane does not write the change, so who builds it is the owner's own act.\nDec 24: hold the pid 0, 1 and -1 part. The owner's Oct 18 'Never pass them' meets the Dec 23 approval; the grants review is asking him.",
  "source": "mail c748b1f2ffe0; card 1288"
 }
