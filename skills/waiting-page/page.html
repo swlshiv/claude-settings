@@ -3500,7 +3500,7 @@ function filterBar() {
   return fbar.el;
 }
 /* ---------- The Find box ---------- */
-const finder = { back: 0, went: "", sentOpen: true, readOpen: false };
+const finder = { back: 0, went: "", before: "", sentOpen: true, readOpen: false };
 const findBox = h("input", { id: "findq", type: "search", placeholder: "No. or words", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search" });
 const findSays = h("span", { role: "status" }), findCount = h("p", { class: "fcount rest", tabindex: "-1" }, findSays);
 const findEl = h("div", { class: "rfind", role: "search" }, h("div", { class: "rfbox" }, h("label", { for: "findq" }, "Find"), findBox), findCount);
@@ -3541,8 +3541,9 @@ function narrow(change) {
   // A search opens the Sent part and its read questions. Each goes back to how he left it, unless he went to a question in it.
   if (!looked && searching()) { finder.before = finder.went; finder.went = ""; finder.sentOpen = state.answeredOpen; finder.readOpen = state.showReadItems; state.answeredOpen = state.showReadItems = true; }
   else if (looked && !searching()) {
-    state.answeredOpen = finder.sentOpen || !!(kept && kept.closest("#tier-answered"));
-    state.showReadItems = finder.readOpen || !!(kept && kept.closest("#readItemList"));
+    const sought = went === finder.went ? kept : null;
+    state.answeredOpen = finder.sentOpen || !!(sought && sought.closest("#tier-answered"));
+    state.showReadItems = finder.readOpen || !!(sought && sought.closest("#readItemList"));
     finder.went ||= finder.before;
   }
   render();
