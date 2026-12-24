@@ -198,6 +198,14 @@ The guard refuses: a `Lane brief:` line that is not the first line after the Gra
 too (`BRIEF_PLACE_REASON`); a brief line that names no step or no Topic, whatever the tags say
 (`BRIEF_START_TOPIC_REASON`). Both come from `brief_hit` in `hooks/guard_merge.py`.
 
+A session whose start had no `Lane brief:` line has no step, topic or repo for the guard, whatever tags the start
+carried (`_start_work` in `hooks/own_session.py`). With no live step lease and no tags in its record:
+- A brief to it is refused, because nothing shows its work.
+- A second start on its step is not refused by lane-step-dup, unless the step has an open lane pull request.
+- The archive guard does not learn its step from the start. It judges only the branches its record names.
+
+A start gives one step. A brief for a second step that only a tag of the start names is refused.
+
 Each fact has one reader: the brief line gives the step and Topic, and `source_url` gives the repo. A start is
 judged on the text its lane reads, so no copy can disagree with it.
 
