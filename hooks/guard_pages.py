@@ -152,7 +152,7 @@ PAGE_THREAD_REPLY_REASON = ("answer on the waiting page, not in a comment thread
                             "and say in one line in the session what changed. "
                             "(decision questions-go-to-owner, the answer goes on the page)")
 PAGE_STALE_REASON = ("this file is behind main's skills/waiting-page/page.html, so a publish would put old page code on the "
-                     "waiting page. Read the live page (Artifact action read, or claude-artifacts read_file of index.html), run the waiting-page skill's "
+                     "page. Read the live page (Artifact action read, or claude-artifacts read_file of index.html), run the waiting-page skill's "
                      "stale_pages.py with `--page <saved live page> --write <out>`, and publish <out> to the same url. "
                      "(decision page-stale-publish, a waiting page behind main is not published)")
 PAGE_EMPTY_REASON = ("this file's designData and roadmap blocks are the empty ones, so a republish would drop the live page's "
@@ -217,9 +217,9 @@ def page_stale_hit(tool_input, cwd, tool=PAGE_TOOL):
         import contextlib
         import io
         question_form = _question_form_module()
-        # A slug is a bare id or a link, so it is compared by id. The url alone is passed: waiting_page_root reads a
-        # `slug` that no artifact registers as the page (its db rule), and that would refuse an unrelated publish.
-        root = question_form.waiting_page_root({"url": url}, cwd, any_form=tool != PAGE_TOOL)
+        # A slug is a bare id or a link, so it is compared by id. The url alone is passed: given a `slug`, the call
+        # below reads one that no artifact registers as the page (its db rule), and would refuse an unrelated publish.
+        root = question_form.waiting_page_root({"url": url}, cwd, any_form=tool != PAGE_TOOL)  # glossary-ok: the name main already uses
         if not root:
             return None
         stale_pages = _stale_pages_module()
@@ -252,7 +252,7 @@ def page_stale_hit(tool_input, cwd, tool=PAGE_TOOL):
     if not stale_pages.carries_data(text, live):
         return PAGE_EMPTY_REASON, path or url
     if blob and not stale_pages.write_stamp(root, blob):
-        record(tool, "noted", "page-stale", "unknown: the stamp cannot be written")
+        record(tool, "noted", "page-stale", "unknown: the stamp cannot be written")  # glossary-ok: the stamp file of stale_pages
     # The file an item write's picture check loads (rule page-item-design): the absolute path of this publish.
     if path is not None:  # inline content leaves no file to load
         stale_pages.write_published(root, os.path.abspath(os.path.join(cwd, path) if cwd else path))
