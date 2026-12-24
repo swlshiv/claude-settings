@@ -20,7 +20,7 @@ per batch, after the lease check and before the push loop, never on a captured m
 The picture check reads each mockup at that commit. An unreadable transcript, and a picture check that cannot run,
 allow the write and print a note.
 
-It adds the codes store-branch, sender, address and body, and its commit message holds a `Mail: <id>` line.
+A capture adds the codes store-branch, sender, address and body, and its commit message holds a `Mail: <id>` line.
 When the mail is in neither mail/ nor done/ (the page took it back), the take calls uncapture(), which takes that record
 back out of the store by the undo rules.
 
