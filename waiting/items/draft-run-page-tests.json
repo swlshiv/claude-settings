@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T15:25:34-06:00",
+  "closed": "2026-12-24T15:31:15-06:00",
   "context": "Goal: a mistake in this page shows on its draft, before it reaches the merge queue.\nProblem (rule): may such a draft run these tests, when your rule says a draft runs only the tests it edits?\nBased on (notes): the merge queue dropped a page change today on these tests and cancelled five runs behind it.\nBased on (notes): the lane timed the tests at under two seconds.\nDeparts from: main leaves these tests to the merge queue \u2014 a draft that changes the page also runs them.\nWaiting on: the merge of this change; you pick, then the lane acts.",
   "holds": "The built change that makes a page draft run the page view tests cannot merge until you pick.",
   "home": "step draft-run-page-html-runs-test-view",
@@ -28,6 +29,8 @@
   "rank": 25,
   "rankWhy": "A built change waits on this pick.",
   "recommended": "a",
+  "replied": "2026-12-24T15:31:15-06:00",
+  "reply": "Closed: you answered in the lane chat at 15:27. The tests go on the ready run, not the draft.",
   "repo": "swlshiv/claude-settings",
   "short": "Page tests on drafts",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No, leave them to the queue"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a draft that changes the page also run the page tests?",
   "why": "The job is short, and it would have stopped today's drop."
 }
