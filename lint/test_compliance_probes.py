@@ -2743,7 +2743,10 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
         rel = ".github/workflows/lane-touched-tests.yml"
         with open(os.path.join(os.path.dirname(HERE), *rel.split("/")), encoding="utf-8") as handle:
             own = handle.read()
-        for case, workflow, want in (("its own workflow", own, "pass"), ("without it", None, "gap")):
+        ready_only = self.swap(own, "if: ${{ github.event.pull_request.draft }}",
+                               "if: ${{ !github.event.pull_request.draft }}")
+        for case, workflow, want in (("its own workflow", own, "pass"), ("without it", None, "gap"),
+                                     ("its job skips a draft", ready_only, "gap")):
             with self.subTest(case=case):
                 repo = settings_copy(self).write("lint/test_a.py")
                 repo.git("remote", "add", "origin", self.ORIGIN % "claude-settings")
