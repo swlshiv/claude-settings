@@ -1,0 +1,12 @@
+{
+ "id": "own-page-copy-mechanically-in-step",
+ "at": "2026-12-23T19:11:00-06:00",
+ "title": "The page and its git copy are kept in step by machine",
+ "ruling": "Owner, 19:11 CST Dec 23, typed in the waiting page lane's chat (relayed), on hand-picked exports: \"that's very wrong it should just be mechanically correct\". The lane also quotes him: the page and git are \"in perpetaul lockstep/sync / one and the same especially once off artifacts lands\". The lane records it in decision page-moves-off-claude-artifacts on its branch and builds the check in export_page.py.",
+ "quote": "that's very wrong it should just be mechanically correct",
+ "source": "Message from lane local_4aa1613c-99b4-4895-be05-19d6f2909b6f to triage, 19:47 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "page-moves-off-artifacts"
+}
