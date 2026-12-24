@@ -52,7 +52,7 @@ SCOPE_READY = "Comment narration check"  # a listed run step gated on lint_comme
 SCOPE_SKIP_TEXT = "CI's scope job skips it for this diff (.github/scripts/ci-scope.sh)"  # the scope skip's words, as bin/ci-job's if_held prints them
 SCOPE_NOT_RUN = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT  # bin/ci-job's detail for a listed step the scope script skips, wrapped by its --step line
 REAL_MERGE_CONFIG = os.path.join(os.path.dirname(tl.HERE), ".github", "stamp.json")  # merge.readyChecks lives here
-# The six CI-only checks a draft's ready run must read, so no CI rerun is paid to a cheap check. Each is one step of job checks, found by the script its run: line calls.
+# The six CI-only checks a draft's ready run must read, so no CI rerun is paid to a cheap check. Each is one step of checks.yml, in any job, found by the script its run: line calls.
 CHEAP_CHECK_SCRIPTS = ("lint/hook_catalog.py", "lint/check_retired_names.py", "lint/check_silent_undo.py",
                        "lint/check_ruling_kind.py", "lint/test_check_skill_model_rows.py", "lint/test_check_project_ops_roles.py")
 
@@ -81,24 +81,27 @@ def steps_running(script):
             if re.search(r"(?m)^\s*python3 %s(\s|$)" % re.escape(script), run_body(st) or "")]
 
 
+def ready_row(job, name):
+    """The merge.readyChecks entry of step `name` in `job`: the bare name in job checks, else `<job>:<name>`."""
+    return name if job == "checks" else "%s:%s" % (job, name)
+
+
 def cheap_check_steps(script):
-    """The names of job checks' steps whose run: calls `script`, read from checks.yml. The one home of the six's names: the stamp test and the ready cases read it."""
-    return [name for job, name in steps_running(script) if job == "checks"]
+    """The merge.readyChecks entries (ready_row) of the steps whose run: calls `script`, read from every job of checks.yml, so a step moved to another job is still found."""
+    return [ready_row(job, name) for job, name in steps_running(script)]
 
 
-# A script that runs in more than one step of job checks: its cheap check is the step named here, by its declared name. The other step runs
+# A script that runs in more than one step: its cheap check is the step named here, by its declared name. The other step runs
 # the script in another mode (hook_catalog.py --decisions-listed, a lane's own row, decision lanes-run-no-full-ci-job).
 CHEAP_CHECK_STEP = {"lint/hook_catalog.py": "Hook catalog check"}
 
 
 def cheap_check_step(script):
-    """The cheap check's step of job checks for `script`: the step CHEAP_CHECK_STEP names when it runs `script`, else the script's only step. None when
-    there is no such step, so the caller's assert names the steps it read."""
-    names = cheap_check_steps(script)
+    """The cheap check's entry (ready_row) for `script`: that of the step CHEAP_CHECK_STEP names when it runs `script`, else of the script's only step.
+    None when no one step is it, so the caller's assert names the steps it read."""
     want = CHEAP_CHECK_STEP.get(script)
-    if want is None:
-        return names[0] if len(names) == 1 else None
-    return want if want in names else None
+    found = [row for row in cheap_check_steps(script) if want is None or job_and_step(row)[1] == want]
+    return found[0] if len(found) == 1 else None
 
 
 def suite_step_names():
@@ -1066,11 +1069,11 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         head holds: the stub run of that step FAILs on it, standing for the check's own fault (each case names the case in its suite).
         Scope first: the real list must name the step, or the ready run never runs it."""
         name, declared = cheap_check_step(script), real_ready_checks()
-        self.assertIsNotNone(name, "no cheap-check step of job checks runs %s: CHEAP_CHECK_STEP names %r, and its steps are %r" % (script, CHEAP_CHECK_STEP.get(script), cheap_check_steps(script)))
+        self.assertIsNotNone(name, "no one cheap-check step runs %s: CHEAP_CHECK_STEP names %r, and its steps are %r" % (script, CHEAP_CHECK_STEP.get(script), cheap_check_steps(script)))
         self.assertIn(name, declared, "merge.readyChecks does not name %r, the step that runs %s, so the ready run never runs that check" % (name, script))
         self.on("feat", {fault: "the fault this check reports\n"})
         self.pre_ready_lane(declared=declared)
-        self.use_ci_job([("PASS", job_and_step(entry)[1]) for entry in declared], 0, file_fails={name: fault})
+        self.use_ci_job([("PASS", job_and_step(entry)[1]) for entry in declared], 0, file_fails={job_and_step(name)[1]: fault})
         refs_before = self.refs()
         rc, out = self.pre_ready()
         self.assertTrue(verdict_line(out, "fail", name), "the pre-ready run printed no `fail %s` line for the fault at %s: %s" % (name, fault, out))
@@ -1127,7 +1130,7 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         only in whether the real stamp list names the steps, so a red here would mean the harness, not the list, is wrong."""
         names = [name for script in CHEAP_CHECK_SCRIPTS for name in cheap_check_steps(script)]
         self.pre_ready_lane(declared=names)
-        self.use_ci_job([("PASS", name) for name in names], 0)
+        self.use_ci_job([("PASS", job_and_step(name)[1]) for name in names], 0)
         rc, out = self.pre_ready()
         for name in names:
             self.assertTrue(verdict_line(out, "pass", name), "no `pass %s` line for a fixture-declared passing step: %s" % (name, out))
@@ -1163,7 +1166,7 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         stale docs/catalog.md still fails (lint/test_hook_catalog.py
         test_b10_the_catalog_page_is_red_when_stale_on_a_pull_request_or_missing_unless_listed). Wanted: the step passes here and the draft goes ready."""
         name, declared = cheap_check_step("lint/hook_catalog.py"), real_ready_checks()
-        self.assertIsNotNone(name, "no cheap-check step of job checks runs the catalog check: CHEAP_CHECK_STEP names %r, and its steps are %r" % (CHEAP_CHECK_STEP["lint/hook_catalog.py"], cheap_check_steps("lint/hook_catalog.py")))
+        self.assertIsNotNone(name, "no one cheap-check step runs the catalog check: CHEAP_CHECK_STEP names %r, and its steps are %r" % (CHEAP_CHECK_STEP["lint/hook_catalog.py"], cheap_check_steps("lint/hook_catalog.py")))
         self.assertIn(name, declared, "merge.readyChecks does not name %r, so the ready run never runs the catalog check on this branch" % name)
         self.on("feat", {"docs/decisions/cheap-check-note.md": "Owner ruling, 2026-11-23. Process only.\n\nKind: process\n"})
         self.pre_ready_lane(declared=declared)
@@ -1173,21 +1176,23 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
         self.assertEqual(rc, 0, "a branch that only adds a record was refused by the ready run: " + out)
         self.assertEqual(self.host.readies, [7], "a branch that only adds a record did not go ready: " + out)
 
-    def test_six_cheap_checks_start_the_checks_job_twice_and_read_no_github(self):
-        """Cost: the checks job starts twice in the ready run. Its first start runs the six's no-suite checks and holds its suites (bin/ci-job
-        --cheap-first --hold-suites); its second runs the held suites, once every no-suite check of every job passed. The stub holds the
+    def test_six_cheap_checks_start_each_job_at_most_twice_and_read_no_github(self):
+        """Cost: each job that holds one of the six starts once in the ready run, and once more only when it lists a suite. The first start runs the
+        no-suite checks and holds the suites (bin/ci-job --cheap-first --hold-suites); the second runs the held suites, once every no-suite check of
+        every job passed. The stub holds the
         test-file steps as bin/ci-job does. Each step's own shell and python start sit inside a start (bin/ci-job). No check reads GitHub:
         the ready run starts no `gh` call."""
         declared = real_ready_checks()
         names = [name for script in CHEAP_CHECK_SCRIPTS for name in cheap_check_steps(script)]
         held = [name for script in CHEAP_CHECK_SCRIPTS if os.path.basename(script).startswith("test_") for name in cheap_check_steps(script)]
         for name in names:
-            self.assertIn(name, declared, "merge.readyChecks does not name %r, so the checks job's ready starts do not carry it" % name)
+            self.assertIn(name, declared, "merge.readyChecks does not name %r, so no ready start carries it" % name)
         self.assertTrue(held, "scope: none of the six names a test file, so the ready run holds no suite: %r" % names)
-        self.assertEqual([name for name in held if name not in suite_step_names()], [],
+        suites = suite_step_names()
+        self.assertEqual([name for name in held if job_and_step(name)[1] not in suites], [],
                          "scope: a test file of the six is not a test-file step of checks.yml, so the stub would not hold it")
         self.pre_ready_lane(declared=declared)
-        self.use_ci_job([("PASS", job_and_step(entry)[1]) for entry in declared], 0, suites=suite_step_names())
+        self.use_ci_job([("PASS", job_and_step(entry)[1]) for entry in declared], 0, suites=suites)
         real_sh, gh_calls = merge.sh, []
 
         def counting(args, *rest, **kwargs):
@@ -1196,15 +1201,19 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
             return real_sh(args, *rest, **kwargs)
         with unittest.mock.patch.object(merge, "sh", counting):
             rc, out = self.pre_ready()
-        starts = [c for c in self.lint_calls() if c["argv"][:1] == ["checks"]]
-        self.assertEqual(len(starts), 2, "the ready run started the checks job %d times, want two: its no-suite checks, then its held suites: %s" % (len(starts), out))
-        first, second = starts[0]["argv"], starts[1]["argv"]
-        self.assertIn("--hold-suites", first, "the checks job's first start holds no suite: %s" % first)
-        self.assertNotIn("--cheap-first", second, "the held suites' start runs the cheap phase again: %s" % second)
-        for name in names:
-            self.assertIn(name, step_names(first) + step_names(second), "the checks job's two starts do not run %r: %s" % (name, starts))
-        for name in held:
-            self.assertIn(name, step_names(second), "the held suite %r did not start in the second run: %s" % (name, second))
+        for job in sorted({job_and_step(name)[0] for name in names}):
+            with self.subTest(job=job):
+                starts = [c["argv"] for c in self.lint_calls() if c["argv"][:1] == [job]]
+                listed = [step for owner, step in map(job_and_step, declared) if owner == job]
+                want = 2 if any(step in suites for step in listed) else 1
+                self.assertEqual(len(starts), want, "the ready run started job %s %d times, want %d: %s" % (job, len(starts), want, out))
+                self.assertIn("--hold-suites", starts[0], "the first start of job %s holds no suite: %s" % (job, starts[0]))
+                run = [step for argv in starts for step in step_names(argv)]
+                for step in [step for owner, step in map(job_and_step, names) if owner == job]:
+                    self.assertIn(step, run, "the starts of job %s do not run %r: %s" % (job, step, starts))
+                for step in [step for owner, step in map(job_and_step, held) if owner == job]:
+                    self.assertNotIn("--cheap-first", starts[1], "the held suites' start of job %s runs the cheap phase again: %s" % (job, starts[1]))
+                    self.assertIn(step, step_names(starts[1]), "the held suite %r did not start in the second run: %s" % (step, starts[1]))
         self.assertEqual(gh_calls, [], "the ready run called gh for the cheap checks: %s" % gh_calls)
 
 
@@ -1224,8 +1233,7 @@ class PreReadyDeclared(unittest.TestCase):
         found = steps_named(name)
         self.assertTrue(found, "scope: no job of checks.yml holds a step named %r" % name)
         self.assertEqual(len(found), 1, "scope: %d steps named %r sit in jobs %s, not one" % (len(found), name, ", ".join(job for job, _ in found)))
-        job = found[0][0]
-        return name if job == "checks" else "%s:%s" % (job, name)
+        return ready_row(found[0][0], name)
 
     def cheap_row(self, script):
         """The row of the cheap check that runs `script`: the step CHEAP_CHECK_STEP names when a script has two, else its only step, in any job."""

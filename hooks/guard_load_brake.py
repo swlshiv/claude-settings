@@ -81,9 +81,10 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 
 
 # THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; the numbers 4 and 8, owner 23:48 CST Dec 9 2026;
-# decision machine-load-brake). The one home of the CPU limits and of what each caller does when the CPU is over them. Busy is the row
+# cloud 4.0, owner 15:50 CST Dec 23 2026; decision machine-load-brake). The one home of the CPU limits and of what each caller does
+# when the CPU is over them. Busy is the row
 # `load-per-cpu-<platform>` of hooks/limits.json and Full is the row `load-per-cpu-full-<platform>`; a platform with no row judges no
-# CPU. The reading is the 5-minute load average per CPU on darwin (the 1-minute value is a burst, not a load) and the busy share of CPU
+# CPU. The reading is the 5-minute load average per CPU on darwin and in cloud (the 1-minute value is a burst, not a load) and the busy share of CPU
 # time, 0 to 1, on win32; the row check in hooks/limits.py enforces the win32 unit, and `_cpu_row` still returns None for a win32
 # value above 1 as a backstop. Over is at or above the limit. A
 # caller names itself, and the table holds its word for an over CPU: the callers act on that word and keep no copy of the limits.
@@ -682,14 +683,63 @@ def load_hit(tool: str, tool_input) -> tuple:
 # so the session that frees the disk is never braked by the full disk. A lane session (a session whose own record
 # carries the lane tag, lane_session_hit) is braked the same way on its own calls, since it is a lane too.
 RUNNING_AGENT_TOOLS = ("Bash", "PowerShell") + WRITE_TOOLS
-LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now: end your turn and report the reading to "
-                         "your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
+LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you changed files, first keep your work: one Bash call of only "
+                           "`git add <paths> && git commit -m '<message>'` passes (in another folder, `git -C <dir>` on each). Then end your turn and report the reading "
+                           "and the commit to your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
+
+
+def _runs_a_substitution(text: str) -> bool:
+    """True when `text` holds a backtick or `$(` that bash runs, a `$'` string, or a quote left open. The first two run inside
+    double quotes, and neither runs inside single quotes or after a backslash. A `$'` string can hold an escaped quote, which this
+    reader and shlex would take for its end, so it is never read."""
+    quote, at = "", 0
+    while at < len(text):
+        char = text[at]
+        if quote == "'":
+            quote = "" if char == "'" else quote
+        elif char == "\\":
+            at += 1
+        elif char == "`" or text.startswith("$(", at) or (not quote and text.startswith("$'", at)):
+            return True
+        elif char == quote:
+            quote = ""
+        elif not quote and char in "'\"":
+            quote = char
+        at += 1
+    return bool(quote)
+
+
+def last_commit_call(tool: str, tool_input) -> bool:
+    """True for a Bash call made only of `git add` and `git commit`, each with no option before the verb but `-C <dir>`. A pipe, a
+    redirect, a lone `&`, a substitution, a variable before git or a call that cannot be read is not one. It fails closed."""
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if tool != "Bash" or not isinstance(command, str) or _runs_a_substitution(command):
+        return False
+    ends = []
+    segments = [s for s in split_segments(command, ends) if s.strip()]
+    if not segments or "|" in ends:
+        return False
+    for segment in segments:
+        lexer = shlex.shlex(segment, posix=True, punctuation_chars=True)
+        lexer.whitespace_split, lexer.commenters = True, ""
+        try:
+            words = list(lexer)
+        except ValueError:
+            return False
+        if any(word and not word.strip("();<>|&") for word in words):   # an operator split_segments does not cut on
+            return False
+        at = 1
+        while words[at:at + 1] == ["-C"]:
+            at += 2
+        if words[:1] != ["git"] or words[at:at + 1] not in (["add"], ["commit"]):
+            return False
+    return True
 
 
 def running_agent_hit(payload, tool: str) -> tuple:
     """(rule reason, matched) when an agent's disk-filling call meets a full machine, else ("", ""). One read
     per such call; none for the orchestrator or a lane session (lane_session_hit judges that), and none for a
-    start call, which load_hit reads."""
+    start call, which load_hit reads. The agent's last commit passes (last_commit_call)."""
     agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
     if is_cloud() or tool not in RUNNING_AGENT_TOOLS or not isinstance(agent_id, str) or not AGENT_ID.match(agent_id):
         return "", ""
@@ -698,7 +748,11 @@ def running_agent_hit(payload, tool: str) -> tuple:
     except Exception:
         return "", ""
     full = load_full(reading) + cpu_full(reading)
-    return (LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)) if full else ("", "")
+    if not full:
+        return "", ""
+    if last_commit_call(tool, payload.get("tool_input")):
+        return "", ""
+    return LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)
 
 
 LOAD_SESSION_FULL_REASON = ("the machine is full (%s). You are a lane: end your turn now and send this "

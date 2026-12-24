@@ -288,9 +288,9 @@ class GhLock(Lock):
         (the ladder or GitHub's reset time on a rate limit), then the last (code, output) returns: the caller raises NetStop when is_net says so.
         Every call asks for the headers (-i), and retry_net drops the block. Once this run holds the lock, extend_for pushes the expiry past each rate wait.
         `once`: no retry and no wait at all. The extension calls and the delete of an expired lock use it: a retry could land after another run's take.
-        ponytail: no retry inside `shared_deadline`, as in Host.gh. Before the lock is held, a rate wait follows the ladder: 60 + 300 + 900 s = 21 minutes per call at most, and the lock is not yet ours to extend."""
+        ponytail: no retry where merge.no_retry says so, as in Host.gh. Before the lock is held, a rate wait follows the ladder: 60 + 300 + 900 s = 21 minutes per call at most, and the lock is not yet ours to extend."""
         path = next((x for x in a if x.startswith("repos/")), " ".join(a))
-        retries = _m.NET_RETRIES if _m._READ_DEADLINE is None and not once else 0
+        retries = 0 if once or _m.no_retry() else _m.NET_RETRIES
         c, out, _ = _m.retry_net(lambda: _m.sh(["gh", "api", "-i", *a], cwd=self.cwd, stdout_only=True), self.pause, retries, f"the lock call {path}", self.now, self.extend_for, _m.net_method(a), idempotent, landed)
         return c, out
 
