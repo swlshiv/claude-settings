@@ -61,14 +61,15 @@ collection items to this repo's page; the question box (main session) counts onl
 get_session record names a parent also passes by a send to @parent or the parent id; @parent counts only then. A lane is a session whose checkout at the hook's cwd is on a
 lane/ branch (no session tag is read). For a session with a parent, the branch
 matters only when no send to the parent counted. A lane that does not hold lease/triage (the page writer) passes by a
-send to the page writer with no chat-form check, and is else told to send to its parent; an items write and the box
+send to the writer a meta/page read names, with no chat-form check, and is else told to send to its parent; an items write and the box
 do not pass it. Every other session is judged on the page writer path. A promise or a page link passes nothing. A
-repo with no waiting page gets a systemMessage and no block, unless the session is a lane with a parent. This check
+repo with no waiting page gets a systemMessage and no block, unless the session is a lane with a parent
+that does not hold lease/triage. This check
 does not wait for a git write: the reply's labels are what it reads. Cost: no file written. Reads: the
 transcript this hook already holds. Only on a turn that asks with no send to the writer: the
 own-record import (hooks/own_session.py) and one more transcript read, in a session with a remote id, and, for a session with a parent whose send did not count,
 the guard_merge import and one git start for the branch, shared with the review check. A lane with a parent
-that does not hold lease/triage reads no layout; any other turn that asks, when the transcript has no meta/page read, reads the lease/triage row first
+that does not hold lease/triage reads no layout; any other turn with no counted send, when the transcript has no meta/page read, reads the lease/triage row first
 (one local `git for-each-ref` start, on this path only), then the extras file for the writer key when no row has a send id, then for the page;
 a send to the lease or key writer returns before the page read (`decisions-reach-a-clickable-pick`).
 A reply that holds Input Needed or a prose line ending in `?` also gets the past-ruling check (one Sonnet call, rule
@@ -3046,7 +3047,8 @@ def question_problem(records, turn, text, hook, relayed=False):
     meta/page read's. With no such read at all (the key path), it is the send id of the live lease/triage row, else the
     layout's `page-writer` (the ack of a send to either starts no turn). A lease id beats a key of none.
     A key path turn reads the lease row before the extras file (`_triage_send_id`: one local git start, on that path
-    and no other); a lane with a parent reads no lease. With a lease send id the extras file is never read for the writer key,
+    and no other); a lane with a parent that does not hold lease/triage
+    never reaches that read. With a lease send id the extras file is never read for the writer key,
     and a send to that id returns before the page read: the Cost lines on the key below are for a turn with none.
     A send to the newest read's writer does not count when its desktop result says queued or undelivered
     (`undelivered_tool_use_ids`). Delivery is not required there: a send with no result still counts.
@@ -3062,14 +3064,14 @@ def question_problem(records, turn, text, hook, relayed=False):
     writer keeps the refusal's old text, since neither the key nor the lease is read there. The question box counts
     only in a repo with no waiting page. A send to @parent reaches no one there.
     Parent: a session on any branch whose record names a parent passes by a send to it; a send to @parent counts only
-    then. Lane (`_on_lane_branch`) with a parent: a send to the page writer passes too, and an unsent question gets the
-    lane text. A session that holds lease/triage is the page writer, so its items write to this repo's page passes.
+    then. Lane (`_on_lane_branch`) with a parent: a send to the page writer passes too, and an unsent question from
+    one that does not hold lease/triage gets the lane text. A session that holds lease/triage is the page writer, so its items write to this repo's page passes.
     Any other session, a lane with no parent included, is judged on the owner-facing path.
     Once the question is on the page (a counted send or an items write), an owner-facing reply must hold the chat form
     (`on_page_form_problem`); a lane that sent to the writer keeps its own route and is not form-checked.
     Cost: nothing past the text check when the turn has no question or sends to the writer in the chat form. Else the own-record
     import and a transcript read, only in a session with a remote id; with a parent and no send to it, one branch read
-    (`_on_lane_branch`). A lane with a parent reads no layout; an owner-facing
+    (`_on_lane_branch`). A lane with a parent that does not hold lease/triage reads no layout; any other
     turn with no counted send reads the extras file for the writer key (`layout.page_writer_key`) first, when the transcript
     has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
     if not (relayed or offers_a_pick(text) or asks_a_question(text)):

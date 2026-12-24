@@ -6068,6 +6068,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         # The same turn off a lane branch is no lane's: the box is its route in a repo with no page.
         off = self.stop(turn, env_id=self.LANE_ENV, repo=self.make_repo("bare-off", page=False))
         self.assertNotIn("Lane pick guard", (off or {}).get("reason", ""), "read as a lane off a lane branch")
+        self.assertNotIn("Pick guard:", (off or {}).get("reason", ""), "the box did not pass off a lane branch")
 
     def test_ln_red_question_mark_sentence_blocks(self):
         # Catches: a lane's "?" sentence with no send read as no question (spec v2.1).
