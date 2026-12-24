@@ -3,7 +3,7 @@
 
 A title is `<code> - <rest>`. `code_of` splits one. `reminder` is the printed line that asks a session to rename
 itself: `--pr-opened` (`rev`) and the merge tool (`mq`, `fin`) print it. `message_line` is the line
-hooks/local_time.py prints when the owner's typed message ends a `!!` or `??`. No hook sets a title itself: the
+hooks/local_time.py prints on each message the owner types: the rename that ends a `!!` or `??`, else a title check. No hook sets a title itself: the
 desktop app's session list does not show a title that a hook set.
 
 Modes:
@@ -99,12 +99,12 @@ def reminder(code, old=None, when="", otherwise=""):
                _CODE_LIST))
 
 
-def check_line(title=None):
+def check_line(title=None, after=""):
     """The line that asks a session to check its whole title, code and words, when no code change is known. A cloud
-    session that never renamed itself has no title to quote."""
+    session that never renamed itself has no title to quote. `after` is a sentence put after the line."""
     old = "read this session's old title (get_session)" if title is None else "the old title reads `%s`" % title
-    return ("Title check: %s. %s If the title then differs, or its code is no longer true, set the new one (%s). %s %s"
-            % (old, _WRITE_FRESH, _call_hint(), _KEEP, _CODE_LIST))
+    return ("Title check: %s. %s If the title then differs, or its code is no longer true, set the new one (%s).%s %s %s"
+            % (old, _WRITE_FRESH, _call_hint(), after, _KEEP, _CODE_LIST))
 
 
 def _titles(transcript):
@@ -156,9 +156,22 @@ def cleared_title(hook, tail_titles=()):
 
 
 def message_line(hook, tail_titles=()):
-    """The rename line for one owner's message, or None when the title keeps its code or no session list shows it."""
-    title = cleared_title(hook, tail_titles) if rename_tool() else None
-    return None if title is None else reminder(code_of(title)[0], _shown(hook, tail_titles))
+    """The line for one message the owner typed, or None when no session list shows the title. Under `!!` or `??` it is
+    the rename that drops the code. Else it asks for a check of the whole title, from the title already in hand: no
+    further read of the transcript. A desktop session with no title gets none."""
+    if not rename_tool():
+        return None
+    shown = _shown(hook, tail_titles)
+    if code_of(shown)[0] in OWNER_CLEARS:
+        title = cleared_title(hook, tail_titles)
+        return None if title is None else reminder(code_of(title)[0], shown)
+    if not shown and not cloud():
+        return None
+    import override  # no transcript is passed: only the tests that read nothing
+    prompt = hook.get("prompt")
+    if override.session_wrote(prompt, None) or (isinstance(prompt, str) and override.FIRED_TASK.search(prompt)):
+        return None
+    return check_line(shown or None, after=" Do this at the end of the turn.")
 
 
 def wrap_up_line(hook):

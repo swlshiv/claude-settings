@@ -19,7 +19,7 @@ Owner, same chat: "no emojis they're not windows friednly" (21:49 CST Dec 16), "
 
 Owner, 19:28 and 20:18 CST Dec 23, typed in the same chat: "lanes arent really live retitling themselves", and "not only that the whole titles of lanes as discussed which were to be relabeled to show what sessions are actually doing (so not just prefixes) never seem to be getting relabeled" (quoted whole but for his typed correction of "dont only").
 
-Owner, 13:33 CST Dec 24, 2026: "currently the rev, mq, etc update itself often and well but the actual label of the sesssion never updates".
+Owner, 13:33 CST Dec 24, 2026: "currently the rev, mq, etc update itself often and well but the actual label of the sesssion never updates". The check line on each typed message was added the same day, in the coordinator's brief to this lane.
 
 The set and the order are the lane's plan, which the sign-off accepted.
 
@@ -51,7 +51,7 @@ The words after the code say what the session is doing now, and change when that
 
 No rules file carries the codes. A printed line does:
 
-- the owner's typed message, while the title shows `!!` or `??`;
+- each message the owner types (`message_line` in `hooks/title_status.py`): the rename that drops `!!` or `??`, else a check of the whole title, done at the end of the turn;
 - each next-step box, on the desktop or in the cloud (`wrap_up_line` in `hooks/title_status.py`): `!!` when the session marks itself blocked, `??` for any other question, else a check of the whole title;
 - a pull request opened (`rev`), from a hook that runs only on a shell call whose text holds `create`;
 - the merge tool's enqueue line (`mq`) and its after-merge run (`fin`).
@@ -68,9 +68,11 @@ No rules file carries the codes. A printed line does:
 - A cloud session writes no custom-title record. Its title is the one its own rename call gave (`title_in` in
   `hooks/title_status.py`). One that never renamed itself has no title to read, so its box line asks it to read its own.
 - The hooks send an agent no line: the session it runs in renames itself.
+- A title check can print for a check-in the session set, when its record is not on disk yet: telling it apart would need a further read of the transcript.
+- A desktop session with no title to read gets no title check on a message.
 - A check-in the session set, with a text under 20 characters, can still end `!!` or `??`: it is too short to match.
 - When the hook is given no title and the transcript's last 1 MiB holds none, the code stays.
 
 ## Cost
 
-Per owner message: no new process and no file written (`hooks/test_title_status.py`), and no further read of the transcript: the title is the one the hook is given, else the one in the transcript's end that the message hook already reads (`hooks/test_feedback_inbox.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop or cloud session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per title change: at most one rename call by the session. Each next-step box of a titled desktop session also puts a line in its context (`hooks/test_title_status.py`).
+Per owner message: no new process and no file written (`hooks/test_title_status.py`), and no further read of the transcript: the title is the one the hook is given, else the one in the transcript's end that the message hook already reads (`hooks/test_feedback_inbox.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Each typed message of a desktop session with a title, and of a cloud session, also puts one line in its context. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop or cloud session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per title change: at most one rename call by the session. Each next-step box of a titled desktop session also puts a line in its context (`hooks/test_title_status.py`).
