@@ -62,7 +62,7 @@ A coordinator-started lane merges its own PR (decision `session-tiers`, merge pa
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
 [lane] When your step is done, give its lease back: `~/.claude/bin/lease give back {{lease}}` (decision `lease`).
-[lane] To pass a pull request: push your last commit, give back `pr-<N>` if you hold it (`~/.claude/bin/lease give back pr-<N>`), then `~/.claude/bin/lease take pr-<N> --holder <the taker's session_ or local_ id>`, then send the mail (decision `lease`).
+[lane] To pass a pull request: push your last commit, give back `pr-<N>` if you hold it (`~/.claude/bin/lease give back pr-<N>`), then `~/.claude/bin/lease take pr-<N> --holder <the taker's session_ or local_ id>`, then send the mail (decision `lease`). Run `lease` in a checkout of the pull request's own repo, or name it with `--repo-dir`.
 End archive-ready (operating model, Lane bullet).
 
 Agent spawn brief head
