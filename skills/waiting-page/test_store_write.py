@@ -1597,8 +1597,12 @@ class QuestionReview(StoreCase):
         done = subprocess.run([sys.executable, PROMPT_HOOK], input=json.dumps(payload), cwd=self.clone, env=self.env,
                               capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, "setup: the prompt hook failed: " + done.stdout + done.stderr)
+        # A write the remote rejects did not happen: the grant is given back, and the owner types nothing again.
+        hook = self.refuse_pushes(self.bare)
+        self.assertRefused(self.store([question(1)]), "push")
+        os.remove(hook)
         new = self.assertWrote(self.store([question(1)]))
-        self.assertEqual(len(self.model_calls()), 2, "the override skipped the review")
+        self.assertEqual(len(self.model_calls()), 3, "the override skipped the review")
         self.assertRefused(self.store([question(2)], tip=new), call_judge.QUESTION_RULE, at=new)
 
     def test_a_judge_that_fails_refuses_with_the_alert_and_an_unvetted_line_writes_with_it(self):
