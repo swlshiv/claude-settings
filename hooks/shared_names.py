@@ -318,11 +318,6 @@ def lane_title(slug: str, topic: str) -> str:
     return "%s: %s" % (slug, topic)
 
 
-def lane_start_tags(slug: str, topic: str, repo: str) -> list[str]:
-    """The tags of a lane start: the lane tag, then its topic, step and repo tags."""
-    return [LANE_TAG, TOPIC_TAG + topic, STEP_TAG + slug, REPO_TAG + repo]
-
-
 def lane_brief_line(slug: str, topic: str) -> str:
     """The line that follows the Grant line in a lane's prompt."""
     return "%s %s. Topic: %s." % (LANE_BRIEF_MARKER, slug, topic)
