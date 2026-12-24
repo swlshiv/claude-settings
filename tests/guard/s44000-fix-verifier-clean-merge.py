@@ -3,9 +3,10 @@ FAMILY = "role-model"
 #
 # A fix verifier after a clean merge of main (decision pr-review-record: "A clean merge of main takes none.").
 # A reviewer spawn whose first non-blank line starts with the fix verifier marker, whose brief
-# names two commits this checkout holds, one an ancestor of the other, is refused when every commit on the first-parent
-# line from the older to the newer is a clean merge of origin's default branch. Every other shape, and every git read
-# that fails, is allowed.
+# names two or more commits this checkout holds, by full or short id, is refused when the first-parent walk from the live
+# head down reaches the reviewed commits through clean merges of origin's default branch alone. A commit a pass word
+# labels is a reviewed commit, and reaching one is enough. An `Owed because:` line allows. Every other shape, and every
+# git read that fails, is allowed.
 #
 # THE FIXTURE. One checkout, FCM_REPO. origin/main is FCM_M3: the root, then M1, M2 and M3, which each touch main.
 # FCM_R is the reviewed head, one commit on the root. Every other commit sits above it, or above FCM_R2, which edits
@@ -14,6 +15,7 @@ FAMILY = "role-model"
 FCM_RULE = "fix-verifier-clean-merge"
 FCM_REPO = os.path.join(ROOT, "fixcheck", "repo")
 FCM_SHIM = os.path.join(ROOT, "fixcheck", "shim")  # a git whose merge-tree fails
+FCM_LOG_SHIM = os.path.join(ROOT, "fixcheck", "shim-log")  # a git whose log fails
 FCM_WHEN = "1762000000 +0000"
 
 FCM_R = "a0a5c3a1794f564282c025fd73ff12bfdc328505"        # the reviewed head
@@ -21,13 +23,14 @@ FCM_R2 = "d794a02ac2c3990bf6b16723b3190823e5a4312a"       # a second reviewed he
 FCM_M1 = "3f344428dacaec326d8fc4e32aa31a3c49f05da2"       # a commit of main
 FCM_CLEAN1 = "8d4a0301f0b4e15e9dded5943b73ef283e7430d5"   # clean merge of M1 into R
 FCM_CLEAN2 = "c29102b18e1459ff3bbc610e7cabc8d811fbc07c"   # clean merge of M2 into CLEAN1
+FCM_PLAIN = "55a5179f3e4aea8cdf7026048b43ef5874b47c47"    # a plain commit on R, the first parent of LOW
 FCM_TOP = "1e27793d2127ccb996f7f4a439d66eb2beaafc4f"      # a plain commit on CLEAN1
 FCM_LOW = "fa589ccaeeedb27cf57a681df3420bb4a884a02c"      # clean merge of M1 into a plain commit on R
 FCM_EDITED = "cca1e5af492ae64a60a2e8c50ee607ee4d8ee6bb"   # a merge of M1 into R with no clash and one file more than git's merge
 FCM_CLASH = "c65015c65268b21136738cf7153dd7fc4df33a7e"    # a hand-resolved merge of M3 into R2
 FCM_OTHER = "733cd158283ddd2f4045638e4d9bce694fcd0435"    # a clean merge, into R, of a branch that is not on origin/main
 FCM_FROM_ROOT = "872996aa1f1623e195f163c4feaf5b433c977275"  # a clean merge of M1 into the root, so M1 is its second parent
-FCM_UNHELD = "f" * 40
+FCM_UNHELD = "0" + "f" * 39  # a letter and a digit, so it reads as a commit id
 
 
 def _fcm_commit(name, text, message):
@@ -85,8 +88,8 @@ def _fcm_build():
     side = _fcm_commit("side.txt", "side\n", "side")
     other = _fcm_merge("other", r, side)
     from_root = _fcm_merge("from-root", root, m1)
-    got = (r, r2, m1, clean1, clean2, top, low, edited, clash, other, from_root)
-    want = (FCM_R, FCM_R2, FCM_M1, FCM_CLEAN1, FCM_CLEAN2, FCM_TOP, FCM_LOW, FCM_EDITED, FCM_CLASH, FCM_OTHER,
+    got = (r, r2, m1, clean1, clean2, plain, top, low, edited, clash, other, from_root)
+    want = (FCM_R, FCM_R2, FCM_M1, FCM_CLEAN1, FCM_CLEAN2, FCM_PLAIN, FCM_TOP, FCM_LOW, FCM_EDITED, FCM_CLASH, FCM_OTHER,
             FCM_FROM_ROOT)
     _rvw_need(got == want, "the commits are %r, not the shas the cases name" % (got,))
     # Scope before subject: git itself says which merges are its own, and which branch main holds.
@@ -101,9 +104,10 @@ def _fcm_build():
     _rvw_need(_rvw_run(FCM_REPO, ("cat-file", "-e", FCM_UNHELD + "^{commit}")).returncode != 0,
               "the checkout holds the unheld sha")
     make_git_stand_in(FCM_SHIM, fail_on="merge-tree")
+    make_git_stand_in(FCM_LOG_SHIM, fail_on="log")
 
 
-lazy_fixture([FCM_REPO, FCM_SHIM], _fcm_build)
+lazy_fixture([FCM_REPO, FCM_SHIM, FCM_LOG_SHIM], _fcm_build)
 
 
 def _fcm_brief(*shas, lead="", marker=FIX_VERIFIER):
@@ -121,19 +125,31 @@ fcm_case("two clean merges of main above the reviewed head are refused", "deny",
 fcm_case("one clean merge, the live head named first after blank lines, is refused", "deny",
          _fcm_brief(FCM_CLEAN1, FCM_R, lead="\n\n"))
 fcm_case("a plain commit on top of a clean merge is allowed", "allow", _fcm_brief(FCM_R, FCM_TOP))
-fcm_case("a plain commit under a clean merge is allowed", "allow", _fcm_brief(FCM_R, FCM_LOW))
+fcm_case("a plain commit under a clean merge is allowed", "allow",
+         FIX_VERIFIER + ". Re-check the fix.\nReviewed head: %s\nThe live head is now %s.\n" % (FCM_R[:7], FCM_LOW[:7]))
+fcm_case("a later pass on a plain commit under a clean merge, the live head short, is refused", "deny",
+         FIX_VERIFIER + ". Re-check the fix.\nReviewed head: round 2 passed on %s; a later fix verifier passed on %s. "
+         "The live head is now %s, whose only new commit is a merge of origin/main with no conflict.\n"
+         % (FCM_R, FCM_PLAIN, FCM_LOW[:7]))
+fcm_case("a named fix under a clean merge, with no pass word, is allowed", "allow", _fcm_brief(FCM_R, FCM_PLAIN, FCM_LOW))
+fcm_case("both heads named by short ids are refused", "deny", _fcm_brief(FCM_R[:7], FCM_CLEAN2[:7]))
 fcm_case("a hand-resolved clash is allowed", "allow", _fcm_brief(FCM_R2, FCM_CLASH))
 fcm_case("a merge edited with no clash is allowed", "allow", _fcm_brief(FCM_R, FCM_EDITED))
 fcm_case("a clean merge of a branch main lacks is allowed", "allow", _fcm_brief(FCM_R, FCM_OTHER))
 fcm_case("an ancestor off the first-parent line is allowed", "allow", _fcm_brief(FCM_M1, FCM_CLEAN1))
 fcm_case("a clean merge whose second parent is the older commit is allowed", "allow", _fcm_brief(FCM_M1, FCM_FROM_ROOT))
 fcm_case("a brief naming one commit is allowed", "allow", _fcm_brief(FCM_CLEAN1))
-fcm_case("a brief naming three commits is allowed", "allow", _fcm_brief(FCM_R, FCM_CLEAN1, FCM_CLEAN2))
-fcm_case("a commit the checkout lacks is allowed", "allow", _fcm_brief(FCM_R, FCM_UNHELD))
+fcm_case("a brief naming three commits with only clean merges between them is refused", "deny",
+         _fcm_brief(FCM_R, FCM_CLEAN1, FCM_CLEAN2))
+fcm_case("a commit the checkout lacks is allowed", "allow", _fcm_brief(FCM_R, FCM_CLEAN2, FCM_UNHELD))
 fcm_case("a builder with the same brief is allowed", "allow", _fcm_brief(FCM_R, FCM_CLEAN2), role="builder")
 fcm_case("a reviewer with the marker on line two only is allowed", "allow",
          _fcm_brief(FCM_R, FCM_CLEAN2, lead="Review the whole diff.\n"))
+fcm_case("an Owed because line lifts the refusal of two clean merges", "allow",
+         _fcm_brief(FCM_R, FCM_CLEAN2) + "  Owed because: the log is a FAIL that main fixes\n")
 if os.name == "nt":
     skip_case("fix-verifier clean merge: a merge-tree read that fails is allowed", NO_STAND_IN)
+    skip_case("fix-verifier clean merge: a log read that fails is allowed", NO_STAND_IN)
 else:
     fcm_case("a merge-tree read that fails is allowed", "allow", _fcm_brief(FCM_R, FCM_CLEAN2), env_path=FCM_SHIM)
+    fcm_case("a log read that fails is allowed", "allow", _fcm_brief(FCM_R, FCM_CLEAN2), env_path=FCM_LOG_SHIM)
