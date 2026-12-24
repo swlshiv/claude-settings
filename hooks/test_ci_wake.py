@@ -1475,6 +1475,12 @@ REDIRECTED_READY = [
     ("gh pr ready --undo 2>&1", "gh pr ready --undo"),
     ("gh pr ready 2>&1 --undo", "gh pr ready --undo"),
 ]
+# A real separator beside a redirect, or `|&`, still ends a command: the ready call after it is read.
+SEPARATED_BESIDE_REDIRECT = [
+    "cmd >&2 & gh pr ready 5",
+    "a &> f & gh pr ready 5",
+    "x |& tail; gh pr ready 5",
+]
 REDIRECTED_MERGE_READY = [
     ("merge 5 --ready 2>&1", "merge 5 --ready"),
     ("merge 5 --ready >/dev/null", "merge 5 --ready"),
@@ -1522,6 +1528,9 @@ def case_background_separator_starts_each_watch():
     same_as_plain(REDIRECTED_READY[:1], lambda c: mod.triggers(c, True))   # the PowerShell tool
     check("a quoted > is part of the branch name, no redirect", mod.triggers("gh pr ready 'a>b'", False) == [("a>b", "")],
           "got=%r" % (mod.triggers("gh pr ready 'a>b'", False),))
+    for command in SEPARATED_BESIDE_REDIRECT:
+        got = mod.triggers(command, False)
+        check("%s: the ready call after the separator is read" % command, got == [("5", "")], "got=%r" % (got,))
     folder, _tip = tip_checkout()
     git_run(folder, "remote", "add", "origin", "https://github.com/o/r.git")
     url = "https://github.com/o/r/pull/12"

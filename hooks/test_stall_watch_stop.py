@@ -7479,11 +7479,17 @@ def _print_call(func):
 def CI240_ready_on_a_shell_variable_blocks_locally_since_no_watch_starts():
     """CI240. A ready call whose PR word is a shell variable starts no watch, so a local Stop blocks and names no PR. Two
     forms: a loop of merge-tool ready calls over "$n", and `gh pr ready "$pr"`. Each result is the line the call prints
-    for PR CI_PR. Local session (remote False). Control: the numbered gh pr ready, whose watch covers it, is silent"""
+    for PR CI_PR. A redirect's target is no PR word: `gh pr ready "$n" > log` blocks as well, and `gh pr ready > "$log"`
+    is the bare call, which is watched and silent. Local session (remote False). Control: the numbered gh pr ready, whose
+    watch covers it, is silent"""
     loop = answered(shell('for n in %s %s; do merge "$n" --ready; done' % (CI_PR, CI_OTHER_PR)), READY_NOW)
     gh = answered(ready(command='gh pr ready "$pr"'), MARKED_READY)
     problems = ["merge --ready over $n: " + p for p in expect_block(loop, pr=None, remote=False)]
     problems += ["gh pr ready $pr: " + p for p in expect_block(gh, pr=None, remote=False)]
+    redirected = answered(ready(command='gh pr ready "$n" > log'), MARKED_READY)
+    problems += ['gh pr ready "$n" > log: ' + p for p in expect_block(redirected, pr=None, remote=False)]
+    to_variable = answered(ready(command='gh pr ready > "$log"'), MARKED_READY)
+    problems += ['gh pr ready > "$log": ' + p for p in expect_silent(to_variable, remote=False)]
     return problems + ["control, gh pr ready N: " + p
                        for p in expect_silent(answered(ready(), MARKED_READY), remote=False)]
 
@@ -7861,6 +7867,18 @@ def CI253_state_read_names_the_repo_of_the_asked_pr_not_the_stops_folder():
     stop_with("(cd %s) && gh pr ready %s" % (folder_b, CI_PR), {(r, CI_PR): "merged" for r in (REPO_A_NAME, REPO_B_NAME)}, log)
     problems += expect(folder_b not in [cwd for _, _, cwd in log],
                        f"control, a real subshell's cd: the Stop read in the subshell's folder: {log!r}")
+    return problems
+
+@case
+def CI264_quoted_redirect_sign_before_a_separator_hides_no_ready_call():
+    """CI264. A quoted `>` is text, so the `&` or `|` after its closing quote separates two commands: the
+    `gh pr ready "$pr"` after it is still read, and a local Stop blocks and names no PR, as in CI240. Both separators,
+    in both quote kinds. Local session (remote False)"""
+    problems = []
+    for quoted, separator in itertools.product(('"x>"', "'x>'"), ("&", "|")):
+        command = 'echo %s%s gh pr ready "$pr"' % (quoted, separator)
+        marked = answered(ready(command=command), MARKED_READY)
+        problems += ["`%s`: " % command + p for p in expect_block(marked, pr=None, remote=False)]
     return problems
 
 
