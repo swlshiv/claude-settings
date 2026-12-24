@@ -83,12 +83,13 @@ when a session reads a file it matches, so read the repo's rule by hand before y
 any, bumps them is set per repo.
 8. **Batch lanes.** Every repo runs the per-lane flow (decision `all-repos-switch-together`). The batch rules below apply when the situation calls for a batch.
 
-   Per-lane flow: each PR merges alone through the merge tool, on its own green run and the review its risk needs, or joins a batch by the situation (rule `git-integration-branch-merge`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). Joining a batch is decided by the batch verdict, not a count: `combine_train.batch_verdict` folds a backlog when k lane lints cost more minutes than one batch lint plus the clash rate times one rebuild, on measures read from the closed integration PRs, and any unknown measure goes alone (decision `session-tiers`, 'Merge alone or combine', design item 2; owner 15:27 CST Nov 25: no fixed count triggers a batch). Each lane PR goes ready after its last review, and again after any return to draft. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup or, where main has no merge queue, a local lane-lint PASS or the green rollup of the head under this tool's own heal commits (decision `merge-needs-current-base`: while main has a merge queue, only a green run of the live head counts; decision `draft-until-reviewed`, owner ruling 2026-11-20 13:06 CST). Lint first by default where main has no merge queue and the lint is likely to finish before CI (decision `draft-until-reviewed`, ruling Q2, when a lane PR goes ready; owner, 12:44 CST Dec 1, 2026: "correct"); the lint waits on the load brake (decision `machine-load-brake`). After a merge, main's run skips when a passing PR run proved the tree (rule `roles-each-layer-proves-once`). A breaking merge is one after which main's newest finished run is red. Its revert PR is an ordinary lane PR, with no flag on a known red (decision `no-merge-onto-red-main`). A PR may merge onto a red main (owner ruling Q5 v, 2026-11-20 10:42 CST): the red becomes the top lane, by revert or fix: its first act is a rerun of the failed jobs, then the revert-or-fix lane if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026), and the merge tool prints main's red checks and failing tests on each merge. A revert merged with its tree proven reads main green, so the red line stops (owner ruling `own-823-b-revert-merge-lifts-red`, 2026-11-14 15:04 CST).
+   Per-lane flow: each PR merges alone through the merge tool, on its own green run and the review its risk needs, or joins a batch by the situation (rule `git-integration-branch-merge`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). Joining a batch is decided by the batch verdict, not a count: `combine_train.batch_verdict` folds a backlog when k lane lints cost more minutes than one batch lint plus the clash rate times one rebuild, on measures read from the closed integration PRs, and any unknown measure goes alone (decision `session-tiers`, 'Merge alone or combine', design item 2; owner 15:27 CST Nov 25: no fixed count triggers a batch). Each lane PR goes ready after its last review, and again after any return to draft. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup or, where main has no merge queue, a local lane-lint PASS or the green rollup of the head under this tool's own heal commits (decision `merge-needs-current-base`: while main has a merge queue, only a green run of the live head counts; decision `draft-until-reviewed`, owner ruling 2026-11-20 13:06 CST). On a computer, lint first by default where main has no merge queue and the lint is likely to finish before CI (decision `draft-until-reviewed`, ruling Q2, when a lane PR goes ready; owner, 12:44 CST Dec 1, 2026: "correct"); the lint waits on the load brake (decision `machine-load-brake`). After a merge, main's run skips when a passing PR run proved the tree (rule `roles-each-layer-proves-once`). A breaking merge is one after which main's newest finished run is red. Its revert PR is an ordinary lane PR, with no flag on a known red (decision `no-merge-onto-red-main`). A PR may merge onto a red main (owner ruling Q5 v, 2026-11-20 10:42 CST): the red becomes the top lane, by revert or fix: its first act is a rerun of the failed jobs, then the revert-or-fix lane if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026), and the merge tool prints main's red checks and failing tests on each merge. A revert merged with its tree proven reads main green, so the red line stops (owner ruling `own-823-b-revert-merge-lifts-red`, 2026-11-14 15:04 CST).
 
    Every repo combines lanes into one integration branch and one integration PR when the situation calls for it (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). A batch runs one
    CI run (rule `git-integration-branch-merge`, one CI run per batch). Only the integration PR goes
-   ready. Each lane PR stays a draft until the integration PR merges. A lane runs
-   `~/.claude/bin/merge --lane-lint <pr>` before it merges, and a session that batches its own PRs runs it again on
+   ready. Each lane PR stays a draft until the integration PR merges. A cloud session runs no lane lint where CI
+   can prove the head: it reads its pull request's CI run (decision `cloud-lint-goes-to-ci`). On a computer whose main has a merge
+   queue, no routine lint is owed (same decision). Elsewhere a lane runs `~/.claude/bin/merge --lane-lint <pr>` before it merges, and a session that batches its own PRs runs it again on
    each head before the build starts, once per lane, all lanes at once (decision `lanes-run-no-full-ci-job`; owner, 2026-11-18 19:32 CST). Each `merge --lane-lint`, each `merge --ready`, each `bin/ci-job --lint` and each full `bin/cheap-lints` waits inside itself on the load brake. `bin/cheap-lints --diff` waits for no CPU and refuses only at a full disk. Where the compile queue is on, a test run or a build is refused at any load unless it runs through `compile-queue run -- <command>`, background calls and agents' calls too. The queued run waits as long as it needs (decision `machine-load-brake`). A red lane does not join. The session that batches
    marks the integration PR ready after its last review, and again after any return to draft. The PR merges on whichever proof of its live head arrives first: a green `all-jobs-passed` rollup, or, where main has no merge queue, a `~/.claude/bin/merge --lane-lint <PR number>` PASS on the head, which runs after the draft step's page push. The ready route (`merge <pr> --ready`) runs the records step and the repo's ready checks (`merge.readyChecks`).
    Start each run with no load read of your own: the run waits on the load brake (decision `machine-load-brake`), and refuses at a full disk. Each `merge --lane-lint` run goes through `verdict` in the background, in its own command, with no Bash `timeout`
@@ -170,11 +171,12 @@ any, bumps them is set per repo.
       <merge head> -- <path>` and the same with `^2`. `git show --cc` prints nothing for a conflict that
       took one side whole, and `git diff origin/main...<merge head>` holds the lane's whole diff.
    3. Post the log with `~/.claude/bin/merge <pr> --review-record --head <merge head>`, then the
-      earlier `--round` lines, and `--net-value` and `--grant` when the earlier log has them, copied in,
+      earlier `--round` lines, and `--net-value` when the earlier log has them, copied in,
       then `--fix-check <reviewed head>:reviewer:sonnet:<PASS|FAIL>`, then `--post`. The tool posts the
       log as a PR comment. The tool refuses a chain it cannot prove (record
       `pr-review-record`, the fix verifier order).
-   4. Run `merge --lane-lint <pr>` at the merge head. Then merge.
+   4. Get a proof of the merge head: a green CI run of it, or, with no merge queue and on a computer,
+      `merge --lane-lint <pr>`. Where no CI run can prove the head, that lint is the proof, in the cloud too. Then merge.
    A passing round, or a PASS fix check after any round, ends review for every change, with no net value owed.
    A negative net value still does not land (record `pr-review-record`). A PR that merges clean needs no fix verifier and no new log: the log
    stays valid (record `pr-review-record`, clean merge survival). It still needs item 4 of this list, because the
@@ -192,7 +194,7 @@ any, bumps them is set per repo.
    `--ready` step merges main into no head: a clean head is kept and the green draft run stands (owner, 21:53 CST Dec 7, 2026, extending pick 1072 a; decision `merge-needs-current-base`).
    Batches across sessions follow the same situation rule, in every repo (`git-integration-branch-merge`).
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`, a draft
-   create or a push to a draft, except a call that starts no watch (a failed call, or a background push in a form that decision `ci-wait-reads-run-status` lists under "Not watched"). A push to a ready PR starts no notice. Where main has no merge queue and the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call:
+   create or a push to a draft, except a call that starts no watch (a failed call, or a background push in a form that decision `ci-wait-reads-run-status` lists under "Not watched"). A push to a ready PR starts no notice. On a computer, where main has no merge queue and the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call:
    `merge <pr> --role lane --step <step> --ready` (usage in `merge/merge.py`). `--ready` makes the ready mark itself, in cloud by REST
    (unmeasured, route pr-ready-gh-api-cloud). When it exits 0 with the line "stays a draft (", do what the reason after it says (on a
    computer, `gh pr ready`). A cloud lane never marks by MCP: the guard refuses it. Never mark
@@ -250,16 +252,35 @@ any, bumps them is set per repo.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
     tests the change does not touch instead (step 3). Use the runner's
     own shard flag first (`snippets.md`, section 21). Then read each shard's seconds. When one stays
-    long, balance by seconds where the runner can, else split its slowest file. Measure again after the merge, and say so when no saving shows. A split check proves
-    that each suite runs in exactly one job, for the Windows, Linux and macOS splits. The repo's CI
-    rule names its check.
+    long, balance by seconds where the runner can, else split its slowest file. Before the split, name the job that ends last and read its time. Splitting only jobs outside the
+    group that ends last saves no wait. After the merge, find the job that ends last again and read
+    its time. Example: the install suite went from three to four shards, and its slowest job fell from
+    a 689 s median (12 queue runs) to 514 s in one run (51384060230). The job that ended last in that
+    run was another, which took 2432 s. Say so when no saving shows. A split check proves that each suite runs in exactly one job, for the Windows,
+    Linux and macOS splits. The repo's CI rule names its check.
+    Suites can also run side by side in one job: `background: true` on each suite step, then one
+    `wait-all` step after the last (`snippets.md`, section 21). This adds no job, so it repeats no setup.
+    Try it where paid minutes or job capacity are the limit, or on a job that a split leaves long. Use
+    one wait at the end, not groups. GitHub runs at most 10 of them at once in a job and queues the rest.
+    Example, two tries each in run 51418882151: a lint job took 608 and
+    695 s in a row, 627 and 556 s in groups of four, and 283 and 419 s with one wait. The job
+    never ends before its longest suite, and suites slow each other down. In run 51421267354, one Windows
+    suite took 373 and 391 s in a row, and 912 and 974 s side by side. The suites share one runner, so a
+    suite that depends on timing or on shared files can go red: two suites went red in both tries of that
+    run. So try each job several times before you change it. When a suite goes red beside the others,
+    run that suite on its own: as a normal step before the first background step, or after the wait.
+    actionlint 1.7.12 refuses both keys, so a repo that runs it waits for a version that takes them.
+    claude-settings' own jobs do not use them yet.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
     that each case runs in exactly one shard, and that the shard total equals the number of jobs. A
-    runner's shard flag, or every n-th file of the tree, needs no such guard.
-    A bad or missing shard value fails. It never runs zero cases in silence. A repo that found such a
-    gap records the case in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
+    test that counts a shard variable matches its whole name: `GUARD_SHARD` is part of
+    `REPORT_GUARD_SHARD`. A runner's shard flag, or every n-th file of the tree, needs no such guard.
+    A bad or missing shard value fails. A filter, case name or hand-written shard that selects no case must exit
+    non-zero (decision `zero-cases-fail`: a run of zero cases is a failure). A runner's own shard flag
+    is not in that list: it can pass an empty shard, and the other shards run its cases. A repo where a
+    split dropped a case records that in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
     event (step 19).
 17. **Slice tests on a slow platform.** On PRs, run a platform-specific test slice. Run the full suite
     in the daily run. A repo may name a platform as slice-only, or keep its slow jobs off push runs. A

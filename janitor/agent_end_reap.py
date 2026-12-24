@@ -37,7 +37,8 @@ so a cwd check on the folder alone is not enough. The pass renames each build fo
 (`sweep.DEFAULT_BUILD_DIRS` plus `buildDirs`) to a sibling trash name, then starts a detached child that
 deletes the trash, and leftover trash names go with it. The hook never waits for the child. A folder
 with a process cwd inside, a link, or any unreadable read stays. A tree the stage deadline does not
-reach keeps its folders. A tree the stage removes whole needs no pass.
+reach keeps its folders. A tree the stage removes whole needs no pass. One stage runs per repository
+(`one_stage_per_repo`), it reads push state once for all its trees, and it runs no patch read.
 
 Worktrees (docs/decisions/when-a-worktree-may-be-removed.md): when the checks above hold for the whole worktree,
 the hook KEEPS the ending agent's own worktree, with the row reason OWN_TREE_REASON; a later agent end
@@ -170,7 +171,7 @@ def _log_lock(path: str, deadline: float):
                 break
             except OSError:  # held by another run
                 if time.monotonic() >= deadline:
-                    raise LogWaitTimeout("payload log lock not taken before the deadline")
+                    raise LogWaitTimeout("lock not taken before the deadline")
                 time.sleep(LOG_RETRY_SECONDS)
         try:
             yield
@@ -466,7 +467,7 @@ def _decide(target: str, payload=None):
         return "unreadable-subject", []
     if primary:
         return "primary-checkout", []
-    live = git_reads.worktree_live_session(target)
+    live = git_reads.worktree_live_session(target, absent_is_out=True)
     if live is None:
         return "unreadable-subject", []
     if live:
@@ -824,6 +825,33 @@ def stop_and_settle(path: str, decision: dict, deadline: float):
         time.sleep(SETTLE_POLL_SECONDS)
 
 
+def _repo_of(target: str) -> str:
+    """The primary checkout of TARGET, `<repo>/.claude/worktrees/<name>`."""
+    return os.path.dirname(os.path.dirname(os.path.dirname(target)))
+
+
+def archive_own(root: str, own: str, entries) -> dict:
+    """`sweep.archive_own_tree` for the tree of ENTRIES at OWN (a normalised real path); `{}` when none is."""
+    mine = next((e for e in entries or [] if os.path.normcase(os.path.realpath(e["path"])) == own), None)
+    return {} if mine is None else sweep.archive_own_tree(root, mine)
+
+
+def one_stage_per_repo(target: str, payload=None):
+    """`reap_worktrees` for TARGET's repository, unless another agent end's stage of it is running: then only
+    TARGET's row and a skip row. TARGET's unpushed commits are pushed either way. The lock is tried once, so no run waits, and the kernel frees it when its
+    holder is killed. The file sits beside the repo's cursor. No deadline: decision hang-stop."""
+    path = cursor_path(_repo_of(target))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with _log_lock(path, -math.inf):  # a deadline already past: one try
+            return reap_worktrees(target, math.inf, payload)
+    except LogWaitTimeout:
+        root, own = _repo_of(target), os.path.normcase(os.path.realpath(target))
+        return [{"path": target, "action": "keep", "reason": OWN_TREE_REASON, "buildDirsKept": OWN_TREE_REASON,
+                 **archive_own(root, own, sweep.parse_worktree_list(root))},
+                {"action": "keep", "reason": "skipped: another stage of this repo is running"}]
+
+
 def reap_worktrees(target: str, deadline: float, payload=None):
     """Keep TARGET (the ending agent's own worktree and its build folders; a later agent end removes
     them once idle) and remove every other finished `.claude/worktrees/agent-*` worktree of its
@@ -836,7 +864,7 @@ def reap_worktrees(target: str, deadline: float, payload=None):
     or `buildDirsKept` (why not)."""
     rows = [{"path": target, "action": "keep", "reason": OWN_TREE_REASON,
              "buildDirsKept": OWN_TREE_REASON}]
-    root = os.path.dirname(os.path.dirname(os.path.dirname(target)))
+    root = _repo_of(target)
     entries = sweep.parse_worktree_list(root)
     if entries is None:
         return rows + [{"action": "keep", "reason": "unreadable-subject: the worktree list"}]
@@ -849,10 +877,11 @@ def reap_worktrees(target: str, deadline: float, payload=None):
     last_kept = None  # newest tree judged that stays; a reaped tree is gone and cannot name the cursor
     sweep._LIVE_HEADS = {}  # one remote listing per remote for the whole stage
     stopped = stopped_agents()  # one read of the payload log for the stage
+    written = None  # the cursor this run last wrote
     try:
-        mine = next((e for e in entries if os.path.normcase(os.path.realpath(e["path"])) == own), None)
-        if mine is not None:
-            rows[0].update(sweep.archive_own_tree(root, mine))
+        if queue:
+            sweep.prime_pushed(root, queue)  # one push-state read for every tree's HEAD
+        rows[0].update(archive_own(root, own, entries))
         for done, entry in enumerate(queue):
             if time.monotonic() > deadline:
                 rows.append({"action": "keep", "reason": "budget: %d trees not reached" % (len(queue) - done)})
@@ -891,10 +920,13 @@ def reap_worktrees(target: str, deadline: float, payload=None):
             rows.append(decision)
             if decision["action"] != "reap" or decision.get("error"):  # a failed removal leaves the tree on disk
                 last_kept = _tree_key(entry["path"])
+            # Written as the run goes, so a killed run resumes past its last kept tree. A run that kept no tree
+            # leaves the old cursor: it still marks where to resume.
+            if last_kept != written:
+                write_cursor(root, last_kept)
+                written = last_kept
     finally:
         sweep._LIVE_HEADS = None
-    if last_kept is not None:  # a run that kept no tree leaves the old cursor: it still marks where to resume
-        write_cursor(root, last_kept)
     return rows
 
 
@@ -918,7 +950,7 @@ def handle(raw: str):
         record.update(reason=reason, decisions=decisions, claudePid=os.environ.get("CLAUDE_PID"))
         if reason is None:
             # No stage deadline: the stage ends when its queue is done (decision hang-stop).
-            record["worktrees"] = reap_worktrees(target, math.inf, payload)
+            record["worktrees"] = one_stage_per_repo(target, payload)
     return record
 
 

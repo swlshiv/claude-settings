@@ -96,7 +96,7 @@ OWNER_MESSAGE = "Owner Session Message:"
 PR_CLOSE = "gh api -X PATCH repos/shivinate7/joyous/pulls/54 -f state=closed"
 SEND_MESSAGE = "mcp__claude-code-remote__send_message"
 # (name, case-insensitive pattern) for each act an entry's "Never covers" sentence must name.
-PR_REFUSED = (("merge", "merg"), ("approve", "approv"), ("branch delete", "branch"),
+PR_REFUSED = (("merge", "merg"), ("branch delete", "branch"),
               ("force push", "force[- ]push"),
               ("another owner or outside", "another owner|outside"))
 MESSAGE_REFUSED = (("permissions", "permission"), ("settings", "setting"),

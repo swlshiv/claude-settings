@@ -2626,7 +2626,10 @@ CENSUS_BLIND_SUITES = frozenset((
     "merge/test_review_tally.py",  # imports test_merge, whose top level calls audit.cite_homes() (test_merge.py:48): lists output-styles/
     "merge/test_lost_work.py",  # the same import-time listing, through test_merge.py:48
     "merge/test_lane_lint.py",  # lane_lint, tool_key and tool_files walk the tool tree (merge_lane_lint.py, `_m.os.walk`) via load_family
+    "merge/test_merge_lane_mutate.py",  # the same walk: its cases left merge/test_lane_lint.py
+    "merge/test_merge_lane_pass.py",  # the same walk: its cases left merge/test_lane_lint.py
     "merge/test_merge_lane_ready_checks.py",  # the same walk: its cases left merge/test_lane_lint.py
+    "merge/test_merge_lane_resume.py",  # the same walk: its cases left merge/test_lane_lint.py
     "merge/test_merge_lane_touched.py",  # the same walk: its cases left merge/test_lane_lint.py
     "merge/test_merge_lane_tree.py",  # the same walk: its cases left merge/test_lane_lint.py
     "merge/test_ledger_out.py",  # kept: no in-process listing in a full run; child processes are not traced
@@ -3665,7 +3668,7 @@ class RecordsOnlyEveryJob(unittest.TestCase):
 
     # The three lint jobs. A comment-only run starts `checks` (its lint steps read the text); the cases below check every suite step
     # in all three.
-    SUITE_JOBS = ("checks", "checks-hooks", "checks-rest")
+    SUITE_JOBS = ("checks", "checks-9", "checks-hooks", "checks-rest")
 
     # One suite file per runner form the lint jobs run. The case reads each form's command lines from checks.yml, so a form that
     # leaves the workflow fails it, and the case holds no copy of those command lines.
