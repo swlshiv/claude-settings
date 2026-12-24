@@ -308,6 +308,25 @@ jobs:
 - No `secrets:` and no secret in `env:`.
 - A hosted runner. Never `pull_request_target`: it runs the pull request's code with the base repo's secrets.
 
+A repo whose tests need Windows, such as PowerShell scripts, changes the job above as follows. The action step and the job's `if:` stay.
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ format('{0}-{1}', github.ref, github.event.pull_request.draft) }}
+  cancel-in-progress: true
+jobs:
+  touched:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@<full-sha>  # v4.x.x
+        with: {fetch-depth: 2, persist-credentials: false}  # 0 only where tests read history
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c  # v6.0.0
+        with: {python-version: "3.15"}
+```
+
+- The action starts `python` on Windows, so `setup-python` puts it on PATH.
+- The draft state is in the concurrency group, as in `lane-touched-tests.yml`. A run on a ready PR then cancels no draft run.
+
 ## 5b. Prove the head after `gh pr ready`
 
 Read the head's runs first. The fields are those `merge/merge_host.py` maps from `gh run list`, and `merge/test_merge_head_runs.py` fakes the `--commit` form:
