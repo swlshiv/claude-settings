@@ -35,7 +35,7 @@ export const START = "STAMP-START "; // the child prints it before each test, so
 const RUN = "STAMP_SUITE_RUN";
 const GO = "STAMP_SUITE_GO"; // Windows: the child starts its tests when this file exists
 const NO_JOB = "STAMP_SUITE_NO_JOB"; // "1": Windows: the watchdog makes no job object, as if it could not
-const GO_WAIT_MS = "STAMP_SUITE_GO_WAIT_MS"; // ms the child waits for the go file before it fails; default 40000, on CI Infinity
+const GO_WAIT_MS = "STAMP_SUITE_GO_WAIT_MS"; // ms the child waits for the go file before it fails; default 40000
 const GO_FAIL = "STAMP_SUITE_GO_FAIL"; // "1": Windows: the go-file write fails, as if the disk refused it
 // A seam for the wiring test, not a feature. A clean fixture leaves nothing, so no real run reaches
 // the "pid still alive after the kill" or "sweep could not read" results. "alive" or "unknown" makes
