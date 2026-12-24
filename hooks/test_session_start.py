@@ -693,7 +693,8 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         self.origin_at("swlshiv/claude-settings.git")
         found = self.route_lines(remote="true")
         self.assertEqual(len(found), 1, "expected one route line, found %r" % found)
-        steps = ("on main", "`git switch -c lane/<slug>`", "draft", "reviewer", "`~/.claude/bin/merge --role lane --step <slug> <pr> --ready`",
+        steps = ("on main", "`git switch -c lane/<slug>`", "draft", "reviewer", "`~/.claude/bin/merge <pr> --review-record --head <sha> --round 1:reviewer:<model>:<PASS or FAIL> --post`",
+                 "`~/.claude/bin/merge --role lane --step <slug> <pr> --ready`",
                  "`~/.claude/bin/merge <pr> --confirm --head <sha>`")
         at = [found[0].find(step) for step in steps]
         self.assertNotIn(-1, at, "the route misses a step of %r: %r" % (steps, found[0]))
@@ -704,6 +705,16 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         self.origin_at("SwlShiv/Claude-Settings")
         vcs(self.primary, "checkout", "-q", "--detach")
         self.assertEqual(len(self.route_lines(remote="true")), 1)
+
+    def test_the_route_prints_for_an_scp_form_origin(self):
+        # `core.sshCommand false` ends the hook's own fetch at once, so the case reaches no host.
+        vcs(self.primary, "config", "core.sshCommand", "false")
+        vcs(self.primary, "remote", "add", "origin", "git@github.com:swlshiv/claude-settings.git")
+        self.assertEqual(len(self.route_lines(remote="true")), 1)
+
+    def test_no_route_for_the_same_name_under_another_owner(self):
+        self.origin_at("someone/claude-settings.git")
+        self.assertEqual(self.route_lines(remote="true"), [])
 
     def test_no_route_on_a_lane_branch(self):
         self.origin_at("swlshiv/claude-settings.git")
@@ -758,8 +769,8 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     @staticmethod
     def names_a_lane(sentence):
-        """True when the sentence names the lane session: its cs-build:lane tag, or the words `lane session`."""
-        return "cs-build:lane" in sentence or "lane session" in sentence
+        """True when the sentence names the lane session, by the words `lane session`."""
+        return "lane session" in sentence
 
     # the heads a term binds to, the clause breaks and the other verbs that end a binding, and the session kinds (for the helpers below)
     SKIP_VERB = r"\bskip\w*"
@@ -875,7 +886,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     # decision session-tiers: only a lane leaves its merge to another session; a parent_session_id alone is not one
     def test_the_hand_off_sentence_names_the_lane_session(self):
         sentence = self.hand_off_sentence()
-        self.assertTrue(self.names_a_lane(sentence), "the hand-off sentence names no cs-build:lane tag and no lane session: %r" % sentence)
+        self.assertTrue(self.names_a_lane(sentence), "the hand-off sentence names no lane session: %r" % sentence)
 
     # decision session-tiers: only a lane leaves its merge to another session
     def test_the_hand_off_sentence_does_not_say_any_other_session(self):
@@ -919,7 +930,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     # decision session-tiers: a hand-off that names no lane session does not scope to the lane (green control)
     def test_the_lane_predicate_rejects_a_hand_off_that_names_no_lane(self):
         self.assertFalse(self.names_a_lane("A session with a parent_session_id leaves the merge to the session that started it."))
-        self.assertTrue(self.names_a_lane("A lane session (tag cs-build:lane) leaves the merge to the session that started it."))
+        self.assertTrue(self.names_a_lane("A lane session leaves the merge to the session that started it."))
 
     # ---- the lane's own merge (ruling own-lanes-merge-claude-settings-prs, 11:12 CST Nov 15, 2026): a lane runs merge --role lane --step
     # for its own step and may merge a ready PR of the claude-settings repo, whichever session opened it (owner, 13:01 CST Dec 17, 2026,
@@ -976,12 +987,14 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         told = [s for s in sentences(hook_role_line()) if "no tag proves a role" in s]
         self.assertEqual(len(told), 1, "expected one sentence that says no tag proves a role, found %r" % told)
         self.assertIn("`lane/<slug>`", told[0], "it does not name the branch that proves a lane: %r" % told[0])
+        self.assertIn("in a claude-settings checkout", told[0], "it does not say in which repo the branch proves a lane: %r" % told[0])
         self.assertIn("hat lease", told[0], "it does not name the lease that proves a standing session: %r" % told[0])
 
     def test_the_coordinator_check_reads_the_lease(self):
         told = [s for s in sentences(hook_role_line()) if s.startswith("Before you act as coordinator")]
         self.assertEqual(len(told), 1, "expected one sentence on the check before a coordinator acts, found %r" % told)
         self.assertIn("`~/.claude/bin/lease show coordinator`", told[0], "the check reads no lease: %r" % told[0])
+        self.assertIn("UNKNOWN", told[0], "the check does not say what a failed read means: %r" % told[0])
         self.assertNotIn("list_sessions", told[0], "the check still searches the session list for a tag: %r" % told[0])
 
     def test_the_lane_role_sentence_merges_a_ready_pr_of_the_claude_settings_repo_by_any_session(self):
@@ -1051,7 +1064,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     def test_the_idle_lanes_sentence_does_not_name_a_lane(self):
         sentence = self.idle_lanes_sentence()
         self.assertFalse(self.names_a_lane(sentence),
-                         "the idle-lanes sentence names a lane session or the cs-build:lane tag: %r" % sentence)
+                         "the idle-lanes sentence names a lane session: %r" % sentence)
 
     def test_the_idle_lanes_command_is_named_by_its_home_path(self):
         # Bare `merge` is not on a cloud session's PATH, so the sentence gives the shim's full path, as the merge role sentence does.
