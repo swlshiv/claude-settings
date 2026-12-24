@@ -1,0 +1,12 @@
+{
+  "id": "two-merged-notes-unbacked",
+  "title": "Back or delete two merged notes the text checker flags",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "later",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T07:19:06-06:00",
+  "why": "After PR 5627 merged, the prose judge flagged docs/notes/home-main-behind.md:1 and docs/notes/q-max-old-names.md:1 as unbacked: each states a fact and cites no text for it.",
+  "note": "The first states a checkout is 14 commits behind with no fetch run. The second states facts about a settings.json allow entry it does not show. Cite the text, or delete the note.",
+  "source": "Output of merge 5627 --confirm, 07:17 CST Dec 24."
+}
