@@ -5255,7 +5255,7 @@ EVENT_NAMES = ("pull_request", "push", "schedule")
 DEBT_PROOF_VAR = "DEBT_RETIRE_SHARD_PROVEN"
 GUARD_PATH = "hooks/test_guard.py"  # the suite the guard shards run (LINUX_GUARD)
 RETIRE_RUN = re.compile(r"(?:^|\s)lint/check_debt_retire\.py(?:\s|$)", re.M)
-TREE_STEP = "debt_proof_tree"  # the step id whose `equal` output says the merge commit and the PR head hold one tree
+TREE_STEP = "debt_proof_tree"  # the step id whose `equal` output says the guard shards' pass counts: a pull request run whose merge commit holds the PR head's tree, or a queue run that read its merged tree
 SHARD_TREE_OUT = "tree"  # the job output of each Linux guard shard, read from a step of that job; the same name is the step's output
 
 
@@ -5380,15 +5380,15 @@ def tree_repo(folder, merge_of):
     return head
 
 
-def run_step_script(script, folder, head_sha):
+def run_step_script(script, folder, head_sha, queued_head=""):
     """The step's script run as its runner runs it (bash -e, in `folder`) with the env the step gives it. Returns (the outputs
-    the script wrote, the process)."""
+    the script wrote, the process). A pull request run has `head_sha` and no `queued_head`; a merge queue run has the reverse."""
     from git_bash import find_git_bash  # hooks/git_bash.py, the one home of the Git Bash lookup (on sys.path from line 41)
     bash = find_git_bash()  # a bare "bash" on Windows is the WSL launcher, which cannot see $GITHUB_OUTPUT
     if bash is None:
         raise AssertionError("Git Bash not found: find_git_bash() returned None (hooks/git_bash.py)")
     out = os.path.join(folder, "github-output.txt")
-    env = {**os.environ, "HEAD_SHA": head_sha, "GITHUB_OUTPUT": out, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+    env = {**os.environ, "HEAD_SHA": head_sha, "QUEUED_HEAD": queued_head, "GITHUB_OUTPUT": out, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
     got = subprocess.run([bash, "-e", "-c", script], cwd=folder, capture_output=True, text=True, env=env)
     if not os.path.exists(out):
         return {}, got
@@ -5484,7 +5484,7 @@ def shard_tree_proof_wrong(expr):
 class ChecksShardCases(unittest.TestCase):
     """The job that holds the Debt retire check waits for every Linux guard shard, and the check takes its proof from them.
     A shard job's result alone is no proof: a job whose steps all skip reads success. So the var is set only when every shard succeeded and the scope flag says
-    the shards ran, and the merge commit they checked out holds the PR head's tree (TREE_STEP)."""
+    the shards ran, and the tree they tested counts (TREE_STEP): on a pull request run the PR head's tree, on a queue run the merged tree."""
 
     def setUp(self):
         with open(CHECKS, encoding="utf-8") as f:
@@ -5554,27 +5554,41 @@ class ChecksShardCases(unittest.TestCase):
         self.assertLess(ids.index(TREE_STEP), debt[0], "the tree step runs after the Debt retire step, so the debt step's var reads no result")
         self.assertIn("HEAD_SHA", step_env(tree), "the tree step has no HEAD_SHA, so it cannot read the PR head's tree")
 
-    def test_g6_the_tree_step_reads_equal_only_when_the_merge_commit_and_the_pr_head_hold_one_tree(self):
+    def test_g6_the_tree_step_reads_equal_for_one_tree_or_a_queued_merge_it_read(self):
         steps = debt_job_steps(self.text)
         ids = [step_key(st, "id") for st in steps]
         self.assertTrue(TREE_STEP in ids, "checks.yml: no step in checks has id %s (ids present: %s)" % (TREE_STEP, [i for i in ids if i]))
         script = run_body(steps[ids.index(TREE_STEP)])
         self.assertTrue(script, "checks.yml: the tree step has no run script")
-        for label, merge_of, head_is_readable, want_equal in (
-            ("the merge commit and the PR head hold one tree", "head", True, True),
-            ("the merge commit's tree differs from the PR head's", "base", True, False),
-            ("the PR head's sha cannot be read", "head", False, False),
+        # merge_of: the tree of the merge commit (None: a checkout with no commit). named: the sha the run names as the PR head.
+        for label, merge_of, queued, named, want_equal in (
+            ("the merge commit and the PR head hold one tree", "head", False, "head", True),
+            ("a pull request run whose merge commit's tree differs from the PR head's", "base", False, "head", False),
+            ("a pull request run whose PR head cannot be read", "head", False, "unknown", False),
+            ("a queue run whose merged tree differs from the PR head's", "base", True, "head", True),
+            ("a queue run whose queued head is no ancestor of the merged commit", "base", True, "unknown", True),
+            ("a queue run whose merged tree cannot be read", None, True, "unknown", False),
         ):
             with self.subTest(case=label):
                 folder = tempfile.mkdtemp(prefix="tree-", dir=_test_temp.run_folder())
                 self.addCleanup(shutil.rmtree, folder, True)
-                head = tree_repo(folder, merge_of)
-                outs, got = run_step_script(script, folder, head if head_is_readable else "0" * 40)
+                if merge_of is None:
+                    subprocess.run(["git", "init", "-q"], cwd=folder, check=True)
+                    self.assertNotEqual(subprocess.run(["git", "rev-parse", "HEAD^{tree}"], cwd=folder, capture_output=True).returncode, 0,
+                                        "scope: the checkout's tree reads, so the case holds no unread tree")
+                    head = "0" * 40
+                else:
+                    head = tree_repo(folder, merge_of)
+                    if merge_of == "base":
+                        self.assertNotEqual(tree_of(folder), tree_of(folder, head), "scope: the two trees are equal")
+                if named == "unknown":
+                    head = "0" * 40
+                outs, got = run_step_script(script, folder, "" if queued else head, head if queued else "")
                 equal = outs.get("equal", "")
                 if want_equal:
-                    self.assertEqual(equal, "true", "the tree step did not report the equal trees: %s" % got.stderr[-300:])
+                    self.assertEqual(equal, "true", "the tree step did not report equal for %s: %s" % (label, got.stderr[-300:]))
                 else:
-                    self.assertNotEqual(equal, "true", "the tree step reported equal trees for: %s" % label)
+                    self.assertNotEqual(equal, "true", "the tree step reported equal for: %s" % label)
 
     def test_g7_the_proof_names_every_linux_guard_shard_and_one_it_omits_is_refused(self):
         raw = self.proof_raw()

@@ -220,7 +220,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
         green_sibling=False, green_head=None, contents=None, green_contents=None, facts=None, merged=None, moves=None,
         guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None, rules=PLAIN_RULES, draft=False,
         queue_proven=None, pr_action=None, runs=None, jobs=None, base_texts=None, script=None, selector_limit=None, hang_seconds=None,
-        timeout=None):
+        timeout=None, unreadable=()):
     """-> {name: 'true'|'false'} the script wrote. `pr_action` is PR_ACTION (a ready run's `ready_for_review`) and sets PR_HEAD to HEAD. `runs`
     is the checks workflow's run list for the reads of draft_proven (a run whose head_sha is `HEAD` gets this case's head), and `jobs` maps a
     run id to {job: conclusion}; the run that asks is GITHUB_RUN_ID 9, and PR is 7. Without `runs` that read fails. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
@@ -252,7 +252,8 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
     given; a caller's QUEUE_PROVEN never reaches the script.
     `base_texts` maps a path in `existing` to its base text, in place of "old\\n". `script` is the ci-scope.sh to run (a successor tree's
     copy, with its own hooks/mutate_guard.py stub: successor_tree). `selector_limit` sets CI_SCOPE_SELECTOR_LIMIT, the seconds the
-    selector may run; `hang_seconds` sets VERDICT_HANG_SECONDS, the seconds of silence the hang stop allows (a caller's value never
+    selector may run; `unreadable` (paths in the base) removes each one's base blob before the script runs, so a read of its base
+    text fails; `hang_seconds` sets VERDICT_HANG_SECONDS, the seconds of silence the hang stop allows (a caller's value never
     reaches the script). `timeout` is the test's own hang guard on the run, not a setting of the script."""
     contents = contents or {}
     green_texts = {**contents, **(green_contents or {})}  # the earlier head's text: its own, else the head's
@@ -304,7 +305,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
             os.remove(os.path.join(d, old))
             if new is not None:
                 os.makedirs(os.path.dirname(os.path.join(d, new)), exist_ok=True)
-                open(os.path.join(d, new), "w").write("old\n")
+                open(os.path.join(d, new), "w").write((base_texts or {}).get(old, "old\n"))
         def write(names, texts=contents):
             for p in names:
                 full = os.path.join(d, p)
@@ -345,6 +346,11 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
             git(d, "merge", "-q", "--no-ff", "--no-edit", "base-moved")
         if event == "push" and base == "auto" and not proven:
             base_sha = ""  # no proven base for this push: the ruling runs every flag, as before the proven base existed
+        for p in unreadable:
+            blob = git(d, "rev-parse", f"{sha}:{p}")
+            loose = os.path.join(d, ".git", "objects", blob[:2], blob[2:])
+            os.chmod(loose, 0o644)  # git writes a loose object read-only, which Windows will not remove
+            os.remove(loose)
         out = os.path.join(d, "..", f"out-{os.getpid()}.txt")
         env = dict(os.environ, EVENT=event, GITHUB_OUTPUT=out, HEAD_REF=head_ref,
                    BASE_SHA=base_sha, GREEN_HEAD=green_sha if green_head is None else green_head)
@@ -5130,6 +5136,95 @@ class InstallPrFlag(unittest.TestCase):
             with self.subTest(event=event):
                 got = run(["install.sh"], event=event, **kw)
                 self.assertEqual(got.get(INSTALL_PR), "false", f"a {event} that touches install.sh: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+
+def debt_text(retire, gap="A guard case is missing."):
+    """A debt record whose Retire paragraph is `retire`. Its body is long enough that git reads a move with a changed Retire or Gap
+    as a rename, not as a delete and an add."""
+    where = "".join(f"- **Where.** Site {n} of the gap, the same in every version of this record.\n" for n in range(12))
+    return f"# debt\n\n{where}\n**Gap.** {gap}\n\n**Retire.** {retire}\n"
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class DebtCloseGuardShards(unittest.TestCase):
+    """A diff that closes a debt, as closes() in lint/check_debt_retire.py reads a close, sets checks_guard when the Retire text at the base names the whole file
+    hooks/test_guard.py. The guard shards then run it, and the Debt retire check takes their pass in place of a serial run."""
+    DEBT, KEPT, OTHER = "docs/debts/guard-gap.md", "docs/debts/guard-gap-renamed.md", "docs/debts/another-gap.md"
+    MOVED_OUT, README = "docs/notes/guard-gap.md", "docs/debts/README.md"
+    NAMES = "`hooks/test_guard.py` passes with a case for it."
+    ELSEWHERE = "`lint/test_ci_scope.py` passes with a case for it."
+
+    def closing(self, event="merge_group", retire=NAMES, **kw):
+        """A run that deletes DEBT, whose base Retire is `retire`."""
+        return run([], event=event, moves={self.DEBT: None}, base_texts={self.DEBT: debt_text(retire)}, **kw)
+
+    def assertShardsRun(self, got, event):
+        self.assertEqual(got.get("checks_guard"), "true", f"checks_guard is off, so no guard shard runs the Retire suite: {got}")
+        for flag in ("records_only_skip", "records_only_short_run"):
+            self.assertEqual(got.get(flag), "false", f"{flag} is on, so the guard shard jobs skip: {got}")
+        with open(split.CHECKS, encoding="utf-8") as f:
+            text = f.read()
+        for name in split.LINUX_GUARD_JOBS:
+            self.assertTrue(job_runs(job_if(text, name), got, event), f"{name} does not start: its job-level if is {job_if(text, name)}")
+            steps = [st for st in step_blocks(job_block(text, name) or "") if "hooks/test_guard.py" in (split.run_body(st) or "")]
+            self.assertTrue(steps, f"scope: {name} has no step that runs the guard suite")
+            for st in steps:
+                cond = step_key(st, "if")
+                self.assertTrue(cond is None or split.eval_with(cond, event, got), f"{name} skips its suite step: {cond}")
+
+    def test_deleting_a_debt_whose_retire_names_the_guard_suite_runs_the_guard_shards(self):
+        for event in ("merge_group", "pull_request"):
+            with self.subTest(event=event):
+                got = self.closing(event=event)
+                self.assertShardsRun(got, event)
+                plain = self.closing(event=event, retire=self.ELSEWHERE)
+                self.assertEqual(differing(got, plain), ["checks_guard", "records_only_short_run"] if event == "pull_request"
+                                 else ["checks_guard"], f"the close moves a flag beside the guard shards': {got} against {plain}")
+
+    def test_each_other_way_to_close_such_a_debt_runs_the_guard_shards(self):
+        base = {self.DEBT: debt_text(self.NAMES)}
+        rewritten = debt_text("`hooks/test_guard.py::Case` passes.")
+        wrapped = debt_text("The suite passes:\n`./hooks/test_guard.py`, with a case for it.")
+        cases = {
+            "moved out of the debts folder": dict(moves={self.DEBT: self.MOVED_OUT}, base_texts=base),
+            "renamed inside the folder with a new Retire": dict(paths=[self.KEPT], moves={self.DEBT: self.KEPT}, base_texts=base,
+                                                                 contents={self.KEPT: rewritten}),
+            "span on the Retire paragraph's second line": dict(moves={self.DEBT: None}, base_texts={self.DEBT: wrapped}),
+            "second of two deleted debts": dict(moves={self.OTHER: None, self.DEBT: None},
+                                                base_texts={**base, self.OTHER: debt_text(self.ELSEWHERE)}),
+        }
+        for label, kw in cases.items():
+            with self.subTest(case=label):
+                self.assertShardsRun(run(kw.pop("paths", []), event="merge_group", **kw), "merge_group")
+
+    def test_a_debt_text_that_cannot_be_read_runs_the_guard_shards(self):
+        self.assertShardsRun(self.closing(retire=self.ELSEWHERE, unreadable=[self.DEBT]), "merge_group")
+
+    # Control: the allowed side, so the flag never turns on for a debt the guard shards prove nothing about.
+    def test_a_diff_that_closes_no_guard_suite_debt_keeps_the_guard_shards_off(self):
+        names = {self.DEBT: debt_text(self.NAMES)}
+        gone = {self.DEBT: None}
+        cases = {
+            "Retire names one case": dict(moves=gone, base_texts={self.DEBT: debt_text("`hooks/test_guard.py::Case` passes.")}),
+            "Retire names another suite": dict(moves=gone, base_texts={self.DEBT: debt_text(self.ELSEWHERE)}),
+            "guard suite named outside the Retire": dict(moves=gone, base_texts={
+                self.DEBT: debt_text(self.ELSEWHERE, gap="`hooks/test_guard.py` has no case for it.")}),
+            "Retire rewritten in place": dict(paths=[self.DEBT], existing=[self.DEBT], base_texts=names,
+                                              contents={self.DEBT: debt_text("`hooks/test_guard.py::Case` passes.")}),
+            "renamed with a new Retire that alone names it": dict(paths=[self.KEPT], moves={self.DEBT: self.KEPT}, contents={
+                self.KEPT: debt_text(self.NAMES)}, base_texts={self.DEBT: debt_text(self.ELSEWHERE)}),
+            "renamed inside the folder, same Retire, another part edited": dict(
+                paths=[self.KEPT], moves={self.DEBT: self.KEPT}, base_texts=names,
+                contents={self.KEPT: debt_text(self.NAMES, gap="Two cases are missing.")}),
+            "a new debt that names it": dict(paths=[self.DEBT], contents=names),
+            "the folder's README deleted": dict(moves={self.README: None}, base_texts={self.README: debt_text(self.NAMES)}),
+            "an unreadable file that is no debt": dict(moves={self.MOVED_OUT: None}, unreadable=[self.MOVED_OUT],
+                                                       base_texts={self.MOVED_OUT: debt_text(self.NAMES)}),
+        }
+        for label, kw in cases.items():
+            with self.subTest(case=label):
+                got = run(kw.pop("paths", []), event="merge_group", **kw)
+                self.assertEqual(got.get("checks_guard"), "false", f"checks_guard is on for a diff that closes no such debt: {got}")
 
 
 if __name__ == "__main__":
