@@ -1,0 +1,12 @@
+{
+ "id": "hook-brief-names-running-sessions",
+ "title": "A brief that adds a hook on the Mac fences off running sessions",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T14:03:04-06:00",
+ "why": "It happened: a hook probe renamed another live session for under a minute, because a settings-file hook reaches sessions already running.",
+ "note": "The title lane records the measured rename facts in docs/decisions/session-title-status.md; this step holds only the brief fence.",
+ "source": "mail 6498ec9df65d"
+}
