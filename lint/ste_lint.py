@@ -1338,18 +1338,28 @@ def _regex_end(text: str, k: int) -> int:
     return k
 
 
-def _code_regex_end(text: str, i: int) -> Optional[int]:
-    """Index after the regex literal at the `/` at i of JavaScript code in an .astro file, else None: the `/`
-    stands where no operand can, or nothing on its line closes it."""
+def _code_before(text: str, i: int) -> Optional[str]:
+    """The character before i, spaces aside, when an operand can start at i, else None. A keyword such as `return`
+    reads as `(`."""
     j = i - 1
     while j >= 0 and text[j] in " \t\r\n":
         j -= 1
+    if re.search(r"(?<![\w$.])(?:return|yield|default)$", text[max(0, j - 8):j + 1]):
+        return "("
     before = text[j] if j >= 0 else ""
+    return before if before in _JSX_BEFORE else None
+
+
+def _code_regex_end(text: str, i: int) -> Optional[int]:
+    """Index after the regex literal at the `/` at i of JavaScript code in an .astro file, else None: the `/`
+    stands where no operand can, or nothing on its line closes it."""
+    before = _code_before(text, i)
+    if before is None:
+        return None
+    j = len(text[:i].rstrip()) - 1
     if before == ">" and text[j - 1:j] != "=":  # the end of a tag, not an arrow
         return None
     if before == "}" and text.startswith("/>", i):  # `{...props} />`
-        return None
-    if before not in _JSX_BEFORE and not re.search(r"(?<![\w$.])(?:return|yield|default)$", text[max(0, j - 8):j + 1]):
         return None
     end = _regex_end(text, i)
     return end if end > i + 1 and text[end - 1] == "/" else None
@@ -1709,6 +1719,50 @@ def _front_matter_end(text: str, i: int) -> int:
     raise ValueError("the front matter never closes")
 
 
+# HTML elements with no closing tag.
+_VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+
+def _element_end(text: str, i: int) -> Optional[int]:
+    """Index after the element that opens at the `<` at i in the code of an .astro file, else None: it is no
+    element. Its text is text, so a comment opener or a quote there opens nothing."""
+    name = _NAME.match(text, i + 1)
+    if not name and not text.startswith("<>", i):
+        return None
+    j = name.end() if name else i + 1
+    while j < len(text) and text[j] != ">":  # the opening tag
+        if text.startswith("/>", j):
+            return j + 2
+        if text[j] == "{":
+            j = _brace_end(text, j)
+        elif text[j] in "\"'":
+            end = text.find(text[j], j + 1)
+            j = len(text) if end < 0 else end + 1
+        elif text[j] == "<":
+            return None
+        else:
+            j += 1
+    if name and name.group(0) in _VOID_TAGS:
+        return j + 1
+    j += 1
+    while j < len(text):
+        if text.startswith("</", j):
+            end = text.find(">", j)
+            return None if end < 0 else end + 1
+        if text.startswith("<!--", j):
+            end = text.find("-->", j + 4)
+            j = len(text) if end < 0 else end + 3
+        elif text[j] == "<":
+            j = _element_end(text, j) or j + 1
+        elif text[j] == "{":
+            j = _brace_end(text, j)
+        elif text[j] == "}":  # the code around a `<` that opened no element
+            return None
+        else:
+            j += 1
+    return None
+
+
 def _brace_end(text: str, i: int) -> int:
     """Index after the `}` that closes the `{` at i, reading the strings and comments of the code between them."""
     depth, j = 0, i
@@ -1722,6 +1776,8 @@ def _brace_end(text: str, i: int) -> int:
             j = len(text) if end < 0 else end
         elif c == "/" and _code_regex_end(text, j):
             j = _code_regex_end(text, j)
+        elif c == "<" and _code_before(text, j) is not None and _element_end(text, j):
+            j = _element_end(text, j)
         elif c in "\"'" and not text[j - 1].isalnum():  # a quote after a letter is an apostrophe
             j = _quote_end(text, j)
         elif c == "`":
