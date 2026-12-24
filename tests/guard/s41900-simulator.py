@@ -592,6 +592,9 @@ def register_simulator_bypass_cases():
         ("sim-test with a scheme", "sim-test -scheme X"),
         # The command after `sim-test --hold --` runs on the held device, so no simulator rule reads it.
         ("a boot on the device sim-test holds", "sim-test --hold -- " + raw),
+        ("a boot on the device held by sim-test run through bash", "bash bin/sim-test --hold -- " + raw),
+        ("a boot on the device held by sim-test run through sh", "sh bin/sim-test --hold -- " + raw),
+        ("a boot on the device held by sim-test.cmd", "sim-test.cmd --hold -- " + raw),
         ("simctl shutdown", "xcrun simctl shutdown " + SIM_UC),
         ("simctl list devices", "xcrun simctl list devices"),
         ("grep for the boot text", "grep 'simctl boot' f"),
