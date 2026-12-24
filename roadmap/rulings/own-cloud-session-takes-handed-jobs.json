@@ -1,0 +1,12 @@
+{
+ "id": "own-cloud-session-takes-handed-jobs",
+ "at": "2026-12-23T20:33:00-06:00",
+ "title": "The cloud session takes the jobs the Mac session hands over",
+ "ruling": "Owner, 20:33 CST Dec 23, typed in the cloud parity lane's chat (relayed): \"Take all jobs that it hands over to you\", and 20:34, on marking them ready: \"you'd be taking ownership of these\". The lane reads this as option b of page card 1323 (all three jobs, PR 5602 and PR 5588 included). His words name no pull request and do not mention settings or hooks.",
+ "quote": "Take all jobs that it hands over to you",
+ "source": "Mail e5c14785ff0b from cloud/session_01CTP6d5NntYVq8bmFdo6BZ5 to triage, 21:01 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "cloud-parity"
+}
