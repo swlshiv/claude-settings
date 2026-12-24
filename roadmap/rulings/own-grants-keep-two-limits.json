@@ -1,0 +1,12 @@
+{
+ "id": "own-grants-keep-two-limits",
+ "at": "2026-12-24T15:11:00-06:00",
+ "title": "Keep the two git and pull request limits",
+ "ruling": "Owner, saved on the waiting page at 15:11 CST Dec 24, card 1296, pick a: keep refusing skipped git checks and blank pull request descriptions.",
+ "quote": "a",
+ "source": "waiting page answer saved 15:11 CST Dec 24",
+ "relayed": false,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}

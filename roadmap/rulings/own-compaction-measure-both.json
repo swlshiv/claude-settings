@@ -1,0 +1,12 @@
+{
+ "id": "own-compaction-measure-both",
+ "at": "2026-12-24T15:11:00-06:00",
+ "title": "Build both compaction measures",
+ "ruling": "Owner, saved on the waiting page at 15:11 CST Dec 24, card 1343, picks a and b: build the list of compactions on request and the count of what the check after them catches.",
+ "quote": "a, b",
+ "source": "waiting page answer saved 15:11 CST Dec 24",
+ "relayed": false,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "compaction-audit-before-reply"
+}
