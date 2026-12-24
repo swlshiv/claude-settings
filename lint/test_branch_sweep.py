@@ -32,6 +32,8 @@ import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(ROOT, "testing"))
 import tracked_tree  # noqa: E402  fixture teardown removes the tree (testing/tracked_tree.py)
+sys.path.insert(0, os.path.join(ROOT, "merge"))
+import merge  # noqa: E402  the merge tool, the home of the merge lock's branch name
 
 SWEEP = os.path.join(ROOT, "actions", "branch-sweep", "sweep.py")
 ACTION = os.path.join(ROOT, "actions", "branch-sweep", "action.yml")
@@ -299,9 +301,11 @@ class Sweep(unittest.TestCase):
 
     def test_merge_lock_branches_are_kept(self):
         fx = Fixture(self)
-        fx.branch("merge-lock/main")
+        # the name comes from the merge tool: the sweep holds a copy of its prefix
+        lock = merge.lock_ref("main").removeprefix("refs/heads/")
+        fx.branch(lock)
         fx.branch("feature/merged")
-        self.check(fx, {"merge-lock/main": "merge-lock"}, ["feature/merged"])
+        self.check(fx, {lock: "merge-lock"}, ["feature/merged"])
 
     def test_open_pull_request_head_is_kept_from_page_two(self):
         fx = Fixture(self)
