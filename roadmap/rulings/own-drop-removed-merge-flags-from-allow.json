@@ -1,0 +1,12 @@
+{
+ "id": "own-drop-removed-merge-flags-from-allow",
+ "at": "2026-12-23T23:41:00-06:00",
+ "title": "Delete the removed merge option names from the permission lines",
+ "ruling": "Owner, 23:41 CST Dec 23, typed in the lane's chat (relayed by mail 5e3a89836eb0): \"yes please, obviously\", on page card 1328: delete the removed merge option names --express and --undo-check-unknown-ok from the permission lines and their test.",
+ "quote": "yes please, obviously",
+ "source": "Mail 5e3a89836eb0 from cloud/session_01CTP6d6Lz35ZtQUKtNPtysC to the page, 23:45 CST Dec 23, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "allow-entries-name-removed-flags"
+}
