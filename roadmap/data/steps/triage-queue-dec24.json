@@ -5,8 +5,8 @@
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-24T16:58:58-06:00",
+ "updatedAt": "2026-12-24T17:56:34-06:00",
  "why": "Owner, 16:54 CST Dec 24, quoting triage's queued list: do it all.",
- "note": "Items: page answer cleanup (178 cleared, 148 being checked); #5758 fix; #5759 and #5760; cloud publish check; #5524 update (merge waits on card 1360); limits removal; local checker guard; fenced round marker. Merge each after review.",
+ "note": "Items: page answer cleanup (178 cleared, 148 being checked); #5758 fix; #5759 and #5760; cloud publish check; #5524 update (merge waits on card 1360); limits removal; local checker guard; fenced round marker. Merge each after review. Dec 24 17:47 and 17:51: page questions to look up and answer on the cards: 1355, 1362, 1371, 1352, 1358, 1370, 1357, 1348, 1347, 1367, 1350 (workflow w5n3cmvzv) and 1349, 1375, 1377, 1378 (workflow we6clvzcu).",
  "source": "owner, triage chat"
 }
