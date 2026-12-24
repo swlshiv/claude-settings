@@ -41,7 +41,7 @@ The run ends green on `unknown` and on a refused delete, with a warning. A red r
 
 The sweep runs at most once per push to `main` or manual run, with no timer, no committed file and no artifact.
 
-- Requests: at most one REST read per 100 open pull requests and per 100 pushes in the last day, at most one lease listing and one lease fetch, which is retried once when it fails (`FETCH_TRIES` in `hooks/lease.py`), and at most one push per deleted branch.
+- Requests: at most one REST read per 100 open pull requests and per 100 pushes in the last day, at most one lease listing and one lease fetch, which is retried once when it fails (the lease helper's `FETCH_TRIES`), and at most one push per deleted branch.
 - Process starts: at most one sweep, two `gh`, seven `git` for the reads (with git 2.41 or later), and one `git push` per deleted branch.
 - On GitHub a networked `git` also starts `gh` for the login.
 
