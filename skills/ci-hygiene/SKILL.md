@@ -256,8 +256,8 @@ any, bumps them is set per repo.
     Before you build, work out what each cut is worth. Take the job times of several runs of one kind. Scale the
     jobs you plan to cut. Read the longest job that is left in each run. Stop where the next cut gains little.
     Example: over 8 queue runs of claude-settings (51499989065 to 51517345949), a model of five cuts took the middle of the
-    longest jobs from 20.1 to 16.6 min. Then measure: three runs with the cuts took 15.9, 16.5 and 16.8 min
-    (51541447150, 51531221546 and 51541448698).
+    longest jobs from 20.1 to 16.6 min. Then measure: the longest job took 15.9 min in one full run with the cuts
+    (51541447150) and 16.5 min in another (51531221546). A child repo compares only runs that started the same jobs.
     List when each job ends, not only the longest one. Jobs that end close together are one group.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
     tests the change does not touch instead (step 3). Use the runner's
@@ -279,9 +279,17 @@ any, bumps them is set per repo.
     suite that depends on timing or on shared files can go red: two suites went red in both tries of that
     run. So try each job several times before you change it. When a suite goes red beside the others,
     run that suite on its own: as a normal step before the first background step, or after the wait.
+    When the same case turns two unrelated queue runs red, it is flaky: each red rebuilds every entry behind it, so find
+    its cause at once. One cause to look for: a test starts a program in the background, then polls its output file.
+    The file still holds the previous case's text until the program opens it. Empty the file before the start (claude-settings PR 5680).
     actionlint 1.7.12 refuses both keys, so a repo that runs it waits for a version that takes them.
     claude-settings runs most of its lint jobs and its merge and install suites this way. The merge and install job took 1044 to 1201 s in a row
-    (3 queue runs) and 397 to 530 s side by side (5 queue runs), on Dec 23, 2026.
+    (3 queue runs, 51499989065 to 51501024971) and 397 to 530 s side by side (5 queue runs, 51504573747 to 51517345949), on Dec 23, 2026.
+    A job that takes its proof from other jobs of the same run compares the tree those jobs tested with its own.
+    In a merge queue run it never asks that the merged tree equal the pull request's. It asks that the merged
+    commit hold the pull request's head. That holds only where the queue merges by merge commit. A queue that squashes
+    or rebases makes new commits, so there the job does its own run. A shard whose steps all skip still reads success,
+    so the proof also reads the flag that says the shards ran.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard

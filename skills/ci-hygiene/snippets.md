@@ -597,6 +597,28 @@ checks. One check can hold a third of the time, as in claude-settings, where one
 Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
 file, or use a runner that balances by seconds.
 
+A job that takes its proof from the shards (step 15). Each shard writes the tree it tested, and that job
+compares it with its own. With a matrix, the outputs overwrite each other, so name each shard as its own job:
+
+```yaml
+  shard-1:
+    outputs:
+      tree: ${{ steps.tree.outputs.tree }}
+    steps:  # after the checkout
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+  proof:
+    needs: [scope, shard-1]  # list every shard
+    if: ${{ !cancelled() && needs.scope.result == 'success' }}  # a red or skipped shard must not skip this job
+    steps:  # after the checkout
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Run what the shards did not prove
+        # for each shard: its result and its tree. `tests` is the flag that says the shards ran.
+        if: ${{ !(needs.scope.outputs.tests == 'true' && needs.shard-1.result == 'success' && needs.shard-1.outputs.tree == steps.tree.outputs.tree) }}
+        run: npm test
+```
+
 Suites side by side in one job (step 15). Keep the checkout, the setup and the install as normal steps
 above these:
 
