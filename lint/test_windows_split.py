@@ -2640,7 +2640,7 @@ class LintToolSplit(unittest.TestCase):
         jobs = all_jobs(text)
 
         def named(job):
-            return [n for n in (step_key(st, "name") for st in step_blocks(job_block(text, job))) if n]
+            return [n for n in (step_key(st, "name") for st in step_blocks(job_block(text, job)) if not is_wait_step(st)) if n]
 
         for old, last, new, first in self.LATE_CUTS:
             with self.subTest(job=new):
@@ -2753,7 +2753,7 @@ class SplitJobs(unittest.TestCase):
         for job in CHECKS_SUITE_JOBS:
             for step in step_blocks(job_block(self.text, job)):
                 name = step_key(step, "name")
-                if name:
+                if name and not is_wait_step(step):
                     if name in seen:
                         repeat.append(name)
                     seen.add(name)
@@ -4008,7 +4008,7 @@ def job_mod_step_problems(text, job):
     if len(homes) != 1:
         return [f"{job}: {len(homes)} steps run {MOD_SCRIPT_NAME}, want 1"]
     st = homes[0]
-    steps = step_blocks(job_block(text, job))
+    steps = [s for s in step_blocks(job_block(text, job)) if not is_wait_step(s)]
     i = steps.index(st)
     problems = []
     cond = unwrap(step_key(st, "if")) or ""

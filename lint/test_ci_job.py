@@ -1422,9 +1422,10 @@ class RunBodiesOfWorkflows(unittest.TestCase):
 class RealChecks(unittest.TestCase):
     def test_every_checks_step_gets_one_line(self):
         sys.path.insert(0, HERE)
-        from workflow_steps import job_block, step_blocks
+        from workflow_steps import is_wait_step, job_block, step_blocks
         with open(CHECKS, encoding="utf-8") as f:
-            want = len(step_blocks(job_block(f.read(), "checks-9")))  # the job that holds the two steps read below
+            # the job that holds the two steps read below; a wait step runs nothing here, so it owes no line
+            want = sum(not is_wait_step(st) for st in step_blocks(job_block(f.read(), "checks-9")))
         done = subprocess.run([sys.executable, CI_JOB, "checks-9", "--plan", "--base", "origin/main"],
                               cwd=os.path.join(HERE, ".."), capture_output=True, text=True, env=ENV)
         lines = [ln for ln in done.stdout.splitlines() if not ln.startswith("would fetch")]  # a shallow clone adds one
