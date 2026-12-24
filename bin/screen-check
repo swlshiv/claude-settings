@@ -19,7 +19,7 @@ and THEMES below (skill ios-apps); a repo gives none.
 
 --list prints each picture as `<pose>-<theme>-<screen>.png` and starts nothing. A run builds once, holds one simulator
 per device through `sim-test --hold`, folds the Duo through `duo-fold`, and writes the pictures to a new folder under
-TMPDIR, named on the last line. It fails on a missing picture, on a picture of one colour or one it cannot read as a PNG,
+TMPDIR, named on the last line. It fails on a missing picture, on a blank picture or one it cannot read as a PNG,
 on a picture taken with the app not running, on a picture byte-identical to the home screen's in that pose and theme, on
 two screens whose pictures are byte-identical in one pose and theme, when the Duo's outer screen does not show the app
 after its second close, and when a simulator cannot be put back. It judges nothing else: the session opens the pictures
@@ -41,6 +41,7 @@ import shutil
 import signal
 import sys
 import tempfile
+import threading
 import time
 import zlib
 
@@ -60,8 +61,8 @@ POSES = {
 }
 ANGLES = {"folded": 0, "half": 90, "open": 180}
 HOLD = 900  # sim-test's longest hold
-PICTURE_SECONDS = 12  # one picture, a home-screen one too: WAIT and the simctl calls around it, on a busy Mac
-SETUP_SECONDS = 90  # install, the first close and the restore
+PICTURE_SECONDS = 18  # one picture, a home-screen one too: WAIT and the simctl calls around it, on a busy Mac
+SETUP_SECONDS = 240  # boot settle, install, the first close and the restore, on a busy Mac
 CLEANUP_SECONDS = 120  # after a signal, how long the child has to clean up before it is killed
 WAIT = "6"  # seconds between a launch or a fold and its picture: the app finishes drawing
 STATUS_BAR = ("--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3",
@@ -77,8 +78,9 @@ def say(text):
 
 
 def tool(name):
-    """The tool on PATH, else the one beside this script."""
-    return shutil.which(name) or os.path.join(os.path.dirname(SELF), name)
+    """The tool beside this script, so the two are of one version, else the one on PATH."""
+    beside = os.path.join(os.path.dirname(SELF), name)
+    return beside if os.path.exists(beside) else shutil.which(name) or beside
 
 
 def repo_root():
@@ -245,18 +247,29 @@ class Device:
             raise Stop("the install of %s failed" % self.app)
 
     def restore(self):
+        """Put the device back. The steps run at once, because sim-test kills 10 s after it says stop; uninstall ends
+        the app too. Each runs off the main thread, where no signal is passed on to it."""
         began = time.monotonic()
-        self.close()
-        steps = [("the app is still installed", ["uninstall", self.bundle]),
-                 ("the status bar is still overridden", ["status_bar", "clear"])]
+        simctl = ["xcrun", "simctl"]
+        steps = [("the app is still installed", simctl + ["uninstall", self.udid, self.bundle]),
+                 ("the status bar is still overridden", simctl + ["status_bar", self.udid, "clear"])]
         if self.appearance:
-            steps.append(("the theme is not back to %s" % self.appearance, ["ui", "appearance", self.appearance]))
-        left = [state for state, args in steps if not self.simctl(*args)[0]]
-        if self.angle_before and not command([tool("duo-fold"), self.udid, self.angle_before])[0]:
-            left.append("the Duo is not back to %s" % self.angle_before)
-        for state in left:  # said here, not with the other lines: a run stopped by a signal never reaches those
-            say("restore failed on %s: %s" % (self.udid, state))
-            self.failed.append("restore failed: %s" % state)
+            steps.append(("the theme is not back to %s" % self.appearance,
+                          simctl + ["ui", self.udid, "appearance", self.appearance]))
+        if self.angle_before:
+            steps.append(("the Duo is not back to %s" % self.angle_before,
+                          [tool("duo-fold"), self.udid, self.angle_before]))
+        done = set()
+        threads = [threading.Thread(target=lambda state=state, args=args: command(args)[0] and done.add(state))
+                   for state, args in steps]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        for state, _ in steps:
+            if state not in done:  # said here, not with the other lines: a run a signal stopped never reaches those
+                say("restore failed on %s: %s" % (self.udid, state))
+                self.failed.append("restore failed: %s" % state)
         say("restore took %.1f s" % (time.monotonic() - began))
 
     def shoot(self, shots):
@@ -331,10 +344,10 @@ def worker(plan_path, role):
     return 1 if device.failed else 0
 
 
-def one_colour(path):
-    """True when each pixel of the PNG is the same, False when not, None when this cannot read it (not 8 or 16 bit,
-    interlaced, a palette, or broken). Each row is compared as stored with the row one colour would give under its
-    filter, so no pixel is decoded."""
+def blank(path):
+    """True when the PNG is one colour away from its edges: the left 80% of its rows from 25% to 95% down. An app that
+    has not drawn still has the status bar over it, at the top (18 Pro) or the top right (Duo). None when this cannot
+    read the file (not 8 or 16 bit, interlaced, a palette, or broken). It stops at the first second colour."""
     try:
         with open(path, "rb") as f:
             data = f.read()
@@ -355,32 +368,62 @@ def one_colour(path):
     stride = width * size
     if depth < 8 or interlace or not stride or len(raw) != height * (stride + 1):
         return None
-    pixel = raw[1:1 + size]
-    half = bytes(b - (b >> 1) for b in pixel)
-    flat, edge, zeros = pixel * width, pixel + bytes(stride - size), bytes(stride)
-    first = (flat, edge, flat, pixel + half * (width - 1), edge)  # by filter: none, sub, up, average, Paeth
-    later = (flat, edge, zeros, half + bytes(stride - size), zeros)
-    for row in range(height):
+    pixels = max(1, width * 4 // 5)
+    n = pixels * size  # a byte depends on those left of it and above it only, so the rest of a row is not read
+    zeros, above, first = bytes(n), bytes(n), None
+    for row in range(height * 19 // 20):
         at = row * (stride + 1)
-        kind, line = raw[at], raw[at + 1:at + 1 + stride]
-        if kind > 4 or line != (later if row else first)[kind]:
-            return False
+        kind, line = raw[at], raw[at + 1:at + 1 + n]
+        if kind > 4:
+            return None
+        if kind == 0:
+            now = line
+        elif kind == 1 and line[size:] == zeros[size:]:
+            now = line[:size] * pixels
+        elif line == zeros and (kind == 2 or above == above[:size] * pixels):
+            now = above
+        else:
+            now = unfilter(kind, line, above, size)
+        if row >= height // 4:
+            first = first or now[:size] * pixels
+            if now != first:
+                return False
+        above = now
     return True
 
 
+def unfilter(kind, line, above, size):
+    """The bytes of a PNG row stored under filter `kind`, 1 to 4, `above` being the row over it."""
+    row = bytearray(line)
+    for i in range(len(row)):
+        left = row[i - size] if i >= size else 0
+        up = above[i]
+        if kind == 1:
+            guess = left
+        elif kind == 2:
+            guess = up
+        elif kind == 3:
+            guess = (left + up) // 2
+        else:  # Paeth: whichever of the three is nearest left + up - corner
+            corner = above[i - size] if i >= size else 0
+            to_left, to_up, to_corner = abs(up - corner), abs(left - corner), abs(left + up - 2 * corner)
+            guess = left if to_left <= to_up and to_left <= to_corner else up if to_up <= to_corner else corner
+        row[i] = (row[i] + guess) & 255
+    return bytes(row)
+
+
 def judge(out, shots):
-    """One line per missing picture, per picture of one colour, and per two screens of one pose and theme that are one
-    picture."""
+    """One line per missing picture, per blank one, and per two screens of one pose and theme that are one picture."""
     failed, seen = [], {}
     for shot in shots:
         path = os.path.join(out, file_name(shot))
         if not os.path.isfile(path) or not os.path.getsize(path):
             failed.append("missing: %s" % file_name(shot))
             continue
-        blank = one_colour(path)
-        if blank is None:
+        empty = blank(path)
+        if empty is None:
             failed.append("unknown: %s could not be read for a blank picture" % file_name(shot))
-        elif blank:
+        elif empty:
             failed.append("blank picture: %s" % file_name(shot))
         first = seen.setdefault((shot["pose"], shot["theme"], digest(path)), file_name(shot))
         if first != file_name(shot):

@@ -4,7 +4,7 @@
 
 1. `bin/screen-check` is the one screen check of an iPhone app. A repo gives `.claude/screens-ios.json` (build command, app path, bundle id, screens) and no script of its own. The sizes and themes are those of skill `ios-apps`, held in the tool.
 2. It boots and holds simulators only through `bin/sim-test`, folds only through `bin/duo-fold`, and builds under `bin/compile-queue`. It creates no simulator.
-3. It fails on a missing or one-colour picture, on a picture taken with the app not running or byte-identical to the home screen's, on two screens whose pictures are byte-identical in one pose and theme, and on an outer screen that does not show the app after the second close. It never compares poses or themes. A session judges each picture.
+3. It fails on a missing or blank picture, on a picture taken with the app not running or byte-identical to the home screen's, on two screens whose pictures are byte-identical in one pose and theme, and on an outer screen that does not show the app after the second close. It never compares poses or themes. A session judges each picture.
 4. On each exit it puts back the fold, the theme and the status bar, and removes the app it installed. A step of that which fails fails the run and names the device's state. INT, TERM and HUP reach the running child, and the run waits for its clean-up.
 
 ## Why
