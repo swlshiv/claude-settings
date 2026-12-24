@@ -42,8 +42,7 @@ CLAUDE_CODE_SESSION_ID). A caller with no id cannot take or give back.
 Exit codes: 0 done (take: taken or own; give: given or free; lift: lifted or free; show), 1 refused (held, other-topic, not-holder),
 2 UNKNOWN (a read or push that failed or was stopped) or a bad argument. A read that fails is UNKNOWN, never free.
 Time: a read has no total time. Each of its git calls stops only on a hang: the silence window of hooks/git_reads.silence_window
-(decision hang-stop). A push keeps PUSH_TIMEOUT_S (30 s): `commit-tree` and `push` share one deadline of it, counted from the push's start, and each
-other git call of a take, give back or lift that runs under it gets its own.
+(decision hang-stop). A push keeps PUSH_TIMEOUT_S (30 s) for each of its git calls.
 Cost: holds() and read() start git for `ls-remote`, one `fetch` of the ref (once more when that fetch fails) and one `log` on a sha not
 seen before in this process; tips() starts the same, one `ls-remote`, one `fetch` and one `log` for all the leases under its prefix together.
 records() starts one `ls-remote`, then a `fetch` and a `log` for each name it is given that the remote holds.
