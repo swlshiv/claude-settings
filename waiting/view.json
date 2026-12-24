@@ -1032,6 +1032,54 @@
       "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
       "why": "The lane's plan: the line already exists at start, so a once-per-head repeat is cheap and moves nothing."
     },
+    "chat-view-note-pr-closed": {
+      "added": "2026-12-23T18:31:24-06:00",
+      "context": "Goal: the chat view's review note and doc fixes reach main.\nProblem (goal): a draft pull request with those fixes was closed under your GitHub login at 18:15 and the lane cannot tell who did it, so may a new one carry them?\nBased on (notes): the messaging lane reports GitHub shows the close and the branch delete under your login.\nDeparts from: main \u2014 adds a note on the chat view page and fixes its doc lines.\nWaiting on: the fixes; the messaging lane opens a new draft on a yes.",
+      "home": "step page-moves-off-artifacts",
+      "id": "chat-view-note-pr-closed",
+      "kind": "decision",
+      "n": 1321,
+      "options": [
+        {
+          "gain": "The fixes can land.",
+          "how": "The lane opens a new draft pull request with the same fixes.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "Nothing unless you closed it on purpose."
+        },
+        {
+          "gain": "Your close stands.",
+          "how": "Nothing is reopened.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "One false line and a few misleading ones stay in the chat view docs on main."
+        }
+      ],
+      "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
+      "port": false,
+      "rank": 120,
+      "rankWhy": "A small doc fix; nothing else waits on it.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Closed note PR",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Did you close the chat view's note pull request, and may its fixes come back?",
+      "why": "The close may not have been yours."
+    },
     "ci-alarm-plan-sign-off": {
       "added": "2026-12-11T13:51:49-06:00",
       "context": "Goal: a red or capped CI run on main reaches the session or the coordinator who can act on it, with nothing new to keep running.\nProblem (goal): you chose that a red run on main wakes the merging session and the coordinator, with a plan to sign off before any build; the messaging lane's plan, revised at 14:14 CST Dec 11 to need no job time cap, has two parts, and part B needs your pick between a new mailing workflow that departs from nothing but needs a secret, and no new wake that departs from your coordinator ruling.\nBased on (ruling): own-1096-c-wake-merger-plan-first (2026-12-11), may be stale: it asks for the merging session and the coordinator, and option b below drops the coordinator for runs with no merge behind them.\nBased on (notes): the messaging lane's plan at 13:51 CST Dec 11, written by a Plan agent and revised by a refuter, read on main at 516c04b1bc; I did not read the code.\nBased on (ruling): ruled:r3 (2026-11-10) and decisions/time-limits-end-hangs-only (date unread), may be stale: it says time limits that feel arbitrary make little sense, and your Dec 11 ruling bans static numbers unless a named exception cites why, which this revised plan now follows.\nDeparts from: main \u2014 a job on main that ends cancelled or timed out is not counted red, and no wake follows a main run that no merge caused; this counts such a job as red whenever it stops, with no cap number read, and adds a wake for such a run.\nWaiting on: draft pull request #4611 stays unready until you sign; the messaging lane builds only after your answer.",
