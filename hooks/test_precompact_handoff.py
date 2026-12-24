@@ -1253,8 +1253,8 @@ def case_nudge_reads_messages_not_total():
 
 
 def case_nudge_transcript_that_starts_before_a_compaction():
-    """A transcript can start with an entry from just before a compaction (session 04abb682, 2026-12-23: 555,949
-    tokens first, 119,846 after). That entry is no first turn: read as one, it left messages at 0, and no
+    """A transcript can start with an entry from just before a compaction (seen: 555,949 tokens
+    first, 119,846 after; decision precompact-handoff, item 2). That entry is no first turn: read as one, it left messages at 0, and no
     checkpoint fired again."""
     Case.nudge_path = lambda self: os.path.join(
         self.cfg, "state", "handoff", "%s.nudge.json" % self.session_id)
