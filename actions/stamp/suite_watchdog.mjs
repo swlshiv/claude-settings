@@ -23,7 +23,8 @@
 //    it. Off CI one helper gets ASSIGN_WAIT_MS, the child is released with no job, and leftovers are
 //    found by a walk of the process tree, with a printed note.
 // An unreadable sweep is unknown, never "nothing found": on CI it exits 1 too.
-// Cost: one extra PowerShell process on Windows, for the suite's own run only.
+// Cost: one extra PowerShell process on Windows, or two on CI when the first is silent for
+// SECOND_HELPER_MS, for the suite's own run only.
 
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
