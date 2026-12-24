@@ -177,10 +177,11 @@ Stop: stall_watch.py --stop
   does not block. It lists no check-in that names a PR not known merged, and none that names an open agent and no PR. A gh
   pr close, a return to draft, a bin/merge with no --confirm, a merge call that enqueued or ran in the background, and a PR
   closed by hand print none (a later merge of an enqueued or backgrounded PR prints it);
-  a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files written. A
+  a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files kept. A
   wait left open with a PR number and a check-in not yet fired, or with a desktop Auto-fix ask, costs one `gh api` read of the
   PR's state (for an ask, a bare or branch ready wait has the number of the PR this session opened on that branch), and a ready wait that a draft wait replaced and that holds a check-in or owes its ask costs one more. A read has no
-  total time: it stops only on a hang (decision hang-stop). Any other Stop starts no process
+  total time: it stops only on a hang (decision hang-stop). It writes its answer to one unnamed temp file, and while it is
+  quiet it reads the process table (bin/verdict QUIET_TICK says how often). Any other Stop starts no process
   and makes no network call. Any error prints nothing.
   A shell job about to be listed is dropped when a process under it burns CPU, the watcher's rule (posix with
   lsof only). The job has no pid at Stop, so its processes are the ones that hold its output file as stdout or
