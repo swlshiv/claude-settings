@@ -1,0 +1,37 @@
+name: list-search-probe
+on:
+  push:
+    branches: ["ci/page-list-search**"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: "Find box (${{ matrix.page }})"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        page: [new, old]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./actions/playwright-setup
+        with:
+          package-dir: .github/shoot
+          browsers: chromium
+      - name: Cases
+        env:
+          WHICH: ${{ matrix.page }}
+          WP_TIMEOUT: "15000"
+          PROBE_OUT: ${{ github.workspace }}/probe-out
+        run: |
+          if [ "$WHICH" = old ]; then git show 57875b9fca4:skills/waiting-page/page.html > skills/waiting-page/page.html; fi
+          NODE_PATH="$PWD/.github/shoot/node_modules" node --test --test-name-pattern "^page-list-search|^page-filter-bar|^PROBE" skills/waiting-page/tests/page.test.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() && matrix.page == 'new' }}
+        with:
+          name: pictures
+          path: probe-out
+          retention-days: 3
