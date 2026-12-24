@@ -56,10 +56,14 @@ def steppr_create(name, expected, env_path, prompt=LANE_PROMPT, tags=STEPPR_TAGS
     lane start that passes the lane rules, so only this rule decides it (`effort` is the field a case breaks, or none).
     `rule` is the rule a refusal names, and `prefix` leads the case name: the Prior work cases below pass their own.
     `transcript` is the session's records (the empty step-dup read when None). An allow must print nothing."""
+    fields = lane_fields(tags, "dup-topic")
+    if "prompt" in fields:
+        first, _, rest = prompt.partition("\n")
+        prompt = first + "\n" + fields["prompt"] + "\n" + rest
     add(prefix + name, expected, rule=None if expected == "allow" else rule, tool=CREATE_SESSION,
         cwd=NOGIT, transcript=transcript or role_path("stepdup-create-empty"), env=ROLE_ENV, silent=expected == "allow",
-        carries=carries, env_path=env_path, title="Lane dup-step: do the step", tags=list(tags), prompt=prompt,
-        effort=effort, model="sonnet", source_url=LANE_SOURCE_URL)
+        carries=carries, env_path=env_path, title="Lane dup-step: do the step", prompt=prompt, effort=effort, model="sonnet",
+        source_url=fields.get("source_url", LANE_SOURCE_URL))
 
 
 def steppr_send(name, expected, env_path, message, carries=(), rule=STEPPR_RULE, prefix="lane-step-dup: ", transcript=None):
@@ -184,3 +188,31 @@ steppr_create("a lane start whose Prior work line is n/a with a parenthesised qu
 steppr_create("a lane start whose Prior work line is a bare none with a parenthesised qualifier is refused with no search in its records while the slug's pull request is closed",
               "deny", fake_gh_path(ARCHCLOSED), prompt=LANE_PROMPT + "\n" + PW_BARE_QUALIFIED, rule=PW_RULE, prefix="prior-work: ",
               carries=PW_SEARCHES)
+
+# A brief's target with no tags in its record takes its step and repo from its live step lease, so both pull request
+# readings below come from the lease. The holder briefed on its own step passes, though that step's pull request is open. A
+# holder of another step is refused under the pull request rule for the step the brief names.
+STEPPR_HOLDER = "session_1STEPPRHOLD01"
+STEPPR_UNTAGGED = role_path("steppr-untagged-holder")
+
+
+def write_steppr_untagged():
+    """The holder's get_session record, with no tags field."""
+    os.makedirs(ROLE_DIR, exist_ok=True)
+    with open(STEPPR_UNTAGGED, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(role_target_call("t0", None, target=STEPPR_HOLDER, wrapped=True)) + "\n")
+
+
+lazy_fixture([STEPPR_UNTAGGED], write_steppr_untagged)
+STEPPR_OWN_HELD = lt_lease_clone("steppr-own-step", holder=STEPPR_HOLDER, lease=step_lease_name(STEPPR_SLUG), topic="dup-topic")
+STEPPR_OTHER_HELD = lt_lease_clone("steppr-other-step", holder=STEPPR_HOLDER, lease=step_lease_name("dup-step-z"),
+                                   topic="dup-topic")
+for _name, _expected, _cwd in (
+        ("a brief to the untagged holder of the step's own lease is allowed while that step's pull request is open",
+         "allow", STEPPR_OWN_HELD),
+        ("a brief to the untagged holder of another step's lease is refused for the named step's open pull request, read in the lease's repo",
+         "deny", STEPPR_OTHER_HELD)):
+    add("lane-step-dup: " + _name, _expected, rule=None if _expected == "allow" else STEPPR_RULE, tool=SEND_MESSAGE,
+        cwd=_cwd, transcript=STEPPR_UNTAGGED, env=ROLE_ENV, silent=_expected == "allow",
+        carries=() if _expected == "allow" else STEPPR_PR, env_path=fake_gh_path(ARCHOPEN) + os.pathsep + GIT_PATH,
+        session_id=STEPPR_HOLDER, message=STEPPR_BRIEF)
