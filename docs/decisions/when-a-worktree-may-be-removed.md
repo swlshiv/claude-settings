@@ -34,7 +34,7 @@ Each route keeps its own limit. A clean, pushed agent worktree that is not merge
 - Fetch, owner ruling 2026-10-19 (CDT): `sweep.py` runs `git fetch --prune` in each repo before it judges a tree. It moves only remote-tracking refs. It drops a remote head the clone lacks, and keeps no tree as unreadable for it. Why: a local `origin/*` ref lags the remote, and the live read cannot test a head the clone lacks.
   - Orchestrator's call, 2026-10-19: the fetch runs in preview mode too.
   - Orchestrator's call, 2026-10-19: it passes `--no-tags`. Its timeout is 10 s, or the time left to the run deadline if that is less.
-  - A failed fetch is one `git fetch failed:` report line for the repository, with git's own error. No tree's reason mentions it, and it keeps no tree. The sweep judges other trees on the refs as they stand.
+  - A failed fetch is one `git fetch failed:` report line for the repository, with git's error text or the sweep's own reason (no answer, or no time left). No tree's reason names a failed fetch, and it keeps no tree. The sweep judges other trees on the refs as they stand.
 
 Reason for leaving the dirty test and the junk patterns alone: most `q_max` leftovers come from false refusals in this clone's worktree-remove hook, not from dirt. The dirty trees there held live work, and a removal lost it. The archive now protects that work ("A dirty tree").
 
@@ -186,7 +186,7 @@ Owner ruling, 2026-10-14: the session-end sweep (`sweep.py --confirm`, no `--att
 - It is clean, unlocked, and idle 4 hours. No live session and no process has a cwd inside it. A session record whose folder is gone stands in no tree (decision `session-record-gone-folder`).
 - Its tip is on GitHub, read after the run's fetch (see Safe work). Two reads must both pass: `git ls-remote --heads` read now lists a head that holds HEAD (owner ruling 2026-10-14: the read is live, never a local `origin/*` ref alone; a listed head the clone lacks is dropped), and `git branch -r --contains HEAD` is not empty.
 
-A read that fails or cannot tell keeps the tree. The report line names its path and the reason `unreadable-subject`, followed by what could not be read where a git read of the tree failed. The sweep runs no script the repo supplies, whatever its `package.json` defines.
+A read that fails or cannot tell keeps the tree. The report line names its path and the reason `unreadable-subject`. A failed read of the tree's own state adds what it could not read: `unreadable-subject: <what> could not be read`. The fast sweep's push read says `unreadable-subject: push state unknown`. These failed reads keep a bare `unreadable-subject`, with no `<what>`: the primary-checkout test (`_is_primary_checkout`), the live-session and process-table reads (`decide_worktree`), the listener and dead-process reads (`decide_listener`, `find_dead_rooted`), the lock read (`_lock_unlockable`), the opt-out reads (`_dirty_verdict`, `_unpushed_verdict`), the branch read (`decide_branch`), the husk and trash reads (`husk_verdict`, `trash_verdict`), and the agent-end reaper's reads (`_decide` in `janitor/agent_end_reap.py`). The sweep runs no script the repo supplies, whatever its `package.json` defines.
 
 Reason: a lane pushes `HEAD:<lane>` from a local branch of another name, so a branch-upstream read called many trees never pushed. An agent's tree under `<repo>/.claude/worktrees/` has one of the two names above, so this rule covers it. A checkout with another name under that folder is not covered.
 
