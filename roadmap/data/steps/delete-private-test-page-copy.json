@@ -5,8 +5,8 @@
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-24T12:06:24-06:00",
+ "updatedAt": "2026-12-24T12:14:33-06:00",
  "why": "Owner, saved on the waiting page at 01:26 CST Dec 24, card 1330: \"if plumbing work is done yes delete\".",
- "note": "PR 5664 (exact page copy) merged, so the delete is due. The waiting-page lane (session_01CTP6d4hHMayXuxnD5z8rXf) made the copy and deletes it. Then delete card 1307.",
+ "note": "PR 5664 (exact page copy) merged, so the delete is due. The waiting-page lane (session_01CTP6d4hHMayXuxnD5z8rXf) made the copy and deletes it. Then delete card 1307. 12:13 CST: the lane moved to cloud/session_01MVD32NFskLRksPpAcWaZS5. The new account cannot open the copy, so the owner deletes it from the old account; the lane asked him. Keep open. Delete card 1307 only when that lane mails that the copy is gone.",
  "source": "ruling own-delete-test-page-copy-after-plumbing"
 }
