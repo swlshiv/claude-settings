@@ -2860,6 +2860,7 @@ playwright_local() {
   printf '#!/bin/sh\nexit 1\n' > "$pw_bin/defaults"
   chmod +x "$pw_bin/defaults"
   npm_stub_bin "$pw_npm"
+  [ -z "${PW_NPM_TREE:-}" ] || npm_tree_stub "$pw_npm"
   mkdir -p "$pl_h/AppData/Local" "$pl_h/LocalAppData"
   pw_out=$(cd "$pl_co" && env -i "$REG_STUB_ENV" PATH="$pw_bin:$pw_npm:$PATH" HOME="$pl_h" CLAUDE_CONFIG_DIR="$pl_h/.claude-cfg" \
     LOCALAPPDATA="$pl_h/LocalAppData" "$@" bash ./install.sh 2>&1); pw_rc=$?
@@ -2991,6 +2992,237 @@ tools_playwright6() {
       bad "$name" "the line '$land_line' does not name $want/ms-playwright, the XDG_CACHE_HOME folder"
     else
       ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# npm_tree_stub DIR: replaces npm_stub_bin's stubs with ones that leave what the real tools leave, so a later install can
+# find it. npm records its arguments in DIR/npm.calls. `npm ci` removes node_modules, then writes each locked package, a
+# chromium-headless-shell revision in playwright-core/browsers.json, and npm's own node_modules/.package-lock.json (the
+# lock's packages without the root entry). With NPM_STUB_FAIL=1 it writes the packages only and exits 1. npx records its
+# arguments in DIR/npx.calls; `playwright install` writes the wanted build, with its INSTALLATION_COMPLETE marker, where
+# playwright puts it, and --dry-run only prints that folder. Both read browsers.json as playwright does.
+npm_tree_stub() {
+  cat > "$1/npm" <<'STUB'
+#!/usr/bin/env python3
+import json, os, shutil, sys
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "npm.calls"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+if sys.argv[1:2] != ["ci"]:
+    sys.exit(0)
+lock = json.load(open("package-lock.json"))
+shutil.rmtree("node_modules", ignore_errors=True)
+os.makedirs("node_modules")
+packages = {k: v for k, v in lock["packages"].items() if k}
+for path, meta in packages.items():
+    os.makedirs(path)
+    with open(os.path.join(path, "package.json"), "w") as f:
+        json.dump({"name": path.split("node_modules/")[-1], "version": meta["version"]}, f)
+with open("node_modules/playwright-core/browsers.json", "w") as f:
+    json.dump({"browsers": [{"name": "chromium-headless-shell", "revision": "1248", "installByDefault": True}]}, f)
+if os.environ.get("NPM_STUB_FAIL") == "1":
+    sys.exit(1)
+lock["packages"] = packages
+with open("node_modules/.package-lock.json", "w") as f:
+    json.dump(lock, f, indent=2)
+STUB
+  cat > "$1/npx" <<'STUB'
+#!/usr/bin/env python3
+import json, os, subprocess, sys
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "npx.calls"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+if sys.argv[1:3] != ["playwright", "install"]:
+    sys.exit(0)
+rev = json.load(open("node_modules/playwright-core/browsers.json"))["browsers"][0]["revision"]
+var = os.environ.get
+root = var("PLAYWRIGHT_BROWSERS_PATH")
+if root == "0":
+    root = os.path.abspath("node_modules/playwright-core/.local-browsers")
+elif not root:
+    system = subprocess.check_output(["uname", "-s"], text=True).strip()
+    if system == "Darwin":
+        cache = os.path.join(var("HOME"), "Library/Caches")
+    elif system == "Linux":
+        cache = var("XDG_CACHE_HOME") or os.path.join(var("HOME"), ".cache")
+    else:
+        cache = var("LOCALAPPDATA")
+    root = os.path.join(cache, "ms-playwright")
+build = os.path.join(root, "chromium_headless_shell-" + rev)
+if "--dry-run" in sys.argv:
+    print("browser: chromium-headless-shell\n  Install location:    " + build)
+    sys.exit(0)
+os.makedirs(build, exist_ok=True)
+open(os.path.join(build, "INSTALLATION_COMPLETE"), "w").close()
+STUB
+  chmod +x "$1/npm" "$1/npx"
+}
+
+# npmskip_setup NAME: a checkout with a lock of two packages, and a fresh HOME. Sets h, co and npmskip_name.
+npmskip_setup() {
+  npmskip_name=$1; h=$(new_home); co="$work/$1-checkout"
+  playwright_checkout "$co"
+  cat > "$co/package-lock.json" <<'LOCK'
+{
+  "name": "claude-settings",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {"name": "claude-settings", "dependencies": {"playwright-core": "1.64.1", "typescript": "5.9.3"}},
+    "node_modules/playwright-core": {"version": "1.64.1"},
+    "node_modules/typescript": {"version": "5.9.3"}
+  }
+}
+LOCK
+  git -C "$co" commit -q -am packages
+}
+# npmskip_bump: the checkout's lock now wants another typescript.
+npmskip_bump() { sed 's/5\.9\.3/5.9.4/g' "$co/package-lock.json" > "$co/lock.new" && mv "$co/lock.new" "$co/package-lock.json"; }
+# npmskip_run [VAR=VALUE]...: one local install under a Linux uname with the tree stubs. Sets pw_out, pw_rc, and this
+# run's own counts: n_ci (`npm ci` calls) and n_pw (browser installs, a --dry-run not counted).
+npmskip_run() {
+  rm -f "$work/$npmskip_name-npm/npm.calls" "$work/$npmskip_name-npm/npx.calls"
+  PW_NPM_TREE=1
+  playwright_local "$co" "$h" "$npmskip_name" Linux "$@"
+  PW_NPM_TREE=
+  n_ci=$(cat "$work/$npmskip_name-npm/npm.calls" 2>/dev/null | grep -c '^ci ')
+  n_pw=$(cat "$pw_calls" 2>/dev/null | grep -v -- '--dry-run' | grep -c 'playwright install chromium-headless-shell')
+}
+# npmskip_want CI PW WHEN: the last run exited 0 and made CI `npm ci` calls and PW browser installs. Else it fails the case.
+npmskip_want() {
+  if [ "$pw_rc" -ne 0 ]; then
+    bad "$name" "$3: the install exited $pw_rc: $(printf '%s' "$pw_out" | tail -n 5 | tr '\n' ' ')"
+  elif [ "$n_ci" != "$1" ]; then
+    bad "$name" "$3: npm ci ran $n_ci times, want $1"
+  elif [ "$n_pw" != "$2" ]; then
+    bad "$name" "$3: the browser install ran $n_pw times, want $2"
+  else
+    return 0
+  fi
+  return 1
+}
+# npmskip_primed [VAR=VALUE]...: a first install, then a second one with nothing changed, which runs neither step.
+npmskip_primed() {
+  npmskip_run "$@"
+  npmskip_want 1 1 "FIXTURE first install" || return 1
+  npmskip_run "$@"
+  npmskip_want 0 0 "a second install with nothing changed"
+}
+
+# ---- npmskip1: an unchanged tree and a present browser build skip both steps, and one line says so for each ----
+npmskip1() {
+  name="npmskip1: a second local install with nothing changed skips npm ci and the browser install, and logs one line for each"
+  npmskip_setup npmskip1
+  if npmskip_primed; then
+    ci_n=$(printf '%s\n' "$pw_out" | grep -c 'npm ci skipped.*package-lock\.json')
+    pw_n=$(printf '%s\n' "$pw_out" | grep -c 'playwright install skipped.*chromium-headless-shell')
+    if [ "$ci_n" != 1 ]; then
+      bad "$name" "$ci_n lines hold 'npm ci skipped' and then package-lock.json, want one"
+    elif [ "$pw_n" != 1 ]; then
+      bad "$name" "$pw_n lines hold 'playwright install skipped' and then chromium-headless-shell, want one"
+    elif contains "$pw_out" "npm ci ran in"; then
+      bad "$name" "the install logs 'npm ci ran' for a skipped npm ci"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip2: a changed package-lock.json runs both steps again, though the browser build is present ----
+npmskip2() {
+  name="npmskip2: after package-lock.json changes, npm ci and the browser install run, and the next install skips again"
+  npmskip_setup npmskip2
+  if npmskip_primed; then
+    npmskip_bump
+    npmskip_run
+    if npmskip_want 1 1 "package-lock.json changed"; then
+      npmskip_run
+      npmskip_want 0 0 "the install after the changed lock" && ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip3: no node_modules, or no readable proof in it, runs npm ci ----
+# The proof is whatever regular file the install trusts at the top of node_modules (npm's .package-lock.json, or a stamp):
+# the case removes every one, then puts a folder in each one's place, which no read succeeds on, for root too.
+npmskip3() {
+  name="npmskip3: npm ci runs when node_modules is missing, or its proof files are missing or unreadable"
+  npmskip_setup npmskip3
+  if npmskip_primed; then
+    rm -rf "$co/node_modules"
+    npmskip_run
+    if npmskip_want 1 1 "node_modules is missing"; then
+      find "$co/node_modules" -maxdepth 1 -type f -exec rm -f {} +
+      npmskip_run
+      if npmskip_want 1 1 "the proof files in node_modules are missing"; then
+        for f in "$co/node_modules"/.[!.]* "$co/node_modules"/*; do
+          [ -f "$f" ] || continue
+          rm -f "$f"; mkdir "$f"
+        done
+        npmskip_run
+        npmskip_want 1 1 "the proof files in node_modules cannot be read" && ok "$name"
+      fi
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip4: a failed npm ci leaves no proof, so the next install runs it again ----
+npmskip4() {
+  name="npmskip4: after a failed npm ci, the next install with the same lock runs npm ci again"
+  npmskip_setup npmskip4
+  if npmskip_primed; then
+    npmskip_bump
+    npmskip_run NPM_STUB_FAIL=1
+    if npmskip_want 1 0 "package-lock.json changed and npm ci fails"; then
+      npmskip_run
+      npmskip_want 1 1 "the install after a failed npm ci" && ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip5: a browser build that is gone, half made or not checkable is installed again, with npm ci still skipped ----
+npmskip5() {
+  name="npmskip5: with npm ci skipped, the browser install runs when the wanted build is purged, has no completion marker, or cannot be checked"
+  npmskip_setup npmskip5
+  if npmskip_primed; then
+    build="$h/.cache/ms-playwright/chromium_headless_shell-1248"
+    if [ ! -f "$build/INSTALLATION_COMPLETE" ]; then
+      bad "$name" "FIXTURE no build at $build"
+    else
+      # Another revision stays, as in a real cache: it is not the wanted build.
+      mv "$build" "${build%1248}1200"
+      npmskip_run
+      if npmskip_want 0 1 "the wanted build is purged and an older one stays"; then
+        rm -f "$build/INSTALLATION_COMPLETE"
+        npmskip_run
+        if npmskip_want 0 1 "the wanted build has no INSTALLATION_COMPLETE marker"; then
+          printf 'not json\n' > "$co/node_modules/playwright-core/browsers.json"
+          npmskip_run
+          npmskip_want 0 1 "browsers.json cannot be parsed, so the check fails" && ok "$name"
+        fi
+      fi
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip6: the build is looked for where PLAYWRIGHT_BROWSERS_PATH puts it ----
+npmskip6() {
+  name="npmskip6: the browser install is skipped or run by the build in the PLAYWRIGHT_BROWSERS_PATH folder, 0 included"
+  npmskip_setup npmskip6
+  if npmskip_primed "PLAYWRIGHT_BROWSERS_PATH=$work/npmskip6-browsers"; then
+    # The build is in that folder only. A second folder holds none, though the first still does.
+    npmskip_run "PLAYWRIGHT_BROWSERS_PATH=$work/npmskip6-empty"
+    if npmskip_want 0 1 "PLAYWRIGHT_BROWSERS_PATH names a folder with no build"; then
+      npmskip_run PLAYWRIGHT_BROWSERS_PATH=0
+      if npmskip_want 0 1 "PLAYWRIGHT_BROWSERS_PATH=0 and no build in node_modules"; then
+        npmskip_run PLAYWRIGHT_BROWSERS_PATH=0
+        npmskip_want 0 0 "PLAYWRIGHT_BROWSERS_PATH=0 and the build in node_modules" && ok "$name"
+      fi
     fi
   fi
   rm -rf "$h"
@@ -10573,6 +10805,12 @@ run tools_playwright3
 run tools_playwright4
 run tools_playwright5
 run tools_playwright6
+run npmskip1
+run npmskip2
+run npmskip3
+run npmskip4
+run npmskip5
+run npmskip6
 run skills_bak1
 run skills_bak2
 run skills_bak3
