@@ -48,7 +48,8 @@ def pr_event_label(row):
 def pr_next_act(row, now):
     """-> (act, owner, age_hours, red): the one next act of an open pull request, and whether it has waited past its limit (PR_STATE_AGE_HOURS). Pure; `now` is epoch seconds.
     `row` holds: state (the newest record's review state at the live head, or None for no record), record_at (epoch the record was posted), next_round
-    (of an open record; None when it owes no further round, which reads act `new pull request`), fix (the record's Fix check tuple, or None), lint (a lane-lint PASS names the live head), labels, waits (`debt:..`/`page:..` or
+    (of an open record; None when it owes no further round, which reads act `new pull request`), fix (the record's Fix check tuple, or None), after_pass (optional: its Fix check FAILed after review had passed short of
+    the last round, failed_after_pass, so a stale record too reads act `new pull request`), lint (a lane-lint PASS names the live head), labels, waits (`debt:..`/`page:..` or
     None), label_at (epoch of the last `labeled` event of pr_event_label, or None), based_on (the open pull request this one stacks on: its head branch is
     this one's base ref, or None), draft, touched (epoch of the last update), carried_by (optional: the open integration PR whose freeze block carries this lane).
     The first match wins, in decision pr-ledger's order: a done record (act batch, owner lane; `in #N` when an open integration PR #N carries the lane, so no
@@ -68,7 +69,7 @@ def pr_next_act(row, now):
         elif state == "open":
             act, owner = (f"lane round {row['next_round']}" if row["next_round"] else "new pull request"), "lane"
         else:
-            act, owner = ("fix verifier" if row["fix"] is None else "fresh full review"), "lane"
+            act, owner = ("new pull request" if row.get("after_pass") else "fix verifier" if row["fix"] is None else "fresh full review"), "lane"
     else:
         label = pr_event_label(row)
         since = row["label_at"] or row["touched"]
@@ -147,6 +148,9 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                 source_log = h.source_comments(source)[0].get(source) or []  # cached by live_review_state's carry read
                 rec = _m.parse_review(source_log[-1][0]) if source_log else None
             row["state"], row["fix"] = state, rec and rec.get("fix")
+            if state == "stale" and row["fix"] and row["fix"][3] == "FAIL":
+                held = [*(_m.own_records(n, bodies[:-1]) if bodies else _m.own_records(source, [r[0] for r in source_log[:-1]])), rec]
+                row["after_pass"] = _m.failed_after_pass(held) and _m.top_round(held) < _m.review_policy()[1]
             if state == "open":
                 row["next_round"] = pr_next_round(rec, _m.own_records(n, bodies[:-1]) if bodies else ()) if rec else 1
             log_state = state  # the log's own state, kept before a missing lane-lint turns the line's state into a lint state; lost_work_rows judges the log
