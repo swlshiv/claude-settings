@@ -89,7 +89,7 @@ SUMMARY = "test_guard PASS:"  # the last line of a family run that passed
 # make stdout unbuffered whatever the runner flushes, so a missing flush could not show.
 INHERITED = ("STALL_WATCH_BEAT", "GUARD_HEARTBEAT", "GUARD_FAMILY", "GUARD_SHARD", "GUARD_TESTS",
              "MUTATE_ONLY", "GUARD_TIMING", "PYTHONUNBUFFERED", "GUARD_SECTION_DIR", "GUARD_HOLDER_RECORD",
-             "VERDICT_HANG_SECONDS", "VERDICT_FULL_LOG", "GUARD_JOBS")
+             "VERDICT_HANG_SECONDS", "VERDICT_FULL_LOG", "GUARD_JOBS", "GUARD_PART")
 
 Run = namedtuple("Run", "rc out err")
 Watched = namedtuple("Watched", "watch_rc watch_out job_rc job_out")
@@ -2002,7 +2002,8 @@ def last_line(run):
 
 
 class GuardShardParts(unittest.TestCase):
-    """GUARD_JOBS=<k> runs a shard as k processes, the shards (i + j*n)/(n*k), and the parent is red when a part is."""
+    """GUARD_JOBS=<k> runs a shard as k processes, labelled (i + j*n)/(n*k), and the parent is red when a part is.
+    A part takes the plain cut of its label, except where FULL_BUILD_COST divides the shard (split_over)."""
 
     @classmethod
     def setUpClass(cls):
@@ -2021,19 +2022,32 @@ class GuardShardParts(unittest.TestCase):
         self.assertEqual((split.rc, last_line(split)), (0, last_line(single)),
                          "the parent's summary is not the one-process summary")
 
-    def test_one_part_alone_builds_all_fixtures(self):
-        # Four log checks in a row that need the full build: a plain round-robin gives one to each of the four parts.
+    def test_the_full_build_runs_in_one_part_only_where_it_is_weighed(self):
+        # Four log checks in a row that need the full build, the first one red: a plain cut gives one to each of the
+        # four parts. FULL_BUILD_COST is weighed on Windows only, and a section can weigh it anywhere.
         head = 'def materialize_all():\n    say("tiny full build")\n' + "".join(
-            'LOG_CHECKS_EXTRA.append(("tiny build check %d", lambda: (True, "ok")))\n' % n for n in range(4))
-        folder = tiny_folder("builder", head)
-        single = local_run(folder)
-        split = local_run(folder, GUARD_JOBS="4")
-        self.assertEqual(parts_of(split), ["1/4", "2/4", "3/4", "4/4"], "GUARD_JOBS=4 did not run four parts")
-        self.assert_same_case_lines(split, single)
-        self.assertEqual(split.out.splitlines().count("tiny full build"), 1,
-                         "the full fixture build did not run in exactly one part")
-        self.assertEqual((split.rc, last_line(split)), (0, last_line(single)),
-                         "the parent's summary is not the one-process summary")
+            'LOG_CHECKS_EXTRA.append(("tiny build check %d", lambda: (%r, "ok")))\n' % (n, n > 0) for n in range(4))
+        for name, weigh, builds in (("this system", "", 1 if os.name == "nt" else 4),
+                                    ("weighed", "FULL_BUILD_COST = 188\n", 1)):
+            with self.subTest(name):
+                folder = tiny_folder("builder " + name, weigh + head)
+                single = local_run(folder)
+                split = local_run(folder, GUARD_JOBS="4")
+                self.assertEqual(parts_of(split), ["1/4", "2/4", "3/4", "4/4"], "GUARD_JOBS=4 did not run four parts")
+                self.assert_same_case_lines(split, single)
+                self.assertEqual(split.out.splitlines().count("tiny full build"), builds,
+                                 "the full fixture build did not run in %d parts" % builds)
+                self.assertEqual((split.rc, last_line(split)), (1, last_line(single)),
+                                 "the parent's summary is not the one-process summary")
+        # The rerun that a red part's line prints runs that part's cases, which here its GUARD_SHARD alone does not.
+        printed = re.search(r"(?m)^test_guard FAIL: part GUARD_SHARD=1/4 exited 1; rerun it with (GUARD_.*)$", split.out)
+        self.assertIsNotNone(printed, "the red part's line prints no rerun: %s" % split.out[-600:])
+        rerun = local_run(folder, **dict(knob.split("=", 1) for knob in printed.group(1).split()))
+        share = re.compile(r"(?m)^GUARD_SHARD=1/4: \d+ of those cases run in this shard$")
+        self.assertEqual(share.findall(rerun.out), share.findall(split.out), "the rerun picked another share")
+        self.assertEqual([n for n in range(4) if "tiny build check %d " % n in rerun.out], [0, 1, 2, 3],
+                         "the rerun did not run the red part's log checks")
+        self.assertEqual(rerun.rc, 1, "the rerun of the red part is not red")
 
     def test_each_log_check_starts_the_hook_clock_anew(self):
         # A stand-in guard_merge holds a load start an hour old, and each check puts it back there.
