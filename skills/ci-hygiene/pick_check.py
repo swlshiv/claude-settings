@@ -82,6 +82,7 @@ CHECKED_BY = (
     (r"\.code-check\.json", "code-check"),
     (r"\.claude/layout-extras\.json", "layout probe"),
     (r"\.github/stamp\.json", "ci probe and merge tool"),
+    (r"\.claude/shoot\.json", "design probe and bin/shoot"),
 )
 # The checks of CHECKED_BY that run only where a workflow step runs them: check -> the `uses:` values that do in any
 # repository. In claude-settings itself, `$/actions/<check>` does too.
