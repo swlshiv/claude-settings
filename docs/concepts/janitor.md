@@ -1,6 +1,6 @@
 # Concept: janitor
 
-Built from commit fa0fa3ce6cc3ac74b5d8dab71ddf8ee9ef5af6dd
+Built from commit 697c880c81af021a5ca14991f74866edf49d065b
 
 Janitor covers sweeps, reaping, and temp files. A rule belongs here when it says how the janitor or a reap finds and removes machine leftovers, or what it keeps. Leftovers are branches, worktrees, orphan processes, temp or run folders, and idle simulators. Each ruling or record that governs that work is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -30,7 +30,7 @@ Janitor covers sweeps, reaping, and temp files. A rule belongs here when it says
 <!-- concept-rulings:begin -->
 Built from store commit a7e3ca7fbbe641c476496239412680c9fe18ba17
 
-Built from records commit fa0fa3ce6cc3ac74b5d8dab71ddf8ee9ef5af6dd
+Built from records commit 697c880c81af021a5ca14991f74866edf49d065b
 
 - owner, 2026-11-14T19:57:58-06:00: `"a"` — store own-828-a-sessionend-this-repo-only, step watcher-builtin-hook-survey
 - owner, 2026-11-07T15:05:00-06:00: `"a live-form lock whose pid is dead keeps the tree unless the agent's stop row and idle proof exist (owner pick 15:05 CST Nov 7, confirmed 07:51 CST Nov 12)"` — store dead-host-lock-keeps-tree, step backlog-drain
@@ -38,7 +38,7 @@ Built from records commit fa0fa3ce6cc3ac74b5d8dab71ddf8ee9ef5af6dd
 - record, no date: "One copy, in `janitor/`." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Parent and child." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Stale registrations are pruned by git's own word." — the-janitor-is-one-machine-wide-sweep, no step
-- record, 2026-10-25: "A stale agent lock does not keep a worktree." — the-janitor-is-one-machine-wide-sweep, no step
+- record, 2026-12-23: "A stale agent lock does not keep a worktree." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Worktree removal." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Every `--confirm` run leaves a trace." — the-janitor-is-one-machine-wide-sweep, no step
 - record, 2026-12-15: "One installer core, two thin installers." — the-janitor-is-one-machine-wide-sweep, no step
@@ -54,7 +54,7 @@ Built from records commit fa0fa3ce6cc3ac74b5d8dab71ddf8ee9ef5af6dd
 - record, no date: "Liveness." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Proof." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Other tiers have their own records." — the-janitor-is-one-machine-wide-sweep, no step
-- record, 2026-10-27: When a worktree may be removed, ruling text: `` Four idle limits. 30 min: agent-end reap. 1 h: unattended `--confirm`, a merged tree. 4 h: session-end agent rule. 24 h: unattended `--confirm`, a pushed tree t… `` — when-a-worktree-may-be-removed, no step
+- record, 2026-12-23: When a worktree may be removed, ruling text: `` An agent's worktree is a folder directly under `<repo>/.claude/worktrees/` named `agent-*`, or `wf_<run>-<n>` for a workflow agent (`sweep._is_agent_worktree`).… `` — when-a-worktree-may-be-removed, no step
 - record, 2026-09-24: Unattended sweep stops proven orphans, ruling text: `` **What an unattended run can stop.** A `--confirm` run, run by the SessionEnd hook or the scheduled task, can send one signal to one process. `` — unattended-sweep-stops-proven-orphans, no step
 - record, no date: Agent-end reap stops what a finished agent left, ruling text: `The goal: when an agent ends, each process it left under its own worktree stops.` — agent-end-reap-stops-what-a-finished-agent-left, no step
 - record, 2026-10-11: Build folders are reaped at agent end, ruling text: `Owner, 2026-10-11: the agent-end reap also deletes build folders.` — build-dirs-reaped-at-agent-end, no step

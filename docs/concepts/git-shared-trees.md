@@ -1,6 +1,6 @@
 # Concept: git-shared-trees
 
-Built from commit fa0fa3ce6cc3ac74b5d8dab71ddf8ee9ef5af6dd
+Built from commit 697c880c81af021a5ca14991f74866edf49d065b
 
 Git shared trees covers branches, worktrees, pushes, deletes and archive branches. A member implements a shared-trees rule (no destructive git, archive then delete, kill only yours, own ports and data, delete names an absolute path), or governs a branch, worktree, push or branch delete. Each ruling or record that does so is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -47,7 +47,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 <!-- concept-rulings:begin -->
 Built from store commit a7e3ca7fbbe641c476496239412680c9fe18ba17
 
-Built from records commit fa0fa3ce6cc3ac74b5d8dab71ddf8ee9ef5af6dd
+Built from records commit 697c880c81af021a5ca14991f74866edf49d065b
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -74,7 +74,7 @@ Built from records commit fa0fa3ce6cc3ac74b5d8dab71ddf8ee9ef5af6dd
 - record, 2026-11-07: Two worktrees never hold one branch, ruling text: `Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now.` — two-worktrees-one-branch, no step
 - record, 2026-12-22: Session setup is one shared command, and each repo names its steps, ruling text: `Owner, 2026-12-22 23:08 CST (relayed): a repo's worktree setup "should've just pointed to claude-settings for this".` — worktree-setup-is-per-repo, no step
 - record, 2026-11-23: A plain push is refused for main, an agent branch or an every-branch push that would update main or send an agent branch, and allowed for a stray branch, ruling text: `No plain push asks.` — plain-push-asks, no step
-- record, 2026-10-27: When a worktree may be removed, ruling text: `` Four idle limits. 30 min: agent-end reap. 1 h: unattended `--confirm`, a merged tree. 4 h: session-end agent rule. 24 h: unattended `--confirm`, a pushed tree t… `` — when-a-worktree-may-be-removed, no step
+- record, 2026-12-23: When a worktree may be removed, ruling text: `` An agent's worktree is a folder directly under `<repo>/.claude/worktrees/` named `agent-*`, or `wf_<run>-<n>` for a workflow agent (`sweep._is_agent_worktree`).… `` — when-a-worktree-may-be-removed, no step
 - record, 2026-11-24: A session record whose folder is gone stands in no tree, ruling text: `A session record whose folder is gone stands in no tree, for a removal that the dirty, locked and unmerged keeps also guard (owner, 20:53 CST Nov 24 2026).` — session-record-gone-folder, no step
 - record, 2026-09-06: An agent outside its home tree must stop, ruling text: `Each session writes only inside its own checkout.` — an-agent-outside-its-home-tree-must-stop, no step
 - record, 2026-11-08: A spawn brief never orders a working-tree discard, ruling text: `` Rule `brief-destructive-git` in `hooks/guard_brief.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rul… `` — brief-destructive-git, no step
@@ -98,7 +98,7 @@ Built from records commit fa0fa3ce6cc3ac74b5d8dab71ddf8ee9ef5af6dd
 - record, no date: "One copy, in `janitor/`." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Parent and child." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Stale registrations are pruned by git's own word." — the-janitor-is-one-machine-wide-sweep, no step
-- record, 2026-10-25: "A stale agent lock does not keep a worktree." — the-janitor-is-one-machine-wide-sweep, no step
+- record, 2026-12-23: "A stale agent lock does not keep a worktree." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Worktree removal." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Every `--confirm` run leaves a trace." — the-janitor-is-one-machine-wide-sweep, no step
 - record, 2026-12-15: "One installer core, two thin installers." — the-janitor-is-one-machine-wide-sweep, no step

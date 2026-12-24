@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit fa0fa3ce6cc3ac74b5d8dab71ddf8ee9ef5af6dd
+Built from commit 697c880c81af021a5ca14991f74866edf49d065b
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -413,7 +413,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `waiting-data-in-repo` | Git is each artifact's home. | [`docs/decisions/waiting-data-in-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/waiting-data-in-repo.md) |
 | `waiting-raw-commit` | Owner, 2026-11-13 13:20 CST, typed "565 a": a guard refuses a session write to `waiting/answers/**`. | [`docs/decisions/waiting-raw-commit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/waiting-raw-commit.md) |
 | `watching-costs-less` | Owner, 2026-10-21. | [`docs/decisions/watching-costs-less.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/watching-costs-less.md) |
-| `when-a-worktree-may-be-removed` | Four idle limits. | [`docs/decisions/when-a-worktree-may-be-removed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/when-a-worktree-may-be-removed.md) |
+| `when-a-worktree-may-be-removed` | An agent's worktree is a folder directly under `<repo>/.claude/worktrees/` named `agent-*`, or `wf_<run>-<n>` for a workflow agent (`sweep._is_agent_worktree`). | [`docs/decisions/when-a-worktree-may-be-removed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/when-a-worktree-may-be-removed.md) |
 | `where-else-judge-prints-places` | When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies. | [`docs/decisions/where-else-judge-prints-places.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/where-else-judge-prints-places.md) |
 | `windows-prs-run-marked-tests` | Question: which Windows tests do a ready pull request and a merge queue run? | [`docs/decisions/windows-prs-run-marked-tests.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/windows-prs-run-marked-tests.md) |
 | `windows-temp-sweep` | A session's temp folder goes after its transcript is idle 24 hours | [`docs/decisions/windows-temp-sweep.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/windows-temp-sweep.md) |
@@ -933,6 +933,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `waiting-on-template-passes` | The check accepts the copied template `Waiting on: <what is stopped until his answer>; <who acts next>` as a filled line, and a `why` of `<the one-line reason>` as filled. | [`docs/debts/waiting-on-template-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/waiting-on-template-passes.md) |
 | `waiting-undo-overwrites-typed` | Undo on a sent "Message added" puts the sent text back into the add box. | [`docs/debts/waiting-undo-overwrites-typed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/waiting-undo-overwrites-typed.md) |
 | `wake-clear-rule-import-unknown` | At 06:37 CST on 2026-12-20 the CI watcher woke with `main run eb93e56cd: unknown. No module named 'clear_rule'`, though GitHub's checks for that commit were all success or skipped. | [`docs/debts/wake-clear-rule-import-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wake-clear-rule-import-unknown.md) |
+| `wf-tree-limits` | A `wf_<run>-<n>` tree follows the agent rules less far than an `agent-<id>` tree, because its name holds no agent id. | [`docs/debts/wf-tree-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wf-tree-limits.md) |
 | `whole-tree-census-coarse` | A merge queue run on a code change adds every suite of `WHOLE_TREE_SUITES` to its picks, whatever the diff changes. | [`docs/debts/whole-tree-census-coarse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/whole-tree-census-coarse.md) |
 | `win-orphans-dead-parent` | `run(..., tree=True)` and `kill_tree` end a Windows tree with `taskkill /F /T /PID <root>`, which walks parent pids from a root that is alive (`hooks/_nowindow.py` `taskkill_tree`). | [`docs/debts/win-orphans-dead-parent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/win-orphans-dead-parent.md) |
 | `win-per-call-brake-blind-to-cpu` | Status: open. | [`docs/debts/win-per-call-brake-blind-to-cpu.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/win-per-call-brake-blind-to-cpu.md) |
