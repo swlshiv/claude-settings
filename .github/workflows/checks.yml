@@ -273,16 +273,19 @@ jobs:
           base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
 
       - name: Action metadata suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/test_action_metadata.py ')) }}
         run: python3 actions/test_action_metadata.py
 
       - name: Code-check action suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/code-check/test_action.py ')) }}
         run: |
           for spec in $(python3 actions/code-check/code_check.py --pins); do pipx install "$spec"; done
           python3 actions/code-check/test_action.py
 
       - name: Ruling-kind records-dir suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/test_ruling_kind_records_dir.py ')) }}
         run: python3 actions/test_ruling_kind_records_dir.py
 
@@ -293,6 +296,7 @@ jobs:
       # Ruling kind check reads docs/decisions/, CLAUDE.md and output-styles/shiv-stylisms.md. Comment narration check reads every non-.md path.
       # Silent undo check reads every merge, so it keeps the pull-request condition alone.
       - name: Red-run trailer
+        background: true
         if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_red_run == 'true' }}
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -306,83 +310,102 @@ jobs:
       # so the suites term never changes a run today. It is there because every step that runs one named test file names it
       # (test lint/test_checks_step_scope.py SuiteStepsNameTheirOwnSuite).
       - name: Kept growth suite
+        background: true
         if: ${{ !cancelled() && (github.event_name == 'pull_request' && needs.scope.outputs.lint_red_run == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ruled_store.py ')) }}
         env:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/test_ruled_store.py --base "origin/$BASE_REF"
 
       - name: Plan refuter line
+        background: true
         if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_plan_refuter == 'true' }}
         env:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_plan_refuter.py --base "origin/$BASE_REF"
 
       - name: Label once fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_label_once.py ')) }}
         run: python3 lint/test_label_once.py
 
       - name: Spot check pack fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_spot_check_pack.py ')) }}
         run: python3 lint/test_spot_check_pack.py
 
       - name: Repo colour fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_repo_colour.py ')) }}
         run: python3 lint/test_repo_colour.py
 
       - name: Guard move proof fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_guard_move_proof.py ')) }}
         run: python3 lint/test_guard_move_proof.py
 
       - name: Retired repo fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_retired_repos.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_retired_repos.py
 
       - name: Child list fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_children.py ')) }}
         run: python3 lint/test_children.py
 
       - name: Artifact cite fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_artifact_cites.py ')) }}
         run: python3 lint/test_check_artifact_cites.py
 
       - name: Artifact cite check
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_other == 'true') }}
         run: python3 lint/check_artifact_cites.py --steps list
 
       - name: Layout readers hold no record path
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_layout.py
 
       - name: Shared resource declaration fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_shared_resources.py ')) }}
         run: python3 lint/test_check_shared_resources.py
 
       - name: iPhone mockup check fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_ios_mockup.py ')) }}
         run: python3 lint/test_check_ios_mockup.py
 
       - name: Glossary homes and avoided names
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/check_glossary.py
 
       - name: Retired names, one word per meaning
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/check_retired_names.py
 
       - name: Retired names fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_retired_names.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_retired_names.py
 
       # No scope condition: the suite reads the skill's .md templates, and a .md-only change must run it too.
       - name: Mod version bump
+        background: true
         if: ${{ !cancelled() }}
         run: python3 lint/check_mod_versions.py
 
       - name: Ruling kind fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_ruling_kind.py ')) }}
         run: python3 lint/test_check_ruling_kind.py
 
       - name: Ruling kind check
+        background: true
         if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_ruling_kind == 'true' }}
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -398,34 +421,40 @@ jobs:
       # Four shards of one suite (SILENT_UNDO_SHARD=<i>/<n>, read by the suite's entry point), so no one step is the pool's tail.
       # The value is step env: the guard refuses an inline VAR=value before a command.
       - name: Silent undo fixture suite (shard 1 of 4)
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_silent_undo.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         env:
           SILENT_UNDO_SHARD: 1/4
         run: python3 lint/test_check_silent_undo.py
 
       - name: Silent undo fixture suite (shard 2 of 4)
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_silent_undo.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         env:
           SILENT_UNDO_SHARD: 2/4
         run: python3 lint/test_check_silent_undo.py
 
       - name: Silent undo fixture suite (shard 3 of 4)
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_silent_undo.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         env:
           SILENT_UNDO_SHARD: 3/4
         run: python3 lint/test_check_silent_undo.py
 
       - name: Silent undo fixture suite (shard 4 of 4)
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_silent_undo.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         env:
           SILENT_UNDO_SHARD: 4/4
         run: python3 lint/test_check_silent_undo.py
 
       - name: Debt retire fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_debt_retire.py ')) }}
         run: python3 lint/test_check_debt_retire.py
 
       - name: Silent undo check
+        background: true
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -433,6 +462,7 @@ jobs:
         run: python3 lint/check_silent_undo.py --upstream "origin/$BASE_REF" --head "$HEAD_SHA" --strict
 
       - name: Stable readers fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_stable_readers.py ')) }}
         run: python3 lint/test_check_stable_readers.py
 
@@ -444,6 +474,7 @@ jobs:
       # Cost per run: one git archive and tar, then four python starts (this script, a probe of each tree's readers, and the stable records generator), plus one temporary
       # worktree and one more python start (a generator run) when this pull request changed the records page. Measured on this repo: 2.8 s, or 7.8 s with the page proof (n=1 each, a laptop).
       - name: Stable readers accept this tree
+        background: true
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -454,26 +485,36 @@ jobs:
           python3 lint/check_stable_readers.py --stable-tree "$scratch" --head-tree "$PWD" --base-ref "origin/$BASE_REF"
 
       - name: Git argument lists fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_git_arg_lists.py ')) }}
         run: python3 lint/test_check_git_arg_lists.py
 
       - name: Git argument lists check
+        background: true
         if: ${{ !cancelled() }}
         run: python3 lint/check_git_arg_lists.py
 
       - name: Comment narration fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_comment_narration.py ')) }}
         run: python3 lint/test_check_comment_narration.py
 
       - name: Comment narration check
+        background: true
         if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_comment_narration == 'true' }}
         env:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_comment_narration.py --base "origin/$BASE_REF"
 
       - name: Copied lists fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_copied_lists.py ')) }}
         run: python3 lint/test_check_copied_lists.py
+
+      # One wait ends the background suites, so the job runs them side by side on its four CPUs; GitHub runs at most ten at once and
+      # queues the rest. It takes no if:, since GitHub refuses the whole file for one, and a wait step always runs.
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -511,52 +552,67 @@ jobs:
           python-version: "3.15"
 
       - name: Refusal settle fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_refusal.py ')) }}
         run: python3 lint/test_report_guard_refusal.py
 
       - name: Stop-hook triage hold suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_stalled.py ')) }}
         run: python3 lint/test_report_guard_stalled.py
 
       - name: Stop-hook refusal log suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_log.py ')) }}
         run: python3 lint/test_report_guard_log.py
 
       - name: Stop-hook question route suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_route.py ')) }}
         run: python3 lint/test_report_guard_route.py
 
       - name: Stop-hook placeholder suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_placeholder.py ')) }}
         run: python3 lint/test_report_guard_placeholder.py
 
       - name: Stop-hook page writer suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_page_writer.py ')) }}
         run: python3 lint/test_report_guard_page_writer.py
 
       - name: Stop-hook stamped copy suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_stamped.py ')) }}
         run: python3 lint/test_report_guard_stamped.py
 
       - name: Stop-hook route row falsifier suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_falsifier.py ')) }}
         run: python3 lint/test_report_guard_falsifier.py
 
       - name: Stop-hook hand-off cite suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_handoff.py ')) }}
         run: python3 lint/test_report_guard_handoff.py
 
       - name: Stop-hook model line suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_model_line.py ')) }}
         run: python3 lint/test_report_guard_model_line.py
 
       - name: Clause parser suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_clause.py ')) }}
         run: python3 lint/test_clause.py
 
       - name: Stop-hook cannot-claim suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_cannot.py '))) || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_rules == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_report_guard_cannot.py
+
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -593,74 +649,92 @@ jobs:
           python-version: "3.15"
 
       - name: Wait-pid helper fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_wait_pid.py ')) }}
         run: python3 lint/test_wait_pid.py
 
       - name: Wait-until helper fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_wait_until.py ')) }}
         run: python3 lint/test_wait_until.py
 
       - name: Hook-cap-test classify fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_hook_cap_test.py ')) }}
         run: python3 lint/test_hook_cap_test.py
 
       - name: Hook text helper fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_hook_text.py ')) }}
         run: python3 hooks/test_hook_text.py
 
       - name: Cut list helper fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_cut_list.py ')) }}
         run: python3 hooks/test_cut_list.py
 
       - name: Red-run refusal reason fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_red_run_reason.py ')) }}
         run: python3 hooks/test_red_run_reason.py
 
       - name: Guard merge-checks summary fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_guard_merge_summary.py ')) }}
         run: python3 hooks/test_guard_merge_summary.py
 
       - name: Cut lists fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_cut_lists.py ')) }}
         run: python3 lint/test_check_cut_lists.py
 
       - name: Outline helper fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_outline.py ')) }}
         run: python3 lint/test_outline.py
 
       - name: Now-central helper fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_now_central.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_now_central.py
 
       - name: sim-lease fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_sim_lease.py ')) }}
         run: python3 lint/test_sim_lease.py
 
       - name: Fixture copy helper suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_tracked_tree.py ')) }}
         run: python3 lint/test_tracked_tree.py
 
       - name: Test-run signing opt-out fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_test_git.py ')) }}
         run: python3 lint/test_test_git.py
 
       - name: Debt notes union merge fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_notes_union_merge.py ')) }}
         run: python3 lint/test_notes_union_merge.py
 
       - name: Rule mechanization audit
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_rules == 'true') }}
         run: python3 lint/rule_audit.py
 
       - name: all-jobs-passed job list check
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_all_jobs_passed.py --workflow .github/workflows/checks.yml
 
       - name: all-jobs-passed job list fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_all_jobs_passed.py ')) }}
         run: python3 lint/test_all_jobs_passed.py
 
       - name: Cancel-on-close workflow and script fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_cancel_on_close.py ')) }}
         run: python3 lint/test_cancel_on_close.py
 
@@ -668,22 +742,29 @@ jobs:
       # reads the scope inputs. A push, daily or dispatch run has no PR or queue base, and an unset base fails, so it names its own head:
       # base and head then match and the two real-tree cases skip.
       - name: Scope differential suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         env:
           SCOPE_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
         run: python3 lint/test_scope_differential.py
 
       - name: install.sh shard pins suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_install_src_shards.py ')) }}
         run: python3 lint/test_install_src_shards.py
 
       - name: Green head reader fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_green_head.py ')) }}
         run: python3 lint/test_green_head.py
 
       - name: Widening copies suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_widening_copies.py '))) || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_rules == 'true' || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_widening_copies.py
+
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -780,12 +861,17 @@ jobs:
           python-version: "3.15"
 
       - name: Stale prose check fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_stale_cites.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_stale_cites.py
 
       - name: Verdict runner fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_verdict.py ')) }}
         run: python3 lint/test_verdict.py
+
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
@@ -815,26 +901,34 @@ jobs:
           python-version: "3.15"
 
       - name: Agent and skill model floor fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_agent_models.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_agent_models.py
 
       # No `if:`: ci-scope.sh turns no flag on for a docs/map/*.md path, and a map page changed alone must still be read.
       # The script says why it runs `npm ci` first.
       - name: Layout fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_layout.py ')) }}
         run: python3 lint/test_layout.py
 
       - name: STE lint action fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/ste-lint/test_action.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 actions/ste-lint/test_action.py
 
       - name: Cheap-lints fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_cheap_lints.py ')) }}
         run: python3 lint/test_cheap_lints.py
 
       - name: Glossary fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_glossary.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_glossary.py
+
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
@@ -900,6 +994,7 @@ jobs:
 
       # Pull requests only, as the comment narration check: the range is base..HEAD. It reads the lists of .py, .json and workflow files, all non-.md paths, so it shares that scope flag.
       - name: Copied lists check
+        background: true
         if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_comment_narration == 'true' }}
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -907,95 +1002,117 @@ jobs:
 
       # Pull requests only, as above: each new guard rule id is placed in its family (lint/rule_audit.py run_range). Two git starts, so it reads no scope flag.
       - name: Guard dispatcher rule check
+        background: true
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/rule_audit.py --base "origin/$BASE_REF"
 
       - name: List lines fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_list_lines.py ')) }}
         run: python3 lint/test_check_list_lines.py
 
       - name: Ready rows lockstep suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ready_rows_lockstep.py ')) }}
         run: python3 lint/test_ready_rows_lockstep.py
 
       - name: Unknown-read contract fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_unknown_reads_contract.py ')) }}
         run: python3 lint/test_check_unknown_reads_contract.py
 
       - name: Unknown-read contract (guard + session_start)
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_unknown_reads_contract.py
 
       - name: Guard-set list fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_guardset_lists.py ')) }}
         run: python3 lint/test_check_guardset_lists.py
 
       - name: Guard-set lists (guardset4, guardset7, guardset8)
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_guardset_lists.py
 
       - name: Landed-directory manifest agreement
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_skills == 'true') }}
         run: python3 lint/check_landed_dirs.py
 
       - name: Agent and skill model floor
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/check_agent_models.py
 
       # Pull requests only: the range is base..HEAD, and the checkout is full-depth. It reads the lines the range adds, so no scope flag narrows it.
       - name: Model row restated check
+        background: true
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/check_agent_models.py --base "origin/$BASE_REF"
 
       - name: Agent push form fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_agent_push_form.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_agent_push_form.py
 
       - name: Skill model rows check
+        background: true
         if: ${{ !cancelled() }}
         run: python3 lint/check_skill_model_rows.py
 
       - name: Skill model rows fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_skill_model_rows.py ')) }}
         run: python3 lint/test_check_skill_model_rows.py
 
       - name: Project-ops roles check
+        background: true
         if: ${{ !cancelled() }}
         run: python3 lint/check_project_ops_roles.py
 
       - name: Project-ops roles fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_project_ops_roles.py ')) }}
         run: python3 lint/test_check_project_ops_roles.py
 
       - name: Python 3.9 floor check
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_python_floor.py
 
       - name: Python 3.9 floor fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_python_floor.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_python_floor.py
 
       - name: No-window spawn check
+        background: true
         if: ${{ !cancelled() }}
         run: python3 lint/check_no_window_spawn.py
 
       - name: One-home UTF-8 check
+        background: true
         if: ${{ !cancelled() }}
         run: python3 lint/check_one_utf8_home.py
 
       - name: UTF-8 stream function suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_utf8_streams.py ')) }}
         run: python3 hooks/test_utf8_streams.py
 
       - name: One-home UTF-8 fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_one_utf8_home.py ')) }}
         run: python3 lint/test_one_utf8_home.py
 
       - name: No-window spawn fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_no_window_spawn.py ')) }}
         run: python3 lint/test_no_window_spawn.py
 
@@ -1007,10 +1124,12 @@ jobs:
           fail: ${{ !inputs.full_ste_audit }}
 
       - name: Playwright setup action suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/playwright-setup/test_action.py ')) }}
         run: python3 actions/playwright-setup/test_action.py
 
       - name: Phone install action suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/phone-install/test_phone_install.py ')) }}
         run: python3 actions/phone-install/test_phone_install.py
 
@@ -1018,6 +1137,7 @@ jobs:
       # (decision hang-stop) ends a hang. A process the suite started and left running reads red,
       # killed and named; so does a sweep that could not read.
       - name: Opt-in CI template fixture suites
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: |
@@ -1040,26 +1160,32 @@ jobs:
           python3 actions/touched-tests/test_action.py
 
       - name: Lane start helper and template suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_lane_start.py ')) }}
         run: python3 lint/test_lane_start.py
 
       - name: Refusal route suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_refusal_route.py ')) }}
         run: python3 lint/test_refusal_route.py
 
       - name: guard_merge import suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_guard_merge_imports.py ')) }}
         run: python3 lint/test_guard_merge_imports.py
 
       - name: Case timing helper suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_case_times.py ')) }}
         run: python3 lint/test_case_times.py
 
       - name: Case timing report suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_case_times_report.py ')) }}
         run: python3 lint/test_case_times_report.py
 
       - name: Suites have main check
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_suites_have_main.py
 
@@ -1069,31 +1195,37 @@ jobs:
       # comes from ci-scope.sh.
 
       - name: Windows split suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_windows_split.py ')) }}
         run: python3 lint/test_windows_split.py
 
       # The check also reads each concept page: its generated block must be empty on main (CI writes the filled page to the branch `pages`), and a member record that a commit touched must still have a file. It reads no ruled store and fetches nothing. This job's checkout is full-depth (fetch-depth 0), so the read of a deleted member sees the history.
       - name: Hook catalog check
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/hook_catalog.py --check
 
       # The one part of the check above that a lane fixes by hand, as its own step so a lane's `bin/cheap-lints --diff` run can run it alone, as its own row: a stale generated page is the merge tool's to rebuild and is no lane's fault.
       - name: Decisions on a concept page
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/hook_catalog.py --decisions-listed
 
       # CI is set on the step so the merge tool's ready run, which has no CI variable, reads an unreadable git as red (decision ci-unknown-is-red).
       - name: Record slug length
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         env:
           CI: "true"
         run: python3 lint/check_record_slugs.py
 
       - name: Cost line pins
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/check_cost_pins.py
 
       - name: Prompt rule-id lint
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/check_prompt_rule_ids.py
 
@@ -1101,8 +1233,12 @@ jobs:
       # It reads every anchor in one pass, in about a second, and names each bad one. The mutation run's own pre-check covers ambiguity only
       # for guard and audit targets.
       - name: Mutant anchor census
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_mutant_anchors.py
+
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -1141,82 +1277,102 @@ jobs:
           echo "$PWD/actions/code-check/tools/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Stop-hook landing fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_landing.py ')) }}
         run: python3 lint/test_report_guard_landing.py
 
       - name: Stop-hook notification markup suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_notification.py ')) }}
         run: python3 lint/test_report_guard_notification.py
 
       - name: Stop-hook relay turn suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_relay.py ')) }}
         run: python3 lint/test_report_guard_relay.py
 
       - name: Quiet report mark suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_quiet_mark.py ')) }}
         run: python3 lint/test_report_guard_quiet_mark.py
 
       - name: Stop-hook owner-safe reason suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_remedy.py '))) || needs.scope.outputs.doc_decisions == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_report_guard_remedy.py
 
       - name: Stop-hook sheet check suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_sheet_check.py ')) }}
         run: python3 lint/test_report_guard_sheet_check.py
 
       - name: Item search tool suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_item_search.py ')) }}
         run: python3 lint/test_item_search.py
 
       - name: Stop-hook correction tail suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_correction.py ')) }}
         run: python3 lint/test_report_guard_correction.py
 
       - name: Stop-hook review-record fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_report_guard_review.py '))) || needs.scope.outputs.doc_rules == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_report_guard_review.py
 
       - name: STE auto-fix fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ste_autofix.py ')) }}
         run: python3 lint/test_ste_autofix.py
 
       - name: Ruling census fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ruling_census.py ')) }}
         run: python3 lint/test_ruling_census.py
 
       - name: Rule audit fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_rule_audit.py '))) || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_rules == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_rule_audit.py
 
       - name: Ruled store fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_ruled_store.py ')) }}
         run: python3 lint/test_ruled_store.py
 
       - name: Route judge measure fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_prove_route_judge.py '))) || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_rules == 'true' || needs.scope.outputs.doc_other == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_prove_route_judge.py
 
       - name: Guard log report fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_guard_log_report.py ')) }}
         run: python3 lint/test_guard_log_report.py
 
       - name: Pace numbers fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_pace_numbers.py ')) }}
         run: python3 lint/test_pace_numbers.py
 
       - name: Case runner suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_case_runner.py ')) }}
         run: python3 hooks/test_case_runner.py
 
       - name: Zero-case runs suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_zero_case_runs.py
 
       - name: Suites have main suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_suites_have_main.py ')) }}
         run: python3 lint/test_suites_have_main.py
 
       - name: Guard outcome claims fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_guard_outcome.py ')) }}
         run: python3 lint/test_guard_outcome.py
 
@@ -1224,16 +1380,22 @@ jobs:
       # The three steps add up to about 23 s: Map check
       # 1 s with node_modules present and up to 18 s on a bare checkout (npm ci), the scaffold suite 1 s, the scanner lint 4 s.
       - name: Map check
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_map == 'true' || needs.scope.outputs.doc_other == 'true') }}
         run: bash .github/scripts/map-check.sh
 
       - name: project-ops skill scaffold suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' skills/project-ops/tests/test_scaffold.py '))) || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 skills/project-ops/tests/test_scaffold.py
 
       - name: Scanner trap suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
         run: node lint/test_scanner_traps.mjs
+
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -1266,167 +1428,210 @@ jobs:
           python-version: "3.15"
 
       - name: Checks step scope suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_checks_step_scope.py ')) }}
         run: python3 lint/test_checks_step_scope.py
 
       - name: Workflow step reader suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_workflow_steps.py ')) }}
         run: python3 lint/test_workflow_steps.py
 
       - name: Hang shell suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_hang_shell.py ')) }}
         run: python3 lint/test_hang_shell.py
 
       - name: Nightly skip fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_nightly_skip.py ')) }}
         run: python3 lint/test_nightly_skip.py
 
       - name: Daily schedule fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_no_nightly_schedule.py ')) }}
         run: python3 lint/test_no_nightly_schedule.py
 
       - name: Windows rest split fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_windows_rest_split.py ')) }}
         run: python3 lint/test_windows_rest_split.py
 
       - name: Push skip fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_push_skip.py ')) }}
         run: python3 lint/test_push_skip.py
 
       - name: Stable workflow move job suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_stable_workflow.py ')) }}
         run: python3 lint/test_stable_workflow.py
 
       - name: Lane checkout depth fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_lane_touched_fetch.py ')) }}
         run: python3 lint/test_lane_touched_fetch.py
 
       - name: rm shim fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_rm_shim.py ')) }}
         run: python3 lint/test_rm_shim.py
 
       - name: gh shim App token suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_gh_shim.py ')) }}
         run: python3 lint/test_gh_shim.py
 
       - name: Landed-directory check fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_landed_dirs.py '))) || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_landed_dirs.py
 
       - name: Settings matcher fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_settings_matcher.py '))) || needs.scope.outputs.doc_decisions == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_settings_matcher.py
 
       - name: Playwright pin fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_playwright_pin.py ')) }}
         run: python3 lint/test_playwright_pin.py
 
       - name: Start check wiring suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_start_check_wiring.py ')) }}
         run: python3 lint/test_start_check_wiring.py
 
       - name: Hook platform exit fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_hook_platform_exit.py ')) }}
         run: python3 lint/test_hook_platform_exit.py
 
       - name: Hook stub fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_hook_stubs.py ')) }}
         run: python3 lint/test_check_hook_stubs.py
 
       - name: Hook dup-name fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_hook_dup_names.py ')) }}
         run: python3 lint/test_check_hook_dup_names.py
 
       - name: Stand-in signature fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_standin_signatures.py ')) }}
         run: python3 lint/test_standin_signatures.py
 
       - name: Stand-in signature check
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_standin_signatures.py
 
       - name: Test temp helper fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_test_temp.py ')) }}
         run: python3 lint/test_test_temp.py
 
       - name: Tests set config fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_tests_set_config.py ')) }}
         run: python3 lint/test_tests_set_config.py
 
       - name: Tests set config check
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_tests_set_config.py
 
       - name: Merge config layout fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_merge_config_layout.py ')) }}
         run: python3 lint/test_merge_config_layout.py
 
       - name: Cost line pin fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_cost_pins.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_cost_pins.py
 
       - name: Prompt rule-id fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_prompt_rule_ids.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_check_prompt_rule_ids.py
 
       - name: Tool pin fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_tool_pins.py ')) }}
         run: python3 lint/test_check_tool_pins.py
 
       - name: Conflict hotspots fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_conflict_hotspots.py ')) }}
         run: python3 lint/test_conflict_hotspots.py
 
       - name: Red-run command fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_red_run.py ')) }}
         run: python3 lint/test_red_run.py
 
       - name: Plan refuter fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_plan_refuter.py ')) }}
         run: python3 lint/test_check_plan_refuter.py
 
       - name: Copy finder fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_find_copies.py ')) }}
         run: python3 lint/test_find_copies.py
 
       - name: Time-pinned finder fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_find_time_pinned.py ')) }}
         run: python3 lint/test_find_time_pinned.py
 
       # Pull requests only, as the comment narration check: the range is base..HEAD. It reads every non-.md path, a superset of the test files this reads, so it shares that scope flag.
       - name: Time-pinned new-finding check
+        background: true
         if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.lint_comment_narration == 'true' }}
         env:
           BASE_REF: ${{ github.base_ref }}
         run: python3 lint/find_time_pinned.py . --check --base "origin/$BASE_REF"
 
       - name: Mod version fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_mod_versions.py ')) }}
         run: python3 lint/test_check_mod_versions.py
 
       - name: Hook catalog fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_hook_catalog.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_hook_catalog.py
 
       - name: Pages script fixture suite
+        background: true
         if: ${{ !cancelled() && ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_pages_script.py '))) || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_pages_script.py
 
       - name: Hook stub check
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_hook_stubs.py
 
       - name: Cut list check
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_cut_lists.py
 
       - name: Hook dup-name check
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_hook_dup_names.py
 
       - name: Mutant anchor census fixture suite
+        background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_mutant_anchors.py ')) }}
         run: python3 lint/test_check_mutant_anchors.py
+
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -1491,20 +1696,27 @@ jobs:
 
       # Unscoped: its section filter cases run hooks/test_guard.py, whose section files read .md files, so a docs-only pull request must run it.
       - name: Touched-test selector fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_touched_tests.py ')) }}
         run: python3 lint/test_touched_tests.py
 
       - name: Guard inputs list fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_guard_inputs.py ')) }}
         run: python3 lint/test_guard_inputs.py
 
       - name: Red-run trailer fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_red_run.py ')) }}
         run: python3 lint/test_check_red_run.py
 
       - name: Record slug fixture suite
+        background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_record_slugs.py ')) }}
         run: python3 lint/test_check_record_slugs.py
+
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
@@ -2194,6 +2406,7 @@ jobs:
           python-version: "3.15"
 
       - name: Mutation CI report fixture suite
+        background: true
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_mutate_ci.py ')) }}
         run: |
           [ -d node_modules/typescript ] || npm ci --ignore-scripts --no-audit --no-fund
@@ -2202,9 +2415,13 @@ jobs:
       # bin/sim-test's suite fakes every macOS tool, so it runs on this runner. shell-macos and shell-macos-2 skip pull_request and push,
       # so this step is the suite's only run before merge. The `shell_macos` flag (ci-scope.sh) covers the suite's closure.
       - name: sim-test fixture suite
+        background: true
         if: ${{ (needs.scope.outputs.shell_macos == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
         run: bash lint/test_sim_test.sh
+
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -2239,194 +2456,244 @@ jobs:
           python-version: "3.15"
 
       - name: Janitor triggers fixture suite (SessionEnd hook + launchd installer)
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: |
           python3 janitor/test_session_end_sweep.py
           python3 janitor/test_install_launchd.py
 
       - name: Janitor triggers fixture suite (schtasks installer)
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 janitor/test_install_schtasks.py
 
       - name: Merge launcher fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_launch.py
 
       - name: Merge tool job-name reader fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_job_names.py
 
       - name: Merge tool grant review-record fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_grant.py
 
       - name: Merge tool PR ledger fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_pr_ledger.py
 
       - name: Merge tool phase-timing fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_phase_timing.py
 
       - name: Merge tool stall-watch beat suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_beat.py
 
       - name: Merge tool ready-pass suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_ready_pass.py
 
       - name: Merge tool review rows fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_review_policy.py
 
       - name: Merge tool review tally fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_review_tally.py
 
       - name: Merge launcher fixture suite (bin/merge)
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_cmd.py
 
       - name: Merge cloud allow rules cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_cloud_allow.py
 
       - name: Repaired-merge counter fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_repaired_merges.py
 
       - name: Lane lint fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_lane_lint.py
 
       - name: Merge split loader suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_split_loader.py
 
       - name: Merge lane lint cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lane_lint.py
 
       - name: Lane lint touched-test cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lane_touched.py
 
       - name: Lane lint tree cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lane_tree.py
 
       - name: Lane lint ready-check cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lane_ready_checks.py
 
       - name: Lane lint PASS and hand-in cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lane_pass.py
 
       - name: Lane lint resume cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lane_resume.py
 
       - name: Lane lint mutation-run cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lane_mutate.py
 
       - name: Merge audit and status-label cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_audit_prs.py
 
       - name: Merge PR list and release cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_pr_ledger.py
 
       - name: Merge queue cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_queue.py
 
       - name: Merge ready pass cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_ready_pass.py
 
       - name: Merge lock cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_lock.py
 
       - name: Merge role cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_role.py
 
       - name: Merge records cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_records.py
 
       - name: Merge claim cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_claim.py
 
       - name: Merge transport cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_net.py
 
       - name: Merge config cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_config.py
 
       - name: Merge host read cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_host.py
 
       - name: Merge head-run cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_head_runs.py
 
       - name: Merge review log parser cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_review_log.py
 
       - name: Merge review state cases suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_review_read.py
 
       - name: Idle-lanes reader fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_idle_lanes.py
 
       - name: Idle red PR sweep fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_idle_prs.py
 
       - name: Replaced queue run fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_queue_runs.py
 
       - name: Lost-work rows fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_lost_work.py
 
       - name: Merge tool ledger --out root fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_ledger_out.py
 
       - name: Local holds_head fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_holds_head.py
 
       - name: After-merge pace lines fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_pace.py
 
       - name: Combine-train tool fixture suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_combine_train.py
 
       - name: install_from_main suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: sh merge/test_install_from_main.sh
 
       - name: cloud-setup.sh suite
+        background: true
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: sh hooks/test_cloud_setup.sh
+
+      - name: Wait for every suite
+        wait-all:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)

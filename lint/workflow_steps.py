@@ -572,7 +572,7 @@ def picked_flags(text, picks, flags, event):
 
 WORKFLOW_PATH = ".github/workflows/checks.yml"
 # A changed step narrows only with these keys and with commands of this form: one test or check file, and no shell operator.
-PLAIN_KEYS = re.compile(r"(?:      - |        )(name|if|env|run):(?:[ \t]+(.*?))?[ \t]*$")
+PLAIN_KEYS = re.compile(r"(?:      - |        )(name|background|if|env|run):(?:[ \t]+(.*?))?[ \t]*$")
 PLAIN_COMMAND = re.compile(r"(?:python3?|node(?: --test)?|bash) +(?:\S*/)?(?:test_[\w.-]*|check_[\w.-]*|[\w.-]+\.test)\.(?:py|mjs|sh)"
                            r"(?: +[^;&|<>`$()\\]*)?")
 BLOCK_HEADER = re.compile(r"(?::|^\s*-)\s+[|>][0-9+-]*\s*(?:#.*)?$")

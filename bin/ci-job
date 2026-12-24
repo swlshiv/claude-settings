@@ -200,7 +200,7 @@ from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash l
 from pin_note import ENV as PIN_NOTE_ENV, MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's names (hooks/pin_note.py)
 from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pattern (hooks/action_pin.py)
 import pin_files  # noqa: E402  the one home of the read of bin/ste-changed's LINT_HAND (hooks/pin_files.py)
-from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
+from workflow_steps import is_wait_step, job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
 PREAMBLE_MARK = "ci-job-preamble-done"
@@ -1795,7 +1795,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     if re.search(r"^    (?:env|defaults):", block, re.M):
         print("unknown  job %r sets a job-level env: or defaults:, which this runner does not read" % job)
         return 2
-    steps = step_blocks(block)
+    steps = [st for st in step_blocks(block) if not is_wait_step(st)]  # this runner starts each background step in turn, so a wait has nothing to do
     names = [step_key(st, "name") or ("step %d" % n) for n, st in enumerate(steps, 1)]
     absent = [w for w in dict.fromkeys(wanted) if w not in names]
     if absent:  # a typo is told at once and costs no run

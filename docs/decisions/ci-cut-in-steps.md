@@ -27,6 +27,19 @@ Owner, 2026-11-23 10:49 CST, "go", on the plan route.
 R3 is a process ruling.
 Home: .github/workflows/checks.yml
 
+## R5: lint jobs run their suites side by side
+
+Owner, 2026-12-23 13:35 CST, "approved by Shivam".
+
+- In each job of `BACKGROUND_JOBS` (`lint/workflow_steps.py`), each suite and check step carries `background: true`, and one `wait-all:` step comes before the red-job wake step.
+- A step whose result a later step needs stays in the row: checkout, setup, installs, `uses:` steps.
+- The wait step takes no `if:`, so it always runs. GitHub runs at most ten background steps at once.
+- R3 holds: a red suite stops no other step.
+- `checks-rest` stays in a row. Its `project-ops brief tool suite` has a time limit that goes red on a busy machine (run 51472415197, both tries).
+
+R5 is a process ruling.
+Home: .github/workflows/checks.yml
+
 ## R4a: Windows base jobs on a pull request run with their scope flag
 
 Owner, 2026-11-23 10:28 and 10:49 CST, option a.
