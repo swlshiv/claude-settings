@@ -3706,8 +3706,14 @@ def dirty_tree_unchanged(root: str, path: str, decision: dict):
 
 def _remote_ref(path: str, ref: str):
     """The sha origin holds at REF, "" when origin has no such ref, None when the read failed."""
-    listed = _git_ok(path, ["ls-remote", "origin", ref])
-    if listed is None:
+    try:
+        code, listed, stopped = _nowindow.run_until_hang(
+            ["git", "-C", path, "ls-remote", "origin", ref],
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        return None
+    if code != 0 or stopped:
         return None
     for line in listed.splitlines():
         sha, _, name = line.partition("\t")
@@ -3736,7 +3742,14 @@ def _push(path: str, *args):
 def _push_archive(path: str, branch: str, sha: str):
     """Push commit SHA to `archive/<BRANCH>` on PATH's origin and read the ref back. A ref of that name whose commit
     SHA contains is moved forward, never forced. Any other commit keeps the name, so `-1`, `-2` and on are tried.
-    `(archive/<name>, None)` when origin holds SHA there, else `(None, why)`."""
+    `(archive/<name>, None)` when origin holds SHA there, else `(None, why)`. Nothing is pushed unless origin's one
+    push URL is its fetch URL: the secret scan and the read-back read the fetch URL."""
+    fetched = git_reads._git(path, "remote", "get-url", "origin")
+    pushed_to = git_reads._git(path, "remote", "get-url", "--push", "--all", "origin")
+    if fetched is None or fetched.returncode != 0 or pushed_to is None or pushed_to.returncode != 0:
+        return None, "archive push failed: origin's URLs could not be read"
+    if pushed_to.stdout.splitlines() != fetched.stdout.splitlines():
+        return None, "archive push refused: origin's push URL differs from its fetch URL"
     for attempt in range(ARCHIVE_NAME_TRIES):
         name = branch if attempt == 0 else "%s-%d" % (branch, attempt)
         ref = ARCHIVE_REF_PREFIX + name
@@ -3880,16 +3893,30 @@ def _archive_unpushed(path: str, decision: dict, judge_again):
 def archive_own_tree(where: str, entry: dict):
     """At agent end: push the ended agent's own unpushed commits to their archive ref, under the sweep's secret
     checks, and leave the tree. A Claude agent lock (its host's) does not stop the push; any other lock does. Returns
-    `{"archive": ref}`, `{"notArchived": why}`, or `{}` when there is nothing to push or the tree does not
-    qualify. A tree whose HEAD is on a remote-tracking ref costs one local read and no network."""
+    `{"archive": ref}`, `{"notArchived": why}`, or `{}` when there is nothing to push or a live session stands
+    in the tree. A tree whose HEAD is on a remote-tracking ref costs one local read and no network."""
     path = entry["path"]
-    if (_remote_tracking_keep(path) is None or git_reads.porcelain(path) != []
-            or git_reads.worktree_live_session(path, absent_is_out=True) is not False):
+    if _remote_tracking_keep(path) is None:
+        return {}
+    status = git_reads.porcelain(path)
+    if status is None:
+        return {"notArchived": "unpushed: git status could not be read"}
+    if status:
+        return {"notArchived": "unpushed: the tree has uncommitted changes"}
+    live = git_reads.worktree_live_session(path, absent_is_out=True)
+    if live is None:
+        return {"notArchived": "unpushed: the live sessions could not be read"}
+    if live:
         return {}
     pushed = fully_pushed(path)
     if pushed is None:
         return {"notArchived": "unpushed: the remote's branches could not be read"}
-    if pushed or _merged_read(where, path) is not False:
+    if pushed:
+        return {}
+    merged = _merged_read(where, path)
+    if merged is None:
+        return {"notArchived": "unpushed: whether HEAD is merged could not be read"}
+    if merged:
         return {}
     locked = entry.get("locked_reason")
     if locked is not None and not AGENT_LOCK_RE.match(locked):
