@@ -1419,6 +1419,7 @@ body.sheet-open { overflow: hidden; }
 .rs-no { font: 600 14px var(--mono); color: var(--acc); margin-inline-end: 8px; }
 .rs-lead { font-size: 15px; }
 .rs-lead .by, .rs-when, .rs-chev { color: var(--muted); }
+.rs-lead .uns b { color: var(--due); font-weight: 600; }
 .rs-when { font-size: 14px; white-space: nowrap; }
 .rs-chev { font-size: 13px; }
 .rs-chev::before { content: "\25B8"; }
@@ -3757,7 +3758,7 @@ const stripAll = h("button", { class: "btn alt rs-all", type: "button", id: "rs-
   if (li) li.firstElementChild.focus({ preventScroll: true });
 } });
 const stripEl = h("section", { class: "rstrip", id: "rstrip", "aria-labelledby": "rsH", tabindex: "-1" }, stripHead, stripList, stripAll, stripRoom);
-// Hides each row past the height of stripRoom, whole, so no row is cut and focus cannot reach one. An open row's text does not count, so opening a row hides none, and an open or focused row is never hidden.
+// Hides each row past the height of stripRoom, whole, so no row is cut and focus cannot reach one. An open row's text does not count, so opening a row hides none. An open or focused row, or one with words not sent, is never hidden.
 // A hidden tab has no layout, so nothing is hidden there; the list's size observer fits it once it shows.
 function fitStrip() {
   const rows = [...stripList.children];
@@ -3768,7 +3769,7 @@ function fitStrip() {
     let used = 0;
     const past = rows.findIndex((li, i) => (used += li.firstElementChild.offsetHeight) > room && i > 0);
     if (past >= 0) cut = past;
-    rows.forEach((li, i) => { if (i >= cut && (li.querySelector(".rs-body") || li.contains(document.activeElement))) cut = i + 1; });
+    rows.forEach((li, i) => { if (i >= cut && (li.querySelector(".rs-body, .uns") || li.contains(document.activeElement))) cut = i + 1; });
   }
   rows.forEach((li, i) => { li.hidden = i >= cut; });
   stripAll.hidden = cut >= rows.length;
@@ -3785,10 +3786,24 @@ function focusRow(id) {
 }
 // An ask reply is unread until a `dismissed` at or after its answer. One answered before READ_FROM with no `dismissed` field counts as read, so no old answer fills the strip.
 const askUnread = (t, l) => { const d = Date.parse(t.dismissed), a = Date.parse(l.answered); return isNaN(d) ? !(a < READ_FROM && !("dismissed" in t)) : a > d; };
+// The row keys he typed in from the strip, in this browser. Such a row stays while its box holds words, so words typed on a card or in the Ask area bring none back.
+const rowTyped = (() => { try { return JSON.parse(localStorage.getItem("waiting.rowTyped") || "{}"); } catch (e) { return {}; } })();
+const setRowTyped = (key, on) => { if (!!rowTyped[key] === on) return; if (on) rowTyped[key] = 1; else delete rowTyped[key]; try { localStorage.setItem("waiting.rowTyped", JSON.stringify(rowTyped)); } catch (e) {} };
+// The words a row holds and has not sent, from the draft its route sends.
+function unsentWords(r) {
+  if (!rowTyped[r.key]) return "";
+  const route = r.it ? stripRoute(r.it) : "about";
+  const raw = route === "about" ? repOf(r.it ? r.key : r.id).text : route === "add" ? state.add[r.it.id] : (state.draft[r.it.id] || {}).note;
+  return String(raw || "").trim();
+}
 function replyRows() {
   const items = holdingForMeta() ? [] : state.items.filter(replyOf).map((it) => ({ key: "i-" + it.id, coll: "items", id: it.id, it, unread: !isRead(it), at: Date.parse(it.replied) || 0 }));
   const asks = askKnown() ? askThreads().flatMap((t) => { const l = askLatest(t); return l ? [{ key: "a-" + t.id, coll: "asks", id: t.id, t, l, unread: askUnread(t, l), at: Date.parse(l.answered) || 0 }] : []; }) : [];
-  return [...items, ...asks].filter((r) => r.unread || strip.kept[r.key]).sort((a, b) => b.at - a.at);
+  const all = [...items, ...asks];
+  // A key with no words left is dropped, only once the route is sure: the feeds are read and no write is under way.
+  if (feed.items && feed.answers && feed.receipts && !holdingForMeta() && !askState.busy)
+    all.forEach((r) => { if (rowTyped[r.key] && !(r.it && state.adding[r.it.id]) && !unsentWords(r)) setRowTyped(r.key, false); });
+  return all.filter((r) => r.unread || strip.kept[r.key] || unsentWords(r)).sort((a, b) => b.at - a.at);
 }
 // An item's owner that is only an id has no name, so the sender reads as the page writer, who writes item replies.
 const replyFrom = (r) => (r.it ? ownerName(r.it) : askOwner(r.l));
@@ -3841,6 +3856,12 @@ function stripTarget(r) {
     },
   };
 }
+// What is typed in a row's box marks the row, and an emptied box unmarks it.
+function markTyped(t) {
+  const input = t.input;
+  t.input = (v) => { setRowTyped(t.k, !!v.trim()); input(v); };
+  return t;
+}
 function openStripBox(r) {
   const s = askState, a = s.sent, box = stripBox(r.key);
   // As openReply does: a result line that is over, or an Undo that is not live, is dropped at the next Reply press.
@@ -3877,7 +3898,7 @@ function paintStripLines(sp = lineSpec()) {
 // `named` puts the sender on the row: the first row of each run from one sender. A sender that every row shares is named in the strip's head instead.
 function replyRow(r, named) {
   const { key, it, t, l } = r, open = !!strip.open[key], by = replyFrom(r), reply = it ? replyOf(it) : askReply(l), g = strip.gone[r.coll][r.id];
-  const pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
+  const unsent = unsentWords(r), pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
   // A kept pick's card is back in its tier, so its row leads there and its two other presses stand back.
   const kept = !!it && !!keptOf(it);
   // Before the filing receipt a kept pick is only on its way: the row says what the card says.
@@ -3904,7 +3925,8 @@ function replyRow(r, named) {
     h("button", { class: "rs-btn", type: "button", id: "rsb-" + key, "aria-expanded": String(open), onclick: toggle },
       h("span", { class: "newmark dot", role: "img", "aria-label": r.unread ? "New reply" : "Read" }),
       h("span", { class: "rs-what" }, h("span", { class: "rs-t" }, h("span", { class: "rs-no" }, it ? "No. " + it.n : "Your ask"), it ? it.title : t.text),
-        h("span", { class: "rs-lead" }, named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply))),
+        h("span", { class: "rs-lead" }, unsent ? h("span", { class: "uns" }, h("b", {}, "Not sent:"), " " + unsent)
+          : [named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply)])),
       h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
     open ? h("div", { class: "rs-body" },
       pick ? h("p", { class: "rs-you" }, pick) : null,
@@ -3915,7 +3937,7 @@ function replyRow(r, named) {
       h("div", { class: "rs-line", "data-end": "@" + key, "data-uid": "rsundo-" + key }),
       err ? h("p", { class: "status", role: "status" }, "Not sent (" + err + "). Press Reply to see your words.")
         : it && state.notice[it.id] && !stripBox(key).err ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
-      boxOpen ? replyForm(stripTarget(r)) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
+      boxOpen ? replyForm(markTyped(stripTarget(r))) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.") : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
         h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, onclick: () => openStripBox(r) }, "Reply"),
         kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
         h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
@@ -3932,8 +3954,9 @@ function renderStrip() {
   const a0 = document.activeElement, focusId = a0 && a0.id && stripEl.contains(a0) ? a0.id : "";
   const caret = focusId && a0.tagName === "TEXTAREA" ? [a0.selectionStart, a0.selectionEnd] : null;
   const shared = rows.length > 1 && rows.every((r) => replyFrom(r) === replyFrom(rows[0])) ? replyFrom(rows[0]) : "";
-  const run = (list) => list.map((r, i) => replyRow(r, !shared && (!i || replyFrom(list[i - 1]) !== replyFrom(r))));
-  stripHead.replaceChildren(h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, (shared ? "From " + shared + ". " : "") + "Open one to read it. It leaves once you close it."));
+  // A row that reads "Not sent" names no sender, so the next row from that sender names it.
+  const run = (list) => list.map((r, i) => replyRow(r, !shared && (!i || !!unsentWords(list[i - 1]) || replyFrom(list[i - 1]) !== replyFrom(r))));
+  stripHead.replaceChildren(h("h2", { id: "rsH" }, "New replies ", h("span", { class: "ct" }, String(rows.length))), h("p", {}, (shared ? "From " + shared + ". " : "") + "Open one to read it. It leaves once you close it" + (rows.some(unsentWords) ? ", unless a reply is not sent." : ".")));
   stripList.replaceChildren(...run(rows));
   stripAll.textContent = "Show all " + rows.length + " replies";
   if (!stripEl.isConnected) $("replies").append(stripEl);
@@ -4214,7 +4237,7 @@ async function sendAll(list, solo, words) {
       const wait = !it.park && asksBack(it, body) ? (body.followup === true ? "kept" : body.commentOnly === true ? "comment" : "note") : "";
       // A row's box takes words while the write runs. Undo puts back the words that were sent, and what he typed since stays, as a message on the answer now saved.
       const live = words || boxed.has(it.id), more = live ? typedSince((state.draft[it.id] || {}).note, d.note) : "";
-      wrote.push({ it, prior, boxed: boxed.has(it.id), draft: closes ? null : live ? { ...state.draft[it.id], note: d.note } : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
+      wrote.push({ it, prior, boxed: boxed.has(it.id), typed: !!rowTyped["i-" + it.id], draft: closes ? null : live ? { ...state.draft[it.id], note: d.note } : state.draft[it.id] || null, changing: !!state.changing[it.id], act: body.act, wait, folds, sank: !folds && !closes && sinkSent(it) });
       state.answers[it.id] = body; delete state.notice[it.id];
       if (words) setDraft(it, { note: "" }); else delete state.draft[it.id];
       delete state.changing[it.id];
@@ -4228,7 +4251,7 @@ async function sendAll(list, solo, words) {
       try { done = await writeAdd(it, text); }
       catch (e) { state.notice[it.id] = notAdded(e); stripBox("i-" + it.id).err = (e && e.code) || "error"; state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
       if (!done) { state.barNote = "Not added to " + nList([it.n]) + ". That question changed: reload."; continue; }
-      wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), changing: done.changing, added: text, wait: "added" });
+      wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), typed: !!rowTyped["i-" + it.id], changing: done.changing, added: text, wait: "added" });
       entries.push(addedEntry(it, text));
     }
     idle();
@@ -4550,6 +4573,7 @@ async function undoSend(p) {
     if (w.prior) state.answers[w.it.id] = w.prior; else delete state.answers[w.it.id];
     if (w.draft) { state.draft[w.it.id] = w.draft; if (isRuling(w.it)) state.rulingsOpen = true; } if (w.changing) state.changing[w.it.id] = true;
     if (w.added) state.add[w.it.id] = w.added;
+    if (w.typed) setRowTyped("i-" + w.it.id, true);
     if (w.boxed) { const k = "i-" + w.it.id; stripBox(k).open = true; strip.open[k] = strip.kept[k] = true; }
     undone.push(w);
     // A stale receipt must not show on a re-sent answer, but a failed delete here stops nothing else, and the old receipt leaves the page state either way.
@@ -5304,6 +5328,9 @@ async function sendAsk(rk, row) {
   s.busy = false; s.busyN = 0; saveAskStack(); clearInterval(askTimer);
   const sent = wrote.length ? { ids: wrote.map((w) => w.id), texts: wrote.map((w) => w.text), abouts: wrote.map((w) => w.about), at, total: batch.length, told: "Telling Claude…", where } : null;
   if (sent) {
+    // The strip row he typed these words in, if any, so Undo marks it again.
+    const marked = row ? row.key : rp ? "a-" + rk : "";
+    if (rowTyped[marked]) sent.typed = marked;
     s.sent = sent;
     askTimer = setInterval(() => { if (!s.sent || undoLeft(s.sent) <= 0) clearInterval(askTimer); renderAskForm(); syncUndo(); }, 1000);
   } else if (rp) rp.err = batch[0].err;
@@ -5354,6 +5381,7 @@ async function undoAsk() {
   if (a.ids.length) { s.line = late ? { kind: "late", n: a.ids.length, where: a.where } : { kind: "undofail", code: code || "error", where: a.where }; if (late && !rk) $("askText").focus({ preventScroll: true }); }
   else if (s.sent === a) {
     clearInterval(askTimer); s.sent = null; s.line = { kind: "undone", n: gone.length, where: a.where };
+    if (a.typed) setRowTyped(a.typed, true);
     if (rk) { const rp = repOf(rk); rp.text = rp.text.trim() ? texts[0] + "\n\n" + rp.text : texts[0]; if (row) { stripBox(row).open = true; strip.open[row] = strip.kept[row] = true; } else rp.open = true; rp.err = ""; rp.note = ""; saveReplyDraft(rk); }
     else $("askText").focus({ preventScroll: true });
   }
@@ -5646,6 +5674,8 @@ $("tabs").addEventListener("keydown", (e) => {
 // Words typed in a card's box, or in the Ask area's reply box, show in a row's box for the same draft.
 document.addEventListener("input", (e) => {
   const at = e.target.id && /^(n|add|rt)-(.+)$/.exec(e.target.id); if (!at) return;
+  // A marked row reads these words on its second line. A row's own writes are not trusted events, so they rebuild no box under the typing.
+  if (e.isTrusted && rowTyped[(at[1] === "rt" ? "a-" : "i-") + at[2]]) renderStrip();
   stripList.querySelectorAll(".replyform").forEach((form) => {
     const ta = form.querySelector("textarea"), k = form.tgt.k;
     if ((at[1] === "rt" ? k === "a-" + at[2] : k === "i-" + at[2]) && ta.value !== form.tgt.state().text) { ta.value = form.tgt.state().text; syncReplyForm(form); }
