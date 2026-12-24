@@ -92,6 +92,9 @@ SOURCES.update({
 # hooks/git_reads.py holds the reads sweep.py and session_end_sweep.py call, so it is a target too.
 GIT_READS = os.path.join(REPO_ROOT, "hooks", "git_reads.py")
 SOURCES["git_reads"] = GIT_READS
+# The same file again, for the dead-ref-lock rows: their cases live in hooks/test_git_reads.py, which drives the merge tool's callers.
+LOCK_READS = "git_reads_locks"
+SOURCES[LOCK_READS] = GIT_READS
 
 
 def is_guard_key(name: str) -> bool:
@@ -108,6 +111,7 @@ SUITE_FOR_TARGET = {
     "guard": "test_sweep.py",
     "session_end_sweep": "test_session_end_sweep.py",
     "agent_end_reap": "test_sweep.py",
+    LOCK_READS: "../hooks/test_git_reads.py",
 }
 
 # (label, target, anchor text found once in the source, its mutated replacement, the case name
@@ -1855,6 +1859,53 @@ MUTATIONS = [
      '    if decision.get("unpushed_head") and _head_of(path) != decision["unpushed_head"]:\n',
      '    if False:\n',
      "test_commit_after_the_dirty_archive_keeps_the_detached_tree"),
+
+    # ---- the dead ref lock: each keep condition of hooks/git_reads.py, judged by hooks/test_git_reads.py ----
+    ('dead lock: a young lock is cleared',
+     'git_reads_locks',
+     ' or time.time() - info.st_mtime <= REF_LOCK_DEAD_SECONDS:',
+     ':',
+     'test_only_an_old_empty_lock_under_refs_remotes_is_cleared'),
+    ('dead lock: a lock that holds bytes is cleared',
+     'git_reads_locks',
+     'or info.st_size or time.time()',
+     'or time.time()',
+     'test_only_an_old_empty_lock_under_refs_remotes_is_cleared'),
+    ('dead lock: a link on the way is followed',
+     'git_reads_locks',
+     '            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & _REPARSE_POINT:\n',
+     '            if False:\n',
+     'test_a_symlink_is_never_followed_to_clear_a_lock'),
+    ('dead lock: a lock outside refs/remotes is cleared',
+     'git_reads_locks',
+     'if parts[:2] != ["refs", "remotes"] or ".." in parts:',
+     'if ".." in parts:',
+     'test_only_an_old_empty_lock_under_refs_remotes_is_cleared'),
+    ('dead lock: an older live git of this clone does not keep it',
+     'git_reads_locks',
+     '            if _may_be_held(processes, [common, *checkouts], seen.st_mtime):\n',
+     '            if False:\n',
+     'test_a_live_git_process_of_this_clone_older_than_the_lock_keeps_it'),
+    ('dead lock: an unread process list reads as no process',
+     'git_reads_locks',
+     '                processes = git_processes()\n',
+     '                processes = git_processes() or []\n',
+     'test_a_lock_is_cleared_only_when_no_read_leaves_it_possibly_live'),
+    ('dead lock: no bound on the clears of one call',
+     'git_reads_locks',
+     '            if len(tried) >= REF_LOCK_CLEAR_MAX:\n',
+     '            if False:\n',
+     'test_one_call_clears_at_most_the_bound_and_never_the_same_lock_twice'),
+    ('dead lock: a failed clear is tried again',
+     'git_reads_locks',
+     'None if path in tried else _dead_lock_stat(common, path)',
+     '_dead_lock_stat(common, path)',
+     'test_one_call_clears_at_most_the_bound_and_never_the_same_lock_twice'),
+    ("dead lock: the sweep's fetch skips the shared retry",
+     'sweep',
+     '    code, said = git_reads.retry_lock_loss(("fetch",), once, root, time_left)\n',
+     '    code, said = once()\n',
+     'test_a_preview_and_a_confirm_run_clear_a_dead_ref_lock_and_name_it'),
 ]
 
 
@@ -1911,6 +1962,16 @@ def build_scaffold(scaffold: str, sources: dict, mutated_target: str, mutated_te
         os.makedirs(os.path.join(scaffold, os.path.dirname(rel)), exist_ok=True)
         shutil.copy(os.path.join(REPO_ROOT, rel), os.path.join(scaffold, rel))
 
+    # What hooks/test_git_reads.py reads beyond the above: itself, every merge module and the alarm files.
+    shutil.copy(os.path.join(REPO_ROOT, "hooks", "test_git_reads.py"), hooks_dir)
+    for name in sorted(os.listdir(os.path.join(REPO_ROOT, "merge"))):
+        if name.endswith(".py") and not name.startswith("test_"):
+            shutil.copy(os.path.join(REPO_ROOT, "merge", name), os.path.join(scaffold, "merge"))
+    alarm = os.path.join(scaffold, "actions", "ci-alarm")  # merge/merge_host.py reads both on import
+    os.makedirs(alarm, exist_ok=True)
+    for name in ("events.json", "clear_rule.py"):
+        shutil.copy(os.path.join(REPO_ROOT, "actions", "ci-alarm", name), alarm)
+
     sweep_text = mutated_text if mutated_target == "sweep" else sources["sweep"]
     session_end_text = (
         mutated_text if mutated_target == "session_end_sweep" else sources["session_end_sweep"]
@@ -1918,7 +1979,8 @@ def build_scaffold(scaffold: str, sources: dict, mutated_target: str, mutated_te
 
     for name in sources:
         if is_guard_key(name):
-            text = mutated_text if mutated_target == name else sources[name]
+            mutant = mutated_target == name or (name == "git_reads" and mutated_target == LOCK_READS)
+            text = mutated_text if mutant else sources[name]
             with open(os.path.join(hooks_dir, name + ".py"), "w", encoding="utf-8",
                       newline="\n") as h:
                 h.write(text)

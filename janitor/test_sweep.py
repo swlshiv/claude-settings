@@ -12208,6 +12208,8 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
                 held = os.path.join(self.repo, ".git", "refs", "remotes", "origin", branch + ".lock")
                 write(held, "")
                 os.utime(held, (time.time() - 630,) * 2)
+                # no fetch record of the row before, which would throttle this row's fetch
+                shutil.rmtree(os.path.dirname(sweep._fetch_record_path("any")), ignore_errors=True)
                 clock, seen, real = [1000.0], [], sweep._nowindow.run
 
                 def run(argv, *args, **kwargs):
@@ -12233,7 +12235,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         bare = run_vcs(self.repo, "remote", "get-url", "origin").stdout.strip()
         sha = run_vcs(self.repo, "rev-parse", "origin/main").stdout.strip()
         require(run_vcs(bare, "update-ref", "refs/heads/side", sha).returncode == 0, "no side ref")
-        write(os.path.join(self.repo, ".git", "refs", "remotes", "origin", "side.lock"), "")
+        write(os.path.join(self.repo, ".git", "refs", "remotes", "origin", "side.lock"), "x\n")  # an empty one reads as dead
 
         def fail(argv, cwd):
             return "status" in argv and _aimed_at(blind, argv, cwd)

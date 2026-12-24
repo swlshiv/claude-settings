@@ -162,8 +162,12 @@ class DeadRefLockTests(unittest.TestCase):
     def test_each_caller_of_the_shared_retry_clears_a_dead_ref_lock(self):
         for name, caller in CALLERS.items():
             with self.subTest(name), self.processes([]):
-                work = self.clone()
-                self.assert_cleared(self.lock(work), work, caller)
+                work, held = self.clone(), {}
+                if name == "lint/ruled_store.py":  # it fetches the store branch alone, not main
+                    branch = ruled_store.store_ref(work)[0].partition("/")[2]
+                    self.move(work, branch)
+                    held["name"] = "refs/remotes/origin/%s.lock" % branch
+                self.assert_cleared(self.lock(work, **held), work, caller)
 
     def test_a_process_is_read_only_after_the_second_lost_ref_lock(self):
         work = self.clone()
@@ -224,17 +228,19 @@ class DeadRefLockTests(unittest.TestCase):
                 self.assertTrue(refused, "scope: nothing asked for the lock's age or size")
                 self.assertFalse(fetched, "the caller does not see the failed fetch")
                 self.assertTrue(os.path.exists(path), "a lock with a failed read was removed")
-            with self.subTest("kept: a lock of another clone"):
-                work, other = self.clone(), self.clone()
-                path = self.lock(other)
-                said = "error: cannot lock ref 'refs/remotes/origin/main': Unable to create '%s': File exists." % path
+            # git names no such lock on these fetches, so its words are faked
+            for what, outside in (("of another clone", False), ("outside refs/remotes that git names", True)):
+                with self.subTest("kept: a lock " + what):
+                    work = self.clone()
+                    path = (self.lock(work, "refs/heads/main.lock") if outside else self.lock(self.clone()))
+                    said = "error: cannot lock ref 'refs/remotes/origin/main': Unable to create '%s': File exists." % path
 
-                def answer(argv, *args, **kwargs):
-                    return subprocess.CompletedProcess(argv, 128, "", said)
+                    def answer(argv, *args, **kwargs):
+                        return subprocess.CompletedProcess(argv, 128, "", said)
 
-                with mock.patch.object(git_reads._nowindow, "run", answer):
-                    self.assertFalse(CALLERS["merge/launch.py"](work), "the caller does not see the failed fetch")
-                self.assertTrue(os.path.isfile(path), "a lock of another clone was removed")
+                    with mock.patch.object(git_reads._nowindow, "run", answer):
+                        self.assertFalse(CALLERS["merge/launch.py"](work), "the caller does not see the failed fetch")
+                    self.assertTrue(os.path.isfile(path), "a lock %s was removed" % what)
 
     def test_a_symlink_is_never_followed_to_clear_a_lock(self):
         old = time.time() - 10 ** 6
@@ -287,6 +293,20 @@ class DeadRefLockTests(unittest.TestCase):
                 fetched, said, starts = self.fetch(work)
             self.assertTrue(refuse.called, "scope: no clear of the dead lock was tried")
             self.assertEqual((fetched, starts, os.path.exists(path)), (False, 2, True), "a failed clear is tried again\n" + said)
+            work, tries, removed = self.clone(), [], os.remove
+            self.move(work, "other")
+            stuck, free = self.lock(work), self.lock(work, "refs/remotes/origin/other.lock")
+
+            def remove(target, *args, **kwargs):
+                if real(target) == real(stuck):
+                    tries.append(target)
+                    raise PermissionError("injected: cannot remove")
+                removed(target, *args, **kwargs)
+
+            with mock.patch.object(os, "remove", remove):
+                said = self.fetch(work)[1]
+            self.assertFalse(os.path.exists(free), "scope: no other lock was cleared, so no later pass ran\n" + said)
+            self.assertEqual(len(tries), 1, "a failed clear is tried again on a later pass\n" + said)
 
     def test_a_live_git_process_of_this_clone_older_than_the_lock_keeps_it(self):
         """Real git processes, each waiting on its stdin, and the real process read."""
@@ -344,4 +364,4 @@ CALLERS = {
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(verbosity=2)  # janitor/mutate_sweep.py counts its case lines
