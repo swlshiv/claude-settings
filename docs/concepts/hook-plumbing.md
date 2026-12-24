@@ -1,6 +1,6 @@
 # Concept: hook-plumbing
 
-Built from commit de44a4bee2d3980a1287d36a6e2399ed8e9a098e
+Built from commit 6a848ebeff63adb10b78e2a976fb097318f4bba1
 
 Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and judges. A record or ruling is a member when its subject is how a hook is wired (event, matcher, filter, type, input fields, exit code, hook-file install), the shared modules hook checks import, the hook catalog, or how a model judge is wired, fed, authed, batched or fails. What a judge or guard refuses goes to its own concept. Each ruling or record that governs this subject is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -47,7 +47,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 <!-- concept-rulings:begin -->
 Built from store commit 5be9dd72fac323d1febe9cf17650083a1e12e587
 
-Built from records commit de44a4bee2d3980a1287d36a6e2399ed8e9a098e
+Built from records commit 6a848ebeff63adb10b78e2a976fb097318f4bba1
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
@@ -88,7 +88,7 @@ Built from records commit de44a4bee2d3980a1287d36a6e2399ed8e9a098e
 - record, no date: "The `why` field is capped, cleaned, and attributed." — stop-guardrail-became-a-command-hook, no step
 - record, no date: "Per-incident, per-session cap." — stop-guardrail-became-a-command-hook, no step
 - record, no date: "UNKNOWN, never silence." — stop-guardrail-became-a-command-hook, no step
-- record, 2026-11-03: Cloud start hooks run the code install.sh just copied, ruling text: `` In a cloud session, `install.sh --cloud` runs the repo's startup hooks itself, after it has copied them into `~/.claude`. `` — cloud-start-hooks-run-fresh, no step
+- record, 2026-11-03: Cloud start hooks run the code install.sh just copied, ruling text: `` In a cloud session, `install.sh --cloud` runs the repo's startup hooks itself, after it has copied them into `~/.claude` (`START_CMDS` and `start_entry_watchdog… `` — cloud-start-hooks-run-fresh, no step
 - record, 2026-10-15: An install never shows a session a half-copied hook, ruling text: `No running session judges a call with a missing, short or mixed set of hook files.` — install-hooks-whole, no step
 - record, 2026-10-12: Guard hooks fail closed, ruling text: `Owner, 2026-10-12: a guard whose script or python is missing refuses the call.` — guard-hooks-fail-closed, no step
 - record, 2026-10-22: No STE hook runs on a write; CI carries the lint, ruling text: `` Owner, 2026-10-22 10:10 CDT: `settings.json` wires no STE write guard (`ste_gate.py`) and no markdown sweep (`md_sweep.py`). `` — ste-guard-fixes-not-nags, no step

@@ -1,6 +1,6 @@
 # Concept: install-stable
 
-Built from commit de44a4bee2d3980a1287d36a6e2399ed8e9a098e
+Built from commit 6a848ebeff63adb10b78e2a976fb097318f4bba1
 
 Install-stable covers install, the stable branch, and pins. It says how a session gets claude-settings onto a machine and keeps it fresh, which commit it follows (stable or main), and how tool, action and version pins are set and kept in step. Each ruling or record that governs those things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -46,7 +46,7 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 <!-- concept-rulings:begin -->
 Built from store commit 5be9dd72fac323d1febe9cf17650083a1e12e587
 
-Built from records commit de44a4bee2d3980a1287d36a6e2399ed8e9a098e
+Built from records commit 6a848ebeff63adb10b78e2a976fb097318f4bba1
 
 - owner, 2026-11-16T12:59:00-06:00: `"Just keep stable matching main for now then if that's easiest / Probably is easiest; Like keep that as a match every time main merges stable goes ahead too"` — store stable-follows-main-every-merge, step github-billing-blocks-ci
 - owner, 2026-11-16T12:52:00-06:00: `"We should point everyone at main rather htan stable temporarily for this time."` — store point-everyone-at-main, step github-billing-blocks-ci
@@ -71,7 +71,7 @@ Built from records commit de44a4bee2d3980a1287d36a6e2399ed8e9a098e
 - record, 2026-11-01: An install removes only what it recorded, ruling text: `Coordinator brief, lane install-drops-retired-files (2026-11-01): each install removes a file it landed earlier that main no longer ships.` — install-manifest-prunes, no step
 - record, 2026-10-15: The installer refuses a linked worktree, except the live pin, ruling text: `The installer refuses a linked worktree.` — install-refuses-linked-tree, no step
 - record, no date: Copy mode overwrites and keeps no backup, ruling text: `Owner: in copy mode, an installer overwrites its own old copy and keeps no backup.` — copy-mode-overwrites-no-backup, no step
-- record, 2026-11-03: Cloud start hooks run the code install.sh just copied, ruling text: `` In a cloud session, `install.sh --cloud` runs the repo's startup hooks itself, after it has copied them into `~/.claude`. `` — cloud-start-hooks-run-fresh, no step
+- record, 2026-11-03: Cloud start hooks run the code install.sh just copied, ruling text: `` In a cloud session, `install.sh --cloud` runs the repo's startup hooks itself, after it has copied them into `~/.claude` (`START_CMDS` and `start_entry_watchdog… `` — cloud-start-hooks-run-fresh, no step
 - record, 2026-12-15: install.sh is the one installer on every platform, ruling text: `owner, 2026-12-15 11:12 CST: install.sh is the one installer on every platform: Mac, Linux, cloud and Windows, with no post-merge hook.` — install-sh-stays-off-windows, no step
 - record, 2026-12-15: No installer writes a post-merge hook, ruling text: `` owner, 2026-12-15 11:12 CST: no installer writes a git post-merge hook. install.sh is the one installer on every platform (decision `install-sh-stays-off-window… `` — post-merge-hook-is-a-fallback, no step
 - record, no date: Mods install from the claude-settings GitHub marketplace, with no installer step, ruling text: `` The shared `settings.json` declares one marketplace, `claude-settings`, from the GitHub repo `swlshiv/claude-settings`, with `autoUpdate` set to true. `` — mods-install-via-marketplace, no step
