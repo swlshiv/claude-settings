@@ -7660,5 +7660,39 @@ def CI253_state_read_names_the_repo_of_the_asked_pr_not_the_stops_folder():
     return problems
 
 
+def stop_with_gh_stub(body):
+    """The Stop of a desktop ready wait with no check-in, with an sh stub gh running body in place of gh and the
+    silence window cut to 2 s. body may use $log, the stub log. Return (problems, stdout, the stubs' log lines)."""
+    if os.name != "posix" or not shutil.which("sh"):
+        raise Skip("needs sh for the gh stub, which this host lacks")
+    bindir = new_dir()
+    log = os.path.join(bindir, "calls.log")
+    stub_tool(bindir, "gh", "log=%s\n%s" % (shlex.quote(log), body), log)
+    rc, out, err = run_stop(transcript(desktop_wait()), path_first=bindir, remote=False, window=2)
+    problems = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
+    calls = stub_calls(log)
+    problems += expect("gh" in calls, f"the gh stub was not reached (stubs that ran: {calls})")
+    return problems, out, calls
+
+
+@case
+def CI262_slow_gh_that_still_works_is_read():
+    """CI262. decision hang-stop: the Stop's PR read stops only on a hang. A gh that writes a new line to stderr each
+    half second for 3 s, past the silence window (cut to 2 s), then answers that the PR merged, is read: a PR merged
+    by hand gets no Auto-fix ask"""
+    problems, out, _ = stop_with_gh_stub('for i in 1 2 3 4 5 6; do echo "tick $i" >&2; sleep 0.5; done\n'
+                                         'echo "closed 2026-12-20T00:00:00Z"')
+    return problems + expect(out.strip() == "", f"a slow gh that answered merged was not read: {out[:200]!r}")
+
+
+@case
+def CI263_silent_gh_is_stopped_and_the_ask_stays():
+    """CI263. decision hang-stop: a gh silent past the silence window (cut to 2 s; the stub sleeps 10 s) is stopped:
+    the stub never gets to its end, so its merged answer is not read, and the wait keeps its Auto-fix ask"""
+    problems, out, calls = stop_with_gh_stub('sleep 10 && echo gh-finished >> "$log" && echo "closed 2026-12-20T00:00:00Z"')
+    problems += expect("gh-finished" not in calls, "the silent gh ran to its end: the silence window did not stop it")
+    return problems + autofix_ask_problems(out, pr=CI_PR)
+
+
 if __name__ == "__main__":
     sys.exit(run_cases(CASES))
