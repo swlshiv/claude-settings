@@ -33,7 +33,7 @@ def lint_family(path):
 # merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 4 shard jobs), the merge tool git-half suite (checks-merge-git, in 2 shard jobs),
 # the guard progress beat suite (checks-guard-progress) and the debt retire job (checks-debt-retire).
 # lint/test_windows_split.py checks that each suite runs in one of them.
-LINUX_HOOK_JOBS = ("checks-hooks", "checks-hooks-2", "checks-hooks-3", "checks-hooks-4")
+LINUX_HOOK_JOBS = ("checks-hooks", "checks-hooks-2", "checks-hooks-3", "checks-hooks-4", "checks-hooks-5", "checks-hooks-6", "checks-hooks-7")
 CHECKS_SUITE_JOBS = (*lint_family(MERGE_CONFIG), *LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-rest-3", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-install-checkout-4", "checks-merge-git", "checks-merge-git-2", "checks-guard-progress", "checks-debt-retire")
 # The lint jobs that stay in a row: each holds one suite, so nothing could run beside it.
 ONE_SUITE_LINT_JOBS = ("checks-4", "checks-5", "checks-8", "checks-12", "checks-14")

@@ -18,18 +18,30 @@ def iter_tests(suite):
         yield from iter_tests(t) if isinstance(t, unittest.TestSuite) else [t]
 
 
-def select_shard(suite, value, var):
-    """"" keeps every test. "<i>/<n>" (1 <= i <= n) keeps every n-th test from index i-1. Anything else stops the run, naming var."""
+def cut_shard(items, value, var, unit="item", count=True):
+    """The one split rule. "" keeps every item. "<i>/<n>" (1 <= i <= n) keeps every n-th item from index i-1. Anything else, or a shard
+    that holds no item, stops the run, naming var. With a value set and `count`, the number kept goes to stderr, so a reader sums the
+    shards to see none dropped. A suite with its own main() calls this on the list of its units."""
+    items = list(items)
     if value == "":
-        return suite
+        return items
     m = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", value)
     if not m or int(m.group(1)) > int(m.group(2)):
         raise SystemExit(f"{var}={value!r}: want <i>/<n> with 1 <= i <= n. Nothing ran.")
     i, n = int(m.group(1)), int(m.group(2))
-    keep = list(iter_tests(suite))[i - 1::n]
+    keep = items[i - 1::n]
     if not keep:
-        raise SystemExit(f"{var}={value!r}: this shard holds no test. Nothing ran.")
-    return unittest.TestSuite(keep)
+        raise SystemExit(f"{var}={value!r}: this shard holds no {unit}. Nothing ran.")
+    if count:
+        print(f"{var}={value}: {len(keep)} of {len(items)} {unit}s run in this shard", file=sys.stderr)
+    return keep
+
+
+def select_shard(suite, value, var):
+    """cut_shard over the tests of a unittest suite: "" gives the suite back."""
+    if value == "":
+        return suite
+    return unittest.TestSuite(cut_shard(iter_tests(suite), value, var, unit="test", count=False))
 
 
 def _identity(suite):

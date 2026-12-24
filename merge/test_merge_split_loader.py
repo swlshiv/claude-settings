@@ -740,8 +740,8 @@ LATER_MOVE_SETS = {
         "NAMED_REPLACED_LINE", "replaced_names", "BATCH_BEGIN", "BATCH_END",
     )),
     "_ro": ("merge/merge_role.py", (
-        "LANE_ROLE", "STANDING_ROLE", "MERGE_ROLES", "LANE_MERGE_REPO", "LOCAL_LEASE_REMOTE", "role_path", "read_merge_record",
-        "lane_role_record", "read_merge_role", "own_lane_head", "lane_on_another_head", "lane_own_pr_refusal", "write_merge_role",
+        "LANE_ROLE", "STANDING_ROLE", "MERGE_ROLES", "LANE_MERGE_REPO", "lane_merge_repos", "LOCAL_LEASE_REMOTE", "role_path", "read_merge_record",
+        "lane_role_record", "read_merge_role", "own_lane_head", "lane_on_another_head", "checkout_of", "lane_own_pr_refusal", "write_merge_role",
         "standing_draft_refusal", "draft_records_refusal", "standing_refusal",
     )),
     "_ag": ("merge/merge_args.py", (

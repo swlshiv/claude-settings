@@ -48,7 +48,7 @@ DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its sessio
 # The tool-name prefixes of the page db tools, for `name.startswith(ARTIFACT_DATA)`. read_artifact is no db tool, so it never matches.
 ARTIFACT_DATA = tuple(p for p in ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB) if p)
 WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
-TOOL_WRITE_VERBS = ("write", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
+TOOL_WRITE_VERBS = ("write", "write_files", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
 SHAPED_TOOL_VERBS = TOOL_WRITE_VERBS + ("delete",)  # the verbs as_artifact_data reads as an ArtifactData call: db_delete stands for delete, which is no WRITE_VERBS write
 
 
@@ -737,7 +737,8 @@ def as_artifact_data(name, inp):
     """(name, input) of a call read as the ArtifactData call it stands for: the one home of this mapping, for every reader of
     a tool call. A claude-artifacts db_write (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
     ops, each split into collection and doc_id from its `path` (`collection/doc_id`); an op `merge` reads as `update`, the
-    write it does to an item's fields. A db_str_replace (`slug`, `path`,
+    write it does to an item's fields. A db_write_files (`slug` and `files`, each `{op, path, file_path, ifVersion}`) is the
+    same batch with no data: the data sits in the files. A db_str_replace (`slug`, `path`,
     `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc; a db_delete (`slug`, `path`) is a delete of that doc. The page's url comes from the slug, and the
     slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
     call, a db_get included, and a call that already carries a url or an action, comes back as it is."""
@@ -746,9 +747,11 @@ def as_artifact_data(name, inp):
             or "url" in inp or "action" in inp):
         return name, inp
     import layout  # lazy: only a db call needs it
-    shaped = {"url": layout.ARTIFACT_LINK[1] + inp["slug"], "slug": inp["slug"]}
-    if verb == "write":
-        ops = inp.get("ops") if isinstance(inp.get("ops"), list) else []
+    slug = inp["slug"]  # a db_write_files slug may be the page's link
+    shaped = {"url": slug if slug.startswith("https://") else layout.ARTIFACT_LINK[1] + slug, "slug": slug}
+    if verb in ("write", "write_files"):
+        ops = inp.get("ops" if verb == "write" else "files")
+        ops = ops if isinstance(ops, list) else []
         shaped["action"] = "batch"
         shaped["writes"] = [dict({k: v for k, v in op.items() if k != "path"}, **_split_path(op.get("path")))
                             for op in ops if isinstance(op, dict)]
@@ -765,6 +768,34 @@ def _split_path(path):
     """{collection, doc_id} of a db path `collection/doc_id`; a path with no slash names a collection alone."""
     collection, _, doc_id = path.partition("/") if isinstance(path, str) else ("", "", "")
     return dict(collection=collection, **({"doc_id": doc_id} if doc_id else {}))
+
+
+def _named_collections(d):
+    """The collections a write dict names: its `collection`, else the `<collection>` head of a `doc_id` or `path`
+    of the form `<collection>/...`."""
+    if isinstance(d.get("collection"), str):
+        return [d["collection"]]
+    return [d[k].partition("/")[0] for k in ("doc_id", "path") if isinstance(d.get(k), str) and "/" in d[k]]
+
+
+def exported_write(inp, collections, verb=None):
+    """True when an ArtifactData input writes (set, update, batch, str_replace or delete) a collection the waiting
+    copy exports: named by `collection`, or by a `doc_id` or `path` of the form `<collection>/...`. A batch names
+    its collections in its `writes`, one per op. A write that names no collection is no write, since the schema
+    requires one outside a batch. `delete` is counted here and in no shared list.
+    A claude-artifacts tool `verb` wins over the input's action: db_write, db_write_files, db_str_replace and db_delete
+    count, db_get, db_list and db_query do not. The one home of the test, for the export check and session_lists.py."""
+    if verb is not None:
+        if verb not in SHAPED_TOOL_VERBS:
+            return False
+    else:
+        action = inp.get("action", inp.get("op"))
+        if isinstance(action, str) and action not in WRITE_VERBS + ("delete",):
+            return False
+    named = _named_collections(inp)
+    for op in inp["writes"] if isinstance(inp.get("writes"), list) else ():
+        named += _named_collections(op) if isinstance(op, dict) else []
+    return any(c in collections for c in named)
 
 
 def is_write(d, verb=None):
