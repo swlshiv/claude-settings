@@ -511,10 +511,10 @@ Other tools, in `judge` order:
                        a start from the same constants (hooks/shared_names.py) and runs `lane_start_hits` on it
                        before printing. (agent-model-cap, The lane start in one pass)
   load-brake           deny. On a local session, a lane-start call or an agent's shell or file write, when the
-                       machine is busy (lane starts only) or full. A session's own shell and file writes are never
-                       stopped at full. A cloud session skips it. An override lifts it, and the later rules still
-                       judge the call. A shell or file write that `never_lifted` names skips it.
-                       (machine-load-brake)
+                       machine is busy (lane starts only) or full. Of a main session's own shell and file writes,
+                       full stops only a background lint start. The record's bullet Cloud sessions says what a cloud
+                       session keeps. An override lifts it, and the later rules still judge the call. A shell
+                       or file write that `never_lifted` names skips it. (machine-load-brake)
   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
   brief-checks-answered-claims-match-page
                        deny. A claude-code-remote send_message or create_session, a ccd send_message, or a SendMessage, whose text

@@ -502,8 +502,8 @@ def _read_disk(path=None):
 
 # THE DISK READ (owner, 22:58 CST Dec 6 2026, "oh it shudda been the same that's the whole point of living them in one ocnce[t"). The one home of
 # the drives a call writes to and of the full floor. A drive is read by `read_drive`, the floor is `load_full` (min(15% of the drive, 5 GB)), and
-# `disk_floor` is the whole read: the drives, the floor, one safe sweep before it says full. The guard's start calls and its agent and lane
-# brakes read the home drive through `read_load`; the lane lint, the ready checks, cheap-lints (all through merge.refuse_full_disk) and the
+# `disk_floor` is the whole read: the drives, the floor, one safe sweep before it says full. The guard's start calls and its agent
+# brake read the home drive through `read_load`; the lane lint, the ready checks, cheap-lints (all through merge.refuse_full_disk) and the
 # compile queue read through `disk_floor`, and so does the running-job stop (hooks/_nowindow.py DiskWatch). No caller holds a second copy of the floor or of the drive list.
 DISK_DRIVES = ("home", "temp")   # the home folder's drive, and the temp folder's drive (where the lint tree and logs land)
 DiskFloor = collections.namedtuple("DiskFloor", "full unknown freed swept reads", defaults=((),))

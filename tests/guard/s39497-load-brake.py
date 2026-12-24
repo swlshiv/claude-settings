@@ -27,7 +27,7 @@ import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, h
 # smaller of os.sched_getaffinity and the quota in /sys/fs/cgroup/cpu.max (CLOUD CPU, below).
 # A platform with no row (win32, linux) reads CPU "ok". A reading dict with no CPU key counts as CPU normal, so every
 # reading-dict case stays green. The reading's key for the CPU is the builder's choice; no case pins its name. An agent's own shell or file write reads once and is refused at full only
-# (A RUNNING LANE, below). Every other tool reads no load. The read starts no child process, writes no file,
+# (A RUNNING AGENT, below). Every other tool reads no load. The read starts no child process, writes no file,
 # and sleeps for no wait.
 # Not pinned: start_session at busy.
 #
@@ -1445,8 +1445,8 @@ lb_add("a session tool that starts no lane reads no load under the worst reading
 lb_add("a SubagentStop reads no load under the worst reading",
        lb_no_read_check(None, {}, event="SubagentStop"))
 
-# A RUNNING LANE. An agent's own shell or file write reads the load once, so a lane stops at full even while
-# its orchestrator waits on the owner. Busy lets it run. The orchestrator's own calls above read nothing.
+# A RUNNING AGENT. An agent's own shell or file write reads the load once, so an agent stops at full even while
+# its main session waits on the owner. Busy lets it run. The main session's own calls above read nothing.
 LB_AGENT = "a64a7f84210a8721d"
 LB_STOP_AGENT = re.compile(r"Stop this agent now")
 LB_WRITES = (("Bash", {"command": "echo hi"}), ("PowerShell", {"command": "Write-Output hi"}),
@@ -1924,7 +1924,7 @@ lb_add("linux, cloud, Agent run_in_background true, memory 50%: allowed, and the
 
 # CLOUD. With CLAUDE_CODE_REMOTE=true, a new Agent, Task or Workflow start is refused at a full disk (free space under
 # the full point, which each case reads from guard.py rather than copying) or at memory over 90%. A cloud lane that fills the disk makes its writes fail,
-# so the start is what gets stopped. Busy never brakes a cloud start. A running agent or lane is never stopped, and
+# so the start is what gets stopped. Busy never brakes a cloud start. A running agent is never stopped, and
 # reads no load. Allowed calls run end to end, so their file writes are checked too.
 LB_CLOUD = "true"
 def lb_sweep_text():
@@ -2103,7 +2103,7 @@ lb_add("cloud check: guard_load_brake holds guard_core.is_cloud, one home", clou
 
 
 # A CLOUD SESSION. With CLAUDE_CODE_REMOTE "true", a start call is refused at a full disk or at memory over 90%, and
-# reads the disk and memory once. A running agent or lane call skips the brake and reads no load. Only the exact value
+# reads the disk and memory once. A running agent's call skips the brake and reads no load. Only the exact value
 # "true" is a cloud session. Unset and "false" are local and keep the brake. Every label names CLAUDE_CODE_REMOTE, so
 # MUTATE_ONLY=CLAUDE_CODE_REMOTE runs this section alone.
 LB_FULL_READING = lb_reading(memory_pct=97.2)   # a full machine: memory over 90%
