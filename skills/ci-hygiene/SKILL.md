@@ -75,12 +75,11 @@ when a session reads a file it matches, so read the repo's rule by hand before y
    `verification-newest-that-passes`, take the newest version that passes). zizmor 1.30.0 added the
    `self-repository` audit. It flags each local `uses: ./...` call, an action such as `./actions/a`
    too, not only a workflow. A floating version once turned a PR red.
-   Pins of claude-settings' `ste-lint` and `zizmor` actions follow the session's tools (decision
-   `action-pins-follow-sessions`). `bin/ste-changed` reads those pins. It prints drift. A direct run exits 3; lane lint shows it as a note. The
-   session then moves the pin in a lane of its own. No bot and no schedule moves it. That tool reads
-   only the `ste-lint` and `zizmor` pins. Other claude-settings pins can drift unseen.
-   Other pins keep full-SHA pinning, except the claude-settings actions that audit item 8 names, which pin `@stable`. Which bot, if
-any, bumps them is set per repo.
+   A repo other than claude-settings pins every `swlshiv/claude-settings/actions/<name>` at the literal
+   `@stable` (R44 part 1, in `docs/plans/restart-plan.md`). A SHA pin of one is a finding under audit item 8,
+   unless the repo cites an exception there. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor`
+   only (decision `action-pins-follow-sessions`), so it reads no `@stable` pin.
+   Third-party actions keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
 8. **Batch lanes.** Every repo runs the per-lane flow (decision `all-repos-switch-together`). The batch rules below apply when the situation calls for a batch.
 
    Per-lane flow: each PR merges alone through the merge tool, on its own green run and the review its risk needs, or joins a batch by the situation (rule `git-integration-branch-merge`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). Joining a batch is decided by the batch verdict, not a count: when k lane lints cost more minutes than one batch lint plus the clash rate times one rebuild, `combine_train.batch_verdict` folds a backlog, on measures read from the closed integration PRs, and any unknown measure goes alone (decision `session-tiers`, 'Merge alone or combine', design item 2; owner 15:27 CST Nov 25: no fixed count triggers a batch). Each lane PR goes ready after its last review, and again after any return to draft. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup or, where main has no merge queue, a local lane-lint PASS or the green rollup of the head under clean merges of main (decision `merge-needs-current-base`: while main has a merge queue, only a green run of the live head counts; decision `draft-until-reviewed`, owner ruling 2026-11-20 13:06 CST). On a computer, lint first by default where main has no merge queue and the lint is likely to finish before CI (decision `draft-until-reviewed`, ruling Q2, when a lane PR goes ready; owner, 12:44 CST Dec 1, 2026: "correct"); the lint waits on the load brake (decision `machine-load-brake`). After a merge, when a passing PR run proved the tree, main's run skips (rule `roles-each-layer-proves-once`). A breaking merge is one after which main's newest finished run is red. Its revert PR is an ordinary lane PR, with no flag on a known red (decision `no-merge-onto-red-main`). A PR may merge onto a red main (owner ruling Q5 v, 2026-11-20 10:42 CST): the red becomes the top lane, by revert or fix: its first act is a rerun of the failed jobs, then, if the rerun stays red, the revert-or-fix lane (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026), and the merge tool prints main's red checks and failing tests on each merge. A revert merged with its tree proven reads main green, so the red line stops (owner ruling `own-823-b-revert-merge-lifts-red`, 2026-11-14 15:04 CST).
@@ -130,9 +129,8 @@ any, bumps them is set per repo.
    A lane that is red on form (record format, version bump, lint) is dropped like any red lane. Its
    fix goes in its own lane, and it joins the next batch.
    A lint red that `bin/ste-changed` passes, while it blames an old `ste-lint` pin, is not a strike
-   (decision `action-pins-follow-sessions`, CI pins follow the session's tools). The session moves
-   that pin to claude-settings main in a lane of its own, with no question. That lane's reviewer
-   checks only that it changes pin lines alone, to a main commit that descends from the old pin.
+   (decision `action-pins-follow-sessions`). The session moves that pin to `@stable` in a lane of its
+   own, with no question. That lane's reviewer checks only that it changes pin lines alone, to `@stable`.
    Put the fix on the lane branch, never on the integration branch. Run CI again, once, and merge the
    rest. A drop restarts CI at once and re-lints no lane that stays: each lane was linted at hand-off and
    once at the join, before the build, and the batch head once, before the merge (decision
@@ -390,8 +388,7 @@ CI claims in README or docs go stale too. See the `fresh-prose` skill.
 
 Each template has one home: a composite action under `actions/<name>/`, or a plain file (decision
 `opt-in-ci-templates-composite`, opt-in templates are composite actions). Adopt an action with
-`uses: swlshiv/claude-settings/actions/<name>@<full-sha>`, or copy the file. The exceptions are the
-actions that audit item 8 names, which pin `@stable`. Each line below
+`uses: swlshiv/claude-settings/actions/<name>@stable`, or copy the file. Each line below
 gives the action's purpose from its `action.yml`.
 
 The seven opt-in templates of that decision:
@@ -460,9 +457,10 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    `bin/hang-shell` (decision `hang-stop`)? Run `grep -n -E "^[[:space:]]*timeout-minutes:"
    .github/workflows/*.yml actions/*/action.yml`: any hit is a finding. Run `grep -L "bin/hang-shell"
    .github/workflows/*.yml`: each file it lists is a finding. <!-- hand:ci-hang-shell -->
-8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and the
-   claude-settings actions `all-jobs-passed` (decision `all-jobs-passed-pins-stable`), `queue-scope`
-   (`snippets.md`) and `pages` (compliance-check `probes.md`, Records page), which pin `@stable`? Run
+8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and every
+   `swlshiv/claude-settings/actions/<name>`, which pins the literal `@stable`? A SHA pin of a claude-settings
+   action is a finding, unless the repo cites an exception there. The owner did not approve a SHA pin for
+   `all-jobs-passed` (decision `all-jobs-passed-pins-stable`). Run
    `grep -n "uses:" .github/workflows/*.yml` and read each line. A local `./` call is a finding under
    zizmor 1.30.0 or later (step 7). <!-- hand:ci-action-pins -->
 9. Does every `actions/checkout` set `persist-credentials: false`? Run
@@ -487,7 +485,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     `grep -n "zizmor" .github/workflows/*.yml`, then read each zizmor step to the next `- ` step line. A
     version given as `zizmor==<x.y.z>`, or as that step's own `with:` input such as `version: <x.y.z>`,
     is a yes. A `version:` in another step is not the zizmor pin. A step
-    that runs the shared action (`actions/zizmor@<sha>` or `$/actions/zizmor`) is also a yes: its
+    that runs the shared action (`actions/zizmor@stable` or `$/actions/zizmor`) is also a yes: its
     `run.sh` holds the pin. No version and no shared action is a no. <!-- hand:ci-audit-step -->
 16. Does each `fetch-depth: 0` name the step that reads history? Run
     `grep -n -B4 "fetch-depth: 0" .github/workflows/*.yml`. A checkout with no reader named is a no
