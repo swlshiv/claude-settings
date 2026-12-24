@@ -3425,7 +3425,7 @@ MUTATIONS = [
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      "guard", "lane-start-pass: a lane start that breaks all six lane-start rules"),
     # RULE roadmap-one-writer. A push to the record branch needs the role's proof: the hat lease the session holds (ruling 992a,
-    # _own_role_proved, read by record_writer_hit), or a lane's own tags with no set_session_tags call after them (_own_proved_tags).
+    # _own_role_proved, read by record_writer_hit), or a lane's push of its own handoff file from its branch (_lane_handoff_holds).
     ("roadmap-one-writer: the record writer's proof is always true, so any push to the record branch is allowed",
      '            if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):',
      '            if True or _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):', "guard",
@@ -3465,8 +3465,8 @@ MUTATIONS = [
      '                    if isinstance(ids, list) and own_id in ids:', "guard",
      "a lane whose record is followed by a tag call that names no sessions"),
     ("load-brake: a newer own record does not clear an earlier set_session_tags call",
-     '                            newest, tagged_after, newest_ccr = ccr["tags"], False, ccr',
-     '                            newest, newest_ccr = ccr["tags"], ccr', "guard",
+     '                            newest, tagged_after, newest_ccr, bare = ccr["tags"], False, ccr, None',
+     '                            newest, newest_ccr, bare = ccr["tags"], ccr, None', "guard",
      "a lane whose record is read again after its own tag call"),
     ("roadmap-one-writer: HEAD as a destination is not resolved to the current branch",
      '    if target in ("HEAD", "@"):\n        return _push_current_branch(cwd)',

@@ -244,6 +244,7 @@ def sl_mcp_ready(name, expected, cwd, transcript=SL_TX, env_path=None):
 
 sl_mcp_ready("an untagged record on lane/<step> in claude-settings: an MCP ready mark is refused", "deny", SL_LANE_CS)
 sl_mcp_ready("an untagged record holding its own step lease in claude-settings: an MCP ready mark is refused", "deny", SL_STEP_CS)
+sl_mcp_ready("a checkout on lane/<step> with no transcript at all: an MCP ready mark is refused", "deny", SL_LANE_CS, transcript=None)
 sl_mcp_ready("an untagged record whose step lease read fails in claude-settings: an MCP ready mark is refused", "deny", SL_STEP_BROKEN)
 sl_mcp_ready("an untagged record holding the step lease in another repo: an MCP ready mark is allowed", "allow", SL_STEP_A)
 sl_mcp_ready("an untagged record on lane/<step> in another repo: an MCP ready mark is allowed", "allow", SL_LANE_A)
@@ -265,6 +266,16 @@ sh("merge-role-proof: an untagged record on lane/<its step> marks a PR ready who
 sh("merge-role-proof: an untagged record on lane/<its step> marks its own PR ready is allowed",
    LANE_READY_NOW, "allow", silent=True, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
    env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+# Every segment of the call is judged, one that a wrapper hands on included: a ready mark that names no lane role is refused
+# from a lane's checkout in each of these forms. The role file's step proves the repo, so the lane rule is the one that refuses.
+for _form, _command in (
+    ("after a cd in the same call", "cd '" + LANE_BR_FORM + "' && " + SL_READY),
+    ("with --repo-dir", MERGE_SHIM + " --repo-dir '" + LANE_BR_FORM + "' 12 --ready"),
+    ("inside bash -c", "bash -c '" + SL_READY + "'"),
+):
+    sh("merge-role-proof: an untagged record on lane/<its step> marks a PR ready with no lane role %s is refused" % _form,
+       _command, "deny", rule=ROLE_RULE, cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX,
+       env_path=lane_ready_path(LANE_READY_FORM), config=SL_ROLE_FILE)
 # A tag-only guard lets this through: the lane role file's step names the bare-slug branch the checkout is on, and the call names no step, so it is no ready mark of
 # its own pull request. Rule 3 reads the step from the role file, never from the branch name.
 sh("merge-role-proof: an untagged record whose role file step is the checkout's branch marks a PR ready with no --step is refused",

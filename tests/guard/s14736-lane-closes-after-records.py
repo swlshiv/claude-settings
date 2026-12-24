@@ -977,4 +977,124 @@ archive_allow("a target with no lane tag is allowed while another session holds 
               tools=(ARCHIVE_TOOL,))
 
 
+# A record with no tags field, the measured cloud shape: the archive judges the target's work. Its branches, a live step
+# lease and this transcript's start call say what the work is, and an unknown is refused. Each refusal pins its reason,
+# never the no-record one: the record is there.
+ARCH_NO_TAGS = "a record with no tags field"
+
+
+def no_tags_lines(target=ROLE_OTHER, branches=None, sources=None, start_repo=None):
+    """The calling session's record, then this transcript's start call of `target` for the step ARCHIVE_SLUG in
+    `start_repo` (none when it is None), then `target`'s record with no tags field (arch_record's `branches`, `sources`)."""
+    lines = role_call("r0", RUNNER_TAGS)
+    if start_repo:
+        lines += role_create_call("c1", None, session=target, brief_step=ARCHIVE_SLUG, repo=start_repo)
+    return lines + role_target_raw("t1", role_wrapped(arch_record(None, branches, sources, session=target)), target=target)
+
+
+ARCH_NO_TAGS_LINES = {
+    "arch-notags-no-field": no_tags_lines(sources=[ARCH_QMAX_SOURCE]),
+    "arch-notags-empty": no_tags_lines(branches={}, sources=[ARCH_QMAX_SOURCE]),
+    "arch-notags-branch": no_tags_lines(branches={"": ARCH_BRANCH}, sources=[ARCH_QMAX_SOURCE]),
+    "arch-notags-no-repo": no_tags_lines(branches={"": ARCH_BRANCH}),
+    "arch-notags-copy": no_tags_lines(branches={"o/r": ARCH_COPY_BRANCH}),
+    "arch-notags-start": no_tags_lines(start_repo="o/r"),
+    "arch-notags-start-branch": no_tags_lines(branches={"o/r": ARCH_COPY_BRANCH}, start_repo="o/r"),
+    "arch-notags-lease": no_tags_lines(target=ARCH_LEASE_LANE),
+    "arch-notags-desk": desk_call("d1", desk_record(DESK_LANE)),
+    "arch-notags-two-repos": no_tags_lines(branches={ARCH_REPO_SETTINGS: ARCH_BRANCH, ARCH_REPO_QMAX: ARCH_BRANCH}),
+    "arch-notags-start-main": no_tags_lines(branches={"o/r": "main"}, start_repo="o/r"),
+    "arch-notags-default": no_tags_lines(branches={"": "main"}, sources=[ARCH_QMAX_SOURCE]),
+    # A tagged lane record, then a newer record with no tags field that names only the default branch.
+    "arch-notags-after-tagged": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_LANE_TAGS)
+    + role_target_raw("t2", role_wrapped(arch_record(None, {"": "main"}, [{"git_repository": {"url": "https://github.com/o/r"}}]))),
+}
+
+
+def write_archive_no_tags_transcripts():
+    """Write each transcript of a record with no tags field, one line per entry, under this run's role folder."""
+    os.makedirs(ROLE_DIR, exist_ok=True)
+    for name, lines in ARCH_NO_TAGS_LINES.items():
+        with open(role_path(name), "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
+
+lazy_fixture([role_path(name) for name in ARCH_NO_TAGS_LINES], write_archive_no_tags_transcripts)
+
+# Unknown is never clear: the record names no branch, and no lease or start call names a step.
+ARCH_NAMES_NO_BRANCH = ("names no branch",)
+ARCH_UNKNOWN_LACKS = ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN + ARCHIVE_NOPR_PIN + ARCHIVE_TAGS_PIN
+archive_refuse(ARCH_NO_TAGS + " and no current_branches is refused, not read as no record",
+               role_path("arch-notags-no-field"), fake_gh_path(ARCHINC_MERGED), carries=ARCH_NAMES_NO_BRANCH, lacks=ARCH_UNKNOWN_LACKS)
+archive_refuse(ARCH_NO_TAGS + " and an empty current_branches is refused, not read as no record",
+               role_path("arch-notags-empty"), fake_gh_path(ARCHINC_MERGED), carries=ARCH_NAMES_NO_BRANCH, lacks=ARCH_UNKNOWN_LACKS)
+# A named branch, whatever its name, with an open pull request, or ahead of the default branch with none.
+archive_refuse(ARCH_NO_TAGS + " whose named branch has an open pull request is refused for that pull request",
+               role_path("arch-notags-branch"), fake_gh_path(ARCHINC_OPEN), carries=ARCHIVE_OPEN_PIN,
+               lacks=ARCHIVE_NO_RECORD_PIN)
+archive_refuse(ARCH_NO_TAGS + " whose named branch is ahead on no pull request is refused for that branch",
+               role_path("arch-notags-branch"), fake_gh_path(ARCHINC_NOPR), carries=ARCHIVE_NOPR_PIN,
+               lacks=ARCHIVE_NO_RECORD_PIN)
+# Allowed: the record names a branch, each named branch is covered, and nothing says it is a lane.
+archive_allow(ARCH_NO_TAGS + " whose named branch is merged is allowed",
+              role_path("arch-notags-branch"), fake_gh_path(ARCHINC_MERGED))
+archive_allow(ARCH_NO_TAGS + " whose named branch is contained in the default branch is allowed",
+              role_path("arch-notags-branch"), fake_gh_path(ARCHINC_BEHIND))
+archive_allow(ARCH_NO_TAGS + " whose named branch has an archive copy is allowed",
+              role_path("arch-notags-copy"), fake_gh_path(ARCHCOPY_IDENT))
+# This transcript's start call names the step and the repo: the step's records pull request decides.
+archive_refuse(ARCH_NO_TAGS + ", started here for a step whose pull request is open, is refused for that pull request",
+               role_path("arch-notags-start"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN,
+               lacks=ARCHIVE_NO_RECORD_PIN)
+archive_allow(ARCH_NO_TAGS + ", started here for a step with no open pull request and a covered branch, is allowed",
+              role_path("arch-notags-start-branch"), fake_gh_path(ARCHCOPY_IDENT))
+# A live step lease names the target.
+archive_refuse(ARCH_NO_TAGS + " whose live step lease names it is refused while its step's pull request is open",
+               role_path("arch-notags-lease"), ARCH_LEASE_OPEN_PATH, target=ARCH_LEASE_LANE, cwd=ARCH_LEASE_HELD,
+               tools=(ARCHIVE_TOOL,), carries=ARCHIVE_OPEN_PIN, lacks=(ARCHIVE_NO_RECORD_PIN[0], ARCH_LEASE_LANE))
+# No repo: no lease, no start call, no source, and a current_branches key that names none.
+archive_refuse(ARCH_NO_TAGS + " whose repo cannot be found is refused, not read as no record",
+               role_path("arch-notags-no-repo"), fake_gh_path(ARCHINC_MERGED), carries=("no repo is known",),
+               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_TAGS_PIN)
+# No step is known, so each named branch needs evidence that its work landed.
+ARCH_NO_EVIDENCE_LACKS = ARCHIVE_NO_RECORD_PIN + ARCHIVE_READ_PIN
+archive_refuse(ARCH_NO_TAGS + " whose named branch was never pushed and has no pull request is refused",
+               role_path("arch-notags-branch"), fake_gh_path(ARCHINC_404ALL), carries=("was never pushed",),
+               lacks=ARCH_NO_EVIDENCE_LACKS)
+archive_refuse(ARCH_NO_TAGS + " that names only the default branch is refused",
+               role_path("arch-notags-default"), fake_gh_path(ARCHINC_MERGED), carries=("names only the default branch",),
+               lacks=ARCH_NO_EVIDENCE_LACKS)
+archive_allow(ARCH_NO_TAGS + " whose named branch is gone from the remote after its pull request merged is allowed",
+              role_path("arch-notags-branch"), fake_gh_path(ARCHINC_GONE_MERGED))
+# Each named branch is judged in the repo its key names: the same name held in another repo is no evidence for it.
+archive_refuse(ARCH_NO_TAGS + " whose branch name was never pushed to one of its two repos is refused",
+               role_path("arch-notags-two-repos"), fake_gh_path(ARCHINC_BEHIND), carries=("was never pushed to a repo",),
+               lacks=ARCH_NO_EVIDENCE_LACKS)
+archive_allow(ARCH_NO_TAGS + " whose branch name is contained in the default branch of both its repos is allowed",
+              role_path("arch-notags-two-repos"), fake_gh_path(ARCHINC_BEHIND_BOTH))
+archive_allow(ARCH_NO_TAGS + " whose named branch has an open draft already in its base is allowed",
+              role_path("arch-notags-copy"), fake_gh_path(ARCHNT_DRAFT))
+# A pull request whose head is the default branch is a fork's or a promotion's, not work on the named branch.
+archive_allow(ARCH_NO_TAGS + " naming main, started here, is allowed past an open pull request whose head is main",
+              role_path("arch-notags-start-main"), fake_gh_path(ARCHNT_MAINHEAD))
+# A desktop record has checks on the desktop tool only.
+archive_refuse("a desktop record sent through the cloud archive tool is refused",
+               role_path("arch-notags-desk"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=(ARCHIVE_TOOL,),
+               carries=("is a desktop record",), lacks=ARCHIVE_NO_RECORD_PIN)
+# A newer record with no tags field leaves the older tagged record's lane standing.
+archive_refuse("a lane stays a lane past a newer record with no tags field that names the default branch",
+               role_path("arch-notags-after-tagged"), fake_gh_path(ARCHOPEN_LANE), carries=ARCHIVE_OPEN_PIN,
+               lacks=ARCHIVE_NO_RECORD_PIN)
+# The desktop record has no tags field either. The lease's `local:` line names the target, whose own take holds it by its bare uuid.
+ARCH_DESK_LEASE_HELD = lt_lease_clone("arch-lease-desk", holder=DESK_LANE.removeprefix("local_"), local=DESK_LANE, lease=ARCH_LEASE_STEP,
+                                      topic="arch-topic")
+archive_refuse("a desktop record, " + ARCH_NO_TAGS + ", whose live step lease names it is refused while its step's pull request is open",
+               role_path("arch-notags-desk"), ARCH_LEASE_OPEN_PATH, target=DESK_LANE, cwd=ARCH_DESK_LEASE_HELD,
+               tools=DESK_TOOLS, carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_NO_RECORD_PIN)
+archive_refuse("a desktop record, " + ARCH_NO_TAGS + ", is refused when the step leases cannot be read from origin",
+               role_path("arch-notags-desk"), ARCH_LEASE_CLOSED_PATH, target=DESK_LANE, cwd=ARCH_LEASE_GONE,
+               tools=DESK_TOOLS, carries=("step leases of this checkout's origin could not be read",),
+               lacks=ARCHIVE_NO_RECORD_PIN)
+
+
 # =========================================================================== 5h. one lane, one topic

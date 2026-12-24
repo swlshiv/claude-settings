@@ -1,0 +1,1 @@
+- find-count-zero-of-zero: On the waiting page, with every question sent, the Find box count reads "Showing 0 of 0". The mockup does not draw that state, so no one chose the words. Source: design review of #5633, the Find box. Seen: 2026-12-24 x1

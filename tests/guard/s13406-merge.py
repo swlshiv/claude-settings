@@ -1068,17 +1068,27 @@ def role_said(text):
     return json.dumps({"type": "user", "message": {"role": "user", "content": text}})
 
 
+from shared_names import lane_brief_line  # noqa: E402  the start brief line's one home (hooks/shared_names.py)
+
 CREATE_SESSION = "mcp__claude-code-remote__create_session"
 ROLE_NEW = "session_ROLENEW01"  # the id a create_session call starts, and a send_message names
 
 
-def role_create_call(tool_id, tags, session=ROLE_NEW, plain=False, key="id", body=None):
+def role_create_call(tool_id, tags, session=ROLE_NEW, plain=False, key="id", body=None, brief_step=None, repo=None):
     """One paired create_session call that starts `session` with `tags`. Its result names the new id: as
     JSON {`key`: ...} when `plain` is False, else as plain text. Each shape has its own fixture. `body`, when given,
-    is the result text as it stands, for a shape the other options do not build."""
+    is the result text as it stands, for a shape the other options do not build. `tags` None sends no tags. `brief_step` adds a prompt
+    that is the Lane brief line of that step, and `repo`, an owner/name, adds its source_url."""
+    call = {"title": "a lane session"}
+    if tags is not None:
+        call["tags"] = list(tags)
+    if brief_step:
+        call["prompt"] = lane_brief_line(brief_step, "arch-topic")
+    if repo:
+        call["source_url"] = "https://github.com/" + repo
     if body is None:
         body = "Created session " + session + "." if plain else json.dumps({key: session})
-    return [role_use(tool_id, CREATE_SESSION, {"title": "a lane session", "tags": list(tags)}),
+    return [role_use(tool_id, CREATE_SESSION, call),
             role_result(tool_id, body)]
 
 
@@ -1127,8 +1137,11 @@ ARCH_QMAX_SOURCE_UPPER = {"git_repository": {"url": "https://GitHub.com/" + ARCH
 
 def arch_record(tags, branches=None, sources=None, session=ROLE_OTHER, title="a lane session"):
     """The target's get_session record, with the fields the branch read takes. `branches` is external_metadata.current_branches
-    (None: the record has no external_metadata at all), and `sources` is session_context.sources (None: no session_context)."""
-    ccr = {"id": session, "title": title, "tags": list(tags), "parent_session_id": "session_PARENT01"}
+    (None: the record has no external_metadata at all), and `sources` is session_context.sources (None: no session_context).
+    `tags` None is the measured cloud record: it has no `tags` key and no `parent_session_id` key."""
+    ccr = {"id": session, "title": title}
+    if tags is not None:
+        ccr.update({"tags": list(tags), "parent_session_id": "session_PARENT01"})
     if branches is not None:
         ccr["external_metadata"] = {"current_branches": branches}
     if sources is not None:
@@ -1191,6 +1204,10 @@ ROLE_LINES = {
     # lane-closes-after-records shapes. The batch runner (ROLE_OWN) reads its own record, then the target
     # (ROLE_OTHER) with its own get_session call, as it does before it archives that target.
     "archive-lane": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_LANE_TAGS),
+    # The measured cloud record, with no tags field. Alone, and after an older tagged record of the same target.
+    "archive-no-tags": role_call("r0", RUNNER_TAGS) + role_target_raw("t1", arch_record(None)),
+    "archive-lane-then-no-tags": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_LANE_TAGS)
+                                 + role_target_raw("t2", arch_record(None)),
     "archive-lane-c1": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_LANE_C1_TAGS),
     "archive-lane-ci": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_LANE_CI_TAGS),
     "archive-triage": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_TRIAGE_TAGS),
@@ -1203,12 +1220,8 @@ ROLE_LINES = {
     # merge-confirm-repo shapes (section 5h): a lane that names o/a, a runner that names claude-settings, a runner whose
     # only repo is a child's, and an own record with no tags at all.
     "repo-o-a": role_call("g1", ["cs-build:lane", "cs-repo:o/a"]),
-    # Lane shapes for the lane `--ready` and draft-false refusals: a lane that also names claude-settings is judged; a lane of
-    # another repo, or with no repo tag, is not.
-    "repo-lane-o-a-settings": role_call("g1", ["cs-build:lane", "cs-repo:o/a", CS_REPO_TAG]),
+    # A record tagged as a lane that names claude-settings: the tags prove nothing about a lane (lane `--ready`, draft false).
     "repo-lane-claude-settings": role_call("g1", ["cs-build:lane", CS_REPO_TAG]),
-    "repo-lane-degen": role_call("g1", ["cs-build:lane", "cs-repo:shivinate7/degen"]),
-    "repo-lane-none": role_call("g1", ["cs-build:lane"]),
     "repo-runner-claude-settings": role_call("g1", ["cs-build:batch-runner", CS_REPO_TAG]),
     "repo-runner-children": role_call("g1", ["cs-build:batch-runner", "cs-repo:shivinate7/mailaudit"]),
     "repo-empty-tags": role_call("g1", []),
@@ -2103,41 +2116,6 @@ def cmk_cost_commit_case():
 
 FIXTURELESS_CHECKS.update((cmk_cost_control_case, cmk_cost_add_commit_case, cmk_cost_add_case,
                            cmk_cost_commit_case))  # each builds only the clean repo it runs
-
-
-# The own-tags check (guard_merge, _tags_name_lane_merge_repo) holds the lane merge role for a cs-repo tag that names
-# LANE_MERGE_REPO. The repo moved to the swlshiv org, so a tag naming either owner's claude-settings holds it, and
-# another owner's claude-settings does not. The probe imports the module as the guard does, in a child process.
-LANE_REPO_PROBE = r'''
-import json, sys
-sys.path.insert(0, sys.argv[1])
-import guard_merge
-print(json.dumps(bool(guard_merge._tags_name_lane_merge_repo(json.loads(sys.argv[2])))))
-'''
-
-
-def _lane_repo_tags_check(name, tags_json, want):
-    """The own-tags check's printed answer for the tags in `tags_json` is `want`, "true" or "false"."""
-    done = subprocess.run([sys.executable, "-c", LANE_REPO_PROBE, os.path.dirname(GUARD), tags_json],
-                          capture_output=True, text=True, timeout=60)
-    if done.returncode != 0:
-        return False, "%s: the probe failed: exit %d, error %r" % (name, done.returncode, done.stderr.strip()[-200:])
-    return done.stdout.strip() == want, "%s: the own-tags check printed %s, want %s" % (name, done.stdout.strip(), want)
-
-
-def lane_repo_org_tag_case():
-    return _lane_repo_tags_check("lane-repo-org-tag", '["cs-build:lane", "cs-repo:swlshiv/claude-settings"]', "true")
-
-
-def lane_repo_old_tag_refused_case():
-    return _lane_repo_tags_check("lane-repo-old-tag", '["cs-build:lane", "cs-repo:shivinate7/claude-settings"]', "false")
-
-
-def lane_repo_other_owner_case():
-    return _lane_repo_tags_check("lane-repo-other-owner", '["cs-build:lane", "cs-repo:someoneelse/claude-settings"]', "false")
-
-
-# The three own-tags cases are registered at the end of section 29942: LOG_CHECKS_EXTRA exists only from section 21304 on.
 
 
 # =========================================================================== 5f. the trust card
