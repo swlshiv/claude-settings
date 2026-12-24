@@ -116,7 +116,7 @@ Each lands alone.
 2. The exception list, with its first granted row.
 3. Hand-read rows and the audit items are input. Strict can print pass from here.
 4. CI probe unknowns.
-5. One UI row: `ui copy` of the `design` probe. `ste_lint` reads each app screen file. An error is a `gap`, so a miss. A session pick, on waiting-page item 1338.
+5. One UI row: `ui copy` of the `design` probe. `ste_lint` reads each app screen file. An error is a `gap`, so a miss. The checker is the owner's ruling (decision `plain-prose-lint`, "One checker for screen text"); that an error is a miss is a session pick.
 6. The first private repo: its CI-on commit is judged, then pushed. Whether private repos join the merge queue is open: debt `private-repo-queue-clash`.
 
 ## Open
