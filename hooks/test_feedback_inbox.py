@@ -235,8 +235,9 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 # settings.json env sets MAILBOX_REPO for every session; the hook under test would read the live mailbox and print a second
-# line. These cases check the Central line alone, so no child sees a store.
-for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
+# line. These cases check the Central line alone, so no child sees a store. A cloud or desktop session's own variables
+# would add a title line, so no child sees those either.
+for _name in ("MAILBOX_REPO", "MAILBOX_CACHE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ENTRYPOINT"):
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
