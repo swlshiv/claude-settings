@@ -1989,12 +1989,9 @@ const WRAP_LINE = { what: "the Lands in line", items: [WRAP_DEST], box: ".dest" 
 const WRAP_REPLY_CASE = { what: "the thread reply in an answered line", items: [DECISION, asRouted(WRAP_REPLY)], open: asRouted(WRAP_REPLY), routed: [WRAP_REPLY], box: "#tier-answered .thread .reply" };
 const WRAP_TRADE = { what: "the option's trade-off text", items: [WRAP_TR], box: ".opt .tr div > span:not(.s)" };
 // The filed line of an opened answer reads "The record stays in <home>.", so a 90-character home is the unbroken word in .askc .thread .filed.
-// Measured on the build with that home: the page is 717 px wide at 360, 390 and 430 px with .hometag shown, and the viewport width with it
-// hidden. The tag's nowrap text (666 px) gives the tag a 684 px box, so its row .ahead is 684 px wide and runs past its line. .hometag's
-// overflow hidden does not stop this: the tag's box is still 684 px, and .ahead takes that width. The tag's width is another lane's
-// (page-home-tag-cut-off), so this measure hides it and reads only the filed line.
+// Its home tag stays on one line with an ellipsis, so the card must not take the width of the tag's text.
 const WRAP_FILED = mk("wrap-filed", 44, { status: "closed", closed: "2026-11-09T15:00:00Z", home: UNBROKEN });
-const WRAP_FILED_CASE = { what: "the filed line of an opened answer", items: [DECISION, asRouted(WRAP_FILED)], open: asRouted(WRAP_FILED), routed: [WRAP_FILED], box: "#tier-answered .thread .filed", hide: ".hometag" };
+const WRAP_FILED_CASE = { what: "the filed line of an opened answer", items: [DECISION, asRouted(WRAP_FILED)], open: asRouted(WRAP_FILED), routed: [WRAP_FILED], box: "#tier-answered .thread .filed" };
 async function openWrap(t, c, { width = 1280, scheme = "light" } = {}) {
   const page = await open(t, { items: c.items, viewport: { width, height: 900 }, scheme, ...(c.routed ? routedStore(c.routed) : {}) }); if (!page) return null;
   if (c.open) {
@@ -2011,8 +2008,6 @@ for (const c of [WRAP_LINE, WRAP_REPLY_CASE, WRAP_TRADE, WRAP_FILED_CASE]) {
         const page = await openWrap(t, c, { width, scheme }); if (!page) return;
         const box = page.locator(c.box).filter({ hasText: UNBROKEN });
         assert.equal(await box.count(), 1, `no ${c.what} holds the unbroken word`);
-        // c.hide: elements taken out of the page for this measure, such as the home tag another lane owns.
-        if (c.hide) await page.evaluate((sel) => document.querySelectorAll(sel).forEach((e) => { e.style.display = "none"; }), c.hide);
         const { sw, iw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth }));
         assert.ok(sw <= iw, `${c.what} widens the page to ${sw} px on a ${iw} px screen`);
       });
@@ -2107,6 +2102,18 @@ test("a long link in the context never widens the page on a phone, and a long un
     }
   }
   assert.deepEqual(causes, [], causes.join("\n"));
+});
+
+test("a long session name on the reply strip or on an Ask row never widens the page", async (t) => {
+  const name = "0123456789".repeat(8), replied = (id, n) => mk(id, n, { owner: name, reply: "Yes.", replied: "2026-10-28T09:00:00Z" });
+  const one = replied("long-name-1", 86), two = replied("long-name-2", 87);
+  const ask = { id: "ask-long-name", text: "Can I see the lane queue?", at: "2026-10-30T09:00:00Z", owner: name, read: "2026-10-30T10:00:00Z" };
+  const page = await open(t, { items: [TASK, one, two], answers: { ...answerOf(one, "a"), ...answerOf(two, "a") }, dbExtra: { asks: { [ask.id]: ask } }, viewport: { width: 390, height: 844 } }); if (!page) return;
+  for (const [what, sel] of [["the reply strip", ".rs-h p"], ["the Ask row", "li.askc .astate"]]) assert.equal(await page.locator(sel).filter({ hasText: name }).filter({ visible: true }).count(), 1, `control: ${what} does not draw the name`);
+  for (const width of [390, 961, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `the page scrolls sideways at ${width} wide`);
+  }
 });
 
 test("a page with no designs has no Designs tab", async (t) => {
@@ -16796,6 +16803,12 @@ test("page-list-search: words find a sent question that he marked read, and its 
   await findBoxOf(page).press("Escape");
   assert.equal(await findBoxOf(page).inputValue(), "", "control: Escape leaves the words");
   assert.equal(await page.locator("#line-30").isVisible(), true, "the read question he went to folded away on Escape");
+  // A question he went to before a search opens nothing when Clear ends that search: he had folded the read questions since.
+  if (await page.locator("#readItems").getAttribute("aria-expanded") === "true") await page.locator("#readItems").click();
+  assert.equal(await page.locator("#line-30").isVisible(), false, "control: the read questions do not fold under a filter");
+  await find(page, "poster");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  assert.equal(await page.locator("#line-30").isVisible(), false, "Clear opened the read questions that he had folded");
 });
 
 test("page-list-search: with every question sent, a search still says what it found, and only the count is announced", async (t) => {
