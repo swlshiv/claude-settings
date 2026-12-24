@@ -18,6 +18,8 @@ Rule for every slice: a new key refuses at least what the tag read refuses. Each
 
 Lands before slice 7: the lease command fetches a hat's tracking ref after its own take, give back or lift (decision `lease`).
 
+Slice 7, the archive guard: `archive_hit` already judges a record with no `tags` field by its work (decision `session-tiers`); its tag read of a tagged record still waits for slice 7.
+
 ## Picks that keep what main does
 
 - The load brake's tag check runs only where a local session holds a cloud session id in its env, which is unmeasured. Measure it; if none does, delete the check. Local lanes get no new brake.
