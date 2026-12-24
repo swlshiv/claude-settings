@@ -5,7 +5,7 @@ Four modes: export (--from-session or --fetched, --out), rebuild (--rebuild, --b
 
 Export, the writer's step at each wake and before each republish:
 
-    python3 ~/.claude/skills/waiting-page/export_page.py --from-session --out WAITING_DIR [--page FETCHED.html]
+    python3 ~/.claude/skills/waiting-page/export_page.py --from-session --out WAITING_DIR --page FETCHED.html
         [--account LABEL] [--allow-empty COLLECTION] [--no-commit]
 
 The docs are those of the newest `db_list` chain of each collection in this session's transcript (session_lists.py), so
@@ -15,7 +15,8 @@ only an agent listed, --account is not the label of the listed page's link (a li
 first list is older than a write to the page by this session or an agent of it, or than an agent's list of the page, or it
 is older than the last commit on the copy folder and that commit did not use this set. The commit names its set in a
 `Page-set:` line.
-With no --account it prints the label of the listed page's link.
+With no --account it prints the label of the listed page's link. With no --page it is `refused`: the docs alone would
+leave the copy's `page/page.html` old. No check reads how old FILE is.
 
 The folder form, `--fetched DIR` in place of `--from-session`, is refused when this session's transcript can be read.
 With none (the cloud is unread) it runs and prints that the copy is unproven. --all, --check and --merge keep it.
@@ -1404,7 +1405,7 @@ def main(argv):
     ap.add_argument("--from-session", action="store_true",
                     help="with --out: export the newest db_list chain of each collection in this session's transcript")
     ap.add_argument("--out", help="the waiting-data folder to copy into")
-    ap.add_argument("--page", help="the fetched page.html, for its designData block")
+    ap.add_argument("--page", help="the fetched page.html, copied with its designData block; --from-session needs it")
     ap.add_argument("--allow-empty", action="append", default=[], metavar="COLLECTION",
                     help="a collection that really emptied: lifts the unknown stop; deletes no waiting doc")
     ap.add_argument("--all", help="the repo root whose artifacts registry lists each artifact to export")
@@ -1438,7 +1439,7 @@ def main(argv):
         ap.error("--merge needs --live DIR and --batches DIR: --merge DIR --live DIR --batches DIR")
     if [all_mode, export_mode, rebuild_mode, merge_mode].count(True) != 1 or (all_mode and not (args.all and args.fetched and args.worktree)) \
             or (export_mode and not ((args.fetched or args.from_session) and args.out) and not args.check) or (rebuild_mode and not (args.rebuild and args.batches)):
-        ap.error("use --fetched DIR --out DIR [--page FILE], or --all ROOT --fetched DIR --worktree DIR, or --rebuild DIR --batches DIR, or --merge DIR --live DIR --batches DIR")
+        ap.error("use --from-session --out DIR --page FILE, or --fetched DIR --out DIR [--page FILE], or --all ROOT --fetched DIR --worktree DIR, or --rebuild DIR --batches DIR, or --merge DIR --live DIR --batches DIR")
     if args.from_session and (args.fetched or args.check or not export_mode):
         ap.error("--from-session goes with --out DIR, never with --fetched or another mode")
     if args.account is not None and (args.check or not (all_mode or export_mode)):
@@ -1467,6 +1468,9 @@ def main(argv):
             if not args.from_session and session_transcript():
                 raise Stop("refused - this session's transcript can be read, so no folder made by hand is exported: list "
                            "the six collections with db_list, then run with --from-session in place of --fetched", REFUSED)
+            if args.from_session and not args.page:  # without it the docs are copied and the page's own code in git goes stale
+                raise Stop("refused - no page file: --from-session needs --page FILE, a fresh read of the live page, or "
+                           "the copy keeps old page code", REFUSED)
             if args.from_session or in_checkout(args.out):
                 check_record_branch(args.out, first=True)  # before any write
             docs, note = None, None
