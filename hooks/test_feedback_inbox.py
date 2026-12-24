@@ -2722,6 +2722,7 @@ def case_page_read_back_of_a_second_account_link_proves_the_filing():
 
 
 CLAUDE_ARTIFACTS = "mcp__claude-artifacts__"  # the claude-artifacts page tools; the read verb is the tool's name
+RENAMED_SERVER = "mcp__plugin_x_claude-artifacts__"  # the same tools under a plugin-scoped server name
 
 
 def claude_artifacts_reads(action):
@@ -2791,6 +2792,26 @@ def case_page_claude_artifacts_db_write_proves_the_send():
                  [owner_rec(NEUTRAL), used_rec(CLAUDE_ARTIFACTS + "db_write", write, tool_id="w1"),
                   result_rec("w1", "ok")], cwd=record_repo("filed", copy_files(FILED)))
     expect_silent("page send: a claude-artifacts db_write of items with n 98 proves the send", p)
+    p = page_run(new_cfg(), "page-renamed-write", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL), used_rec(RENAMED_SERVER + "db_write", dict(slug=PAGE_URL, ops=[
+                     {"op": "set", "path": "items/disk-cleanup", "data": {"n": 98}}]), tool_id="w1"),
+                  result_rec("w1", "ok")], cwd=record_repo("filed", copy_files(FILED)))
+    expect_silent("page send: a renamed server's db_write of items with n 98 proves the send", p)
+
+
+def case_page_old_transcript_with_unreadable_calls_still_reads():
+    """An old transcript can hold a string `ops` and a made-up db_upsert. The Stop readers read past both: no refusal
+    of their own and no exception, so the good write after them still proves the send."""
+    good = tool_input(None, collection="items", doc_id="disk-cleanup", data={"n": 98})
+    p = page_run(new_cfg(), "page-old-calls", [(NEUTRAL, (PAGE_ITEM,))],
+                 [owner_rec(NEUTRAL),
+                  used_rec(CLAUDE_ARTIFACTS + "db_write", {"slug": PAGE_URL, "ops": "[]"}, tool_id="w0"),
+                  result_rec("w0", "ok"),
+                  used_rec(CLAUDE_ARTIFACTS + "db_upsert", {"slug": PAGE_URL, "ops": "x"}, tool_id="w2"),
+                  result_rec("w2", "ok"),
+                  used_rec(CLAUDE_ARTIFACTS + "db_write", good, tool_id="w1"), result_rec("w1", "ok")],
+                 cwd=record_repo("filed", copy_files(FILED)))
+    expect_silent("page send: an old transcript with unreadable page calls is read past", p)
 
 
 def files_write_sends_98(label, collection, text, **extra):
@@ -2839,6 +2860,10 @@ def case_export_scan_counts_a_claude_artifacts_db_write_of_items():
     found = export_writes([used_rec(CLAUDE_ARTIFACTS + "db_write", tool_input(
         None, collection="items", doc_id="disk-cleanup", data=data))])
     check("export scan: a claude-artifacts db_write of items is one export write to the page",
+          len(found) == 1 and found[0][2] == PAGE_URL, found)
+    found = export_writes([used_rec(RENAMED_SERVER + "db_write", dict(slug=PAGE_URL, ops=[
+        {"op": "set", "path": "items/disk-cleanup", "data": data}]))])
+    check("export scan: a renamed server's db_write of items is one export write to the page",
           len(found) == 1 and found[0][2] == PAGE_URL, found)
 
 
@@ -3147,7 +3172,7 @@ def case_send_remedy_names_every_send_tool_and_no_other():
         check("send_remedy: names %s" % tool, tool in line, line)
     outside = [t for t in re.findall(r"mcp__[A-Za-z0-9_-]+", line) if t not in _transcript.SEND_TOOLS]
     check("send_remedy: names no mcp tool outside SEND_TOOLS", not outside, " ".join(outside))
-    for prefix in _transcript.ARTIFACT_DATA:
+    for prefix in ("ArtifactData", "mcp__ArtifactData", "mcp__claude-artifacts__db_"):
         check("send_remedy: names no tool of the ArtifactData family (%s)" % prefix, prefix not in line, line)
 
 
@@ -7974,6 +7999,7 @@ CASES = (
     case_page_claude_artifacts_read_back_proves_the_filing,
     case_page_claude_artifacts_read_of_another_collection_does_not_prove_the_filing,
     case_page_claude_artifacts_db_write_proves_the_send,
+    case_page_old_transcript_with_unreadable_calls_still_reads,
     case_page_claude_artifacts_db_write_files_proves_the_send,
     case_page_claude_artifacts_db_write_files_without_98_does_not_prove_the_send,
     case_export_scan_counts_a_claude_artifacts_db_write_of_items,

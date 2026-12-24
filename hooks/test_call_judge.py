@@ -102,6 +102,7 @@ sys.path.insert(0, os.path.join(REPO, "lint"))
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import shared_names  # noqa: E402  the one home of PAGE_HOOK_TOOLS (hooks/shared_names.py)
 from case_runner_test import named_cases  # noqa: E402  the one MUTATE_ONLY filter (hooks/case_runner_test.py)
 sys.path.insert(0, os.path.join(REPO, "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
@@ -1516,6 +1517,13 @@ def case_page_files_unreadable_file_is_not_passed_silently():
               and os.path.basename(paths[0]) in r.reason(), detail(r))
 
 
+    # A renamed server's db_write_files is the same call. No settings.json matcher names it, so the hook is fed directly.
+    stdin_text, paths = db_write_files_input([{"op": "set", "path": "items/p1", "text": "{ not json"}])
+    renamed = json.loads(stdin_text)
+    renamed["tool_name"] = "mcp__0f3a9c1e-5b7d-4e2a-9c11-7a2d4f6b8e90__db_write_files"
+    r = run_hook(json.dumps(renamed), answer=ALLOW)
+    check("page files: an unreadable file sent by a renamed server's db_write_files is denied and named",
+          (r.deny() or {}).get("permissionDecision") == "deny" and os.path.basename(paths[0]) in r.reason(), detail(r))
     stdin_text, paths = db_write_files_input([{"op": "set", "path": "meta/page", "text": "{ not json"}])
     r = run_hook(stdin_text, answer=ALLOW)
     check("page files: an unreadable meta/page file, which the parked-line check reads, is denied and named",
@@ -2726,10 +2734,11 @@ def case_settings_row():
         return
     entry, hook = rows[0]
     matcher = set((entry.get("matcher") or "").split("|"))
-    check("settings: its matcher is Agent, AskUserQuestion, ArtifactData and the three claude-artifacts db writes",
-          matcher == {"Agent", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
-                      "mcp__claude-artifacts__db_write_files", "mcp__claude-artifacts__db_str_replace"},
-          entry.get("matcher"))
+    # The page tools come from the one constant (ruling own-tool-name-translator). db_delete is left out: it writes no
+    # text for the judge to read.
+    page_tools = set(getattr(shared_names, "PAGE_HOOK_TOOLS", ())) - {"mcp__claude-artifacts__db_delete"}
+    check("settings: its matcher is Agent, AskUserQuestion and PAGE_HOOK_TOOLS without db_delete",
+          bool(page_tools) and matcher == {"Agent", "AskUserQuestion"} | page_tools, entry.get("matcher"))
     # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
     # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
     row = limits.limit("command-hook-timeout")
