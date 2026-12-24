@@ -11,7 +11,7 @@ Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hoste
 
 ## Status
 
-Lane 1, the command, lane 2, the exception list, lane 3, the hand readings, and lane 4, the CI probe unknowns, are built. A strict run can print pass.
+Lane 1, the command, lane 3, the hand readings, and lane 4, the CI probe unknowns, are built. A strict run can print pass.
 
 Limits of the command:
 
@@ -67,15 +67,13 @@ The reviewer of the child's pull request reads these.
 
 ## The exception list (lane 2)
 
-`lint/compliance_exceptions.json` in claude-settings only, never in a child. It is a JSON array.
+`lint/compliance_exceptions.json` in claude-settings only, never in a child. It lands with its first granted row.
 
-Fields: `row` (exact group and item), `grade` (the one grade it excuses), `repo` (a name in `docs/children.txt`, or `all`), `file` (optional: the one file of the child that the row covers), `reason` (the file is public, so no private detail), `grant` (his words, date and time).
+Fields: `row` (exact group and item), `grade` (the one grade it excuses), `repo` (a name in `docs/children.txt`, or `all`), `reason` (the file is public, so no private detail), `grant` (his words, date and time).
 
-Strict prints each row it used, and counts it as no miss and no pass. Strict fails on: a row name it does not know (`EXCEPTABLE_ROWS`); a repo not in `docs/children.txt`; an empty field; a blank `file`; an unknown key; a repo row whose item now passes. An `all` row unused in one child is not stale.
+Strict fails on: a row name it does not know; a repo not in `docs/children.txt`; an empty grant; a repo row whose item now passes. An `all` row unused in one child is not stale.
 
-A row with a `file` covers each job of that workflow, not one job.
-
-Open: the key must fit both exemption forms. The iOS waiver grades `pass`, and a `known exemption, passes` line has no grade. Neither is read by the list.
+Open for lane 2: the key must fit both exemption forms. The iOS waiver grades `pass`, and a `known exemption, passes` line has no grade.
 
 ## Private repos and CI (lane 6)
 

@@ -78,8 +78,6 @@ line per `n/a` and per `ran` reading, then a last line with the child and parent
 `strict: fail` exits 1: a gap, `not rolled out`, `partial`, a copy, no workflow, an exemption the child
 wrote for itself, or a hand reading that is a miss. `strict: unknown` exits 2: no miss, and a row unread.
 `strict: pass` exits 0. The command writes no file.
-A miss that a row of the parent's exception list covers is printed as `exception used:`. It counts as no miss
-and no pass (decision `strict-run`).
 
 ### Hand readings
 
