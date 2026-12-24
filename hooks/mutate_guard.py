@@ -4374,8 +4374,9 @@ def report_main(argv) -> int:
 # mailaudit: suites are plain node scripts. check-docs, check-records, ci-wiring, milestone-due and send-key print
 # FAIL on red; rules, golden, view-rules, worker/core, photoget and app print only a cross mark, so they cannot kill
 # until mailaudit prints FAIL. app.test runs past the suite timeout, so it reads unusable.
-# home: parts js and py. The addon is left out: it has no requirements or lock file, its pins sit inline in its
-# workflow.
+# home: parts js, py and addon. The add-on's suites need packages from its requirements file. HOME_ADDON_RUNNER
+# installs them, not `install`: a missing lockfile stops every part of a touched-tests run, and a home commit may
+# lack the file. The add-on's two run.sh files are left out of `code`: the mutant maker reads no .sh file.
 # ios_adblock: parts node and shell, suites that run alone on Linux. Left out: test_chrome_slice.sh (the node part),
 # test_build_rules.sh (reads an earlier build's output), test_merge_chunks.sh (needs a built converter).
 # joyous: no-public-price, redirects, phone-first and tour-pages need dist/ or a browser, so they read unusable.
@@ -4413,6 +4414,21 @@ if not passed:
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
 IOS_ADBLOCK_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+# Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
+HOME_ADDON_RUNNER = """\
+set -e
+req=addon/homeapp-push/tests/requirements.txt
+py=python3
+if [ -f "$req" ]; then
+  if [ ! -f .replay-venv/DONE ]; then
+    python3 -m venv .replay-venv
+    .replay-venv/bin/pip install --quiet --disable-pip-version-check -r "$req"
+    : > .replay-venv/DONE
+  fi
+  py=.replay-venv/bin/python
+fi
+exec "$py" "$0"
+"""
 # Runs one PowerShell suite with Windows PowerShell. Its exit code is the verdict.
 POWERSHELL_SUITE = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{suite}"]
 # banchi's venv install, named by the py and selftest_py parts so both share one install folder.
@@ -4499,6 +4515,12 @@ REPLAY_PROFILES = {
             "code": r"^tools/[^/]+\.py$", "code_not": r"(^|/)test_[^/]*\.py$", "tests": r"^tools/test_[^/]*\.py$",
             "argv": ["python3", "{suite}"], "classify": "fail_line", "install": None, "sparse_skip": [],
             "select": HOME_SELECT,
+        },
+        "addon": {
+            "code": r"^addon/homeapp-push/app/[^/]+\.py$",
+            "tests": r"^addon/(homeapp-push|adlist-publish)/tests/test_[^/]*\.py$",
+            "argv": ["sh", "-c", HOME_ADDON_RUNNER, "{suite}"], "classify": "fail_line", "install": None,
+            "sparse_skip": [], "select": HOME_SELECT,
         },
     }},
     "ios_adblock": {"parts": {
