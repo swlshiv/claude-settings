@@ -198,7 +198,8 @@ def hosted_repo(name, hosted=True):
 
 def case_h01_write_to_the_hosted_address_is_a_page_write():
     """The match is layout's: a write at the hosted address owes a link, and the hosted link in the reply pays it.
-    Controls: with no "hosted-origin" key, or another repo's addr, the write is no page write."""
+    Controls: with no "hosted-origin" key, or another repo's addr, the write is no page write. The hosted link does not
+    pay a write to the claude.ai link."""
     expect_link_block("H01", twe.run_stop("h01", hosted_repo("h01"), page_turn("Done.", url=HOSTED_URL)), named=HOSTED)
     twe.expect_pass("H01 linked", twe.run_stop("h01l", hosted_repo("h01l"),
                                                page_turn("Page: " + HOSTED_URL, url=HOSTED_URL)))
@@ -206,11 +207,14 @@ def case_h01_write_to_the_hosted_address_is_a_page_write():
     twe.expect_pass("H01 other addr", twe.run_stop("h01a", hosted_repo("h01a"), page_turn("Done.", url=other)))
     twe.expect_pass("H01 no origin key", twe.run_stop("h01n", hosted_repo("h01n", hosted=False),
                                                       page_turn("Done.", url=HOSTED_URL)))
+    expect_link_block("H01 hosted link for a claude.ai write",
+                      twe.run_stop("h01c", hosted_repo("h01c"), page_turn("Page: " + HOSTED_URL)), LINK + twe.PAGE_ID)
 
 
 def case_p13_store_write_reply_lacks_link_blocks():
     """A run of store_write.py that printed a written doc is a page write, so the reply owes the registered link. No
-    meta/page read names the writer: the script itself refuses a session without lease/triage."""
+    meta/page read names the writer: the script itself refuses a session without lease/triage. The hosted address of
+    this repo pays it too, and another repo's does not."""
     root = page_repo("p13")
 
     def stop(label, reply="Done.", **turn):
@@ -225,6 +229,12 @@ def case_p13_store_write_reply_lacks_link_blocks():
     twe.expect_pass("p13 control: an errored run", stop("p13-errored", is_error=True))
     twe.expect_pass("p13 control: a meta write alone",
                     stop("p13-meta", lines=[store_proof_test.line("meta/page", None, "update")]))
+    hosted = hosted_repo("p13h")
+    twe.expect_pass("p13 control: the reply names the hosted address",
+                    twe.run_stop("p13-hosted", hosted, store_turn("Page: " + HOSTED_URL), writer=None))
+    other = "Page: " + HOSTED + "/?addr=repo/acme-gadgets"
+    expect_link_block("p13 another repo's addr",
+                      twe.run_stop("p13-other", hosted, store_turn(other), writer=None), LINK + twe.PAGE_ID)
 
 
 # --------------------------------------------------------------------------- pass cases (green on the old code)
