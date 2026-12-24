@@ -1043,6 +1043,7 @@ class NoteToInbox(NoteSide):
         hook = self.refuse_pushes(self.mailbox.path)
         self.assertNotEqual(self.take(mid).returncode, 0, "setup: the take did not fail")
         self.assertOpen(mid)
+        self.assertInbox(NOTE)  # saved before the mail moves: a take stopped after its push would lose it
         os.remove(hook)
         self.assertTaken(self.take(mid), mid)
         self.assertInbox(NOTE)
