@@ -5392,9 +5392,9 @@ const stateWords = (s) => s.replace(/-/g, " ");
 const designTitle = (d) => d.label + (stateOf(d) ? ", " + stateWords(stateOf(d)) : "");
 const stateHash = (s) => "s=" + encodeURIComponent(s);
 // The script goes after the doctype, never before it, so the mockup keeps standards mode.
-function withState(html, state) {
+function withState(html, state, own = (text) => text) {
   if (!state) return html;
-  const sc = "<script>try{location.hash=" + JSON.stringify(stateHash(state)) +"}catch(e){}<\/script>", m = /^\s*<!doctype[^>]*>/i.exec(html);
+  const sc = own("<script>try{location.hash=" + JSON.stringify(stateHash(state)) +"}catch(e){}<\/script>"), m = /^\s*<!doctype[^>]*>/i.exec(html);
   return m ? m[0] + sc + html.slice(m[0].length) : sc + html;
 }
 const allDesigns = () => state.items.filter((it) => !isAnswered(it)).flatMap((it) => designsOf(it).map((d) => ({ ...d, it })));
@@ -5407,7 +5407,7 @@ const TAG_ATTR = /[\s\/]*([^\s\/>][^\s\/>=]*)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]
 // `doc` with the nonce on each script tag, in place of any it had, and no other change. The browser's parser says which "<script" is a tag: each one is marked in a
 // copy, and only a mark that parses as a script element's attribute counts.
 function withNonce(doc) {
-  if (!NONCE || !hostConfig()) return doc;
+  if (!NONCE) return doc;
   const ends = [...doc.matchAll(/<script(?=[\s\/>])/gi)].map((m) => m.index + m[0].length);
   const insert = (at, text) => at.reduceRight((out, i, n) => out.slice(0, i) + text(n) + out.slice(i), doc);
   const tags = new Set(), look = (root) => {
@@ -5424,6 +5424,10 @@ function withNonce(doc) {
     return out.slice(0, i) + ' nonce="' + NONCE + '"' + kept + rest.slice(to);
   }, doc);
 }
+// One of this page's own scripts, with the nonce.
+const ownScript = (text) => (NONCE && hostConfig() ? text.replace(/^<script>/, '<script nonce="' + NONCE + '">') : text);
+// Each mockup held, as a card frame draws it: with the nonce, put on once, when it is read.
+const FRAMED = {};
 /* The hosted page's mockups go into DESIGN_HTML under designKey. MOCKS holds each one asked for and not held: `read` is its read in flight, or null
    once it failed, and `first` says it is the first try. */
 const MOCKS = new Map(), MOCK_READS = 4, FIRST_TRY_MS = 5000, MOCK_MISSING = "This design is missing from the page.";
@@ -5466,7 +5470,7 @@ async function readMock(m, item, d, key) {
   clearTimeout(timer);
   const next = mockQueue.shift(); if (next) next(); else mockBusy--;
   if (html === null) { m.read = null; return; }
-  DESIGN_HTML[key] = html; MOCKS.delete(key);
+  FRAMED[key] = withNonce(html); DESIGN_HTML[key] = html; MOCKS.delete(key);
   if (state.loaded) { render(); fillFull(); }
 }
 // Reads each mockup the items name that is not held, and shares a read in flight. Resolves once the first tries have ended: a retry is not waited for.
@@ -5516,7 +5520,7 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
   const last = key.replace(/@[0-9a-f]{40}\|/, "|"), note = !!hostConfig() && DESIGN_HTML[slug] == null;
   const f = h("iframe", { class: "dframe dfit", title, sandbox: "allow-scripts" });
   f.srcdoc = note ? noteDoc(noteOf(slug))
-    : withNonce(withState(DESIGN_HTML[slug] || noteDoc(MOCK_MISSING), state) + LIGHT_SCRIPT + fitScript(focus) + (hostConfig() ? LINK_SCRIPT : ""));
+    : withState((hostConfig() ? FRAMED : DESIGN_HTML)[slug] || noteDoc(MOCK_MISSING), state, ownScript) + ownScript(LIGHT_SCRIPT) + ownScript(fitScript(focus)) + (hostConfig() ? ownScript(LINK_SCRIPT) : "");
   f.style.width = DW + "px";
   // A capped picture draws in a sizer, so a taller one scrolls inside its box. Its wrap is no tab stop of its own; the button round it is.
   const sizer = maxH ? h("div", { class: "dsizer" }, f) : null;
