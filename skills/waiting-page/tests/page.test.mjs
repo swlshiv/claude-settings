@@ -2069,6 +2069,20 @@ test("a long link in the context never widens the page on a phone, and a long un
       await need(card(long, item), `the card with ${what} is not drawn`);
       const over = await long.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (over > 0) causes.push(`${what} at ${width} wide: the page scrolls sideways by ${over} px`);
+      // A clip also stops the page scroll, so the drawn text of the word must end inside its option, or else its card. A clamp may cut it downwards.
+      const past = await card(long, item).evaluate((c, w) => {
+        const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+        let most = 0;
+        while (walk.nextNode()) {
+          const at = walk.currentNode.data.indexOf(w), el = walk.currentNode.parentElement;
+          if (at < 0 || !el.checkVisibility() || el.getBoundingClientRect().width < 2) continue;
+          const range = document.createRange(); range.setStart(walk.currentNode, at); range.setEnd(walk.currentNode, at + w.length);
+          const edge = (el.closest(".opt") || c).getBoundingClientRect().right;
+          for (const r of range.getClientRects()) most = Math.max(most, r.right - edge);
+        }
+        return Math.round(most);
+      }, word);
+      if (past > 1) causes.push(`${what} at ${width} wide: the word runs ${past} px past its box`);
     }
   }
   assert.deepEqual(causes, [], causes.join("\n"));
