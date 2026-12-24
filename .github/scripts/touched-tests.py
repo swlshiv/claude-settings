@@ -67,7 +67,7 @@ Each selected test then lands in one of these places, each printed with its reas
                   An edited PLAIN_HEAVY suite: listed whole on Linux and Windows.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
-                  skipped on the Linux leg only, with its reason: the leg installs no Playwright or pinned tools (and node_modules only for the files its install step names), and
+                  skipped on the Linux leg only, with its reason: the leg installs no Playwright browser and no pinned tools (and node_modules only for the files its install step names), and
                   a line led by `VAR=value` would run without those variables. The full checks job runs it.
   per OS          listed for an OS when a job of checks.yml at HEAD runs on that OS and names it (see os_runs), and on
                   Linux and Windows only when the pull request edits it, save that Linux also lists a suite of REACHED_SUITES for a

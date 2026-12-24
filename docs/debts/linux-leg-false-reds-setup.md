@@ -7,6 +7,8 @@
   3. Closed. `lint/test_touched_tests.py` `test_each_known_setup_suite_is_skipped_on_the_leg_naming_its_setup` pins all four table entries (`LINUX_SETUP_SUITES`): the Linux leg skips each suite, and the skip line names its setup. Deleting an entry goes red. The pin reads the test's own list, so a setup-dependent suite added to neither stays unpinned (that is the open part, below).
   4. Open, cost. `lint/test_check_comment_narration.py` is skipped whole on the draft Linux leg (`.github/scripts/touched-tests.py`, `LINUX_NEEDS_SETUP`). Only `JsTsScan` (class at :738) and `AstroScan` (class at :853) need tsc. The other cases run only in the ready checks job (`.github/workflows/checks.yml:415`).
   5. Open. `lint/test_touched_tests.py` copies the four keys (`LINUX_SETUP_SUITES`), so a row added to `LINUX_NEEDS_SETUP` (`.github/scripts/touched-tests.py`) goes unpinned. Fix: assert the two sets are equal.
+
+  Found later, on 2026-12-24:
   6. Incident, false green. PR 5600 (run 51541452308, job 159291926683) edited `hooks/test_mutate_replay.py`. The draft Linux leg skipped it for want of `npm ci` and stayed green, and the merge queue dropped the pull request at 02:24 CST Dec 24, 2026. Closed for `hooks/test_mutate_replay.py` and `hooks/test_mutate_js.py`: the leg installs for them and runs them.
   7. Open. An edited suite still in `LINUX_NEEDS_SETUP` prints only a skip line, and the draft run stays green. Proposal: print `::warning::` for a skipped suite that the pull request edits.
 - **Decision.** `draft-until-reviewed`, the rule that the draft run gets a Linux leg (owner ruling 44b).
