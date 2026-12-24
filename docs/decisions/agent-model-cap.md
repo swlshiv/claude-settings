@@ -203,8 +203,8 @@ A session whose start had no `Lane brief:` line shows the guard no work, whateve
 (`_target_work` in `hooks/guard_merge.py`). With no live step lease:
 - A brief to it is refused, because nothing shows its work.
 - A second start on its step is not refused by lane-step-dup, unless the step has an open lane pull request.
-- The archive guard does not learn its step from the start. When its record holds no tags, only the branches the
-  record names are judged.
+- The archive guard does not learn its step from the start. It judges only the branches that the session's record
+  names. A step that only a tag names is lost to it, on an older record too (decision `session-tiers`, "One loss").
 
 A start gives one step. A tag of the start gives no second one. A brief for another step on the lane's Topic passes,
 save for three cases that lane-step-dup refuses (`step_dup_hit`, `step_pr_hit` and `_step_lease_hit` in `hooks/guard_merge.py`):
