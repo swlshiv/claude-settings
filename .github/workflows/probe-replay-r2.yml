@@ -1,0 +1,70 @@
+# Throwaway: the replay fix round's cases on the old code (each must fail) and on the fixed code (all must pass). Never merged.
+name: probe-replay-r2
+
+on:
+  push:
+    branches: [probe-replay-r2]
+
+permissions:
+  contents: read
+
+env:
+  OLD: c3d126f8148d289152a3d1706502a5a35d7e16b0
+
+jobs:
+  old:
+    name: "old code, ${{ matrix.case }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {file: skills/ci-hygiene/tests/test_test_pick_check.py, case: StoredRuns.test_a_failed_test_the_queue_pick_omits_is_a_miss}
+          - {file: skills/ci-hygiene/tests/test_test_pick_check.py, case: StoredRuns.test_a_records_only_change_does_not_count_the_record_free_suites}
+          - {file: skills/ci-hygiene/tests/test_test_pick_check.py, case: StoredRuns.test_a_failed_picker_keeps_the_other_lines}
+          - {file: skills/ci-hygiene/tests/test_test_pick_check.py, case: StoredRuns.test_an_unreadable_or_incomplete_run_file_is_unknown}
+          - {file: skills/ci-hygiene/tests/test_test_pick_check.py, case: StoredRuns.test_another_profile_picks_by_its_select_and_reads_only_its_own_runs}
+          - {file: skills/ci-hygiene/tests/test_test_pick_check.py, case: WhichProfile.test_another_profile_has_no_whole_tree_list}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+      - name: Put the old code back
+        run: git checkout "$OLD" -- skills/ci-hygiene/pick_check.py lint/compliance_probes.py skills/ci-hygiene/red_runs
+      - name: One case
+        env:
+          FILE: ${{ matrix.file }}
+          CASE: ${{ matrix.case }}
+        run: python3 "$FILE" "$CASE"
+
+  fixed:
+    name: "fixed code, ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: pick check suite, run: python3 skills/ci-hygiene/tests/test_test_pick_check.py}
+          - {name: compliance probe suite, run: python3 lint/test_compliance_probes.py}
+          - {name: census, run: python3 lint/test_ci_scope.py WholeTreeCensus}
+          - {name: real replay is clean, run: python3 skills/ci-hygiene/pick_check.py --root . --replay-only}
+          - name: real replay finds a miss
+            run: |
+              sed -i 's|"failed":\[|"failed":["lint/test_wait_until.py",|' skills/ci-hygiene/red_runs/51420808795.json
+              git diff
+              code=0; python3 skills/ci-hygiene/pick_check.py --root . --replay-only > out.txt || code=$?
+              cat out.txt; [ "$code" = 1 ]; grep -q '^pick-miss: 51420808795: lint/test_wait_until.py$' out.txt
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+      - name: Run
+        run: ${{ matrix.run }}

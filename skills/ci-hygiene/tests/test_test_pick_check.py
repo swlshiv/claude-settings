@@ -20,9 +20,13 @@ The contract the cases pin:
   (more than half), `whole-tree: <suite>` or `whole-tree: none ...`, `select-failed: <path> ...`,
   `missing-test: <path>: <suite>`.
 - Stored red runs, `skills/ci-hygiene/red_runs/<run id>.json` under `--root`, are replayed for the profile that each
-  names: `pick-miss` (exit 1), `pick-warning` for a run that ran everything, `stale-case` (exit 2) for a stored test or
-  changed path that is gone. claude_settings picks by the checkout's `queue_pick`, another profile by its `select`.
-  `--replay-only` replays them with no history read and prints `replayed: N`.
+  names: `pick-miss` (exit 1) for a failed test outside the pick, also on a run that ran everything, `stale-case`
+  (exit 2) for a stored test or changed path that is gone. claude_settings picks by the checkout's `queue_pick`, another
+  profile by its `select`, with `.md` paths left out unless every change is `.md`. `--replay-only` replays them with no
+  history read and prints `replayed: N`. With `--profile-file` one line says that stored runs were not replayed.
+- A records-only change of claude_settings does not count the RECORD_FREE_SUITES its pick leaves out as always run.
+- An unreadable run file or a failed picker prints one `ERROR` line beside the other lines: exit 1 with a real
+  finding, else 2.
 - An unread report, a failed select and a listed test that does not exist each exit non-zero. A report that could
   not be read prints a line that starts `ERROR`.
 """
@@ -302,7 +306,7 @@ class WhichProfile(ReportCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(fixture.asked(), ["src/one.py"], "the profile's own select runs in --root")
         self.whole_tree(done)
-        for key in ("pick-miss", "pick-warning", "stale-case"):
+        for key in ("pick-miss", "stale-case"):
             self.assertEqual(lines(done, key), [], "a repository with no stored run has no %s line" % key)
 
     def test_a_named_profile_wins_over_the_origin_name(self):
@@ -313,7 +317,12 @@ class WhichProfile(ReportCase):
     def test_another_profile_has_no_whole_tree_list(self):
         fixture = Fixture("no-list", {"src/one.py": [TESTS[0]]})
         fixture.squash("src/one.py")
+        stored(fixture, 601, [["M", "src/one.py"]], [TESTS[1]], profile="fixture")
         done = self.report(fixture, 1)
+        self.assertEqual(len([line for line in done.stdout.splitlines()
+                              if "stored" in line.lower() and "not replayed" in line.lower()]), 1,
+                         "with --profile-file one line says the stored runs were not replayed:\n" + done.stdout)
+        self.assertEqual(lines(done, "pick-miss"), [], done.stdout)
         said = lines(done, "whole-tree")
         self.assertEqual(len(said), 1, done.stdout)
         self.assertTrue(said[0].startswith("none"), done.stdout)
@@ -325,11 +334,13 @@ FAKE_QUEUE = """\
 import os
 PICKS = %(picks)r
 WHOLE_TREE_SUITES = %(whole)r
+RECORD_FREE_SUITES = %(free)r
 def queue_pick(changes, root):
     if os.path.realpath(root) != os.path.dirname(os.path.dirname(os.path.realpath(__file__))):
         raise AssertionError("queue_pick got another root: " + root)
-    answers = [PICKS.get(path, []) for status, path in changes]
-    return None if None in answers else sorted(set(sum(answers, [])))
+    if any(path == "src/boom.py" for status, path in changes):
+        raise RuntimeError("the picker failed")
+    return sorted({test for status, path in changes for test in PICKS.get(path, [])})
 if __name__ == "__main__":
     print("\\n".join(%(tests)r))
 """
@@ -340,42 +351,69 @@ def stored(fixture, run_id, changes, failed, ran_all=False, profile="claude_sett
     path = os.path.join(fixture.root, "skills", "ci-hygiene", "red_runs", "%d.json" % run_id)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
+        # copy-of: lint/test_compliance_probes.py: each suite writes the run file pick_check.py reads, and neither imports the other's fixtures
         json.dump({"profile": profile, "run": run_id, "event": "merge_group", "ran_all": ran_all,
                    "changes": changes, "failed": failed}, handle)
     return path
 
 
 class StoredRuns(unittest.TestCase):
-    ALWAYS = mutate_guard.WHOLE_TREE_SUITES[0]
+    FREE = mutate_guard.RECORD_FREE_SUITES[0]  # left out of a records-only queue run
+    ALWAYS = next(suite for suite in mutate_guard.WHOLE_TREE_SUITES if suite not in mutate_guard.RECORD_FREE_SUITES)
+    RECORDS = ["docs/%s/r.md" % kind for kind in ("decisions", "debts", "notes", "plans")]
 
     def fixture(self, name):
-        """A claude_settings checkout whose queue_pick gives TESTS[0] for src/one.py and "run everything" for src/all.py."""
+        """A claude_settings checkout whose queue_pick gives TESTS[0] for src/one.py and FREE for docs/notes/picked.md,
+        and raises for src/boom.py."""
         fixture = Fixture(name, {}, origin="claude-settings")
         fixture.put("hooks/mutate_guard.py", FAKE_QUEUE % {
-            "picks": {"src/one.py": [TESTS[0]], "src/all.py": None}, "whole": [self.ALWAYS], "tests": TESTS})
-        fixture.commit(["src/one.py", "src/all.py", self.ALWAYS], "sources")
+            "picks": {"src/one.py": [TESTS[0]], "docs/notes/picked.md": [self.FREE]},
+            "whole": [self.ALWAYS, self.FREE], "free": [self.FREE], "tests": TESTS})
+        fixture.commit(["src/one.py", "src/boom.py", self.ALWAYS, self.FREE], "sources")
         fixture.publish()
         return fixture
 
-    def said(self, done, code, miss=(), warning=(), stale=()):
+    def said(self, done, code, miss=(), stale=()):
         text = done.stdout + done.stderr
         self.assertEqual(lines(done, "pick-miss"), sorted(miss), text)
-        self.assertEqual(lines(done, "pick-warning"), sorted(warning), text)
         self.assertEqual(lines(done, "stale-case"), sorted(stale), text)
         self.assertEqual(done.returncode, code, text)
 
-    def test_a_failed_test_the_queue_pick_omits_is_a_miss_or_a_warning(self):
+    def test_a_failed_test_the_queue_pick_omits_is_a_miss(self):
         fixture = self.fixture("miss")
         change = [["M", "src/one.py"]]
         missed = stored(fixture, 101, change, [TESTS[1]])
         stored(fixture, 102, change, [TESTS[0]])                 # the pick holds it
-        stored(fixture, 103, change, [TESTS[2]], ran_all=True)   # that run left nothing out
+        stored(fixture, 103, change, [TESTS[2]], ran_all=True)   # a run that ran everything is judged the same
         stored(fixture, 104, change, [self.ALWAYS])              # it runs on every run
-        stored(fixture, 105, [["M", "src/all.py"]], [TESTS[1]])  # queue_pick says: run everything
-        warning = ["103: " + TESTS[2]]
-        self.said(run(fixture.root, "--count", "1"), 1, miss=["101: " + TESTS[1]], warning=warning)
+        everything = "103: " + TESTS[2]
+        self.said(run(fixture.root, "--count", "1"), 1, miss=["101: " + TESTS[1], everything])
         os.remove(missed)
-        self.said(run(fixture.root, "--count", "1"), 0, warning=warning)
+        self.said(run(fixture.root, "--count", "1"), 1, miss=[everything])
+
+    def test_a_records_only_change_does_not_count_the_record_free_suites(self):
+        fixture = self.fixture("records")
+        unmapped, outside, picked = "docs/decisions/agent-model-cap.md", "docs/map/m.md", "docs/notes/picked.md"
+        fixture.commit(self.RECORDS + [unmapped, outside, picked], "records")
+        fixture.publish()
+        note = [["M", "docs/notes/r.md"]]
+        stored(fixture, 701, note, [self.FREE])
+        stored(fixture, 702, [["M", path] for path in self.RECORDS], [self.FREE])
+        stored(fixture, 703, note, [self.ALWAYS])                        # a record can turn it red: it runs
+        stored(fixture, 704, note + [["M", "src/one.py"]], [self.FREE])  # not records only
+        stored(fixture, 705, [["M", unmapped]], [self.FREE])             # ci-scope.sh runs every suite for it
+        stored(fixture, 706, [["M", outside]], [self.FREE])              # a .md outside the record folders
+        stored(fixture, 707, [["M", picked]], [self.FREE])               # the pick holds it
+        self.said(run(fixture.root, "--count", "1"), 1, miss=["701: " + self.FREE, "702: " + self.FREE])
+
+    def test_a_failed_picker_keeps_the_other_lines(self):
+        fixture = self.fixture("picker")
+        stored(fixture, 311, [["M", "src/boom.py"]], [TESTS[1]])
+        stored(fixture, 312, [["M", "src/one.py"]], ["t/test_gone.py"])
+        done = run(fixture.root, "--count", "1")
+        self.said(done, 2, stale=["312: t/test_gone.py"])
+        self.assertEqual(lines(done, "changes"), ["1"], done.stdout)
+        self.assertEqual(len([line for line in done.stdout.splitlines() if line.startswith("ERROR ")]), 1, done.stdout)
 
     def test_a_stored_test_or_path_that_is_gone_is_unknown(self):
         fixture = self.fixture("stale")
@@ -390,10 +428,17 @@ class StoredRuns(unittest.TestCase):
                 fixture = self.fixture(name)
                 with open(stored(fixture, 301, [], []), "w", encoding="utf-8") as handle:
                     handle.write(text)
-                done = run(fixture.root, "--count", "1")
-                said = done.stdout + done.stderr
-                self.assertEqual(done.returncode, 2, said)
-                self.assertRegex(said, r"(?m)^ERROR.*301\.json")
+                missed = stored(fixture, 302, [["M", "src/one.py"]], [TESTS[1]])
+                for code, miss in ((1, ["302: " + TESTS[1]]), (2, [])):  # then with no finding left
+                    done = run(fixture.root, "--count", "1")
+                    said = done.stdout + done.stderr
+                    self.said(done, code, miss=miss)
+                    self.assertEqual(lines(done, "changes"), ["1"], said)
+                    errors = [line for line in said.splitlines() if line.startswith("ERROR ")]
+                    self.assertEqual(len(errors), 1, said)
+                    self.assertIn("301.json", errors[0])
+                    if miss:
+                        os.remove(missed)
 
     def test_replay_only_reads_no_history_and_writes_no_file(self):
         fixture = self.fixture("only")
@@ -409,15 +454,17 @@ class StoredRuns(unittest.TestCase):
     def test_another_profile_picks_by_its_select_and_reads_only_its_own_runs(self):
         unit = ["app/tests/unit/%s.unit.ts" % letter for letter in "ab"]
         fixture = Fixture("other-profile", {}, origin="banchi")
-        fixture.put("scripts/tests-for.py", "print(%r)\n" % unit[0])
-        fixture.commit(unit + ["app/src/x.ts"], "sources")
+        fixture.put("scripts/tests-for.py", "import sys\nif not sys.argv[-1].endswith('.md'):\n    print(%r)\n" % unit[0])
+        fixture.commit(unit + ["app/src/x.ts", "notes.md"], "sources")
         fixture.publish()
         change = [["M", "app/src/x.ts"]]
         stored(fixture, 501, change, [unit[1]], profile="banchi")
         stored(fixture, 502, change, [unit[0]], profile="banchi")
         stored(fixture, 503, [["M", unit[1]]], [unit[1]], profile="banchi")  # a changed test file is in its own pick
         stored(fixture, 504, [["M", "src/elsewhere.py"]], ["t/test_elsewhere.py"])  # another profile's run
-        self.said(run(fixture.root, "--count", "1"), 1, miss=["501: " + unit[1]])
+        stored(fixture, 505, change + [["M", "notes.md"]], [unit[1]], profile="banchi")  # the .md path is left out
+        stored(fixture, 506, [["M", "notes.md"]], [unit[1]], profile="banchi")  # all .md: kept, so its pick is every test
+        self.said(run(fixture.root, "--count", "1"), 1, miss=["501: " + unit[1], "505: " + unit[1]])
 
 
 class RealTree(unittest.TestCase):
