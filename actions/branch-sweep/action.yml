@@ -1,9 +1,10 @@
 name: Branch sweep
 description: >
-  Lists each branch whose tip is on the default branch or on an archive/* branch, and deletes them only with `delete: 'true'`
-  (sweep.py holds the rules; decision cloud-branch-delete). The caller checks out with `fetch-depth: 0` and grants
-  `contents: read` and `pull-requests: read`; with deletes on it grants `contents: write` instead of `contents: read`.
-  Cost: two paginated REST reads and, when it deletes, one `git push` per branch. No file, timer or artifact.
+  Lists each branch whose tip is on the default branch or on an archive/* branch, and deletes them only with `delete: 'true'`,
+  in batches with fresh reads (sweep.py holds the rules; decision cloud-branch-delete). The caller checks out with `fetch-depth: 0` and
+  grants `contents: read` and `pull-requests: read`; with deletes on it grants `contents: write` instead of `contents: read`.
+  Cost: two paginated REST reads and, when it deletes, per batch of up to 50 branches one more paginated REST read, a lease
+  listing, one `git ls-remote`, one `git rev-list` and one `git push`. No file, timer or artifact.
 inputs:
   delete:
     description: "'true' deletes the listed branches. Anything else only lists them."
