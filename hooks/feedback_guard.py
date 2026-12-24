@@ -1939,34 +1939,6 @@ def _ts(rec):
     return _transcript.parse_utc_timestamp(rec.get("timestamp"))
 
 
-def _named_collections(d):
-    """The collections a write dict names: its `collection`, else the `<collection>` head of a `doc_id` or `path`
-    of the form `<collection>/...`."""
-    if isinstance(d.get("collection"), str):
-        return [d["collection"]]
-    return [d[k].partition("/")[0] for k in ("doc_id", "path") if isinstance(d.get(k), str) and "/" in d[k]]
-
-
-def _exported_write(inp, collections, tool_verb=None):
-    """True when an ArtifactData input writes (set, update, batch, str_replace or delete) a collection the waiting
-    copy exports: named by `collection`, or by a `doc_id` or `path` of the form `<collection>/...`. A batch names
-    its collections in its `writes`, one per op. A write that names no collection is no write, since the schema
-    requires one outside a batch. `delete` is counted here and in no shared list.
-    A claude-artifacts `tool_verb` wins over the input's action: db_write, db_write_files, db_str_replace and db_delete count,
-    db_get, db_list and db_query do not."""
-    if tool_verb is not None:
-        if tool_verb not in _transcript.TOOL_WRITE_VERBS + ("delete",):
-            return False
-    else:
-        verb = inp.get("action", inp.get("op"))
-        if isinstance(verb, str) and verb not in _transcript.WRITE_VERBS + ("delete",):
-            return False
-    named = _named_collections(inp)
-    for op in inp["writes"] if isinstance(inp.get("writes"), list) else ():
-        named += _named_collections(op) if isinstance(op, dict) else []
-    return any(c in collections for c in named)
-
-
 def _scan_transcript(records, collections):
     """(writes, exports, results) of the non-sidechain records. `writes` is [(epoch, id, url)] for each
     ArtifactData write of an exported collection; `exports` is [(epoch, id)] for each shell call naming
@@ -1981,7 +1953,7 @@ def _scan_transcript(records, collections):
             if not isinstance(inp, dict) or when is None:
                 continue
             if name.startswith(ARTIFACT_DATA):
-                if _read_verb(use) is None and _exported_write(inp, collections, _tool_verb(name)) and isinstance(inp.get("url"), str):
+                if _read_verb(use) is None and _transcript.exported_write(inp, collections, _tool_verb(name)) and isinstance(inp.get("url"), str):
                     writes.append((when, use.get("id"), inp["url"]))
             elif name in SHELL_TOOLS and EXPORT_RUN.search(str(inp.get("command", ""))):
                 exports.append((when, use.get("id")))

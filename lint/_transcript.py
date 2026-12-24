@@ -770,6 +770,34 @@ def _split_path(path):
     return dict(collection=collection, **({"doc_id": doc_id} if doc_id else {}))
 
 
+def _named_collections(d):
+    """The collections a write dict names: its `collection`, else the `<collection>` head of a `doc_id` or `path`
+    of the form `<collection>/...`."""
+    if isinstance(d.get("collection"), str):
+        return [d["collection"]]
+    return [d[k].partition("/")[0] for k in ("doc_id", "path") if isinstance(d.get(k), str) and "/" in d[k]]
+
+
+def exported_write(inp, collections, verb=None):
+    """True when an ArtifactData input writes (set, update, batch, str_replace or delete) a collection the waiting
+    copy exports: named by `collection`, or by a `doc_id` or `path` of the form `<collection>/...`. A batch names
+    its collections in its `writes`, one per op. A write that names no collection is no write, since the schema
+    requires one outside a batch. `delete` is counted here and in no shared list.
+    A claude-artifacts tool `verb` wins over the input's action: db_write, db_write_files, db_str_replace and db_delete
+    count, db_get, db_list and db_query do not. The one home of the test, for the export check and session_lists.py."""
+    if verb is not None:
+        if verb not in SHAPED_TOOL_VERBS:
+            return False
+    else:
+        action = inp.get("action", inp.get("op"))
+        if isinstance(action, str) and action not in WRITE_VERBS + ("delete",):
+            return False
+    named = _named_collections(inp)
+    for op in inp["writes"] if isinstance(inp.get("writes"), list) else ():
+        named += _named_collections(op) if isinstance(op, dict) else []
+    return any(c in collections for c in named)
+
+
 def is_write(d, verb=None):
     """False for a dict whose action or op is a verb other than a WRITE_VERBS one. A tool-name `verb`
     (see tool_verb) wins over the input's action: only a TOOL_WRITE_VERBS verb is a write, whatever the input says."""

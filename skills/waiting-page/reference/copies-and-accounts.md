@@ -19,7 +19,7 @@ never runs it. There is one path: the record branch's own worktree. Never write 
    The session that exports runs the lists itself: an agent's results sit in its own transcript. Pass no `asLevel`.
    Pick and type no record.
 3. Run `python3 ~/.claude/skills/waiting-page/export_page.py --from-session --out <copy folder> --page <file> --account <label>`.
-   The script reads the newest whole set of those lists from this session's transcript.
+   The script reads the newest of those lists of each collection from this session's transcript.
    `<label>` is this account's label in the registry's `links`. Without it the export prints the link's label, records
    no sightings and deletes nothing.
    `<file>` is the page that "Keep the page on main's code" step 1 already read. Its HTML lands in the copy as
@@ -27,6 +27,8 @@ never runs it. There is one path: the record branch's own worktree. Never write 
    Name a collection that really emptied with `--allow-empty <collection>`. Without it, an emptied
    collection is `unknown`.
    A set that is older than the last commit on the copy folder is refused, unless that commit used it: list again.
+   So is a set that is older than a write to the page by this session or an agent of it, or than an agent's list of the
+   page: list all six again.
    Only where the script finds no transcript, run `--fetched <folder>` (below) in place of `--from-session`. It prints
    that the copy is unproven. Where it finds a transcript, it refuses `--fetched` for this export.
 4. Read the verdict line. The script commits and you push. A run in the worktree commits what is uncommitted in the
@@ -68,7 +70,7 @@ passes, and `none and swordfish` does not. `PWD=<path>`, a no-reply address and 
 too. So does a `key` that ends one of nine everyday words (monkey, hotkey, turkey, turnkey, donkey, whiskey, jockey,
 hockey, lackey), when the word starts at a non-letter or the string start: `turnkey=` passes, `superturnkey=` refuses.
 
-Cost: one list call per page of each collection, one python process, one read of the transcript from its end, 7 git
+Cost: one list call per page of each collection, one python process, one read of the transcript from its end and one of each agent transcript, 7 git
 starts for the check (one the fetch), 3 more for `--from-session` (and up to 2 `git show` to read the registry on the
 record branch), 3 to find an uncommitted copy (3 more on a run that writes nothing), and up to 6 more with one commit when there is
 one. No timer, no watcher.

@@ -3,17 +3,19 @@
 `export_page.py --from-session` (decision page-moves-off-claude-artifacts). The session picks and types no record.
 
 It reads this session's transcript from the end, until it holds a call with no `cursor` for each collection, and takes
-for each the chain that call starts: each later call that passes the last nextCursor, to an empty one. A chain that does
-not end, a `count` that differs from the documents read, a document that came back `tooLarge`, a list run with
-`asLevel` or a filter, and a list of a page that is not the registered one each raise NoSet, as does a list that only an
-agent's transcript holds.
+for each the chain that call starts: each later call that passes the last nextCursor, to an empty one. That is the newest
+list of each, so a relist of one collection gives a mixed set, which its first list dates. A chain that does not end, a
+`count` that differs from the documents read, a document that came back `tooLarge`, a list run with `asLevel` or a
+filter, and a list of a page that is not the registered one each raise NoSet, as does a list that only an agent's
+transcript holds. So does a set whose first list is older than a write to an exported collection of that page, by the
+session or an agent of it, or older than an agent's list of the page. A failed write does not count.
 
-Only a tool_result of a `db_list` call is read, and only the block after its summary holds documents, so a document
-whose text looks like a result stays data.
+Only the results of `db_list` calls hold documents, and only the block after a result's summary, so a document whose text
+looks like a result stays data.
 
-Cost: one read of the transcript from its end, one read of each saved list file, and of each agent transcript only
-when a collection is missing. It starts no process; layout.py starts up to two `git show` for a checkout with no extras
-file. It writes nothing.
+Cost: one read of the transcript from its end, one read of each saved list file, and one read of each transcript of the
+session's agents. It starts no process; layout.py starts up to two `git show` for a checkout with no extras file. It
+writes nothing.
 """
 import glob
 import hashlib
@@ -28,6 +30,7 @@ for _root in (os.path.join(HERE, "..", ".."), os.path.join(os.path.expanduser("~
         sys.path.append(os.path.join(_root, _name))
 
 LIST_VERB = "list"
+FAILED = (b'"is_error":true', b'"is_error": true')  # a failed call's result line holds neither a tool name nor a cursor
 # A list input key outside these may filter the page it returns, and `count` would not show it.
 LIST_KEYS = frozenset(("slug", "collection", "limit", "cursor", "as_file", "asLevel"))
 # The block that names a saved result's file. The real block closes a bracket after the address.
@@ -67,15 +70,18 @@ def _result_texts(block):
     return [b["text"] for b in content or () if isinstance(b, dict) and isinstance(b.get("text"), str)]
 
 
-def _list_calls(path, collections):
-    """(calls in file order, a sidechain list was seen). A call is (collection, input, timestamp, result texts or None).
-    Read from the end, so a result is met before its call."""
+def _events(path, collections):
+    """(verb, input, timestamp, sidechain, result texts or None) of each db_list call of `collections`, and, with verb
+    None, of each write to one of them that did not fail. The last call of the transcript at `path` comes first, so a
+    result is met before its call."""
     import _transcript
-    calls, results, started, seen, aside = [], {}, set(), set(), False
+    # no other line is parsed: a list's result holds `nextCursor`, and a call the tool's name
+    marks = (b"nextCursor", b"ArtifactData") + FAILED + tuple(
+        ("__db_" + verb).encode() for verb in (LIST_VERB,) + _transcript.SHAPED_TOOL_VERBS)
+    results = {}
     with open(path, "rb") as handle:
         for line in _transcript.lines_backwards_of(handle):
-            # a list's result holds `nextCursor`, and its call the tool's name: no other line is parsed
-            if b"nextCursor" not in line and b"__db_list" not in line:
+            if not any(mark in line for mark in marks):
                 continue
             try:
                 record = json.loads(line)
@@ -84,35 +90,57 @@ def _list_calls(path, collections):
             if not isinstance(record, dict):
                 continue
             for block in _transcript.tool_results(record):
-                if not block.get("is_error"):
-                    results.setdefault(block.get("tool_use_id"), _result_texts(block))
-            for use in _transcript.tool_uses(record):
-                tool_input = use.get("input")
-                if _transcript.tool_verb(use.get("name")) != LIST_VERB or not isinstance(tool_input, dict):
+                results.setdefault(block.get("tool_use_id"), block)
+            for use in reversed(list(_transcript.tool_uses(record))):
+                name, tool_input = str(use.get("name")), use.get("input")
+                if not isinstance(tool_input, dict):
                     continue
-                name = tool_input.get("collection")
-                if name not in collections or use.get("id") in seen:
+                verb = _transcript.tool_verb(name)
+                result = results.get(use.get("id"))
+                failed = bool(result and result.get("is_error"))
+                if verb == LIST_VERB:
+                    if tool_input.get("collection") not in collections:
+                        continue
+                    texts = None if failed or result is None else _result_texts(result)
+                elif (not failed and (verb or name.startswith(_transcript.ARTIFACT_DATA))
+                      and _transcript.exported_write(tool_input, collections, verb)):
+                    verb, texts = None, None
+                else:
                     continue
-                if record.get("isSidechain"):
-                    aside = True
-                    continue
-                seen.add(use.get("id"))
-                calls.append((name, tool_input, record.get("timestamp"), results.get(use.get("id"))))
-                if not tool_input.get("cursor"):
-                    started.add(name)
-            if len(started) == len(collections):
-                break
-    return calls[::-1], aside
+                yield verb, tool_input, record.get("timestamp"), bool(record.get("isSidechain")), texts
 
 
-def _agent_listed(path):
-    """True when an agent transcript of the session at `path` holds a db_list call."""
-    folder = os.path.join(glob.escape(os.path.splitext(path)[0]), "subagents")
-    for name in glob.glob(os.path.join(folder, "**", "*.jsonl"), recursive=True):
-        with open(name, "rb") as handle:
-            if any(b"__db_list" in line for line in handle):
-                return True
-    return False
+def _agent_events(path, collections):
+    """The _events of each agent transcript of the session at `path`, a workflow's agents among them, under each project
+    folder the session ran in. A transcript that cannot be read gives none."""
+    session = os.path.splitext(os.path.basename(path))[0]
+    pattern = os.path.join(glob.escape(os.path.dirname(os.path.dirname(path))), "*", glob.escape(session), "subagents",
+                           "**", "*.jsonl")
+    for name in glob.glob(pattern, recursive=True):
+        try:
+            yield from list(_events(name, collections))
+        except OSError:
+            continue
+
+
+def _own_events(path, collections):
+    """(the session's own list calls in file order, the sidechain lists, the writes) of the transcript at `path`, read
+    back to the newest first page of each collection. A list call is (collection, input, timestamp, texts); the other two
+    hold _events."""
+    calls, aside, writes, started = [], [], [], set()
+    for event in _events(path, collections):
+        verb, tool_input, when, sidechain, texts = event
+        if verb is None:
+            writes.append(event)
+        elif sidechain:
+            aside.append(event)
+        else:
+            calls.append((tool_input["collection"], tool_input, when, texts))
+            if not tool_input.get("cursor"):
+                started.add(tool_input["collection"])
+                if len(started) == len(collections):
+                    break
+    return calls[::-1], aside, writes
 
 
 def _object(text):
@@ -225,12 +253,14 @@ def read_set(top, collections):
     path = transcript_path()
     if not path:
         raise NoSet("unknown - no transcript of this session can be read, so it holds no db_list results")
-    calls, aside = _list_calls(path, collections)
+    calls, aside, writes = _own_events(path, collections)
+    for event in _agent_events(path, collections):
+        (writes if event[0] is None else aside).append(event)
     mine = {name: [call for call in calls if call[0] == name] for name in collections}
     missing = [name for name in collections if not any(not call[1].get("cursor") for call in mine[name])]
     if missing:
         names = ", ".join(missing)
-        if aside or _agent_listed(path):
+        if aside:
             raise NoSet("refused - this session's transcript holds no db_list of %s, and an agent ran lists: an agent's "
                         "results sit in its own transcript, so this session lists all six itself" % names)
         raise NoSet("unknown - this session ran no db_list of %s; list it, then run again" % names)
@@ -244,5 +274,18 @@ def read_set(top, collections):
         raise NoSet("refused - the newest lists are of two accounts' copies of the page; list all six from one page")
     docs = {name: _docs(name, chains[name]) for name in collections}
     times = sorted(_transcript.parse_utc_timestamp(when) or 0 for name in collections for _i, when, _r, _c in chains[name])
+    page = ids.pop()
+
+    def since_first(event):
+        """True for a call on the listed page made at or after the set's first list."""
+        link = event[1].get("url" if event[0] is None else "slug")
+        return (_transcript.parse_utc_timestamp(event[2]) or 0) >= times[0] and layout.artifact_id(link) == page
+
+    if any(since_first(event) for event in writes):
+        raise NoSet("refused - this set of lists is older than this session's newest write to the page: list all six "
+                    "collections again, then run again")
+    if any(event[4] is not None and since_first(event) for event in aside):
+        raise NoSet("refused - an agent listed this page after this session's own set began, and its results sit in the "
+                    "agent's transcript: list all six collections again yourself, then run again")
     digest = hashlib.sha256(json.dumps([times, docs], sort_keys=True).encode("utf-8")).hexdigest()[:16]
-    return ListSet(docs, times[0], digest, registered[ids.pop()])
+    return ListSet(docs, times[0], digest, registered[page])

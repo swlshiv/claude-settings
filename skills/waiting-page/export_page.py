@@ -8,11 +8,13 @@ Export, the writer's step at each wake and before each republish:
     python3 ~/.claude/skills/waiting-page/export_page.py --from-session --out WAITING_DIR [--page FETCHED.html]
         [--account LABEL] [--allow-empty COLLECTION] [--no-commit]
 
-The docs are those of the newest whole set of `db_list` results in this session's transcript (session_lists.py), so no
-session picks or types a record. One `unknown` or `refused` line, with nothing written, when a collection has no list,
+The docs are those of the newest `db_list` chain of each collection in this session's transcript (session_lists.py), so
+no session picks or types a record. One `unknown` or `refused` line, with nothing written, when a collection has no list,
 a chain did not end, a count differs, a doc is `tooLarge`, a list is of another page or ran with `asLevel` or a filter,
-only an agent listed, --account is not the label of the listed page's link, or the set's first list is older than the
-last commit on the copy folder and that commit did not use this set. The commit names its set in a `Page-set:` line.
+only an agent listed, --account is not the label of the listed page's link (a link with no label takes any), the set's
+first list is older than a write to the page by this session or an agent of it, or than an agent's list of the page, or it
+is older than the last commit on the copy folder and that commit did not use this set. The commit names its set in a
+`Page-set:` line.
 With no --account it prints the label of the listed page's link.
 
 The folder form, `--fetched DIR` in place of `--from-session`, is refused when this session's transcript can be read.
@@ -160,8 +162,8 @@ branch in its own worktree, and needs no git. It also prints `unknown` when lint
 record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
-calls, one of them a fetch from origin. A --from-session export reads the transcript once from its end, and adds 3 git
-starts (and up to 2 `git show` where the checkout has no extras file). An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
+calls, one of them a fetch from origin. A --from-session export reads the transcript once from its end and each agent
+transcript once, and adds 3 git starts (and up to 2 `git show` where the checkout has no extras file). An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
 find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
 verdict. --all runs the check and that find per artifact,
 with one fetch for the run, and commits once. No timer.
@@ -1400,7 +1402,7 @@ def main(argv):
     ap = argparse.ArgumentParser(description="Copy the waiting page's database into the repo, or build batches back from it.")
     ap.add_argument("--fetched", help="the folder `ArtifactData list` saved, one folder per collection")
     ap.add_argument("--from-session", action="store_true",
-                    help="with --out: export the newest whole set of db_list results in this session's transcript")
+                    help="with --out: export the newest db_list chain of each collection in this session's transcript")
     ap.add_argument("--out", help="the waiting-data folder to copy into")
     ap.add_argument("--page", help="the fetched page.html, for its designData block")
     ap.add_argument("--allow-empty", action="append", default=[], metavar="COLLECTION",
@@ -1471,7 +1473,7 @@ def main(argv):
             if args.from_session:
                 found, note = session_set(args.out)
                 docs = found.docs
-                if args.account is not None and args.account not in found.accounts:
+                if args.account is not None and any(found.accounts) and args.account not in found.accounts:
                     raise Stop("refused - --account %s is not the label of the listed page's link (%s)"
                                % (args.account, ", ".join(found.accounts)), REFUSED)
                 if args.account is None and any(found.accounts):
