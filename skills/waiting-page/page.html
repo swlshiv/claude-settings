@@ -2912,8 +2912,10 @@ const typedSince = (now, sent) => { const cur = String(now || "").trim(), was = 
 // the row typed it: one typed on the card stays there. An Undo under way puts its own drafts back first.
 const rowNote = (() => { try { return JSON.parse(localStorage.getItem("waiting.rowNote") || "{}"); } catch (e) { return {}; } })();
 const setRowNote = (id, note) => { if (note) rowNote[id] = note; else delete rowNote[id]; try { localStorage.setItem("waiting.rowNote", JSON.stringify(rowNote)); } catch (e) {} };
+// A route is sure once the feeds are read and no write or Undo is under way.
+function routeSure() { return !!(feed.items && feed.answers && feed.receipts) && !holdingForMeta() && !state.sending && !state.sentPanels.some((p) => p.busy); }
 function carryWords() {
-  if (!(feed.items && feed.answers && feed.receipts) || holdingForMeta() || state.sending || state.sentPanels.some((p) => p.busy)) return false;
+  if (!routeSure()) return false;
   let carried = false;
   state.items.forEach((it) => {
     if (state.adding[it.id]) return;
@@ -3800,8 +3802,8 @@ function replyRows() {
   const items = holdingForMeta() ? [] : state.items.filter(replyOf).map((it) => ({ key: "i-" + it.id, coll: "items", id: it.id, it, unread: !isRead(it), at: Date.parse(it.replied) || 0 }));
   const asks = askKnown() ? askThreads().flatMap((t) => { const l = askLatest(t); return l ? [{ key: "a-" + t.id, coll: "asks", id: t.id, t, l, unread: askUnread(t, l), at: Date.parse(l.answered) || 0 }] : []; }) : [];
   const all = [...items, ...asks];
-  // A key with no words left is dropped, only once the route is sure: the feeds are read and no write is under way.
-  if (feed.items && feed.answers && feed.receipts && !holdingForMeta() && !askState.busy)
+  // A key with no words left is dropped, only once the route is sure, so words that wait to move keep their mark.
+  if (routeSure() && !askState.busy)
     all.forEach((r) => { if (rowTyped[r.key] && !(r.it && state.adding[r.it.id]) && !unsentWords(r)) setRowTyped(r.key, false); });
   return all.filter((r) => r.unread || strip.kept[r.key] || unsentWords(r)).sort((a, b) => b.at - a.at);
 }
