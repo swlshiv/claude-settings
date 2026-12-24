@@ -20,6 +20,8 @@ STE018 (a gendered pronoun) is deleted outright. STE006 (a semicolon) is prose-o
 - STE020 (label length) and STE021 (bad UI escape) are dropped (owner, 2026-10-22 10:10 CDT). The
   icon-and-label rule and design review carry label length. A UI escape is `ste-disable-line CODE: reason`
   or `ste-disable-next-line CODE: reason` in a comment. Any other escape suppresses nothing.
+- The lint reads Markdown, and screen text: `.tsx`, `.jsx`, `.html`, `.vue`, `.astro`, Swift string literals of two or more words, and `.strings` and `.xcstrings` values. It does not read text that `.js` or `.ts` code builds, text in braces, or the front matter of an `.astro` file. A Swift log call and a `systemImage`, `comment`, `tableName` or `format` argument are not screen text.
+- Screen text skips STE008, STE009 and STE015, and the "not un…" pattern of STE013. Markdown keeps them.
 - Six codes are advisory and never refuse: STE003 (nominalization), STE007 (Latin abbreviation), STE008
   (contraction), STE009 (phrasal verb), STE015 (condition order) and STE017 (omitted "that").
 - Autofix covers STE011 only, and only a fixed bloat phrase. A borderline STE011 row has no fix and still
