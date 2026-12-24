@@ -1,0 +1,12 @@
+{
+  "id": "cut-slow-queue-jobs",
+  "title": "Cut the waiting time in the merge queue",
+  "status": "doing",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T01:46:46-06:00",
+  "why": "Pull requests behind a red one wait until its slowest job ends.",
+  "note": "Lane: cloud session_01CTP6d4c6ZjfvXYJM8CnuNm, branch lane/cut-slow-queue-jobs. Card 1332 asks whether a red pull request leaves the queue at its first failed job.",
+  "source": "Mail 9ebd76a691a9 from the lane, 01:25 CST Dec 24."
+}
