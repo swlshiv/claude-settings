@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Decides which checks jobs and suites a run needs. Writes name=<bool> lines to $GITHUB_OUTPUT:
-#   per job: checks_guard (set when code and guard are both set, or directly by a path the checks-guard job installs from: actions/playwright-setup, .github/shoot), checks_windows checks_windows_merge checks_windows_rest checks_windows_sweep (the janitor sweep suites, set with checks_windows_rest, except for the waiting-page files that only a rest suite reads and the .py files whose one source of checks_windows_rest is the whole-tree case below) checks_macos shell_macos pointer_windows, and shoot (below)
+#   per job: checks_guard (set when code and guard are both set, or directly by a path the checks-guard job installs from: actions/playwright-setup, .github/shoot, or by a diff that closes a debt whose Retire at the base names the whole file hooks/test_guard.py, or whose closed debts cannot be read), checks_windowschecks_windows_merge checks_windows_rest checks_windows_sweep (the janitor sweep suites, set with checks_windows_rest, except for the waiting-page files that only a rest suite reads and the .py files whose one source of checks_windows_rest is the whole-tree case below) checks_macos shell_macos pointer_windows, and shoot (below)
 #   per suite: code (any non-docs file changed), mods (a path under mods/, or a .md path under skills/plain-english-map/: the mod tests and the
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
 #   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`; checks-install-checkout and -2 to -4 also read install_pr, below). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
@@ -438,6 +438,29 @@ checks_guard_rule() {
   case "$on" in *" code "*) case "$on" in *" guard "*) on="$on checks_guard " ;; esac ;; esac
 }
 checks_guard_rule
+# A diff that closes a debt also sets checks_guard when the debt's Retire at the base names the whole guard suite: the shards' pass is then
+# the Debt retire check's proof, in place of a serial run of the suite. closes() of lint/check_debt_retire.py says what a close is; the
+# rule that a rename with the same Retire is none is judge_close's. A failed read exits non-zero, so it sets the flag and shows its error.
+# An empty range has every flag on already, and SCOPE_FILES mode reads no diff.
+if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ]; then
+  python3 -I -c '
+import os, sys
+root, base = sys.argv[1:]
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(root, "lint"))
+import check_debt_retire as debts
+suite = "hooks/test_guard.py"
+got = debts.closes(".", base, "HEAD")
+if got:
+    debt, closed = got[:2]
+    for old, new in closed:
+        text = debts.retire_text(debts.records.show(".", base, old))
+        if new != old and debt(new) and text == debts.retire_text(debts.records.show(".", "HEAD", new)):
+            continue
+        if suite in debts.spans(text, {suite}):
+            sys.exit(1)
+' "$root" "$BASE_SHA" || on="$on checks_guard "
+fi
 # suites: the test suites this run runs, as a space-padded list (" a b "), or `all`. Each suite step of the split jobs reads it in its if:
 # (checks.yml: the term names the step's own suite). A push or a merge queue run with a proven base picks, and so does a draft pull request
 # (DRAFT=true, whose diff is BASE_SHA...HEAD): the selector (hooks/mutate_guard.py --lint-suites, found by this script's own path) lists the
