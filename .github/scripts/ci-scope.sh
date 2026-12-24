@@ -193,7 +193,7 @@ if [ -n "$files" ]; then
       # The alarm's own workflow: the checks job runs actions/ci-alarm/test_action.sh under `code`, and that suite reads this file.
       .github/workflows/full-run-alarm.yml) on="$on code " ;;
       # actions/touched-tests: its suite has Windows-only cases, run in checks-windows-rest-2.
-      actions/touched-tests/action.yml|actions/touched-tests/*.py) on="$on $R code " ;;
+      actions/touched-tests/action.yml|actions/touched-tests/*.py) on="$on $R $Z code " ;;
       # Linux `checks` job only: the lints and opt-in templates.
       actions/*|githooks/*|testing/*|lint/*|.github/dependabot.yml) on="$on code " ;;
       # Map skill .md files: its tests read them, so this arm turns on `mods` before the *.md arm.
