@@ -1,0 +1,12 @@
+{
+ "id": "own-delete-unlisted-worktree-folders-now",
+ "at": "2026-12-24T01:18:07-06:00",
+ "title": "Delete the 19 unlisted worktree folders with no copy",
+ "ruling": "Owner, saved on the waiting page at 01:18 CST Dec 24, card 1329, pick b: the lane deletes the 19 worktree folders that git no longer lists, with no copy first.",
+ "quote": "Saved on the waiting page: 1329 b",
+ "source": "Page answer answers/unlisted-worktree-folders-what-to-do.",
+ "relayed": false,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "unlisted-worktree-folders-cleanup"
+}
