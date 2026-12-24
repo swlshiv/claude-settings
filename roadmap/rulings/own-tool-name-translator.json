@@ -1,0 +1,11 @@
+{
+ "id": "own-tool-name-translator",
+ "at": "2026-12-24T16:50:00-06:00",
+ "title": "Checks read one translated form, not exact tool names",
+ "ruling": "Owner, 16:50 CST Dec 24, typed in triage's chat: approved that every page tool call is turned into one plain 'write this document' form by one translator, and that checks read only that. He starts a session for it and later widens it to translator helpers for other tool families.",
+ "quote": "perfect, apprvoed, frankly give me the prompt and ill spawn a sesison to solve this and then expand its scope after it solves it to have all kinds of \"derived translator\" helppers in a sense",
+ "source": "triage chat",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "tool-name-translator"
+}
