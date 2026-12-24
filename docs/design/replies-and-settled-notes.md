@@ -142,8 +142,10 @@ chat) as the brief quotes them; today's page read from `page.html` and the live 
 19. Empty (`#s=empty`). Nothing waits, nothing unread, nothing settled: no strip and no Answered.
     One sentence, "All is well. Nothing waits on you.", and one control, the Ask button. The Ask
     area says "No ask is open." Pick: keep.
-20. Read failed (`#s=unknown`). When the replies read fails, the strip does not vanish: it says
-    "Replies could not be read" in the due colour, with Try again. Unknown is not empty. Pick: keep.
+20. Read failed (`#s=unknown`). When a read of the store fails, one strip in the due colour says
+    "Part of this page could not be read", with one sentence per part and Try again. With the questions
+    unread it says only that they are missing. Unknown is not empty. Pick: keep. The mockup still draws
+    the words of the replies read alone.
 
 ## Critique pass
 

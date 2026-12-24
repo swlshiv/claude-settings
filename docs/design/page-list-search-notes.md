@@ -12,7 +12,7 @@ No item needs an owner grant. Each pick below is the designer's.
 
 - Pick: in the overview card at every size, under the progress and above the tiers. It is one element with one parent, so no resize or turn of the phone moves it.
 - Under 961 px the card is above the filters and the cards, so the box is there too. The count sits beside it where there is room, and under it at 390.
-- The look is the Status tab's: the word "Find", then the field, 44 px tall, with 16 px text. The hint is "Number or words".
+- The look is the Status tab's: the word "Find", then the field, 44 px tall, with 16 px text. The hint is "No. or words".
 - The box shows whenever the overview card shows. No count of questions hides it.
 - Gain: the box is where he pointed, and beside the rows it narrows. Loss: on a phone the card grows by one row. Item 3 takes one row back.
 

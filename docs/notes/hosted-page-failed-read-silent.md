@@ -1,0 +1,1 @@
+- hosted-page-failed-read-silent: the hosted page shows no strip for a failed read: `hostDb` in `skills/waiting-page/page.html` never calls a read's error callback, so a failed first read of `/state` says "Loading the items" with no end. Found in round 1 of #5604. Seen: 2026-12-23 x1
