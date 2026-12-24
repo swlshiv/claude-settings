@@ -1,0 +1,922 @@
+[
+ {
+  "id": "store-for-mail-and-page",
+  "verdict": "close",
+  "proof": "origin/main 76dc04e8519, docs/decisions/page-moves-off-claude-artifacts.md: line 5 (Cloudflare Worker hosts the page, ruled Dec 10), line 29 (page data stays as files in git, answers go to the mailbox), line 26 area (Neon and Render surveyed and not taken). skills/waiting-page/host/wrangler.toml has no database binding.",
+  "plain_reply": "Yes, it is decided, and you remember it right: free Cloudflare serves the page, and git holds the page data and mail. No database is planned, so Neon and Render are out; the new page is built but not yet deployed.",
+  "owner_ruling": ""
+ },
+ {
+  "id": "note-step-line-meaning",
+  "verdict": "close",
+  "proof": "Saved answer on card 1185 (waiting/answers/note-step-line-meaning.json): the line is reference material, and whether the note is closed or still relevant is not set by it. That matches option b, a label only. Its home is step notes-expiry-has-an-actor, which should record it.",
+  "plain_reply": "Agreed: the line is only a pointer saying which step the note relates to, and closing that step deletes nothing. Two tags are not worth it, because writers would have two forms to keep right and someone still has to read the note to know if it is done.",
+  "owner_ruling": "A note's Step line is reference only: it says which step the note relates to, and closing that step does not close or delete the note."
+ },
+ {
+  "id": "plain-diff-shows-untracked-files",
+  "verdict": "replace",
+  "proof": "origin/main mods/plain-diff/README.md, 'What it shows': new files that git does not track yet are not shown. No 'untracked' handling in mods/plain-diff/hooks, and no change to the mod since Dec 12 (cd054885530).",
+  "plain_reply": "This is still true today, so here it is as a short question.",
+  "new_card": {
+   "title": "Should the changes pane also show brand-new files?",
+   "short": "New files in changes pane",
+   "context": "Goal: See everything Claude changed.\nProblem (risk): Showing new files means a small model reads them, and the secret check misses some kinds of secret.\nBased on (notes): The pane leaves out brand-new files that are not yet added to git, and shows no sign of that.\nDeparts from: main \u2014 the pane lists only files git already follows; your pick can add new files or a count of them.\nWaiting on: The change is not started; a session builds it after your pick.",
+   "multi": false,
+   "options": [
+    {
+     "id": "show-new-files",
+     "key": "a",
+     "label": "Show new files",
+     "how": "New files appear with their contents, after the same secret check used now.",
+     "gain": "You see what Claude created.",
+     "lose": "More text goes to the small model, including any secret the check misses."
+    },
+    {
+     "id": "count-new-files",
+     "key": "b",
+     "label": "Only say how many",
+     "how": "The pane adds one line saying how many new files are not shown.",
+     "gain": "The list no longer looks complete when it is not.",
+     "lose": "You still do not see what is in the new files."
+    },
+    {
+     "id": "leave-pane",
+     "key": "c",
+     "label": "Leave it",
+     "how": "The pane is not changed.",
+     "gain": "No work and no added risk.",
+     "lose": "A new file can go unnoticed."
+    }
+   ],
+   "recommended": "a",
+   "why": "Seeing what was created is the point of the pane."
+  }
+ },
+ {
+  "id": "device-key-home-screen",
+  "verdict": "close",
+  "proof": "origin/main docs/decisions/page-moves-off-claude-artifacts.md line 27 (a scanned code reaches Safari, not the Home Screen app) and line 176 (hand steps: paste, then Add to Home Screen). The page is not deployed, and line 113 says it has no screen to store the key yet. Adding to the Home Screen first works whether or not storage is shared, so no owner pick is needed. Triage should file that order on step page-moves-off-artifacts; line 176 still has the old order.",
+  "plain_reply": "There is nothing for you to pick. The setup steps should have you add the page to the Home Screen first and paste the key inside it, which works either way; you will see that when the page is ready to set up.",
+  "owner_ruling": ""
+ },
+ {
+  "id": "critical-memory-running-helper",
+  "verdict": "replace",
+  "proof": "origin/main hooks/guard_load_brake.py: load_full counts critical memory pressure as full on one reading, and LOAD_LANE_FULL_REASON tells the helper to commit, then stop. docs/decisions/machine-load-brake.md Full bullet (your Dec 21 ruling) and last-commit bullet (Dec 23). Step memory-spike-stops-helpers is still todo.",
+  "plain_reply": "Still open. A helper can now save its changed files before it stops, but one brief spike still ends its job.",
+  "new_card": {
+   "title": "Should a brief memory spike still stop a working helper?",
+   "short": "Memory spike stops helpers",
+   "context": "Goal: Keep the Mac usable without losing helpers' work to a brief memory spike.\nProblem (rule): You ruled that critical memory counts as full, so changing how a helper is stopped needs your word.\nBased on (notes): A two-second spike stopped two helpers, and their proofs were lost.\nBased on (notes): A helper may now save its changed files before it stops.\nDeparts from: main \u2014 a running helper is told to stop at the first critical reading; a or c would let it carry on.\nWaiting on: The fix is not started; the session that owns the memory limit builds your pick.",
+   "multi": false,
+   "options": [
+    {
+     "id": "retry",
+     "key": "a",
+     "label": "Retry, stop after three",
+     "how": "The action is refused, the helper tries again, and it stops after three refusals.",
+     "gain": "A brief spike costs a retry instead of the whole job.",
+     "lose": "The helper has to obey the message, so the stop is not forced."
+    },
+    {
+     "id": "instant",
+     "key": "b",
+     "label": "Stop at once",
+     "how": "The helper saves its changed files and stops at the first critical reading.",
+     "gain": "Memory is freed as soon as possible.",
+     "lose": "A brief spike still ends long jobs."
+    },
+    {
+     "id": "starts",
+     "key": "c",
+     "label": "Only block new helpers",
+     "how": "No new helper starts, and running helpers are never stopped for memory.",
+     "gain": "No running job is lost to memory.",
+     "lose": "Nothing frees memory if it stays critical."
+    }
+   ],
+   "recommended": "a",
+   "why": "It survives a brief spike and still stops helpers if memory stays critical."
+  }
+ },
+ {
+  "id": "worker-hand-acts",
+  "verdict": "replace",
+  "proof": "origin/main 76dc04e: docs/decisions/page-moves-off-claude-artifacts.md says no deploy is granted and lists his hand acts; skills/waiting-page/host/wrangler.toml says the page's GitHub App does not exist yet; ruling own-1098-b-no-deploy-grant-yet on origin/roadmap.",
+  "plain_reply": "No, you do not have to do anything now. These setup steps matter only if you want the new page live, so the new card asks just that.",
+  "new_card": {
+   "title": "Do you want to start setting up the new waiting page now?",
+   "short": "Set up new page now?",
+   "context": "Goal: your waiting page moves off Claude artifacts, so switching accounts stops breaking it.\nProblem (goal): it cannot go live until you make its keys yourself, which no session may hold.\nBased on (notes): much of the new page is built, but it is not live and you have not approved putting it live.\nBased on (notes): your Cloudflare login is done; the page's GitHub app and device key are not set up, as far as the records show.\nDeparts from: the new page is built only in the code \u2014 a yes starts your setup steps, toward putting it live.\nWaiting on: going live; you decide, then a session walks you through it.",
+   "options": [
+    {
+     "id": "start-setup",
+     "key": "a",
+     "label": "Yes, walk me through it",
+     "how": "A session gives you one step at a time, and putting the page live still needs your yes.",
+     "gain": "The move off artifacts can finish.",
+     "lose": "It takes some of your time at the computer and on your phone."
+    },
+    {
+     "id": "not-yet",
+     "key": "b",
+     "label": "Not yet",
+     "how": "The setup is dropped from your page until you ask for it.",
+     "gain": "One less thing waiting on you.",
+     "lose": "The page stays on Claude artifacts, with the account-switch breakage."
+    }
+   ],
+   "recommended": "a",
+   "why": "You said you lean strongly toward having the new page, and going live depends on these steps."
+  }
+ },
+ {
+  "id": "create-hook-api-key",
+  "verdict": "replace",
+  "proof": "origin/main hooks/decision_watch.py reads HOOK_API_KEY or the hook-api-key file, then falls back to the older token; docs/decisions/reply-judge-samples-never-refuses.md says a cloud login is unmeasured; the card's replies say the Mac key answered a live check Dec 17.",
+  "plain_reply": "Noted, the Mac side is done. The only thing left is whether you also want a key on Windows and in cloud sessions.",
+  "new_card": {
+   "title": "Is the key on your Mac enough for the automatic checks?",
+   "short": "Key beyond the Mac?",
+   "context": "Goal: the automatic checks run on an API key whose spending you limit.\nProblem (money): adding the key elsewhere spends on your account from more places, and only you can paste it.\nBased on (notes): the Mac has a working key; no record shows one on your Windows PC or in cloud sessions.\nBased on (notes): without a key the checks fall back to an older login, and the cloud key route is untested.\nDeparts from: only the Mac is known to use your key \u2014 options b and c add it on other machines.\nWaiting on: nothing is stopped; you decide.",
+   "options": [
+    {
+     "id": "mac-only",
+     "key": "a",
+     "label": "Mac is enough",
+     "how": "No other key is set up.",
+     "gain": "You have nothing more to do.",
+     "lose": "Windows and cloud checks may bill an older login or fail."
+    },
+    {
+     "id": "add-windows",
+     "key": "b",
+     "label": "Add Windows too",
+     "how": "You paste one command on the Windows PC with your key.",
+     "gain": "Checks on Windows use the spending limit you set.",
+     "lose": "One more machine holds your secret key."
+    },
+    {
+     "id": "add-windows-cloud",
+     "key": "c",
+     "label": "Add Windows and cloud",
+     "how": "You also add the key to your cloud settings, and a session tests that it works.",
+     "gain": "Every place you work uses the same spending limit.",
+     "lose": "The cloud route may not work, and it takes more of your time."
+    }
+   ],
+   "recommended": "a",
+   "why": "Nothing is stopped today, and you said cloud is an afterthought."
+  }
+ },
+ {
+  "id": "report-claim-check-ship",
+  "verdict": "replace",
+  "proof": "origin/main docs/decisions/reply-judge-samples-never-refuses.md: the background judge notes unbacked claims and never refuses; lint/report_guard.py has no cause-sentence refusal; step report-claim-from-unchecked-premise records the block as unbuilt and his Dec 11 words that it may be stale; ruling own-1038-b-claim-check-refuses.",
+  "plain_reply": "Your old pick to block these claims was never built, and a background checker now notes some of them. The new card asks only whether you still want the block.",
+  "new_card": {
+   "title": "Do you still want replies with unchecked claims blocked?",
+   "short": "Block unchecked claims?",
+   "context": "Goal: a reply to you does not state a never-checked cause as fact.\nProblem (rule): you once picked a block, and only you can drop or confirm it.\nBased on (notes): a Dec 7 sample found that only 2 of 15 word matches were real problems.\nBased on (notes): a background checker now reads replies and can note an unbacked claim, without blocking it.\nDeparts from: the checker on main notes claims after the reply \u2014 option b adds a block, and option a drops your earlier pick.\nWaiting on: nothing is stopped; you decide.",
+   "options": [
+    {
+     "id": "drop-block",
+     "key": "a",
+     "label": "Drop the block",
+     "how": "No block is built, and the background note is the only check.",
+     "gain": "No reply is held up by a false match.",
+     "lose": "Some unchecked claims will still reach you as fact."
+    },
+    {
+     "id": "build-narrow-block",
+     "key": "b",
+     "label": "Block, skipping known false matches",
+     "how": "A reply naming a cause without saying how it was checked is refused, except known harmless lines.",
+     "gain": "More unchecked claims are stopped before they stand.",
+     "lose": "In a small sample, most of the remaining blocks were still false."
+    }
+   ],
+   "recommended": "a",
+   "why": "The block mostly misfired when measured, and a lighter check now exists."
+  }
+ },
+ {
+  "id": "report-after-work-stops",
+  "verdict": "replace",
+  "proof": "origin/main lint/report_guard.py header: any turn with a commit or push is refused unless it ends with the full report, with no exception for work still running; step report-guard-false-alarms-dec21 builds a different fix.",
+  "plain_reply": "This is still open: the guard still asks for the full report after every commit or push. The new card is a shorter version of the question.",
+  "new_card": {
+   "title": "Should the full report wait while work is still running?",
+   "short": "Report while running",
+   "context": "Goal: a full report reaches you when work stops, not in the middle of it.\nProblem (rule): you ruled that every turn that pushes ends with the report, so only you can relax it.\nBased on (notes): one session counted that most missing-report refusals in two weeks followed a very short reply; nobody rechecked it.\nDeparts from: the report is demanded after every commit or push \u2014 option a delays it while work runs, option b drops it for those.\nWaiting on: nothing is stopped; a session builds your pick.",
+   "options": [
+    {
+     "id": "wait",
+     "key": "a",
+     "label": "Wait while work runs",
+     "how": "A commit or push may get one line while a job runs; a merge or new pull request still reports.",
+     "gain": "Fewer mid-work reports, and the full one still comes.",
+     "lose": "The guard gets more complicated."
+    },
+    {
+     "id": "merge-only",
+     "key": "b",
+     "label": "Only after merge or new PR",
+     "how": "The guard asks for the report only after a merge or a new pull request.",
+     "gain": "The simplest guard.",
+     "lose": "A fix pushed to an open pull request gets no report."
+    },
+    {
+     "id": "keep",
+     "key": "c",
+     "label": "Leave it as is",
+     "how": "Every commit or push still needs the full report.",
+     "gain": "No report is ever missed.",
+     "lose": "You keep getting reports in the middle of work."
+    }
+   ],
+   "recommended": "a",
+   "why": "It cuts the mid-work reports without losing any report you are owed."
+  }
+ },
+ {
+  "id": "load-brake-spawned-sessions",
+  "verdict": "replace",
+  "proof": "origin/main docs/decisions/machine-load-brake.md (Lane sessions; Not covered for lane sessions) and hooks/guard_load_brake.py lane_session_hit: only agents and sessions confirmed as lanes are stopped; step load-brake-stops-spawned-sessions is unbuilt.",
+  "plain_reply": "This is still open and nothing is built. The new card is a shorter version of the question.",
+  "new_card": {
+   "title": "Should a full Mac also stop other sessions that a session started?",
+   "short": "Brake started sessions?",
+   "context": "Goal: a full Mac slows down on its own and stays recoverable.\nProblem (rule): stopping more sessions widens your earlier rule and can halt their work midway.\nBased on (notes): a full Mac already stops agents and confirmed worker sessions.\nBased on (notes): some sessions that another session started cannot be confirmed as workers, so they go on writing.\nDeparts from: only agents and confirmed workers are stopped \u2014 a yes also stops other started sessions, except standing roles such as coordinator.\nWaiting on: the change; a session builds it on a yes.",
+   "options": [
+    {
+     "id": "yes",
+     "key": "a",
+     "label": "Yes, stop them too",
+     "how": "On a full Mac, sessions started by a session cannot run commands or write files, standing roles excepted.",
+     "gain": "They stop adding load to a full Mac.",
+     "lose": "Their unfinished work waits until the Mac has room again."
+    },
+    {
+     "id": "no",
+     "key": "b",
+     "label": "No",
+     "how": "A full Mac stops only agents and confirmed workers.",
+     "gain": "No other session is halted midway.",
+     "lose": "Those sessions can keep filling a full Mac."
+    }
+   ],
+   "recommended": "a",
+   "why": "A full Mac that keeps filling up can take every session down."
+  }
+ },
+ {
+  "id": "ci-alarm-plan-sign-off",
+  "verdict": "replace",
+  "owner_ruling": "Part A of the alarm plan is signed off, and part B (how the coordinator hears) is still to be asked.",
+  "plain_reply": "Your sign-off on part A is on file. You asked to get part B later, so here it is as one short question.",
+  "proof": "origin/roadmap 'roadmap/rulings/own-1109-a-sign-part-a-hold-b.json': part B not ruled. origin/main .github/workflows/full-run-alarm.yml ('it opens or comments on one issue ... it wakes no session'). own-1096-c-wake-merger-plan-first.json. Read at main 76dc04e851.",
+  "new_card": {
+   "title": "Should a failed daily test run also send your coordinator a message?",
+   "short": "Failed daily run alert",
+   "context": "Goal: a failed test run on the main code gets seen by a session that can fix it.\nProblem (goal): a failed daily or hand-started run only opens a GitHub issue that wakes no session, so you need to say if that is enough.\nBased on (notes): you chose on Dec 11 that the coordinator is woken for these failures, and asked to decide how later.\nDeparts from: main only opens an issue for these failures \u2014 option a also sends the coordinator a message.\nWaiting on: the second half of the failure alarm; you answer, then a lane builds it.",
+   "options": [
+    {
+     "id": "mail-the-coordinator",
+     "key": "a",
+     "label": "Send a message too",
+     "how": "A failed run also sends the coordinator a message through the session mailbox.",
+     "gain": "The coordinator can hear of a failure without anyone checking GitHub.",
+     "lose": "You add one secret on GitHub so the test system can write to the mailbox."
+    },
+    {
+     "id": "issue-is-enough",
+     "key": "b",
+     "label": "The issue is enough",
+     "how": "A failed run opens the GitHub issue and sends no message.",
+     "gain": "There is nothing new to build and no new secret.",
+     "lose": "A failure can sit unseen until someone reads the issue."
+    }
+   ],
+   "recommended": "a",
+   "why": "It matches your Dec 11 choice that the coordinator is woken."
+  }
+ },
+ {
+  "id": "notes-expiry-who-acts",
+  "verdict": "replace",
+  "owner_ruling": "",
+  "plain_reply": "No, you do not need to set up a routine session: on Nov 10 you approved that Triage looks after the notes, though that work is not built yet. The one thing left for you is whether it may delete dead notes without asking.",
+  "proof": "origin/roadmap roadmap/rulings/r19.json (Triage owns debts and notes, 'approved'); step triage-owns-debts-notes is todo. origin/main docs/decisions/notes-sightings-expiry.md: 'Who deletes an expired note is not ruled here ... needs the owner's grant'. own-notes-tracked-not-solved.json.",
+  "new_card": {
+   "title": "May Triage delete dead notes without asking you each time?",
+   "short": "Deleting dead notes",
+   "context": "Goal: notes about problems that no longer exist get cleared out with little work from you.\nProblem (rule): deleting these records needs your yes, and no standing yes covers old notes.\nBased on (notes): you approved on Nov 10 that Triage looks after notes, so you need no new routine session.\nBased on (notes): on Dec 17 you said notes are for tracking, not all for solving.\nDeparts from: main needs a separate grant for each note sweep that deletes \u2014 option a gives Triage one lasting yes.\nWaiting on: nothing urgent; you answer, then Triage takes it on.",
+   "options": [
+    {
+     "id": "delete-proven-dead",
+     "key": "a",
+     "label": "Yes, delete proven dead notes",
+     "how": "Triage deletes a note only after checking that the problem it describes is gone.",
+     "gain": "The pile shrinks with no questions to you, and git keeps every deleted note.",
+     "lose": "A wrong check could drop a live note until someone restores it."
+    },
+    {
+     "id": "ask-before-delete",
+     "key": "b",
+     "label": "No, ask me first",
+     "how": "Triage lists the dead notes and asks you before it deletes any.",
+     "gain": "No note is deleted without your yes.",
+     "lose": "You get a delete question now and then."
+    }
+   ],
+   "recommended": "a",
+   "why": "Git keeps a copy, and this takes the least of your time."
+  }
+ },
+ {
+  "id": "plain-diff-secret-filter-misses",
+  "verdict": "close",
+  "owner_ruling": "",
+  "plain_reply": "Closed with no pick needed: your recorded rule already says no secret leaves your machine, hiding a file is the accepted failure, and a missed name gets added. The missing names still have to be built.",
+  "proof": "origin/main docs/decisions/plain-diff-mod-limits.md, The ruling: 'no secret leaves the machine', 'Rules are added per incident or measured miss', 'A hidden file is the chosen failure mode'. The misses are still open: mods/plain-diff/hooks/lib.mjs isSecretPath and SECRET_BODY; docs/debts/notes.md lines 184, 185, 189. Triage still needs to queue the build."
+ },
+ {
+  "id": "device-key-place",
+  "verdict": "keep",
+  "owner_ruling": "",
+  "plain_reply": "Still open: the phone page has no place to paste your key yet, and you have not picked where it goes.",
+  "proof": "origin/main docs/decisions/page-moves-off-claude-artifacts.md line 113 ('The page has no screen that stores it yet'); skills/waiting-page/page.html has no setItem for waiting.key; docs/design/page-device-key-notes.md matches the card's two options."
+ },
+ {
+  "id": "third-review-after-passed-second",
+  "verdict": "close",
+  "owner_ruling": "",
+  "plain_reply": "Closed because you already settled this on Dec 11: the whole change gets one more full review on the same pull request. The merge tool still needs that fix, which is not built.",
+  "proof": "origin/roadmap roadmap/rulings/own-1088-c-merge-tool-accepts-full-review.json ('Fix the tool to accept the full review in place'). origin/main docs/decisions/pr-review-record.md: a fresh full review is owed when the newest record holds a fix verifier that did not pass, and its 'next round' bullet covers only failed rounds. Open debt docs/debts/fresh-review-round2-pass-stuck.md (sighting PR 5512); the records' wording needs aligning in that build."
+ },
+ {
+  "id": "keep-going-refuse-unstarted",
+  "verdict": "close",
+  "proof": "origin/main 76dc04e8519: docs/decisions/reply-judge-samples-never-refuses.md:24 (\"A finding never refuses (owner ruling 2026-10-13 11:33 CDT)\"); docs/decisions/keep-going-check-one-concept.md (the judge wakes an idle session, never refuses, no second check; wake merged in PR 5479, check-in ask in PR 5528). origin/roadmap step keep-going-wake-review holds the review of the first ten wakes.",
+  "plain_reply": "Yes, there is a nudge: it reads each reply's next steps and can wake an idle session, and it never blocks, as you ruled on October 13. Its first ten wakes get checked by hand (about two in five flags were wrong on past replies), so there is nothing to pick now.",
+  "owner_ruling": ""
+ },
+ {
+  "id": "read-b-one-id-reader",
+  "verdict": "close",
+  "proof": "origin/main 76dc04e8519: hooks/question_form.py:3469 past_rulings and :3587 cited_rulings; hooks/guard_handoff.py:104 uses ruling_home.resolve_values (merged in PR 4943); docs/decisions/shared-savings-every-surface.md, Open item 1. Which code is the home is an internal, undoable pick (CLAUDE.md parallelism-keep-going). origin/roadmap step one-id-reader-home-pick stays as build work; it is not built.",
+  "plain_reply": "It is not a hook itself: it is a piece of code inside the question-check hook that gathers what you already decided, and the handoff check looks records up its own way. Both now read the roadmap branch too; merging them into one is a code choice a session can make, so you do not need to pick.",
+  "owner_ruling": ""
+ },
+ {
+  "id": "lose-lines-name-a-source",
+  "verdict": "replace",
+  "proof": "origin/main 76dc04e8519: hooks/question_form.py _effects_hit checks only that a gain and a loss exist; output-styles/shiv-stylisms.md:102 lets an unmeasured cost claim stand. origin/roadmap step option-cost-read-from-code is todo, not started; ruling own-1014-a-then-plan-b.",
+  "plain_reply": "Your worry is fair: a bare \"unmeasured\" would be an easy way out. The new question offers one choice that makes it show what was checked, and one that bans the word.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "How should we stop unchecked costs from reaching you in questions?",
+   "short": "Unchecked costs",
+   "context": "Goal: You never pick an option because of a cost nobody checked.\nProblem (rule): A stricter check narrows the writing rule that lets an unmeasured cost stand, so it needs your yes.\nBased on (notes): Today the question check asks only that each option has a gain and a loss, not where the loss came from.\nBased on (notes): On December 6 you approved a choice because of a cost that turned out to be wrong.\nDeparts from: main lets a loss stand with no source \u2014 each loss would have to show where it came from.\nWaiting on: the cost check, which is not built; a session builds it after your pick.",
+   "options": [
+    {
+     "id": "unmeasured-with-reason",
+     "key": "a",
+     "label": "Unmeasured only with a reason",
+     "how": "Each loss names its source, or says unmeasured plus what was checked and why that gave no answer.",
+     "gain": "A lazy unmeasured stands out, because it has to show what was checked.",
+     "lose": "Lines get longer, and the check cannot prove the stated search really happened."
+    },
+    {
+     "id": "no-unmeasured",
+     "key": "b",
+     "label": "Ban unmeasured",
+     "how": "Each loss must point to code or a dated measurement, with no other way through.",
+     "gain": "The word unmeasured cannot be used as an escape.",
+     "lose": "A cost nobody can measure yet may get a weak source stretched to fit."
+    },
+    {
+     "id": "today-line-only",
+     "key": "c",
+     "label": "No check on losses",
+     "how": "Only the line saying what happens today must point to the code, as you approved on December 6.",
+     "gain": "Less to build, and no question is refused over how its loss is worded.",
+     "lose": "A wrong, unchecked cost can still reach you."
+    }
+   ],
+   "recommended": "a",
+   "why": "It keeps an honest way to say nobody knows, while making the lazy use of it easy to see."
+  }
+ },
+ {
+  "id": "time-limits-margins-label",
+  "verdict": "close",
+  "proof": "origin/main 76dc04e8519: docs/decisions/outsider-fixed-numbers.md:37 (your Dec 5 words: \"just do whatever's generous\"); docs/decisions/time-limits-end-hangs-only.md:80-86 and open question C: keep the numbers as delegated, the label should read delegated as a code change. hooks/limits.json rows judge-margin-* still say owner_picked; the relabel is not built.",
+  "plain_reply": "You already settled this on December 5 when you told the session to do whatever is generous, so the numbers stay. Calling them \"delegated\" instead of your picks is a label fix a session can make; it is not done yet.",
+  "owner_ruling": ""
+ },
+ {
+  "id": "delete-token-weather-now",
+  "verdict": "close",
+  "proof": "The card's own premise: you said to delete the band only if it cannot be changed. origin/main 76dc04e8519: mods/token-weather/hooks/token-weather.mjs is our own copy, and mods/token-weather/SOURCE.md lists a local change already made to it. origin/roadmap ruling r41 (keep all mods).",
+  "plain_reply": "The band's code is ours and has been changed before, so your condition for deleting it is not met and it stays. If you want it to look different, say what you would change.",
+  "owner_ruling": ""
+ },
+ {
+  "id": "grants-merge-limits-open",
+  "verdict": "replace",
+  "proof": "origin/roadmap ruling own-gh-pr-merge-allow-line-kept (bare merge blocked in merge-tool repos is accepted); origin/main 76dc04e8519: hooks/guard.py:1993 refuses a red or pending merge as merge-checks, which hooks/guard.py never_lifted does not veto, so only a typed override lifts it; docs/decisions/ready-mcp-mark-guard.md (the ready refusal is ours, after PRs 3255 and 3472).",
+  "plain_reply": "The merge queue limit is just how the queue works, and the bare-merge one you already accepted on December 21. The ready-mark refusal is our own, added after two real mistakes, so only your casual-repo point is left to decide.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "In a throwaway repo, should your plain words be enough to skip checks?",
+   "short": "Skip checks by plain words",
+   "context": "Goal: You can merge quick throwaway work without fighting the checks.\nProblem (rule): Letting plain words merge past a failing check loosens a merge limit, which needs your word.\nBased on (notes): You said you sometimes tell sessions in casual repos to skip all checks.\nBased on (notes): Today a failing or unfinished check blocks the merge until you type the word override.\nDeparts from: main needs the typed word override \u2014 option b would accept your plain words in repos without the merge tool.\nWaiting on: nothing is stopped; a session acts only if you pick a change.",
+   "options": [
+    {
+     "id": "keep-typed-override",
+     "key": "a",
+     "label": "Keep typing override",
+     "how": "You begin your message with override when you want a merge to skip the checks.",
+     "gain": "One word from you, and casual talk is never mistaken for permission.",
+     "lose": "Telling a session to skip checks in your own words does nothing without that word."
+    },
+    {
+     "id": "accept-plain-words",
+     "key": "b",
+     "label": "Accept plain words in casual repos",
+     "how": "In a repo without the merge tool, your request to skip checks lets that merge through.",
+     "gain": "You talk normally in throwaway repos.",
+     "lose": "A guard has to guess your meaning, so it may merge failing work you did not intend."
+    }
+   ],
+   "recommended": "a",
+   "why": "Typing one word is cheap, and a guard that guesses at meaning can merge the wrong thing."
+  }
+ },
+ {
+  "id": "old-drafts-3286-3578",
+  "verdict": "close",
+  "proof": "origin/main 76dc04e docs/decisions/agent-model-cap.md holds the role table (builder sonnet medium, design-reviewer sonnet high, lane row medium by his Dec 21 20:00 ruling) and quotes his Dec 13 22:18 words 'builder sonnet medium, 600k'. Draft PR 3286 is open and last updated Dec 2; drafts 3316 and 3339 are stacked on it. PR 3578 closed Dec 21.",
+  "plain_reply": "Yes, the final table has landed: it lists the model and effort for each agent, and you set the builder to Sonnet at medium on Dec 13. The old draft predates that, so there is nothing for you to decide; it is leftover cleanup for triage (save a copy, then close it and sort out the two drafts built on it).",
+  "owner_ruling": ""
+ },
+ {
+  "id": "test-record-slowest-job-wording",
+  "verdict": "close",
+  "proof": "origin/main 76dc04e docs/decisions/test-strategy-reset.md:30 still says 'nears its time cap'. docs/decisions/hang-stop.md records his Dec 13 23:30 ruling that removed all time caps. .claude/CLAUDE.md:46 is his Dec 24 'Drop dead words' grant. skills/ci-hygiene/SKILL.md step 15 says 'Split the slowest job for wall time'.",
+  "plain_reply": "Agreed, and you do not need to pick words: you removed all time caps on Dec 13, so that line is dead and can be fixed without asking you. The wording to use is 'split a check job only when that measurably shortens your wait', and the setup guide's 'slowest job' line should be changed to match.",
+  "owner_ruling": "Neither 'near its time limit' nor 'slowest' is the right wording for when to split a check job."
+ },
+ {
+  "id": "plain-diff-check-on-your-mac",
+  "verdict": "close",
+  "proof": "origin/main 76dc04e docs/debts/notes.md:182-183 holds the two gaps (4 MiB limit unconfirmed, desktop pane untested) as old note lines. The global CLAUDE.md findings rule says a note becomes a debt only after a real incident. No step or later commit on the pane asks for this check.",
+  "plain_reply": "Nothing is needed from you. The two untested points about the diff pane stay as notes, and get fixed if the pane ever breaks in real use.",
+  "owner_ruling": ""
+ },
+ {
+  "id": "comment-only-check-red-run",
+  "verdict": "close",
+  "proof": "origin/roadmap waiting/answers/red-run-none-line-passes.json: his pick c, 'A none line passes only for a comment-only change to the check'. origin/main 76dc04e lint/check_red_run.py:94 does that. Nothing is stopped, and the lane's own lean was to keep the line.",
+  "plain_reply": "Closed with no change: a comment-only edit still writes the one short line, which fits your Dec 11 pick. It costs you nothing and nothing waits on it.",
+  "owner_ruling": ""
+ },
+ {
+  "id": "strict-ui-text-grade",
+  "verdict": "replace",
+  "proof": "PR 5737 (open draft, head 0f5c045) builds the web and Swift screen text checker and says it waits for his pick on this item. origin/main 76dc04e lint/compliance_probes.py:1426 still gives the 'known gap, no UI linter' row, and skills/compliance-check/SKILL.md:142 says 'Do not build a UI linter'.",
+  "plain_reply": "The shared screen checker you asked for, Swift included, is now written but not merged. The one thing left is whether its errors should fail the strict check, so I asked that as a fresh short question.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "Should wording errors on your app screens fail the strict check?",
+   "short": "Screen text errors",
+   "context": "Goal: Your app repos pass the strict check with screen text that has really been read.\nProblem (rule): Current guidance says not to build a screen text checker, so turning one on needs your word.\nBased on (notes): A checker for web and Swift screen text is written but not yet merged.\nBased on (notes): It cannot read some text, such as text that JavaScript code builds.\nDeparts from: main marks screen text only as a known gap \u2014 a shared checker reads it and grades it.\nWaiting on: the strict pass of your app repos; the compliance session acts on your pick.",
+   "multi": false,
+   "options": [
+    {
+     "id": "block",
+     "key": "a",
+     "label": "Yes, errors fail",
+     "how": "A repo passes only after the wording errors on its screens are fixed.",
+     "gain": "Padded and confusing screen text gets fixed instead of piling up.",
+     "lose": "Each app repo may have fixes to make before it can pass."
+    },
+    {
+     "id": "report",
+     "key": "b",
+     "label": "No, only list them",
+     "how": "The check lists the wording errors, and the repo can still pass.",
+     "gain": "App repos are not held up by wording fixes.",
+     "lose": "Listed errors may never get fixed."
+    }
+   ],
+   "recommended": "a",
+   "why": "A check that only lists errors is easy to ignore."
+  }
+ },
+ {
+  "id": "github-app-scope",
+  "verdict": "close",
+  "owner_ruling": "",
+  "proof": "The app settings on this Mac, ~/.config/claude-gh-apps/{claude-settings,degen,shared}/app.json (shared lists all repos) and ~/.config/claude-merge-app/app.json; origin/main docs/decisions/gh-api-budget.md, 'The gh shim' (read-only Apps); skills/waiting-page/host/wrangler.toml (the page's own App does not exist yet); page-moves-off-claude-artifacts.md, Q2 and slice 4 (private repos come later, with a grant per repo).",
+  "plain_reply": "Yes, mostly: you already have read-only apps for claude-settings, for degen, a shared one set up for all your repos, and one for merging, so there is nothing to decide today. The new page's own app, which writes your answers to the mailbox, is not made yet, and whether the page borrows the shared one comes up when a private repo moves onto it."
+ },
+ {
+  "id": "time-limits-rows-no-basis",
+  "verdict": "close",
+  "owner_ruling": "There are no named exceptions except the ones he explicitly put on record; every other hand-set number that limits a run is removed.",
+  "proof": "origin/main docs/decisions/outsider-fixed-numbers.md, The ruling (Dec 11: banned unless a named exception cites why; Dec 13 11:15: 'no we're not grandfathering in every static number'); roadmap step fixed-number-limits-census (displayed numbers are not covered; no live lane does the removal). His saved note: 'no named exceptions except the ones i explicitly on record said are named exceptions ?'",
+  "plain_reply": "Yes: a number with no approval from you on record is not an exception, so it goes; numbers set by outside services and numbers that are only displayed are not affected. The removal work has no one assigned yet, so triage should ask the Coordinator to assign it."
+ },
+ {
+  "id": "page-retire-checks-at-cutover",
+  "verdict": "replace",
+  "proof": "origin/main docs/decisions/page-moves-off-claude-artifacts.md, 'Parts: kept, replaced, retired' and Q4: every check stays live until the switch, and each retirement needs his word; ruling own-1164-a in the same record (every page write reaches git). Nothing is deployed yet.",
+  "plain_reply": "This is still yours to decide, so here it is again, shorter.",
+  "new_card": {
+   "title": "When the page moves, remove the old page's checks right away?",
+   "short": "Old page checks",
+   "context": "Goal: No leftover checks once your page no longer lives on Claude.\nProblem (rule): You approved some of these checks yourself, so removing them needs your word.\nBased on (notes): On the new page every change is saved to git directly, so there is no separate save step to check.\nBased on (notes): After the move nobody publishes the old Claude page.\nDeparts from: main checks that page changes are saved, blocks publishing an old page and watches page comments \u2014 all three are removed at the move.\nWaiting on: the switch to the new page, which is not due yet; you answer next.",
+   "multi": false,
+   "options": [
+    {
+     "id": "remove-at-move",
+     "key": "a",
+     "label": "Remove them at the move",
+     "how": "All three are deleted on the day the new page takes over.",
+     "gain": "Nothing is left to look after on a page nobody uses.",
+     "lose": "Going back to the old page would mean rebuilding them."
+    },
+    {
+     "id": "keep-until-proven",
+     "key": "b",
+     "label": "Keep them until the new page proves itself",
+     "how": "All three remain for a while after the move and are deleted later.",
+     "gain": "Going back to the old page is easy if the new one fails.",
+     "lose": "Unused checks linger, and someone has to remember to delete them."
+    }
+   ],
+   "recommended": "a",
+   "why": "After the move these checks would be watching a page nobody writes to."
+  }
+ },
+ {
+  "id": "rotate-gh-token",
+  "verdict": "close",
+  "owner_ruling": "",
+  "proof": "Roadmap step gh-token-out-of-process-arguments: 'Only after this is on stable: the owner replaces the token ... as a page task'; the fix sits unmerged on origin/gh-token-out-of-args (head 2c51737136e) and origin/main hooks/session_gh_login.py line 139 still writes the token line. Step rotate-gh-token-shivinate7 holds the task as blocked.",
+  "plain_reply": "Nothing for you to do yet: replacing the token is only worth it once the fix is released, and the fix still waits on your PowerShell answer. The exposed token stays usable until then; the task is kept on the roadmap and should come back to you when the fix is live."
+ },
+ {
+  "id": "stall-watch-reads-less",
+  "verdict": "replace",
+  "proof": "origin/main hooks/stall_watch.py, watch(): one process read a second, so not built; roadmap step stall-watch-starts-many-processes is in progress. The old card's figures do not add up (22 watchers at 0.098 CPU seconds each per second is about 2 cores, not 0.5), so the new card leaves that total out.",
+  "plain_reply": "This is still open, so here it is again in plainer words; I dropped the old processor total because it did not match its own measurements.",
+  "new_card": {
+   "title": "May the stuck-command checker look less often to save your Mac's power?",
+   "short": "Lighter checker",
+   "context": "Goal: A Mac that stays usable while many sessions run.\nProblem (goal): A lighter check saves processor time but may wrongly call a healthy command stuck a bit more often, so it needs your word.\nBased on (notes): Looking at only a command's own programs costs about a tenth of looking at every program.\nBased on (notes): Most watched programs, 94 of 106, were in the command's own group.\nDeparts from: main looks at every program about once a second \u2014 only the command's own every 3 seconds, and all every 30.\nWaiting on: the lighter check; the session working on it builds it after a yes.",
+   "multi": false,
+   "options": [
+    {
+     "id": "yes",
+     "key": "a",
+     "label": "Yes, check less",
+     "how": "It checks the command's own programs often, and everything less often and before reporting a problem.",
+     "gain": "The checkers use much less processor time, by estimate and not yet by test.",
+     "lose": "A healthy command may be called stuck a little more often."
+    },
+    {
+     "id": "no",
+     "key": "b",
+     "label": "No, leave it",
+     "how": "Every checker goes on looking at all programs about once a second.",
+     "gain": "There is no new risk of a false stuck report.",
+     "lose": "The checkers go on using processor time your sessions could use."
+    }
+   ],
+   "recommended": "a",
+   "why": "It cuts a steady load for a small risk, and a full check still runs before any stuck report."
+  }
+ },
+ {
+  "id": "start-fast-forward-or-drop",
+  "verdict": "replace",
+  "proof": "origin/main hooks/session_start.sh:840 only prints 'pull before you read it' for a behind default branch; settings.json:234 fast-forwards only the claude-settings copy's main. Branch origin/fast-forward-clean-start (e9484864e5e) is not merged, and step fast-forward-clean-start is still todo. Pin: docs/decisions/merge-reinstalls-from-main.md, ruling items 1 and 2.",
+  "plain_reply": "Your pin question: stable is the approved version on GitHub, and the pin is your computer's copy of it that sessions run their rules from. The separate copy keeps half-done work in a working folder from becoming your live rules.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "Should a session update its own old folder when it starts?",
+   "short": "Update folders at start",
+   "context": "Goal: A session never works from old files without knowing it.\nProblem (rule): You asked for this update once, so only you can drop it.\nBased on (notes): Today a session is only warned when the main line in its folder is behind.\nBased on (notes): The automatic update was built but never merged.\nDeparts from: main \u2014 a behind folder gets a warning \u2014 option b updates a clean folder by itself at start.\nWaiting on: nothing is stopped; triage acts next on your pick.",
+   "options": [
+    {
+     "id": "warn-only",
+     "key": "a",
+     "label": "Just warn, and drop the old request",
+     "how": "The unmerged work is archived and the warning stays the only step.",
+     "gain": "Starting a session never changes files in your folders.",
+     "lose": "An old folder stays old until someone updates it."
+    },
+    {
+     "id": "update-clean",
+     "key": "b",
+     "label": "Update clean folders at start",
+     "how": "The work is rebuilt to update only a session's own folder, and only with no unsaved changes.",
+     "gain": "Clean folders catch up on their own.",
+     "lose": "A folder shared with another session could change under it."
+    }
+   ],
+   "recommended": "a",
+   "why": "The warning already tells the session, without changing files another session may be using."
+  }
+ },
+ {
+  "id": "relay-guard-lane-start",
+  "verdict": "close",
+  "proof": "origin/main hooks/guard_relay_grant.py:42 says a lane start carrying a quoted grant line is not judged and an owner pick is pending. The messaging lane reported no made-up permission found (card notes, not rechecked).",
+  "plain_reply": "Yes, I closed it. Nothing gets built: your quoted words are still checked in messages but not when a new lane is started, and this comes back only if a made-up quote shows up.",
+  "owner_ruling": "Close the question; no quote check is added to lane starts for now."
+ },
+ {
+  "id": "ledger-unknown-rows-rerun",
+  "verdict": "replace",
+  "proof": "Rulings own-1028-c, 1029-a (tag files are the truth, no GitHub labels), 1030-a, 1031-c, 1032-a (one month back, then all, Windows runs it), 1033-a and 1034-a settle the design, so the old options are overtaken. The trial read of Dec 11 covered 3,431 PRs with no read errors (card reply in c1775bf7cd1). plans/pr-tags-month-plan.md says 'Run nothing before your approval'; I found no approval, and no pr-tags files exist on origin/roadmap.",
+  "plain_reply": "The old choices are mostly settled by your later tagging picks, and your trial run wrote nothing. What is left is your go to start tagging.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "Start tagging why last month's closed pull requests closed?",
+   "short": "Start pull request tagging",
+   "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging uses agent time, and you asked to approve the plan before it starts.\nBased on (notes): The plan tags closed pull requests since Nov 6, newest first, 100 at a time, into files only.\nBased on (notes): A cheap agent does the judging, a stronger one spot-checks it, and the total cost is unmeasured.\nBased on (notes): A trial read of all 3,431 pull requests ran with no read errors.\nDeparts from: main \u2014 many closed pull requests show no reason \u2014 option a records a reason for each in notes files.\nWaiting on: the tagging; a session on your Windows computer runs it after your go.",
+   "options": [
+    {
+     "id": "start-first-100",
+     "key": "a",
+     "label": "Start with the first 100",
+     "how": "The first set is tagged and checked, and its cost is reported before the second set.",
+     "gain": "You see real results and cost after one small set.",
+     "lose": "It uses agent time, and the cheap agent's tags can be wrong."
+    },
+    {
+     "id": "drop-tagging",
+     "key": "b",
+     "label": "Do not tag old pull requests",
+     "how": "The plan is shelved and no old pull request is tagged.",
+     "gain": "No usage is spent on old work.",
+     "lose": "Lost work in old closed pull requests stays hidden."
+    }
+   ],
+   "recommended": "a",
+   "why": "You asked for this, and the first small set shows the cost before more is spent."
+  }
+ },
+ {
+  "id": "tagged-note-expiry",
+  "verdict": "close",
+  "proof": "origin/main docs/decisions/notes-sightings-expiry.md: a repeat sighting refreshes the date, two sightings make a debt, old notes are only listed, and nothing is deleted. Rulings own-notes-tracked-not-solved and own-undated-notes-tracked (Dec 17) agree that notes are tracked, not deleted.",
+  "plain_reply": "This already works and needs nothing from you: seeing a note again restarts its 30 days, and an old note is only listed, never deleted. A note seen twice still becomes a debt.",
+  "owner_ruling": ""
+ },
+ {
+  "id": "cloud-setup-installs-plugins",
+  "verdict": "close",
+  "proof": "Ruling own-cloud-parity-both-at-once (00:09 CST Dec 23, after this card was added): cloud up to parity, fix known gaps at once. The plugin gap is recorded at origin/main docs/debts/notes.md:711 (frontend-design-cloud-missing). Step cloud-parity is doing and does not yet list it. An Oct 31 step note says the plugin was installed in one cloud container, so the gap needs a fresh check.",
+  "plain_reply": "Your go-ahead to bring cloud up to the level of your computer covers this, so there is nothing more to pick. Triage should hand it to the cloud session, which first checks whether the plugin is still missing.",
+  "owner_ruling": ""
+ },
+ {
+  "id": "grants-git-limits-open",
+  "verdict": "replace",
+  "proof": "origin/main CLAUDE.md rules shared-trees-no-destructive-git and shared-trees-no-machine-wide-kill; hooks/guard.py rule index 'shared-tree' (deny or ask) and 'machine-wide-kill' (deny). Card 1296's answer (own-grants-keep-two-limits, 15:11 CST Dec 24) covers a different pair, skipped git checks and blank pull request text. The exceptions are those in the card's Dec 24 reply to his note.",
+  "plain_reply": "Yes, the old card was too short: the written rules are one line each, but the code allows some exceptions. The new card says so, and keeping them means keeping them as the code works today.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "Keep the protections for unsaved work and running programs?",
+   "short": "Work and program limits",
+   "context": "Goal: Every limit on your sessions is one you have agreed to.\nProblem (rule): You have not yet said yes or no to these two limits.\nBased on (notes): A session is mostly blocked from throwing away unsaved work, except in places such as its own private folder.\nBased on (notes): A session may stop only programs it started itself, and your typed override can lift that in most cases.\nDeparts from: main \u2014 both limits block these acts today \u2014 option b loosens or tightens the one you name.\nWaiting on: the review of your limits; the session running that review acts next.",
+   "options": [
+    {
+     "id": "keep-both",
+     "key": "a",
+     "label": "Keep both as they work today",
+     "how": "Both limits and their exceptions stay as the code has them.",
+     "gain": "One session cannot easily wreck another session's work.",
+     "lose": "A session is now and then blocked from a harmless cleanup."
+    },
+    {
+     "id": "change-one",
+     "key": "b",
+     "label": "Change one",
+     "how": "You write in the note box which limit to change and how.",
+     "gain": "The limit fits what you actually want.",
+     "lose": "It takes another round with you and then a build."
+    }
+   ],
+   "recommended": "a",
+   "why": "Lost work is hard or impossible to get back, and your override already covers most stops."
+  }
+ },
+ {
+  "id": "unsent-notice-alarm",
+  "verdict": "replace",
+  "proof": "Main: skills/waiting-page/stale_pages.py prints answer-undelivered and notify-step-lane lines (PR 4495, merged 2026-12-07). origin/roadmap step return-path-p3 is still todo and waits on him. skills/roadmap/build.py unfiled() reads page items, but I found no send-record check in it. No incident of a missed message was checked.",
+  "plain_reply": "More context: your answer is passed to the session doing the work, and today only the page's own check notices if that never happened. The only choice is whether to add a second catch, and I still lean to not adding it.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "Add a second catch for an answer that never reaches the session doing the work?",
+   "short": "Second missed-answer catch",
+   "context": "Goal: every answer you save reaches the session doing the work.\nProblem (goal): only one check notices a missed answer, and only your word decides whether a second one is worth building.\nBased on (notes): when you answer, the page's writer passes it on and records that it did.\nBased on (notes): a check lists any answer with no such record, but it runs only when the writer wakes.\nBased on (notes): the second catch would make the roadmap update fail until the missed answer is passed on.\nDeparts from: main has one check for a missed answer \u2014 option b adds a failing roadmap update as a second one.\nWaiting on: nothing is stopped; it gets built only if you pick b.",
+   "options": [
+    {
+     "id": "one-check",
+     "key": "a",
+     "label": "One check is enough",
+     "how": "Keep relying on the check that runs when the page's writer wakes.",
+     "gain": "Nothing new to build or run.",
+     "lose": "If the writer never wakes, a missed answer stays hidden."
+    },
+    {
+     "id": "add-second",
+     "key": "b",
+     "label": "Add the second catch",
+     "how": "The roadmap update also fails when a saved answer was never passed on.",
+     "gain": "A missed answer shows up without waiting for the writer.",
+     "lose": "A failed roadmap update can block other sessions that are only filing their own work."
+    }
+   ],
+   "recommended": "a",
+   "why": "A check already covers the normal case, and a failing update can get in others' way."
+  }
+ },
+ {
+  "id": "docs-only-recheck-at-merge",
+  "verdict": "replace",
+  "proof": "origin/main 76dc04e8519: merge/merge.py --review-record and merge/merge_role.py standing_refusal call kind_misfits on the files; merge/merge_review_read.py review_state (line 94) owes a docs-only record 0 rounds with no file read. Decision review-log-hand-form refuses only hand-typed records the tool cannot read. Step docs-only-recheck-at-merge-pick is still todo.",
+  "plain_reply": "Partly: the gap is still in the code, but I found no recorded case, and the tool does check the files when it writes the mark itself. My pick is now to leave it.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "Is a rare gap in the \"docs only\" mark worth an extra check?",
+   "short": "Docs-only extra check",
+   "context": "Goal: a change that holds code never skips its review.\nProblem (risk): a \"docs only\" mark typed by hand on a code change would be believed, and only you decide whether to guard that.\nBased on (notes): the tool that normally writes the mark refuses it when the change holds anything besides documents.\nBased on (notes): the later list of reviewed changes trusts the mark without looking at the files.\nBased on (notes): no real case of this is recorded.\nDeparts from: main trusts a written mark in that list \u2014 option b makes the list check the files too.\nWaiting on: nothing is stopped; it gets built only if you pick b.",
+   "options": [
+    {
+     "id": "leave-it",
+     "key": "a",
+     "label": "Leave it",
+     "how": "Rely on the check made when the tool writes the mark.",
+     "gain": "Nothing new to build or slow down.",
+     "lose": "A hand-typed mark on a code change would count as reviewed."
+    },
+    {
+     "id": "check-files",
+     "key": "b",
+     "label": "Check the files again",
+     "how": "The reviewed list looks at the changed files before believing the mark.",
+     "gain": "A hand-typed mark can no longer skip a review there.",
+     "lose": "One more lookup for every change marked docs only."
+    }
+   ],
+   "recommended": "a",
+   "why": "It has not happened, and it takes someone going around the normal tool."
+  }
+ },
+ {
+  "id": "packaged-app-rule-wide",
+  "verdict": "replace",
+  "proof": "git grep on origin/main: the warning file is only cited by name in docs/debts/gh-login-shared-by-sessions.md and docs/debts/install-hkcu-msix-copy.md, not held as a rule. docs/decisions/install-sh-stays-off-windows.md:49 records a 2026-12-15 probe that HKCU Environment writes are not redirected. Card thread (Dec 7 reply) gives the Windows shape: apply only where the app is packaged, plus a check. The text of the later Dec 11 plan was not found in the repo. His Dec 6 conditional yes is quoted on the card as relayed; I found no ruling file for it.",
+  "plain_reply": "You said yes on Dec 6 on condition it was still accurate, and one of its warnings has since failed a test. The question left is whether to share the corrected version, and whether to add an automatic check with it.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "Share a corrected Windows app warning with every PC that has that kind of app?",
+   "short": "Windows app warning",
+   "context": "Goal: every Windows PC with the store-style Claude app avoids writing files where other programs cannot see them.\nProblem (rule): the warning lives on one PC, and sharing it as a rule for all of them needs your word.\nBased on (notes): you said yes on Dec 6 to sharing it, provided it was still accurate.\nBased on (notes): a Dec 15 test showed one of its warnings, about Windows settings writes, is wrong.\nBased on (notes): the Windows side suggested applying it only where Windows reports the app as this kind, with a check.\nDeparts from: main holds no such rule \u2014 options a and b add one for this kind of Windows PC.\nWaiting on: nothing is stopped; the Windows session acts after your pick.",
+   "options": [
+    {
+     "id": "share-text",
+     "key": "a",
+     "label": "Share the corrected warning",
+     "how": "Windows removes the wrong line and adds the rest as a shared written rule.",
+     "gain": "Every such PC gets the warning with little new to maintain.",
+     "lose": "A session can still ignore written text."
+    },
+    {
+     "id": "share-with-check",
+     "key": "b",
+     "label": "Share it with a check",
+     "how": "Windows shares the corrected rule and adds an automatic check for this kind of app.",
+     "gain": "The mistake gets caught even if a session misses the text.",
+     "lose": "One more check to build and keep working on Windows."
+    },
+    {
+     "id": "keep-local",
+     "key": "c",
+     "label": "Leave it on one PC",
+     "how": "The warning is not shared.",
+     "gain": "Nothing new to maintain.",
+     "lose": "Another such PC could repeat the Sep 30 mistake."
+    }
+   ],
+   "recommended": "a",
+   "why": "It honours your earlier yes while dropping the part that failed its test."
+  }
+ },
+ {
+  "id": "batch-label-rule",
+  "verdict": "replace",
+  "proof": "gh api repos/swlshiv/claude-settings/labels/batch returns 404. On origin/main, PR_BATCH_LABEL is only read (merge/merge_pr_ledger.py) and the one add_labels call is for type labels (merge/merge_audit_prs.py:25). docs/decisions/pr-ledger.md:66 says whether the rule stays is an open owner pick. Ruling own-eliminate-batch-runner (2026-12-22) retired the batch runner but did not rule on this label.",
+  "plain_reply": "On your Dec 19 question: the batch runner was removed on Dec 22, and nothing sets this label today. The one thing left is whether to delete the dead rule or make it work.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "Delete a stuck-batch warning that can never go off?",
+   "short": "Dead batch warning",
+   "context": "Goal: every rule on the books can actually do something.\nProblem (rule): a written rule warns when a combined change is stuck for a day, but nothing ever tags one.\nBased on (notes): the tag the warning looks for does not exist on the project today.\nBased on (notes): you removed the batch runner role on Dec 22, though sessions can still combine changes.\nDeparts from: main has the warning rule \u2014 option a deletes it, option b adds the missing tagging.\nWaiting on: nothing is stopped; a session changes it after your pick.",
+   "options": [
+    {
+     "id": "remove-rule",
+     "key": "a",
+     "label": "Delete it",
+     "how": "Remove the warning from the written rule and the tool.",
+     "gain": "One less rule that only looks like protection.",
+     "lose": "A stuck combined change gets no special warning, as is true today."
+    },
+    {
+     "id": "make-it-work",
+     "key": "b",
+     "label": "Make it work",
+     "how": "Add the step that tags each combined change.",
+     "gain": "A combined change stuck for a day gets flagged.",
+     "lose": "New code to maintain for something that happens only now and then."
+    }
+   ],
+   "recommended": "a",
+   "why": "It does nothing today, and combining changes is now occasional."
+  }
+ },
+ {
+  "id": "token-fix-drops-powershell-login",
+  "verdict": "replace",
+  "proof": "origin/main hooks/session_gh_login.py:139 still writes the literal token. PR 5524 is open, draft, GitHub reports it DIRTY (conflicts with main), checks green on 2c51737136e. Its body says PowerShell loses the per-session login and uses gh's active login. docs/debts/gh-login-shared-by-sessions.md holds his 2026-12-22 13:21 approval of plain lines. Unchecked for triage: whether writing a different line per platform would avoid this choice.",
+  "plain_reply": "Still live: your token is still readable on main, and the fix is not merged and now needs its conflicts resolved.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "May we fix the exposed GitHub token, even though PowerShell loses its automatic login?",
+   "short": "Token fix vs PowerShell",
+   "context": "Goal: programs that list what is running cannot read your GitHub token.\nProblem (risk): the fix undoes an automatic PowerShell login that you approved, so it needs your word.\nBased on (notes): today the token shows in plain text in the list of running commands.\nBased on (notes): the fix hides it in a protected file that PowerShell cannot read the login from.\nBased on (notes): after the fix, PowerShell uses whichever GitHub account is active unless a session picks one.\nDeparts from: main gives PowerShell each session's own account \u2014 option a ends that until a better way is built.\nWaiting on: the token fix cannot merge; this triage session gets it reviewed and merged after your yes.",
+   "options": [
+    {
+     "id": "yes",
+     "key": "a",
+     "label": "Yes, fix it now",
+     "how": "Merge the fix, and have PowerShell sessions pick the account by hand when it matters.",
+     "gain": "Your token stops showing, and you can then safely replace it.",
+     "lose": "PowerShell could act under the wrong GitHub account."
+    },
+    {
+     "id": "no",
+     "key": "b",
+     "label": "No, wait",
+     "how": "Leave the token visible until one method works for both.",
+     "gain": "PowerShell keeps picking the right account by itself.",
+     "lose": "Your token stays readable for an unknown time."
+    }
+   ],
+   "recommended": "a",
+   "why": "A wrong account is a nuisance, while a readable token is a real security risk."
+  }
+ },
+ {
+  "id": "grants-test-agent-limits-open",
+  "verdict": "replace",
+  "proof": "origin/main: docs/decisions/dispatch-not-on-pr-head.md (hand-started run refused, a session's pick), agent-no-remote-tools.md (an agent never starts a session; typed override lifts it), settings.json:6 spawn depth 1, opus-grant-expires.md (24 hours). The no-watching half of the first limit is already his ruling of 2026-10-16 (ci-wait-reads-run-status). No Dec 24 ruling covers the three.",
+  "plain_reply": "Shortened to the three limits you have not clearly ruled on. The part about not sitting and watching test runs is already your ruling, so it is gone.",
+  "owner_ruling": "",
+  "new_card": {
+   "title": "Keep three limits on test runs and helpers?",
+   "short": "Three limits",
+   "context": "Goal: every limit on your sessions is one you have agreed to.\nProblem (rule): these three are in force without your clear yes.\nBased on (notes): no session may start a test run by hand on a proposed change that already shows one.\nBased on (notes): a helper cannot start its own helpers or new sessions.\nBased on (notes): permission to use the expensive Opus model ends by itself, within 24 hours when set in settings.\nDeparts from: main has all three limits \u2014 option b changes or drops the ones you name.\nWaiting on: the grants review; the session running it records your pick.",
+   "options": [
+    {
+     "id": "keep-all",
+     "key": "a",
+     "label": "Keep all three",
+     "how": "All three limits stay as written.",
+     "gain": "Settled in one answer.",
+     "lose": "You do not weigh each one separately."
+    },
+    {
+     "id": "change-some",
+     "key": "b",
+     "label": "Change some",
+     "how": "Name the ones to change or drop in the note box.",
+     "gain": "Each one you doubt gets looked at.",
+     "lose": "It takes another round with you."
+    }
+   ],
+   "recommended": "a",
+   "why": "Each one guards against wasted runs or spend."
+  }
+ }
+]
