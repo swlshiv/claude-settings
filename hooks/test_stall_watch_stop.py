@@ -98,6 +98,10 @@ transcript and prints one JSON line `{"decision": "block", "reason": "..."}`, or
   the read closes the wait. A check-in before the read does not cover it. Quoted text, heredoc bodies and `#`
   comments are no call.
 - The check reads the transcript only: no process, no network, no file write (the cost case).
+
+The green, unqueued check of the same mode (rule green-unqueued, the GU cases): a PR this session marked ready, green and
+not in the merge queue, blocks the Stop, stop_hook_active or not. It makes at most one gh read per Stop, and only while
+something is owed.
 """
 
 import ast
@@ -126,6 +130,7 @@ from case_runner_test import Skip, run_cases
 
 import ci_wake  # noqa: E402  the one home of the no-workflows read (hooks/ci_wake.py), beside this file
 import limits  # noqa: E402  the one reader of the app's command-hook limit (hooks/limits.py), beside this file
+from shared_names import MERGE_ENQUEUED_LINE  # noqa: E402  the merge tool's enqueued line, its one home
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
@@ -3273,14 +3278,14 @@ PENDING_LINE = "lint\tpending\t0\thttps://github.com/%s/%s/actions/runs/%s/job/7
 PASS_LINE = "lint\tpass\t2m3s\thttps://github.com/%s/%s/actions/runs/%s/job/7001" % (CI_OWNER, CI_REPO, RUN_ID)
 
 
-def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO, check_in=True):
+def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO, check_in=True, owner=CI_OWNER):
     """The call that opens a PR this session created, with its result. route 'gh' is a Bash `gh pr create`, whose
     stdout names the PR's URL. route 'mcp' is the GitHub create_pull_request, whose result is the PR object: its number,
     html_url, draft and head ref. ok False is a failed gh create, gh 2.105.0's text when the branch's PR already exists:
     the message on one line, then that PR's URL on a line of its own. No PR is opened. out, when given, is the stdout of the call (a chained command prints more). repo is
     the repo the PR is in, CI_REPO when left out. check_in: a successful create is followed by one check-in, so the
     wait a draft create opens is covered and a case reads only what it tests. check_in False leaves the create alone."""
-    url = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, repo, number)
+    url = "https://github.com/%s/%s/pull/%s" % (owner, repo, number)
     after = [checkin(SEND_LATER)] if check_in else []
     if route == "mcp":
         inp = {"owner": CI_OWNER, "repo": repo, "title": "Lane", "base": "main", "draft": draft}
@@ -7995,6 +8000,312 @@ def CI266_wait_that_names_no_pr_number_blocks_and_reads_nothing():
     problems, out = ci_run([ready(command="gh pr ready")], path_first=bindir)
     problems += block_problems(out, pr=None)
     return problems + expect(stub_calls(log) == [], f"a wait with no PR number ran gh {stub_calls(log)!r}, want no call")
+
+
+# GREEN, UNQUEUED (rule green-unqueued; owner, 15:42 CST Dec 24, 2026: a session adds no check of its own before the merge
+# queue). A PR this session marked ready, whose watcher line reads green and ends `; run merge N --confirm`, is owed to the
+# queue: the Stop blocks until the call is made. The debt ends for good only on the merge tool's enqueued line, a merge, a
+# close, a return to draft, a push to the PR, or a red or unknown verdict on that head. A refusal by the merge tool, and a
+# call with no outcome yet, quiet it until the next user turn or the next verdict. A call a hook refused clears nothing.
+GU_WORDS = "not in the merge queue"  # the words only this block holds
+GU_OWN = "swlshiv/example-repo"  # a repo of the owner's merge grant
+GU_PUSHED_SHA = "0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f60718293"
+GU_HEAD = CI_SHA + "0" * 33
+GU_ENQUEUED = MERGE_ENQUEUED_LINE + " The queue runs the checks on the merged result."
+GU_HOOK_REFUSAL = "PreToolUse:Bash hook error: pipe-hides-git-failure: Rule (Git, pipe-hides-git-failure): refused."
+GU_TOOL_REFUSAL = "Exit code 1\nmerge: refused: the run of this head is red."
+GU_CLAIM_STEP = "merge: pushed the claim commit. Run --confirm again."
+
+
+def gu_repo(slug=GU_OWN, stamp=None):
+    """A checkout whose origin is the GitHub repo slug. stamp, when given, is its .github/stamp.json."""
+    folder = new_dir()
+    for args in (["init", "-q"], ["remote", "add", "origin", "https://github.com/%s.git" % slug]):
+        subprocess.run(["git", "-C", folder] + args, check=True, capture_output=True, timeout=60)
+    if stamp is not None:
+        os.makedirs(os.path.join(folder, ".github"))
+        with open(os.path.join(folder, ".github", "stamp.json"), "w", encoding="utf-8") as f:
+            json.dump(stamp, f)
+    return folder
+
+
+def gu_green(number=CI_PR, sha=CI_SHA):
+    """The watcher's green line for a ready PR, which names the next step (hooks/ci_wake.py)."""
+    return prompt("CI green on %s: no failing jobs; run merge %s --confirm" % (sha, number))
+
+
+def gu_owed(repo, number=CI_PR, sha=CI_SHA):
+    """A `gh pr ready` of number run in repo, and the watcher's green line for it."""
+    rec = ready(number)
+    rec["cwd"] = repo
+    return [rec, gu_green(number, sha)]
+
+
+def gu_call(repo, result=None, is_error=False, number=CI_PR, command=None):
+    """`merge N --confirm` (or command) run in repo, with its result when one is given."""
+    rec = merge_bin(number, cmd="merge") if command is None else call(cid(), command)
+    rec["cwd"] = repo
+    if result is None:
+        return [rec]
+    return [rec, tool_result(rec["message"]["content"][0]["id"], result, is_error=is_error)]
+
+
+def gu_gh(state="open", merged_at=None, draft=False, base="main", default="main"):
+    """(folder for path_first, call log) of a gh that answers every call with the REST object of one PR. It applies the
+    call's own --jq filter with jq, so it answers whatever fields the check asks `gh api repos/<o>/<r>/pulls/<n>` for."""
+    if not shutil.which("jq"):
+        raise Skip("needs jq for the gh stub, which this host lacks")
+    body = json.dumps({"state": state, "merged_at": merged_at, "merged": merged_at is not None, "draft": draft,
+                       "base": {"ref": base, "repo": {"default_branch": default, "full_name": GU_OWN}},
+                       "head": {"ref": OWN_HEAD, "sha": GU_HEAD, "repo": {"full_name": GU_OWN}}})
+    return slow_gh("expr=; prev=\nfor a in \"$@\"; do case \"$prev\" in --jq|-q) expr=$a;; esac; prev=$a; done\n"
+                   "body=%s\nif [ -n \"$expr\" ]; then printf '%%s' \"$body\" | jq -r \"$expr\"; else printf '%%s' \"$body\"; fi"
+                   % shlex.quote(body))
+
+
+def gu_run(items, stop_hook_active=False, remote=True, **pr):
+    """Run the Stop on items with a gh that answers for one PR (gu_gh(**pr)). Return (problems, the block's reason or
+    "", the gh calls made)."""
+    bindir, log = gu_gh(**pr)
+    problems, out = ci_run(items, stop_hook_active=stop_hook_active, path_first=bindir, remote=remote)
+    reason = ""
+    if out.strip():
+        try:
+            body = json.loads(out)
+            reason = body.get("reason", "") if body.get("decision") == "block" else ""
+        except ValueError:
+            problems.append(f"stop output is not JSON: {out[:200]!r}")
+    return problems, reason, stub_calls(log)
+
+
+def gu_demand(items, number=CI_PR, not_named=(), **how):
+    """The Stop blocks and asks for `merge <number> --confirm`."""
+    problems, reason, _ = gu_run(items, **how)
+    if GU_WORDS not in reason:
+        return problems + ["no block for a green PR that is not queued (PR %s): %r" % (number, reason[:200])]
+    problems += expect("merge %s --confirm" % number in reason, f"the block does not name merge {number} --confirm: {reason!r}")
+    for other in not_named:
+        problems += expect("merge %s --confirm" % other not in reason, f"the block asks for PR {other}: {reason!r}")
+    return problems
+
+
+def gu_no_demand(items, **how):
+    """The Stop asks for no enqueue. Another arm of the check may still speak."""
+    problems, reason, _ = gu_run(items, **how)
+    return problems + expect(GU_WORDS not in reason, f"the Stop asks for an enqueue where none is owed: {reason!r}")
+
+
+@case
+def GU01_green_ready_pr_with_no_confirm_blocks_and_names_the_call():
+    """GU01. green-unqueued: a green ready PR with no confirm blocks and names merge N --confirm, in a cloud session and a
+    local one. The text tells the session to finish an owed review and to run no check of its own, and claims no other
+    hold"""
+    repo = gu_repo()
+    problems = []
+    for remote in (True, False):
+        run_problems, reason, _ = gu_run(gu_owed(repo), remote=remote)
+        problems += run_problems
+        for piece in ("PR %s" % CI_PR, "merge %s --confirm" % CI_PR, GU_WORDS, "review", "no check of your own"):
+            problems += expect(piece in reason, f"remote={remote}: the block lacks {piece!r}: {reason!r}")
+        problems += expect("only its refusal" not in reason, f"the block claims only a refusal holds the PR: {reason!r}")
+    return problems
+
+
+@case
+def GU02_of_two_green_prs_the_unconfirmed_one_is_named():
+    """GU02. green-unqueued: two green PRs, one enqueued: the block names the other one"""
+    repo = gu_repo()
+    items = gu_owed(repo) + gu_owed(repo, CI_OTHER_PR, "1a2b3c4") + gu_call(repo, GU_ENQUEUED, number=CI_OTHER_PR)
+    return gu_demand(items, not_named=[CI_OTHER_PR])
+
+
+@case
+def GU03_blocks_again_with_stop_hook_active():
+    """GU03. green-unqueued: the Stop after a block blocks again: one nag does not end the turn"""
+    return gu_demand(gu_owed(gu_repo()), stop_hook_active=True)
+
+
+@case
+def GU04_an_open_background_test_job_does_not_lift_it():
+    """GU04. green-unqueued: a background test run that is still open does not lift the block"""
+    repo = gu_repo()
+    return gu_demand(gu_owed(repo) + flagged("bgu04", desc="python3 hooks/test_guard.py"))
+
+
+@case
+def GU05_queued_green_line_and_the_tool_ready_route_owe():
+    """GU05. green-unqueued: the green line owes when it arrives as a queued_command attachment, and when the session marked
+    the PR ready by the merge tool's own ready step (the cloud's route, which sends the ready mark itself)"""
+    repo = gu_repo()
+    rec, green = gu_owed(repo)
+    problems = ["queued line: " + p for p in gu_demand([rec, queued(green["message"]["content"])])]
+    said = "merge: the head of #%s is %s on %s.\n#%s is ready now.\n" % (CI_PR, GU_HEAD, OWN_HEAD, CI_PR)
+    items = gu_call(repo, said, command=" ".join(("merge", CI_PR, "--ready"))) + [gu_green()]
+    return problems + ["the tool's ready step: " + p for p in gu_demand(items)]
+
+
+@case
+def GU06_the_enqueued_line_merge_close_and_return_to_draft_clear_for_good():
+    """GU06. green-unqueued: the merge tool's enqueued line, a merge, a close and a return to draft each end the debt, at
+    this Stop and after the next user turn. Control: the same session without it blocks"""
+    repo = gu_repo()
+    closers = (("enqueued", gu_call(repo, GU_ENQUEUED)), ("merged by the tool", gu_call(repo, "merge: merged as 1234abc.")),
+               ("merged by hand", [shell("gh pr merge %s --squash" % CI_PR)]), ("closed", [shell("gh pr close %s" % CI_PR)]),
+               ("returned to draft", [ready(command="gh pr ready %s --undo" % CI_PR)]))
+    problems = ["control: " + p for p in gu_demand(gu_owed(repo))]
+    for label, closer in closers:
+        problems += ["%s: %s" % (label, p) for p in gu_no_demand(gu_owed(repo) + closer + [prompt("go on")])]
+    return problems
+
+
+@case
+def GU07_red_or_unknown_on_that_head_clears_and_on_another_head_does_not():
+    """GU07. green-unqueued: a red or unknown verdict on the green head ends the debt. A red verdict on another head does
+    not"""
+    repo = gu_repo()
+    problems = ["control, red on another head: " + p
+                for p in gu_demand(gu_owed(repo) + [prompt("CI red on 1a2b3c4: lint")])]
+    for verdict in (RED, UNKNOWN):
+        problems += ["`%s`: %s" % (verdict, p) for p in gu_no_demand(gu_owed(repo) + [prompt(verdict)])]
+    return problems
+
+
+@case
+def GU08_a_push_to_the_pr_clears_it():
+    """GU08. green-unqueued: a push to the PR's branch after the green line ends the debt: the green head is gone. Control:
+    the same session with no push blocks"""
+    repo = gu_repo()
+    made = opened("gh", head=OWN_HEAD, check_in=False, owner="swlshiv")
+    made[0]["cwd"] = repo
+    items = made + gu_owed(repo, sha=OWN_SHA[:7])
+    return (["control: " + p for p in gu_demand(items)]
+            + gu_no_demand(items + pushed(OWN_HEAD, OWN_SHA, GU_PUSHED_SHA)))
+
+
+@case
+def GU09_a_refusal_by_the_merge_tool_quiets_it_until_the_next_turn_or_verdict():
+    """GU09. green-unqueued: a refusal by the merge tool, its claim step, a call with no result yet and a background call
+    each quiet the debt for the turn, so the Stop never traps"""
+    repo = gu_repo()
+    background = merge_bin(cmd="merge", background=True)
+    background["cwd"] = repo
+    back_id = background["message"]["content"][0]["id"]
+    calls = (("tool refusal", gu_call(repo, GU_TOOL_REFUSAL, is_error=True)),
+             ("claim step", gu_call(repo, GU_CLAIM_STEP)),
+             ("no result yet", gu_call(repo)),
+             ("background", [background, started(back_id, "bgu09", win_path("bgu09"), False)]))
+    problems = ["control: " + p for p in gu_demand(gu_owed(repo))]
+    for label, made in calls:
+        problems += ["%s: %s" % (label, p) for p in gu_no_demand(gu_owed(repo) + made)]
+    return problems
+
+
+@case
+def GU10_a_quieted_debt_comes_back_at_the_next_turn_or_verdict():
+    """GU10. green-unqueued: after a refusal by the merge tool the debt is owed again at the next user turn, at the next
+    verdict of another of the session's PRs, and after a claim step's next turn"""
+    repo = gu_repo()
+    refused = gu_owed(repo) + gu_call(repo, GU_TOOL_REFUSAL, is_error=True)
+    problems = ["next turn: " + p for p in gu_demand(refused + [prompt("go on")])]
+    other = ready(CI_OTHER_PR)
+    other["cwd"] = repo
+    problems += ["another PR's verdict: " + p for p in gu_demand(refused + [other, prompt("CI red on 1a2b3c4: lint")])]
+    claim = gu_owed(repo) + gu_call(repo, GU_CLAIM_STEP)
+    return problems + ["claim step: " + p for p in gu_demand(claim + [prompt("go on")])]
+
+
+@case
+def GU11_a_call_that_never_ran_clears_nothing():
+    """GU11. green-unqueued: a call a hook refused, a merge call with no --confirm and a quoted call clear nothing"""
+    repo = gu_repo()
+    problems = []
+    for label, made in (("hook refusal", gu_call(repo, GU_HOOK_REFUSAL, is_error=True)),
+                        ("no --confirm", gu_call(repo, "merge: dry run.", command="merge %s" % CI_PR)),
+                        ("quoted", gu_call(repo, "ok", command='echo "merge %s --confirm"' % CI_PR))):
+        problems += ["%s: %s" % (label, p) for p in gu_demand(gu_owed(repo) + made + [prompt("go on")])]
+    return problems + ["hook refusal, same turn: " + p
+                       for p in gu_demand(gu_owed(repo) + gu_call(repo, GU_HOOK_REFUSAL, is_error=True))]
+
+
+@case
+def GU12_a_pr_the_read_shows_merged_closed_draft_or_stacked_is_not_owed():
+    """GU12. green-unqueued: one gh read says the PR was merged or closed by hand, is a draft again, or has a base other
+    than the default branch: no block. A read that fails blocks nothing. Control: an open, ready PR on the default
+    branch blocks"""
+    repo = gu_repo()
+    problems = ["control: " + p for p in gu_demand(gu_owed(repo))]
+    for label, pr in (("merged", dict(state="closed", merged_at="2026-12-24T00:00:00Z")), ("closed", dict(state="closed")),
+                      ("draft", dict(draft=True)), ("base not the default", dict(base="lane/parent"))):
+        problems += ["%s: %s" % (label, p) for p in gu_no_demand(gu_owed(repo), **pr)]
+    return problems + ["failed read: " + p for p in expect_silent(gu_owed(repo))]
+
+
+@case
+def GU13_at_most_one_gh_read_and_none_when_nothing_is_owed():
+    """GU13. green-unqueued cost: one gh read per Stop with two PRs owed, and no gh call when nothing is owed"""
+    repo = gu_repo()
+    problems, reason, calls = gu_run(gu_owed(repo) + gu_owed(repo, CI_OTHER_PR, "1a2b3c4"))
+    problems += expect(GU_WORDS in reason, f"two PRs owed and no block: {reason!r}")
+    problems += expect(calls == ["gh"], f"two PRs owed ran gh {calls!r}, want one call")
+    for label, items in (("enqueued", gu_owed(repo) + gu_call(repo, GU_ENQUEUED)),
+                         ("green line with no next step", [gu_owed(repo)[0], prompt(GREEN)])):
+        run_problems, _, calls = gu_run(items)
+        problems += run_problems + expect(calls == [], f"{label}: nothing is owed and gh ran {calls!r}")
+    return problems
+
+
+@case
+def GU14_only_a_green_line_of_a_pr_this_session_marked_ready_owes():
+    """GU14. green-unqueued: a green line with no next step (a draft watch), a line for a PR the session never marked ready,
+    a line printed inside a tool result, and a line after a ready call a hook refused owe nothing"""
+    repo = gu_repo()
+    rec = gu_owed(repo)[0]
+    line = gu_green()["message"]["content"]
+    refused = [rec, tool_result(rec["message"]["content"][0]["id"], GU_HOOK_REFUSAL, is_error=True), gu_green()]
+    problems = ["control: " + p for p in gu_demand(gu_owed(repo))]
+    for label, items in (("no next step", [rec, prompt(GREEN)]), ("never marked ready", [gu_green()]),
+                         ("inside a tool result", [rec, prompt(GREEN)] + answered(call(cid(), "cat ci.log"), line)),
+                         ("refused ready call", refused)):
+        problems += ["%s: %s" % (label, p) for p in gu_no_demand(items)]
+    return problems
+
+
+@case
+def GU15_demanded_only_where_the_session_may_merge():
+    """GU15. green-unqueued: a repo outside the merge grant, or one with merge.standingGrant false, is silent. The grant's
+    repo under another account, compassdc/q_max, blocks"""
+    problems = ["compassdc/q_max: " + p for p in gu_demand(gu_owed(gu_repo("compassdc/q_max")))]
+    for label, repo in (("another owner's repo", gu_repo("example-org/example-repo")),
+                        ("standingGrant false", gu_repo(stamp={"merge": {"standingGrant": False}}))):
+        problems += ["%s: %s" % (label, p) for p in gu_no_demand(gu_owed(repo))]
+    return problems
+
+
+@case
+def GU16_the_owners_typed_override_holds_it():
+    """GU16. green-unqueued: the owner types `override green-unqueued 2h`: the grant is written and the Stop asks nothing.
+    An override of another rule does not hold it"""
+    repo = gu_repo()
+    import override
+    problems = []
+    for typed, holds in (("override green-unqueued 2h", True), ("override agent-full-lint 2h", False)):
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": new_dir()}):
+            os.environ.pop(REMOTE_ENV, None)
+            granted = override.grant("test-stall-watch-stop", typed, NOW)
+            problems += expect(granted is not None, f"`{typed}` granted nothing")
+            check = gu_no_demand if holds else gu_demand
+            problems += ["after `%s`: %s" % (typed, p) for p in check(gu_owed(repo), remote=False)]
+    return problems
+
+
+@case
+def GU17_a_pr_the_queue_dropped_is_held():
+    """GU17. green-unqueued: an enqueued PR that the queue dropped, with no merge since, is held: the Stop asks nothing.
+    Control: the same session without the enqueue blocks"""
+    repo = gu_repo()
+    dropped = prompt("PR %s dropped from the merge queue, not merged" % CI_PR)
+    return (["control: " + p for p in gu_demand(gu_owed(repo))]
+            + gu_no_demand(gu_owed(repo) + gu_call(repo, GU_ENQUEUED) + [dropped]))
 
 
 if __name__ == "__main__":

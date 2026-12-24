@@ -3266,6 +3266,8 @@ def case_push_to_an_open_draft_pr_watches_the_pushed_head():
     for command in PUSH_BRANCH_FORMS:
         res = run_hook(push_payload(command, push_line(OLD_PUSH_SHA, SHA)), fx, extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
         expect_verdict("push to a draft PR, %s: green" % command, res, "green")
+        check("push to a draft PR, %s: a draft's green line names no merge step" % command,
+              "run merge" not in first_line(res), why(res))
         expect_watch("push to a draft PR, %s" % command, res, ["901"])
     res = run_hook(push_payload("git push origin hook-wave-2", push_line(OLD_PUSH_SHA, SHA)),
                    fixture([pr(12, draft=True)], [RED]), extra={"CI_WAKE_DEADLINE": VERDICT_DEADLINE})
@@ -4969,7 +4971,7 @@ def case_background_merge_ready_watches_the_head_then_says_the_next_step():
                    launcher=FAST_SLEEP_LAUNCHER)
     check("%s: exit 2, the green CI line on sha7 names the next step" % label,
           res.rc == 2 and not res.hung and first_line(res).startswith("CI green on %s" % SHA7)
-          and "run merge 12 --confirm" in first_line(res), why(res))
+          and first_line(res).count("run merge 12 --confirm") == 1, why(res))
 
 
 def case_background_merge_confirm_waits_for_the_merge_then_judges_main():
@@ -5048,6 +5050,8 @@ def main():
     # Watch starts: only gh pr ready.
     res = run_hook(bash("gh pr ready 12"), fixture(READY, [GREEN]))
     expect_verdict("gh pr ready 12 (green)", res, "green")
+    check("gh pr ready 12 (green): the line ends with the next step, run merge 12 --confirm",
+          first_line(res).endswith("; run merge 12 --confirm"), why(res))
     expect_watch("gh pr ready 12", res, ["901"])
 
     res = run_hook(powershell("gh pr ready 12"), fixture(READY, [GREEN]))
@@ -5074,6 +5078,8 @@ def main():
     check("gh pr ready 12 && gh pr ready 13: one line per PR (12 green on sha7, 13 red on sha7)",
           vs is not None and sorted((v[0], v[1]) for v in vs) == sorted([("green", SHA7), ("red", SHA7_B)]),
           why(res))
+    check("gh pr ready 12 && gh pr ready 13: the green line names its own PR's next step, the red one names none",
+          [x.rsplit("; ", 1)[-1] for x in res.lines if "run merge" in x] == ["run merge 12 --confirm"], why(res))
     check("gh pr ready 12 && gh pr ready 13: reads the status of runs 901 and 911, one each, no run watch",
           sorted(watched(res)) == ["901", "911"] and run_watches(res) == [], why(res))
     check("gh pr ready 12 && gh pr ready 13: run list read at most four times (one list and one re-list per PR)",
