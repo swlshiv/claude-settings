@@ -2,7 +2,7 @@
 """ste-lint - a Simplified Technical English checker for software documentation.
 
 The checker reads Markdown, plain text, source-code comments, or the copy a user
-sees in a screen file (UI_SUFFIXES of ui_suffixes.py), and reports the sentences
+sees in a screen file (has_reader of ui_suffixes.py), and reports the sentences
 that break its Simplified Technical English rules.
 
 An .astro template is read here in Python and not by lint/comment_scan.mjs: that
@@ -39,7 +39,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a linked install: the real folder holds ui_suffixes.py
-from ui_suffixes import UI_SUFFIXES  # noqa: E402
+from ui_suffixes import has_reader  # noqa: E402
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 
 __version__ = "1.0.0"
@@ -1164,10 +1164,12 @@ def source_prose_paragraphs(path: str, text: str) -> Optional[List[Paragraph]]:
 # --------------------------------------------------------------------------
 # Front-end copy extraction
 #
-# A .tsx, .jsx, .html or .vue file is never read as Markdown. Only the text a
-# user sees is read: JSX and HTML text nodes, and the string values of the
-# attributes in UI_ATTRS. Class names, keys, URLs, imports and code are never
-# read. `.html` and `.vue` go through `html.parser`. JSX gets `_jsx_copy`.
+# A screen file (has_reader of ui_suffixes.py) is never read as Markdown. Only
+# the text a user sees is read. In markup that is the JSX and HTML text nodes,
+# and the string values of the attributes in UI_ATTRS. Class names, keys, URLs,
+# imports and code are never read. `.html`, `.vue` and `.astro` go through
+# `html.parser`. JSX gets `_jsx_copy`. Swift and strings files have their own
+# readers below.
 # --------------------------------------------------------------------------
 
 UI_ATTRS = {"aria-label", "title", "placeholder", "alt", "label"}
@@ -1514,14 +1516,14 @@ def _jsx_copy(text: str, copy: _UICopy) -> None:
 # A format specifier of a strings file, such as %@ or %1$lld: a value goes there, so it is one placeholder.
 _FORMAT = re.compile(r"%(?:\d+\$)?[-+ #0]*[\d.*]*(?:hh|h|ll|l|q|z|t|j|L)?[@dDiuUxXoOfFeEgGcCsSpaA]")
 # What Swift strings that no user reads look like: an argument of these names, or a call of these.
-_SWIFT_LABELS = {"systemImage", "comment", "tableName", "format"}
-_SWIFT_LOG_CALLS = {"NSLog", "os_log", "print", "debugPrint", "fatalError", "Logger"}
+_SWIFT_LABELS = {"systemImage", "comment", "tableName"}
+_SWIFT_LOG_CALLS = {"NSLog", "os_log", "print", "debugPrint", "fatalError", "assertionFailure", "Logger"}
 
 
 def _swift_log_call(name: str) -> bool:
     """True for a log call: one of the log functions, or a method of a receiver named `log` or `...logger`."""
-    parts = name.split(".")
-    return parts[-1] in _SWIFT_LOG_CALLS or any(p == "log" or p.lower().endswith("logger") for p in parts[:-1])
+    parts = re.sub(r"\([^()]*\)", "", name).split(".")
+    return parts[-1] in _SWIFT_LOG_CALLS or any(p.lower() == "log" or p.lower().endswith("logger") for p in parts[:-1])
 
 
 def _swift_copy(text: str, copy: _UICopy) -> None:
@@ -1536,6 +1538,9 @@ def _swift_copy(text: str, copy: _UICopy) -> None:
 
     comments, strings = swift_scan.scan(text)
     for start, end in comments:
+        # It would hide the rest of the file, so the file counts as not read.
+        if text.startswith("/*", start) and not text[start:end].endswith("*/"):
+            raise ValueError("line %d: a block comment never closes" % place(start)[0])
         copy.comment(place(start)[0], text[start:end])
     for literal in strings:
         words = "".join("x" if piece is swift_scan.PLACEHOLDER else piece for _, piece in literal.pieces).split()
@@ -1585,7 +1590,8 @@ def _strings_copy(text: str, copy: _UICopy) -> None:
 
 
 def _xcstrings_copy(text: str, copy: _UICopy) -> None:
-    """Read the English values of a String Catalog: its source language and each `en` variant."""
+    """Read the English values of a String Catalog: its source language and each `en` variant. A key with no
+    English value is its own text."""
     data = json.loads(text)
     source = data.get("sourceLanguage", "en")
     values: List[str] = []
@@ -1598,10 +1604,14 @@ def _xcstrings_copy(text: str, copy: _UICopy) -> None:
             for child in node.values():
                 walk(child)
 
-    for entry in data["strings"].values():
+    keys: List[str] = []
+    for key, entry in data["strings"].items():
+        before = len(values)
         for language, localization in entry.get("localizations", {}).items():
             if language == source or language.split("-")[0] == "en":
                 walk(localization)
+        if len(values) == before:
+            keys.append(key)
     # JSON keeps no positions, so each value is found again in the source, in order.
     encoded = re.compile(r'"value"\s*:\s*("(?:\\.|[^"\\])*")')
     lines: Dict[str, List[int]] = {}
@@ -1610,6 +1620,22 @@ def _xcstrings_copy(text: str, copy: _UICopy) -> None:
     for value in values:
         found = lines.get(value) or [1]
         _value_copy(copy, found.pop(0) if len(found) > 1 else found[0], value)
+    for key in keys:
+        at = re.search(re.escape(json.dumps(key, ensure_ascii=False)) + r"\s*:", text)
+        _value_copy(copy, text.count("\n", 0, at.start()) + 1 if at else 1, key)
+
+
+def _plist_copy(text: str, copy: _UICopy) -> None:
+    """Read the usage texts of an Info.plist: the string of each top-level `...UsageDescription` key."""
+    import plistlib  # loaded only for an Info.plist
+    try:
+        data = plistlib.loads(text.encode("utf-8"))
+        usage = [(k, v) for k, v in data.items() if k.endswith("UsageDescription") and isinstance(v, str)]
+    except Exception as err:  # plistlib raises the XML parser's own error types
+        raise ValueError("not a property list this reader reads: %s" % err)
+    for key, value in usage:
+        at = text.find("<key>%s</key>" % key)
+        _value_copy(copy, text.count("\n", 0, at) + 1 if at >= 0 else 1, value)
 
 
 # A brace expression of an .astro template is filled with NUL, which the HTML reader takes as one placeholder.
@@ -1688,10 +1714,12 @@ def _astro_template(text: str) -> str:
 
 
 def ui_copy(path: str, text: str) -> _UICopy:
-    """Return the collected copy of a file of a UI_SUFFIXES kind. A file it cannot read raises ValueError."""
+    """Return the collected copy of a screen file (has_reader). A file it cannot read raises ValueError."""
     ext = os.path.splitext(path)[1].lower()
     copy = _UICopy()
-    if ext in (".tsx", ".jsx"):
+    if ext == ".plist":
+        _plist_copy(text, copy)
+    elif ext in (".tsx", ".jsx"):
         _jsx_copy(text, copy)
     elif ext == ".swift":
         _swift_copy(text, copy)
@@ -1876,7 +1904,7 @@ class Linter:
         return self._filter(findings, {}, None)
 
     def check_ui(self, path: str, text: str) -> List[Finding]:
-        """Lint only the copy a user sees in a file of a UI_SUFFIXES kind.
+        """Lint only the copy a user sees in a screen file (has_reader).
 
         Three rules do not fit short UI text and are skipped (UI_SKIP). STE008,
         contraction: UI style guides ask for "Don't" and "Can't", so the rule
@@ -2320,7 +2348,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         changed = 0
         replacements = 0
         for path in paths:
-            if os.path.splitext(path)[1].lower() in UI_SUFFIXES:
+            if has_reader(path):
                 # `apply_fixes` reads Markdown. On source it would rewrite code.
                 sys.stderr.write("ste-lint: --fix skips UI file %s\n" % path)
                 continue
@@ -2344,7 +2372,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     findings: List[Finding] = []
     stats_rows = []
     for path in paths:
-        screen = os.path.splitext(path)[1].lower() in UI_SUFFIXES
+        screen = has_reader(path)
         try:
             if screen:
                 text = read_ui_text(path)
