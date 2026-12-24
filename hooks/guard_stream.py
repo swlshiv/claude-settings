@@ -765,8 +765,8 @@ def _full_lint_stage(segment: str) -> str:
 # in. A glob member (the section files under tests/guard) names files that cannot run alone, so it is judged by no one.
 HEAVY_SELECTOR_TAIL = (".github", "scripts", "touched-tests.py")
 SUITE_SECONDS_TAIL = (".github", "scripts", "suite-seconds.json")
-# A GUARD_FAMILY whose whole run is long, so naming it narrows nothing. fixtureless (the opt-in family): 517 to 557 s on a runner (checks-fixtureless,
-# three merge-queue runs), 1036 s on a Mac. Its time is its fixtures, so MUTATE_ONLY=<case text> beside it is the narrowing. Every other family
+# A GUARD_FAMILY whose whole run is long, so naming it narrows nothing. fixtureless (the opt-in family): 427 s on a 4-CPU Linux box
+# (one run; unmeasured on a runner or a Mac since its members run side by side). Its time is its fixtures, so MUTATE_ONLY=<case text> beside it is the narrowing. Every other family
 # measured by its case rows ran under 100 s on a runner; those rows name 47 % of the cases, so the rest is unmeasured.
 LONG_GUARD_FAMILIES = ("fixtureless",)
 GUARD_NARROWING = re.compile(
