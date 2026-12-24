@@ -333,7 +333,7 @@
         ]
       },
       {
-        "matcher": "Agent|AskUserQuestion|ArtifactData|mcp__claude-artifacts__db_write|mcp__claude-artifacts__db_write_files|mcp__claude-artifacts__db_str_replace",
+        "matcher": "Agent|Workflow|AskUserQuestion|ArtifactData|mcp__claude-artifacts__db_write|mcp__claude-artifacts__db_write_files|mcp__claude-artifacts__db_str_replace",
         "hooks": [
           {
             "type": "command",
