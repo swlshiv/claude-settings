@@ -6016,7 +6016,7 @@ class AgentEndReapTests(unittest.TestCase):
         agent_id = "a0123456789abcdef"
         folder = os.path.join(session, "subagents", *transcript_folders)
         os.makedirs(folder, exist_ok=True)
-        meta = {"agentType": "workflow-subagent", "spawnDepth": 1}
+        meta = {"agentType": "workflow-agent", "spawnDepth": 1}
         if own:
             meta.update(spawnedWithWorktree=True, worktreePath=self.wf)
         write(os.path.join(folder, "agent-%s.meta.json" % agent_id), json.dumps(meta))
