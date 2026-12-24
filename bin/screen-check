@@ -61,9 +61,9 @@ POSES = {
 }
 ANGLES = {"folded": 0, "half": 90, "open": 180}
 HOLD = 900  # sim-test's longest hold
-PICTURE_SECONDS = 18  # one picture, a home-screen one too: WAIT and the simctl calls around it, on a busy Mac
-SETUP_SECONDS = 240  # boot settle, install, the first close and the restore, on a busy Mac
-CLEANUP_SECONDS = 120  # after a signal, how long the child has to clean up before it is killed
+# What a run was seen to take on a busy Mac, for check_hold's estimate. A picture is a home-screen one too.
+PICTURE_SECONDS = 18  # time-pinned-ok: an estimate that refuses a too-large set before it starts; it stops nothing running
+SETUP_SECONDS = 240  # time-pinned-ok: the same estimate: boot settle, install, the first close and the restore
 WAIT = "6"  # seconds between a launch or a fold and its picture: the app finishes drawing
 STATUS_BAR = ("--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3",
               "--cellularBars", "4")  # a fixed clock, so one screen shot twice is one picture
@@ -436,7 +436,7 @@ def child(args, **kwargs):
     subprocess.run would kill it a quarter of a second after a Ctrl-C."""
     received = []
     proc = _nowindow.Popen(args, **kwargs)
-    with _nowindow.forward_signals(proc, SIGNALS, grace=CLEANUP_SECONDS, received=received):
+    with _nowindow.forward_signals(proc, SIGNALS, grace=None, received=received):  # sim-test bounds its own clean-up
         code = proc.wait()
     if received:
         raise SystemExit(128 + received[0])  # nothing after a signalled child starts
