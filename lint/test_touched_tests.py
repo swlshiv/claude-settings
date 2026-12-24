@@ -20,8 +20,10 @@ Output names pinned (the selector writes them to $GITHUB_OUTPUT):
 Run with:  python3 lint/test_touched_tests.py -v
 """
 import ast
+import contextlib
 import fnmatch
 import importlib.util
+import io
 import json
 import os
 import re
@@ -40,6 +42,8 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies tracked folders into a scratch repo; rm_tree removes the run folder
 SCRIPT = os.environ.get("TOUCHED_TESTS") or os.path.join(HERE, "..", ".github", "scripts", "touched-tests.py")
+CLASS_SHARD = os.path.join(HERE, "..", ".github", "scripts", "class-shard.py")  # the Windows step's runner for one shard of a class unit
+SHARDS_PY = os.path.join(HERE, "..", "testing", "shards.py")  # the one shard helper, which class-shard.py and MERGE_SHARD both use
 # The reason keys a skipped line carries: a word from each bucket's reason, never a whole sentence.
 HEAVY_KEY = re.compile(r"heavy|shard", re.IGNORECASE)
 NEEDS_SETUP_KEY = re.compile(r"needs", re.IGNORECASE)
@@ -3030,6 +3034,175 @@ class MergedCheckoutBase(SelectorBase):
         r, outputs = self.select(repo, sha, out)
         self.assertIn(f"touched {POSIX_PATH}", r.stdout, f"the selector did not read the edited suite {POSIX_PATH}, so this case probes nothing")
         self.assertEqual(r.returncode, 0, f"the touched job exited {r.returncode}, not 0, on a call only main added:\n{r.stderr}")
+
+
+class WindowsSplit(SelectorBase):
+    """The draft run's Windows leg in shards (owner, 07:56 CST Dec 14 2026: "yeah split them"). Each item of the Windows pick runs in exactly
+    one shard, a class unit whose seconds-table row has `parts` runs as its halves, and no shard is empty. The selector reads the table from
+    its own folder, so each case gives the module a fixture table through `split`, never the real one."""
+
+    TABLE = {
+        "windows_unlisted_s": 60,
+        "files": {},
+        "windows_units": {"merge/test_merge.py::RedMainBrake": {"s": 1620, "parts": 2},
+                          "merge/test_merge.py::GhHalf": {"s": 900, "parts": 3}},
+    }
+    FILES = ["lint/test_w%02d.py" % i for i in range(9)]
+    HALVES = ["merge/test_merge.py::RedMainBrake::1/2", "merge/test_merge.py::RedMainBrake::2/2",
+              "merge/test_merge.py::GhHalf::1/3", "merge/test_merge.py::GhHalf::2/3", "merge/test_merge.py::GhHalf::3/3"]
+
+    def split(self, picks, table_text=None):
+        """-> (items, entries): windows_items and windows_entries of the module for `picks`, with its SECONDS_TABLE set to a fixture written
+        from `table_text` (the TABLE dict as JSON when None)."""
+        module = self.selector_module()
+        table = os.path.join(tempfile.mkdtemp(dir=self.run_dir), "suite-seconds.json")
+        with open(table, "w", encoding="utf-8") as f:
+            f.write(json.dumps(self.TABLE) if table_text is None else table_text)
+        module.SECONDS_TABLE = table
+        items = module.windows_items(picks)
+        return items, module.windows_entries(items)
+
+    def test_every_windows_item_runs_in_exactly_one_shard_and_a_split_class_gives_each_half(self):
+        items, entries = self.split(self.FILES + ["merge/test_merge.py::RedMainBrake", "merge/test_merge.py::GhHalf"])
+        self.assertEqual(sorted(k for k in items if k.startswith("merge/test_merge.py::")), sorted(self.HALVES),
+                         f"the class units are not split into the halves their table rows give: {sorted(items)}")
+        held = [f for e in entries for f in json.loads(e["files"])]
+        self.assertEqual(sorted(held), sorted(self.FILES + self.HALVES),
+                         f"the shards do not hold each item exactly once: {held}")
+        self.assertEqual(len(entries), self.selector_module().WINDOWS_SHARDS,
+                         "a full pick of fourteen items does not fill every Windows shard")
+
+    def test_a_one_file_windows_pick_starts_one_job_and_no_shard_is_empty(self):
+        _, entries = self.split(self.FILES[:1])
+        self.assertEqual([json.loads(e["files"]) for e in entries], [self.FILES[:1]],
+                         "a one-file Windows pick did not give one job that runs that file, and no job that runs nothing")
+
+    def test_an_unreadable_seconds_table_exits_1_for_a_windows_pick(self):
+        for label, text in (("not JSON", "{ not json"), ("a JSON list, not an object", "[]"), ("no windows_unlisted_s key", "{}")):
+            with self.subTest(table=label):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                    self.split(self.FILES[:1], text)
+                self.assertEqual(cm.exception.code, 1, f"an unreadable seconds table ({label}) did not exit 1 for a Windows pick")
+                self.assertIn("cannot read", err.getvalue(), f"the exit does not name the unreadable table ({label}): {err.getvalue()!r}")
+
+    def test_a_picked_entry_with_a_bad_row_exits_1(self):
+        cases = (
+            ("a zero seconds row", ["lint/test_w00.py"], {"files": {"lint/test_w00.py": {"s": 0}}}),
+            ("a boolean seconds row", ["lint/test_w00.py"], {"files": {"lint/test_w00.py": {"s": True}}}),
+            ("parts on a file", ["lint/test_w00.py"], {"files": {"lint/test_w00.py": {"s": 60, "parts": 2}}}),
+            ("zero parts on a class unit", ["merge/test_merge.py::RedMainBrake"],
+             {"windows_units": {"merge/test_merge.py::RedMainBrake": {"s": 60, "parts": 0}}}),
+        )
+        for label, picks, rows in cases:
+            with self.subTest(row=label):
+                table = {"windows_unlisted_s": 60, "files": {}, "windows_units": {}}
+                table.update(rows)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                    self.split(picks, json.dumps(table))
+                self.assertEqual(cm.exception.code, 1, f"the bad row ({label}) did not exit 1 for its Windows pick")
+                self.assertIn("the Windows split is unknown", err.getvalue(), f"the exit does not name the bad row ({label}): {err.getvalue()!r}")
+
+    def test_an_empty_windows_pick_does_not_read_the_table(self):  # the empty state: a broken table fails no run with nothing to run
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                items, entries = self.split([], "{ not json")
+        except SystemExit as e:
+            self.fail(f"an empty Windows pick exited {e.code} on a broken seconds table, so a run with nothing to run goes red: {err.getvalue()!r}")
+        self.assertEqual((items, entries), ({}, []), "an empty Windows pick did not give an empty pick")
+
+
+SHARD_CLASSES = {"Halves": ["test_a", "test_b", "test_c", "test_d", "test_e"], "Solo": ["test_only"]}
+
+
+def shard_fixture_text(with_main=True):
+    """A test file with a five-test class Halves and a one-test class Solo. Each test appends its own name to $SHARD_RECORD, so the record
+    names the tests a run ran. `with_main=False` writes the file with no unittest.main."""
+    lines = ["import os", "import unittest", "", "", "def note(name):",
+             "    with open(os.environ['SHARD_RECORD'], 'a', encoding='utf-8') as f:", "        f.write(name + '\\n')", ""]
+    for cls, tests in SHARD_CLASSES.items():
+        lines += ["", f"class {cls}(unittest.TestCase):"]
+        for test in tests:
+            lines += [f"    def {test}(self):", f"        note('{cls}.{test}')"]
+    lines += ["", ""]
+    if with_main:
+        lines += ['if __name__ == "__main__":', "    unittest.main()", ""]
+    return "\n".join(lines)
+
+
+class ClassShardRunner(SelectorBase):
+    """class-shard.py (the Windows step's runner for a `path::Class::i/n` unit) runs one half of a class through the one shard helper, the
+    same select_shard that testing/shards.py gives MERGE_SHARD. Each case runs the real script on a fixture test file in its own run folder."""
+
+    def write_fixture(self, with_main=True):
+        path = os.path.join(tempfile.mkdtemp(dir=self.run_dir), "test_shard_fixture.py")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(shard_fixture_text(with_main))
+        return path
+
+    def run_class_shard(self, fixture, cls, shard):
+        """-> (the process, the names of the tests it ran). The run's folder is new, so its record holds this run only."""
+        folder = tempfile.mkdtemp(dir=self.run_dir)
+        env = dict(os.environ, SHARD_RECORD=os.path.join(folder, "record.txt"))
+        r = subprocess.run([sys.executable, CLASS_SHARD, fixture, cls, shard], cwd=folder, env=env, capture_output=True, text=True,
+                           timeout=120)
+        record = env["SHARD_RECORD"]
+        names = []
+        if os.path.isfile(record):
+            with open(record, encoding="utf-8") as f:
+                names = f.read().splitlines()
+        return r, names
+
+    def helper_names(self, fixture, cls, shard):
+        """The names the shared select_shard (testing/shards.py) keeps of the class, for `shard`, in the order a run would run them."""
+        spec = importlib.util.spec_from_file_location("shards_helper", SHARDS_PY)
+        shards = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(shards)
+        spec = importlib.util.spec_from_file_location("shard_fixture", fixture)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        suite = unittest.TestLoader().loadTestsFromTestCase(getattr(module, cls))
+        return [f"{t.__class__.__name__}.{t._testMethodName}" for t in shards.iter_tests(shards.select_shard(suite, shard, "MERGE_SHARD"))]
+
+    def test_the_two_halves_of_a_class_run_each_test_once_between_them(self):
+        fixture = self.write_fixture()
+        first_run, first = self.run_class_shard(fixture, "Halves", "1/2")
+        second_run, second = self.run_class_shard(fixture, "Halves", "2/2")
+        self.assertEqual((first_run.returncode, second_run.returncode), (0, 0), f"a half exited non-zero:\n{first_run.stderr}{second_run.stderr}")
+        self.assertFalse(set(first) & set(second), f"the halves both run a test: {first} and {second}")
+        self.assertEqual(sorted(first + second), sorted("Halves." + t for t in SHARD_CLASSES["Halves"]),
+                         "the two halves do not run every test of the class between them")
+
+    def test_each_half_is_the_half_the_shared_shard_helper_keeps(self):
+        fixture = self.write_fixture()
+        for shard in ("1/2", "2/2"):
+            with self.subTest(shard=shard):
+                run, got = self.run_class_shard(fixture, "Halves", shard)
+                self.assertEqual(run.returncode, 0, f"class-shard exited {run.returncode} on {shard}:\n{run.stderr}")
+                want = self.helper_names(fixture, "Halves", shard)
+                self.assertEqual(got, want, f"class-shard ran {got} for {shard}; the shard helper that MERGE_SHARD uses keeps {want}")
+
+    def test_a_bad_shard_value_runs_nothing_and_says_so(self):
+        fixture = self.write_fixture()
+        for bad in ("3/2", "0/2", "x", "1/0", ""):
+            with self.subTest(shard=bad):
+                run, ran = self.run_class_shard(fixture, "Halves", bad)
+                self.assertNotEqual(run.returncode, 0, f"class-shard exited 0 on the shard {bad!r}")
+                self.assertIn("Nothing ran", run.stderr, f"class-shard did not refuse the shard {bad!r} with its message: {run.stderr!r}")
+                self.assertEqual(ran, [], f"class-shard ran tests on the bad shard {bad!r}: {ran}")
+
+    def test_a_shard_that_holds_no_test_runs_nothing(self):
+        run, ran = self.run_class_shard(self.write_fixture(), "Solo", "2/2")
+        self.assertNotEqual(run.returncode, 0, "class-shard exited 0 on a shard of a one-test class that holds no test")
+        self.assertIn("holds no test", run.stderr, f"class-shard did not name the empty shard: {run.stderr!r}")
+        self.assertEqual(ran, [], f"class-shard ran a test in the empty shard: {ran}")
+
+    def test_a_file_with_no_unittest_main_exits_nonzero(self):
+        run, _ = self.run_class_shard(self.write_fixture(with_main=False), "Halves", "1/2")
+        self.assertNotEqual(run.returncode, 0, "class-shard exited 0 on a file that runs no unittest.main, so no test ran")
+        self.assertIn("ran no unittest.main", run.stderr, f"class-shard did not name the file with no unittest.main: {run.stderr!r}")
 
 
 if __name__ == "__main__":
