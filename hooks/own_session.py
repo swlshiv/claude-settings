@@ -114,10 +114,8 @@ def _entries(folder, onerror):
     """The names in `folder`, sorted; [] when it is missing. Another listing failure goes to `onerror`."""
     try:
         return sorted(os.listdir(folder))
-    except (FileNotFoundError, NotADirectoryError):
-        return []
     except OSError as error:
-        if onerror:
+        if onerror and not isinstance(error, (FileNotFoundError, NotADirectoryError)):
             onerror(error)
         return []
 
