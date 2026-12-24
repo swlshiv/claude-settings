@@ -1,0 +1,12 @@
+{
+  "id": "merge-takeout-refuses-failed-entry",
+  "title": "Let a failed queue entry be taken out by its own session",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T01:52:54-06:00",
+  "why": "A failed entry in the first 6 holds every entry behind it until its slowest check ends.",
+  "note": "Debt record owed on main. Incident: 5601 was entry 1 with four failed checks; merge 5601 --take-out was refused at 01:13 CST Dec 24 for being in the first 6. Where: take_out in merge/merge_queue.py, which refuses by position alone. Retire: it lets an entry out when a required check of its group commit has failed. Related: step cut-slow-queue-jobs, card 1332.",
+  "source": "Message from the cloud setup lane, 01:22 CST Dec 24."
+}

@@ -1,12 +1,12 @@
 {
- "id": "unlisted-worktree-folders-cleanup",
- "title": "Remove the worktree folders git no longer lists",
- "status": "todo",
- "repo": "swlshiv/claude-settings",
- "phase": "now",
- "blockedBy": [],
- "updatedAt": "2026-12-24T00:31:59-06:00",
- "why": "19 folders under .claude/worktrees are not listed by git and hold 1.08 GB (triage count, 00:32 CST Dec 24). The sweep never touches them.",
- "note": "Waits on the owner's pick on page card 1329. Held by the load-brake lane, which does not touch the folders.",
- "source": "Message from local_9e33becf-4e29-4348-888a-7b9b0a72b339, 00:31 CST Dec 24."
+  "id": "unlisted-worktree-folders-cleanup",
+  "title": "Remove the worktree folders git no longer lists",
+  "status": "done",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T01:52:54-06:00",
+  "why": "19 folders under .claude/worktrees are not listed by git and hold 1.08 GB (triage count, 00:32 CST Dec 24). The sweep never touches them.",
+  "note": "Card 1329, pick b (delete now). The load-brake lane reported 01:24 CST Dec 24: 19 folders removed, 0 failed; the owner typed an other-checkout override at 01:23 CST.",
+  "source": "Message from local_9e33becf-4e29-4348-888a-7b9b0a72b339, 00:31 CST Dec 24."
 }

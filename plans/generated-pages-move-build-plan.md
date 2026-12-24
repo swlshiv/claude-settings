@@ -115,6 +115,7 @@ Read at origin/main 5a47ca99a4. Nothing was written.
 - **Check:** each child's next merge gives a pages-branch commit, and its next ready pass pushes no page commit.
 
 **F. Deletes.** Claude-settings. It splits into four lanes that run in parallel.
+- **Done:** claude-settings#5466 merged 22:53 CST Dec 23 (65c898e780c). The start condition and the not-deleted list below are met and done (lane report, Dec 24).
 - **Start condition:**
   - A GitHub REST read shows that no open PR head, in any repo the tool serves, holds a `Rebuild the records page` commit or a change to a tracked page.
   - Every child repo has finished its slice G.

@@ -1,12 +1,12 @@
 {
   "id": "debt-retire-shard-proven",
   "title": "DEBT_RETIRE_SHARD_PROVEN covers one path (checks.yml:1052, check_debt_retire.py:245-247)",
-  "status": "todo",
+  "status": "doing",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-24T01:52:54-06:00",
   "why": "DEBT_RETIRE_SHARD_PROVEN covers one path (checks.yml:1052, check_debt_retire.py:245-247); widening it would fix every debt whose Retire suite needs tools (a check change, needs review); and a check that stops a debt naming a test the debt-retire job cannot run",
-  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "note": "Ported once from the open-work sheet. PR claude-settings#5638 (draft): the split guard run proves a debt close. It covers the merge queue case for hooks/test_guard.py; other suites stay open. Owner 23:13 CST Dec 23: \"this kinda makes sense\", and \"Resume\" 00:43 CST Dec 24 (relayed by the lane).",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 302, row id step:debt-retire-shard-proven"
 }
