@@ -216,26 +216,24 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from every session. It reads
                        no tag, transcript or env id. An override lifts it.
   lane-closes-after-records
-                       deny. An archive_session, on the remote tool or the desktop tool, of a lane (newest
-                       get_session record of the target, read from the transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
-                       equal to its cs-step slug, or while a branch of the record (external_metadata.current_branches)
-                       is ahead of its repo's default branch and nothing covers it; the repos are the cs-repo tags,
-                       the record's github sources and the repo-named current_branches keys, and a 404 on a compare
-                       skips that branch in that repo. Slug-form branches (`<slug>`, `lane/<slug>` and their `-*`
-                       variants) are read too; archive/ branches are skipped. An open pull request covers. A merged
-                       one covers only when its head is the tip. A closed unmerged one covers only when the tip is in
-                       an open or merged pull request's head. An `archive/<branch>` copy holding the tip covers. No record of the target, a lane with no cs-step or cs-repo
-                       tag, and a read that fails (gh missing too) are refusals. A target whose tags hold no lane tag passes,
-                       unless a live step lease names it. A record with no tags field is judged by its work, lane or not:
-                       step and repo from the live step lease, else this transcript's start call; no named branch, no known
-                       repo, a named branch (not the default) with an open pull request, one ahead of the default with no
-                       covering pull request or archive copy, one never pushed in a repo the record puts it in, and only the
-                       default branch with no known step are refusals. A desktop record on the cloud tool is a refusal.
-                       On the desktop tool, a target with no tagged record is judged by its bare desktop record
-                       (guard_merge._desktop_archive_hit): a parentSessionId or a live step lease makes it a lane; a lane
-                       with an OPEN pull request is refused; MERGED or CLOSED passes. With no pull request, a branch is
-                       refused unless it is in the local origin/main, read in the record's worktreePath or cwd. A leased
-                       target is also judged by the reads above, on the lease's step and repo.
+                       deny. An archive_session, on the remote tool or the desktop tool, whose target holds no get_session
+                       record in the transcript is refused. A cloud record is judged by its work, and no session tag is
+                       read: step and repo from the live step lease, else this transcript's start call. While an open pull
+                       request of that repo has a head ref equal to the step slug, or while a branch of the record
+                       (external_metadata.current_branches) is ahead of its repo's default branch and nothing covers it,
+                       it is refused; the repos are the step's, the record's github sources and the repo-named
+                       current_branches keys, and a 404 on a compare skips that branch in that repo. Slug-form branches
+                       (`<slug>`, `lane/<slug>` and their `-*` variants) are read too; archive/ branches are skipped. An
+                       open pull request covers. A merged one covers only when its head is the tip. A closed unmerged one
+                       covers only when the tip is in an open or merged pull request's head. An `archive/<branch>` copy
+                       holding the tip covers. No named branch, no known repo, a named branch (not the default) with an
+                       open pull request, one never pushed in a repo the record puts it in, only the default branch with no
+                       known step, and a read that fails (gh missing too) are refusals. A desktop record on the cloud tool
+                       is a refusal. On the desktop tool, each desktop record is judged by
+                       guard_merge._desktop_archive_hit, also beside a cloud record: a parentSessionId or a live step lease
+                       makes it a lane; a lane with an OPEN pull request is refused; MERGED or CLOSED passes. With no pull
+                       request, a branch is refused unless it is in the local origin/main, read in the record's
+                       worktreePath or cwd. A leased target is also judged by the reads above, on the lease's step and repo.
                        On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
                        a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line

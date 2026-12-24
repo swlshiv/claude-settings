@@ -183,9 +183,9 @@ def own_record_and_created(transcript, own_id):
     return tags, parent, made
 
 
-def own_session_ccr(transcript, own_id, made=None, under=None):
-    """The whole `ccr` dict of the newest get_session result whose ccr.id is own_id, one with no tags field included.
-    With a `made` dict, the same read also fills it as created_sessions does; an `under` list is filled as _scan says. The branch and source fields
+def own_session_ccr(transcript, own_id, made=None):
+    """The whole `ccr` dict of the newest get_session result whose ccr.id is own_id, whatever its tags field holds or if it has none.
+    With a `made` dict, the same read also fills it as created_sessions does. The branch and source fields
     of the record are read from it (lane-closes-after-records). With no such result, the newest desktop record of
     own_id: a bare object with no `ccr` and `sessionId` equal to own_id, whole. Else None. A desktop record feeds
     no tag reader: own_session_read never returns it.
@@ -197,7 +197,7 @@ def own_session_ccr(transcript, own_id, made=None, under=None):
     if not isinstance(transcript, (str, os.PathLike)):
         return None
     try:
-        return _scan(transcript, own_id, False, made, under)[3]
+        return _scan(transcript, own_id, False, made)[3]
     except (OSError, TypeError, ValueError, RecursionError):
         return None
 
@@ -227,12 +227,12 @@ def created_sessions(transcript):
     return made
 
 
-def _scan(transcript, own_id, created, made=None, under=None):
+def _scan(transcript, own_id, created, made=None):
     """(tags, tagged_after, parent, record): the one pass over the transcript behind both readers. With a `made` dict,
-    it also fills it with the sessions the create results name (created_sessions). With an `under` list, it gets the
-    newest tagged `ccr` when the record returned is a newer one with no tags field."""
+    it also fills it with the sessions the create results name (created_sessions). The tags and parent come from the
+    newest record with a tags list; the record returned is the newest one, with such a list or without."""
     uses, newest, parent, tagged_after, newest_ccr = set(), None, None, False, None
-    bare = None  # a record with no tags field that follows newest_ccr
+    bare = None  # a record with no tags list that follows newest_ccr
     newest_desktop = None
     creates = {}  # tool_use id -> (tags, parent) a create_session call set
     started = {}  # tool_use id -> (step, repo, topic) of each create_session call (_start_work)
@@ -299,13 +299,11 @@ def _scan(transcript, own_id, created, made=None, under=None):
                             newest, tagged_after, newest_ccr, bare = ccr["tags"], False, ccr, None
                             found = ccr.get("parent_session_id")
                             parent = found if isinstance(found, str) and found else None
-                        elif ccr["id"] == own_id and "tags" not in ccr:
-                            bare = ccr  # a cloud record with no tags field: a record, but no tag reading
+                        elif ccr["id"] == own_id:
+                            bare = ccr  # a cloud record with no tags list: a record, but no tag reading
                     except (ValueError, KeyError, TypeError):
                         continue
     if bare is not None:
-        if under is not None and newest_ccr is not None:
-            under.append(newest_ccr)
         return newest, tagged_after, parent, bare
     return newest, tagged_after, parent, newest_ccr if newest_ccr is not None else newest_desktop
 
