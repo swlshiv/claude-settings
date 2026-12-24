@@ -1397,6 +1397,11 @@ def strip_redirections(segment: str) -> str:
 REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>|<<<|<<|>&|<&|>\||>|<|&>>|&>)(.*)$")
 
 
+# The `&` or `|` inside a redirect operator (`2>&1`, `>&2`, `<&3`, `&>log`, `>|log`): it separates no command, so a reader that
+# splits on a lone `&` hides or drops these first. After an escaped `\>` or `\<` the `&` is bash's own separator.
+REDIRECT_JOINT = re.compile(r"(?<![\\&])&(?=>)|(?<=(?<!\\)[<>])&|(?<=(?<!\\)>)\|")
+
+
 def redirect_width(tokens, at: int) -> int:
     """How many words the redirect at `at` takes (1 for `2>&1` or `>out`, 2 for a bare `>` and its target), 0 when
     the word at `at` is no redirect. The one home: guard_stream's script-operand reader and `_commit_shape` read it."""

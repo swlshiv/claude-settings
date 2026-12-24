@@ -239,6 +239,13 @@ except ImportError:  # without it a heredoc body may name a log: at worst a stal
     def strip_heredoc_bodies(cmd, shells_only=False) -> str:
         return cmd
 try:
+    from guard_core import REDIRECT_JOINT, redirect_width  # the one home of the redirect rule
+except ImportError:  # without it a redirect reads as words: at worst a ready call with one names a wrong PR, or `2>&1` splits it
+    REDIRECT_JOINT = re.compile(r"(?!)")
+
+    def redirect_width(tokens, at):
+        return 0
+try:
     from guard_core import is_cloud  # the one home of the cloud check
 except ImportError:  # without it every session reads as cloud: the Stop demands the check-in as it did before the CI watcher covered a wait
     def is_cloud() -> bool:
@@ -1303,10 +1310,16 @@ def unquoted(command, keep_quoted=False, powershell=False):
     return "".join(out)
 
 
+def joined_redirects(command, keep_quoted=False, powershell=False):
+    """unquoted() with the separator character of each redirect operator dropped (guard_core REDIRECT_JOINT), so
+    CI_SEGMENT splits at none: `2>&1` reads `2>1` and `&>log` reads `>log`, each still a redirect word."""
+    return REDIRECT_JOINT.sub("", unquoted(command, keep_quoted, powershell))
+
+
 def shell_calls(command, keep_quoted=False, powershell=False):
     """The word lists of each simple command in a shell command line, quoted text and comments gone (kept inside its
     word with keep_quoted, see unquoted). powershell names the tool that ran the line."""
-    return [seg.split() for seg in CI_SEGMENT.split(unquoted(command, keep_quoted, powershell)) if seg.strip()]
+    return [seg.split() for seg in CI_SEGMENT.split(joined_redirects(command, keep_quoted, powershell)) if seg.strip()]
 
 
 def pr_ref(words, extra_flags=()):
@@ -1356,19 +1369,15 @@ def lookup_prefix(prefix):
     return False
 
 
-# The head of a redirect word: `>`, `2>`, `>>`, `>|`, `<`, or one with its target attached, `>/dev/null`.
-REDIRECT_WORD = re.compile(r"\d*[<>][<>|-]*")
-
-
-def flag_free(words, extra_flags=(), redirects=False):
-    """The words with each flag and the value it takes dropped, and each redirect with its target unless
-    redirects is true. A flag in --name=value form is one word."""
+def flag_free(words, extra_flags=()):
+    """The words with each flag and the value it takes dropped, and each redirect with its target (guard_core
+    redirect_width). A flag in --name=value form is one word."""
     skip = False
     for w in words:
         if skip:
             skip = False
-        elif not redirects and REDIRECT_WORD.match(w):
-            skip = bool(REDIRECT_WORD.fullmatch(w))  # a bare operator takes the next word as its target
+        elif redirect_width([w], 0):
+            skip = redirect_width([w], 0) == 2  # a bare operator takes the next word as its target
         elif w.startswith("-"):
             skip = w in CI_VALUE_FLAGS or w in extra_flags
         else:
@@ -1487,7 +1496,7 @@ def git_sub(words):
 def variable_ready(command, powershell=False):
     """'gh' for each `gh pr ready` and 'merge' for each `merge --ready` that names its PR by a shell variable or
     substitution: hooks/ci_wake.py starts no watch for one. keep_quoted keeps "$n" a word, and a quoted number a number. A
-    variable as a redirect's target counts: ci_wake reads the redirect word as the PR's name, so it starts no watch either."""
+    redirect's target names no PR, so a variable there does not count."""
     for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
         start = resolve_command(shell_words)
         if start is None:
@@ -1500,7 +1509,7 @@ def variable_ready(command, powershell=False):
             how, args = "merge", words[1:]
         else:
             continue
-        if not PR_NUMBER.match(pr_ref(args)) and any("$" in w or "`" in w for w in flag_free(args, redirects=True)):
+        if not PR_NUMBER.match(pr_ref(args)) and any("$" in w or "`" in w for w in flag_free(args)):
             yield how
 
 
@@ -1525,14 +1534,11 @@ def moved_to(command, cwd, stop, powershell=False):
     after `&&` with only `&&` from it to the ready call), with segments joined by `;`, a newline, `&&` or `|| exit`. All
     else in a command that moves is doubt: `(`, a reserved word, `|`, `&`, any other `||`, a move in another form."""
     calls, op = [], ""  # (the operator before the segment, its words), numbered as shell_calls numbers them
-    for n, part in enumerate(CI_SEPARATOR.split(unquoted(command, keep_quoted=True, powershell=powershell))):
+    for n, part in enumerate(CI_SEPARATOR.split(joined_redirects(command, keep_quoted=True, powershell=powershell))):
         if n % 2:
             op += part
         elif part.strip():
-            joined = op.replace("\n", "") or ";"
-            if joined == "&" and calls and calls[-1][1][-1].endswith((">", "<")):
-                joined = "&&"  # the `&` of a redirect such as `2>&1`
-            calls.append((joined, part.split()))
+            calls.append((op.replace("\n", "") or ";", part.split()))
             op = ""
     calls = calls[:stop + 1]
     if not any(moves_folder(words) for _, words in calls):
