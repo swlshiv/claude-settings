@@ -79,7 +79,7 @@ when a session reads a file it matches, so read the repo's rule by hand before y
    `action-pins-follow-sessions`). `bin/ste-changed` reads those pins. It prints drift. A direct run exits 3; lane lint shows it as a note. The
    session then moves the pin in a lane of its own. No bot and no schedule moves it. That tool reads
    only the `ste-lint` and `zizmor` pins. Other claude-settings pins can drift unseen.
-   Other pins keep full-SHA pinning, except `all-jobs-passed`, which pins `@stable`. Which bot, if
+   Other pins keep full-SHA pinning, except the claude-settings actions that audit item 8 names, which pin `@stable`. Which bot, if
 any, bumps them is set per repo.
 8. **Batch lanes.** Every repo runs the per-lane flow (decision `all-repos-switch-together`). The batch rules below apply when the situation calls for a batch.
 
@@ -253,7 +253,7 @@ any, bumps them is set per repo.
     own shard flag first (`snippets.md`, section 21). Then read each shard's seconds. When one stays
     long, balance by seconds where the runner can, else split its slowest file. Before the split, name the job that ends last and read its time. Splitting only jobs outside the
     group that ends last saves no wait. After the merge, find the job that ends last again and read
-    its time. Example: the install suite went from three to four shards, and its slowest job fell from
+    its time. Example, from claude-settings: its install suite went from three to four shards, and its slowest job fell from
     a 689 s median (12 queue runs) to 514 s in one run (51384060230). The job that ended last in that
     run was another, which took 2432 s. Say so when no saving shows. A split check proves that each suite runs in exactly one job, for the Windows,
     Linux and macOS splits. The repo's CI rule names its check.
@@ -261,9 +261,9 @@ any, bumps them is set per repo.
     `wait-all` step after the last (`snippets.md`, section 21). This adds no job, so it repeats no setup.
     Try it where paid minutes or job capacity are the limit, or on a job that a split leaves long. Use
     one wait at the end, not groups. GitHub runs at most 10 of them at once in a job and queues the rest.
-    Example, two tries each in run 51418882151: a lint job took 608 and
+    Example, two tries each in claude-settings run 51418882151: a lint job took 608 and
     695 s in a row, 627 and 556 s in groups of four, and 283 and 419 s with one wait. The job
-    never ends before its longest suite, and suites slow each other down. In run 51421267354, one Windows
+    never ends before its longest suite, and suites slow each other down. In claude-settings run 51421267354, one Windows
     suite took 373 and 391 s in a row, and 912 and 974 s side by side. The suites share one runner, so a
     suite that depends on timing or on shared files can go red: two suites went red in both tries of that
     run. So try each job several times before you change it. When a suite goes red beside the others,
@@ -320,8 +320,11 @@ any, bumps them is set per repo.
     `python3 ~/.claude/skills/ci-hygiene/pick_check.py --root <repo>`, on a checkout at
     `origin/HEAD`. For a repo with no profile, write one and pass `--profile-file <json>`. The run of
     the skill is not complete without its output. Fix each finding or record it. Wire the pick into CI
-    only where it pays. A non-zero exit is never a pass. A `missing-test` line is a real finding.
-    Any other non-zero exit is unknown. Fix each finding by its line:
+    only where it pays. A non-zero exit is never a pass. A `missing-test` or `pick-miss` line is a
+    real finding. Any other non-zero exit is unknown, a `select-failed`, `stale-case` or `ERROR` line
+    too. The check also replays the stored red runs of the repo's profile. The replay judges the
+    picker, not the whole CI run, and only failures that the run's change caused are stored. With
+    `--profile-file` it replays none. Fix each finding by its line:
 
     | Line | Means | Fix |
     | --- | --- | --- |
@@ -331,6 +334,8 @@ any, bumps them is set per repo.
     | `whole-tree: <suite>` | the suite runs on every change | Move each check that reads named files to a suite those files pick. Record the rest |
     | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
     | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |
+    | `pick-miss: <run>: <test>` | today's pick of a stored red run's changes leaves out a test that failed it | Fix `select`, or the queue's pick, until the stored run replays clean |
+    | `stale-case: <run>: <path or test>` | a stored test or changed path is gone, so the run is not proven | Re-point the name in `skills/ci-hygiene/red_runs/<run>.json` in the checked repo's own checkout, never under `~/.claude`, or delete the file |
     | `ERROR no profile named <name>` | the repo has no profile | Pass `--profile-file` with `tests` (a pattern of test paths) and `select` (an argument list that holds `{path}`), or add the profile to `REPLAY_PROFILES` in `hooks/mutate_guard.py` |
     | `ERROR ... stale` or `... shallow` | the checkout lacks commits | Run it on a checkout at `origin/HEAD` with full history |
     | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |
@@ -385,8 +390,8 @@ CI claims in README or docs go stale too. See the `fresh-prose` skill.
 
 Each template has one home: a composite action under `actions/<name>/`, or a plain file (decision
 `opt-in-ci-templates-composite`, opt-in templates are composite actions). Adopt an action with
-`uses: swlshiv/claude-settings/actions/<name>@<full-sha>`, or copy the file. The exception is
-`all-jobs-passed`, which pins `@stable` (decision `all-jobs-passed-pins-stable`). Each line below
+`uses: swlshiv/claude-settings/actions/<name>@<full-sha>`, or copy the file. The exceptions are the
+actions that audit item 8 names, which pin `@stable`. Each line below
 gives the action's purpose from its `action.yml`.
 
 The seven opt-in templates of that decision:
@@ -436,60 +441,63 @@ Run these checks against `.github/workflows/*.yml` and the branch protection. An
 n/a where an item says so. A no is a finding. A read that cannot run is unknown, never yes or no (rule
 `verification-report-unknown-reads`, report a read that cannot run as unknown).
 
-1. Does a job named `all-jobs-passed` exist? Read `.github/workflows/*.yml`.
+1. Does a job named `all-jobs-passed` exist? Read `.github/workflows/*.yml`. <!-- hand:ci-rollup-job -->
 2. Does that job list every other job in `needs:`, except `ci-done`, with `if:` holding `always()` and
    the draft guard? Read its job block. A job skipped by design may stay off `needs:` when its own
    job-level `if:` skips it on every `pull_request` event, such as a nightly-only or push-only job. A
    PR can then never turn it red. Read that job's `if:`. A job off `needs:` that can run on a PR is a no.
-   A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag.
+   A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag. <!-- hand:ci-rollup-needs -->
 3. In a repo with no merge queue, does branch protection require no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that
    the repo's own ruling keeps and its CI rule names? Read `gh api repos/<owner>/<repo>/rules/branches/main` and
    `gh api repos/<owner>/<repo>/branches/main/protection`. Read each `required_status_checks`. A 403 is unknown.
-   In a repo with a merge queue, the queue ruleset must require `all-jobs-passed` (owner, 2026-12-22 15:06 CST; decision `main-branch-protection`).
+   In a repo with a merge queue, the queue ruleset must require `all-jobs-passed` (owner, 2026-12-22 15:06 CST; decision `main-branch-protection`). <!-- hand:ci-required-checks -->
 4. Do the PR triggers include `opened`, `synchronize`, `reopened` and `ready_for_review`? Read each
-   `on: pull_request: types:` line. A repo with a merge queue also names `merge_group` under `on:`.
-5. Does every heavy job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`.
+   `on: pull_request: types:` line. A repo with a merge queue also names `merge_group` under `on:`. <!-- hand:ci-pr-types -->
+5. Does every heavy job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`. <!-- hand:ci-heavy-on-draft -->
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a default-branch
-   run? Read the block. Compare it with `snippets.md`, section 4.
+   run? Read the block. Compare it with `snippets.md`, section 4. <!-- hand:ci-run-groups -->
 7. Does no job or step set `timeout-minutes`, and does each workflow set `defaults.run.shell` to
    `bin/hang-shell` (decision `hang-stop`)? Run `grep -n -E "^[[:space:]]*timeout-minutes:"
    .github/workflows/*.yml actions/*/action.yml`: any hit is a finding. Run `grep -L "bin/hang-shell"
-   .github/workflows/*.yml`: each file it lists is a finding.
-8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and
-   `all-jobs-passed` (`@stable`, decision `all-jobs-passed-pins-stable`)? Run
+   .github/workflows/*.yml`: each file it lists is a finding. <!-- hand:ci-hang-shell -->
+8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and the
+   claude-settings actions `all-jobs-passed` (decision `all-jobs-passed-pins-stable`), `queue-scope`
+   (`snippets.md`) and `pages` (compliance-check `probes.md`, Records page), which pin `@stable`? Run
    `grep -n "uses:" .github/workflows/*.yml` and read each line. A local `./` call is a finding under
-   zizmor 1.30.0 or later (step 7).
+   zizmor 1.30.0 or later (step 7). <!-- hand:ci-action-pins -->
 9. Does every `actions/checkout` set `persist-credentials: false`? Run
-   `grep -n -A3 "actions/checkout" .github/workflows/*.yml`.
+   `grep -n -A3 "actions/checkout" .github/workflows/*.yml`. <!-- hand:ci-checkout-creds -->
 10. Is the top-level `permissions:` read-only, with `contents: read` or narrower? Read the lines above
-    `jobs:` in each workflow.
+    `jobs:` in each workflow. <!-- hand:ci-token-scope -->
 11. Is there no `pull_request_target` that checks out the PR head? Run
-    `grep -n "pull_request_target" .github/workflows/*.yml`. For each hit, read its `ref:`.
+    `grep -n "pull_request_target" .github/workflows/*.yml`. For each hit, read its `ref:`. <!-- hand:ci-pr-target -->
 12. Does every job-level `if:` hold only the draft guard, the guard of `ci-done`, the records-only
     condition (alone, as `(draft guard) && it`, or in the guard of `ci-done`), the push-off guard of a
     Windows or mutation job (`github.event_name != 'push'`, alone or with the draft guard and the
     records-only condition), or the scope flag and event guard of a job that `scope-skips` names?
     Run `grep -n "^    if:" .github/workflows/*.yml`.
     Any other scope flag or trigger guard at job level is a finding. It skips a needed job. A job that
-    no rollup needs is judged by items 1 and 2 instead, so do not flag it here.
+    no rollup needs is judged by items 1 and 2 instead, so do not flag it here. <!-- hand:ci-job-ifs -->
 13. If sessions wait on this repo's CI, is the last job `ci-done`, with `needs:` every other job and a
-    call to `ci-done-comment`? Read the last job block. A repo no session waits on answers n/a.
+    call to `ci-done-comment`? Read the last job block. A repo no session waits on answers n/a. <!-- hand:ci-done n/a -->
 14. Does no `run:` pipe a check into `tail` or `head` without `set -o pipefail`? Run
     `grep -nE "\| *(tail|head)" .github/workflows/*.yml`. Read each hit. A version print that decides
-    no verdict is not a finding.
+    no verdict is not a finding. <!-- hand:ci-pipe-exit -->
 15. Does an audit step run in CI, with a pinned version? Run
     `grep -n "zizmor" .github/workflows/*.yml`, then read each zizmor step to the next `- ` step line. A
     version given as `zizmor==<x.y.z>`, or as that step's own `with:` input such as `version: <x.y.z>`,
     is a yes. A `version:` in another step is not the zizmor pin. A step
     that runs the shared action (`actions/zizmor@<sha>` or `$/actions/zizmor`) is also a yes: its
-    `run.sh` holds the pin. No version and no shared action is a no.
+    `run.sh` holds the pin. No version and no shared action is a no. <!-- hand:ci-audit-step -->
 16. Does each `fetch-depth: 0` name the step that reads history? Run
     `grep -n -B4 "fetch-depth: 0" .github/workflows/*.yml`. A checkout with no reader named is a no
-    (step 21).
+    (step 21). <!-- hand:ci-fetch-depth -->
 17. Did this run of the skill run `pick_check.py` on the repo (step 22), with each finding fixed or
-    recorded? A `missing-test` line is a finding. Any other non-zero exit is unknown.
+    recorded? A `missing-test` line is a finding. Any other non-zero exit is unknown. <!-- probe:test-pick -->
 18. Does each sharded suite use its runner's shard flag, or every n-th file of the tree, or a guard
-    that proves each case runs in exactly one shard (step 16)? n/a with no shards.
+    that proves each case runs in exactly one shard (step 16)? n/a with no shards. <!-- hand:ci-shard-guard n/a -->
 19. For each run kind (draft, ready, merge queue, daily), is the longest job measured over several
-    runs (step 1, `snippets.md`, section 1), and is it split (step 15) or explained? A longest job
-    with one run as its sample, or with no split and no reason, is a no.
+    runs (step 1, `snippets.md`, section 1), and is it split (step 15) or explained? Read the times
+    from the repo's past runs first, also when its CI is off now. A job that plainly does little needs
+    no clock. If a job's commands changed since those runs, say what the change adds. A longest job
+    with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->

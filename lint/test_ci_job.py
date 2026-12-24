@@ -410,6 +410,14 @@ class Unknowns(Job):
         self.assertIn("actions/checkout@abc", lines[0])
         self.assertNotIn("# v5", lines[0])
 
+    def test_a_wait_step_gives_no_line_and_a_step_with_nothing_to_run_is_unknown(self):
+        # Named failure: a wait step reads unknown, so every lane lint of a job that waits on background steps ends with exit 2.
+        wait = "      - name: Wait for every suite\n        wait-all:\n"
+        rc, lines, out = self.run_job(step("bg", "true", background="true"), wait)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out)
+        rc, lines, out = self.run_job(step("bare"))  # no run:, no uses:, no wait-all:
+        self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
+
     def test_an_if_it_cannot_read_is_unknown(self):
         rc, lines, out = self.run_job(step("ref", "true", **{"if": "${{ github.ref == 'refs/heads/main' }}"}))
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
@@ -1414,9 +1422,10 @@ class RunBodiesOfWorkflows(unittest.TestCase):
 class RealChecks(unittest.TestCase):
     def test_every_checks_step_gets_one_line(self):
         sys.path.insert(0, HERE)
-        from workflow_steps import job_block, step_blocks
+        from workflow_steps import is_wait_step, job_block, step_blocks
         with open(CHECKS, encoding="utf-8") as f:
-            want = len(step_blocks(job_block(f.read(), "checks-9")))  # the job that holds the two steps read below
+            # the job that holds the two steps read below; a wait step runs nothing here, so it owes no line
+            want = sum(not is_wait_step(st) for st in step_blocks(job_block(f.read(), "checks-9")))
         done = subprocess.run([sys.executable, CI_JOB, "checks-9", "--plan", "--base", "origin/main"],
                               cwd=os.path.join(HERE, ".."), capture_output=True, text=True, env=ENV)
         lines = [ln for ln in done.stdout.splitlines() if not ln.startswith("would fetch")]  # a shallow clone adds one

@@ -83,21 +83,17 @@ PINNED_OUTWARD_TOOLS = (
     "mcp__claude-code-remote__request_computer_folder",
 )
 # Three pinned names have a main rule that answers first (judge() in guard.py: rules 8a before 8b). Each name's case on
-# the bare call expects that owner rule. A second case, on a shape the owner lets through, expects agent-no-remote-tools,
-# so the new rule is proven for each name. OUTWARD_CALLS also runs archive_session on that shape; the pinned case is the
-# one the pin set counts, so both stay.
+# the bare call expects that owner rule. archive_session has a shape its owner lets through, and a second case on it expects
+# agent-no-remote-tools; OUTWARD_CALLS runs that shape too, and the pinned case is the one the pin set counts, so both stay.
+# The trust-card rule refuses every call, so its two names have no such shape: pinned_outward_check holds them in the set.
 OWNED_PINNED = {
     "mcp__claude-code-remote__archive_session": (ARCHIVE_RULE, {}),
     "mcp__claude-code-remote__confirm_repository_trust": (TRUST_RULE, {}),
     "mcp__claude-code-remote__request_computer_folder": (TRUST_RULE, {}),
 }
-# The shape each owner lets through, with the transcript it reads: a non-lane target, and an untagged own record.
+# The shape an owner lets through, with the transcript it reads: a non-lane target.
 OWNER_PASSES = {
     "mcp__claude-code-remote__archive_session": ({"session_id": ROLE_OTHER}, role_path("archive-triage")),
-    "mcp__claude-code-remote__confirm_repository_trust": (TRUST_TOOLS["mcp__claude-code-remote__confirm_repository_trust"],
-                                                          role_path("untagged")),
-    "mcp__claude-code-remote__request_computer_folder": (TRUST_TOOLS["mcp__claude-code-remote__request_computer_folder"],
-                                                         role_path("untagged")),
 }
 for _full in PINNED_OUTWARD_TOOLS:
     _short = _full[len(REMOTE_PREFIX):]
@@ -106,6 +102,8 @@ for _full in PINNED_OUTWARD_TOOLS:
         outward_case("agent-no-remote-tools: pinned %s from a general-purpose agent is refused by %s first" % (_short, _owner),
                      "deny", _short, _bare_input, None, AGENT_ID_VALUE, "general-purpose", rule=_owner,
                      lacks=(_short, AGENT_NO_REMOTE))
+        if _full not in OWNER_PASSES:
+            continue
         _pass_input, _pass_transcript = OWNER_PASSES[_full]
         outward_case("agent-no-remote-tools: pinned %s from a general-purpose agent on a shape %s allows is refused" % (_short, _owner),
                      "deny", _short, _pass_input, _pass_transcript, AGENT_ID_VALUE, "general-purpose", rule=AGENT_NO_REMOTE,
