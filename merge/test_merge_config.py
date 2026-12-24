@@ -317,7 +317,7 @@ class HeadConfigOnConfirm(tm.Env):
         """Patch merge.sh so one head-config read fails. `is_read(args)` picks that git call; by default it is the `--name-status` diff whose path is
         the stamp (merge.head_config_refusal). `fail(args)` returns (rc, text) or raises. -> the list of args it saw. Every other git call runs for real."""
         real_sh, seen = merge.sh, []
-        def stub(args, cwd=None, input=None, env=None, stdout_only=False, **kw):  # kw: as in ClaudeMdFlag.unreadable
+        def stub(args, cwd=None, input=None, env=None, stdout_only=False, **kw):  # kw: as in PageRepublishLine.unreadable
             if is_read(args):
                 seen.append(args)
                 return fail(args)

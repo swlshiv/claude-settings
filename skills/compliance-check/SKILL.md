@@ -131,8 +131,9 @@ that no probe and no mechanism covers.
 Write the scorecard to one file, the layout's `scorecard` kind (`docs/health/compliance.md`) in the checked repo. Pipe the group
 lines into `python3 lint/compliance_probes.py scorecard <child root>`. It rewrites the file in place
 on each run. Never write a dated copy beside it. The file holds one table, with the columns
-Group, Score, Gold standard, Gap, Source. Gold standard is `in shape`. The script always adds a row
-`STE lint on UI files`, scored `partial`: the lint does not read UI text, and that is a known gap.
+Group, Score, Gold standard, Gap, Source. Gold standard is `in shape`. For a child with a UI file
+(`lint/ui_suffixes.py`), the script adds a row `STE lint on UI files`, scored `partial`: the lint does not
+read UI text, and that is a known gap. A child with no UI file gets no such row.
 Write each item line after its group line. An indented item line, `- <item>: <grade> - <finding> (<source>)`, becomes its own row
 after the group row above it. Its grade is pass, gap or partial, not a group score. An indented line with no grade
 becomes a row scored `finding`. Raw probe output works too: each probe prints its group line first, then its
