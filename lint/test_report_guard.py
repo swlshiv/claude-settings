@@ -5951,7 +5951,7 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                                                      assistant_text(self.reply(self.PICK))],
                                                     env_id=self.LANE_ENV, repo=repo), "the send to the parent did not count")
 
-    def test_ln_red_lane_and_consultant_tags_together_stay_a_lane(self):
+    def test_ln_red_consultant_tag_does_not_unmake_a_lane(self):
         # Catches: the consultant tag still read, so a consultant tag unmakes a lane that its branch makes.
         record = self.lane_record(tags=("cs-build:consultant",))
         out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))], env_id=self.LANE_ENV,
@@ -6063,6 +6063,11 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         bare = self.make_repo("bare", page=False)
         self.assert_blocked(self.lane(peer_msg("pick?"), assistant_text(self.reply(self.PICK)), repo=bare),
                             "Lane pick guard")
+        turn = [*self.lane_record(), peer_msg("pick?"), *self.box(), assistant_text(self.reply(self.PICK))]
+        self.assert_blocked(self.stop(turn, env_id=self.LANE_ENV, repo=bare), "Lane pick guard")
+        # The same turn off a lane branch is no lane's: the box is its route in a repo with no page.
+        off = self.stop(turn, env_id=self.LANE_ENV, repo=self.make_repo("bare-off", page=False))
+        self.assertNotIn("Lane pick guard", (off or {}).get("reason", ""), "read as a lane off a lane branch")
 
     def test_ln_red_question_mark_sentence_blocks(self):
         # Catches: a lane's "?" sentence with no send read as no question (spec v2.1).

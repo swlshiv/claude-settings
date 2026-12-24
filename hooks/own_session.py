@@ -4,7 +4,7 @@ transcript's list_sessions, get_session and create_session results show, and the
 received (decision brief-ids-in-roster).
 
 hooks/guard_merge.py (merge role, archive proofs) and lint/report_guard.py (the parent
-address of its pick and review checks) both read it. It is its own small module so the Stop hook can import it
+address of its consult, pick and cannot-claim checks) both read it. It is its own small module so the Stop hook can import it
 without loading the whole guard.
 Cost: one transcript read per call, no file written. An agent's own record is a second file read, by the
 caller, through agent_transcript_path.

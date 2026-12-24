@@ -59,14 +59,16 @@ the page writer (the `writer` in the newest meta/page read, else the send id of 
 key `page-writer`), or an ArtifactData set, update or batch under
 collection items to this repo's page; the question box (main session) counts only in a repo with no page. A session whose own
 get_session record names a parent also passes by a send to @parent or the parent id; @parent counts only then. A lane is a session whose checkout at the hook's cwd is on a
-lane/ branch (no session tag is read). The branch decides only the text of an unsent pick: a lane with a parent, not the holder of lease/triage (the page writer), is told
-to send to its parent; any other session is judged on the page writer path. A promise or a page link passes nothing. A
+lane/ branch (no session tag is read). For a session with a parent, the branch
+matters only when no send to the parent counted. A lane that does not hold lease/triage (the page writer) passes by a
+send to the page writer with no chat-form check, and is else told to send to its parent; an items write and the box
+do not pass it. Every other session is judged on the page writer path. A promise or a page link passes nothing. A
 repo with no waiting page gets a systemMessage and no block, unless the session is a lane with a parent. This check
 does not wait for a git write: the reply's labels are what it reads. Cost: no file written. Reads: the
 transcript this hook already holds. Only on a turn that asks with no send to the writer: the
 own-record import (hooks/own_session.py) and one more transcript read, in a session with a remote id, and, for a session with a parent whose send did not count,
 the guard_merge import and one git start for the branch, shared with the review check. A lane with a parent
-reads no layout; an owner-facing turn that asks, when the transcript has no meta/page read, reads the lease/triage row first
+that does not hold lease/triage reads no layout; any other turn that asks, when the transcript has no meta/page read, reads the lease/triage row first
 (one local `git for-each-ref` start, on this path only), then the extras file for the writer key when no row has a send id, then for the page;
 a send to the lease or key writer returns before the page read (`decisions-reach-a-clickable-pick`).
 A reply that holds Input Needed or a prose line ending in `?` also gets the past-ruling check (one Sonnet call, rule
@@ -3121,7 +3123,7 @@ def _question_route(records, turn, hook, text=None):
             return "", ""
         try:
             lane = _on_lane_branch(hook)
-        except Exception:  # the branch picks only the text: with it unread, the owner-facing path still judges
+        except Exception:  # unread branch: the owner-facing path still judges
             lane = False
         if lane:
             if writer and any(writer in t and u.get("id") not in held for u, t in zip(uses, sends)):
