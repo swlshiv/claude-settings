@@ -1,26 +1,27 @@
 {
   "added": "2026-12-24T01:46:08-06:00",
-  "context": "Goal: finish retiring session tags everywhere.\nProblem (rule): your re-queue grant covers no cloud session, so may this one put pull request 5595 back once?\nBased on (read): the grant covers local sessions only (.claude/CLAUDE.md:43).\nBased on (notes): the lane saw one failure, a job helper that gave no answer in 25 seconds, in a file its change does not touch.\nDeparts from: main lets only a local session re-queue its own dropped pull request \u2014 adds one re-queue by this cloud session.\nWaiting on: pull request 5595; the cloud lane re-queues it on your yes.",
+  "context": "Goal: finish retiring session tags everywhere.\nProblem (rule): may a cloud session put its own dropped pull request back in the merge queue once its fix passes, which your grant does not cover?\nBased on (read): the grant covers local sessions only (.claude/CLAUDE.md:43).\nBased on (notes): two pull requests wait on it, 5595 and 5594.\nDeparts from: main lets only a local session re-queue its own dropped pull request \u2014 a cloud session may too, once its fix passes.\nWaiting on: pull requests 5595 and 5594; the cloud lane re-queues them on your yes.",
   "home": "step session-tags-retired-readers-rest",
   "id": "cloud-requeue-pr-5595",
   "kind": "decision",
   "n": 1331,
   "options": [
     {
-      "gain": "It can merge with no session on your computer.",
-      "how": "The cloud session puts pull request 5595 back in the queue, one time.",
+      "gain": "Cloud work finishes with no session on your computer.",
+      "how": "A cloud session puts its own dropped pull request back once its fix passes, every time.",
       "id": "once",
       "key": "a",
       "label": "Yes",
-      "lose": "One queue run is wasted if the failure is real."
+      "lose": "A cloud session may spend queue runs on a pull request that fails again.",
+      "note": "Now means: every such case, not only pull request 5595."
     },
     {
       "gain": "Your grant stays as written.",
-      "how": "A session on your computer re-queues it later.",
+      "how": "A session on your computer re-queues each one.",
       "id": "no",
       "key": "b",
       "label": "No",
-      "lose": "The pull request waits for a session on your computer."
+      "lose": "Pull requests 5595 and 5594 wait for a session on your computer."
     }
   ],
   "owner": "cloud/session_01CTP6d6JHompqmqqNEe4hCR",
@@ -43,6 +44,6 @@
     }
   ],
   "status": "open",
-  "title": "May the cloud session put its dropped pull request back in the merge queue once?",
-  "why": "It moves only that one pull request."
+  "title": "May a cloud session put its own dropped pull request back in the merge queue?",
+  "why": "It gives cloud sessions the same rule your computer already has."
 }
