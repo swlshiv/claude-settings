@@ -590,6 +590,9 @@ if (!kept) throw new Error("CASE_SHARD: this shard holds no case");  // the last
 
 Cases that lean on an earlier case break under such a split. Look for a variable that one case sets and another reads.
 
+When the longest suite is one loop that runs each check over many inputs, cut the inputs inside each check, not the list of
+checks. One check can hold a third of the time, as in claude-settings, where one check took 300 of 788 seconds.
+
 Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
 file, or use a runner that balances by seconds.
 
