@@ -1,6 +1,6 @@
 # Concept: install-stable
 
-Built from commit 0b85299b4f26a5dc769c386c47584a36bf2bf4fa
+Built from commit b7ecb796b08e83836acae6847f2762ee4ba0b487
 
 Install-stable covers install, the stable branch, and pins. It says how a session gets claude-settings onto a machine and keeps it fresh, which commit it follows (stable or main), and how tool, action and version pins are set and kept in step. Each ruling or record that governs those things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -44,9 +44,9 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 15779dc4785b74ce3e3063cc00631076043f7b90
+Built from store commit bce4999a7b269edde413bfb71da3c3aa5c419d71
 
-Built from records commit 0b85299b4f26a5dc769c386c47584a36bf2bf4fa
+Built from records commit b7ecb796b08e83836acae6847f2762ee4ba0b487
 
 - owner, 2026-11-16T12:59:00-06:00: `"Just keep stable matching main for now then if that's easiest / Probably is easiest; Like keep that as a match every time main merges stable goes ahead too"` — store stable-follows-main-every-merge, step github-billing-blocks-ci
 - owner, 2026-11-16T12:52:00-06:00: `"We should point everyone at main rather htan stable temporarily for this time."` — store point-everyone-at-main, step github-billing-blocks-ci
@@ -76,7 +76,7 @@ Built from records commit 0b85299b4f26a5dc769c386c47584a36bf2bf4fa
 - record, 2026-12-15: No installer writes a post-merge hook, ruling text: `` owner, 2026-12-15 11:12 CST: no installer writes a git post-merge hook. install.sh is the one installer on every platform (decision `install-sh-stays-off-window… `` — post-merge-hook-is-a-fallback, no step
 - record, no date: Mods install from the claude-settings GitHub marketplace, with no installer step, ruling text: `` The shared `settings.json` declares one marketplace, `claude-settings`, from the GitHub repo `swlshiv/claude-settings`, with `autoUpdate` set to true. `` — mods-install-via-marketplace, no step
 - record, 2026-11-25: A repo states each tool's version once; its CI and its machines match it, ruling text: `Owner, 2026-11-25, typed in the consultant's chat unless said:` — tool-pins, no step
-- record, 2026-10-26: CI pins of claude-settings actions follow the session's tools, ruling text: `Owner, 2026-10-26 (gripe on the degen Duo batch): "doesn't this just mean CI is old? why would we conform".` — action-pins-follow-sessions, no step
+- record, 2026-10-26: CI pins of claude-settings actions, ruling text: `Owner, 2026-10-26 (gripe on the degen Duo batch): "doesn't this just mean CI is old? why would we conform".` — action-pins-follow-sessions, no step
 - record, 2026-11-24: CI pins the newest Python that passes its checks, ruling text: `Owner, 2026-11-24 20:38 CST, typed in the consultant's chat, agreeing to the pick "CI pins the newest Python that passes its checks":` — ci-pins-newest-interpreter, no step
 - record, 2026-10-16: Dependabot runs security updates only, ruling text: `Owner, 2026-10-16: security updates only.` — dependabot-security-only, no step
 - record, no date: A merge config change that needs new tool code lands in two pull requests, ruling text: `A pull request may change the merge config alone when the merge tool on the stable branch already reads each value and key it adds.` — config-lands-after-its-reader, no step
