@@ -32,6 +32,9 @@ item_hit or park_id_hit refuses; `unknown` for a fetch that failed. The record b
 refused under live-branch, with no flag to lift it. The question checks add: message-time-matches-clock (an item's
 `added` ahead of the clock), mockup-home, option-labels-match-chat, design-commit and page-item-design.
 
+After the push it prints `store_write: <op> <collection>/<doc id>` per write, with ` n=<n>` for a stored item: the Stop
+hooks read these lines as the page writes (lint/_transcript.py store_writes).
+
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
 the view. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
 most. A capture adds one git log over the branch for the mail id; one whose answer, ask or withdraw the store already says
@@ -62,6 +65,7 @@ import mail  # noqa: E402  commit_tree: a commit from a temp index, no working t
 import override  # noqa: E402
 import page_check  # noqa: E402  the one home of the picture check
 import question_form  # noqa: E402  the item and parked-line rules
+import shared_names  # noqa: E402  the head of the printed write line
 import splice  # noqa: E402  the one home of the page's designData span
 import stale_pages  # noqa: E402  parse_utc, the store's time read
 import swlshiv_precompaction  # noqa: E402  find_transcript
@@ -319,8 +323,21 @@ def write_store(top, branch, build):
     raise Refused("collision", "other writers landed first %d times" % PUSHES)
 
 
-def batch_commit(top, branch, read_tip, writes, tip):
-    """The commit of a session's `writes` on `tip`, refused when a doc it touches changed since `read_tip`."""
+def write_lines(docs, writes, held):
+    """One line per write of `writes`, for the Stop hooks; `docs` is the store after them, `held` the items before them,
+    which a deleted item takes its n from."""
+    for write in writes:
+        line = "%s%s %s/%s" % (shared_names.STORE_WRITE_PREFIX, write["op"], write["collection"], write["doc_id"])
+        item = None
+        if write["collection"] == question_form.WAITING_ITEMS:
+            item = docs[write["collection"]].get(write["doc_id"], held.get(write["doc_id"]))
+        n = item.get("n") if isinstance(item, dict) else None
+        yield "%s n=%s" % (line, n) if str(n).isdigit() else line
+
+
+def batch_commit(top, branch, read_tip, writes, tip, lines):
+    """The commit of a session's `writes` on `tip`, refused when a doc it touches changed since `read_tip`. `lines` is
+    filled with the write lines of that commit."""
     paths = sorted({doc_path(write) for write in writes})
     if run_git(top, ["merge-base", "--is-ancestor", read_tip, tip])[0] != 0:
         raise Refused("tip", "the store branch %s does not hold the commit %s" % (branch, read_tip))
@@ -328,7 +345,11 @@ def batch_commit(top, branch, read_tip, writes, tip):
     changed = [path for path in paths if then.get(path) != now.get(path)]
     if changed:
         raise Refused("changed", "changed since %s: %s" % (read_tip, ", ".join(changed)))
-    return commit(top, tip, read_docs(top, tip), writes)
+    docs = read_docs(top, tip)
+    held = dict(docs[question_form.WAITING_ITEMS])
+    new = commit(top, tip, docs, writes)
+    lines[:] = write_lines(docs, writes, held)
+    return new
 
 
 def note(rule, why):
@@ -687,11 +708,12 @@ def main(argv):
             judge(write, top)
         check_lease(top)
         judge_questions(top, args.branch, args.tip, writes)
-        new = write_store(top, args.branch, lambda tip: batch_commit(top, args.branch, args.tip, writes, tip))
+        lines = []
+        new = write_store(top, args.branch, lambda tip: batch_commit(top, args.branch, args.tip, writes, tip, lines))
     except Refused as refused:
         print("refused: %s\n%s" % (refused.code, refused.detail))
         return 1
-    print("wrote %s on %s" % (new, args.branch))
+    print("\n".join([*lines, "wrote %s on %s" % (new, args.branch)]))
     return 0
 
 

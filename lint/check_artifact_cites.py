@@ -3,11 +3,13 @@
 
 A link breaks when a page moves to another account or org, and each record that holds one must then be found and
 rewritten. The registry (the "artifacts" key of the extras file, `layout.artifacts()`) maps each id to the current
-link, so a move edits one entry. This check refuses two things:
+link, so a move edits one entry. This check refuses three things:
 
   1. a bare `claude.ai/artifact/<id>` or `claude.ai/code/artifact/<id>` link, even for a registered page and even
      inside a code fence, a span or a comment: no context makes a link safe;
-  2. an `artifact:<id>` cite whose id is not in the registry.
+  2. an `artifact:<id>` cite whose id is not in the registry;
+  3. a "hosted-origin" of the waiting page that is not https://<host>, which every reader takes as unset
+     (`layout.hosted_origin_errors`).
 
 It reads the decisions folder and the debts folder of the working tree (each `.md`, any depth), and every string of
 each roadmap step (`roadmap/data/steps/*.json`) on origin's record branch, read by `ruled_store.step_texts`; a local
@@ -114,6 +116,7 @@ def check(root, steps_mode):
     """(fail lines, list lines) for the repo at `root`."""
     fails, listed = [], []
     known = {entry["id"] for entry in layout.artifacts(root)}
+    fails.extend(FAIL + line for line in layout.hosted_origin_errors(root))
     for kind in ("decisions", "debts"):
         for rel, text in record_files(root, kind):
             fails.extend("%s%s:%d: %s" % (FAIL, rel, number, what) for number, what in findings(text, known))
@@ -127,7 +130,7 @@ def check(root, steps_mode):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(description="Refuse a bare claude.ai artifact link and an unregistered artifact:<id> cite.")
+    ap = argparse.ArgumentParser(description="Refuse a bare claude.ai artifact link, an unregistered artifact:<id> cite and a malformed hosted-origin.")
     ap.add_argument("--root", default=os.path.dirname(HERE), help="the repo to check (default: this checkout)")
     ap.add_argument("--steps", choices=("refuse", "list"), default="refuse", help="a find in a roadmap step is a FAIL, or only listed")
     args = ap.parse_args(argv)

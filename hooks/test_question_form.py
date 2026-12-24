@@ -66,6 +66,7 @@ import os
 import re
 import inspect
 import shutil
+import subprocess
 import sys
 from unittest import mock
 
@@ -4597,6 +4598,56 @@ def case_cross_repo_writer_guard_path():
                    guard_refusal(writer_input(owner="coordinator"), CLOUD_LANE), refused=True)
 
 
+HOSTED_ORIGIN_VALUE = "https://waiting.made-up.workers.dev"
+
+
+def hosted_origin_repo(label, origin):
+    """A page checkout with a registry whose waiting entry holds "hosted-origin" `origin` (None writes no key), and
+    whose lease/triage another session holds."""
+    repo = tcj.make_repo("page-hosted-" + label)
+    entry = {"id": "queue", "role": "waiting-page", "export": "waiting", "links": [{"account": "current", "url": PAGE_URL}]}
+    if origin is not None:
+        entry["hosted-origin"] = origin
+    with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+        json.dump({"kinds": {}, "artifacts": [entry]}, handle)
+    tcj.hold_page_lease(repo, OTHER_SESSION, origin=tcj.PAGE_ORIGIN_URL)
+    return repo
+
+
+def guard_process(repo, tool_name, tool_input):
+    """The deny reason hooks/guard.py prints for one call at `repo`, run as the hook runs it: a process that reads the
+    payload on stdin. None when it prints no refusal, so a crash the guard allows on reads as an allowed call."""
+    payload = {"tool_name": tool_name, "hook_event_name": "PreToolUse", "cwd": repo, "session_id": LOCAL_UUID,
+               "tool_input": tool_input}
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=repo + "-config")
+    env.pop(LANE_ENV, None)
+    done = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard.py")],
+                          input=json.dumps(payload), capture_output=True, text=True, env=env, cwd=repo, timeout=120)
+    text = done.stdout.strip()
+    if not text:
+        return None
+    found = json.loads(text.splitlines()[-1]).get("hookSpecificOutput", {})
+    return found.get("permissionDecisionReason") if found.get("permissionDecision") == "deny" else None
+
+
+def case_malformed_hosted_origin_keeps_the_page_guards():
+    """A "hosted-origin" that is not https://<host> switches no guard off: a page write by a session without
+    lease/triage and a thread reply on the page are both refused, as with no key and with the good value. Control: a
+    write to another artifact passes."""
+    write = {"action": "set", "url": PAGE_URL, "collection": "items", "doc_id": DOC, "data": {"n": 1, "title": "t"}}
+    reply = {"action": "reply", "url": PAGE_URL, "thread_id": "th1", "text": "ok"}
+    for label, origin in (("none", None), ("good", HOSTED_ORIGIN_VALUE), ("slash", HOSTED_ORIGIN_VALUE + "/"),
+                          ("upper", "https://Waiting.made-up.workers.dev"), ("port", HOSTED_ORIGIN_VALUE + ":8443")):
+        repo = hosted_origin_repo(label, origin)
+        for tool, tool_input, rule in (("ArtifactData", write, "page-writer-only"),
+                                       ("ArtifactComments", reply, "page-thread-reply")):
+            got = guard_process(repo, tool, tool_input)
+            check("hosted-origin %s: %s is refused by %s" % (label, tool, rule), got is not None and rule in got,
+                  "got %r" % (got,))
+        got = guard_process(repo, "ArtifactData", dict(write, url="https://claude.ai/artifact/unlisted9"))
+        check("control, hosted-origin %s: a write to another artifact passes" % label, got is None, "got %r" % (got,))
+
+
 def case_cross_repo_writer_page_item_hit():
     """(xix) page_item_hit takes the writer's session id and refuses a checked_with equal to it. It is called direct, so a
     build that drops the id on the way (question_form.py, item_hit's cross-repo call) fails here too, not only in the
@@ -6334,7 +6385,7 @@ def main():
                  case_cross_repo_str_replace_on_repo_and_checked_with, case_cross_repo_required_when_page_repo_unknown,
                  case_cross_repo_malformed_repo_is_a_format_refusal, case_cross_repo_malformed_repo_controls,
                  case_cross_repo_writer_session_is_not_the_checker, case_cross_repo_writer_session_controls,
-                 case_cross_repo_writer_guard_path, case_cross_repo_writer_page_item_hit,
+                 case_cross_repo_writer_guard_path, case_malformed_hosted_origin_keeps_the_page_guards, case_cross_repo_writer_page_item_hit,
                  case_cross_repo_writer_call_judge, case_cross_repo_update_checked_with_needs_repo,
                  case_cross_repo_checked_with_local_id_refused,
                  case_judged_relative_file_path_read_at_cwd, case_judged_absolute_and_empty_are_unchanged,
