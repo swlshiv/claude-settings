@@ -148,7 +148,7 @@ def own_session_read(transcript, own_id):
 
 
 def own_record_and_created(transcript, own_id):
-    """(tags, parent, made): the own record of own_session_read, a create_session call whose result names own_id counting too, and made, the {session id: tags} of
+    """(tags, parent, made): the own record of own_session_read, a create_session call whose result names own_id counting too, and made, the {session id: (step, repo, topic)} of
     the sessions the transcript's create_session calls started and no archive_session call archived (created_sessions).
     One read of the transcript serves both."""
     made = {}
