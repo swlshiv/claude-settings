@@ -3228,18 +3228,13 @@ class LaneLintDiskFloor(LaneFixture):
                          + err.getvalue())
 
     def test_the_ready_passs_safe_sweep_keeps_the_agent_tree_it_was_called_from(self):
-        """The ready pass sweeps from its scratch tree, so `root` does not name the caller's tree. The merge process stands in that tree, and the
-        real process read for it is what keeps it. Another agent tree goes in the same sweep: the control."""
+        """The ready pass sweeps from its scratch tree and names the lane's checkout as `caller`. No process stands in that tree here, so only
+        `caller` keeps it. Another agent tree goes in the same sweep: the control."""
         own, other = (os.path.join(self.co, ".claude", "worktrees", name) for name in ("agent-caller", "agent-x"))
         for tree in (own, other):
             tm.sh(self.co, "git", "worktree", "add", "-q", "--detach", tree, "origin/feat")
         info = {"head": tm.sh(self.co, "git", "rev-parse", "origin/feat")}
-        real_processes = sweep.processes_in
-        self.addCleanup(os.chdir, os.getcwd())
-        os.chdir(own)
         with self.real_sweep(), self.disk_reading(free_gib=REFUSE_GIB), \
-                unittest.mock.patch.object(sweep, "processes_in",
-                                           side_effect=lambda path: real_processes(path) if os.path.realpath(path) == os.path.realpath(own) else ([], [])), \
                 unittest.mock.patch.object(sweep, "worktree_idle_seconds", return_value=1.25 * sweep.AGENT_IDLE_SECONDS), \
                 unittest.mock.patch.object(merge, "open_worktree", lambda root, info, base: merge.add_worktree(root, info["head"])):
             lines = merge.ready_checks_while_waiting(own, ["any"], 7, info, "main", True)
