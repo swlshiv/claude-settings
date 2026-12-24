@@ -68,9 +68,10 @@ that does not hold lease/triage. This check
 does not wait for a git write: the reply's labels are what it reads. Cost: no file written. Reads: the
 transcript this hook already holds. Only on a turn that asks with no send to the writer: the
 own-record import (hooks/own_session.py) and one more transcript read, in a session with a remote id, and, for a session with a parent whose send did not count,
-the guard_merge import and one git start for the branch, shared with the review check. A lane with a parent
+the guard_merge import and one git start for the branch, shared with the review check, and
+on a lane branch one more for the lease read. A lane with a parent
 that does not hold lease/triage reads no layout; any other turn with no counted send, when the transcript has no meta/page read, reads the lease/triage row first
-(one local `git for-each-ref` start, on this path only), then the extras file for the writer key when no row has a send id, then for the page;
+(one local `git for-each-ref` start), then the extras file for the writer key when no row has a send id, then for the page;
 a send to the lease or key writer returns before the page read (`decisions-reach-a-clickable-pick`).
 A reply that holds Input Needed or a prose line ending in `?` also gets the past-ruling check (one Sonnet call, rule
 `past-ruling`, or the Unvetted remedy) and the option-key check (rule `question-keys`), both from hooks/question_form.py.
