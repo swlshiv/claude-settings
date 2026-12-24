@@ -16,7 +16,7 @@ Source: ruled store entry `own-child-repos-copy-test-split` on the roadmap branc
 
 A session's pick, not his words. A refuter read the plan at 06:11 CST Dec 23, 2026.
 
-Each child calls the shared actions at `@stable`. Decision `all-jobs-passed-pins-stable` sets that pin for the `all-jobs-passed` action only. A child keeps its own job names and its own `if:` lines. A shared action cannot set a job's `if:`, so each child's `if:` lines stay in the child. `lint/all_jobs_passed_rules.py` checks the wiring. Calling a shared action instead of copying workflow text is this session's pick. Decision `child-cites-not-copies` covers the text of rules and records, not workflow text, so it does not decide this.
+Each child calls the shared actions at `@stable`. Decision `action-pins-follow-sessions` sets that pin for every claude-settings action. A child keeps its own job names and its own `if:` lines. A shared action cannot set a job's `if:`, so each child's `if:` lines stay in the child. `lint/all_jobs_passed_rules.py` checks the wiring. Calling a shared action instead of copying workflow text is this session's pick. Decision `child-cites-not-copies` covers the text of rules and records, not workflow text, so it does not decide this.
 
 ### Stages
 
@@ -39,7 +39,7 @@ Heavy checks are the test checks that a queue run narrows to the diff. `mutation
 - D, banchi: one job, `touched`, that picks and runs by calling C from `lane-touched-tests.yml`.
 - E, banchi: its queue run narrows to the diff, as claude-settings' does. Later. A partial browser run earns no pass record yet.
 
-Until D lands, a banchi draft differs from claude-settings' draft. Before D, banchi's `scripts/` self-tests join the banchi profile.
+Until D lands, a banchi draft differs from claude-settings' draft. For D, the banchi profile names banchi's runnable `scripts/` self-tests (parts `selftest_py` and `selftest_sh`). It leaves out three, and the comment beside the profile gives each reason.
 
 ### Fail-safe, and two corrections
 
@@ -62,6 +62,7 @@ The lane measured this on banchi with REST, on 2026-12-23. This repo did not re-
 - Built on main, A: `actions/queue-scope` reads the merge queue rule and holds the stage rules. `ci-scope.sh` calls it. The lint half is `lint/all_jobs_passed_rules.py`.
 - Built on main, M: the known-defect replay runs in each queue run (Parts, M).
 - Built on main, C: `actions/touched-tests` runs every edited file that the profile's `tests` pattern matches and HEAD still holds. A profile's `suite_filter` may drop one more. It runs no other test file. Its input is `profile`, a `REPLAY_PROFILES` name. A head with the batch prefix (`batch-`) runs none, says so, and lists no file. It needs a merge checkout with `fetch-depth: 2`, and it is red when HEAD is not the commit the run is for (`GITHUB_SHA`), which on a pull request is its merge commit. It prints PASS or FAIL for each file it runs. It prints the changed files it did not run, as `not run here:`. It says when it proves nothing: with no edited test, it is green, and the log and the job summary say "this run proves no test".
+- Built, C on Windows: `actions/touched-tests` runs on a Windows runner too, so a repo whose tests are PowerShell scripts can use it through its profile (skill `ci-hygiene` snippets, "Child's edited-tests job").
 - Built on banchi's main, B: merge 0ae701dc093, 2026-12-23 16:29 CST. Each stage was read once over REST: draft run 51446526972, ready run 51451094275, queue run 51451584935, all green, with the jobs of the stage table. A throwaway pull request with one `scope-skips` entry removed turned the rollup red (run 51449731430).
 - Not built: D and E. D runs under the grant named in The ruling.
 - Unmeasured: whether GitHub accepts a draft's old green run after the queue is switched off and the draft is marked ready. The merge tool refuses such a head.

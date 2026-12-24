@@ -4,10 +4,13 @@
 # outcome it gives in one process with every lazy fixture built first, and the same outcome in a fresh child where
 # only the lazy fixtures it names are built. The named set is the lazy builders its run calls, which the all-built
 # child records per member. Members with the same named set share one fresh child, since each builds exactly that
-# set. A member that differs reads a fixture its fresh child did not build, and goes red. The check is opt-in: only
-# a run that names its family selects it (OPT_IN in hooks/test_guard.py).
+# set. A member that differs reads a fixture its fresh child did not build, and goes red. The all-built members, and
+# any large group of the fresh ones, are cut over several children run side by side. The check is opt-in: only a run
+# that names its family selects it (OPT_IN in hooks/test_guard.py).
 
 import _nowindow  # noqa: E402  the hang stop's one home (hooks/_nowindow.py)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "testing"))
+from shards import cut_shard  # noqa: E402  the one split rule (testing/shards.py)
 
 FRESH_CHILD = r'''
 import importlib.util, json, os, shutil, sys
@@ -35,17 +38,18 @@ def run(member):
     return repr(ok)
 
 
+picked = [members[int(i)] for i in sys.argv[3].split(",")]
 if mode == "all":
     for position, key in enumerate(list(tg.LAZY)):
         tg.LAZY[key] = recorded(position, tg.LAZY[key])
     tg.materialize_all()
     out = []
-    for m in members:
+    for m in picked:
         del built[:]
         result = run(m)
         out.append([result, sorted(set(built))])
 elif mode == "batch":
-    out = [run(members[int(i)]) for i in sys.argv[3].split(",")]
+    out = [run(m) for m in picked]
 print("FRESH " + json.dumps(out))
 for orphan in tg.ORPHAN_PIDS:
     try:
@@ -57,7 +61,7 @@ shutil.rmtree(tg.ROOT, ignore_errors=True)
 '''
 
 FRESH_DROP_ENV = ("GUARD_FAMILY", "GUARD_TESTS", "MUTATE_ONLY", "GUARD_SHARD", "GUARD_TIMING")
-FRESH_WORKERS = 4  # batch children run side by side; each one is its own process and its own run folder
+FRESH_WORKERS = 4  # children run side by side; each one is its own process and its own run folder
 
 
 def fixtureless_fresh_check():
@@ -65,6 +69,7 @@ def fixtureless_fresh_check():
     every lazy fixture built. A member that differs reads an unbuilt fixture. Only the outcome is compared: a note
     can carry live numbers, such as disk or memory, that differ between any two processes."""
     import concurrent.futures
+    import math
     members = [m for m in FIXTURELESS_CHECKS if m.__name__ != "fixtureless_fresh_check"]
     env = {k: v for k, v in os.environ.items() if k not in FRESH_DROP_ENV}
     target = os.path.join(HERE, "test_guard.py")
@@ -86,26 +91,43 @@ def fixtureless_fresh_check():
             return json.loads(results[-1][len("FRESH "):]), ""
         return None, "the child ended with exit %d, last line: %s" % (code, lines[-1][-200:] if lines else "(no output)")
 
-    every, why = child(["all"])
-    if every is None or len(every) != len(members):
-        return False, "fixtureless: the all-built child gave no result for each of the %d members (%s)" % (
-            len(members), why or "it gave %d" % len(every))
+    def cut(items):
+        """`items` in min(FRESH_WORKERS, len(items)) shares, so no share is empty."""
+        n = min(FRESH_WORKERS, len(items))
+        return [cut_shard(items, "%d/%d" % (k + 1, n), "FRESH_SHARE", count=False) for k in range(n)]
+
+    def run_all(mode, shares):
+        """For each share, its child's (result, reason). A child that gives any number of results but one per member
+        of its share gives no result, with the count in the reason."""
+        def one(share):
+            got, why = child([mode, ",".join(str(i) for i in share)])
+            if got is not None and len(got) != len(share):
+                return None, "it gave %d results for its %d members" % (len(got), len(share))
+            return got, why
+        with concurrent.futures.ThreadPoolExecutor(max_workers=FRESH_WORKERS) as pool:
+            return list(pool.map(one, shares))
+
+    shares = cut(range(len(members)))
+    every = [None] * len(members)
+    for share, (got, why) in zip(shares, run_all("all", shares)):
+        if got is None:
+            return False, "fixtureless: an all-built child gave no result for each of its %d members (%s)" % (
+                len(share), why)
+        for i, result in zip(share, got):
+            every[i] = result
     by_named = {}
     for i, (outcome, named) in enumerate(every):
         by_named.setdefault(tuple(named), []).append(i)
-    batches = list(by_named.values())
-
-    def run_batch(k):
-        return child(["batch", ",".join(str(i) for i in batches[k])])
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=FRESH_WORKERS) as pool:
-        results = list(pool.map(run_batch, range(len(batches))))
+    large = math.ceil(len(members) / FRESH_WORKERS)  # a group past one worker's share of the members is cut
+    batches = []
+    for group in by_named.values():
+        batches.extend(cut(group) if len(group) > large else [group])
     fresh = [None] * len(members)
     reasons = [""] * len(members)
-    for idxs, (got, why) in zip(batches, results):
+    for idxs, (got, why) in zip(batches, run_all("batch", batches)):
         for pos, i in enumerate(idxs):
             reasons[i] = why
-            if got is not None and pos < len(got):
+            if got is not None:
                 fresh[i] = got[pos]
     differ = [i for i in range(len(members)) if fresh[i] is None or fresh[i] != every[i][0]]
     if not differ:
@@ -125,10 +147,14 @@ FIXTURELESS_CHECKS.add(fixtureless_fresh_check)
 
 
 # The check's children are stopped only on a hang (decision hang-stop). Each case below runs the check with a small
-# stand-in program as its child and two stand-in members, so no real member and no fixture runs.
+# stand-in program as its child and stand-in members, so no real member and no fixture runs. The stand-in answers for
+# the members of its own share, and writes that share to a file of its own in the folder it is given.
 FRESH_STUB = r'''
-import json, sys, time
-mode = sys.argv[2]
+import json, os, sys, time
+mode, share = sys.argv[2], [int(i) for i in sys.argv[3].split(",")]
+if SHARES:
+    with open(os.path.join(SHARES, "%s-%d" % (mode, share[0])), "x") as f:  # one file a share: no two children write one
+        f.write(json.dumps([mode, share]))
 if mode == STUCK:
     if HOW == "silent":
         time.sleep(30)
@@ -140,29 +166,37 @@ if mode == STUCK:
         end = time.time() + 4
         while time.time() < end:
             pass
-out = [["True", []], ["True", []]] if mode == "all" else ["True", "True"]
+out = [["True", NAMED[i]] if mode == "all" else "True" for i in share]
+if mode == STUCK and 0 in share:
+    if HOW == "short":
+        out = out[:-1]
+    elif HOW == "long":
+        out = out + out[-1:]
 print("FRESH " + json.dumps(out))
 '''
 
 
-def fresh_check_on_stub(mode, how):
-    """fixtureless_fresh_check's result when its child of `mode` ("all" or "batch") behaves as `how` says. The hang
-    window is 2 s. ALL_CAP and BATCH_CAP, the total-time limits the check once read, are set to 0.5 s, so a check
-    that reads one again shows it."""
+def fresh_check_on_stub(mode, how, named=((), ()), shares=""):
+    """fixtureless_fresh_check's result when its child of `mode` ("all" or "batch") behaves as `how` says, with one
+    stand-in member for each item of `named`, the lazy fixtures that member names. The hang window is 2 s. ALL_CAP and
+    BATCH_CAP, the total-time limits the check once read, are set to 0.5 s, so a check that reads one again shows it.
+    A check that raises reads as a fail that says so."""
     import types
 
-    def one():
-        return True, ""
-
-    def two():
-        return True, ""
+    def stand_in():
+        def one():
+            return True, ""
+        return one
 
     members = _OrderedSet()
-    members.update([one, two])
-    stub = "STUCK, HOW = %r, %r\n" % (mode, how) + FRESH_STUB
+    members.update([stand_in() for _ in named])
+    stub = "STUCK, HOW, NAMED, SHARES = %r, %r, %r, %r\n" % (mode, how, [list(n) for n in named], shares) + FRESH_STUB
     scope = dict(globals(), FRESH_CHILD=stub, FIXTURELESS_CHECKS=members, ALL_CAP=0.5, BATCH_CAP=0.5)
     with mock.patch.dict(os.environ, {"VERDICT_HANG_SECONDS": "2"}):
-        return types.FunctionType(fixtureless_fresh_check.__code__, scope)()
+        try:
+            return types.FunctionType(fixtureless_fresh_check.__code__, scope)()
+        except (Exception, SystemExit) as err:  # cut_shard stops on an empty share
+            return False, "the check raised %s: %s" % (type(err).__name__, err)
 
 
 def fresh_busy_child_check():
@@ -172,7 +206,7 @@ def fresh_busy_child_check():
 
 
 def fresh_silent_child_check():
-    """A silent, idle child is stopped, and the note says it hung, for the all-built child and for a batch child."""
+    """A silent, idle child is stopped, and the note says it hung, for an all-built child and for a batch child."""
     notes = [fresh_check_on_stub(mode, "silent") for mode in ("all", "batch")]
     ok = all(not result and "stopped on a hang: no output or CPU for 2 s" in note for result, note in notes)
     return ok, " | ".join(note for _, note in notes)
@@ -185,9 +219,49 @@ def fresh_error_child_check():
     return ok, " | ".join(note for _, note in notes)
 
 
+def fresh_lost_result_check():
+    """A child that gives one result fewer, or one more, than its share has members turns the check red, for both
+    kinds of child. Eight members with one named set give each child of both kinds a share of two."""
+    wrong = []
+    for mode in ("all", "batch"):
+        for how, count in (("short", 1), ("long", 3)):
+            ok, note = fresh_check_on_stub(mode, how, named=((),) * 8)
+            if ok or "it gave %d results for its 2 members" % count not in note:
+                wrong.append("%s child, %s result: %s, %s" % (mode, how, ok, note))
+    return not wrong, " | ".join(wrong) or "a short and a long result turn both kinds of child red"
+
+
+def fresh_shares(named):
+    """(the check's result, its note, the all-built shares, the batch shares) over stand-in members that name `named`."""
+    folder = tempfile.mkdtemp(dir=ROOT, prefix="fresh-shares-")
+    ok, note = fresh_check_on_stub("none", "", named=named, shares=folder)
+    calls = []
+    for name in os.listdir(folder):
+        with open(os.path.join(folder, name)) as f:
+            calls.append(json.load(f))
+    return (ok, note) + tuple(sorted(share for mode, share in calls if mode == kind) for kind in ("all", "batch"))
+
+
+def fresh_all_built_shares_check():
+    """The all-built half is cut into one share per worker, and the shares hold each member once."""
+    ok, note, every, _ = fresh_shares(((0,),) * 6 + ((1,),) * 2)
+    want = [[0, 4], [1, 5], [2, 6], [3, 7]]
+    return ok and every == want, "result %s (%s); all-built shares %s, want %s" % (ok, note, every, want)
+
+
+def fresh_large_group_check():
+    """A named set held by more members than one worker's share is cut over children. A smaller one stays in one child."""
+    ok, note, _, batches = fresh_shares(((0,),) * 6 + ((1,),) * 2)
+    want = [[0, 4], [1, 5], [2], [3], [6, 7]]
+    return ok and batches == want, "result %s (%s); batch shares %s, want %s" % (ok, note, batches, want)
+
+
 for _label, _check in (("fixtureless hang: a busy child past the window is read to its end", fresh_busy_child_check),
                        ("fixtureless hang: a silent child is stopped and named as hung", fresh_silent_child_check),
-                       ("fixtureless hang: a child that ends with an error shows its last line", fresh_error_child_check)):
+                       ("fixtureless hang: a child that ends with an error shows its last line", fresh_error_child_check),
+                       ("fixtureless split: a child that loses or adds a result turns the check red", fresh_lost_result_check),
+                       ("fixtureless split: the all-built members are cut over the workers", fresh_all_built_shares_check),
+                       ("fixtureless split: a large named group is cut, a small one is not", fresh_large_group_check)):
     LOG_CHECKS_EXTRA.append((_label, _check))
     LOG_FAMILY[_label] = "sections"
     FIXTURELESS_CHECKS.add(_check)

@@ -1413,8 +1413,8 @@ def pin_case(pin, change=lambda work: None, dead=None, shallow=False, proof=None
 rc, out, shas = pin_case("A")
 check("pin drift: an older pin's lint differs, so the command exits 3 though the lint passed",
       rc == 3 and "CI pins ste-lint at %s" % shas["A"][:7] in out and ".github/workflows/ci.yml:5" in out, out)
-check("pin drift: the remedy names claude-settings main and the rule",
-      "Move the pin to %s" % shas["D"] in out and "git-integration-branch-merge" in out, out)
+check("pin drift: the remedy says pin at @stable, names the rule and no commit to move to",
+      "@stable" in out and shas["D"] not in out and "git-integration-branch-merge" in out, out)
 check("pin drift, ste-lint: its older remedy keeps the clause the owner's rule grants for ste-lint pins",
       any("CI pins ste-lint at %s" % shas["A"][:7] in l and "with no question (rule git-integration-branch-merge)" in l
           for l in out.splitlines()), out)
@@ -1577,7 +1577,8 @@ check("zizmor drift: the command prints one line that names zizmor", len(drift) 
 check("zizmor drift: the line names the pinned commit", shas["D"][:7] in line, out)
 check("zizmor drift: the line points at the workflow line that pins it", ".github/workflows/ci.yml:5" in line, out)
 check("zizmor drift: exit 3, though the lint passed", rc == 3, out)
-check("zizmor older remedy: it names moving the pin to claude-settings main", bool(line) and "Move the pin to %s" % shas["Y"] in line, out)
+check("zizmor older remedy: it says pin at @stable and names no commit to move to",
+      bool(line) and "@stable" in line and shas["Y"] not in line, out)
 check("zizmor older remedy: no 'with no question' clause, which the owner's rule grants for ste-lint pins only",
       bool(line) and "with no question" not in line and "git-integration-branch-merge" not in line, out)
 
@@ -1680,10 +1681,10 @@ def shown(r):
 
 
 def drifted_from_checkout(r):
-    """The pin check ran against the checkout: exit 3, the pin and the remedy that names that checkout's main."""
+    """The pin check ran against the checkout: exit 3, the pin and the @stable remedy, with no commit to move to."""
     return (r["rc"] == 3 and "Traceback" not in r["out"] and "Unknown whether it matches" not in r["out"]
             and "CI pins ste-lint at %s" % r["shas"]["A"][:7] in r["out"]
-            and "Move the pin to %s" % r["shas"]["D"] in r["out"])
+            and "@stable" in r["out"] and r["shas"]["D"] not in r["out"])
 
 
 NAMES_CHECKOUT = re.compile(r"(?<![\w/\\.-])claude-settings(?![\w/\\-])")  # the word, never a part of a path

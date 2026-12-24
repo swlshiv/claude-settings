@@ -325,19 +325,46 @@ def _artifact_link(found, where):
     return found
 
 
+# A page's UUID, as a db tool's `slug` holds it. A link holds the same 128 bits in base58 (the Bitcoin alphabet).
+PAGE_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+BASE58_WIDTH = 22  # a link's id is padded to this width with BASE58[0], its zero
+
+
+def _base58_id(uuid_text):
+    """The link form of the page UUID `uuid_text`."""
+    number, digits = int(uuid_text.replace("-", ""), 16), ""
+    while number:
+        number, rest = divmod(number, len(BASE58))
+        digits = BASE58[rest] + digits
+    return digits.rjust(BASE58_WIDTH, BASE58[0])
+
+
 def artifact_id(url):
     """The artifact id of a claude.ai artifact link: its last path segment, with a trailing slash, a query
-    and a fragment ignored. "" when `url` is no string or names no id, as a bare `.../artifact/` does. The one
+    and a fragment ignored. A UUID segment is given in its base58 link form, so both forms of one page are one id.
+    "" when `url` is no string or names no id, as a bare `.../artifact/` does. The one
     home of "same artifact", so the /artifact/ and /code/artifact/ forms of one page compare equal."""
     if not isinstance(url, str):
         return ""
     found = _bare_link(url).rsplit("/", 1)[-1]
+    if PAGE_UUID.fullmatch(found):
+        return _base58_id(found)
     return "" if found == "artifact" else found
 
 
 def _bare_link(url):
     """`url` with its fragment, its query and a trailing slash removed."""
     return url.split("#", 1)[0].split("?", 1)[0].rstrip("/")
+
+
+def page_accounts(root):
+    """{artifact id: [account labels]} of each link of the waiting page of `root`, {} when it has no page. One read of
+    the registry, for a caller that compares several ids. LayoutError as for _page_links."""
+    found = {}
+    for link in _page_links(root):
+        found.setdefault(artifact_id(link["url"]), []).append(link["account"])
+    return found
 
 
 def is_waiting_page_url(root, url, any_form=False):

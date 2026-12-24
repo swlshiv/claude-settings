@@ -30,7 +30,12 @@ Contract the builder codes against. The names are pinned in this block, and each
   on this Linux runner the cases drive that branch through subprocess._mswindows and a fake child.
 - Wake subject. The subject is the first non-blank line after the header block, whether the message's lines end in LF
   or CRLF. The wake line holds no CR.
-- Writes. The waiter creates its lock. Its baseline fetch writes the cache once, as the mailbox fetch always does.
+- Seen file: <cache>/wait-<first address with / as _>.seen, written by the waiter alone, under its lock. It holds
+  the open ids the waiter has named or taken as its baseline, per address. An open id that is not in it wakes at the
+  start. No file, or an address with no entry: today's quiet baseline, recorded. Unreadable or unwritable: today's
+  baseline. Ids no longer open are pruned, only for the addresses the run reads. The cases read ids from its text and
+  assume no other format.
+- Writes. The waiter creates its lock and its seen file. Its baseline fetch writes the cache once, as the mailbox fetch always does.
   During a poll nothing is written, and no listing-*.json file is ever written.
 """
 import contextlib
@@ -164,6 +169,40 @@ def write_lock(cache, pid, started, deadline, addr=ADDR):
     record = {"pid": pid, "ppid": PARENT_PID, "session": "cse_b", "started": started, "deadline": deadline}
     with open(lock_path(cache, addr), "w", encoding="utf-8") as handle:
         json.dump(record, handle)
+
+
+def seen_path(cache, addr=ADDR):
+    return os.path.join(cache, "wait-%s.seen" % addr.replace("/", "_"))
+
+
+@contextlib.contextmanager
+def failing_seen_writes():
+    """Each write of a seen file fails with OSError, by open, os.open or a rename onto it. Reads still work."""
+    real_open, real_os_open = io.open, os.open
+
+    def refuse(path):
+        if isinstance(path, (str, os.PathLike)) and ".seen" in os.path.basename(os.fspath(path)):
+            raise OSError("injected: the seen file cannot be written")
+
+    def opened(file, mode="r", *args, **kwargs):
+        if set(mode) & set("wax+"):
+            refuse(file)
+        return real_open(file, mode, *args, **kwargs)
+
+    def os_opened(path, flags, *args, **kwargs):
+        if flags & (os.O_WRONLY | os.O_RDWR):
+            refuse(path)
+        return real_os_open(path, flags, *args, **kwargs)
+
+    def moved(real):
+        def move(src, dst, *args, **kwargs):
+            refuse(dst)
+            return real(src, dst, *args, **kwargs)
+        return move
+
+    with mock.patch("builtins.open", opened), mock.patch("io.open", opened), mock.patch.object(os, "open", os_opened), \
+            mock.patch.object(os, "replace", moved(os.replace)), mock.patch.object(os, "rename", moved(os.rename)):
+        yield
 
 
 def diff(before, after):
@@ -775,6 +814,7 @@ class Cost(WaitCase):
             "sleeps": set(fake.sleeps),
             "hour": hour,
             "locks": [path for path in added_at_start if path.endswith(".lock")],
+            "seen": [path for path in added_at_start if path.endswith(".seen")],
             "listings": [path for path in snapshot(cache) if os.path.basename(path).startswith("listing-")],
         }
 
@@ -821,7 +861,8 @@ class Cost(WaitCase):
                          % (interval, sorted(m["sleeps"])))
         self.assertEqual(reads, len(m["polls"]), "the record says reads per hour %d, the stand-in made %d polls"
                          % (reads, len(m["polls"])))
-        written = len(m["locks"]) + sum(len(group) for group in m["hour"])
+        self.assertEqual(len(m["seen"]), 1, "the waiter created %d seen files at its start, expected 1" % len(m["seen"]))
+        written = len(m["locks"]) + len(m["seen"]) + sum(len(group) for group in m["hour"])
         self.assertEqual(files, written, "the record says files written %d, the stand-in wrote %d" % (files, written))
 
 
@@ -881,6 +922,118 @@ class FastExit(WaitCase):
         self.assertEqual(raw.returncode, 2, "mail wait without an address exited %d: %s" % (raw.returncode, combined(raw)))
         self.assertIn("mail wait: not started: ", combined(raw),
                       "mail wait without an address printed no not-started line: %r" % combined(raw))
+
+
+def named_ids(text):
+    return [line.split()[2] for line in wake_lines(text)]
+
+
+class SeenMail(WaitCase):
+    """Successive waiters on one machine. Mail that no waiter has named wakes the next start, and only once."""
+
+    def start(self, machine, addrs=None, land=None):
+        """One waiter, start to exit. `land` runs once, at its second sleep. Returns (code, text, sleeps)."""
+        landed = []
+
+        def hook(fake):
+            if land and len(fake.sleeps) == 2 and not landed:
+                landed.append(True)
+                land()
+
+        fake = FakeTime(hook=hook)
+        code, text = run_wait(machine.env, fake, Procs(), addrs=addrs, max_seconds=120)
+        return code, text, len(fake.sleeps)
+
+    def mail(self, store, ids, addr=ADDR):
+        for mid in ids:
+            store.seed(addr, mid, "request", SENDER, wake_subject(mid))
+
+    def assert_woke_at_once(self, result, ids, cause):
+        code, text, sleeps = result
+        self.assertEqual((code, named_ids(text), sleeps), (0, ids, 0),
+                         "%s: (exit, named ids, sleeps) differ; printed %r" % (cause, text))
+
+    def assert_quiet(self, result, cause):
+        code, text, _ = result
+        self.assertEqual((code, named_ids(text)), (3, []), "%s: (exit, named ids) differ; printed %r" % (cause, text))
+
+    def test_mail_that_lands_between_two_waiters_wakes_the_next_at_once_and_only_once(self):
+        store, machine = self.fixture()
+        polled, missed = "0a1b2c3d4ea0", "0a1b2c3d4ea1"
+        code, text, _ = self.start(machine, land=lambda: self.mail(store, [polled]))
+        self.assertEqual((code, named_ids(text)), (0, [polled]), "control: the first waiter did not wake: %r" % text)
+        self.mail(store, [missed])
+        self.assert_woke_at_once(self.start(machine), [missed], "mail that landed with no waiter running")
+        self.assert_quiet(self.start(machine), "mail already named, not taken, woke a later start")
+
+    def test_an_address_with_no_entry_stays_quiet_while_a_known_address_wakes(self):
+        store, machine = self.fixture()  # OTHER holds the fixture's old message
+        both = [ADDR, OTHER]
+        fresh, later = "0a1b2c3d4ea2", "0a1b2c3d4ea3"
+        self.assert_quiet(self.start(machine), "control: the first waiter")
+        self.mail(store, [fresh])
+        self.assert_woke_at_once(self.start(machine, both), [fresh], "the first start that also reads an address")
+        self.mail(store, [later], addr=OTHER)
+        self.assert_woke_at_once(self.start(machine, both), [later], "new mail at the added address")
+
+    def test_more_than_five_new_messages_wake_as_five_and_then_the_rest(self):
+        store, machine = self.fixture()
+        polled = ["0a1b2c3d4e%02x" % n for n in range(0xb0, 0xb7)]
+        missed = ["0a1b2c3d4e%02x" % n for n in range(0xc0, 0xc7)]
+        code, text, _ = self.start(machine, land=lambda: self.mail(store, polled))
+        self.assertEqual((code, named_ids(text)), (0, polled[:5]), "control: the poll did not name five: %r" % text)
+        self.assert_woke_at_once(self.start(machine), polled[5:], "the two a poll left unnamed")
+        self.assert_quiet(self.start(machine), "all seven were named")
+        self.mail(store, missed)
+        result = self.start(machine)
+        self.assert_woke_at_once(result, missed[:5], "seven that landed with no waiter running")
+        self.assertIn(count_line(5, 7), result[1], "a cut start printed no 'showing 5 of 7' line: %r" % result[1])
+        self.assert_woke_at_once(self.start(machine), missed[5:], "the two a start left unnamed")
+
+    def test_a_seen_file_that_cannot_be_written_or_read_keeps_the_quiet_baseline(self):
+        store, machine = self.fixture()
+        first, second = "0a1b2c3d4ea4", "0a1b2c3d4ea5"
+        path = seen_path(machine.cache)
+        self.assert_quiet(self.start(machine), "control: the first waiter")
+        self.assertTrue(os.path.isfile(path), "the first waiter wrote no seen file at %s" % os.path.basename(path))
+        self.mail(store, [first])
+        with failing_seen_writes():
+            for nth in ("first", "second"):
+                self.assert_quiet(self.start(machine), "the %s start that cannot write its seen file" % nth)
+        self.mail(store, [second])
+        self.assert_woke_at_once(self.start(machine), [first, second], "the first start that can write again")
+        os.remove(path)
+        os.mkdir(path)  # neither readable nor writable
+        self.mail(store, ["0a1b2c3d4ea6"])
+        self.assert_quiet(self.start(machine), "a start with an unreadable seen file")
+
+    def test_a_start_prunes_taken_ids_only_for_the_addresses_it_reads(self):
+        store, machine = self.fixture()
+        taker = self.machine("c", store, session="cse_c")
+        mine, theirs = "0a1b2c3d4ea7", "0a1b2c3d4ea8"
+        self.mail(store, [mine])
+        self.mail(store, [theirs], addr=OTHER)
+        self.assert_quiet(self.start(machine, [ADDR, OTHER]), "control: the first waiter")
+        recorded = read_text(seen_path(machine.cache)) or ""
+        self.assertTrue(mine in recorded and theirs in recorded,
+                        "the seen file does not record the ids open at the first start: %r" % recorded)
+        for actor, addr, mid in ((machine, ADDR, mine), (taker, OTHER, theirs)):
+            self.assertEqual(run_cli(actor, "take", "--addr", addr, mid).returncode, 0, "control: the take failed")
+        self.assert_quiet(self.start(machine), "a start after the takes")
+        recorded = read_text(seen_path(machine.cache)) or ""
+        self.assertNotIn(mine, recorded, "a taken id of a read address was not pruned")
+        self.assertIn(theirs, recorded, "an id of an address this start did not read was pruned")
+
+
+class SeenDocs(unittest.TestCase):
+    def test_the_record_and_the_skill_no_longer_say_open_mail_never_wakes_a_waiter(self):
+        record = read_text(os.path.join(REPO, RECORD_REL)) or ""
+        doorbell = record.split("## The doorbell: mail wait", 1)[-1].split("\n## ", 1)[0]
+        skill = read_text(os.path.join(REPO, SKILL_REL)) or ""
+        stale = r"open at (?:a |the )?start never wakes|files written 1 \(lock\)"
+        self.assertEqual(re.findall(stale, doorbell), [], "%s still states the old baseline or one file" % RECORD_REL)
+        self.assertEqual(re.findall(stale, skill), [], "%s still states the old baseline" % SKILL_REL)
+        self.assertIn(".seen", doorbell, "%s does not name the seen file in the doorbell section" % RECORD_REL)
 
 
 class SkillReads(unittest.TestCase):

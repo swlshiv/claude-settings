@@ -999,7 +999,7 @@ else:
 def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broken=False, need=(),
                  cwd_name="", statuses=None, page_cap=100, others=(), required=("checks",), protection=None,
                  count_file=None, compares=None, repos=None, refs=(), tips=None, head_sha=None, head_ref=None,
-                 draft=False, repo_name=None, jobs=None):
+                 draft=False, repo_name=None, jobs=None, pr_repos=None):
     """Put a stand-in for the pull request tool in its own folder on PATH.
 
     `jobs`, when given, is the list of a run's jobs (each with its `steps`) that `actions/runs/<id>/jobs` answers, in the REST
@@ -1030,6 +1030,9 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     `repo_name`, when given, is the full name ("owner/name") of the repo the pull requests sit in. Each pull request then
     names it as its head and base repo, the two fields a fork check reads. An `others` row may name its own `head_repo`
     (a fork's full name). Unnamed, the rows carry no repo, as they always did.
+
+    `pr_repos`, when given with `repo_name`, maps a side of pull request 12 ("head" or "base") to the repo it names
+    instead; None is GitHub's answer for a repo that is gone.
 
     `delay_s` is a plain float number of seconds, slept inside the fake's own Python process
     before it answers. It needs no external `sleep`/`ping` and so has none of the whole-second or
@@ -1093,6 +1096,8 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
         state["repo_name"] = repo_name
         state["pr"]["head"]["repo"] = {"full_name": repo_name}
         state["pr"]["base"]["repo"] = {"full_name": repo_name}
+    for side, full in (pr_repos or {}).items():
+        state["pr"][side]["repo"] = None if full is None else {"full_name": full}
     write(os.path.join(folder, "state.json"), json.dumps(state))
     write(os.path.join(folder, "ghfake.py"), FAKE_GH_PY)
     fake_py = os.path.join(folder, "ghfake.py")

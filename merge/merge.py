@@ -19,7 +19,7 @@
                           marked ready, and no flag lifts it. A repo with no list runs no ready check, and one line says so.
                           Cost per draft-step ready: one ci-job run per job of the list, and one worktree; the run time is unmeasured for a step subset
                           (each ci-job step has only the hang stop, no time limit from merge). The step pushes nothing and merges no base into the head. No new file but ci-job's own log.
-                          Under merge.requiredChecks "none" no CI run gates the merge, and a lane-lint PASS on the live head is owed (decision private-repos-no-ci). Under "first-proof" CI is live on the base: confirm needs the proof a list needs, the green all-jobs-passed rollup of the proven head or a lane-lint PASS that names the live head, and every other reader reads it as "none" (decision merge-needs-current-base; needs_head_proof). Under a list or "protection" the proof is the green rollup of the proven head (proven_head): the head
+                          Under merge.requiredChecks "none" no CI run gates the merge, and a lane-lint PASS on the live head is owed (decision private-repos-no-ci). Under "first-proof" CI is live on the base: confirm needs the proof a list needs, the green all-jobs-passed rollup of the proven head or a lane-lint PASS that names the live head. The preview's head checks line, --ready and the merge guard's read of the head (Host.head_read) read the head's checks too (decision merge-needs-current-base; needs_head_proof). Under a list or "protection" the proof is the green rollup of the proven head (proven_head): the head
                           under clean merges of the base. A red or pending proven head refuses and names its own state; a lane commit or an edited merge above it is not carried.
                           A relayed yes binds across clean merges of the base.
                           A head whose own run is still pending merges when a lane-lint PASS names its exact sha (a PASS carried over claim commits counts); main's run after
@@ -28,7 +28,7 @@
                           A confirm in the cloud, or under a base stamp merge.requiredChecks "none", needs a lane-lint PASS for the head's sha. Any pull request skips it, a lane PR included, when the all-jobs-passed rollup is green on that exact head:
                           then it skips the lint and prints one `merge: lane lint skipped ...` line naming the rollup and the head's first 9 characters.
   merge <pr> --confirm, after a merge that changes skills/waiting-page/page.html: one report-only line says that each repo's page writer republishes its own page (UNKNOWN when the changed paths could not be read). The exit code is unchanged.
-  merge <pr> --confirm, on a ready pull request (a draft's confirm, --ready and a batch integration PR print none): before the lock, one hint line from one read of the
+  merge <pr> --confirm, on a ready pull request (a draft's confirm, --ready, a batch integration PR and a base with a merge queue print none): before the lock, one hint line from one read of the
                           CI queue (`GET actions/runs`, status queued, per_page 1, total_count). An empty queue says the PR goes alone and reads no ready list. A queue that is not empty
                           reads the ready, reviewed PRs (reviewed_read) and names the ready set (the ready rows but the front PR, the lowest number), with the queue depth. When the minutes verdict (combine_train.batch_verdict) folds them, the line prints
                           the `combine_train.py --build --own` command, which batches only the session's own pull requests; otherwise they merge alone. Each line gives the verdict's reason. A member whose head
@@ -280,8 +280,9 @@
                           lease/coordinator, lease/triage or lease/consultant makes the standing role, a session that may confirm another session's ready pull request, but no draft of
                           another session (see standing_refusal).
                           The lease is read for the session's holder id (hooks/lease.py holder_id) by hat_lease_record, once per run. In a cloud session `--confirm`
-                          runs only when a role is read for the session (read_merge_role). A lane's confirm needs --head and runs on a ready pull request of the lane
-                          repo, whichever session opened it (lane_own_pr_refusal); on a pull request whose head is not that step's lane branch it also needs what standing_refusal asks. A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch.
+                          runs only when a role is read for the session (read_merge_role). A lane's confirm needs --head and a ready pull request (lane_own_pr_refusal).
+                          In claude-settings it may be any session's; on a pull request whose head is not that step's lane branch it also needs what standing_refusal asks.
+                          In another listed repo of the owner's it must be the lane's own, its head branch the one the checkout is on, in that repo. A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch.
                           A local session has no merge role and reads no lease: it is unjudged.
 
 Git half: the merge lock, the temporary worktree, the claim, the push, the revert, resume, the
@@ -372,7 +373,7 @@ def waits_on_no_check(value):
     return value in PINNED_STRINGS
 
 def needs_head_proof(value):
-    """True for the stamp value that makes a head need a proof (FIRST_PROOF): confirm and Host.head_read ask this, and nothing else. "none" reads no run."""
+    """True for the stamp value that makes a head need a proof (FIRST_PROOF): confirm, the preview's head checks line, the ready pass and Host.head_read ask this, and nothing else. "none" reads no run."""
     return value == FIRST_PROOF
 
 class UnreadJobs(Stop):
@@ -860,10 +861,10 @@ def say(*lines):
     print("\n".join(lines), flush=True)  # one line each: the preview is a list of indented lines, never one long line
 
 def say_title_line(code):
-    """In a desktop session, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
+    """Where the session can rename itself, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
     try:
         import title_status
-        if title_status.desktop():
+        if title_status.rename_tool():
             when, otherwise = "at the end of this turn, if this pull request is this session's work, ", ""
             if code == "fin":  # a merge does not show that the session has nothing left to do
                 when = "at the end of this turn, if this pull request is this session's work and no work is left, "
@@ -2495,7 +2496,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
         if a.fix_check and a.fix_check[0] == a.head:
             p.error("--fix-check: the reviewed head must differ from --head, or the fix diff is empty")
         # The reviewer row (decision agent-model-cap): every fix verifier, and every reviewer round after the first, runs its row's model,
-        # a granted last round included. Checked here, never in parse_review, so a record posted before the rule still parses.
+        # the last round included. Checked here, never in parse_review, so a record posted before the rule still parses.
         if a.fix_check:
             fix_model = review_round_model(REVIEW_FIX_ROW)
             if a.fix_check[2].lower() != fix_model:
@@ -2625,7 +2626,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 return 0
             earlier_top = min(max((r[0] for e in earlier if e for r in e["rounds"]), default=0), REVIEW_LAST_ROUND)  # an old record may hold a round above the last one; rounds 1-3 may follow it
             new_top = max((r[0] for r in a.round), default=0)
-            # a new record may not lower the top round an earlier record holds, and below REVIEW_LAST_ROUND it may not repeat that top round without a fix verifier of its own (a head moved after the last round posts rounds 1..REVIEW_LAST_ROUND again, and a granted round past it is above).
+            # a new record may not lower the top round an earlier record holds, and below REVIEW_LAST_ROUND it may not repeat that top round without a fix verifier of its own (a head moved after the last round posts rounds 1..REVIEW_LAST_ROUND again).
             # The cap is REVIEW_LAST_ROUND for every change, not its review row's last round: a row that owes one round would let a repeat of the first round pass with no fix verifier. A record with no round line and a fix verifier is no restart
             if earlier_top and not (a.fix_check and not a.round) and (new_top < earlier_top or (new_top == earlier_top and new_top < REVIEW_LAST_ROUND and not a.fix_check)):
                 print(f"merge: this record restarts the review: it has the same or fewer rounds than an earlier record on this pull request, stops below round {REVIEW_LAST_ROUND}, and has no fix verifier. "
@@ -2982,6 +2983,7 @@ LANE_ROLE = _ro.LANE_ROLE
 STANDING_ROLE = _ro.STANDING_ROLE
 MERGE_ROLES = _ro.MERGE_ROLES
 LANE_MERGE_REPO = _ro.LANE_MERGE_REPO
+lane_merge_repos = _ro.lane_merge_repos
 LOCAL_LEASE_REMOTE = _ro.LOCAL_LEASE_REMOTE
 role_path = _ro.role_path
 read_merge_record = _ro.read_merge_record
@@ -2989,6 +2991,7 @@ lane_role_record = _ro.lane_role_record
 read_merge_role = _ro.read_merge_role
 own_lane_head = _ro.own_lane_head
 lane_on_another_head = _ro.lane_on_another_head
+checkout_of = _ro.checkout_of
 lane_own_pr_refusal = _ro.lane_own_pr_refusal
 write_merge_role = _ro.write_merge_role
 standing_draft_refusal = _ro.standing_draft_refusal

@@ -9,16 +9,23 @@ records that run as a trailer on the commit that adds the test:
 
     Red-run: <command> -> <N> failed on <sha>       N is 1 or more, sha is 7 or more hex digits
     Red-run: none: <reason>                         a change that adds no new claim, such as a re-pointed fixture
-    Red-run: ci-pending: <file>                     a long test file no case name narrows: its red run is the draft pull request's run of this
-                                                    commit, which does not exist until the push (decision lanes-run-no-full-ci-job)
+    Red-run: ci-pending: <file> [<Class or Class.test>]   a red run that CI makes: the `checks` run runs the file at this commit (.github/scripts/pending-red-runs.py,
+                                                    decision red-run-trailer-on-test-commits)
     Red-run: ci <run id or url> -> <N> failed on <sha>   on a later commit of the range, which may add no test line: the draft run of the
                                                     pending commit, <sha> that commit's own (7 or more hex digits of it)
 
-A `ci-pending` commit is a valid trailer for the push guard and the commit-time check, which read that a trailer is there. The CLI also fails each
+A `ci-pending` commit is a valid trailer for the push guard and the commit-time check, which read that a trailer is there. A pending commit that a later
+revert line names, where that revert takes the test change back and is not itself reverted, is not judged.
+
+When HEAD's tree holds .github/scripts/pending-red-runs.py, that script proves each pending line in the `checks` run, so the CLI prints one OBSERVE line
+for it and wants no `ci` line. Any test file may be named, with case names after a Python file; a word that is no case name is a FAIL. A `ci` line still
+resolves a file the long-file table lists, and the line is then not run.
+
+In a repo whose HEAD lacks that script, the CLI fails each
 pending commit that no later commit of the range resolves with a `ci` line of N 1 or more that names it, unless every test path it touches is the
 same at head as at its parent, or the same as on the base ref. The `ci` line is the ordinary
 `Red-run: <command> -> <N> failed on <sha>` line with the run in the command's place, so `RED` already matches it; the new read ties it to the pending commit.
-The CLI also fails a `ci-pending` line whose file the long-file table (.github/scripts/suite-seconds.json at HEAD) does not list; a repo with no readable table judges no file.
+There the CLI also fails a `ci-pending` line whose file the long-file table (.github/scripts/suite-seconds.json at HEAD) does not list; a repo with no readable table judges no file.
 
 The check reads each non-merge commit in <base>..<head> in one `git log --numstat`. <head> is HEAD for the CLI. When
 <head>'s tree holds lint/check_red_run.py (this repo), it judges a commit only when that commit's parent tree holds
@@ -114,9 +121,12 @@ import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cu
 
 SELF_REL = "lint/check_red_run.py"
 RED = re.compile(r"^Red-run: \S.*? -> (\d+) failed on [0-9a-fA-F]{7,64}\s*$")
-REVERT = re.compile(r"^This reverts commit [0-9a-fA-F]{7,64}\.?\s*$", re.MULTILINE)
+REVERT = re.compile(r"^This reverts commit ([0-9a-fA-F]{7,64})\.?\s*$", re.MULTILINE)
 NONE = re.compile(r"^Red-run: none: \s*\S.*$")
-PENDING = re.compile(r"^Red-run: ci-pending: \s*(\S.*)$")  # group 1 is the file; the red run is a CI run the push has not made yet; `ci_pending_gaps` wants its `ci` line
+PENDING = re.compile(r"^Red-run: ci-pending: \s*(\S.*)$")  # group 1 is the file, then any case names; the red run is a CI run the push has not made yet (`ci_pending_gaps`)
+CASE_WORD = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*")  # a unittest name after the file of a pending line: a class or Class.test
+PENDING_SCRIPT_REL = ".github/scripts/pending-red-runs.py"  # a tree that holds it proves pending lines in CI
+PENDING_STEP = "Pending red run check"  # the checks.yml step that runs it
 CI_RED = re.compile(r"^Red-run: ci \S+ -> (\d+) failed on ([0-9a-fA-F]{7,64})\s*$")  # the line that resolves a pending commit
 VERIFIED = re.compile(r"^Verified: \S.*? -> \S.*$")
 VERIFIED_NONE = re.compile(r"^Verified: none: \s*\S.*$")
@@ -147,6 +157,7 @@ CHANGED_REMEDY = ("check_red_run: a commit that changes lint/check_<name>.py nee
                   "line, from any commit in the PR, that names its suite (lint/test_<name>.py or lint/test_check_<name>.py), "
                   "or a `Red-run: none: <reason>` line on its own commit when the change touches comments only.")
 PENDING_FAIL = "its Red-run is pending a CI run, and no later commit names it"
+PENDING_NOT_A_CASE = "its `Red-run: ci-pending` line holds a word after the file that is no case name (a Python class or Class.test)"
 PENDING_UNLISTED = "its `Red-run: ci-pending` names a file that the long-file table does not list, so a run of it is no CI-only case: give a real Red-run line"
 SUITE_SECONDS_REL = ".github/scripts/suite-seconds.json"   # the long-file table the guard reads (hooks/guard_stream.py SUITE_SECONDS_TAIL)
 PENDING_REMEDY = ("check_red_run: a pending commit is resolved once its draft run is red: read that run, then `git commit --allow-empty -m <subject> "
@@ -218,28 +229,89 @@ def nets_to_nothing(root, parent, sha, head, base, is_test_rel):
         return False
 
 
-def ci_pending_gaps(rows, listed, root, base, is_test_rel, head="HEAD"):
-    """One FAIL line per commit of `rows` (the rows `commits` read, oldest first) with a `Red-run: ci-pending` trailer and no real red run of
-    its own, when no later row's message holds a `ci` line (`CI_RED`) of N 1 or more whose sha is a prefix of that commit's sha and its test
-    change is not gone (`nets_to_nothing`). A FAIL line of its own for a pending trailer whose file is not in `listed` (the table's files;
-    None judges no file), since a file the table does not list can be run here and has a red run of its own. A commit that is itself a revert is
-    not judged. Git is read only for a commit no `ci` line resolves."""
-    fails = []
-    for at, (sha, parent, subject, message, _paths) in enumerate(rows):
+def ci_proves(root, head="HEAD"):
+    """True when `head`'s tree holds the script that proves a pending line in CI. A git error is False, so the older rule judges."""
+    try:
+        return _in_tree(root, head, PENDING_SCRIPT_REL)
+    except (Unknown, OSError):
+        return False
+
+
+def undone(root, rows, at, base, is_test_rel):
+    """True when a later row of `rows` reverts row `at`: its revert line names the commit, its tree takes the test change back
+    (`nets_to_nothing` at the revert), and it is not itself undone."""
+    sha, parent = rows[at][0], rows[at][1]
+    for later in range(at + 1, len(rows)):
+        named = REVERT.search(rows[later][3])
+        if (named and sha.lower().startswith(named.group(1).lower()) and nets_to_nothing(root, parent, sha, rows[later][0], base, is_test_rel)
+                and not undone(root, rows, later, base, is_test_rel)):
+            return True
+    return False
+
+
+def _pending_commits(root, rows, base, is_test_rel):
+    """(index, row, pending texts) for each commit of `rows` whose pending lines still ask for a red run: no revert, no real red line
+    beside them, and not undone by a later revert."""
+    for at, row in enumerate(rows):
+        _sha, parent, _subject, message, _paths = row
         lines = [line.rstrip() for line in message.splitlines()]
-        pending = [found for found in map(PENDING.match, lines) if found]
+        pending = [found.group(1).strip() for found in map(PENDING.match, lines) if found]
         if parent is None or REVERT.search(message) or not pending:
             continue
         if any(RED.match(line) and int(RED.match(line).group(1)) >= 1 for line in lines):
             continue   # a real red line beside the pending one: nothing is pending
-        if listed is not None and any(found.group(1).strip().removeprefix("./") not in listed for found in pending):
+        if not undone(root, rows, at, base, is_test_rel):
+            yield at, row, pending
+
+
+def case_words_fit(path, words):
+    """True when `words` can follow `path` on a pending line: none, or unittest names after a Python file."""
+    return not words or (path.endswith(".py") and all(CASE_WORD.fullmatch(word) for word in words))
+
+
+def pending_runs(root, rows, listed, base, is_test_rel, head="HEAD"):
+    """The pending lines still to prove, oldest first, as (sha, subject, file, case words). Skips what `_pending_commits` skips, a
+    commit whose test change is gone (`nets_to_nothing`), and a file of `listed` that a later `ci` line resolves. A file the table
+    does not list is run though a `ci` line names its commit, and None lists no file."""
+    found = []
+    for at, (sha, parent, subject, _message, _paths), pending in _pending_commits(root, rows, base, is_test_rel):
+        resolved = ci_resolves(sha, [row[3] for row in rows[at + 1:]])
+        left = []
+        for text in pending:
+            path, *words = text.split()
+            path = path.removeprefix("./")
+            if not (resolved and listed is not None and path in listed):
+                left.append((sha, subject, path, words))
+        if left and not nets_to_nothing(root, parent, sha, head, base, is_test_rel):
+            found += left
+    return found
+
+
+def ci_pending_gaps(rows, listed, root, base, is_test_rel, head="HEAD"):
+    """(fails, observes) for the pending lines of `rows` (the rows `commits` read, oldest first).
+
+    When `head`'s tree holds PENDING_SCRIPT_REL, CI proves them: one OBSERVE line per line of `pending_runs`, and a FAIL for one
+    whose words are no case names (`case_words_fit`).
+
+    Else one FAIL line per commit that no later `ci` line (`CI_RED`, N 1 or more, a prefix of its sha) resolves and whose test change
+    is not gone, and a FAIL of its own for a file that `listed` (the long-file table's files; None judges no file) does not hold,
+    since such a file can be run here and has a red run of its own. Git is read only for a commit that may fail."""
+    if not any(PENDING.match(line.rstrip()) for row in rows for line in row[3].splitlines()):
+        return [], []  # no pending line: no git read
+    fails, observes = [], []
+    if ci_proves(root, head):
+        for sha, subject, path, words in pending_runs(root, rows, listed, base, is_test_rel, head):
+            if case_words_fit(path, words):
+                observes.append('check_red_run: OBSERVE: %s %s: its Red-run is pending, and the checks run proves it (step "%s")' % (sha[:7], subject, PENDING_STEP))
+            else:
+                fails.append("check_red_run: FAIL: %s %s: %s" % (sha[:7], subject, PENDING_NOT_A_CASE))
+        return fails, observes
+    for at, (sha, parent, subject, _message, _paths), pending in _pending_commits(root, rows, base, is_test_rel):
+        if listed is not None and any(text.removeprefix("./") not in listed for text in pending):
             fails.append("check_red_run: FAIL: %s %s: %s" % (sha[:7], subject, PENDING_UNLISTED))
-            continue
-        if ci_resolves(sha, [later for _s, _p, _t, later, _x in rows[at + 1:]]):
-            continue
-        if not nets_to_nothing(root, parent, sha, head, base, is_test_rel):
+        elif not ci_resolves(sha, [row[3] for row in rows[at + 1:]]) and not nets_to_nothing(root, parent, sha, head, base, is_test_rel):
             fails.append("check_red_run: FAIL: %s %s: %s" % (sha[:7], subject, PENDING_FAIL))
-    return fails
+    return fails, observes
 
 
 def has_verified(message):
@@ -588,7 +660,7 @@ def _comment_only_commit(root, parent, sha, stems):
 def changed_check_gaps(root, base, head="HEAD"):
     """(fails, observes) from the commits of base..head that add, modify or rename a lint/check_*.py file (the CLI only: `gaps`
     and `judge` never read it). A check passes when any commit of the range carries a real Red-run line (a red run of 1 or more
-    failures) that names its suite (a `Red-run: ci-pending` line counts when a later ci line resolves its commit, `ci_resolves`), or, failing that, when its commit has its own `Red-run: none:` line and its diff to every
+    failures) that names its suite (a `Red-run: ci-pending` line counts when a later ci line resolves its commit, `ci_resolves`, or when CI proves it, `ci_proves`), or, failing that, when its commit has its own `Red-run: none:` line and its diff to every
     check file the commit changes is comment-only (`comment_only.comment_only`; a docstring is code). The suite is the file the
     commit's own tree holds, never the disk. A fail is one line per check that neither way passes. An observe is a check whose
     commit tree holds no suite, or a read that cannot run. Judges nothing
@@ -605,6 +677,10 @@ def changed_check_gaps(root, base, head="HEAD"):
             pending = [line for line in message.splitlines() if PENDING.match(line.rstrip())]
             if pending and ci_resolves(sha, [later for _s, later in messages[at + 1:]]):
                 range_red += pending
+        if any(PENDING.match(line.rstrip()) for _sha, message in messages for line in message.splitlines()) and ci_proves(root, head):
+            judged = commits(root, base, head, "", guard.is_test_rel)
+            range_red += [path for _sha, _subject, path, words in pending_runs(root, judged, listed_long_files(root, head), base, guard.is_test_rel, head)
+                          if case_words_fit(path, words)]
         for sha, parent, subject, message, stems in rows:
             if parent is None or REVERT.search(message) or not rollout_landed(root, parent, CHANGED_CHECK_ROLLOUT):
                 continue
@@ -724,7 +800,8 @@ def main(args):
     try:
         import guard  # is_test_rel is the one home of what a test path is (hooks/guard.py)
         rows = commits(root, base, "HEAD", "", guard.is_test_rel)  # one git log serves both reads
-        bad = gaps(root, base, rows=rows) + ci_pending_gaps(rows, listed_long_files(root), root, base, guard.is_test_rel)
+        pending_bad, pending_observed = ci_pending_gaps(rows, listed_long_files(root), root, base, guard.is_test_rel)
+        bad = gaps(root, base, rows=rows) + pending_bad
     except Unknown as err:
         print("check_red_run: UNKNOWN, " + str(err))
         return 2
@@ -734,12 +811,15 @@ def main(args):
         observed = ["check_red_run: OBSERVE: the Verified line read could not run, so it is unknown: " + str(err)]
     changed_bad, changed_observed = changed_check_gaps(root, base)  # never raises: an unread changed-check read is one OBSERVE line
     case_bad, case_observed = case_gaps(root, rows)  # never raises: an unread Case trailer is one OBSERVE line, a cite git cannot read is one FAIL
-    for line in bad + case_bad + changed_bad + observed + case_observed + changed_observed:
+    for line in bad + case_bad + changed_bad + observed + pending_observed + case_observed + changed_observed:
         print(line)
-    if any(PENDING_FAIL not in line and PENDING_UNLISTED not in line for line in bad):
+    if any(PENDING_FAIL not in line and PENDING_UNLISTED not in line and PENDING_NOT_A_CASE not in line for line in bad):
         print("\n".join(REMEDY))
     if any(PENDING_UNLISTED in line for line in bad):
         print("check_red_run: a `ci-pending` line is for a file in the long-file table (%s) that no case name narrows. Any other test file has a red run you make here: `Red-run: <command> -> <N> failed on <sha>`." % SUITE_SECONDS_REL)
+    if any(PENDING_NOT_A_CASE in line for line in bad):
+        print("check_red_run: after the file, a `ci-pending` line takes unittest names only (`Class` or `Class.test`), for a Python file. "
+              "Reword the line: `git commit --amend`, or for a pushed commit reword it and push with a lease.")
     if any(PENDING_FAIL in line for line in bad):
         print(PENDING_REMEDY)
     if case_bad:
