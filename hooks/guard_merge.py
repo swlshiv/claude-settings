@@ -122,6 +122,11 @@ def gh_call_of(segment: str):
     return group + rest + root
 
 
+def gh_switches_branch(segment: str) -> bool:
+    """True when the segment runs `gh pr checkout`, which switches the branch of the checkout it runs in."""
+    return (gh_call_of(segment) or [])[:2] == ["pr", "checkout"]
+
+
 # ---- a merge made outside the merge tool
 # The two auto-merge tools arm the same merge: GitHub merges once the head's checks pass, so each is judged on the same head read.
 # The desktop app's switch names its pull request by URL and carries `enabled`; turning it off merges nothing.

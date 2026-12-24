@@ -878,11 +878,11 @@ def session_home_keep(payload, tool: str, cwd: str) -> None:
         pass  # an unwritable record means no refusal later, never a failed call
 
 
-def session_home_git_hit(command: str, where: str, in_primary, git_verbs=None) -> str:
+def session_home_git_hit(command: str, where: str, in_primary, git_verbs=None, unknown_hits: bool = False) -> str:
     """The verb of a git call in COMMAND that changes files or a branch and runs in a folder that
     IN_PRIMARY accepts, else ''. GIT_VERBS names the verbs; none means SESSION_HOME_GIT_VERBS. A
-    leading `cd` and `git -C <path>` name the folder it runs in; a folder that holds a variable is
-    unknown and passes."""
+    leading `cd` and `git -C <path>` name the folder it runs in. A folder that holds a variable is
+    unknown: it passes, unless UNKNOWN_HITS counts it as a hit."""
     ends = []
     segments = split_segments(command, ends)
     for number, segment in enumerate(segments):
@@ -895,14 +895,14 @@ def session_home_git_hit(command: str, where: str, in_primary, git_verbs=None) -
         named = _segment_git_c_target(tokens) if tokens else None
         if named is not None:
             folder = None if _unexpanded(named) else shell_abs(named, folder)
-        if not folder:
+        if not folder and not unknown_hits:
             continue
         for verb, args in verbs:
             if verb == "stash" and stash_action(args) in STASH_READ_ACTIONS:
                 continue
             if verb == "clean" and not clean_deletes_files(args):
                 continue
-            if in_primary(folder, folder):
+            if not folder or in_primary(folder, folder):
                 return verb
     return ""
 
