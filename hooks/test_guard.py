@@ -35,9 +35,10 @@ every case, so CI can split the suite across jobs and drop none. A malformed val
 before a case runs.
 
 GUARD_JOBS=<k> runs this run's cases as k processes at once: shard i/n over k is the shards (i + j*n)/(n*k) for j = 0
-to k-1, each this file started again with GUARD_JOBS=1. A part keeps that GUARD_SHARD value, and the parts divide the
-shard's cases between them so that one alone, the first, holds every log check that builds all fixtures
-(split_over in testing/shards.py). Unset, k is the CPU count when GITHUB_ACTIONS is true,
+to k-1, each this file started again with GUARD_JOBS=1. A part keeps that GUARD_SHARD value as its label. On Windows
+the parts divide the shard's cases so that one alone, the first, holds every log check that builds all fixtures
+(split_over in testing/shards.py), so there the label alone does not rerun a part. Elsewhere each part takes the
+plain cut of its label (FULL_BUILD_COST). A red part's line prints the variables that rerun it. Unset, k is the CPU count when GITHUB_ACTIONS is true,
 GUARD_SHARD is set and none of MUTATE_ONLY, GUARD_SECTION_DIR, GUARD_SECTIONS, GUARD_FAMILY and GUARD_TESTS is; else 1.
 The parts' stdout lines print unchanged as they come, one opt-in SKIP row once, and the parent's summary comes last with
 the sums. The parent exits 1 when a part exits non-zero or ends with no summary, when the parts select different case
@@ -389,8 +390,12 @@ GUARD_SHARD = parse_shard(os.environ.get("GUARD_SHARD", ""))
 # "<j>/<k>/<i>/<n>" in a part: it is part j (from 0) of the k that run shard i/n. Taken out of the environment, so a
 # runner that a check of this part starts is no part.
 GUARD_PART = os.environ.pop("GUARD_PART", "")
-# What building all fixtures costs, in cases: a CI process takes about as long over it as over 150 cases.
-FULL_BUILD_COST = 150
+# What building all fixtures costs, in cases, where one part of a shard does it for all; None where the parts take the
+# plain cut and each builds its own. A build and a case on CI (16 green guard shards of runs 51541447150 and
+# 51531221546): Windows 313 to 435 s and 1.5 to 2.2 s, so about 188 cases, and a log check costs about one case, as
+# split_over counts it. Linux 8 to 16 s and 0.4 to 0.5 s, so about 23 cases: the parts build side by side, one build
+# saves too little there, and a log check costs about two cases. macOS is unmeasured.
+FULL_BUILD_COST = 188 if os.name == "nt" else None
 
 
 def parse_jobs(value):
@@ -421,7 +426,9 @@ class Part:
 
     def __init__(self, shard, part, path):
         self.shard = shard
-        env = dict(os.environ, GUARD_SHARD=shard, GUARD_JOBS="1", GUARD_PART=part)
+        own = {"GUARD_SHARD": shard, "GUARD_JOBS": "1", "GUARD_PART": part}
+        self.rerun = "rerun it with " + " ".join("%s=%s" % knob for knob in own.items())
+        env = dict(os.environ, **own)
         with open(path, "wb") as out:
             self.proc = _nowindow.Popen([sys.executable, os.path.abspath(__file__)], stdout=out, env=env)
         self.out = open(path, "rb")
@@ -519,9 +526,9 @@ def parts_summary(parts, repeats):
         skipped += numbers.get("skipped", 0)
         none_ran = pattern is PART_NONE  # an empty share, or one of skips only: the sums below judge the whole run
         if pattern is None:
-            faults.append("part GUARD_SHARD=%s ended with no summary line, exit %d" % (part.shard, rc))
+            faults.append("part GUARD_SHARD=%s ended with no summary line, exit %d; %s" % (part.shard, rc, part.rerun))
         elif rc and not none_ran and not (pattern is PART_CANNOT and rc == CANNOT_RUN):
-            faults.append("part GUARD_SHARD=%s exited %d" % (part.shard, rc))
+            faults.append("part GUARD_SHARD=%s exited %d; %s" % (part.shard, rc, part.rerun))
     skipped -= repeats
     selected = sorted({part.selected for part in parts if part.selected is not None})
     if len(selected) > 1:
@@ -1481,7 +1488,7 @@ def builds_all(item):
 
 def own_items(items):
     """The items this process runs, before the name filter: its shard of them, or a part's share of the whole shard."""
-    if GUARD_PART:
+    if GUARD_PART and FULL_BUILD_COST:
         j, k, i, n = map(int, GUARD_PART.split("/"))
         if GUARD_SHARD == (i + j * n, n * k):  # a part given any other shard takes the plain cut of it
             return split_over(shard_of(items, (i, n)), k, builds_all, FULL_BUILD_COST)[j]
