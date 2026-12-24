@@ -285,9 +285,9 @@ class ConfirmPhases(tm.Env):
     """A scripted confirm run through merge.main, on the fixture's FakeHost. leave_no_pending_record leaves the lane nothing to claim, so the
     one run reaches merge-call. A run with a claim to push stops after prove and merges on a second run: that run is not a one-run case."""
 
-    def set_steps(self, install=True, delete=True, judges=True, claim=False):
+    def set_steps(self, install=True, delete=True, judges=True, claim=False, queued=False):
         """Choose which after-merge steps run: the base's afterMerge and deleteBranch, and whether the two judges have a plan. The judges'
-        runs and the pace reader are stubs."""
+        runs and the pace reader are stubs. `queued`: the case calls land_queue_merge next, which removes the pending record itself."""
         cfg = dict(tm.CONFIG, merge=dict(tm.CONFIG["merge"], afterMerge=["exit 0"] if install else [], deleteBranch=delete))
         if claim:  # feat keeps its pending record, and with no required check the run claims, pushes and merges in one go
             cfg["merge"]["requiredChecks"] = "none"
@@ -298,7 +298,7 @@ class ConfirmPhases(tm.Env):
             patch = unittest.mock.patch.object(merge, name, return_value=value)
             patch.start()
             self.addCleanup(patch.stop)
-        if not claim:
+        if not claim and not queued:
             self.leave_no_pending_record()
 
     def test_a_successful_run_prints_each_phase_start_then_done_in_order(self):
@@ -341,12 +341,12 @@ class ConfirmPhases(tm.Env):
         self.stopped_in("local-base", merge._al, "ff_main", unittest.mock.Mock(side_effect=Stopped()))
 
     def test_a_pull_request_the_queue_merged_prints_open_head_then_each_after_merge_step(self):
-        self.set_steps()
-        self.land_queue_merge(after="exit 0")  # its own base config: afterMerge is `exit 0` and no branch delete
+        self.set_steps(queued=True)
+        self.land_queue_merge(after="exit 0")  # its own base config: afterMerge is `exit 0`, and the branch is deleted
         rc, out = self.run_merge_once("7", "--confirm")
         self.assertEqual(rc, 0, out)  # scope first: the after-merge steps ran and passed
-        self.assertIn("the merge queue merged #7", out)
-        ran = ("open-head",) + tuple(p for p in AFTER_PHASES if p != "branch-delete")
+        self.assertIn("#7 was merged by the queue", out)
+        ran = ("open-head",) + AFTER_PHASES
         self.assertEqual(phase_pairs(out), [(p, k) for p in ran for k in ("start", "done")],
                          "a queue-merged pull request's phase lines are not open-head and then the after-merge steps")
 
