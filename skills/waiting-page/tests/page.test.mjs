@@ -2116,6 +2116,26 @@ test("a long session name on the reply strip or on an Ask row never widens the p
   }
 });
 
+test("a long home on an opened row wraps whole inside the row, and never widens the page", async (t) => {
+  const home = "docs/decisions/page-moves-off-claude-artifacts-record.md", closed = "2026-11-09T15:00:00Z";
+  const replied = mk("home-strip", 86, { status: "closed", closed, home, reply: "Yes.", replied: "2026-10-28T09:00:00Z" }), line = mk("home-line", 87, { status: "closed", closed, home });
+  const page = await open(t, { items: [DECISION, asRouted(replied), asRouted(line)], ...routedStore([replied, line]), viewport: { width: 390, height: 844 } }); if (!page) return;
+  await page.locator(".rs-btn").first().click();
+  await page.click(`#tier-answered #lrow-${line.id}`);
+  const causes = [];
+  for (const [what, sel] of [["the reply row", ".rs-body .hometag"], ["the opened line", ".ropen .ahead .hometag"]]) {
+    const pill = page.locator(sel).filter({ hasText: home }).filter({ visible: true });
+    assert.equal(await pill.count(), 1, `control: ${what} does not draw its home`);
+    for (const width of [360, 390, 961, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const cut = await pill.evaluate((el) => el.scrollWidth - el.clientWidth), over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (cut > 0) causes.push(`${what} at ${width} wide: ${cut} px of the home are cut`);
+      if (over > 0) causes.push(`${what} at ${width} wide: the page scrolls sideways by ${over} px`);
+    }
+  }
+  assert.deepEqual(causes, [], causes.join("\n"));
+});
+
 test("a page with no designs has no Designs tab", async (t) => {
   const page = await open(t); if (!page) return;
   assert.equal(await page.locator("#tabD").isHidden(), true);
