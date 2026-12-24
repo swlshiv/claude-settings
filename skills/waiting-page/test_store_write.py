@@ -37,6 +37,8 @@ Capture: `bin/mail take --addr <repo/ address> <id> --store-branch <branch>`, ru
 
 With no store_write.py beside this file, the run is a stub that does nothing and exits 0, so each case fails by assertion.
 """
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -59,6 +61,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 import export_page  # noqa: E402  the store's canonical text
 import layout  # noqa: E402  the one home of the record branch's name
 import mail  # noqa: E402  the one home of a checkout's repo slug
+import page_check  # noqa: E402  the one home of the picture check and its hung code
 import question_form  # noqa: E402  the one home of a page block's read
 import store_write  # noqa: E402
 import test_mail  # noqa: E402  the one home of the fixture mailbox (hooks/test_mail.py, Store)
@@ -68,6 +71,7 @@ LEASE = os.path.join(ROOT, "hooks", "lease.py")
 MAIL_CLI = os.path.join(ROOT, "bin", "mail")
 PAGE_ADDR = "repo/acme-widgets"
 STALE = os.path.join(HERE, "stale_pages.py")
+PROMPT_HOOK = os.path.join(ROOT, "hooks", "local_time.py")  # the UserPromptSubmit hook that reads a typed override
 STORE = "test-store"
 LIVE = layout.DEFAULT_RECORD_BRANCH
 ME, OTHER = "session-writer", "session-other"
@@ -216,6 +220,30 @@ class StoreCase(unittest.TestCase):
         return subprocess.run([sys.executable, SCRIPT, "--branch", branch, "--tip", tip or self.start, "--writes", payload],
                               cwd=cwd or self.clone, env=env or self.env, capture_output=True, text=True, timeout=120)
 
+    def grant(self, rule):
+        """The owner's one-act override of `rule`, as his prompt writes it."""
+        path = os.path.join(self.config, "state", "override", ME + ".json")
+        override._write_override(ME, path, "once", datetime.fromisoformat("2099-01-01T00:00:00+00:00"), rule)
+
+    def held_question(self):
+        """A question write for a batch that is refused from the tip: the stub model refuses every question, and the
+        owner's one-act grant is armed. None off POSIX, where the model stub cannot run."""
+        if os.name != "posix":
+            return []
+        self.answer_model(FLAG)
+        self.grant(call_judge.QUESTION_RULE)
+        return [question(2)]
+
+    def assertGrantKept(self):
+        """No refused batch before this called the model, and the grant lifts the next correct write."""
+        if os.name != "posix":
+            return
+        with self.subTest("no model call"):
+            self.assertEqual(len(self.model_calls()), 0, "a batch refused from the tip called the model")
+        with self.subTest("the grant is left"):
+            held = self.tip()
+            self.assertWrote(self.store([question(1)], tip=held), parent=held)
+
     def assertWrote(self, done, parent=None):
         said = done.stdout + done.stderr
         self.assertEqual(done.returncode, 0, "the write was refused: " + said)
@@ -317,10 +345,12 @@ class Writes(StoreCase):
                          "a commit that deletes nothing starts DELETE:")
 
     def test_str_replace_needs_exactly_one_match(self):
+        asked = self.held_question()
         for old in ("absent words", "u"):
             with self.subTest(old=old):
-                self.assertRefused(self.store([write("str_replace", "meta/page", field="title", old_str=old, new_str="x")]),
-                                   "match")
+                bad = write("str_replace", "meta/page", field="title", old_str=old, new_str="x")
+                self.assertRefused(self.store(asked + [bad]), "match")
+        self.assertGrantKept()
 
     def test_no_working_tree_index_or_local_ref_moves(self):
         self.put(self.clone, "README", "dirty\n")
@@ -407,7 +437,9 @@ class Refusals(StoreCase):
                 self.assertRefused(self.store([written]), "ask")
 
     def test_an_update_of_a_missing_doc_refuses(self):
-        self.assertRefused(self.store([write("update", "asks/ask-9", {"reply": "Soon."})]), "missing")
+        bad = write("update", "asks/ask-9", {"reply": "Soon."})
+        self.assertRefused(self.store(self.held_question() + [bad]), "missing")
+        self.assertGrantKept()
 
     def test_a_badly_shaped_write_refuses(self):
         ask = {"id": "ask-2", "at": WHEN, "text": "x"}
@@ -450,6 +482,7 @@ class Refusals(StoreCase):
         self.assertRefused(self.store([write("set", "items/item-0003", item(3))]), "live-branch")
 
     def test_a_touched_doc_changed_since_the_read_tip_refuses(self):
+        asked = self.held_question()
         for writes in (write("update", "items/item-0001", {"title": "Mine"}),
                        write("delete", "items/item-0001"),
                        write("set", "items/item-0005", item(5))):  # created by the other writer since the read
@@ -458,7 +491,8 @@ class Refusals(StoreCase):
                 self.elsewhere("items/item-0005", item(5, title="Theirs " + writes["op"]))
                 self.git(self.seeder, "push", "-q", "origin", STORE)
                 theirs = self.tip()  # read before the write: an argument list evaluates the write first
-                self.assertRefused(self.store([writes]), "changed", at=theirs)
+                self.assertRefused(self.store(asked + [writes]), "changed", at=theirs)
+        self.assertGrantKept()
 
     def test_another_doc_changed_since_the_read_tip_passes(self):
         theirs = self.elsewhere("items/item-0004", item(4))
@@ -469,9 +503,11 @@ class Refusals(StoreCase):
     def test_a_read_tip_the_branch_does_not_hold_refuses(self):
         stray = self.elsewhere("items/item-0004", item(4))  # never pushed
         local = self.git(self.clone, "rev-parse", "main")  # held here, not in the store branch's history
+        asked = self.held_question()
         for tip in (stray, local):
             with self.subTest(tip=tip[:8]):
-                self.assertRefused(self.store([write("set", "items/item-0003", item(3))], tip=tip), "tip")
+                self.assertRefused(self.store(asked + [write("set", "items/item-0003", item(3))], tip=tip), "tip")
+        self.assertGrantKept()
 
 
 class NoLease(StoreCase):
@@ -1459,6 +1495,20 @@ class Picture(Checked, StoreCase):
         done = self.store(self.entry())
         self.assertWrote(done)
         self.assertIn("page-item-design", done.stdout + done.stderr, "no line names the check that did not run")
+        # A hung run ends the checks of the batch, so its note counts the pictured items after it.
+        pictured = [(item(n), {}) for n in (4, 5, 6)]
+        for code, left in ((page_check.CHECK_HUNG, 2), (3, 0)):
+            with self.subTest(left=left):
+                said = io.StringIO()
+                with mock.patch.object(store_write.page_check, "run_check_designs",
+                                       return_value=(code, "stopped")) as run, contextlib.redirect_stderr(said):
+                    store_write.check_pictures(pictured)
+                self.assertEqual(run.call_count, 3 - left, "setup: not the runs this row asks for")
+                if left:
+                    self.assertRegex(said.getvalue(), r"\b2 item\(s\)[^\n]*not checked",
+                                     "no note counts the items the hung run left unchecked")
+                else:
+                    self.assertNotIn("not checked", said.getvalue(), "a count with no hung run")
 
     def test_two_writes_of_one_item_are_one_check_of_the_merged_item(self):
         self.stored("items/item-0004", item(4))
@@ -1483,6 +1533,7 @@ class Picture(Checked, StoreCase):
         self.assertWrote(self.store(self.entry(), env=env), parent=theirs)
         self.assertEqual(self.pushes(log), 2, "setup: the first push did not collide")
         self.assertEqual(len(self.node_calls()), 1, "the picture check did not run once, outside the push retry")
+
 
 
 @unittest.skipUnless(os.name == "posix", "the node stub is a script on PATH")
@@ -1517,11 +1568,6 @@ def question(n, context=ASKED):
 
 @unittest.skipUnless(os.name == "posix", "the model stub is a script on PATH")
 class QuestionReview(StoreCase):
-    def grant(self, rule):
-        """The owner's one-act override of `rule`, as his prompt writes it."""
-        path = os.path.join(self.config, "state", "override", ME + ".json")
-        override._write_override(ME, path, "once", datetime.fromisoformat("2099-01-01T00:00:00+00:00"), rule)
-
     def test_a_refused_review_moves_no_branch(self):
         self.answer_model(FLAG)
         done = self.store([write("set", "items/item-0003", item(3)), question(1)])
@@ -1544,9 +1590,15 @@ class QuestionReview(StoreCase):
 
     def test_an_override_lets_the_refused_write_through_once(self):
         self.answer_model(FLAG)
-        self.grant(call_judge.QUESTION_RULE)
+        self.assertRefused(self.store([question(1)]), call_judge.QUESTION_RULE)
+        # The owner's typed line, through the hook Claude Code runs on it: it binds only to a refusal the log holds.
+        payload = {"hook_event_name": "UserPromptSubmit", "session_id": ME, "cwd": self.clone,
+                   "prompt": "override " + call_judge.QUESTION_RULE}
+        done = subprocess.run([sys.executable, PROMPT_HOOK], input=json.dumps(payload), cwd=self.clone, env=self.env,
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, "setup: the prompt hook failed: " + done.stdout + done.stderr)
         new = self.assertWrote(self.store([question(1)]))
-        self.assertEqual(len(self.model_calls()), 1, "the override skipped the review")
+        self.assertEqual(len(self.model_calls()), 2, "the override skipped the review")
         self.assertRefused(self.store([question(2)], tip=new), call_judge.QUESTION_RULE, at=new)
 
     def test_a_judge_that_fails_refuses_with_the_alert_and_an_unvetted_line_writes_with_it(self):
