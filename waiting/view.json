@@ -1004,54 +1004,6 @@
       "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
       "why": "The lane's plan: the line already exists at start, so a once-per-head repeat is cheap and moves nothing."
     },
-    "chat-view-send-half": {
-      "added": "2026-12-24T01:46:08-06:00",
-      "context": "Goal: send messages to your sessions from the chat view on any device.\nProblem (goal): no build grant for the sending half is recorded, so should the lane build it now?\nBased on (notes): the read-only half merged as pull request 5579 and the messaging lane found no branch building the sending half.\nBased on (notes): the send box writes git mail with the chat view's key.\nDeparts from: main has a chat view that only reads \u2014 adds a send box that writes git mail.\nWaiting on: the sending half; the messaging lane builds it on your yes.",
-      "home": "step messaging-via-git-goes-to-the-ro",
-      "id": "chat-view-send-half",
-      "kind": "decision",
-      "n": 1333,
-      "options": [
-        {
-          "gain": "You can message sessions from a phone or computer.",
-          "how": "The lane builds the send box and does not deploy it on its own.",
-          "id": "build",
-          "key": "a",
-          "label": "Yes, build it",
-          "lose": "The chat view key can then write mail, not only read it."
-        },
-        {
-          "gain": "The key can only read.",
-          "how": "The chat view stays read only.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "You keep messaging sessions in their own chats."
-        }
-      ],
-      "owner": "local_5e8491fb-7dcd-4576-9b09-aa358a0b23b8",
-      "port": false,
-      "rank": 3,
-      "rankWhy": "A lane or the merge queue waits on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Chat view send box",
-      "shown": [
-        {
-          "id": "build",
-          "key": "a",
-          "label": "Yes, build it"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should the sending half of the chat view be built now?",
-      "why": "It gives you the other half of the view you asked for."
-    },
     "ci-alarm-plan-sign-off": {
       "added": "2026-12-11T13:51:49-06:00",
       "context": "Goal: a red or capped CI run on main reaches the session or the coordinator who can act on it, with nothing new to keep running.\nProblem (goal): you chose that a red run on main wakes the merging session and the coordinator, with a plan to sign off before any build; the messaging lane's plan, revised at 14:14 CST Dec 11 to need no job time cap, has two parts, and part B needs your pick between a new mailing workflow that departs from nothing but needs a secret, and no new wake that departs from your coordinator ruling.\nBased on (ruling): own-1096-c-wake-merger-plan-first (2026-12-11), may be stale: it asks for the merging session and the coordinator, and option b below drops the coordinator for runs with no merge behind them.\nBased on (notes): the messaging lane's plan at 13:51 CST Dec 11, written by a Plan agent and revised by a refuter, read on main at 516c04b1bc; I did not read the code.\nBased on (ruling): ruled:r3 (2026-11-10) and decisions/time-limits-end-hangs-only (date unread), may be stale: it says time limits that feel arbitrary make little sense, and your Dec 11 ruling bans static numbers unless a named exception cites why, which this revised plan now follows.\nDeparts from: main \u2014 a job on main that ends cancelled or timed out is not counted red, and no wake follows a main run that no merge caused; this counts such a job as red whenever it stops, with no cap number read, and adds a wake for such a run.\nWaiting on: draft pull request #4611 stays unready until you sign; the messaging lane builds only after your answer.",
