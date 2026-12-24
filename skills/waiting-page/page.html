@@ -5483,7 +5483,7 @@ function openViewer(it, o) {
 }
 $("dFull").onclick = () => {
   const d = dList[dAt]; if (!d) return;
-  // The hosted page's full size is the Worker's GET /frame, in a sandbox of its own. It asks this page for the mockup.
+  // The hosted page's full size is the Worker's GET /frame. It asks this page for the mockup.
   if (hostConfig()) { const win = window.open("/frame", "_blank"); if (win) FULL.push({ win, key: designKey(d), state: stateOf(d), ready: false }); return; }
   try { window.open(URL.createObjectURL(new Blob([DESIGN_HTML[d.slug] || ""], { type: "text/html" })) + (stateOf(d) ? "#" + stateHash(stateOf(d)) : ""), "_blank", "noopener"); } catch (e) {}
 };
