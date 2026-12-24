@@ -197,6 +197,8 @@ jobs:
 - Add the `defaults.run.shell` line of the next section.
 - On a return to draft, the script cancels only runs of a workflow whose `name:` is `checks` (`CHECKS_WORKFLOW`). Name your
   main CI workflow so.
+- On a close, it cancels every unfinished pull request run of that branch, whatever the workflow. So a repo with a workflow of
+  its own that runs on `closed`, such as a preview teardown, does not use this one as it is.
 - No child has run it yet. Read its first run's log: a path error there means the download lacks the script.
 
 ## Hang stop in a child repo
