@@ -39,7 +39,8 @@ Rewrite each in place. Keep only what is true after the build.
 - hooks/guard_merge.py: the remedy texts `READY_MARK_REASON` (its "Remedy:" line), `READY_PUSH_REMEDY_PENDING` and `READY_PUSH_REMEDY_GREEN`.
 - Note `ready-remedy-needs-second-hop` (the ready remedy names a second step): the second step applies only after a page push.
 - The `--review-record` help text in merge/merge.py. It says the flag posts nothing.
-- Decision `pr-review-record` (the review log's rules): the cost bullet for `--review-record` under "The cost".- Debt `pr-ready-unguarded`: add the `draft_step` line.
+- Decision `pr-review-record` (the review log's rules): the cost bullet for `--review-record` under "The cost".
+- Debt `pr-ready-unguarded`: add the `draft_step` line.
 - The module docstring of hooks/ci_wake.py (lines 1-4 and 35-37). It names only `gh pr ready` and `merge --confirm`.
 - Note `queue-merged-rewake-on-confirm`: delete it once item 1 fixes it. Drop its line from "Open notes" in the trial-day runbook (docs/plans/merge-queue-trial-day.md).
 
