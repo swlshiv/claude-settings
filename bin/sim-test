@@ -156,16 +156,21 @@ have_lock=
 have_boot_lock=
 child=
 
-# stop_child: TERM the child, wait up to 10 s for it, then KILL it. During the noise step it also TERMs the child's own
+# stop_child: TERM the child, wait up to 10 s for it, then KILL it. A child that has not yet reset the tool's traps can drop
+# the TERM and go on to its command, so one still alive after 1 s gets a second TERM. During the noise step it also TERMs the child's own
 # child, the xcrun in flight; the xcrun's own children (a simctl helper) are not reached, bash 3.2 having no process group
 # for a background job.
 noise_step=
 stop_child() {
-  local kids=
+  local kids= i
   [ -n "$noise_step" ] && kids=$(pgrep -P "$child" 2>/dev/null)
   kill "$child" 2>/dev/null
   [ -n "$kids" ] && kill $kids 2>/dev/null
-  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$child" 2>/dev/null || break; sleep 1; done
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    kill -0 "$child" 2>/dev/null || break
+    sleep 1
+    [ "$i" != 1 ] || kill "$child" 2>/dev/null
+  done
   kill -KILL "$child" 2>/dev/null
   wait "$child" 2>/dev/null
 }
