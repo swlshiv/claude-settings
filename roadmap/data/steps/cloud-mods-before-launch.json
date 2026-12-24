@@ -1,0 +1,12 @@
+{
+ "id": "cloud-mods-before-launch",
+ "title": "Cloud sessions load the mods before Claude starts",
+ "status": "todo",
+ "phase": "now",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T16:08:46-06:00",
+ "why": "The owner asked at 16:06 CST Dec 24 to load the mods into a running cloud session, and it could not be done (relayed by the CI speed lane).",
+ "note": "Measured by that lane: Claude started 12:11:48 CST and the five mods were installed at 12:12:11, so nothing loaded. Proposed, not tried: cloud-setup.sh adds the marketplace and installs the mods before Claude starts. Proof: a new cloud session where /board opens or frontend-design is listed. Card 1281 (closed) leaves the same install to do.",
+ "source": "mail cd335685f36a"
+}
