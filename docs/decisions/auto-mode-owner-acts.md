@@ -283,13 +283,13 @@ Review waiver, relayed by the coordinator (coordinator messages, not the owner):
 
 ### Session Inbox Write
 
-Owner, 12:37 CST Dec 24, 2026, typed in the cloud parity lane's chat: "put this command in our auto allow list too of claude-settings repo so that they're not a problem". Incident: at 12:13 CST a cloud session's append to its own feedback inbox was refused with "Permission to use Bash with command ... has been denied", while the Stop hook asked for those lines at each stop. An earlier session met the same write as a prompt about "a sensitive file", filed as a roadmap step on Dec 22, 2026.
+Owner, 12:37 CST Dec 24, 2026, typed in the cloud parity lane's chat: "put this command in our auto allow list too of claude-settings repo so that they're not a problem". Incident: at 12:14 CST a cloud session's append to its own feedback inbox, in one call with a read of a hook file, was refused with "Permission to use Bash with command ... has been denied", while the Stop hook asked for those lines at each stop. An earlier session met the same write as a prompt about "a sensitive file", filed as a roadmap step on Dec 22, 2026.
 
 Why the entry is in `autoMode.allow`: a `permissions.allow` rule does not pre-approve a write under `~/.claude`, and in auto mode such a write goes to the classifier (Claude Code docs, permission-modes, "Protected paths", read Dec 24, 2026). The classifier reads `autoMode.allow`.
 
 Why the act is allowed: the inbox is a notes file outside git, no program runs it, and the transcript keeps the same messages.
 
-Unmeasured: whether the entry is enough in a live auto mode session. The docs do not say that such an exception covers a protected path. If a write is still refused, the next route is an answer from the `PermissionRequest` hook (`hooks/rm_prompt_answer.py`).
+Unmeasured: which part of that call was refused (an edit of the inbox alone went through at 12:37 CST, before this entry), and whether the entry is enough in a live auto mode session. The docs do not say that such an exception covers a protected path. If a write is still refused, the next route is an answer from the `PermissionRequest` hook (`hooks/rm_prompt_answer.py`).
 
 `hooks/test_auto_mode_allow.py` (`SessionInboxWriteIsAllowed`) checks the one entry, the file, the item form and each refused write.
 
