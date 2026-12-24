@@ -10,7 +10,7 @@ _m = globals()["_m"]  # set by merge.py's load_family before this file runs; rea
 LANE_ROLE = "lane"  # a lane's merge role: its role record also names its step, which bounds its ready mark and take-out (lane_own_pr_refusal); a confirm off that step owes standing_refusal (lane_on_another_head)
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a coordinator, triage or the consultant merges through the tool (decision session-tiers)
 MERGE_ROLES = {LANE_ROLE, STANDING_ROLE}  # the session roles that may run `merge <pr> --confirm` in a cloud session; the standing one only past standing_refusal, the lane one only past lane_own_pr_refusal, and past standing_refusal on another head (lane_on_another_head)
-LANE_MERGE_REPO = _m.SETTINGS_REPO  # the one repo whose pull requests a lane merges itself; the lane role covers it alone
+LANE_MERGE_REPO = _m.SETTINGS_REPO  # the settings repo: the lane role covers it with no child list, and confirms any of its pull requests
 LOCAL_LEASE_REMOTE = "origin"  # the remote a hat lease lives on (hooks/lease.py)
 
 def role_path():
@@ -64,21 +64,55 @@ def lane_on_another_head(info, repo_dir=None):
     record = read_merge_record(repo_dir)
     return bool(record) and record["role"] == LANE_ROLE and not own_lane_head(info, record)
 
+def lane_merge_repos():
+    """The repos a lane merges in (lint/children.py merge_repos, the one reader of the child list), casefolded. Imported at call time: only a
+    lane's confirm, ready mark or take-out needs it. An import that fails leaves LANE_MERGE_REPO alone."""
+    lint = _m.os.path.join(_m.os.path.dirname(_m.os.path.dirname(_m.os.path.realpath(__file__))), "lint")
+    before = list(_m.sys.path)
+    try:
+        _m.sys.path.insert(0, lint)
+        import children
+        return children.merge_repos()
+    except Exception:
+        return frozenset({LANE_MERGE_REPO.casefold()})
+    finally:
+        _m.sys.path[:] = before  # the import adds its own hooks folder, which must not redirect a later import
+
+def checkout_of(repo_dir):
+    """-> (owner/name of the origin, casefolded, or "", and the branch, or "") of the checkout at `repo_dir` (None: the process directory).
+    A failed read and a detached HEAD are "", so each comparison with a pull request refuses."""
+    import git_reads  # hooks/git_reads.py, the one reader of git and of an origin URL, on sys.path from the top of merge.py
+    root = repo_dir or _m.os.getcwd()
+    origin = (git_reads.github_repo(root, extras=None) or "").casefold()  # no layout extras: a file in a checkout must not name its repo
+    done = git_reads._git(root, "symbolic-ref", "-q", "--short", "HEAD")
+    return origin, done.stdout.strip() if done is not None and done.returncode == 0 else ""
+
 def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
-    """A lane's confirm or ready mark is refused unless the pull request is in LANE_MERGE_REPO (the repo read from `h`, repo_full_name; a read that fails refuses).
-    A confirm (`marking_ready` False) also needs it ready, because a draft would take the draft step, which marks it ready. It reads no head ref, so another session's pull request passes it (owner, 13:01 CST Dec 17, 2026, "any PR, correct."); main() then holds that one to standing_refusal.
+    """A lane's confirm or ready mark is refused unless the pull request is in one of lane_merge_repos (the repo read from `h`, repo_full_name; a read that fails refuses).
+    Outside LANE_MERGE_REPO, confirm and ready alike also need the pull request to be the lane's own (own_lane_head), the checkout at `repo_dir` to be
+    on its head branch with that repo as its origin, and its head and base to sit in that repo (decision merge-confirm-repo).
+    In LANE_MERGE_REPO, a confirm (`marking_ready` False) reads no head ref, so another session's pull request passes it (owner, 13:01 CST Dec 17, 2026, "any PR, correct."); main() then holds that one to standing_refusal. The checkout may not be another listed repo's.
+    A confirm also needs the pull request ready, because a draft would take the draft step, which marks it ready.
     With `marking_ready` (the ready mark, and the take-out) the draft test is skipped, and the pull request must be the lane's own (own_lane_head).
     -> the refusal text without its cite (the raise adds it), or None (not a lane, or nothing refuses). The text names neither flag it refuses."""
     record = read_merge_record(repo_dir)
     if not record or record["role"] != LANE_ROLE:
         return None
+    repos = lane_merge_repos()
     try:
-        in_repo = _m.repo_full_name(h).casefold() == LANE_MERGE_REPO.casefold()
-    except Exception:  # an unread repo is no proof of the one repo: fail closed
-        in_repo = False
-    if not in_repo:
-        return "a session with this merge role merges pull requests in this repo only. " + _m.LEAVE_THE_MERGE + " Nothing was claimed or pushed."
-    if marking_ready and not own_lane_head(info, record):
+        repo = _m.repo_full_name(h).casefold()
+    except Exception:  # an unread repo is no proof of a repo of the owner's: fail closed
+        repo = ""
+    if repo not in repos:
+        return "a session with this merge role does not merge pull requests in this repo. " + _m.LEAVE_THE_MERGE + " Nothing was claimed or pushed."
+    origin, branch = checkout_of(repo_dir)
+    elsewhere = repo != LANE_MERGE_REPO.casefold()
+    # A tool told to act in the settings repo from another listed repo's checkout is refused too.
+    if (origin != repo) if elsewhere else (origin in repos and origin != repo):
+        return "the checkout this command acts in is another repo than the pull request's. " + _m.LEAVE_THE_MERGE + " Nothing was claimed or pushed."
+    if elsewhere and not (branch == info["branch"] and (info.get("head_repo") or "").casefold() == repo == (info.get("base_repo") or "").casefold()):
+        return "in this repo the checkout must be on the pull request's own head branch, and that branch must be in this repo. " + _m.LEAVE_THE_MERGE + " Nothing was claimed or pushed."
+    if (marking_ready or elsewhere) and not own_lane_head(info, record):
         return "this session may act only on the pull request its own step carries, and this one has another head. " + _m.LEAVE_THE_MERGE + " Nothing was claimed or pushed."
     if info["draft"] and not marking_ready:
         return "this session may merge only a ready pull request, and this one is a draft. Its own lane marks it ready, with the ready flag of this tool. Nothing was claimed or pushed."
@@ -149,7 +183,7 @@ def standing_refusal(h, n, info, head, main=None, claims=None):
         # the pass that ends review, of any model (ruling own-review-any-model): the fix verifier's when the record has one, else the last reviewer round's
         last = (rec["fix"][2], rec["fix"][3]) if rec and rec["fix"] else next(((m, v) for _, role, m, v in reversed(rec["rounds"] if rec else []) if role == _m.REVIEW_ROLES[0]), (None, None))
         passer = last[0] if last[1] == "PASS" else None  # a final round that failed reads done when no net value is owed, but it is no pass
-        state, why = _m.live_review_state(h, rec, head, main, claims, recs[:-1]) if passer else ("none", "")  # `head` is the relayed head, which relayed_head_holds ties to the live one: only this tool's own commits may sit above it (a claim, its revert, a page commit, and under requiredChecks none a clean merge of the base)
+        state, why = _m.live_review_state(h, rec, head, main, claims, recs[:-1]) if passer else ("none", "")  # `head` is the relayed head, which relayed_head_holds ties to the live one: only this tool's own commits may sit above it (a claim, its revert, and under requiredChecks none a clean merge of the base)
         if state != "done":
             if _m.REVIEW_SURVIVAL_UNKNOWN in why:  # the record passes and only the clean-merge read failed: say so, since a new record would not mend it
                 return f"this pull request changes code, rule text or a guard path, and {why}."

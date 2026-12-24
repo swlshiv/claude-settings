@@ -33,7 +33,7 @@ claude-settings' own CI. Each step number below is a step of that skill.
   shard 1. Its two launcher suites run on both. The whole files that `QUEUE_WHOLE_FILES` in
   `lint/test_windows_split.py` names, and the prose judge and main-run shards, skip a pull request and run in
   a merge queue run. Its other whole files run on the daily and a manual run only. On both events the guard suites need
-  `windows_guard`, and the merge suites need `checks_windows_merge`. Guard shard 6 runs its suite in a
+  `windows_guard`, and the merge suites need `checks_windows_merge`. `.github/scripts/ci-scope.sh` sets these flags. `lint/test_windows_split.py` checks that each suite step reads its flag. Guard shards 6 to 8 run their suite in a
   merge queue, daily or manual run. The `checks.yml` macOS jobs run on a manual run, and on a daily that
   runs, never on a pull request, a push or a merge queue run (each macOS job's `if:` names the event). The
   lane-touched-tests workflow (a separate file, not `checks.yml`) runs on a draft pull request only, with one leg for each of

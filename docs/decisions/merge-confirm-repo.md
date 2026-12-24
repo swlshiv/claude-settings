@@ -2,27 +2,27 @@
 
 ## The ruling
 
-Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise. Guard rule id `merge-confirm-repo`, verdict deny. It runs beside `merge-role-proof`, after the merge-checks guard.
+Owner, 23:29 CST Dec 23 2026, relayed (ruling `own-cloud-merges-in-any-repo`): "Approved, just like claude-settings", to: "a) Yes, lift it (recommended). Gain: cloud work in banchi finishes without your computer. Lose: some protection against merging in the wrong repo, which happened once, on Nov 3."
 
-The mistake: a session runs `merge <pr> --confirm` in a checkout it holds no right in. The cloud allow rule for `merge * --confirm` (`merge/cloud_allow.json`) takes any arguments. Once the merge tool takes `-C PATH` / `--repo-dir PATH`, only the runner's own care keeps the merge in its own repo. The role check proves the tier, not the repo.
+A cloud lane merges and marks ready its own pull request in each repo of the owner's that the child list names, as it does in claude-settings. The rest of this record is an orchestrator call, which the owner may rule otherwise. Guard rule id `merge-confirm-repo`, verdict deny. It runs beside `merge-role-proof`, after the merge-checks guard.
 
-The harm: an unreviewed merge to another repo's main. A build's reviews, lock and checks belong to one repo.
-
-The incident, 2026-11-03 16:15 CST: a batch runner merged mailaudit PR #185 with `cd <mailaudit checkout> && merge 185 --confirm` from a session whose tags named claude-settings. The merge tool read the checkout from the process directory, so the `cd` was the only way to name another repo. A flag makes the same act shorter to type.
+The mistake: a session runs `merge <pr> --confirm` in a checkout it holds no right in. The harm: an unreviewed merge to another repo's main. The incident, 2026-11-03 16:15 CST: a batch runner in a claude-settings session merged mailaudit PR #185 with `cd <mailaudit checkout> && merge 185 --confirm`.
 
 The rule:
 
-- It judges a segment that runs the merge tool with `--confirm` or `--ready`, in a cloud session (`CLAUDE_CODE_REMOTE=true`). `--lane-lint` merges no pull request and is not judged.
-- Outside the cloud the guard judges nothing here: the merge tool reads no merge role for a local session (`merge.py` `hat_lease_record`, decision `lease`), so today's prompt stands.
-- The checkout is the `-C` / `--repo-dir` value, read with the merge tool's own parser (`merge.build_parser`). A glued `-C`, the `=` form, the last of repeated flags and a flag after the PR number read as the tool reads them. With no flag, the checkout is the `cd X &&` directory of the command, else the working directory.
-- A merge inside a subshell paren or a `bash -c`, `sh -c` or `eval` string is judged as a bare one is: the guard unwraps it (`inner_commands`) and carries the `cd` of its segment into the script.
-- The merge tool takes no flag prefix (`allow_abbrev=False`): `--conf` or `--repo` is an error, never the flag it starts, so the guard and the tool read one spelling. Main accepted prefixes; this lane refuses them.
-- The repo is `git_reads.github_repo` of that checkout, the one reading the roadmap build and `lane-repo-tag` share.
-- The merge passes only on one of two arms, and no tag proves either (owner ruling 992a; ruling own-998-b-lane-branch-proof). The lane arm: the checkout's origin is `LANE_MERGE_REPO` and its branch is one of the lane branches of the lane's step (`_lane_branch_proves`; the step is the call's `--step` under `--role lane`, else the step in the lane role file, `lane_role_record`). The lease arm: the session holds a live hat lease on that checkout's origin (decision `session-tiers`, Cloud merge proof).
-- It fails closed inside the clause: an unreadable checkout, an empty flag value, flags the parser refuses and any read error are each a refusal, as in `merge-role-proof`. No record is read, so a cloud session with no `get_session` record passes on either arm alone.
-- The reason names the rule and the remedy (a lane checks out its lane branch; any other session takes a hat lease, or leaves the merge to the session that started it or to a local session). It never names the refused path or repo, so a session does not learn a retry target.
+- It judges a segment that runs the merge tool with `--confirm` or `--ready`, in a cloud session. `--lane-lint` merges no pull request and is not judged. A local session is not judged (decision `lease`).
+- The checkout is the `-C` / `--repo-dir` value, else the `cd X &&` directory, else the working directory. The merge tool's own parser reads the flags, and it takes no flag prefix. A merge inside a paren, `bash -c`, `sh -c` or `eval` is judged as a bare one is.
+- Two arms pass, and no tag proves either (rulings 992a and own-998-b-lane-branch-proof): the lane arm and the lease arm.
+- The lane arm: the checkout's origin is a repo of the owner's, and its branch is one of the lane branches of the lane's step. The step is the call's `--step` under `--role lane`, else the step of the lane role file.
+- The repos are claude-settings and each repo of the child list (`lint/children.py` `merge_repos`) that decision `standing-merge-grant` counts as the owner's. A list that cannot be read leaves claude-settings alone. The guard reads the list from a claude-settings clone, never from the call's checkout. It reads the origin URL, never the layout extras.
+- Outside claude-settings the checkout's branch is also the pull request's own head branch, and the head and base sit in the checkout's repo. A lane names its own step, so the branch alone would prove `main`. In claude-settings a lane may confirm any ready pull request ("any PR, correct", decision `standing-merge-grant`).
+- The merge tool holds a lane to the same repos and, outside claude-settings, the same head branch and repo (`merge/merge_role.py` `lane_own_pr_refusal`). It also refuses a claude-settings pull request from a checkout of another listed repo.
+- The lease arm: the session holds a live hat lease on the checkout's origin (decision `session-tiers`, Cloud merge proof).
+- Every merge check stays: review record, head binding, green run, role and step proof.
+- It fails closed: an unreadable checkout, an empty flag value, flags the parser refuses and any read error are each a refusal.
+- The reason names the rule and the remedy. It never names the refused path or repo.
 
-A session that merges a second checkout runs `~/.claude/bin/merge -C <checkout> <pr> --confirm`, never `cd X && merge`. In a cloud session it needs a merge role proved on that checkout: the step's lane branch, or a hat lease that the session holds on that checkout's origin (`hooks/guard_merge.py`, the lease arm). The batch runner role is retired (ruling `own-eliminate-batch-runner`), and its lease counts for nothing. The merge runs in the foreground (Bash timeout up to 600000), never with `run_in_background`. Measured 2026-11-03 16:56 CST in a cloud auto-mode session: the foreground `merge N --confirm` matched the allow rule and ran. The same command with `run_in_background: true` went to the auto-mode classifier, which refused it. No code change follows from this.
+A session that merges a second checkout runs `~/.claude/bin/merge -C <checkout> <pr> --confirm`, never `cd X && merge`. The merge runs in the foreground (Bash timeout up to 600000), never with `run_in_background`: measured 2026-11-03 16:56 CST, the auto-mode classifier refused the background form.
 
 Kind: build
 Plan: docs/decisions/merge-confirm-repo.md#the-ruling (all)

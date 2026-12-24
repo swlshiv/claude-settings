@@ -55,6 +55,9 @@ jobs:
     outputs:
       slow: ${{ steps.d.outputs.slow }}
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v4.x.x
         with: {fetch-depth: 0, persist-credentials: false}
       - id: d
@@ -73,6 +76,9 @@ jobs:
     needs: detect
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - name: Slow check
         if: ${{ needs.detect.outputs.slow == 'true' }}   # the scope skip sits on the CI step
         run: echo "run the slow check here"
@@ -136,6 +142,35 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
+## Hang stop in a child repo
+
+A child has no `bin/hang-shell`. It runs the copy that GitHub downloads for a claude-settings `uses:` at `@stable`
+(decision `hang-stop`). Put this at the top level of each workflow:
+
+```yaml
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+```
+
+- A Windows job's line starts `python`, not `python3`.
+- A step or job that names its own shell uses the same line, with `bash`, `pwsh` or `powershell` before `{0}`.
+- No job or step sets `timeout-minutes`.
+- GitHub downloads the repo of every `uses:` of a job before its first step, a skipped step's too (measured
+  on an `if:` that came out false, not on a literal `false`: decision `hang-stop`). A job with a `run:` step and no
+  claude-settings `uses:` at `@stable` adds this step:
+
+```yaml
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
+```
+
+- A composite action takes no default. Each of its `run:` steps names the line in its own `shell:`, with `bash` or
+  `pwsh` before `{0}`.
+
+The `ci` probe's `hang-stop` item reads each workflow and each local action that a job uses.
+
 ## 5a. Skip every job on a draft
 
 ```yaml
@@ -152,6 +187,9 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v4.x.x
         with: {persist-credentials: false}
       - uses: actions/setup-node@<full-sha>  # v4.x.x
@@ -167,6 +205,8 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
 ```
+
+Each `run:` step in this file's child templates runs under the line of "Hang stop in a child repo", above.
 
 A skipped `needs` job skips the job that needs it, so `if:` on `shards` stays: a draft skips both.
 The rollup needs `always()`. Without it, GitHub skips the rollup when a needed job fails, and a
@@ -216,6 +256,9 @@ jobs:
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.draft_unqueued == 'false' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - run: echo "queue-deferred - this head runs its full checks in the merge queue"
   all-jobs-passed:
     needs: [scope, static, shards]
@@ -261,9 +304,32 @@ jobs:
 
 - This is a workflow file of its own. Its `types:` leave out `ready_for_review`, so they never replace those of the main CI file.
 - The job runs on a draft only, as `lane-touched-tests.yml` does. The edited tests belong to the draft stage, and a ready run would run them again.
-- The default checkout of a pull request is its merge commit. `fetch-depth: 2` keeps its two parents. A depth-1 checkout is red.
+- The default checkout of a pull request is its merge commit. `fetch-depth: 2` keeps its two parents. A depth-1 checkout is red. A repo whose tests read git history uses `fetch-depth: 0`, which keeps both parents too (swlshiv/mailaudit does).
 - No `secrets:` and no secret in `env:`.
 - A hosted runner. Never `pull_request_target`: it runs the pull request's code with the base repo's secrets.
+
+A repo whose tests need Windows, such as PowerShell scripts, uses this form of the job. The triggers, the permissions and the notes above stay.
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ format('{0}-{1}', github.ref, github.event.pull_request.draft) }}
+  cancel-in-progress: true
+jobs:
+  touched:
+    if: ${{ github.event.pull_request.draft }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@<full-sha>  # v4.x.x
+        with: {fetch-depth: 2, persist-credentials: false}  # 0 only where tests read history
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c  # v6.0.0
+        with: {python-version: "3.15"}
+      - uses: swlshiv/claude-settings/actions/touched-tests@stable
+        with:
+          profile: <REPLAY_PROFILES name>
+```
+
+- The action starts `python` on Windows, so `setup-python` puts it on PATH.
+- The draft state is in the concurrency group, as in `lane-touched-tests.yml`. A run on a ready PR then cancels no draft run.
 
 ## 5b. Prove the head after `gh pr ready`
 
@@ -325,17 +391,19 @@ Same-repo action: `uses: $/path` (GitHub changelog 2026-07-30). This repo's `che
 `uses: ./...` call, an action or a workflow. For a reusable workflow call, the replacement is
 unknown; read zizmor's docs for self-repository.
 
-Pins of claude-settings' `ste-lint` and `zizmor` actions follow the session's tools. Check drift with
-the tool that reads the pins. A direct run exits 3 when a pin lags:
+A repo other than claude-settings pins every `swlshiv/claude-settings/actions/<name>` at the literal
+`@stable`. A SHA pin of one is a finding under audit item 8 of `SKILL.md`, unless the repo has a known
+exemption with the owner's grant (decision `compliance-defined`). The repo's `.github/zizmor.yml` allows
+`swlshiv/claude-settings/*: ref-pin`. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor` only (decision `action-pins-follow-sessions`), so it
+reads no `@stable` pin. For a SHA pin that an exemption keeps, check drift with the tool that reads it.
+A direct run exits 3 when that pin lags:
 
 ```sh
 bin/ste-changed origin/main
 ```
 
-Move the pin in a lane of its own (decision `action-pins-follow-sessions`, pins follow the session's
-tools). Ask before moving a zizmor pin: the no-question grant covers ste-lint pins only. Other
-pins keep full-SHA pinning, except the claude-settings actions that audit item 8 of `SKILL.md`
-names, which pin `@stable`. Which bot, if any, bumps them is set per repo.
+A kept SHA pin moves in a lane of its own. Ask before moving a zizmor pin: the no-question grant covers
+ste-lint pins only. Third-party pins keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
 
 This repo's `.github/dependabot.yml` ignores every version update for `github-actions`, so only a
 security fix opens a PR (decision `dependabot-security-only`, Dependabot runs security updates only):
@@ -458,6 +526,9 @@ a step-level skip still starts a runner.
     needs: scope
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
       - name: Shell suite
@@ -497,7 +568,7 @@ needed job fails the rollup unless `scope-skips` names it (step 19).
       - name: Decide whether the push can skip
         id: decide
         if: ${{ github.event_name == 'push' }}
-        uses: swlshiv/claude-settings/actions/push-skip@<full-sha>  # <version>
+        uses: swlshiv/claude-settings/actions/push-skip@stable
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -544,6 +615,9 @@ section 19).
       fail-fast: false  # one red shard does not cancel the others
       matrix: {shard: [1, 2, 3]}  # the only axis: give a second system its own job
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
       - uses: actions/setup-node@<full-sha>  # v4.x.x; this and npm ci are Node's: use your language's setup and install
@@ -570,8 +644,54 @@ mine=$(find tests \( -name 'test_*.py' -o -name '*_test.py' \) | LC_ALL=C sort |
 printf '%s\n' "$mine" | tr '\n' '\0' | xargs -0 python3 -m pytest
 ```
 
+When one file holds most of the cases, a split by file cannot cut it. Node's own `--test-shard` splits files, not the
+cases of one file. Take every n-th case inside the file. For `node:test`, wrap `test` at the top of the file. This
+form takes plain `test(...)` calls only, so `test.skip` fails at once. Import no `it` or `describe` beside it: their cases
+would run in every shard. In CI a missing value fails, so a lost `env:` line cannot run the whole file in each job. claude-settings holds tested forms: `testing/shards.mjs`
+for `node:test` and `testing/shards.py` for `unittest`. These two run the whole file on a missing value, and a lint
+of the workflow file (`lint/test_windows_split.py`) checks each job's value instead.
+
+```js
+import { test as everyCase } from "node:test";
+const value = process.env.CASE_SHARD || (process.env.CI ? "" : "1/1");  // a laptop runs the whole file
+const [i, n] = value.split("/").map(Number);
+if (!/^[1-9][0-9]*\/[1-9][0-9]*$/.test(value) || i > n) throw new Error("CASE_SHARD: want <i>/<n>");
+let seen = 0, kept = 0;
+const test = (...args) => (seen++ % n === i - 1 ? (kept++, everyCase(...args)) : undefined);
+// ... every test(...) of the file ...
+if (!kept) throw new Error("CASE_SHARD: this shard holds no case");  // the last line of the file
+```
+
+Cases that lean on an earlier case break under such a split. Look for a variable that one case sets and another reads.
+
+When the longest suite is one loop that runs each check over many inputs, cut the inputs inside each check, not the list of
+checks. One check can hold a third of the time, as in claude-settings, where one check of
+`hooks/test_checks_never_raise.py` took 300 of 788 seconds (timed once in a cloud session, Dec 24, 2026).
+
 Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
 file, or use a runner that balances by seconds.
+
+A job that takes its proof from the shards (step 15). Each shard writes the tree it tested, and that job
+compares it with its own. With a matrix, the outputs overwrite each other, so name each shard as its own job:
+
+```yaml
+  shard-1:
+    outputs:
+      tree: ${{ steps.tree.outputs.tree }}
+    steps:  # after the checkout
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+  proof:
+    needs: [scope, shard-1]  # list every shard
+    if: ${{ !cancelled() && needs.scope.result == 'success' }}  # a red or skipped shard must not skip this job
+    steps:  # after the checkout
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Run what the shards did not prove
+        # for each shard: its result and its tree. `tests` is the flag that says the shards ran.
+        if: ${{ !(needs.scope.outputs.tests == 'true' && needs.shard-1.result == 'success' && needs.shard-1.outputs.tree == steps.tree.outputs.tree) }}
+        run: npm test
+```
 
 Suites side by side in one job (step 15). Keep the checkout, the setup and the install as normal steps
 above these:

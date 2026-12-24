@@ -8,9 +8,10 @@ Cost of a turn start: one git process (ls-remote) when the ref has not moved, an
 (ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 30 s, so on POSIX a hung remote costs
 the prompt at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-hang). A failure prints "mail unknown: <reason>", never "no mail".
 
-Cost of `mail wait`: one process, one lock file, and one ls-remote per interval (30 s) while the ref has not moved. A moved
-ref adds one fetch and one grep. A wake adds one show (the subject) and the grep's age lookup, one log. Nothing else is
-written during a poll. Each `--also` address adds one grep path to the moved-ref grep, and no process or file.
+Cost of `mail wait`: one process, one lock file, one seen file, and one ls-remote per interval (30 s) while the ref has not
+moved. A moved ref adds one fetch and one grep. A wake adds one show (the subject) and the grep's age lookup, one log. The
+seen file is written at the start and at a wake. A poll with no new message writes nothing else. Each `--also` address adds
+one grep path to the moved-ref grep, and no process or file.
 """
 import hashlib
 import json
@@ -27,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import limits  # noqa: E402  the one home of the limit rows
 import cut_list  # noqa: E402  the one home of a cut list's total line
+import git_reads  # noqa: E402  the one home of git's lock-loss text
 
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds, read from the owner's rows mail-remote-seconds, mail-fetch-seconds,
@@ -43,6 +45,8 @@ SAFE = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
 HELD_PLATFORMS = ()
 HOLD_OFF = "MAILBOX_HOLD_OFF"
 NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says "[remote rejected]" and is not retried
+REF_RACE = git_reads.FETCH_LOCK_LOSS  # another writer moved the ref between git's read and its update, in the store or the cache
+FETCH_TRIES = 3
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
 WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
 BODY_LIMIT = 160  # characters of a message's first body line that the wake line shows
@@ -186,8 +190,16 @@ def remote_tip(env, run=None, *, bound):
 
 
 def fetch(env, timeout=TRANSFER_BOUND, run=None):
+    """Fetch the mail ref into the cache. Every session of a machine shares that cache, so a lost ref lock is retried."""
     ensure_cache(cache_path(env))
-    must(["fetch", "--quiet", "--no-tags", env["MAILBOX_REPO"], "+%s:%s" % (REF, REF)], env, cache_path(env), timeout, run=run)
+    args = ["fetch", "--quiet", "--no-tags", env["MAILBOX_REPO"], "+%s:%s" % (REF, REF)]
+    for attempt in range(1, FETCH_TRIES + 1):
+        try:
+            must(args, env, cache_path(env), timeout, run=run)
+            return
+        except MailError as error:
+            if attempt == FETCH_TRIES or REF_RACE not in str(error):
+                raise
 
 
 def sync(env, remote_bound):
@@ -240,11 +252,12 @@ def verify_tree(env, cache, tree, adds, removes):
 
 
 def push(env, commit):
-    """True when the push landed, False on a non-fast-forward (the caller syncs and rebuilds). Any other refusal raises."""
+    """True when the push landed, False when another writer moved the ref first: a non-fast-forward or a lost ref lock (the
+    caller syncs and rebuilds). Any other refusal raises."""
     code, _, err = git(["push", "--quiet", env["MAILBOX_REPO"], "%s:%s" % (commit, REF)], env, cache_path(env))
     if not code:
         return True
-    if NOT_FF in err and "[remote rejected]" not in err:
+    if REF_RACE in err or (NOT_FF in err and "[remote rejected]" not in err):
         return False
     raise MailError(reason(err))
 
@@ -383,6 +396,18 @@ def read_listing(path):
         return {}
 
 
+def write_json(path, value):
+    """Write `value` to `path` whole: a temp file, then a rename onto it. Raises OSError and leaves no temp file."""
+    tmp = "%s.%d" % (path, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(value, handle)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
 def held(env):
     """True on a held platform unless the caller sets MAILBOX_HOLD_OFF=1."""
     return sys.platform in HELD_PLATFORMS and env.get(HOLD_OFF) != "1"
@@ -405,10 +430,7 @@ def turn_start_lines(payload, env):
         if saved.get("tip") != tip:
             fetch(env, FETCH_BOUND)
             saved = {"tip": tip, "messages": open_messages(env, tip, addrs, grep_bound=GREP_BOUND, log_bound=LOG_BOUND)}
-            tmp = "%s.%d" % (path, os.getpid())
-            with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
-                json.dump(saved, handle)
-            os.replace(tmp, path)
+            write_json(path, saved)
         return render(saved["messages"], time.time())
     except Exception as error:  # a MailError, or a bug: advisory, so it never blocks the prompt
         return ["mail unknown: %s" % error]
@@ -520,14 +542,57 @@ def _wake_line(env, tip, message, run):
         message["id"], message["from"], message["kind"], body, message["addr"], message["id"], message["addr"], message["id"])
 
 
+def _wake_lines(env, tip, fresh, run):
+    """(the messages named, the lines to print) for the new messages `fresh`."""
+    *named, total = cut_list.render(fresh, WAKE_MAX_NAMED)
+    lines = [_wake_line(env, tip, message, run) for message in named]
+    if len(fresh) > WAKE_MAX_NAMED:
+        # Plain `mail read`: the extras may sit at either of the waiter's addresses.
+        # An uncut list prints no total line: a waiter reads one wake line per new message.
+        lines.append("mail wait: %s new messages; read: `mail read`" % total)
+    return named, lines
+
+
+def _read_seen(path):
+    """{address: ids} from a seen file. A missing, unreadable or broken file has no entry for any address."""
+    data = read_listing(path)
+    if not isinstance(data, dict):
+        return {}
+    return {addr: set(ids) for addr, ids in data.items() if isinstance(ids, list) and all(isinstance(i, str) for i in ids)}
+
+
+def _keep_open(known, addrs, opened):
+    """`known` with each of `addrs` cut to the ids still open. An address with no entry takes all its open ids."""
+    kept = dict(known)
+    for addr in addrs:
+        here = {m["id"] for m in opened if m["addr"] == addr}
+        kept[addr] = known[addr] & here if addr in known else here
+    return kept
+
+
+def _write_seen(path, known, named):
+    """Write `known` plus the `named` messages. False when the file cannot be written. `known` is not changed."""
+    record = {addr: set(ids) for addr, ids in known.items()}
+    for message in named:
+        record[message["addr"]].add(message["id"])
+    try:
+        write_json(path, {addr: sorted(ids) for addr, ids in record.items()})
+    except OSError:
+        return False
+    return True
+
+
 def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=None, pid=None, ppid=None,
          interval=None, max_seconds=None):
-    """Block until `addrs` has an open message that was not open at the start, print one line for each new message
+    """Block until `addrs` has an open message that no waiter has named, print one line for each new message
     (the first WAKE_MAX_NAMED, then one count line), and return the exit code:
     0 new mail. 2 not started: MAILBOX_REPO unset, no address, a live waiter holds the lock, the lock cannot be taken, or the
     baseline stayed unreadable for BASELINE_RETRY_SECONDS (bin/mail also exits 2 for a bad --interval or --max-seconds).
     3 ended at max_seconds with no mail, or the lock was deleted, or the parent died. One waiter per address, held by a
-    lock file in the cache. `run_git` replaces git_bounded for every git call."""
+    lock file in the cache. `run_git` replaces git_bounded for every git call.
+    The seen file, written only here and under that lock, holds per address the open ids already named or taken as a
+    baseline. An open id missing from it wakes at the start. An address with no entry, or a file that cannot be read or
+    written, takes what is open now as a quiet baseline."""
     run_git = run_git or git_bounded
     interval = interval or WAIT_INTERVAL
     max_seconds = max_seconds or WAIT_MAX_SECONDS
@@ -538,7 +603,8 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         print("mail wait: not started: %s" % ("MAILBOX_REPO is not set" if not env.get("MAILBOX_REPO") else "no address"))
         return 2
     cache = cache_path(env)
-    path = os.path.join(cache, "wait-%s.lock" % addrs[0].replace("/", "_"))
+    stem = os.path.join(cache, "wait-%s" % addrs[0].replace("/", "_"))
+    path, seen_file = stem + ".lock", stem + ".seen"
     now = clock()
     deadline = now + max_seconds
     record = {"pid": pid, "ppid": ppid, "session": env.get("CLAUDE_CODE_SESSION_ID") or env.get("CLAUDE_CODE_REMOTE_SESSION_ID"),
@@ -566,16 +632,16 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     except ValueError:  # not the main thread: no handler, and the lock still goes in the finally
         previous = None
     try:
-        # The baseline: what is open now never wakes the waiter. An empty store has no ref, so nothing is open.
+        # The baseline: what is open now never wakes a poll. An empty store has no ref, so nothing is open.
         # A failed read is retried for BASELINE_RETRY_SECONDS: a waiter with no baseline would call every open message new.
         give_up = clock() + BASELINE_RETRY_SECONDS
         while True:
             try:
                 tip = remote_tip(env, run_git, bound=TRANSFER_BOUND)
-                seen = set()
+                opened = []
                 if tip:
                     fetch(env, run=run_git)
-                    seen = {m["id"] for m in open_messages(env, tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND)}
+                    opened = open_messages(env, tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND)
                 break
             except MailError as error:
                 if clock() >= give_up:
@@ -585,6 +651,15 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
             if not still_mine():
                 print("mail wait: ended, no mail")
                 return 3
+        seen = {m["id"] for m in opened}
+        known = _read_seen(seen_file)
+        unnamed = [m for m in opened if m["addr"] in known and m["id"] not in known[m["addr"]]]
+        known = _keep_open(known, addrs, opened)
+        named, lines = _wake_lines(env, tip, unnamed, run_git)
+        # Wake only when the ids are recorded: a file that cannot be written would wake every start.
+        if _write_seen(seen_file, known, named) and unnamed:
+            print("\n".join(lines))
+            return 0
         while clock() < deadline:
             sleep(interval)
             if not still_mine():
@@ -594,16 +669,13 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                 if not now_tip or now_tip == tip:
                     continue
                 fetch(env, run=run_git)
-                fresh = [m for m in open_messages(env, now_tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND) if m["id"] not in seen]
+                opened = open_messages(env, now_tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND)
+                fresh = [m for m in opened if m["id"] not in seen]
                 tip = now_tip
                 if fresh:
-                    *named, total = cut_list.render(fresh, WAKE_MAX_NAMED)
-                    for message in named:
-                        print(_wake_line(env, now_tip, message, run_git))
-                    if len(fresh) > WAKE_MAX_NAMED:
-                        # Plain `mail read`: the extras may sit at either of the waiter's addresses.
-                        print("mail wait: %s new messages; read: `mail read`" % total)
-                    # An uncut list prints no total line: a waiter reads one wake line per new message.
+                    named, lines = _wake_lines(env, now_tip, fresh, run_git)
+                    print("\n".join(lines))
+                    _write_seen(seen_file, _keep_open(known, addrs, opened), named)
                     return 0
             except MailError:
                 continue  # a transient failure: the tip stays as it was, so the next poll tries the same move again

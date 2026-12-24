@@ -42,6 +42,8 @@ from shared_names import PRE_MOVE_SETTINGS_REPOS, SETTINGS_ORG, SETTINGS_REPO  #
 DEFAULT_FILE = os.path.join(os.path.dirname(HERE), "docs", "children.txt")
 SELF = SETTINGS_REPO
 SELVES = (SETTINGS_REPO,) + PRE_MOVE_SETTINGS_REPOS  # GitHub redirects a pre-move name here, so it is no child either
+# The owner's repos outside SETTINGS_ORG (decision standing-merge-grant): a listed repo of any other owner is not the owner's.
+OWN_OUTSIDE_ORG = ("compassdc/q_max",)
 # A segment never starts with a dash and is never only dots: `..` would climb a path, a leading dash reads as an option.
 SEGMENT = r"(?!-)(?!\.+(?:/|\Z))[A-Za-z0-9_.-]+"
 NAME = re.compile(SEGMENT + "/" + SEGMENT)
@@ -92,6 +94,18 @@ def parse(path, lines):
             raise Refused("%s line %d: %s" % (path, number, e))
         rows.append(found.groups())
     return rows
+
+
+def merge_repos(path=DEFAULT_FILE):
+    """The owner's repos a cloud lane merges its own pull request in, casefolded (decision merge-confirm-repo): claude-settings, and each
+    listed repo that is the owner's. A list that cannot be read leaves claude-settings alone, so every failure fails closed."""
+    floor = frozenset({SELF.casefold()})
+    try:
+        names = [name.casefold() for name, _ in parse(path, read_lines(path))]
+    except Exception:
+        return floor
+    org = SETTINGS_ORG.casefold() + "/"
+    return floor | {name for name in names if name.startswith(org) or name in OWN_OUTSIDE_ORG}
 
 
 class OneLineParser(argparse.ArgumentParser):

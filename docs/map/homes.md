@@ -16,6 +16,7 @@ A capability has one home. Read this page before you build a helper, and remold 
 - taking an OS file lock that the system frees when its holder dies — `hooks/file_lock.py:try_lock`
 - storing the lines a handoff write removes, for the next compaction's audit — `hooks/swlshiv_precompaction.py:record_cuts`
 - the owner's own words from a transcript, and the handoff quotes of them — `hooks/handoff_extract.py:owner_messages`
+- the waiting page's database as a session's own `db_list` results hold it — `skills/waiting-page/session_lists.py:read_set`
 - reading source text with comments and strings blanked — `skills/plain-english-map/scripts/lib/source-text.mjs:blankCommentsAndStrings`
 - taking, giving back and lifting a lease in git — `hooks/lease.py`
 - the list of files that make up the guard set, read by install.sh and the CI scope script — `hooks/guard-set.txt`

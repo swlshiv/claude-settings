@@ -177,10 +177,11 @@ Stop: stall_watch.py --stop
   does not block. It lists no check-in that names a PR not known merged, and none that names an open agent and no PR. A gh
   pr close, a return to draft, a bin/merge with no --confirm, a merge call that enqueued or ran in the background, and a PR
   closed by hand print none (a later merge of an enqueued or backgrounded PR prints it);
-  a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files written. A
+  a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files kept. A
   wait left open with a PR number and a check-in not yet fired, or with a desktop Auto-fix ask, costs one `gh api` read of the
-  PR's state (for an ask, a bare or branch ready wait has the number of the PR this session opened on that branch), and a ready wait that a draft wait replaced and that holds a check-in or owes its ask costs one more. Each takes at most
-  PR_STATE_TIMEOUT (2 s), a bound of our own: settings.json gives the Stop entry no timeout, so the app's command-hook limit applies; any other Stop starts no process
+  PR's state (for an ask, a bare or branch ready wait has the number of the PR this session opened on that branch), and a ready wait that a draft wait replaced and that holds a check-in or owes its ask costs one more. A read has no
+  total time: it stops only on a hang (decision hang-stop). It writes its answer to one unnamed temp file, and while it is
+  quiet it reads the process table (bin/verdict QUIET_TICK says how often). Any other Stop starts no process
   and makes no network call. Any error prints nothing.
   A shell job about to be listed is dropped when a process under it burns CPU, the watcher's rule (posix with
   lsof only). The job has no pid at Stop, so its processes are the ones that hold its output file as stdout or
@@ -238,6 +239,13 @@ try:
 except ImportError:  # without it a heredoc body may name a log: at worst a stall is missed there
     def strip_heredoc_bodies(cmd, shells_only=False) -> str:
         return cmd
+try:
+    from guard_core import REDIRECT_JOINT, redirect_width  # the one home of the redirect rule
+except ImportError:  # without it a redirect reads as words: at worst a ready, merge, close or read call takes a redirect word as its PR, or `2>&1` splits it
+    REDIRECT_JOINT = re.compile(r"(?!)")
+
+    def redirect_width(tokens, at):
+        return 0
 try:
     from guard_core import is_cloud  # the one home of the cloud check
 except ImportError:  # without it every session reads as cloud: the Stop demands the check-in as it did before the CI watcher covered a wait
@@ -1273,11 +1281,15 @@ def unquoted(command, keep_quoted=False, powershell=False):
     """The command with quoted text, `#` comments and heredoc bodies dropped, so only shell words remain.
     A quote with no closer is a plain character (an apostrophe in a word), so it hides nothing after it.
     keep_quoted keeps a quoted run as part of its word, its spaces and `;&|` turned to `_` so it splits no word and
-    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo.
+    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo. A `>` or `<`
+    at an edge of the run turns to `_` too: beside a `&` or `|` outside the quotes it would read as a redirect.
     A POSIX backslash-newline is dropped, so a continued line is one call (guard_core split_segments does the same); in
-    PowerShell a trailing backslash ends a path, so the newline stays."""
+    PowerShell a trailing backslash ends a path, so the newline stays.
+    A space goes before an unquoted `<` or `>` glued to a word, as bash ends the word there (`--ready>log` is `--ready`,
+    then `>log`). An all-digit word stays glued: it is the redirect's file descriptor."""
     text = strip_heredoc_bodies(command)
     out, i, n = [], 0, len(text)
+    word = ""  # the word `out` ends in: "" none, "digits" bare digits only (a file descriptor before a redirect), "text"
     while i < n:
         c = text[i]
         if c in "'\"":
@@ -1285,27 +1297,42 @@ def unquoted(command, keep_quoted=False, powershell=False):
             while j < n and text[j] != c:
                 j += 2 if (c == '"' and text[j] == "\\") else 1
             if j < n:
-                out.append(re.sub(r"[\s;&|]", "_", text[i + 1:j]) if keep_quoted and j > i + 1 else c + c)
-                i = j + 1
+                out.append(re.sub(r"[\s;&|]|^>|[<>]$", "_", text[i + 1:j]) if keep_quoted and j > i + 1 else c + c)
+                i, word = j + 1, "text"
                 continue
         elif c == "\\":
             if powershell or text[i + 1:i + 2] != "\n":
                 out.append(text[i:i + 2])
+                word = "text"
             i += 2
             continue
         elif c == "#" and (not out or out[-1][-1] in " \t\n;&|("):
             while i < n and text[i] != "\n":
                 i += 1
             continue
+        if c in "<>" and word == "text" and not (powershell and out[-1] == "`"):  # `` `> `` is PowerShell's escape
+            out.append(" ")
+        if c in " \t\r\n;&|()<>":
+            word = ""
+        else:
+            word = "digits" if c.isdigit() and word != "text" else "text"
         out.append(c)
         i += 1
     return "".join(out)
 
 
+def joined_redirects(command, keep_quoted=False, powershell=False):
+    """unquoted() with the separator character of each redirect operator taken out (guard_core REDIRECT_JOINT), so
+    CI_SEGMENT splits at none: `2>&1` reads `2>1`, still a redirect word. The `&` of `&>` becomes a space, not
+    nothing: bash ends a word glued before it (`5&>log` is the word `5`, then `>log`)."""
+    text = unquoted(command, keep_quoted, powershell)
+    return REDIRECT_JOINT.sub(lambda m: " " if text.startswith("&>", m.start()) else "", text)
+
+
 def shell_calls(command, keep_quoted=False, powershell=False):
     """The word lists of each simple command in a shell command line, quoted text and comments gone (kept inside its
     word with keep_quoted, see unquoted). powershell names the tool that ran the line."""
-    return [seg.split() for seg in CI_SEGMENT.split(unquoted(command, keep_quoted, powershell)) if seg.strip()]
+    return [seg.split() for seg in CI_SEGMENT.split(joined_redirects(command, keep_quoted, powershell)) if seg.strip()]
 
 
 def pr_ref(words, extra_flags=()):
@@ -1355,19 +1382,15 @@ def lookup_prefix(prefix):
     return False
 
 
-# The head of a redirect word: `>`, `2>`, `>>`, `>|`, `<`, or one with its target attached, `>/dev/null`.
-REDIRECT_WORD = re.compile(r"\d*[<>][<>|-]*")
-
-
-def flag_free(words, extra_flags=(), redirects=False):
-    """The words with each flag and the value it takes dropped, and each redirect with its target unless
-    redirects is true. A flag in --name=value form is one word."""
+def flag_free(words, extra_flags=()):
+    """The words with each flag and the value it takes dropped, and each redirect with its target (guard_core
+    redirect_width). A flag in --name=value form is one word."""
     skip = False
     for w in words:
         if skip:
             skip = False
-        elif not redirects and REDIRECT_WORD.match(w):
-            skip = bool(REDIRECT_WORD.fullmatch(w))  # a bare operator takes the next word as its target
+        elif redirect_width([w], 0):
+            skip = redirect_width([w], 0) == 2  # a bare operator takes the next word as its target
         elif w.startswith("-"):
             skip = w in CI_VALUE_FLAGS or w in extra_flags
         else:
@@ -1486,7 +1509,7 @@ def git_sub(words):
 def variable_ready(command, powershell=False):
     """'gh' for each `gh pr ready` and 'merge' for each `merge --ready` that names its PR by a shell variable or
     substitution: hooks/ci_wake.py starts no watch for one. keep_quoted keeps "$n" a word, and a quoted number a number. A
-    variable as a redirect's target counts: ci_wake reads the redirect word as the PR's name, so it starts no watch either."""
+    redirect's target names no PR, so a variable there does not count."""
     for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
         start = resolve_command(shell_words)
         if start is None:
@@ -1499,7 +1522,7 @@ def variable_ready(command, powershell=False):
             how, args = "merge", words[1:]
         else:
             continue
-        if not PR_NUMBER.match(pr_ref(args)) and any("$" in w or "`" in w for w in flag_free(args, redirects=True)):
+        if not PR_NUMBER.match(pr_ref(args)) and any("$" in w or "`" in w for w in flag_free(args)):
             yield how
 
 
@@ -1524,14 +1547,11 @@ def moved_to(command, cwd, stop, powershell=False):
     after `&&` with only `&&` from it to the ready call), with segments joined by `;`, a newline, `&&` or `|| exit`. All
     else in a command that moves is doubt: `(`, a reserved word, `|`, `&`, any other `||`, a move in another form."""
     calls, op = [], ""  # (the operator before the segment, its words), numbered as shell_calls numbers them
-    for n, part in enumerate(CI_SEPARATOR.split(unquoted(command, keep_quoted=True, powershell=powershell))):
+    for n, part in enumerate(CI_SEPARATOR.split(joined_redirects(command, keep_quoted=True, powershell=powershell))):
         if n % 2:
             op += part
         elif part.strip():
-            joined = op.replace("\n", "") or ";"
-            if joined == "&" and calls and calls[-1][1][-1].endswith((">", "<")):
-                joined = "&&"  # the `&` of a redirect such as `2>&1`
-            calls.append((joined, part.split()))
+            calls.append((op.replace("\n", "") or ";", part.split()))
             op = ""
     calls = calls[:stop + 1]
     if not any(moves_folder(words) for _, words in calls):
@@ -2613,16 +2633,14 @@ def cancel_line(cancels, now):
 
 
 # settings.json gives the Stop entry no timeout, so the app's command-hook limit applies, not a short cut. The busy
-# check's lsof read stops only on a hang (decision hang-stop). The gh calls (at most two, the open wait's PR and a parked wait's)
-# keep PR_STATE_TIMEOUT each.
-PR_STATE_TIMEOUT = 2  # seconds the one gh call may take
+# check's lsof read and each gh read stop only on a hang (decision hang-stop).
 SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR with no named repo and no call folder
 
 
 def pr_state(repo, number, folder=None):
     """'open', 'merged' or 'closed' for a PR, read from GitHub REST with one `gh api` call (a read by number, never a
     search). repo is owner/name, or None for the repo of folder, the folder a ready call ran in, else of the session's cwd.
-    Raises when the read fails: no gh, a folder that is gone, a timeout, a non-zero exit or an answer that is none of the
+    Raises when the read fails: no gh, a folder that is gone, a hang, a non-zero exit or an answer that is none of the
     three. stop() calls it only for a CI wait with a PR number that has an unfired check-in to cancel or a desktop Auto-fix
     ask to print, and at most twice per Stop: for the open wait's PR and for the PR of a ready wait that a draft wait
     replaced."""
@@ -2631,12 +2649,16 @@ def pr_state(repo, number, folder=None):
     if folder and not os.path.isdir(folder):
         raise OSError("the folder of the call is gone")  # another folder's repo may hold another PR of that number
     cwd = folder or (SESSION_CWD if SESSION_CWD and os.path.isdir(SESSION_CWD) else None)
-    proc = _nowindow.run([_nowindow.resolve_program("gh"), "api", "repos/%s/pulls/%s" % (repo or "{owner}/{repo}", number), "--jq",
-                         '[.state, (.merged_at // "")] | join(" ")'],
-                         capture_output=True, text=True, timeout=PR_STATE_TIMEOUT, cwd=cwd, stdin=subprocess.DEVNULL)
-    if proc.returncode != 0:
-        raise OSError("gh api exited %d" % proc.returncode)
-    words = proc.stdout.split()
+    import git_reads  # the one home of the silence window
+    code, out, stopped = _nowindow.run_until_hang(
+        [_nowindow.resolve_program("gh"), "api", "repos/%s/pulls/%s" % (repo or "{owner}/{repo}", number), "--jq",
+         '[.state, (.merged_at // "")] | join(" ")'],
+        hang=git_reads.silence_window(), cwd=cwd, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if stopped:
+        raise OSError("gh api stopped on a hang")
+    if code != 0:
+        raise OSError("gh api exited %d" % code)
+    words = out.split()
     if words[:1] == ["open"]:
         return "open"
     if words[:1] == ["closed"]:

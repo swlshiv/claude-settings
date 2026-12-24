@@ -58,6 +58,7 @@ import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
 import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
+from shards import shard_loader  # noqa: E402  SWEEP_SHARD=<i>/<n> runs every n-th test (testing/shards.py)
 EXPIRED_DAYS = sweep.TOMBSTONE_TTL_DAYS + 1  # one day past the tombstone's life: the ages of the purge cases follow the one constant
 
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
@@ -5933,7 +5934,8 @@ class AgentEndReapBatchTests(unittest.TestCase):
             mock.patch.object(sweep.subprocess, "run", self.fake_lsof),
             mock.patch.object(sweep, "list_all_pids", lambda: list(pids)),
             mock.patch.object(sweep, "_is_primary_checkout", lambda path: False),
-            mock.patch.object(sys.modules["git_reads"], "worktree_live_session", lambda path: False),
+            mock.patch.object(sys.modules["git_reads"], "worktree_live_session",
+                              lambda path, absent_is_out=False: False),
             mock.patch.object(sweep, "is_orphan", lambda pid: True),
             mock.patch.object(sweep, "is_current_user_process",
                               lambda pid: pid != self.in_foreign),
@@ -6438,6 +6440,49 @@ def tree_row(record, path):
         if _norm_path(str(row.get("path", ""))) == _norm_path(path):
             return row
     return None
+
+
+class _BareOriginReads:
+    """Reads of a fixture repository's own origin, the bare repository `give_remote` made, and a hook in it."""
+
+    def bare(self, repo):
+        return repo.rstrip("/\\") + "-origin.git"
+
+    def head(self, path):
+        return run_vcs(path, "rev-parse", "HEAD").stdout.strip()
+
+    def archive_sha(self, repo, branch):
+        """The sha of origin's archive/<branch>, or None when that ref is absent."""
+        got = run_vcs(self.bare(repo), "rev-parse", "-q", "--verify", "refs/heads/archive/" + branch)
+        return got.stdout.strip() if got.returncode == 0 else None
+
+    def archive_refs(self, repo):
+        """The short name of every archive/ ref origin holds, sorted: `lane-c2` for archive/lane-c2."""
+        got = run_vcs(self.bare(repo), "for-each-ref", "--format=%(refname)", "refs/heads/archive/")
+        require(got.returncode == 0, "for-each-ref in the fixture origin failed: %s" % got.stderr.strip())
+        return sorted(name.split("refs/heads/archive/", 1)[1] for name in got.stdout.split() if name)
+
+    def bare_hook(self, repo, hook, branch, body):
+        """Install HOOK in REPO's bare origin. It runs BODY only for refs/heads/archive/<branch>."""
+        path = os.path.join(self.bare(repo), "hooks", hook)
+        write(path, "#!/bin/sh\nwhile read old new name; do\n"
+                    "  if [ \"$name\" = \"refs/heads/archive/%s\" ]; then\n    %s\n  fi\n"
+                    "done\nexit 0\n" % (branch, body))
+        os.chmod(path, 0o755)
+
+    def push_elsewhere(self, repo):
+        """A second bare copy of REPO's origin, for a push URL that is not the fetch URL. Returns
+        `(key, url)`: `archive_refs(key)` reads the copy, and URL is its path."""
+        key = repo.rstrip("/\\") + "-push"
+        url = self.bare(key)
+        made = run_vcs(repo, "clone", "-q", "--bare", self.bare(repo), url)
+        require(made.returncode == 0, "bare copy of origin failed: %s" % made.stderr.strip())
+        require(self.archive_refs(key) == [], "the copy already holds an archive ref")
+        return key, url
+
+    def git_config(self, repo, *args):
+        done = run_vcs(repo, "config", *args)
+        require(done.returncode == 0, "git config %r failed: %s" % (args, done.stderr.strip()))
 
 
 class _AgentEndFixture(unittest.TestCase):
@@ -7205,8 +7250,11 @@ class AgentEndLiveBackgroundTaskTests(_AgentEndFixture):
         self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
 
 
-class AgentEndOwnWorktreeTests(_AgentEndFixture):
-    """When an agent ends (SubagentStop), janitor/agent_end_reap.py KEEPS the ending agent's OWN
+class AgentEndOwnWorktreeTests(_BareOriginReads, _AgentEndFixture):
+    """Unpushed commits on the own tree are pushed to its archive ref at once, under the sweep's conditions
+    and secret scan; the tree still stands (owner, 15:11 CST Dec 23 2026).
+
+When an agent ends (SubagentStop), janitor/agent_end_reap.py KEEPS the ending agent's OWN
     worktree under `.claude/worktrees/agent-*`, whatever its state. Its row says it is kept for
     30 idle min. The hook never stops a process whose parent is live: the agent's own shells, the
     hook's wrapper and any host-started process survive. An orphan (dead parent) inside the own
@@ -7228,6 +7276,161 @@ class AgentEndOwnWorktreeTests(_AgentEndFixture):
             self.assertRemoved(control)
         with self.subTest(arm=name):
             self.assert_own_left(subject)
+
+    def test_agent_end_archives_only_its_own_tree(self):
+        own, other, control = self.add("own"), self.add("other"), self.control_tree("ownctl")
+        self.unpushed(own)
+        self.unpushed(other)
+        _age_admin_files(other, 31 * 60)
+        self.age_control(control)
+        self.fire("own", own)
+        self.assertRemoved(control)
+        self.assertEqual(self.archive_sha(self.primary, "lane-own"), self.head(own),
+                         "origin's archive/lane-own is not the own tree's HEAD. " + self.reason_for(own))
+        self.assert_own_left(own)
+        self.assertKept(other)
+        self.assertEqual(self.archive_refs(self.primary), ["lane-own"], "another tree was pushed")
+
+    def test_agent_end_failed_push_keeps_its_tree(self):
+        own = self.add("nopush")
+        self.unpushed(own)
+        log = os.path.join(self.root, "push-tried")
+        self.bare_hook(self.primary, "pre-receive", "lane-nopush", "echo tried >> '%s'; exit 1" % log)
+        self.fire("nopush", own)
+        self.assertTrue(os.path.isfile(log), "no archive push was tried. " + self.reason_for(own))
+        self.assert_own_left(own)
+        self.assertEqual(self.archive_refs(self.primary), [])
+
+    def test_agent_end_secret_keeps_its_own_tree_unpushed(self):
+        secret, clean = self.add("secret"), self.add("plain")
+        self.unpushed(secret)
+        write(os.path.join(secret, "server.pem"), "value\n")
+        run_vcs(secret, "add", "-A")
+        require(run_vcs(secret, *IDENT, "commit", "-q", "-m", "key").returncode == 0, "commit failed")
+        self.unpushed(clean)
+        self.fire("secret", secret)
+        self.assert_own_left(secret)
+        self.assertEqual(self.archive_refs(self.primary), [], "a secret-named file was pushed")
+        self.fire("plain", clean)  # control: the same hook does archive a tree with no secret
+        self.assertEqual(self.archive_refs(self.primary), ["lane-plain"], self.reason_for(clean))
+
+    def test_agent_end_resumed_agent_moves_its_one_archive_ref_forward(self):
+        own = self.add("grow")
+        for turn in (1, 2, 3):
+            write(os.path.join(own, "turn-%d.txt" % turn), "work\n")
+            run_vcs(own, "add", "-A")
+            require(run_vcs(own, *IDENT, "commit", "-q", "-m", "turn %d" % turn).returncode == 0, "commit failed")
+            self.fire("grow", own)
+            self.assertEqual(self.archive_refs(self.primary), ["lane-grow"],
+                             "end %d did not leave one archive ref. %s" % (turn, self.reason_for(own)))
+            self.assertEqual(self.archive_sha(self.primary, "lane-grow"), self.head(own),
+                             "end %d: archive/lane-grow is not HEAD. %s" % (turn, self.reason_for(own)))
+
+    def test_agent_end_never_moves_an_unrelated_archive_ref(self):
+        own = self.add("taken")
+        self.unpushed(own)
+        made = run_vcs(self.primary, *IDENT, "commit-tree", "main^{tree}", "-p", "main", "-m", "other")
+        require(made.returncode == 0, "commit-tree failed: " + made.stderr)
+        other = made.stdout.strip()
+        taken = run_vcs(self.primary, "push", "-q", "origin", other + ":refs/heads/archive/lane-taken")
+        require(taken.returncode == 0, "could not take archive/lane-taken: " + taken.stderr)
+        self.fire("taken", own)
+        self.assertEqual(self.archive_sha(self.primary, "lane-taken"), other, "the taken ref moved")
+        self.assertEqual(self.archive_sha(self.primary, "lane-taken-1"), self.head(own),
+                         "the own tree did not land at -1. " + self.reason_for(own))
+
+    def test_agent_end_archives_beside_a_session_record_whose_folder_is_gone(self):
+        own = self.add("gonerec")
+        self.unpushed(own)
+        gone = os.path.join(self.root, "deleted-session-folder")
+        write(os.path.join(self.cfg, "sessions", "gone.json"),
+              json.dumps({"pid": os.getpid(), "startedAt": this_process_start_ms(), "cwd": gone}))
+        require(not os.path.exists(gone), "the record's folder exists")
+        self.fire("gonerec", own)
+        self.assertEqual(self.archive_sha(self.primary, "lane-gonerec"), self.head(own),
+                         "a record of a deleted folder stopped the push. " + self.reason_for(own))
+
+    def test_agent_end_failed_remote_read_says_why_nothing_was_pushed(self):
+        own = self.add("noread")
+        self.unpushed(own)
+        missing = os.path.join(self.root, "no-such-origin.git")
+        require(run_vcs(self.primary, "remote", "set-url", "origin", missing).returncode == 0, "set-url failed")
+        require(run_vcs(own, "ls-remote", "--heads", "origin").returncode != 0, "the remote read did not fail")
+        self.fire("noread", own)
+        self.assert_own_left(own)
+        self.assertTrue(self.row_for_tree(own).get("notArchived"),
+                        "the own row does not say why nothing was pushed: %r" % self.row_for_tree(own))
+
+    def assert_not_archived(self, path, why, row=None):
+        """ROW is the own tree's row of an in-process run; default, the one the last hook run logged."""
+        row = row or self.row_for_tree(path)
+        self.assertIsNotNone(row, "the hook wrote no decision row for the own tree")
+        self.assertIn(why, str(row.get("notArchived")), "the own row does not say why: %r" % row)
+        self.assertEqual(self.archive_refs(self.primary), [], "a commit was pushed to origin")
+
+    def test_agent_end_dirty_unpushed_tree_pushes_its_commits_and_keeps_its_files(self):
+        own = self.add("dirtyun")
+        self.unpushed(own)
+        self.dirty(own)
+        self.untracked(own)
+        before = guard.porcelain(own)
+        self.assertTrue(before, "no dirty edit")
+        self.fire("dirtyun", own)
+        self.assertEqual(self.archive_sha(self.primary, "lane-dirtyun"), self.head(own),
+                         "origin's archive/lane-dirtyun is not the own tree's HEAD. " + self.reason_for(own))
+        self.assert_own_left(own)
+        self.assertEqual(guard.porcelain(own), before, "the dirty files did not stay as they were")
+
+    def test_agent_end_unreadable_read_says_why_and_pushes_nothing(self):
+        own = self.add("blind")
+        self.unpushed(own)
+        # AT: the argument that names the tree. SPARED: the reads of the own tree that answer before the hook's
+        # own test lets it reach the archive (it asks for live sessions once, ahead of `archive_own_tree`).
+        arms = (("git status could not be read", sweep.git_reads, "porcelain", 0, 0),
+                ("live sessions could not be read", sweep.git_reads, "worktree_live_session", 0, 1),
+                ("merged could not be read", sweep, "_merged_read", 1, 0))
+        for why, module, name, at, spared in arms:
+            real, asked, failed = getattr(module, name), [], []
+
+            def unreadable(*args, **kwargs):
+                if _norm_path(args[at]) == _norm_path(own):
+                    asked.append(True)
+                    if len(asked) > spared:
+                        failed.append(True)
+                        return None
+                return real(*args, **kwargs)
+
+            with self.subTest(read=name):
+                with mock.patch.object(module, name, unreadable):
+                    record = self.run_in_process("blind", own)
+                self.assertTrue(failed, "scope: the own tree never asked %s" % name)
+                rows = [r for r in record.get("worktrees") or [] if _norm_path(r["path"]) == _norm_path(own)]
+                self.assertEqual(len(rows), 1, "no decision row for the own tree: %r" % record)
+                self.assert_not_archived(own, why, rows[0])
+        self.fire("blind", own)  # control: with every read answering, this tree is archived
+        self.assertEqual(self.archive_sha(self.primary, "lane-blind"), self.head(own), self.reason_for(own))
+
+    def test_agent_end_split_push_url_pushes_nothing_to_either(self):
+        other, url = self.push_elsewhere(self.primary)
+        fetch = self.bare(self.primary)
+        arms = (("pushurl", ("remote.origin.pushurl", url)),
+                ("pushInsteadOf", ("url.%s.pushInsteadOf" % url, fetch)))
+        for arm, (key, value) in arms:
+            own = self.add(arm)  # a tree per arm: a push by one arm cannot make the next one look pushed
+            self.unpushed(own)
+            with self.subTest(arm=arm):
+                self.git_config(self.primary, key, value)
+                pushed_to = run_vcs(own, "remote", "get-url", "--push", "origin").stdout.strip()
+                require(pushed_to == url, "%s did not move the push URL: %r" % (arm, pushed_to))
+                self.fire(arm, own)
+                self.git_config(self.primary, "--unset", key)
+                self.assertIsNone(self.archive_sha(other, "lane-" + arm), "a commit was pushed to the push URL")
+                self.assert_not_archived(own, "push URL")
+        own = self.add("sameurl")  # allowed: the same URL, written out
+        self.unpushed(own)
+        self.git_config(self.primary, "remote.origin.pushurl", fetch)
+        self.fire("sameurl", own)
+        self.assertEqual(self.archive_sha(self.primary, "lane-sameurl"), self.head(own), self.reason_for(own))
 
     def test_agent_stop_keeps_its_own_clean_pushed_worktree(self):
         # The hook keeps the own tree at agent end. Stop and WorktreeRemove name no worktree to end.
@@ -7268,9 +7471,12 @@ class AgentEndOwnWorktreeTests(_AgentEndFixture):
         # A host lock must not lift the keep of the own tree. Nothing is asserted about the host
         # lock itself: whether the hook leaves it is an open question.
         own = self.add("hostlock")
+        self.unpushed(own)
         self.lock(own, self.host_lock("hostlock"))
         self.assertTrue(guard.worktree_locked(self.primary, own), "the fixture lock did not take")
         self.fire_under_host("hostlock", own)
+        self.assertEqual(self.archive_sha(self.primary, "lane-hostlock"), self.head(own),
+                         "a host-locked own tree was not archived. " + self.reason_for(own))
         self.assert_own_left(own)
 
     def test_own_tree_locked_by_a_dead_pid_in_the_measured_form_is_kept(self):
@@ -9142,6 +9348,8 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
                          {"dirty": "keep", "unpushed": "keep", "clean": "reap", "live": "keep"},
                          "control: the mixed set's verdicts are not the expected ones")
         self.assertEqual(results["reverse"], results["forward"], "the judging order changed a verdict")
+        self.assertNotIn("refs/heads/archive/", run_vcs(self.primary, "ls-remote", "--heads", "origin").stdout,
+                         "the agent-end run pushed an archive")
 
     def mixed_stage(self, tag):
         """One repo holding a dirty tree, an unpushed one, a clean pushed one, and one under a live lock, each 31
@@ -10796,8 +11004,13 @@ def _aimed_at(path, argv, cwd):
     return bool(target) and _norm_path(target) == _norm_path(path)
 
 
-class AgentWorktreeReapTests(unittest.TestCase):
-    """The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the run these
+class AgentWorktreeReapTests(_BareOriginReads, unittest.TestCase):
+    """A tree under `.claude/worktrees/` with unpushed commits, clean or dirty, is, in this run, pushed to
+    `archive/<branch>` (detached: `archive/<folder>`) and then removed with its local branch (rule
+    `shared-trees-archive-then-delete`). A dirty tree's files go in one more commit on top. The archive cases
+    (l) and (m) hold what keeps it.
+
+The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the run these
     cases make) removes a finished agent's worktree, IN ADDITION to what the unattended rulings
     remove (merged and idle 1 hour, or pushed and idle 24 hours, on any path). Those stay: no
     case here forbids one of their removals. The agent rule removes a tree only when ALL hold:
@@ -10842,10 +11055,10 @@ class AgentWorktreeReapTests(unittest.TestCase):
 
     # ---- fixtures
 
-    def commit(self, path, name):
-        write(os.path.join(path, name), "work\n")
+    def commit(self, path, name, text="work\n", message=None):
+        write(os.path.join(path, name), text)
         run_vcs(path, "add", "-A")
-        done = run_vcs(path, *IDENT, "commit", "-q", "-m", name)
+        done = run_vcs(path, *IDENT, "commit", "-q", "-m", message or name)
         require(done.returncode == 0, "commit in %r failed: %s" % (path, done.stderr.strip()))
 
     def agent(self, name, state="pushed", path=None, detach=False):
@@ -10879,8 +11092,8 @@ class AgentWorktreeReapTests(unittest.TestCase):
 
     # ---- the run
 
-    def run_sweep(self, hours, rows=None, fail=None):
-        """One `sweep.py --confirm` run, HOURS in the future, over the injected process table.
+    def run_sweep(self, hours, rows=None, fail=None, flags=("--confirm",)):
+        """One `sweep.py --confirm` run (or FLAGS), HOURS in the future, over the injected process table.
         Returns the report text (stdout and stderr)."""
         out = io.StringIO()
         env = {"PATH": self.shim + os.pathsep + os.environ.get("PATH", ""),
@@ -10897,7 +11110,7 @@ class AgentWorktreeReapTests(unittest.TestCase):
                 mock.patch.object(sweep, "print_sweep_report", tee), \
                 _process_table(rows or {}), contextlib.redirect_stdout(out), \
                 contextlib.redirect_stderr(out), _watch_git(self.git_calls, fail):
-            sweep.main([self.repo, "--confirm", "--restore-log", self.restore_log])
+            sweep.main([self.repo, *flags, "--restore-log", self.restore_log])
         return out.getvalue()
 
     # ---- reads
@@ -10966,15 +11179,413 @@ class AgentWorktreeReapTests(unittest.TestCase):
         out = self.run_sweep(5)  # the same tree, 1.1 hours later: removable, so the keeps were the floor
         self.assertRemoved(tree, out)
 
-    # ---- (c) HEAD on no remote-tracking ref
+    # ---- (c) HEAD on no remote-tracking ref: archived, then removed
 
-    def test_c_keeps_a_tree_whose_head_is_on_no_remote_ref(self):
+    def assertArchived(self, path, sha, out, name=None):
+        """Origin's archive/<NAME> (the tree's local branch by default) is SHA, and the tree and branch are gone."""
+        name = name or self.branch_of[path]
+        self.assertEqual(self.archive_sha(self.repo, name), sha, "origin's archive/%s is not the tree's HEAD. "
+                         "Report: %s" % (name, self.lines_about(out, os.path.basename(path))))
+        self.assertRemoved(path, out)
+
+    def unpushed_control(self):
+        """An agent tree with a plain unpushed commit: the run that keeps a subject must archive this one."""
+        path = self.agent("ctl", "local")
+        return path, self.head(path)
+
+    def assertOnlyControlArchived(self, control, out):
+        path, sha = control
+        self.assertArchived(path, sha, out)
+        self.assertEqual(self.archive_refs(self.repo), ["wt-ctl"], "a kept tree's commits were pushed")
+
+    def test_unpushed_branch_is_archived_then_removed(self):
         local, ahead = self.agent("c1", "local"), self.agent("c2", "ahead")
-        ctl = self.agent("ctl")
+        shas = {tree: self.head(tree) for tree in (local, ahead)}
         out = self.run_sweep(5)
-        self.assertKept(local, out)
-        self.assertKept(ahead, out)  # its branch was pushed once; HEAD is one commit past that push
-        self.assertRemoved(ctl, out)
+        for tree, sha in shas.items():
+            self.assertArchived(tree, sha, out)
+            self.assertEqual(run_vcs(self.repo, "cat-file", "-e", sha + "^{commit}").returncode, 0)
+
+    # ---- (l) what keeps an unpushed tree, with nothing pushed
+
+    def test_failed_push_keeps_the_tree(self):
+        tree = self.agent("p", "local")
+        log = os.path.join(self.base, "push-tried")
+        self.bare_hook(self.repo, "pre-receive", "wt-p", "echo tried >> '%s'; exit 1" % log)
+        out = self.run_sweep(5)
+        self.assertTrue(os.path.isfile(log), "no archive push was tried. Report: " + self.lines_about(out, "agent-p"))
+        self.assertKept(tree, out)
+        self.assertEqual(self.archive_refs(self.repo), [])
+
+    def test_split_push_url_keeps_the_unpushed_tree(self):
+        tree = self.agent("u", "local")
+        sha = self.head(tree)
+        other, url = self.push_elsewhere(self.repo)
+        fetch = run_vcs(self.repo, "config", "remote.origin.url").stdout.strip()  # raw: pushInsteadOf reads it
+        arms = (("pushurl", ("remote.origin.pushurl", url)),
+                ("pushInsteadOf", ("url.%s.pushInsteadOf" % url, fetch)))
+        for arm, (key, value) in arms:
+            with self.subTest(arm=arm):
+                self.git_config(self.repo, key, value)
+                pushed_to = run_vcs(tree, "remote", "get-url", "--push", "origin").stdout.strip()
+                require(pushed_to == url, "%s did not move the push URL: %r" % (arm, pushed_to))
+                out = self.run_sweep(5)
+                self.git_config(self.repo, "--unset", key)
+                self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
+                self.assertKept(tree, out)
+                self.assertIn("push URL", self.lines_about(out, "agent-u"))
+                self.assertEqual(self.archive_refs(self.repo), [], "a commit was pushed to the fetch URL")
+        out = self.run_sweep(5)  # control: one URL, and the same tree is archived
+        self.assertArchived(tree, sha, out)
+
+    def test_branch_on_origin_keeps_the_tree(self):
+        tree = self.agent("o", "local")
+        pushed = run_vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/wt-o")
+        require(pushed.returncode == 0, "push of wt-o failed: " + pushed.stderr)
+        self.commit(tree, "later.txt")
+        control = self.unpushed_control()
+        out = self.run_sweep(5)
+        self.assertKept(tree, out)
+        self.assertOnlyControlArchived(control, out)
+
+    TOKEN = "ghp_" + "Ab3" * 12  # assembled, so this file holds no token shape
+
+    def test_secret_in_an_added_line_keeps_the_tree(self):
+        """Every unpushed commit is scanned: added lines, file names and messages, merge diffs included."""
+        line = "token = %s\n" % self.TOKEN
+        trees = {}
+
+        def tree(label):
+            trees[label] = self.agent("s-" + label, "local")
+            return trees[label]
+
+        self.commit(tree("line"), "f.txt", "base\n" + line)
+        self.commit(tree("plusplus"), "f.txt", "base\n++ " + line)
+        self.commit(tree("binary"), "blob.bin", "\x00\x01" + line)
+        self.commit(tree("name"), "server.pem")
+        self.commit(tree("message"), "m.txt", message="note " + self.TOKEN)
+        path = tree("deleted-later")
+        self.commit(path, "gone.txt", line)
+        os.remove(os.path.join(path, "gone.txt"))
+        self.commit(path, "after.txt")
+        merging, binary_merge = tree("merge"), tree("merge-binary")  # both cut before main moves
+        self.commit(self.repo, "main-moved.txt")
+        require(run_vcs(self.repo, "push", "-q", "origin", "main").returncode == 0, "push of main failed")
+        merged = run_vcs(merging, *IDENT, "merge", "-q", "--no-ff", "--no-commit", "main")
+        require(merged.returncode == 0, "merge failed: " + merged.stderr)
+        self.commit(merging, "resolved.txt", line)  # in neither parent: only the merge's own diff holds it
+        require(run_vcs(merging, "rev-parse", "-q", "--verify", "HEAD^2").returncode == 0, "not a merge commit")
+        merged = run_vcs(binary_merge, *IDENT, "merge", "-q", "--no-ff", "--no-commit", "main")
+        require(merged.returncode == 0, "merge failed: " + merged.stderr)
+        self.commit(binary_merge, "resolved.bin", "\x00\x01" + line)
+        require(run_vcs(binary_merge, "rev-parse", "-q", "--verify", "HEAD^2").returncode == 0,
+                "not a merge commit")
+        control = self.unpushed_control()
+        out = self.run_sweep(5)
+        for label, path in trees.items():
+            with self.subTest(secret=label):
+                self.assertKept(path, out)
+        self.assertOnlyControlArchived(control, out)
+
+    def test_secret_only_in_the_base_file_does_not_keep_the_tree(self):
+        line = "token = %s\n" % self.TOKEN
+        self.commit(self.repo, "kept-context.txt", line + "b\n")
+        self.commit(self.repo, "removed.txt", line)
+        require(run_vcs(self.repo, "push", "-q", "origin", "main").returncode == 0, "push of main failed")
+        tree = self.agent("base", "local")
+        self.commit(tree, "kept-context.txt", line + "c\n")  # the token is a context line
+        self.commit(tree, "removed.txt", "clean\n")  # the token is a removed line
+        sha = self.head(tree)
+        out = self.run_sweep(5)
+        self.assertArchived(tree, sha, out)
+
+    def test_commit_after_the_archive_keeps_the_tree(self):
+        tree = self.agent("late", "local")
+        first = self.head(tree)
+        self.bare_hook(self.repo, "post-receive", "wt-late",
+                       "unset $(git rev-parse --local-env-vars); git -C '%s' -c user.name=late "
+                       "-c user.email=late@example.invalid commit -q --allow-empty -m late" % tree)
+        out = self.run_sweep(5)
+        self.assertEqual(self.archive_sha(self.repo, "wt-late"), first, "HEAD was not archived. Report: "
+                         + self.lines_about(out, "agent-late"))
+        self.assertNotEqual(self.head(tree), first, "the hook made no commit")
+        self.assertKept(tree, out)
+
+    def test_token_as_a_file_name_keeps_the_tree(self):
+        tree = self.agent("tn", "local")
+        self.commit(tree, self.TOKEN + ".txt", message="add a file")  # the token is in the name only
+        control = self.unpushed_control()
+        out = self.run_sweep(5)
+        self.assertKept(tree, out)
+        self.assertOnlyControlArchived(control, out)
+
+    def test_archive_push_sends_no_annotated_tag(self):
+        require(run_vcs(self.repo, "config", "push.followTags", "true").returncode == 0, "config failed")
+        tree = self.agent("tag", "local")
+        sha = self.head(tree)
+        tagged = run_vcs(tree, *IDENT, "tag", "-a", "v-local", "-m", "local only")
+        require(tagged.returncode == 0, "annotated tag failed: " + tagged.stderr)
+        out = self.run_sweep(5)
+        self.assertArchived(tree, sha, out)
+        self.assertEqual(run_vcs(self.bare(self.repo), "tag", "--list").stdout.split(), [],
+                         "the archive push sent a tag")
+
+    def test_branch_moved_after_the_archive_is_not_deleted(self):
+        tree = self.agent("mv", "local")
+        sha = self.head(tree)
+        made = run_vcs(self.repo, *IDENT, "commit-tree", sha + "^{tree}", "-p", sha, "-m", "moved")
+        require(made.returncode == 0, "commit-tree failed: " + made.stderr)
+        later, real = made.stdout.strip(), sweep.remove_worktree
+
+        def remove_then_move(root, path, decision):
+            real(root, path, decision)
+            if _norm_path(path) == _norm_path(tree):  # the tree is gone and its branch not yet deleted
+                require(run_vcs(root, "update-ref", "refs/heads/wt-mv", later).returncode == 0, "move failed")
+
+        with mock.patch.object(sweep, "remove_worktree", remove_then_move):
+            out = self.run_sweep(5)
+        self.assertEqual(self.archive_sha(self.repo, "wt-mv"), sha, "not archived. Report: "
+                         + self.lines_about(out, "agent-mv"))
+        self.assertFalse(os.path.isdir(tree), "the tree was kept, so the branch delete was never reached")
+        self.assertEqual(run_vcs(self.repo, "rev-parse", "-q", "--verify", "refs/heads/wt-mv").stdout.strip(),
+                         later, "the branch moved after the archive and was deleted")
+
+    def test_taken_archive_name_gets_a_suffix(self):
+        """Taken by a commit HEAD does not contain: someone else's work."""
+        tree = self.agent("t", "local")
+        sha = self.head(tree)
+        made = run_vcs(self.repo, *IDENT, "commit-tree", "main^{tree}", "-p", "main", "-m", "other")
+        require(made.returncode == 0, "commit-tree failed: " + made.stderr)
+        other = made.stdout.strip()
+        taken = run_vcs(self.repo, "push", "-q", "origin", other + ":refs/heads/archive/wt-t")
+        require(taken.returncode == 0, "could not take archive/wt-t: " + taken.stderr)
+        out = self.run_sweep(5)
+        self.assertArchived(tree, sha, out, "wt-t-1")
+        self.assertEqual(self.archive_sha(self.repo, "wt-t"), other, "the taken ref moved")
+
+    def test_older_archive_of_the_same_work_is_moved_forward(self):
+        tree = self.agent("ff", "local")
+        pushed = run_vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/archive/wt-ff")
+        require(pushed.returncode == 0, "push of the older archive failed: " + pushed.stderr)
+        self.commit(tree, "later.txt")
+        sha = self.head(tree)
+        out = self.run_sweep(5)
+        self.assertArchived(tree, sha, out)
+        self.assertEqual(self.archive_refs(self.repo), ["wt-ff"], "a second ref was made for the same work")
+
+    # ---- (m) dirty AND unpushed: one archive saves the commits and the files (owner, 15:11 CST Dec 23 2026)
+
+    def dirty_agent(self, name, path=None, detach=False):
+        """An unpushed agent tree that also holds an edit to a committed file and an untracked file."""
+        path = self.agent(name, "local", path=path, detach=detach)
+        write(os.path.join(path, name + ".txt"), "edited, not committed\n")
+        write(os.path.join(path, "scratch.txt"), "new, not added\n")
+        require(run_vcs(path, "status", "--porcelain").stdout.strip(), "%s is not dirty" % path)
+        return path
+
+    def assertArchivedDirty(self, path, sha, out, committed, name=None):
+        """Origin's archive/<NAME> is one commit on SHA that holds the edit to COMMITTED.txt and the untracked
+        file, and the tree and branch are gone."""
+        name = name or self.branch_of[path]
+        why = self.lines_about(out, os.path.basename(path))
+        self.assertIsNotNone(self.archive_sha(self.repo, name), "origin has no archive/%s. Report: %s" % (name, why))
+        ref = "refs/heads/archive/" + name
+        self.assertEqual(run_vcs(self.bare(self.repo), "rev-parse", ref + "^").stdout.strip(), sha,
+                         "archive/%s does not sit on the tree's unpushed HEAD" % name)
+        for rel, text in ((committed + ".txt", "edited, not committed\n"), ("scratch.txt", "new, not added\n")):
+            self.assertEqual(run_vcs(self.bare(self.repo), "show", "%s:%s" % (ref, rel)).stdout, text,
+                             "archive/%s does not hold the dirty %s" % (name, rel))
+        self.assertRemoved(path, out)
+
+    def dirty_control(self):
+        """A dirty tree with an unpushed commit: the run that keeps a subject must archive this one."""
+        path = self.dirty_agent("ctl")
+        return path, self.head(path)
+
+    def test_dirty_unpushed_tree_is_archived_then_removed(self):
+        tree = self.dirty_agent("dirty")
+        sha = self.head(tree)
+        out = self.run_sweep(5)
+        self.assertArchivedDirty(tree, sha, out, "dirty")
+
+    def test_detached_dirty_unpushed_tree_is_archived_then_removed(self):
+        tree = self.dirty_agent("det", detach=True)
+        sha = self.head(tree)
+        out = self.run_sweep(5)
+        self.assertArchivedDirty(tree, sha, out, "det", "agent-det")
+
+    def test_unpushed_tree_with_only_build_output_dirty_archives_its_commits(self):
+        """No dirty file needs an archive, but the commits do: with no push they go with the branch."""
+        tree = self.agent("bo", "local")
+        sha = self.head(tree)
+        write(os.path.join(tree, "DerivedData", "Build", "app.o"), "build output\n")
+        require("DerivedData/" in run_vcs(tree, "status", "--porcelain").stdout, "the build output is ignored")
+        out = self.run_sweep(5)
+        self.assertEqual(self.archive_sha(self.repo, "wt-bo"), sha, "origin's archive/wt-bo is not the unpushed "
+                         "HEAD. Report: " + self.lines_about(out, "agent-bo"))
+        self.assertRemoved(tree, out)
+
+    def test_failed_push_keeps_the_dirty_unpushed_tree(self):
+        tree = self.dirty_agent("dp")
+        sha = self.head(tree)
+        log = os.path.join(self.base, "push-tried")
+        self.bare_hook(self.repo, "pre-receive", "wt-dp", "echo tried >> '%s'; exit 1" % log)
+        out = self.run_sweep(5)
+        self.assertTrue(os.path.isfile(log), "no archive push was tried. Report: " + self.lines_about(out, "agent-dp"))
+        self.assertKept(tree, out)
+        self.assertEqual(self.head(tree), sha, "the unpushed commit moved")
+        self.assertTrue(os.path.isfile(os.path.join(tree, "scratch.txt")), "a dirty file was lost")
+        self.assertEqual(self.archive_refs(self.repo), [])
+
+    def test_what_keeps_a_dirty_unpushed_tree(self):
+        locked, secret = self.dirty_agent("lk"), self.dirty_agent("tk")
+        require(run_vcs(self.repo, "worktree", "lock", "--reason", "held by a person", locked).returncode == 0,
+                "lock failed")
+        made = run_vcs(secret, *IDENT, "commit", "-q", "--allow-empty", "-m", "note " + self.TOKEN)
+        require(made.returncode == 0, "commit failed: " + made.stderr)
+        outside = self.dirty_agent("out", path=os.path.join(self.base, "agent-out"))
+        onorigin = self.agent("o", "local")  # origin holds its branch at an older commit
+        pushed = run_vcs(onorigin, "push", "-q", "origin", "HEAD:refs/heads/wt-o")
+        require(pushed.returncode == 0, "push of wt-o failed: " + pushed.stderr)
+        self.commit(onorigin, "later.txt")
+        write(os.path.join(onorigin, "scratch.txt"), "new, not added\n")
+        control = self.dirty_control()
+        out = self.run_sweep(25)  # past both idle floors, so idle keeps none of them
+        for cause, tree in (("locked", locked), ("secret in an unpushed commit", secret),
+                            ("outside .claude/worktrees", outside), ("branch is on origin", onorigin)):
+            with self.subTest(cause=cause):
+                self.assertKept(tree, out)
+        self.assertArchivedDirty(control[0], control[1], out, "ctl")
+        self.assertEqual(self.archive_refs(self.repo), ["wt-ctl"], "a kept tree's commits were pushed")
+
+    def test_dirty_set_that_must_not_be_pushed_keeps_the_tree_after_its_commits(self):
+        """The commits go to the archive. The dirty files do not, so the tree and its branch stay."""
+        secret, nest = self.dirty_agent("sf"), self.dirty_agent("nest")
+        write(os.path.join(secret, "server.pem"), "not a real key\n")
+        make_repo(os.path.join(nest, "vendor", "lib"), {"x.txt": "nested\n"})
+        shas = {tree: self.head(tree) for tree in (secret, nest)}
+        control = self.dirty_control()
+        out = self.run_sweep(5)
+        for cause, tree in (("secret-named dirty file", secret), ("nested repository", nest)):
+            with self.subTest(cause=cause):
+                branch = self.branch_of[tree]
+                self.assertKept(tree, out)
+                self.assertEqual(self.archive_sha(self.repo, branch), shas[tree], "archive/%s is not the unpushed "
+                                 "HEAD alone. Report: %s" % (branch, self.lines_about(out, os.path.basename(tree))))
+                self.assertEqual(run_vcs(self.repo, "rev-parse", "-q", "--verify", "refs/heads/" + branch)
+                                 .stdout.strip(), shas[tree], "the branch of a kept tree was cut")
+        self.assertArchivedDirty(control[0], control[1], out, "ctl")
+
+    def test_commit_after_the_dirty_archive_keeps_the_detached_tree(self):
+        """The late commit leaves the files as archived, so only the read of HEAD sees it before the removal."""
+        tree = self.dirty_agent("moved", detach=True)
+        sha, real, landed = self.head(tree), sweep.archive_dirty_tree, []
+
+        def archive_then_commit(root, path, decision):
+            done = real(root, path, decision)
+            if done and _norm_path(path) == _norm_path(tree):
+                made = run_vcs(tree, *IDENT, "commit", "-q", "--allow-empty", "-m", "late")
+                require(made.returncode == 0, "commit after the archive failed: " + made.stderr)
+                landed.append(self.head(tree))
+            return done
+
+        with mock.patch.object(sweep, "archive_dirty_tree", archive_then_commit):
+            out = self.run_sweep(5)
+        self.assertTrue(landed and landed[0] != sha, "no commit landed after a dirty archive. Report: "
+                        + self.lines_about(out, "agent-moved"))
+        self.assertKept(tree, out)
+        self.assertEqual(self.head(tree), landed[0], "the late commit is no longer the tree's HEAD")
+
+    def test_dirty_unpushed_tree_waits_4h_for_an_agent_and_24h_for_another(self):
+        agent = self.dirty_agent("young")
+        other = self.dirty_agent("other", path=os.path.join(self.repo, ".claude", "worktrees", "lane-other"))
+        shas = {tree: self.head(tree) for tree in (agent, other)}
+        for flags in (("--confirm",), ("--confirm", "--attended")):
+            out = self.run_sweep(3.9, flags=flags)
+            self.assertKept(agent, out)
+            self.assertEqual(self.archive_refs(self.repo), [], "pushed before 4 hours: %r" % (flags,))
+        out = self.run_sweep(5)
+        self.assertArchivedDirty(agent, shas[agent], out, "young")
+        self.assertKept(other, out)
+        out = self.run_sweep(23, flags=("--confirm", "--attended"))
+        self.assertKept(other, out)
+        out = self.run_sweep(25)
+        self.assertArchivedDirty(other, shas[other], out, "other")
+
+    def test_no_archive_keeps_an_unpushed_tree(self):
+        marked = self.agent("na", "local")
+        self.commit(marked, ".no-archive")  # committed, so the tree stays clean
+        control = self.unpushed_control()
+        out = self.run_sweep(5)
+        self.assertKept(marked, out)
+        self.assertOnlyControlArchived(control, out)
+
+    def test_noarchive_repo_keeps_an_unpushed_tree(self):
+        tree = self.agent("nr", "local")
+        sha = self.head(tree)
+        config = os.path.join(self.repo, ".claude", "janitor.json")
+        write(config, json.dumps({"noArchive": True}))
+        out = self.run_sweep(5)
+        self.assertKept(tree, out)
+        self.assertEqual(self.archive_refs(self.repo), [])
+        os.remove(config)
+        out = self.run_sweep(5)
+        self.assertArchived(tree, sha, out)
+
+    def test_locked_live_or_busy_unpushed_tree_keeps(self):
+        locked, live, busy = (self.agent(name, "local") for name in ("locked", "live", "busy"))
+        require(run_vcs(self.repo, "worktree", "lock", "--reason", "held by a person", locked).returncode == 0,
+                "lock failed")
+        session = os.path.join(CFG, "sessions", "archive-live.json")
+        self.addCleanup(lambda: os.path.exists(session) and os.remove(session))
+        write_session("archive-live", os.getpid(), this_process_start_ms(), live)
+        control = self.unpushed_control()
+        out = self.run_sweep(5, rows={424242: busy})
+        for tree in (locked, live, busy):
+            self.assertKept(tree, out)
+        self.assertOnlyControlArchived(control, out)
+
+    def test_unpushed_tree_waits_4h_for_an_agent_and_24h_for_another(self):
+        worktrees = os.path.join(self.repo, ".claude", "worktrees")
+        agent = self.agent("young", "local")
+        other = self.agent("other", "local", path=os.path.join(worktrees, "lane-other"))
+        outside = self.agent("out", "local", path=os.path.join(self.base, "agent-out"))
+        shas = {tree: self.head(tree) for tree in (agent, other)}
+        for flags in (("--confirm",), ("--confirm", "--attended")):
+            out = self.run_sweep(3.9, flags=flags)
+            self.assertKept(agent, out)
+            self.assertEqual(self.archive_refs(self.repo), [], "pushed before 4 hours: %r" % (flags,))
+        out = self.run_sweep(5)
+        self.assertArchived(agent, shas[agent], out)
+        self.assertKept(other, out)
+        out = self.run_sweep(23, flags=("--confirm", "--attended"))
+        self.assertKept(other, out)
+        out = self.run_sweep(25)
+        self.assertArchived(other, shas[other], out)
+        self.assertKept(outside, out)
+        self.assertEqual(self.archive_refs(self.repo), ["wt-other", "wt-young"], "a tree outside was pushed")
+
+    def assertArchivesNothingThenTheFullRunDoes(self, tree, out):
+        sha = self.head(tree)
+        self.assertKept(tree, out)
+        self.assertEqual(self.archive_refs(self.repo), [], "this run pushed an archive")
+        out = self.run_sweep(5)
+        self.assertArchived(tree, sha, out)
+
+    def test_preview_archives_nothing(self):
+        tree = self.agent("pv", "local")
+        self.assertArchivesNothingThenTheFullRunDoes(tree, self.run_sweep(5, flags=()))
+
+    def test_session_end_run_archives_nothing(self):
+        tree, pushed = self.agent("se", "local"), self.agent("se-pushed")
+        out = self.run_sweep(5, flags=("--confirm", "--session-end", "--deadline-seconds", "3600"))
+        self.assertRemoved(pushed, out)  # the run judged and removed: it was not past its deadline
+        self.assertArchivesNothingThenTheFullRunDoes(tree, out)
+
+    def test_fast_run_archives_nothing(self):
+        tree = self.agent("fa", "local")
+        out = self.run_sweep(5, flags=("--confirm", "--fast"))
+        self.assertArchivesNothingThenTheFullRunDoes(tree, out)
 
     # ---- (d) uncommitted or untracked
 
@@ -11109,12 +11720,12 @@ class AgentWorktreeReapTests(unittest.TestCase):
                          "the commit is gone from the repository")
         self.assertIn(sha, run_vcs(self.repo, "ls-remote", "--heads", "origin").stdout)
 
-    def test_i_keeps_a_detached_tree_on_an_unpushed_commit(self):
-        """A detached HEAD has no branch to tombstone: removing this tree loses the commit."""
-        tree, ctl = self.agent("i2", "local", detach=True), self.agent("ctl")
+    def test_detached_head_archives_under_its_folder_name(self):
+        """A detached HEAD has no branch to name its archive: the folder's name does."""
+        tree = self.agent("i2", "local", detach=True)
+        sha = self.head(tree)
         out = self.run_sweep(5)
-        self.assertKept(tree, out)
-        self.assertRemoved(ctl, out)
+        self.assertArchived(tree, sha, out, "agent-i2")
 
     # ---- (h) a failed read
 
@@ -14372,12 +14983,9 @@ DTA_SECRET_NAMES_WIDE = (("netrc", ".netrc"), ("pypirc", ".pypirc"), ("git-crede
                          ("tfstate", "terraform.tfstate"))
 
 
-@unittest.skipIf(
-    os.name == "nt",
-    "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
-    "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
-)
-class DirtyTreeArchiveTests(unittest.TestCase):
+class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
+    """The dirty-tree fixture and its asserts. It holds no case."""
+
     def setUp(self):
         self.base = tempfile.mkdtemp(prefix="dta-", dir=ROOT)  # short: Windows path length
         self.restore_log = os.path.join(self.base, "restore.log")
@@ -14449,14 +15057,6 @@ class DirtyTreeArchiveTests(unittest.TestCase):
         self.session_files.append(os.path.join(CFG, "sessions", session_id + ".json"))
         write_session(session_id, os.getpid(), this_process_start_ms(), path)
 
-    def bare_hook(self, repo, hook, branch, body):
-        """Install HOOK in REPO's bare origin. It runs BODY only for refs/heads/archive/<branch>."""
-        path = os.path.join(self.bare(repo), "hooks", hook)
-        write(path, "#!/bin/sh\nwhile read old new name; do\n"
-                    "  if [ \"$name\" = \"refs/heads/archive/%s\" ]; then\n    %s\n  fi\n"
-                    "done\nexit 0\n" % (branch, body))
-        os.chmod(path, 0o755)
-
     # ---- the run
 
     def sweep(self, roots, confirm=True):
@@ -14482,22 +15082,11 @@ class DirtyTreeArchiveTests(unittest.TestCase):
             sweep.main([*roots, *flags, "--restore-log", self.restore_log])
         return out.getvalue()
 
-    # ---- reads of the fixture's own origin (a bare repository it made)
-
-    def bare(self, repo):
-        return repo.rstrip("/\\") + "-origin.git"
+    # ---- reads of one tree (the origin reads are `_BareOriginReads`)
 
     def git_ignored(self, path, rel):
         """True when git ignores REL in PATH. A case requires it, so its file is the ignored kind it names."""
         return run_vcs(path, "check-ignore", "-q", rel).returncode == 0
-
-    def head(self, path):
-        return run_vcs(path, "rev-parse", "HEAD").stdout.strip()
-
-    def archive_sha(self, repo, branch):
-        """The sha of origin's archive/<branch>, or None when that ref is absent."""
-        got = run_vcs(self.bare(repo), "rev-parse", "-q", "--verify", "refs/heads/archive/" + branch)
-        return got.stdout.strip() if got.returncode == 0 else None
 
     def archived(self, repo, branch, path):
         """The text of PATH in origin's archive/<branch>, or None when it is not there."""
@@ -14511,12 +15100,6 @@ class DirtyTreeArchiveTests(unittest.TestCase):
     def archive_parent(self, repo, branch):
         got = run_vcs(self.bare(repo), "rev-parse", "-q", "--verify", "refs/heads/archive/%s^" % branch)
         return got.stdout.strip() if got.returncode == 0 else None
-
-    def archive_refs(self, repo):
-        """The short name of every archive/ ref origin holds, sorted: `lane-c2` for archive/lane-c2."""
-        got = run_vcs(self.bare(repo), "for-each-ref", "--format=%(refname)", "refs/heads/archive/")
-        require(got.returncode == 0, "for-each-ref in the fixture origin failed: %s" % got.stderr.strip())
-        return sorted(name.split("refs/heads/archive/", 1)[1] for name in got.stdout.split() if name)
 
     def archive_diff(self, repo, branch, tip):
         """The name-status lines between TIP and origin's archive/<branch>, or None."""
@@ -14604,6 +15187,41 @@ class DirtyTreeArchiveTests(unittest.TestCase):
         self.assertFalse(os.path.isdir(twin), "the clean twin %s survived: the sweep never reached its repository"
                          % twin)
 
+
+class DirtyTreeArchiveAnyHostTests(_DirtyTreeFixture):
+    """The dirty-tree cases that need no answer from the fake gh, so Windows runs them too."""
+
+    def test_split_push_url_keeps_the_dirty_tree(self):
+        repo = self.repo("purl")
+        keep = self.tree(repo, "purl")
+        self.dirty(keep)
+        other, url = self.push_elsewhere(repo)
+        self.git_config(repo, "remote.origin.pushurl", url)
+        out = self.sweep([repo])
+        self.expect_kept(keep, repo, "lane-purl", "split push URL")
+        self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
+        self.assertIn("push URL", self.row(out, keep) or "")
+        self.git_config(repo, "--unset", "remote.origin.pushurl")
+        self.sweep([repo])  # control: one URL, and the same tree is archived
+        self.expect_archived(keep, repo, "lane-purl", "control: one URL")
+
+    def test_remote_ref_of_a_read_stopped_on_a_hang_is_unknown(self):
+        repo = self.repo("hang")
+        ref, sha = "refs/heads/main", self.head(repo)
+        self.assertEqual(sweep._remote_ref(repo, ref), sha, "control: an answered read gives the sha")
+        stopped = (0, "%s\t%s\n" % (sha, ref), sweep._nowindow.HANG_WORDS)  # exit 0: only the stop says it
+        with mock.patch.object(sweep._nowindow, "run_until_hang", return_value=stopped) as read:
+            got = sweep._remote_ref(repo, ref)
+        self.assertTrue(read.called, "scope: the read did not go through run_until_hang")
+        self.assertIsNone(got, "a read stopped on a hang was taken as an answer")
+
+
+@unittest.skipIf(
+    os.name == "nt",
+    "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
+    "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
+)
+class DirtyTreeArchiveTests(_DirtyTreeFixture):
     # ---- the cases
 
     def test_1_dirty_private_tree_is_archived_then_removed(self):
@@ -14955,21 +15573,45 @@ class DirtyTreeArchiveTests(unittest.TestCase):
                 self.assertTrue(os.path.isdir(path), "a bad %s let the dirty tree be removed" % label)
                 self.assertEqual(self.archive_refs(repo), [], "a bad %s let a push reach origin" % label)
 
-    def test_20_a_detached_head_keeps_its_tree(self):
+    def test_detached_dirty_tree_is_archived_then_removed(self):
+        """A detached HEAD has no branch: `archive/<folder name>` holds its dirty state. The secret keeps hold."""
         repo = self.repo("c20")
-        keep = self.tree(repo, "c20")
-        detached = run_vcs(keep, "checkout", "-q", "--detach")
-        require(detached.returncode == 0, "detach of the worktree failed: %s" % detached.stderr.strip())
-        self.dirty(keep)
-        twin = self.twin(repo, "c20")
-        control = self.tree(repo, "c20-ctl")
-        self.dirty(control)
+        tree, secret = self.tree(repo, "c20"), self.tree(repo, "c20-secret")
+        for path in (tree, secret):
+            detached = run_vcs(path, "checkout", "-q", "--detach")
+            require(detached.returncode == 0, "detach of the worktree failed: %s" % detached.stderr.strip())
+        self.dirty(tree)
+        write(os.path.join(secret, "server.pem"), "value\n")
+        tip = self.head(tree)
         self.sweep([repo])
-        self.assertTwinRemoved(twin)
-        self.assertTrue(os.path.isdir(keep), "a detached-HEAD tree was removed")
-        self.expect_archived(control, repo, "lane-c20-ctl", "control: dirty private tree on a branch")
-        self.assertEqual(self.archive_refs(repo), ["lane-c20-ctl"],
-                         "a detached-HEAD tree reached origin, or an archive was named for no branch")
+        self.assertTrue(os.path.isdir(secret), "a detached tree with a secret-named file was removed")
+        self.expect_archived(tree, repo, "wt-c20", "detached dirty tree")
+        self.assertEqual(self.archived(repo, "wt-c20", "new.txt"), "uncommitted\n")
+        self.assertEqual(self.archive_parent(repo, "wt-c20"), tip)
+        self.assertEqual(self.archive_refs(repo), ["wt-c20"], "a secret-named file reached origin")
+
+    def test_detached_dirty_tree_scans_its_unpushed_merge_before_the_push(self):
+        """An unpushed merge commit holds no patch of its own to `git cherry`, so the tree reads as merged and
+        reaches the dirty archive, whose push carries HEAD."""
+        repo = self.repo("c31")
+        clean, secret = self.tree(repo, "c31"), self.tree(repo, "c31-secret")
+        write(os.path.join(repo, "main-moved.txt"), "moved\n")
+        run_vcs(repo, "add", "-A")
+        require(run_vcs(repo, *IDENT, "commit", "-q", "-m", "moved").returncode == 0, "commit failed")
+        require(run_vcs(repo, "push", "-q", "origin", "main").returncode == 0, "push of main failed")
+        for path, text in ((clean, "resolved\n"), (secret, "token = ghp_" + "Ab3" * 12 + "\n")):
+            require(run_vcs(path, "checkout", "-q", "--detach").returncode == 0, "detach failed")
+            merged = run_vcs(path, *IDENT, "merge", "-q", "--no-ff", "--no-commit", "main")
+            require(merged.returncode == 0, "merge failed: " + merged.stderr)
+            write(os.path.join(path, "resolved.txt"), text)
+            run_vcs(path, "add", "-A")
+            require(run_vcs(path, *IDENT, "commit", "-q", "-m", "merge").returncode == 0, "commit failed")
+            require(run_vcs(path, "rev-parse", "-q", "--verify", "HEAD^2").returncode == 0, "not a merge commit")
+            self.dirty(path)
+        out = self.sweep([repo])
+        self.assertEqual(self.archive_refs(repo), ["wt-c31"], "a token in an unpushed merge reached origin, or "
+                         "the control was not archived. Report: " + out)
+        self.assertTrue(os.path.isdir(secret), "the tree with the token was removed")
 
     def test_21a_staged_blob_survives_when_the_worktree_is_back_at_head(self):
         repo = self.repo("c21a")
@@ -15607,5 +16249,18 @@ class DerivedDataReapTests(unittest.TestCase):
                             "removing a folder with a link inside it removed the link's target: %s" % target)
 
 
+class SweepShardTests(unittest.TestCase):
+    """SWEEP_SHARD=<i>/<n> is read by this file's entry point, so each of the two Windows CI jobs runs half. testing/shards.py holds the split."""
+
+    def test_a_bad_shard_value_stops_the_file_and_names_the_variable(self):
+        # Named failure: the entry point ignores SWEEP_SHARD, so both CI jobs run every test and the split saves nothing.
+        # The child names a test that does not exist, so a file that ignores the variable runs no test and starts no further child.
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), "-k", "no_test_has_this_name"],
+                           env={**os.environ, "SWEEP_SHARD": "2/1"}, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0, "SWEEP_SHARD=2/1 exited 0: " + r.stderr[-400:])
+        self.assertIn("SWEEP_SHARD", r.stderr, "the shard error does not name SWEEP_SHARD")
+        self.assertNotIn("Ran ", r.stderr, "SWEEP_SHARD=2/1 ran tests")
+
+
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    unittest.main(testLoader=shard_loader("SWEEP_SHARD"), verbosity=2)

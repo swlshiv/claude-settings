@@ -4,8 +4,8 @@
 
    Routes: POST /send writes one mail file through the GitHub Contents API, GET / serves the page (page.html of
    PAGE_URL, under a nonce policy), GET /form serves a bare send form, and GET
-   /state and GET /status read the store (the view and status files, and the open mail). GET /mail?addr=&id= says whether
-   one mail is open, taken or gone. POST /undo {addr, id} deletes
+   /state and GET /status read the store (the view and status files, and the open mail). GET /design?addr=&item=&design=
+   reads one mockup of one item. GET /mail?addr=&id= says whether one mail is open, taken or gone. POST /undo {addr, id} deletes
    one open mail the page wrote: its first line says it is from page/<label>, for any label. env: DEVICE_KEY_HASHES
    (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined page addresses), STORE_REPOS (comma-joined
    `addr=owner/repo@branch`, where the view and status files live), MAILBOX_REPO, APP_ID, INSTALLATION_ID,
@@ -344,7 +344,7 @@ async function undo(request, env, deps) {
   }
 }
 
-/* ---------- GET /state, GET /status and GET /mail ---------- */
+/* ---------- GET /state, GET /status, GET /mail and GET /design ---------- */
 
 class ReadFailed extends Error {}
 
@@ -363,14 +363,20 @@ async function readRaw(env, deps, repo, path, ref, what) {
   return res.text();
 }
 
-/* The store file waiting/<kind>.json for one address, on the repo and branch that STORE_REPOS maps it to. The text is
-   returned as it stands and is never parsed here. A missing mapping or a failed read rejects. */
-async function readStoreFile(kind, addr, env, deps) {
+// The repo and branch that STORE_REPOS maps an address to. A missing mapping throws.
+function storeTarget(addr, env) {
   const entry = (env.STORE_REPOS || "").split(",").map((e) => e.trim()).find((e) => e.startsWith(`${addr}=`));
   const target = entry ? entry.slice(addr.length + 1) : "";
   const at = target.indexOf("@");
   if (at < 1 || at === target.length - 1) throw new ReadFailed(`no store repo is set for ${addr}`);
-  return readRaw(env, deps, target.slice(0, at), `waiting/${kind}.json`, target.slice(at + 1), `${kind} file`);
+  return { repo: target.slice(0, at), branch: target.slice(at + 1) };
+}
+
+/* The store file waiting/<kind>.json for one address. The text is returned as it stands and is never parsed here. A
+   missing mapping or a failed read rejects. */
+async function readStoreFile(kind, addr, env, deps) {
+  const { repo, branch } = storeTarget(addr, env);
+  return readRaw(env, deps, repo, `waiting/${kind}.json`, branch, `${kind} file`);
 }
 
 /* One GraphQL call: the files directly under mail/<addr>/ with their text, and the author of the last commit that
@@ -447,10 +453,58 @@ const etagMatches = (header, etag) =>
   (header || "").split(",").some((t) => t.trim() === "*" || t.trim().replace(/^W\//, "") === etag);
 
 /* A read route's reply: the bytes as they are, with an ETag, or a 304 with no body when If-None-Match holds it. */
-function bytesReply(request, text, etag) {
-  const headers = { etag, "cache-control": "no-store", "x-content-type-options": "nosniff" };
+function bytesReply(request, text, etag, type = "application/json", cache = "no-store") {
+  const headers = { etag, "cache-control": cache, "x-content-type-options": "nosniff" };
   if (etagMatches(request.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers });
-  return new Response(text, { status: 200, headers: { ...headers, "content-type": "application/json" } });
+  return new Response(text, { status: 200, headers: { ...headers, "content-type": type } });
+}
+
+// A dep's text. The async wrapper turns a dep that throws before it returns a promise into a rejection too.
+async function readText(dep, addr) {
+  const text = await dep(addr);
+  if (typeof text !== "string") throw new ReadFailed("not text");
+  return text;
+}
+
+/* A mockup's path in the store repo: relative, ending .html, each segment a plain name (safeId refuses an empty one,
+   `.` and `..`). */
+const isMockupPath = (file) => typeof file === "string" && file.endsWith(".html") && file.split("/").every(safeId);
+
+/* The {file, commit} of one design of one item of the view, or a string that says why there is none. The view holds
+   items by doc id, and an item holds its designs as a list, each named by its `slug`. */
+function findDesign(view, item, design) {
+  const items = view?.items;
+  if (!items || !Object.hasOwn(items, item)) return "no such item";
+  const designs = items[item]?.designs;
+  const entry = Array.isArray(designs) ? designs.find((d) => d?.slug === design) : undefined;
+  if (!entry) return "no such design on the item";
+  const { file, commit } = entry;
+  if (!isMockupPath(file)) return "the design names no readable .html file";
+  if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit)) return "the design names no commit";
+  return { file, commit };
+}
+
+/* GET /design's part after the key and address checks: the mockup's source as plain text, so it never opens as a page
+   on the origin that holds the device key. The request names ids only, never a path. A file at a fixed commit never
+   changes, so a matching ETag needs no file read. */
+async function designRoute(addr, request, env, deps) {
+  const query = new URL(request.url).searchParams;
+  const [item, design] = [query.get("item") ?? "", query.get("design") ?? ""];
+  if (!DOC_ID.test(item) || !DOC_ID.test(design)) return reply({ error: "bad item or design id" }, 404);
+  try {
+    const found = findDesign(JSON.parse(await readText(deps.readView, addr)), item, design);
+    if (typeof found === "string") return reply({ error: found }, 404);
+    const { file, commit } = found;
+    const etag = `"${await sha256hex(`${commit}\n${file}`)}"`;
+    // isMockupPath allows only characters that a URL path takes as they are.
+    const text = etagMatches(request.headers.get("if-none-match"), etag)
+      ? null
+      : await readRaw(env, deps, storeTarget(addr, env).repo, file, commit, "design file");
+    return bytesReply(request, text, etag, "text/plain; charset=utf-8", "private, no-cache");
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    return reply({ error: "design read failed" }, 502);
+  }
 }
 
 /* The device key first, then the address, then any read. */
@@ -458,6 +512,7 @@ async function readRoute(kind, request, env, deps) {
   if (!(await authorize(request, env.DEVICE_KEY_HASHES))) return reply({ error: "unauthorized" }, 401);
   const addr = new URL(request.url).searchParams.get("addr");
   if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
+  if (kind === "design") return designRoute(addr, request, env, deps);
   if (kind === "mail") {
     const id = new URL(request.url).searchParams.get("id");
     if (!safeId(id)) return reply({ error: "bad id" }, 400);
@@ -470,16 +525,10 @@ async function readRoute(kind, request, env, deps) {
     }
     return bytesReply(request, body, `"${await sha256hex(body)}"`);
   }
-  // The async wrapper turns a dep that throws before it returns a promise into a rejection too.
-  const readText = async (dep) => {
-    const text = await dep(addr);
-    if (typeof text !== "string") throw new ReadFailed("not text");
-    return text;
-  };
   if (kind === "status") {
     let status;
     try {
-      status = await readText(deps.readStatus);
+      status = await readText(deps.readStatus, addr);
     } catch (err) {
       if (err instanceof ConfigError) return reply({ error: err.message }, 500);
       return reply({ error: "status read failed" }, 502);
@@ -490,7 +539,7 @@ async function readRoute(kind, request, env, deps) {
   // reads leaves the answer in the reply. Reads started together could miss it in both.
   const [mail] = await Promise.allSettled([readMail(env, deps, addr)]);
   if (mail.status === "rejected" && mail.reason instanceof ConfigError) return reply({ error: mail.reason.message }, 500);
-  const [view] = await Promise.allSettled([readText(deps.readView)]);
+  const [view] = await Promise.allSettled([readText(deps.readView, addr)]);
   const failed = [];
   if (view.status === "rejected") failed.push("view read failed");
   if (mail.status === "rejected") failed.push(mailReadFailed(mail.reason));
@@ -809,7 +858,7 @@ export async function route(request, env, deps = {}) {
   if (path === "/form") return request.method === "GET" ? formPage(env) : reply({ error: "method not allowed" }, 405);
   if (path === "/send") return request.method === "POST" ? send(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/undo") return request.method === "POST" ? undo(request, env, d) : reply({ error: "method not allowed" }, 405);
-  if (path === "/state" || path === "/status" || path === "/mail") {
+  if (path === "/state" || path === "/status" || path === "/mail" || path === "/design") {
     return request.method === "GET" ? readRoute(path.slice(1), request, env, d) : reply({ error: "method not allowed" }, 405);
   }
   return reply({ error: "not found" }, 404);
