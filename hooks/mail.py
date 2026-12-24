@@ -556,7 +556,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     """Block until `addrs` has an open message that no waiter has named, print one line for each new message
     (the first WAKE_MAX_NAMED, then one count line), and return the exit code:
     0 new mail. 2 not started: MAILBOX_REPO unset, no address, a live waiter holds the lock, the lock cannot be taken, or the
-    baseline stayed unreadable for BASELINE_RETRY_SECONDS (bin/mail also exits 2 for a bad --interval or --max-seconds).
+    baseline read that began after BASELINE_RETRY_SECONDS of tries still failed (bin/mail also exits 2 for a bad --interval or --max-seconds).
     3 ended at max_seconds with no mail, or the lock was deleted, or the parent died. One waiter per address, held by a
     lock file in the cache. `run_git` replaces git for every git call.
     The seen file, written only here and under that lock, holds per address the open ids already named or taken as a
@@ -603,8 +603,10 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     try:
         # The baseline: what is open now never wakes a poll. An empty store has no ref, so nothing is open.
         # A failed read is retried for BASELINE_RETRY_SECONDS: a waiter with no baseline would call every open message new.
+        # Only a read that began after the window gives up: the hang stop ends a silent read well past it.
         give_up = clock() + BASELINE_RETRY_SECONDS
         while True:
+            began = clock()
             try:
                 tip = remote_tip(env, run_git, bound=None)
                 opened = []
@@ -613,7 +615,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                     opened = open_messages(env, tip, addrs, run_git, grep_bound=None, log_bound=None)
                 break
             except MailError as error:
-                if clock() >= give_up:
+                if began >= give_up:
                     print("mail wait: not started: %s" % error)
                     return 2
             sleep(interval)
