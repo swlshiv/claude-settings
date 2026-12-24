@@ -1,8 +1,13 @@
 # Messaging pull requests
 
+Refuter: refuter claude-opus-5-6, 2026-12-23, revise
+The named rows are fixed. Verdicts against main are checked in part (run a108df1e02a19f035).
+
 Every pull request in swlshiv/claude-settings that touches session messaging, so each one stays referenceable. Messaging covers the git mailbox, the `mail wait` doorbell, SendMessage and send_message guards, the roster and session ids, read receipts, relays, and page and CI wakes (concept `messaging`).
 
-No refuter has read the 2026-12-23 update. The 2026-12-17 refuter review, which said revise, covered the version before it.
+The refuter read the list at 9d12a5c8640 and said revise. The 2026-12-17 refuter review covered an earlier version.
+
+Date columns, one meaning each: a verdict table's Date is the PR's creation date (UTC). The Merged table's Merged column is the merge date (UTC). The Status tables' Merged and Closed columns give the time in CST.
 
 Built 2026-12-06 by the messaging lane. Updated 2026-12-17 and 2026-12-23. The tables below keep their 2026-12-06 verdicts, except where a row names a later verdict and its reason. States come from the GitHub REST API, read 2026-12-23 at 17:01 CST. Candidates came from git history on main for the messaging files, a title and branch sweep of all PRs, and file lists for each unmerged one. Each unmerged PR was read against main a8fe8d5ff1 to 2312e1b6c2 and given one verdict:
 
@@ -84,7 +89,6 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 | #2875 | 2026-11-19 | One wake for a CI alarm on a push to main | ci-alarm comments on the merged PR, no issue (R53); carried by #2920. Revival #4611 closed unmerged 2026-12-17, dropped (see Status) |
 | #2890 | 2026-11-15 | Cloud-to-cloud messages go through the mailbox (mailbox-all-messages) | Cloud to cloud by mail send; ruling mailbox-replaces-send-message; step mailbox-all-messages, n23. Now carried by #4607 (group 1, HOLD; see Status) |
 | #2920 | 2026-11-19 | CI alarm: every cap end on main wakes the batch runner | A cap-end run wakes the batch runner, no issue (R53); round 3 PASS; cherry-pick. Revival #4611 closed unmerged 2026-12-17, dropped (see Status) |
-| #2955 | 2026-11-19 | Each waiting-page item names who wakes (page-wakes-and-relays, item 2) | R18 point 2: item wakes list names who to wake; step page-wakes-and-relays |
 | #3040 | 2026-11-19 | Debts from the relay-grant-words review (step page-wakes-and-relays, item 5) | Two debts from #3038's review; rides with #3038. The rule is on main through #5151 (2026-12-20 13:26 CST). Whether these two debts are on main is unmeasured. |
 | #3100 | 2026-11-19 | session-messages: line 6 says the true status now | Fix the session-messages.md status line; step session-messages-status-line |
 | #3137 | 2026-11-19 | mail status: a sender reads whether its message was taken | mail status &lt;id> read receipt; ruling mail-read-receipt; step mail-read-receipt, n23. Now carried by #4607 (group 1, HOLD; see Status) |
@@ -96,14 +100,10 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 
 | PR | Date | Title | Verdict reason |
 |---|---|---|---|
-| #1784 | 2026-11-19 | Match the page writer label by its id, so the export check fires for the real writer | Pick-guard compares the raw writer label; moot if #4438 lands |
-| #2047 | 2026-11-12 | Read the page writer from the waiting page's own meta | Read the page writer only from the waiting page's meta; moot if #4438 lands |
-| #2055 | 2026-11-15 | Take the export check's page writer only from the exported page | export_check takes the writer only from the waiting page; moot if #4438 lands |
-| #2827 | 2026-11-19 | The writer's wake runs the open-asks end check on a fresh asks save (step open-asks-listed-at-wake, wiring) | --asks wiring into the writer's wake; step open-asks-listed-at-wake; pair #3578 closed 2026-12-21 (see Status); moot if #4438 lands. Its verdict is open: see Input Needed |
+| #2827 | 2026-11-19 | The writer's wake runs the open-asks end check on a fresh asks save (step open-asks-listed-at-wake, wiring) | Verdict open: no owner ruling on record. The page writer now comes from the triage lease (#4256 and #4408, merged on main), so this wiring may be moot. Closed unmerged (2026-11-19, REST). |
 | #2927 | 2026-11-19 | Artifact guards 5/5: read Mac artifact calls in the feedback guard and page note | local_time.py page_note also reads Mac db_get of answers; step artifact-guard-matcher-names (artifact-specific) |
 | #2953 | 2026-11-19 | Only the page writer watches the waiting page (page-wakes-and-relays, item 1) | R18 point 1: only the page writer watches; step page-wakes-and-relays (artifact-specific) |
 | #2965 | 2026-11-15 | Page-form rule applies in every repo's page writer session (step page-feedback-to-template) | Page-form rule in any repo; step page-feedback-to-template; moot if #4438 lands |
-| #3205 | 2026-11-15 | The waiting page draws an item's `wakes` (stacked on #2955; page-wakes-and-relays, item 2) | R18 point 2 on page.html: draw an item's wakes list; needs #2955 (artifact-specific) |
 
 ## Revive: off-area
 
@@ -114,7 +114,6 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 | #1589 | 2026-11-12 | Gloss record ids in decisions and name each linked debt | Off-area: gloss sweep of record-id cites; step records-gloss-link-sweep |
 | #1705 | 2026-11-12 | Model-name report guard skips code spans and reads each agent's served model | Off-area: mask code spans in the Done model-name check |
 | #1751 | 2026-11-13 | Review records carry a tool-only stamp; a PASS record needs lane-lint | Off-area: tool-only Stamp on review records; step review-record-provenance |
-| #1908 | 2026-11-09 | A reviewer spawn names its pull request, so each round's record can post | Off-area: guard review-needs-pr; step record-after-each-round |
 | #1919 | 2026-11-12 | Model-name report guard reads a full model id in Done as its short name | Off-area: read a full model id in Done as its short name; step report-guard-role-default-model |
 | #2031 | 2026-11-12 | A task-notification wake starts a spawn window only after a landed turn | Off-area: the Unstarted-check window admits a task-notification; re-cut with #2010 |
 | #2050 | 2026-11-12 | A ruling cite with its time passes the narration check's date pattern | Off-area: DatedText exempts an owner time cite; cherry-pick |
@@ -175,6 +174,10 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 | #4974 | 2026-12-17 | Port the stamp-form and bare agent id send guards onto main | Carried to main by #5122 (its body lists it). |
 | #4978 | 2026-12-17 | Port the verdict-claim send guard onto main | Carried to main by #5122 (its body lists it). |
 | #4982 | 2026-12-17 | Port the pick-cite send guard onto main | Carried to main by #5122 (its body lists it). |
+| #4602 | 2026-12-10 | Waiting page: calmer overview strip, a comment is not a sent answer, two Undos, Copy keeps typed text | Landed through #4847 (merged 2026-12-20). The rule is on main: skills/waiting-page/tests/page.test.mjs lines 4922 to 4935. Its last comment: wrapped into #4847 (owner, 21:52 CST Dec 13). |
+| #4685 | 2026-12-12 | Waiting page: calmer strip, receipt row, quiet chip, a comment is not a sent answer | Landed through #4847 (merged 2026-12-20). The rule is on main: skills/waiting-page/tests/page.test.mjs lines 4922 to 4935. Replaced by #4776, which was wrapped into #4847. |
+| #4776 | 2026-12-13 | Waiting page: calmer strip, replies strip, floating Ask, and a comment is not a sent answer | Landed through #4847 (merged 2026-12-20). The rule is on main: skills/waiting-page/tests/page.test.mjs lines 4922 to 4935. Its last comment: wrapped into #4847 (owner, 21:52 CST Dec 13). |
+| #4471 | 2026-12-07 | Mail: one message builder, and a host-less page address for the page writer | Landed through #4484 (merged 2026-12-08). The page writer adds its address with mail wait --also (bin/mail on main). Its message builder is on main too (hooks/mail.py, build_message). |
 
 ## Drop
 
@@ -289,30 +292,37 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 | #3635 | 2026-11-19 | Red cases for the role-limit guard on send_message | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): test-only cases for a guard never built |
 | #4130 | 2026-12-07 | Ready pass: read the clash first and hold a per-machine lock | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): replaced by commit e00a7877c5 (clash-first half); lock half dropped; tagged replaced and closed |
 | #4442 | 2026-12-06 | List every messaging pull request with a verdict | Replaced, not on main: this list is on messaging-pr-list, and #5584 (the draft that adds it to main) is open. |
-| #4471 | 2026-12-07 | Mail: one message builder, and a host-less page address for the page writer | Partly on main. The message builder is on main (hooks/mail.py, build_message). The host-less page address for the page writer is not on main: missing. |
 | #4517 | 2026-12-08 | Put the mail check bounds and the local_time hook timeout in the fixed-limits table | On main: hooks/limits.json has the mail-fetch-seconds and mail-grep-seconds rows (#4541, merged). |
 | #4600 | 2026-12-10 | Messaging group 5: notification-markup Stop check and repeated-heading merge (revives #2280, #3218) | On main: the repeated-heading merge is in hooks/feedback_guard.py (a heading repeated with the same stamp and quote is one message). The notification-markup rule is lint/report_guard.py, rule no-self-written-notification (#5122 carries #4960). |
-| #4602 | 2026-12-10 | Waiting page: calmer overview strip, a comment is not a sent answer, two Undos, Copy keeps typed text | Partly on main. skills/waiting-page/page.html has the Undo and typed-note paths. The rule that a comment is not a sent answer is not on main: missing. Two Undos and Copy keeps typed text: not checked. |
 | #4613 | 2026-12-11 | A send that forecasts a check's verdict needs its run or a cite, on SendMessage and mail send (revives #1673) | On main: hooks/guard_send_verdict.py holds the verdict-claim rule (#4978, carried by #5122). |
-| #4684 | 2026-12-12 | Plan: lane-message scope check (step route-reads-lane-scopes) | Missing: the plan docs/plans/lane-message-scope-check.md and step route-reads-lane-scopes are not on main. |
-| #4685 | 2026-12-12 | Waiting page: calmer strip, receipt row, quiet chip, a comment is not a sent answer | Partly on main. The receipt card is on main (skills/waiting-page/page.html, the Receipt comment). The rule that a comment is not a sent answer is not on main: missing. Quiet chip: not checked. |
-| #4776 | 2026-12-13 | Waiting page: calmer strip, replies strip, floating Ask, and a comment is not a sent answer | Partly on main. The replies strip (#5316) and the floating Ask (page.html, the Ask button floats above the bar) are on main. The rule that a comment is not a sent answer is not on main: missing. |
 | #5227 | 2026-12-21 | One shared UTF-8 stream helper for every tool, with a check | On main: bin/mail imports utf8_streams, the one home (hooks/utf8_streams.py), from #5336. |
-| #5592 | 2026-12-24 | Note: chat view page review nits | Closed without merge at 2026-12-24 00:15 UTC (REST). Missing: docs/notes/chat-view-page-nits.md is not on main. Its slice, #5579, merged to main (see Merged). |
+| #2955 | 2026-11-19 | Each waiting-page item names who wakes (page-wakes-and-relays, item 2) | Drop: superseded by the owner ruling of 17:36 CST Dec 6 (docs/decisions/questions-go-to-owner.md, line 34, on main). Its close note of 2026-12-11 says so. |
+| #3205 | 2026-11-15 | The waiting page draws an item's `wakes` (stacked on #2955; page-wakes-and-relays, item 2) | Drop: closed by triage under the owner's stale-drafts rulings (R45 part 2). It needed #2955, which is dropped. |
+| #1908 | 2026-11-09 | A reviewer spawn names its pull request, so each round's record can post | Drop: replaced by #2364, which also closed unmerged (2026-11-12, REST). #2364 has no close note; its last comment is a review record. |
+| #1784 | 2026-11-19 | Match the page writer label by its id, so the export check fires for the real writer | Drop: its replacement #3197 is dropped. The triage lease decides the page writer (#4256 and #4408, merged on main). Closed unmerged; its last comment is a review record. |
+| #2047 | 2026-11-12 | Read the page writer from the waiting page's own meta | Drop: the page writer comes from the triage lease (#4256 and #4408, merged on main). Closed unmerged; its last comment is a review record. |
+| #2055 | 2026-11-15 | Take the export check's page writer only from the exported page | Drop: closed by triage under the owner's stale-drafts rulings (R45 part 2). The page writer comes from the triage lease (#4256 and #4408, merged on main). |
+| #4684 | 2026-12-12 | Plan: lane-message scope check (step route-reads-lane-scopes) | Dropped: closed by its lane because another lane had the work (owner, 2026-12-13: another lane is already working this out). The plan is on branch claude/route-lane-scopes-050314, not on main. docs/plans/coordinator-role.md line 27 on main still lists route-reads-lane-scopes as open: stale. |
+| #5580 | 2026-12-23 | Record the working cloud ready mark and the cloud CI wake | Replaced by #5588 (open draft). #5588 covers the ready mark, the CI wake and the closed debt, and holds this pull request's note. |
+| #4444 | 2026-12-06 | Hold an idle lane while its merge is inside the CI wake watch window | Owner ruled on 2026-12-06 16:34 CST (relayed) that the idle-lane time hold is not built. The code stays on archive/idle-lanes-hold-window. |
+| #5480 | 2026-12-23 | Let the phone page send picks, asks, read marks, Undo and Withdraw | Replaced by #5502 (merged 2026-12-23 14:39 UTC, same change). Closed unmerged. |
+| #3197 | 2026-11-13 | Page writer label matched as a whole id token (replaces #1784) | Drop: replaced by #4256 and #4408 (the triage lease decides the page writer, both merged on main). Closed under owner ruling own-1070-a (page item 1070, 20:14 CST Dec 7). |
 
 ## Merged
 
-Swept to 2026-12-06, plus #4949 (added 2026-12-17) and the rows dated 2026-12-23. On 2026-12-23, PRs #4432 to #4949 and every later PR were swept by title and changed file names (REST). That sweep left out CI-wake, page-only and roster-only PRs, so this table may still miss some. Dates in this table are UTC. Owner, 2026-12-23 16:05 CST: the read-only half of the chat view is granted. #5579 merged to main under that grant (merge commit 98244440cc4).
+Swept to 2026-12-06, plus #4949 (added 2026-12-17) and the rows dated 2026-12-23. On 2026-12-23, PRs #4432 to #4949 and every later PR were swept by title and changed file names (REST). That sweep left out PRs that touch only the page, and CI-wake PRs that touch no messaging path, so this table may still miss some. Dates in this table are UTC. Owner, 2026-12-23 16:05 CST: the read-only half of the chat view is granted. #5579 merged to main under that grant (merge commit 98244440cc4).
 
 | PR | Merged | Title | Area |
 |---|---|---|---|
 | #5579 | 2026-12-24 | Read-only chat view of the git mailbox on the page Worker (slice a) | chat-view |
+| #5575 | 2026-12-24 | A session can answer the session that messaged it | roster |
 | #5535 | 2026-12-23 | The hosted page stops showing a pick as sent once its mail is gone | receipt |
 | #5511 | 2026-12-23 | Phone Worker: GET /mail says whether a sent mail is open, taken or gone | receipt |
 | #5502 | 2026-12-23 | Let the phone page send picks, asks, read marks, Undo and Withdraw | waiting-page |
 | #5472 | 2026-12-23 | Cite the git mailbox facts in the chat view section | chat-view |
 | #5420 | 2026-12-23 | intercom: pick recipients and send from the pane | intercom |
 | #5413 | 2026-12-23 | Take kind undo at the Worker's POST /send | mailbox |
+| #5402 | 2026-12-23 | Wake the session when the merge queue drops a PR | ci-wake |
 | #5348 | 2026-12-22 | Add the phone Worker's undo route | mailbox |
 | #5343 | 2026-12-22 | Let the Worker send route write an ask | mailbox |
 | #5336 | 2026-12-22 | One shared UTF-8 stream helper for every tool, with a check | mailbox |
@@ -333,6 +343,7 @@ Swept to 2026-12-06, plus #4949 (added 2026-12-17) and the rows dated 2026-12-23
 | #5149 | 2026-12-20 | The guard refuses a header time typed by hand | sendmessage-guard |
 | #5122 | 2026-12-20 | Messaging super PR: send guards, notification markup check and debts (merges ten PRs) | sendmessage-guard |
 | #5151 | 2026-12-20 | Relay grants carry the owner's exact words; one send guard checks them (port of #4619) | relay |
+| #5098 | 2026-12-20 | Wake sessions on every finished CI run | ci-wake |
 | #5077 | 2026-12-20 | The clock fills the time marks in send calls | sendmessage-guard |
 | #5017 | 2026-12-20 | Count a relayed override only when its quote equals one whole owner record | relay |
 | #5064 | 2026-12-19 | session-board: /intercom groups sessions by repo and takes a to filter | intercom |
@@ -341,6 +352,7 @@ Swept to 2026-12-06, plus #4949 (added 2026-12-17) and the rows dated 2026-12-23
 | #4904 | 2026-12-17 | File a debt: start_session and SendMessage briefs skip the prior-work check | sendmessage-guard |
 | #4878 | 2026-12-23 | Record the debt: a mail waiter outlives an app restart on Windows | mailbox |
 | #4754 | 2026-12-13 | Notes from the roster-from-leases lane | roster |
+| #4694 | 2026-12-12 | Merge-queue wake: the watch wakes the session on a queue result (step merge-queue-one-day-trial-for-ev) | ci-wake |
 | #4654 | 2026-12-14 | A relayed (quoted) owner question reaches the page writer in the same turn | relay |
 | #4643 | 2026-12-13 | Roster derived from the hat leases | roster |
 | #4640 | 2026-12-12 | Feedback inbox Stop check: a page answer clears a queued page send | waiting-page |
@@ -356,6 +368,7 @@ Swept to 2026-12-06, plus #4949 (added 2026-12-17) and the rows dated 2026-12-23
 | #4526 | 2026-12-11 | A queued send clears on the target's reply or a fired check-in plus one escalation | sendmessage-guard |
 | #4508 | 2026-12-08 | Mail check: 10 s bounds, skip the failing Windows credential helper, 60 s hook timeout | mailbox |
 | #4495 | 2026-12-07 | Waiting page: tell the home step's lane of an answer, and record the send | waiting-page |
+| #4484 | 2026-12-08 | Mail: one message builder, and mail wait --also for the page writer's address | mailbox |
 | #4484 | 2026-12-08 | Mail: one message builder, and mail wait --also for the page writer's address | mailbox |
 | #4450 | 2026-12-10 | One remedy line names every send tool in the feedback guard's three refusals | sendmessage-guard |
 | #4431 | 2026-12-06 | File three notes on the CI wake merge watch review | notes |
@@ -543,6 +556,6 @@ Open draft PRs, read from the GitHub REST API on 2026-12-23. Dates are the creat
 | PR | Date | Title | Verdict reason |
 |---|---|---|---|
 | #5082 | 2026-12-19 | HOLD: git mailbox core: mail status and the cloud route by mail send (do not ready or enqueue) | Hold. See Status. |
-| #5575 | 2026-12-23 | A session can answer the session that messaged it | No verdict yet. Its files are the roster and the merge guard. |
-| #5580 | 2026-12-23 | Record the working cloud ready mark and the cloud CI wake | No verdict yet. Its files are the CI wait decision and a debt. |
+| #5592 | 2026-12-24 | Note: chat view page review nits | Open draft (reopened 19:02 CST). Its note is not on main. Its slice, #5579, merged to main. No verdict yet. |
+| #5588 | 2026-12-23 | The records say what is proven about cloud sessions | No verdict yet. Carries #5580's ready mark, CI wake and closed debt. |
 
