@@ -826,13 +826,13 @@ class CloudQueueHost(unittest.TestCase):
                            "delete": (0, '{"enabled":false,"removed_from_merge_queue":true}'), **script})
         info = merge.Host.info(dict(tm.REST.pull(7, self.PROVEN, "feat", "main", state="open"), body=OWN_SESSION_LINK))
         out = io.StringIO()
+        bare = tempfile.mkdtemp(dir=run_folder())  # no role file and no checkout, so the session has no merge record and no lease is read
         with self.cloud_host() as host, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
-                unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE_SESSION_ID": ROLE_SESSION}), \
-                unittest.mock.patch.object(merge, "read_merge_record", lambda *a, **k: None):
+                unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE_SESSION_ID": ROLE_SESSION, "CLAUDE_CONFIG_DIR": bare}):
             if not cloud:
                 os.environ.pop("CLAUDE_CODE_REMOTE")  # cloud_host's patch of the environment restores it
             try:
-                end = "out" if merge.take_out(7, host, self.lock, info, ROLE_SESSION) == 0 else "nonzero"
+                end = "out" if merge.take_out(7, host, self.lock, info, ROLE_SESSION, repo_dir=bare) == 0 else "nonzero"
             except merge.UnknownStop as e:
                 end = "unknown"
                 print(e)
