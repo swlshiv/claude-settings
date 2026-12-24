@@ -361,6 +361,10 @@ any, bumps them is set per repo.
     Only a printed test clears `no-rule`. The check has no "needs no test" answer. Find the cause:
 
     - A test reads the path and `select` cannot see it. Teach `select` that link.
+    - A test runs a script with no file extension, and that script imports the path. `select` must read
+      such a script as code, by its first line. When a changed code file has no test, a queue run that picks
+      by changed file runs every test. A test that only globs or lists the
+      file's folder is not its test.
     - Every test reads it, such as a config file. Print every test. The line then shows as `shared`.
     - No test covers it. A test-author extends or writes one, or you record the gap.
     - Never print an unrelated test to clear the line.
