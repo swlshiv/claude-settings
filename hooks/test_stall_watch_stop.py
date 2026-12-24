@@ -3969,22 +3969,14 @@ def unresolved_log_is_named_as_not_watched():
 
 def reads_only_the_transcript(records, remote=True, silent=False):
     """The problems with the CI check's cost on a transcript of records: it blocks (or, with silent, prints nothing),
-    starts no process but the one PR state read of a block (pr_state, which answers open here; none when silent),
-    opens no network, writes no file, and reads no file but the transcript. Scope first: the
+    starts no process, opens no network, writes no file, and reads no file but the transcript. Scope first: the
     transcript was opened, and the check ran, so the calls counted below come from the check. remote as in ci_run (a
     cloud session by default)."""
     folder = new_dir()
     path = transcript(records, folder=folder)
-    spies, reads = [], []
-
-    def still_open(repo, number, *rest):
-        reads.append(str(number))
-        return "open"
-
-    rc, out, stats, opens = stop_in_process(path, spies, patch={"pr_state": still_open}, remote=remote)
-    want = [] if silent else [CI_PR]
-    problems = expect(reads == want, f"the PR state was read {reads!r}, want {want!r}")
-    problems += expect(any(os.path.basename(p) == "session.jsonl" for p in opens),
+    spies = []
+    rc, out, stats, opens = stop_in_process(path, spies, remote=remote)
+    problems = expect(any(os.path.basename(p) == "session.jsonl" for p in opens),
                       f"scope: stop() did not open the session transcript: opens {opens}")
     problems += expect(rc == 0, f"exit {rc}, want 0")
     if silent:
@@ -4001,8 +3993,8 @@ def reads_only_the_transcript(records, remote=True, silent=False):
 
 @case
 def CI48_check_reads_only_the_transcript():
-    """CI48. cost: the CI check starts no process but one PR state read, opens no network and writes no file, and it
-    reads no file but the transcript. Scope first: the transcript was opened, and the check blocked, so the calls counted below
+    """CI48. cost: the CI check starts no process, opens no network and writes no file, and it reads no file but
+    the transcript. Scope first: the transcript was opened, and the check blocked, so the calls counted below
     come from the check"""
     return reads_only_the_transcript([prompt("merge when green"), ready()])
 
@@ -5584,7 +5576,7 @@ def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
     the PR's state once (pr_state, injected here): merged closes the wait, so no block prints and the check-in gets the
     cancel line. Control: a desktop wait with no check-in reads the PR state once, and with the PR open its one block is
     the Auto-fix ask (autofix_ask_problems), run as a desktop session (remote False). Second control: an uncovered block, a
-    cloud ready wait with no check-in, reads the PR state once, and with the PR open prints its block"""
+    cloud ready wait with no check-in, prints its block and reads the PR state not at all"""
     recs, call_id = cron_set(RET_A)
     reads = []
 
@@ -5614,8 +5606,8 @@ def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
 
     _, uncovered_out, _, _ = stop_in_process(transcript([ready()]), patch={"pr_state": open_pr}, remote=True)
     problems += expect('"block"' in uncovered_out, f"a cloud ready wait with no check-in printed no block: {uncovered_out[:200]!r}")
-    return problems + expect(uncovered_reads == [CI_PR],
-                             f"the PR state was read {uncovered_reads!r} for an uncovered wait, want one read of PR {CI_PR}")
+    return problems + expect(uncovered_reads == [],
+                             f"an uncovered block read the PR state {uncovered_reads!r}, want no read")
 
 
 @case
@@ -5728,17 +5720,16 @@ def CI139_errored_set_monitor_of_this_pr_still_asks_for_auto_fix():
 def CI140_pr_closed_by_hand_prints_no_cancel_line():
     """CI140. the PR was closed by hand, so no close is in the transcript, and pr_state reads it closed. The owner's
     rule is that a close prints no line (merge only), so the Stop prints nothing: no block and no cancel line.
-    A closed PR with no check-in prints nothing too, on one read. Control: with that PR open its block prints"""
+    Control: a closed PR with no check-in starts no read, and its block prints"""
     recs, _ = cron_set(RET_A)
     reads = []
     _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("closed", reads)}, remote=True)
     problems = expect(out.strip() == "", f"a PR closed by hand printed output, want none: {out[:200]!r}")
-    bare_out, bare_reads = stop_reading([ready()], "closed")
-    problems += expect(bare_out.strip() == "", f"a closed PR with no check-in printed, want none: {bare_out[:200]!r}")
-    problems += expect(bare_reads == [CI_PR], f"no check-in: the PR state was read {bare_reads!r}, want one read")
-    open_out, open_reads = stop_reading([ready()], "open")
-    problems += ["control, open with no check-in: " + p for p in block_problems(open_out, pr=CI_PR)]
-    return problems + expect(open_reads == [CI_PR], f"control: the PR state was read {open_reads!r}, want one read")
+    bare_reads = []
+    _, bare_out, _, _ = stop_in_process(transcript([ready()]),
+                                        patch={"pr_state": state_reader("closed", bare_reads)}, remote=True)
+    problems += ["control, no check-in: " + p for p in block_problems(bare_out, pr=CI_PR)]
+    return problems + expect(bare_reads == [], f"a wait with no check-in read the PR state: {bare_reads!r}")
 
 
 @case
@@ -6138,8 +6129,8 @@ def CI177_quoted_heredoc_and_comment_text_is_no_call_for_the_opener_or_the_read(
 
 @case
 def CI178_opened_pr_running_read_costs_the_transcript_alone():
-    """CI178. cost: a running read of a PR this session opened blocks on the transcript and one PR state read, with the
-    same measure as CI48: no other process, no network, no write, and no file read but the transcript"""
+    """CI178. cost: a running read of a PR this session opened blocks on the transcript alone, with the same measure as
+    CI48: no process, no network, no write, and no file read but the transcript"""
     return reads_only_the_transcript([prompt("open the PR and read its checks")]
                                      + opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending"))
 
@@ -6384,8 +6375,8 @@ def CI199_desktop_push_of_the_pr_branch_blocks_and_names_auto_fix_first():
 
 @case
 def CI200_push_anchored_wait_costs_the_transcript_alone():
-    """CI200. cost: the block for a push of a draft PR's branch reads the transcript and one PR state, measured as CI48
-    and CI178 measure their blocks: no other process, no network, no write, and no file read but the transcript. A push-path check
+    """CI200. cost: the block for a push of a draft PR's branch reads the transcript alone, measured as CI48 and CI178
+    measure their blocks: no process, no network, no write, and no file read but the transcript. A push-path check
     that asks git or gh would fail this one and pass CI178"""
     return reads_only_the_transcript([prompt("push the lane branch")]
                                      + opened("gh", head=OWN_HEAD, check_in=False)
@@ -7945,54 +7936,6 @@ def CI263_state_read_of_a_hung_gh_ends_and_keeps_the_ask():
     problems += expect(not os.path.exists(os.path.join(bindir, "gh.end")), "the hung gh ran to its end: nothing stopped it")
     problems += watched_out_problems(out, CI_PR)
     return problems + stop_under_hook_timeout(elapsed)
-
-
-def unchecked_waits():
-    """(label, records, remote) of each numbered wait with no check-in that blocks: a cloud ready wait, and a local ready
-    wait whose watcher cover a CI red line ended."""
-    return (("cloud ready wait", [ready()], True), ("local wait after a red line", [ready(), prompt(RED)], False))
-
-
-@case
-def CI264_wait_with_no_checkin_on_a_pr_merged_or_closed_prints_no_block():
-    """CI264 state-read. debt stall-uncovered-wait-merged-pr: a PR merged or closed outside its own call ends a wait that
-    has no check-in too, on one read. A Stop that reads two PRs (a parked wait with a check-in, and the open draft wait
-    with none) reads each once"""
-    problems = []
-    for (label, records, remote), state in itertools.product(unchecked_waits(), ("merged", "closed")):
-        reads = []
-        out = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, reads)}, remote=remote)[1]
-        problems += expect(out.strip() == "", f"{label}, PR {state}: the Stop printed, want nothing: {out[:200]!r}")
-        problems += expect(reads == [CI_PR], f"{label}, PR {state}: the Stop read {reads!r}, want one read of PR {CI_PR}")
-    create = opened("gh", number=CI_CREATED_PR, head="feat-made", check_in=False)
-    records = [prompt("merge when green"), ready()] + cron_set(RET_A)[0] + [prompt("open the next one")] + create
-    out, reads = stop_reading(records, "merged")
-    problems += expect('"decision"' not in out, f"two PRs, both merged: a block printed: {out[:200]!r}")
-    return problems + expect(sorted(reads) == sorted([CI_PR, CI_CREATED_PR]),
-                             f"two PRs: the Stop read {reads!r}, want one read of each of {CI_PR} and {CI_CREATED_PR}")
-
-
-@case
-def CI265_wait_with_no_checkin_on_an_open_or_unreadable_pr_blocks():
-    """CI265 state-read. Control for CI264: the same waits block when the PR reads open, and when the read fails, with at
-    most one read"""
-    problems = []
-    failures = (("gh missing", OSError("no gh")), ("timeout", subprocess.TimeoutExpired("gh", 2)),
-                ("unreadable answer", ValueError("gh api answered neither open nor closed")))
-    for label, records, remote in unchecked_waits():
-        for state, error in (("open", None),) + failures:
-            reads = []
-
-            def read(repo, number, *rest, error=error, reads=reads):
-                reads.append(str(number))
-                if error is not None:
-                    raise error
-                return "open"
-
-            out = stop_in_process(transcript(records), patch={"pr_state": read}, remote=remote)[1]
-            problems += ["%s, %s: " % (label, state) + p for p in block_problems(out)]
-            problems += expect(len(reads) <= 1, f"{label}, {state}: the Stop read {reads!r}, want at most one read")
-    return problems
 
 
 @case
