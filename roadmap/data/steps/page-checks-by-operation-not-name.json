@@ -1,0 +1,12 @@
+{
+ "id": "page-checks-by-operation-not-name",
+ "title": "Checks judge what a tool does, not its exact name",
+ "status": "doing",
+ "phase": "now",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T16:48:46-06:00",
+ "why": "Owner, 16:47 CST Dec 24: tool names keep changing across cloud, Mac, Windows and apps; he asked for a shared helper instead of hard-coded names.",
+ "note": "A design lane (plan, then refuter) runs. Build after #5757 lands (same files). The cloud publish gap (step page-publish-unchecked-in-cloud) is the same kind.",
+ "source": "owner, triage chat, 16:47 CST Dec 24"
+}
