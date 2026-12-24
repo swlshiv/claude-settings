@@ -1,0 +1,12 @@
+{
+  "id": "joyous-page-facts",
+  "title": "Confirm or remove four facts on the Joyous site",
+  "status": "doing",
+  "repo": "swlshiv/joyous",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T06:04:40-06:00",
+  "why": "The pages state four facts that the confirmed facts list does not hold, and the new test on branch confirmed-facts-test stays red until the list holds them or the pages drop them.",
+  "note": "Asked on the waiting page. The compliance lane local_c98bb4e3 applies the answer.",
+  "source": "Message from local_c98bb4e3, 06:03 CST Dec 24."
+}
