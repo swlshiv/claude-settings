@@ -965,6 +965,7 @@ class BusyTestFileTest(CompileCpuCase):
         self.switch("-b", "batch-probe")
         self.assert_waits("a batch- branch", self.red_run())
 
+    @unittest.skipIf(os.name == "nt", "a shebang stub does not start by its path on Windows")
     def test_control_a_red_run_under_the_limit_runs(self):
         proc, ran, _ = self.run_in(self.red_run(), QUIET_LOAD)
         self.assertTrue(ran, "the red run did not run: %s" % proc.stderr.strip())
