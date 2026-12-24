@@ -1,1 +1,1 @@
-- gh-verb-hidden-forms: `gh pr -- comment 5` and `gh pr --json x comment 5` still hide the verb, and a literal `-h` token disables gh_write_of. Pre-existing, out of #2462's scope. Related: note gh-body-h-hides-write.
+- gh-verb-hidden-forms: `gh pr -- merge 5` and `gh pr --json x merge 5` hide the verb from the rules that read a `gh pr` verb, and a literal `-h` token anywhere in a `gh api` create hides it from rule `gh-write-cloud`. Pre-existing, out of #2462's scope.

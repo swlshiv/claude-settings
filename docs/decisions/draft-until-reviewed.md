@@ -4,7 +4,7 @@
 
 Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft. Owner rulings of 2026-12-12 set what a draft runs (see the scope bullet below). Lane PRs open as drafts and stay drafts until the lane's last review. Then the lane marks its own PR ready after its review, and again after any return to draft (ruling Q2, below).
 
-Lane practice, not an owner ruling: a lane may open its lane PR as a draft on its first push, so every other session can read its changed files from GitHub. It uses `gh pr create --draft` on a computer, or the GitHub MCP tool with `draft: true` in the cloud.
+Lane practice, not an owner ruling: a lane may open its lane PR as a draft on its first push, so every other session can read its changed files from GitHub. It uses `gh pr create --draft` on a computer, and in the cloud the GitHub MCP tool with `draft: true` or a `gh api` draft create (decision `gh-write-cloud`).
 
 Owner, 18:49 CST Dec 13 2026: "approved", to one run per PR, and "merge queue imo is not going away, this has been solid, it's gonna stand". This session's reading of that approval, not the owner's words: while the base has a merge queue, the draft run counts once it has passed, and the run that marking the PR ready starts then repeats none of its checks. Otherwise that ready run runs the checks. A base with no queue gets no pass from a draft run.
 
