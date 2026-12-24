@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 697c880c81af021a5ca14991f74866edf49d065b
+Built from commit 9f1679391def9335f3ec4c88048a83842c0076ec
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -942,7 +942,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `windows-lane-lint-cannot-pass` | On Windows, a lane lint cannot PASS today, and it does not finish faster than the PR run (35 to 39 min). | [`docs/debts/windows-lane-lint-cannot-pass.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-lane-lint-cannot-pass.md) |
 | `windows-main-run-flakes` | Two main push runs went red on Windows only, and each blocked the next batch until a rerun went green. | [`docs/debts/windows-main-run-flakes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-main-run-flakes.md) |
 | `windows-merge-dead-pid-trees` | On Windows the merge tool can keep a dead run's merge checkout. | [`docs/debts/windows-merge-dead-pid-trees.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-merge-dead-pid-trees.md) |
-| `windows-merge-suites-one-job` | In a narrowed merge queue run, the Windows merge suites that are not sharded run on one job, `Windows: merge tool git half (1 of 10)`, one after another. | [`docs/debts/windows-merge-suites-one-job.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-merge-suites-one-job.md) |
 | `windows-slice-marks-incomplete` | On a ready pull request, the guard and merge slices run only the marked Windows tests. | [`docs/debts/windows-slice-marks-incomplete.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-slice-marks-incomplete.md) |
 | `windows-stop-kills-silent-suite` | Measured 2026-12-22 17:56 CST on Windows 11, main 326d6402e8: `python3 -m unittest hooks.test_mutate_shared.GuardTimeoutTests.test_a_stop_during_a_silent_suite_kills_its_group_and_returns` fails with "request_stop let the silent suite run to its end: its group was not killed". | [`docs/debts/windows-stop-kills-silent-suite.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-stop-kills-silent-suite.md) |
 | `windows-test-temp-symlink` | `RunFolderExit.test_symlinks_to_an_outside_folder_are_not_followed` in `lint/test_test_temp.py` fails on Windows 11 with a mode assertion. | [`docs/debts/windows-test-temp-symlink.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-test-temp-symlink.md) |
@@ -967,6 +966,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `local-session-reach` | Plan: reach between local and cloud sessions | [`docs/plans/local-session-reach.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/local-session-reach.md) |
 | `merge-queue-trial-day` | Runbook: the merge queue | [`docs/plans/merge-queue-trial-day.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/merge-queue-trial-day.md) |
 | `merge-tool-finishes` | Plan: the merge tool finishes its ready and review steps | [`docs/plans/merge-tool-finishes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/merge-tool-finishes.md) |
+| `messaging-prs` | Messaging pull requests | [`docs/plans/messaging-prs.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/messaging-prs.md) |
 | `o10-session-questions-page` | Plan: a page per session for questions waiting on the owner | [`docs/plans/o10-session-questions-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/o10-session-questions-page.md) |
 | `pointer-system` | Plan: the pointer system | [`docs/plans/pointer-system.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/pointer-system.md) |
 | `r42-part2-design` | R42 part 2: per-lane merges, test after merge, stable branch | [`docs/plans/r42-part2-design.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/r42-part2-design.md) |
