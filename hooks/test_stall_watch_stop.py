@@ -366,6 +366,20 @@ runpy.run_path(mod, run_name="__main__")
 """
 
 
+def no_gh_folder():
+    """A folder holding a gh that fails at once. It goes on PATH behind a case's own stubs, so a Stop's PR state read
+    reads unknown and never reaches the real gh, which has no total time limit to end a stall."""
+    folder = os.path.join(SCRATCH, "no-gh")
+    os.makedirs(folder, exist_ok=True)
+    for name, text in (("gh", "#!/bin/sh\nexit 1\n"), ("gh.cmd", "@exit /b 1\r\n")):
+        stub = os.path.join(folder, name)
+        if not os.path.exists(stub):
+            with open(stub, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            os.chmod(stub, 0o755)
+    return folder
+
+
 def run_stop(transcript_path, base=None, stop_hook_active=False, quiet=None, stdin=None, nt=False,
              module=None, now=None, path_first=None, long=None, remote=None, window=None):
     """Run the Stop mode the way the Stop hook does. Return (rc, stdout, stderr). module, when
@@ -381,8 +395,8 @@ def run_stop(transcript_path, base=None, stop_hook_active=False, quiet=None, std
     env = {k: v for k, v in os.environ.items() if not k.startswith("STALL_WATCH_")}
     if module is not None:
         env.pop("PYTHONPATH", None)  # a copy must not import its siblings from another checkout
-    if path_first is not None:
-        env["PATH"] = path_first + os.pathsep + env.get("PATH", "")
+    env.pop("GH_REPO", None)
+    env["PATH"] = os.pathsep.join(([path_first] if path_first else []) + [no_gh_folder(), env.get("PATH", "")])
     if remote is not None:
         if remote:
             env[REMOTE_ENV] = "true"
@@ -1597,7 +1611,8 @@ def stop_in_process(transcript_path, spies=None, patch=None, remote=None):
         return real_os_open(path, flags, *args, **kwargs)
 
     seams = [k for k in os.environ if k.startswith("STALL_WATCH_")] + ["STALL_WATCH_NOW"]  # every seam, as run_stop strips them
-    saved = {k: os.environ.get(k) for k in seams + [REMOTE_ENV]}
+    saved = {k: os.environ.get(k) for k in seams + [REMOTE_ENV, "PATH", "GH_REPO"]}
+    no_gh = no_gh_folder()  # made before the spies, which refuse a write
     payload = {"session_id": "test-stall-watch-stop", "hook_event_name": "Stop", "cwd": SCRATCH,
                "transcript_path": transcript_path, "stop_hook_active": False}
     old_stdin = sys.stdin
@@ -1606,6 +1621,8 @@ def stop_in_process(transcript_path, spies=None, patch=None, remote=None):
         for k in seams:
             os.environ.pop(k, None)
         os.environ["STALL_WATCH_NOW"] = str(NOW)
+        os.environ.pop("GH_REPO", None)
+        os.environ["PATH"] = no_gh + os.pathsep + os.environ.get("PATH", "")
         if remote is not None:
             if remote:
                 os.environ[REMOTE_ENV] = "true"
@@ -7739,15 +7756,28 @@ def gh_by_folder(answers, folder_repos, log):
     reply = {"open": "open ", "merged": "closed 2026-12-20T00:00:00Z", "closed": "closed "}
     home = {os.path.realpath(k): v for k, v in folder_repos.items()}
 
-    def run(argv, **kwargs):
+    def answer(argv, cwd):
+        """The stdout of the state read argv, or None for any other call."""
         m = next((m for m in (re.match(r"repos/(.+)/pulls/(\d+)$", str(a)) for a in argv) if m), None)
         if not m:
-            return real.run(argv, **kwargs)
-        repo, number, cwd = m.group(1), m.group(2), kwargs.get("cwd")
+            return None
+        repo, number = m.group(1), m.group(2)
         if repo == "{owner}/{repo}":
             repo = home.get(os.path.realpath(cwd)) if cwd else None
         log.append((repo, number, cwd))
-        return types.SimpleNamespace(returncode=0, stdout=reply[answers[repo, number]], stderr="")
+        return reply[answers[repo, number]]
+
+    def run(argv, **kwargs):
+        out = answer(argv, kwargs.get("cwd"))
+        if out is None:
+            return real.run(argv, **kwargs)
+        return types.SimpleNamespace(returncode=0, stdout=out, stderr="")
+
+    def run_until_hang(args, hang=None, cwd=None, env=None, stdin=None, stderr=None):
+        out = answer(args, cwd)
+        if out is None:
+            return real.run_until_hang(args, hang, cwd, env, stdin, stderr)
+        return 0, out, False
 
     class Seam:  # the real module with run replaced, so a call the Stop makes for another read still works
         def __getattr__(self, name):
@@ -7755,6 +7785,7 @@ def gh_by_folder(answers, folder_repos, log):
 
     seam = Seam()
     seam.run = run
+    seam.run_until_hang = run_until_hang
     return seam
 
 
@@ -7871,6 +7902,59 @@ def CI253_state_read_names_the_repo_of_the_asked_pr_not_the_stops_folder():
     problems += expect(folder_b not in [cwd for _, _, cwd in log],
                        f"control, a real subshell's cd: the Stop read in the subshell's folder: {log!r}")
     return problems
+
+
+def slow_gh(body):
+    """(folder for path_first, call log) of a stand-in gh whose body runs after it logs its own call. Posix only, as sh is."""
+    if os.name != "posix" or not shutil.which("sh"):
+        raise Skip("needs sh for the gh stub, which this host lacks")
+    bindir = new_dir()
+    log = os.path.join(bindir, "calls.log")
+    stub_tool(bindir, "gh", body, log)
+    return bindir, log
+
+
+@case
+def CI262_state_read_that_answers_after_two_seconds_still_counts():
+    """CI262 state-read. the PR state read stops only on a hang (decision hang-stop), never on a total time: a gh that is
+    alive and answers closed after 3 s ends the Auto-fix ask, and the Stop prints nothing. The delay is real, since the
+    limit under test is wall time on a real child, and 3 s is above the old 2 s bound and far below the silence window.
+    Control: a gh that answers open keeps the ask"""
+    wait = desktop_wait(*cron_set(RET_A)[0])
+    bindir, log = slow_gh("echo 'open '")
+    problems, out = ci_run(wait, path_first=bindir)
+    problems += ["control, gh answers open: " + p for p in watched_out_problems(out, CI_PR)]
+    problems += expect(stub_calls(log) == ["gh"], f"control: the gh stand-in ran {stub_calls(log)!r}, want one call")
+    bindir, log = slow_gh("sleep 3\necho 'closed '")
+    run_problems, out = ci_run(wait, path_first=bindir)
+    problems += run_problems
+    problems += expect(stub_calls(log) == ["gh"], f"the gh stand-in ran {stub_calls(log)!r}, want one call")
+    return problems + expect(out.strip() == "", f"gh answered closed after 3 s and the Stop still printed: {out[:200]!r}")
+
+
+@case
+def CI263_state_read_of_a_hung_gh_ends_and_keeps_the_ask():
+    """CI263 state-read. a gh that prints nothing and burns no CPU past the silence window (cut to 1 s) is stopped: the
+    state is unknown, never closed, so the ask stays"""
+    bindir, log = slow_gh('sleep 15 && echo finished >> "$0.end" && echo "closed "')
+    start = time.monotonic()
+    rc, out, err = run_stop(transcript(desktop_wait(*cron_set(RET_A)[0])), path_first=bindir, remote=True, window=1)
+    elapsed = time.monotonic() - start
+    problems = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
+    problems += expect(stub_calls(log) == ["gh"], f"the gh stand-in ran {stub_calls(log)!r}, want one call")
+    problems += expect(not os.path.exists(os.path.join(bindir, "gh.end")), "the hung gh ran to its end: nothing stopped it")
+    problems += watched_out_problems(out, CI_PR)
+    return problems + stop_under_hook_timeout(elapsed)
+
+
+@case
+def CI266_wait_that_names_no_pr_number_blocks_and_reads_nothing():
+    """CI266 state-read. a bare `gh pr ready` with no create in the transcript names no PR number: the Stop still blocks,
+    and starts no gh read"""
+    bindir, log = slow_gh("echo 'closed '")
+    problems, out = ci_run([ready(command="gh pr ready")], path_first=bindir)
+    problems += block_problems(out, pr=None)
+    return problems + expect(stub_calls(log) == [], f"a wait with no PR number ran gh {stub_calls(log)!r}, want no call")
 
 
 if __name__ == "__main__":
