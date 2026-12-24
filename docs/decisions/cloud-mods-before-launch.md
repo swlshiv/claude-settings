@@ -36,13 +36,14 @@ No new process type: Claude Code already ran the same install, behind the first 
 
 ## Rejected
 
-- Install the plugins in `cloud-setup.sh`, before Claude Code starts. It costs no start time, but the environment snapshot keeps the copy for about two days, so mods lag main. The CLI also refused to add the `claude-code-plugins` marketplace at its pinned ref (measured Dec 24, 2026), so `frontend-design` did not install.
+- Install the plugins in `cloud-setup.sh`, before Claude Code starts. The CLI can do it, and it costs no start time. But the environment snapshot keeps the copy for about two days, so the mods would lag main.
 - `CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH=1`: the mods load at a later turn, never at the first.
 
 ## Limits
 
-- The keys work only when `settings.json` holds them as Claude Code starts. A `settings.json` that the SessionStart hook writes is too late (measured with a stand-in hook, 1 run). So an environment gets the fix when its snapshot is next built: after about two days, or at once when its setup script changes.
+- The keys work only when `settings.json` holds them as Claude Code starts. A `settings.json` that the SessionStart hook writes is too late (measured with stand-in hooks that swapped the file after 0, 5 and 12 s, 1 run each: no plugin loaded). So an environment gets the fix when its snapshot is next built: after about two days, or at once when its setup script changes.
 - An environment with no setup script gets no fix.
+- The cloud host ignores some `env` keys of `settings.json`, such as `CLAUDE_CODE_SUBAGENT_MODEL`. It does not ignore these two (1 run with the host's flags set: all six plugins loaded).
 - Without `jq`, install.sh copies `settings.json` whole and adds neither key.
 
 Kind: build

@@ -2521,8 +2521,8 @@ cloud_settings2() {
     bad "$name" "install.sh exited $rc: $out $err"
   elif [ "$wait_on" != 1 ]; then
     bad "$name" "CLAUDE_CODE_SYNC_PLUGIN_INSTALL is ${wait_on:-unreadable}, want 1"
-  elif ! [ "$bound" -gt 0 ] 2>/dev/null; then
-    bad "$name" "CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS is ${bound:-unreadable}, want a number of milliseconds above 0"
+  elif ! { [ "$bound" -gt 0 ] && [ "$bound" -le 60000 ]; } 2>/dev/null; then
+    bad "$name" "CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS is ${bound:-unreadable}, want a number of milliseconds from 1 to 60000"
   elif ! jq -e --slurpfile want "$co/settings.json" '. as $g | $want[0] as $w
          | ($w.env | to_entries | all(.value == $g.env[.key])) and $w.enabledPlugins == $g.enabledPlugins
            and $w.extraKnownMarketplaces == $g.extraKnownMarketplaces' "$got" >/dev/null 2>&1; then
