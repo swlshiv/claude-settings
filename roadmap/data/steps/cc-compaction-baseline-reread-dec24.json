@@ -1,0 +1,12 @@
+{
+ "id": "cc-compaction-baseline-reread-dec24",
+ "title": "Re-read the Claude Code build and update the compaction facts",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T00:23:29-06:00",
+ "why": "The installer in the cloud container printed that Claude Code changed 7 compaction facts since 2.1.316; that session runs 2.1.358 (cloud lane report; new values unread). Decision precompact-handoff item 12 makes this triage's job.",
+ "note": "Re-read the build, update hooks/cc_compaction_baseline.json and items 1 and 2 of the decision.",
+ "source": "Mail e4ff97e5fe6e from cloud/session_01CTP6d5NntYVq8bmFdo6BZ5, 00:22 CST Dec 24."
+}
