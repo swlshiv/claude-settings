@@ -404,21 +404,46 @@ class Design(unittest.TestCase):
 STARTER = os.path.join(os.path.dirname(HERE), "skills", "ios-apps", "scripts", "new_app.py")
 
 
+def write_starter(repo):
+    """`repo` with the tree the ios-apps starter writes."""
+    dest = os.path.join(repo.root, "app")
+    subprocess.run([sys.executable, STARTER, dest, "--name", "Tally", "--bundle-id", "dev.example.tally",
+                    "--repo-url", "https://github.com/example/tally.git"], check=True, capture_output=True)
+    for base, _, files in os.walk(dest):
+        for name in files:
+            rel = os.path.relpath(os.path.join(base, name), dest).replace(os.sep, "/")
+            with open(os.path.join(base, name), encoding="utf-8") as handle:
+                repo.write(rel, handle.read())
+    shutil.rmtree(dest)
+    return repo
+
+
+UI_PUSH = "  push:\n    branches: [main]\n"
+UI_PULL = "  pull_request:\n"
+UI_HAND = "  workflow_dispatch:\n"
+UI_CRON = "  schedule:\n    - cron: '0 6 * * 1'\n"
+UI_QUEUE = "  merge_group:\n"
+UI_LABELED = "  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review, labeled]\n"
+UI_LABEL = "contains(github.event.pull_request.labels.*.name, 'ui-tests')"
+
+
+def ui_job(name="ui", condition=None, run="make ui-test", runner="macos-26"):
+    """One job of a workflow. `condition`: its `if:` expression."""
+    gate = "    if: ${{ %s }}\n" % condition if condition else ""
+    return "  %s:\n%s    runs-on: %s\n    steps:\n      - run: %s\n" % (name, gate, runner, run)
+
+
+def ui_flow(on, *jobs, env=""):
+    """A workflow with the triggers `on` (the lines under `on:`) and `jobs`. `env`: a workflow-level UI command."""
+    head = "env:\n  UI_RUN: %s\n" % env if env else ""
+    return "name: ui\non:\n%s%sjobs:\n%s" % (on, head, "".join(jobs) or ui_job())
+
+
 class Ios(unittest.TestCase):
     """The starter's tree is the gold standard. Each case adds one drift and reads its line."""
 
     def gold(self):
-        repo = Repo(self)
-        dest = os.path.join(repo.root, "app")
-        subprocess.run([sys.executable, STARTER, dest, "--name", "Tally", "--bundle-id", "dev.example.tally",
-                        "--repo-url", "https://github.com/example/tally.git"], check=True, capture_output=True)
-        for base, _, files in os.walk(dest):
-            for name in files:
-                rel = os.path.relpath(os.path.join(base, name), dest).replace(os.sep, "/")
-                with open(os.path.join(base, name), encoding="utf-8") as handle:
-                    repo.write(rel, handle.read())
-        shutil.rmtree(dest)
-        return repo
+        return write_starter(Repo(self))
 
     def text(self, repo, rel):
         with open(os.path.join(repo.root, *rel.split("/")), encoding="utf-8") as handle:
@@ -688,6 +713,50 @@ class Ios(unittest.TestCase):
         repo = self.edit(self.gold(), ".github/workflows/ios.yml", "run: make app-build",
                          "run: xcodebuild test -project native/Tally.xcodeproj -scheme Tally")
         self.red(repo, "slow tests: gap - .github/workflows/ios.yml runs UI tests")
+
+    # Slow tests are judged job by job: a UI job is a gap when a push, a queue run or a pull request with no named label
+    # can start it. A run by hand, on a schedule or behind a label passes (session picks; a milestone run is one of these).
+    UI = ".github/workflows/ui.yml"
+    ENV_UI = "xcodebuild test -project native/Tally.xcodeproj -scheme Tally -collect-test-diagnostics never"
+
+    def ui(self, on, *jobs, env=""):
+        """The gold plus a second workflow that `ui_flow` writes."""
+        return self.gold().write(self.UI, ui_flow(on, *jobs, env=env))
+
+    def test_a_ui_job_on_a_milestone_hand_schedule_or_label_run_passes(self):
+        mac_by_hand = ui_job("mac", "github.event_name == 'workflow_dispatch'", "echo $UI_RUN")
+        for case, on, jobs, env in (
+                ("by hand", UI_HAND, (ui_job(),), ""),
+                ("on a schedule", UI_CRON, (ui_job(),), ""),
+                ("behind a named label", UI_LABELED, (ui_job(condition=UI_LABEL),), ""),
+                ("behind a named label, beside push", UI_LABELED + UI_PUSH, (ui_job(condition=UI_LABEL),), ""),
+                ("a UI job by hand beside a plain job on push", UI_PUSH + UI_HAND,
+                 (ui_job(condition="github.event_name == 'workflow_dispatch'"), ui_job("lint", run="make lint")), ""),
+                ("a workflow env command, by hand", UI_HAND, (ui_job(run="echo $UI_RUN"),), self.ENV_UI),
+                ("a workflow env command, its mac job by hand, an ubuntu job on push", UI_PUSH + UI_HAND,
+                 (mac_by_hand, ui_job("notes", run="echo notes", runner="ubuntu-latest")), self.ENV_UI)):
+            with self.subTest(case=case):
+                self.assertEqual(self.grade(self.ui(on, *jobs, env=env), "slow tests"), "pass")
+
+    def test_a_ui_job_that_a_push_queue_or_plain_pull_request_starts_is_red(self):
+        for case, on, jobs, env in (
+                ("push", UI_PUSH, (ui_job(),), ""),
+                ("merge queue", UI_QUEUE, (ui_job(),), ""),
+                ("plain pull request", UI_PULL, (ui_job(),), ""),
+                ("an if that names the queue", UI_QUEUE + UI_HAND,
+                 (ui_job(condition="github.event_name == 'merge_group'"),), ""),
+                ("an if that a ready pull request with no label meets", UI_LABELED,
+                 (ui_job(condition="!github.event.pull_request.draft || " + UI_LABEL),), ""),
+                ("an if that a draft with no label meets", UI_LABELED,
+                 (ui_job(condition="github.event.pull_request.draft || " + UI_LABEL),), ""),
+                ("an if on one listed type", UI_LABELED,
+                 (ui_job(condition="github.event.action == 'ready_for_review' || " + UI_LABEL),), ""),
+                ("another event", "  issue_comment:\n", (ui_job(),), ""),
+                ("a gated job beside a plain one", UI_PUSH + UI_HAND,
+                 (ui_job("by-hand", "github.event_name == 'workflow_dispatch'"), ui_job("each-push")), ""),
+                ("a workflow env command on a mac job on push", UI_PUSH, (ui_job(run="echo $UI_RUN"),), self.ENV_UI)):
+            with self.subTest(case=case):
+                self.red(self.ui(on, *jobs, env=env), "slow tests: gap - " + self.UI)
 
     def test_xcodebuild_test_without_the_flag_in_the_makefile_is_a_gap(self):
         for run in ("xcodebuild test -scheme X",
@@ -7264,6 +7333,21 @@ class HandRows(StrictSteps, unittest.TestCase):
             result = self.judged(parent, {"waiter-loops": reading}, repo=waiting())[1]
             self.refused(result, "waiter-loops", r"src/wait\.sh:3")
 
+    def test_a_sleep_in_a_ci_file_or_tool_script_must_be_cited(self):
+        parent = self.parent()
+        for rel in (".github/workflows/wait.yml", "scripts/wait.py", "tools/wait.py", "bin/wait", "Makefile",
+                    "native/wait.sh"):
+            with self.subTest(path=rel):
+                repo = Repo(self, origin=True).write(rel, "sleep 5\n")
+                self.refused(self.judged(parent, repo=repo)[1], "waiter-loops", re.escape(rel.lower()) + ":1")
+
+    def test_a_sleep_in_app_code_or_a_test_needs_no_cite(self):
+        parent = self.parent()
+        for rel in ("src/poll.py", "native/App/Timer.swift", "tests/wait.sh", "tools/tests/test_wait.py"):
+            with self.subTest(path=rel):
+                repo = Repo(self, origin=True).write(rel, "sleep(5)\n")
+                self.passed(self.judged(parent, repo=repo)[1], 6)
+
     def test_a_reading_of_an_older_child_is_unknown(self):
         parent = self.parent()
         repo, result = self.judged(parent)
@@ -7299,6 +7383,98 @@ class HandRows(StrictSteps, unittest.TestCase):
         self.assertTrue(any("no-such-row" in line for line in lines[:-1]), "strict read no hand reading: " + done.stdout)
         for rid in marked(CHECKOUT):
             self.assertFalse([line for line in lines[:-1] if rid in line and "unknown" in line], done.stdout)
+
+
+class Exceptions(StrictSteps, unittest.TestCase):
+    """`lint/compliance_exceptions.json` of the parent: a granted row excuses one grade of one row, for one repo and file.
+    The parent is a fixture checkout, so each case states its own list. The ios probe is the real one."""
+
+    LIST = "lint/compliance_exceptions.json"
+    DUO = ".github/workflows/duo-ui.yml"
+    OTHER = ".github/workflows/other-ui.yml"
+    REPO = "swlshiv/mailaudit"
+    CHILDREN = "swlshiv/joyous 2026-10-30\nswlshiv/mailaudit 2026-10-29\n"
+    ROW = {"row": "ios: slow tests", "grade": "gap", "repo": REPO, "file": DUO,
+           "reason": "he chose a run of these tests on each pull request",
+           "grant": "owner, 2026-11-08 15:23 CST: Build a CI path for the Duo tests"}
+
+    def parent(self, *rows, text=None):
+        """A fixture parent that lists two children and holds `rows` as its list, or `text` as the whole list file."""
+        repo = HandRows.parent(self)
+        repo.write("docs/children.txt", self.CHILDREN)
+        repo.write(self.LIST, json.dumps(list(rows)) if text is None else text)
+        return repo.commit("list")
+
+    def judged(self, parent, *flows, origin=REPO):
+        """strict on an iOS child of the GitHub repo `origin` that runs UI tests on each pull request in `flows`."""
+        repo = write_starter(Repo(self, origin=True))
+        for rel in flows:
+            repo.write(rel, ui_flow(UI_PULL, ui_job(run="echo $UI_RUN"), env=Ios.ENV_UI))
+        repo.commit("app")
+        read_by_hand(repo, parent.root).git("push", "-q", "origin", "main")
+        repo.git("remote", "set-url", "origin", "https://github.com/%s.git" % origin)
+        return self.strict(repo, real=("ios",), parent=parent.root)
+
+    def used(self, lines):
+        """The lines that name an exception."""
+        return [line for line in lines[:-1] if "exception" in line.lower()]
+
+    def excused(self, result):
+        code, lines = result[0], result[1]
+        self.assertEqual((code, len(lines)), (0, 2), "want the exception line and the pass line, exit 0: %r" % lines)
+        self.assertEqual(len(self.used(lines)), 1, "strict does not print the exception it used: %r" % lines)
+        for word in ("slow tests", self.DUO):
+            self.assertIn(word, lines[0], lines)
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
+
+    def test_a_granted_row_excuses_its_file_and_strict_prints_it(self):
+        self.excused(self.judged(self.parent(self.ROW), self.DUO))
+
+    def test_the_shipped_list_excuses_the_duo_workflow_of_mailaudit(self):
+        shipped = os.path.join(CHECKOUT, *self.LIST.split("/"))
+        text = "[]"
+        if os.path.exists(shipped):  # with no list, the case fails on the miss below
+            with open(shipped, encoding="utf-8") as handle:
+                text = handle.read()
+        parent = self.parent(text=text)
+        with open(os.path.join(CHECKOUT, "docs", "children.txt"), encoding="utf-8") as handle:
+            parent.write("docs/children.txt", handle.read())
+        parent.git("commit", "-q", "--allow-empty", "-m", "children")
+        self.excused(self.judged(parent, self.DUO))
+
+    def test_a_row_excuses_no_other_file_or_repo(self):
+        parent = self.parent(self.ROW)
+        with self.subTest(case="another workflow of the same repo"):
+            code, lines, _ = self.judged(parent, self.DUO, self.OTHER)
+            self.assertEqual(code, 1, lines)
+            self.assertTrue([line for line in lines[:-1] if self.OTHER in line and "exception" not in line.lower()],
+                            "no miss names the other workflow: %r" % lines)
+            self.assertTrue([line for line in self.used(lines) if self.DUO in line and self.OTHER not in line],
+                            "the granted workflow's exception is not printed: %r" % lines)
+        with self.subTest(case="the same file in another repo"):
+            code, lines, _ = self.judged(parent, self.DUO, origin="swlshiv/joyous")
+            self.assertEqual(code, 1, lines)
+            self.assertTrue(any("slow tests: gap" in line for line in lines[:-1]), lines)
+
+    def test_a_bad_list_row_fails_strict(self):
+        everywhere = dict(self.ROW, repo="all")
+        for case, row, flows, word in (
+                ("an empty grant", dict(self.ROW, grant=""), (self.DUO,), "grant"),
+                ("an empty grant on another repo's row", dict(self.ROW, repo="swlshiv/joyous", grant=" "), (), "grant"),
+                ("a row name strict does not know", dict(everywhere, row="ios: no such row"), (), "no such row"),
+                ("a repo not in docs/children.txt", dict(self.ROW, repo="swlshiv/no-such"), (), "swlshiv/no-such"),
+                ("a repo row whose item now passes", self.ROW, (), "slow tests"),
+                ("a row with the wrong grade", dict(self.ROW, grade="partial"), (self.DUO,), "partial")):
+            with self.subTest(case=case):
+                code, lines, _ = self.judged(self.parent(row), *flows)
+                self.assertEqual(code, 1, lines)
+                self.assertTrue([line for line in self.used(lines) if word in line],
+                                "no line says which exception row is bad: %r" % lines)
+                self.assertTrue(lines[-1].startswith(self.FAIL), lines)
+
+    def test_an_all_row_that_one_child_does_not_use_is_not_stale(self):
+        code, lines, _ = self.judged(self.parent(dict(self.ROW, repo="all")))
+        self.assertEqual((code, len(lines)), (0, 1), lines)
 
 
 def tearDownModule():
