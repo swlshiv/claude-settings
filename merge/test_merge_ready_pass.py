@@ -947,8 +947,11 @@ class DraftReady(tm.DraftReady):
 
         def unread(*_a, **_k):
             raise debt.Unknown("a stand-in git read failed")
-        for case, read, lines in (("the read runs", debt.closes, 0), ("the read cannot run", unread, 1)):
-            with self.subTest(case=case), unittest.mock.patch.object(debt, "closes", read), self.ready_check_answers("pass"):
+        unloaded = unittest.mock.patch.object(merge, "load_debt_retire", side_effect=ImportError("a stand-in missing lint"))
+        for case, patch, lines in (("the read runs", contextlib.nullcontext(), 0),
+                                   ("the read cannot run", unittest.mock.patch.object(debt, "closes", unread), 1),
+                                   ("the debt lint cannot be loaded", unloaded, 1)):
+            with self.subTest(case=case), patch, self.ready_check_answers("pass"):
                 self.host.batch_pulls[101]["draft"], self.host.readies = True, []
                 rc, out = self.ready_text()
                 self.assertEqual(self.host.readies, [101], "a head that closes no debt was not marked ready once: %s" % out)
