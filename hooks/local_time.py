@@ -474,7 +474,7 @@ def capture(raw, stamp, titles=None):
 
 
 def title_line(raw, titles=()):
-    """The rename line that an owner's typed message calls for (hooks/title_status.py), or None."""
+    """The title line that an owner's typed message calls for (hooks/title_status.py), or None."""
     try:
         import title_status
         return title_status.message_line(json.loads(raw.decode("utf-8")), titles)
