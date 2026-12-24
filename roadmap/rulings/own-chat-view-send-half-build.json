@@ -1,0 +1,12 @@
+{
+ "id": "own-chat-view-send-half-build",
+ "at": "2026-12-24T12:25:00-06:00",
+ "title": "Build the send half of the chat view",
+ "ruling": "Owner, 12:25 CST Dec 24, typed in the messaging session's chat (relayed): yes to card 1333, build the chat view's send half. No deploy grant. On the key risk they asked whether two keys solve it; the session reads that as a read key and a separate send key.",
+ "quote": "1333 - yes ... isnt the solve to that just two keys",
+ "source": "Message from local_5e8491fb to triage, 12:25 CST Dec 24. Card 1333.",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": "new ground: the earlier ruling allowed the read-only half",
+ "step": "messaging-via-git-goes-to-the-ro"
+}
