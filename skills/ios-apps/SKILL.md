@@ -77,7 +77,8 @@ Hub to fold.
 Pro, and the iPhone Duo closed, half open and open, each light and dark. A run takes minutes: run it as
 `~/.claude/bin/screen-check`, in the background. A repo names its build, app and screens in
 `.claude/screens-ios.json`; the header of `bin/screen-check` gives the form. `--list` prints the pictures and starts
-nothing. The script fails on a missing or blank picture, on a picture with the app not running or byte-identical to
+nothing. One run holds a full set of 5 screens (40 pictures) and refuses 6, because a simulator is held 900 s at
+most: run a larger set one `--pose` at a time. The script fails on a missing or blank picture, on a picture with the app not running or byte-identical to
 the home screen, on two screens whose pictures are byte-identical, and on a simulator it cannot put back. It judges
 nothing else: open each picture and give a verdict per screen. No repo keeps a screen-check script of its own (decision
 shared-screen-check,

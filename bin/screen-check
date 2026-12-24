@@ -67,6 +67,9 @@ SETUP_SECONDS = 240  # time-pinned-ok: the same estimate: boot settle, install, 
 WAIT = "6"  # seconds between a launch or a fold and its picture: the app finishes drawing
 STATUS_BAR = ("--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3",
               "--cellularBars", "4")  # a fixed clock, so one screen shot twice is one picture
+# The rows at the top of a picture that are the status bar's: 62 pt, the top safe-area inset of a Dynamic Island iPhone,
+# at 3x (both device types' CoreSimulator capabilities.plist: DeviceSupportsDynamicIsland, scale 3; simctl reports none).
+STATUS_BAR_ROWS = 62 * 3
 
 
 class Stop(Exception):
@@ -345,8 +348,9 @@ def worker(plan_path, role):
 
 
 def blank(path):
-    """True when the PNG is one colour away from its edges: the left 80% of its rows from 25% to 95% down. An app that
-    has not drawn still has the status bar over it, at the top (18 Pro) or the top right (Duo). None when this cannot
+    """True when the PNG is one colour under the status bar and away from its edges: the left 80% of its rows from
+    STATUS_BAR_ROWS to 95% down. An app that has not drawn still has the status bar over it. A picture too small to be a
+    screen skips a tenth at most. None when this cannot
     read the file (not 8 or 16 bit, interlaced, a palette, or broken). It stops at the first second colour."""
     try:
         with open(path, "rb") as f:
@@ -380,11 +384,11 @@ def blank(path):
             now = line
         elif kind == 1 and line[size:] == zeros[size:]:
             now = line[:size] * pixels
-        elif line == zeros and (kind == 2 or above == above[:size] * pixels):
+        elif line == zeros and (kind == 2 or above == zeros or (kind == 4 and above == above[:size] * pixels)):
             now = above
         else:
             now = unfilter(kind, line, above, size)
-        if row >= height // 4:
+        if row >= min(STATUS_BAR_ROWS, height // 10):
             first = first or now[:size] * pixels
             if now != first:
                 return False
