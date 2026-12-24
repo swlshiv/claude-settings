@@ -868,7 +868,7 @@ def lift_passed_hit(tool: str, cwd: str) -> str:
 # fails allows.
 FIX_VERIFIER_SHA = re.compile(r"\b[0-9a-fA-F]{40}\b")
 FIX_VERIFIER_CLEAN_MERGE_REASON = (
-    "Only clean merges of main sit between %s and %s, so no fix verifier is owed (decision pr-review-record). The posted "
+    "Only clean merges of main sit between %s and %s, so no fix verifier is owed (decision pr-review-record). The posted "  # glossary-ok: the record's slug
     "review log stands: go on to the merge.")
 
 

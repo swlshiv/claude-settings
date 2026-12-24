@@ -2,7 +2,7 @@
 FAMILY = "role-model"
 #
 # A fix verifier after a clean merge of main (decision pr-review-record: "A clean merge of main takes none."; debt
-# fix-verifier-after-clean-main). A reviewer spawn whose first non-blank line starts with FIX_CHECK_MARKER, whose brief
+# fix-verifier-after-clean-main). A reviewer spawn whose first non-blank line starts with the fix verifier marker, whose brief
 # names two commits this checkout holds, one an ancestor of the other, is refused when every commit on the first-parent
 # line from the older to the newer is a clean merge of origin's default branch. Every other shape, and every git read
 # that fails, is allowed.
