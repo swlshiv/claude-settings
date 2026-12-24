@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -110,7 +111,7 @@ def env_for(where, entrypoint="claude-desktop"):
     return dict(CLEARED, HOME=where, USERPROFILE=where, CLAUDE_CODE_ENTRYPOINT=entrypoint)
 
 
-def message(prompt="carry on", title=None, earlier=(), typed=True, readable=True, record=None, entrypoint="claude-desktop"):
+def message(prompt="carry on", title=None, earlier=(), typed=True, readable=True, record=None, entrypoint="claude-desktop", cloud=False):
     """One UserPromptSubmit run of local_time.py. `earlier`: the transcript's custom-title values, oldest first."""
     where = folder()
     records = [custom_title(t) for t in earlier]
@@ -119,7 +120,8 @@ def message(prompt="carry on", title=None, earlier=(), typed=True, readable=True
     payload = {"session_id": SESSION, "prompt": prompt, "transcript_path": path, "cwd": where}
     if title is not None:
         payload["session_title"] = title
-    return cost_probe.run_hook(LOCAL_TIME, json.dumps(payload), where, env=env_for(where, entrypoint))
+    env = cloud_env(where) if cloud else env_for(where, entrypoint)
+    return cost_probe.run_hook(LOCAL_TIME, json.dumps(payload), where, env=env)
 
 
 def output_of(run):
@@ -212,8 +214,9 @@ class OwnerMessage(Lines):
         self.assertIn("Title check: the old title reads `%s`" % old, run["out"], "the typed message printed no title check")
         out = output_text(run)
         self.assertIn("end of the turn", out)
-        self.assert_rules(out)
+        self.assert_rules(out, in_cloud="-c]" in old)
         self.assert_bz(out)
+        self.assertIn("Write the words fresh", out, "the check does not ask for fresh words")
         self.assertEqual([t for t in asked(out) if not t.startswith("bz ")], [], "the check hands a title to set")
         self.assertNotIn("Title code:", out, "a rename line beside the check")
         self.assertNotIn("sessionTitle", run["out"])
@@ -308,6 +311,31 @@ class OwnerMessage(Lines):
             for title in ("!! [cs]: X", "rev [cs]: X"):
                 self.assert_machine(message(fired, title=title, record=custom_title(title)))
 
+        # A cloud session: the event frames it is sent, and its own send_later check-in, whose record is not on disk yet.
+        wait = "Check the CI run on the pull request now"
+        sent = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t2", "name": "mcp__claude-code-remote__send_later",
+             "input": {"message": wait, "delay_minutes": 30}}]}}
+        machine = [("child session event", "<child-session-event>done</child-session-event>", None),
+                   ("GitHub event", '<event source="github">pull_request</event>', None),
+                   ("GitHub webhook activity", "<github-webhook-activity>CI failed on PR 7</github-webhook-activity>",
+                    None),
+                   ("send_later check-in", wait, sent)]
+        for name, prompt, record in machine:
+            for title in ("?? [cs-c]: X", "rev [cs-c]: X", None):
+                with self.subTest("cloud: " + name, title=title):
+                    self.assert_machine(message(prompt, title=title, record=record, cloud=True))
+        typed = [("plain words", "yes, merge that pull request now"),
+                 ("a tag quoted mid-sentence", "why did <github-webhook-activity> and <child-session-event> rename it?"),
+                 ("a pasted block", '<pasted_content>\n<event source="github">x</event>\n</pasted_content>\nfix this')]
+        for name, prompt in typed:
+            with self.subTest("cloud, typed: " + name):
+                self.assert_check(message(prompt, title="rev [cs-c]: X", record=sent, cloud=True), "rev [cs-c]: X")
+                run = message(prompt, title="?? [cs-c]: X", record=sent, cloud=True)
+                self.assertIn("Title code: set this session's title to `", run["out"],
+                              "the owner's typed message kept the code: " + run["err"])
+                self.assert_asked(output_text(run), "", in_cloud=True, bz_too=True)
+
     def test_a_session_outside_the_desktop_app_gets_no_line(self):
         self.assert_rename(message(title="!! [cs]: X"), "", "!! [cs]: X")  # the desktop case beside the silent ones
         for entrypoint in ("cli", "sdk-cli", ""):
@@ -360,6 +388,7 @@ class WrapUp(Lines):
                 self.assert_asked(text, want)
                 self.assertIn("The old title was `%s`: do not copy its words." % title, text)
                 self.assertEqual(text.count("Ship It"), 1, "the old words appear a second time")
+                self.assertIn("Write the words fresh from what this session is working on now", text)
                 self.assert_rules(text)
                 self.assertEqual((run["children"], changed), ([], []), "a child process or a written file")
         gone = [("!!", "rev [cs]: Older Title", "rev"), ("??", "rev [cs]: Older Title", "rev"),
@@ -380,8 +409,15 @@ class WrapUp(Lines):
                 self.assertIn("Title check: the old title reads `%s`" % title, text, run["out"] + run["err"])
                 self.assertEqual((asked(text), text.count("Ship It")), ([], 1), "the old words are handed as the title to set")
                 self.assertIn(DESKTOP_TOOL, text)
+                self.assertIn("Write the words fresh from what this session is working on now", text)
                 self.assert_rules(text)
                 self.assertEqual((run["code"], run["children"], changed), (0, [], []), run["err"])
+        with self.subTest("the Stop backstop quotes the old `bz` title"):
+            with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "", "CLAUDE_CODE_ENTRYPOINT": "claude-desktop"}):
+                text = load_module().busy_line("bz " + x)
+            self.assertIn("`bz %s`" % x, text, "scope: the reason quotes the old title")
+            self.assertIn("Write the words fresh", text, "the Stop reason does not ask for fresh words")
+            self.assertRegex(text, r"(?i)do not copy", "the Stop reason does not say not to copy the old words")
         with self.subTest("an agent cannot rename the session it runs in"):
             run, _text, changed = wrap_up(ask, x, agent_id="a1b2c3")
             self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])
@@ -566,9 +602,16 @@ class RenameCheck(unittest.TestCase):
         self.assertEqual(len(full), 40, "scope: the full-size title")
         local = [full, "bz [cs] coo: Wake Fixes", "mq [dg]: Grants and Fences Review", "[cs]: Wake Fixes",
                  "!! [ma2] triage: Wake Fixes - C1", "W8 [cs] consultant: Wake Fixes", "[cs]: Card Layout 2",
-                 "[cs]: Lanes Wake Fixes", "[cs]: PR Review Wake"]
+                 "[cs]: Lanes Wake Fixes", "[cs]: PR Review Wake", "[cs]: Fix C# 8 Build", "[cs]: Gift Card 3D View",
+                 "[cs]: PR2 Layout", "bz [cs] triage: Wake Fixes And Gran - C1"]
         local += ["%s [cs]: Wake Fixes" % c for c in CODES]
         rows = [(t, False) for t in local] + [("mq [dg-c] triage: Wake Fixes", True), ("[cs-c]: Wake Fixes", True)]
+        cloud_title = load_module().cloud_title  # the titles bin/lane-start gives a cloud start
+        for slug, word in (("lane-start-fix", "Fix"), ("pr-5747-follow-up", "Follow Up")):
+            title = cloud_title("swlshiv/claude-settings", slug)
+            with self.subTest("scope: the start title names the lane", slug=slug):
+                self.assertIn(word, title)
+            rows.append((title, True))
         for title, in_cloud in rows:
             with self.subTest(title=title, cloud=in_cloud):
                 reason, run, changed = self.rename(title, in_cloud)
@@ -578,8 +621,10 @@ class RenameCheck(unittest.TestCase):
     def test_a_wrong_title_is_refused_and_the_rule_stated(self):
         over = "bz [cs] triage: Wake Fixes And Grants Ons"
         self.assertEqual(len(over), 41, "scope: one over the cap")
+        ended = "bz [cs] triage: Wake Fixes And Grant - C1"
+        self.assertEqual(len(ended), 41, "scope: one over the cap with its ending")
         rows = [("over the cap", over, False, "40"),
-                ("over the cap with its ending", "bz [cs] triage: Wake Fixes And Gran - C1", False, "40"),
+                ("over the cap with its ending", ended, False, "40"),
                 ("an old code", "held [cs]: Wake Fixes", False, "park"),
                 ("an old wait code", "wait [cs]: Wake Fixes", False, "W8"),
                 ("an unknown code", "xx [cs]: Wake Fixes", False, "bz"),
@@ -588,8 +633,8 @@ class RenameCheck(unittest.TestCase):
                 ("no brackets", "rev cs: Wake Fixes", False, "["),
                 ("the cloud bracket on a computer", "rev [cs-c]: Wake Fixes", False, "["),
                 ("no cloud bracket in the cloud", "rev [cs]: Wake Fixes", True, "-c"),
-                ("a hash number", "[cs]: Fix #5747 Wake", False, "number"),
-                ("a PR number", "[cs]: Fix PR 5747", False, "number"),
+                ("a hash number", "[cs]: Fix #12 Wake", False, "number"),
+                ("a PR number", "[cs]: Fix PR 12", False, "number"),
                 ("a card number", "[cs]: Fix card 12", False, "number"),
                 ("a Lane lead", "[cs]: Lane title-format", False, "Lane")]
         for name, title, in_cloud, says in rows:
