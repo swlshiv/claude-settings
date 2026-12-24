@@ -2249,6 +2249,8 @@ def case_cloud_frame_beside_a_paste_or_an_odd_line_break():
     quoted = [("a closed frame that quotes an unclosed %s" % text, '<task-notification>\n%s\nx\n</task-notification>\noverride 15m' % text)
               for text in ("<wake>", "<system-reminder>", '<event source="x">', "[SYSTEM NOTIFICATION", '<pasted_content index="1">',
                            'see <pasted_content index="1"> here')]
+    quoted += [("two closed frames, the second with a quote", "<task-notification>\nx\n</task-notification>\n<task-notification>\n<wake>\n"
+                "</task-notification>\noverride 15m")]
     for name, prompt in quoted + [("a paste that holds a whole frame", '<pasted_content index="1">\n<event source="x">\ny\n</event>\n</pasted_content>\noverride 15m'),
                          ("a sentence that names the bare paste tag", "What is <pasted_content> here?\noverride 15m"),
                          ("a paste inside a sentence", 'See <pasted_content index="1">\ny\n</pasted_content>\noverride 15m'),
@@ -2277,12 +2279,19 @@ def case_no_mix_of_frames_and_pastes_leaks_a_body():
         return [line for line in lines if without not in line]
 
     lost = []
-    for _ in range(4000):  # the converse: a closed frame that quotes any tag but its own closing one hides no line after it
-        tag = pick.choice(tags)
-        prompt = "\n".join(["Hi.", starts[tag]] + body("</%s>" % tag) + ["</%s>" % tag, "TYPED"])
+    for _ in range(6000):
+        # The converse: closed frames that quote any tag hide no line after them. No body holds the closing tag of its own frame
+        # or of an earlier one, since the text then has a reading in which an unclosed frame holds the line.
+        parts, used = ["Hi."], set()
+        for _ in range(pick.randint(1, 4)):
+            tag = pick.choice(tags)
+            used.add("</%s>" % tag)
+            parts += [starts[tag]] + [line for line in body("no line") if not any(end in line for end in used)] + ["</%s>" % tag]
+            parts += pick.choice([[], ["Go on."]])
+        prompt = "\n".join(parts + ["TYPED"])
         if not override._strip_blocks(prompt).endswith("\nTYPED"):
             lost.append(prompt)
-    check("cloud frame control: 4000 typed lines after a closed frame survive the cut", not lost,
+    check("cloud frame control: 6000 typed lines after closed frames survive the cut", not lost,
           "%d lost; the shortest: %r" % (len(lost), min(lost, key=len, default="")))
     leaked = []
     for _ in range(12000):

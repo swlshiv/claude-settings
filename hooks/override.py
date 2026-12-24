@@ -189,6 +189,7 @@ BLOCK_OPEN = re.compile("|".join(
                             for n, name in enumerate(sorted(FRAME_NAMES))) or "(?!)")]
     + [re.escape(tag) for tag in NOTICE_TAGS if not tag.startswith("<")]), re.I)
 BLOCK_CLOSE = re.compile(r"</(%s)\s*>" % ("|".join(re.escape(name) for name in sorted(FRAME_NAMES)) or "(?!)"), re.I)
+PASTE, TYPED, QUOTED = "pasted_content", "typed", "quoted"  # the paste tag's name, and two readings of _strip_blocks
 PASTE_CLOSE = re.compile(r"</pasted_content>", re.I)
 LINE_BREAKS = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"  # where str.splitlines, which _keyword_line reads lines with, ends a line
 ZERO_WIDTH = "\ufeff\u200b\u200c\u200d\u2060"  # characters with no width: read as blanks ahead of a tag
@@ -488,22 +489,21 @@ def _write_opus(session_id, path, at, length, role, said, model, end=None, log=T
 
 
 def _strip_blocks(prompt, marker="[pasted text]"):
-    """The prompt with each pasted or machine-tag block replaced by `marker`: that text is not the owner's words. Each block has
-    its own extent, and blocks that overlap are cut as one.
-    A frame: its tag opens a line or follows a frame's closing tag. It runs to the last closing tag of its name, since a body
-    may hold a closing tag of its own, and to the end of the text when there is none. So does a bracket line that opens a line.
-    A paste runs to its next closing tag, and to the end when there is none. A block may quote an unclosed tag of
-    another, which adds nothing to the cut where it surely stands inside: ahead of the first closing tag of a closed frame, or
-    in a paste (a paste tag with attributes that opens a line).
-    A tag inside a sentence, a bare paste tag too, is a mention: it runs to the last closing tag of its name ahead of the next
-    frame or paste, and hides nothing when there is none.
+    """The prompt with each pasted or machine-tag block replaced by `marker`: that text is not the owner's words. A body may hold
+    any tag, so one text can have several readings. The scan keeps each reading that is still possible, and hides a stretch when
+    one of them puts it inside a block.
+    A frame opens at a tag that opens a line or follows a frame's closing tag, or at a bracket line. Inside it, each closing tag of
+    its name is its end or its text; it is text only when a later one is the end. A frame with no closing tag runs to the end.
+    A paste ends at its next closing tag, or runs to the end. Only a paste tag with attributes that opens a line is surely a
+    paste. Read as text, it opens the way only for a frame that has a closing tag: a paste may quote an unclosed frame.
+    A tag inside a sentence, a bare paste tag too, is a mention: it hides the text up to the last closing tag of its name ahead of
+    the next frame or paste, and nothing when there is none.
     Limits: a frame that lost its own closing tag, with one in its body or in a later frame's, reads as a closed frame and then
     the owner's words. So does a frame that opens inside a line. Cost: linear in the prompt's length."""
     opens = list(BLOCK_OPEN.finditer(prompt))
     if not opens:
         return prompt
-    pastes = [hit.span() for hit in PASTE_CLOSE.finditer(prompt)]
-    closes, close_ends = {}, set()  # per name, its closing tags as (start, end); the ends of all of them
+    closes, close_ends = {PASTE: [hit.span() for hit in PASTE_CLOSE.finditer(prompt)]}, set()  # per name, its closing tags
     for hit in BLOCK_CLOSE.finditer(prompt):
         closes.setdefault(hit.group(1).lower(), []).append(hit.span())
         close_ends.add(hit.end())
@@ -514,36 +514,53 @@ def _strip_blocks(prompt, marker="[pasted text]"):
             start -= 1
         return start == 0 or prompt[start - 1] in LINE_BREAKS or start in close_ends
 
-    # (start, end, sure, closed) of each block, last first: up to `sure` a tag surely stands inside the block. `ahead` is the
-    # start of the next frame or paste.
-    blocks, ahead = [], len(prompt)
+    # The tags in order, as (start, end, kind, name). A mention's end is where the text it hides ends.
+    tags, ahead = [], len(prompt)  # `ahead` is the start of the next frame or paste
     for hit in reversed(opens):
-        start, lead = hit.start(), leads(hit.start())
+        start, lead, paste = hit.start(), leads(hit.start()), bool(hit.group("pasted"))
         attributes = prompt[hit.end():hit.end() + 1].isspace()
-        spans = pastes if hit.group("pasted") else closes.get((hit.group(hit.lastgroup) if hit.lastgroup else "").lower(), [])
-        if hit.group("pasted") and (lead or attributes):
-            at = bisect.bisect_left(spans, (start,))
-            closed = at < len(spans)
-            end = spans[at][1] if closed else len(prompt)
-            blocks.append((start, end, end if lead and attributes else 0, closed))
-            ahead = start
-        elif lead:
-            closed = bool(spans) and spans[-1][0] > start
-            blocks.append((start, spans[-1][1] if closed else len(prompt),
-                           spans[bisect.bisect_left(spans, (start,))][0] if closed else 0, closed))
+        name = PASTE if paste else hit.group(hit.lastgroup).lower() if hit.lastgroup else ""  # "" is a bracket line
+        spans = closes.get(name, [])
+        if lead or (paste and attributes):
+            tags.append((start, hit.end(), "frame" if not paste else "paste" if lead and attributes else "maybe paste", name))
             ahead = start
         else:
             at = bisect.bisect_left(spans, (ahead,)) - 1
             if at >= 0 and spans[at][0] > start:
-                blocks.append((start, spans[at][1], 0, True))
-    out, done, inside_to = [], 0, 0  # the end of the cut so far, and how far a tag surely stands inside its first block
-    for start, end, sure, closed in reversed(blocks):
-        if start < inside_to and not closed:
+                tags.append((start, spans[at][1], "mention", name))
+    tags += [(start, end, "close", name) for name, spans in closes.items() for start, end in spans]
+    tags.sort()
+    last_close = {name: spans[-1][0] for name, spans in closes.items() if spans}
+    # A reading is TYPED (outside every block), QUOTED (the same, had a sure paste been text), or (name, owes): inside that
+    # block, where `owes` says that it stands only while a closing tag of its name is still to come.
+    out, done, readings, mention = [], 0, {TYPED}, 0
+    for start, end, kind, name in tags:
+        if start < mention and kind == "close":  # the text of a mention, which reaches no frame and no paste
             continue
-        if start >= done:
-            inside_to = sure
+        inside = any(type(reading) is tuple for reading in readings)
+        if kind == "mention":
+            if not inside and start >= mention:
+                out += [prompt[done:start], marker]
+                done = mention = end
+            continue
+        if kind == "close":
+            held = {reading for reading in readings if type(reading) is tuple and reading[0] == name}
+            if not held:
+                continue
+            readings = (readings - held) | {TYPED}
+            if name != PASTE and last_close[name] > start:
+                readings.add((name, True))
+        else:
+            if TYPED in readings:
+                readings = readings - {TYPED} | {(name, False)} | (
+                    {QUOTED} if kind == "paste" else {TYPED} if kind == "maybe paste" else set())
+            if QUOTED in readings and kind == "frame" and last_close.get(name, -1) > start:
+                readings = readings - {QUOTED} | {(name, True)}
+        now_inside = any(type(reading) is tuple for reading in readings)
+        if now_inside and not inside:
             out += [prompt[done:start], marker]
-        done = max(done, end)
+        if inside or now_inside:
+            done = end if not now_inside else len(prompt)
     return "".join(out) + prompt[done:]
 
 
