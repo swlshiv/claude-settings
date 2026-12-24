@@ -14,18 +14,21 @@ never runs it. There is one path: the record branch's own worktree. Never write 
 1. Check out the record branch in its own worktree (`roadmap`; the repo's extras file may name another).
    Name the copy folder: take the path `python3 ~/.claude/lint/layout.py path <repo root> waiting-data` prints,
    and use that path inside the worktree.
-2. Fetch each of the six collections: `items`, `answers`, `groups`, `asks`, `meta` and `receipts`. Use
-   `ArtifactData list <collection>` with `out_dir` set to one new folder, and `query.limit` 1000.
-   Follow `next_cursor` until it is empty. A list call that errors, or that ends with a cursor still
-   pending, stops the run: touch no `.complete` file and run no export. A missed cursor page leaves its docs
-   stale in the copy. After the last page of a collection, touch `.complete` in its folder. An empty collection
-   is an empty folder with that marker. Make the folder by hand if the tool wrote none.
-3. Run `python3 ~/.claude/skills/waiting-page/export_page.py --fetched <folder> --out <copy folder> --page <file> --account <label>`.
-   `<label>` is this account's label in the registry's `links`. Without it the export records no sightings and deletes nothing.
+2. List each of the six collections, `items`, `answers`, `groups`, `asks`, `meta` and `receipts`, with `db_list` on
+   the registered page, `limit` 1000 and `as_file: true`. Pass each `nextCursor` back as `cursor` until it is empty.
+   The session that exports runs the lists itself: an agent's results sit in its own transcript. Pass no `asLevel`.
+   Pick and type no record.
+3. Run `python3 ~/.claude/skills/waiting-page/export_page.py --from-session --out <copy folder> --page <file> --account <label>`.
+   The script reads the newest whole set of those lists from this session's transcript.
+   `<label>` is this account's label in the registry's `links`. Without it the export prints the link's label, records
+   no sightings and deletes nothing.
    `<file>` is the page that "Keep the page on main's code" step 1 already read. Its HTML lands in the copy as
    `page/page.html`, written only when it changed.
    Name a collection that really emptied with `--allow-empty <collection>`. Without it, an emptied
    collection is `unknown`.
+   A set that is older than the last commit on the copy folder is refused, unless that commit used it: list again.
+   Only where the script finds no transcript, run `--fetched <folder>` (below) in place of `--from-session`. It prints
+   that the copy is unproven. Where it finds a transcript, it refuses `--fetched` for this export.
 4. Read the verdict line. The script commits and you push. A run in the worktree commits what is uncommitted in the
    copy folder and no other path, prints `committed <hash>`, and never pushes. A checkout that fails the record branch check, such
    as one behind the branch for this folder, writes and commits nothing (`unknown`). One that passes it on a lane
@@ -65,8 +68,18 @@ passes, and `none and swordfish` does not. `PWD=<path>`, a no-reply address and 
 too. So does a `key` that ends one of nine everyday words (monkey, hotkey, turkey, turnkey, donkey, whiskey, jockey,
 hockey, lackey), when the word starts at a non-letter or the string start: `turnkey=` passes, `superturnkey=` refuses.
 
-Cost: one list call per page of each collection, one python process, 7 git starts for the check (one the fetch),
-3 to find an uncommitted copy (3 more on a run that writes nothing), and up to 6 more with one commit when there is
+### A fetched folder
+
+`--check`, `--all`, `--merge` and an export with no transcript read a folder, not the transcript. Use
+`ArtifactData list <collection>` with `out_dir` set to one new folder, and `query.limit` 1000.
+Follow `next_cursor` until it is empty. A list call that errors, or that ends with a cursor still
+pending, stops the run: touch no `.complete` file and run no export. A missed cursor page leaves its docs
+stale in the copy. After the last page of a collection, touch `.complete` in its folder. An empty collection
+is an empty folder with that marker. Make the folder by hand if the tool wrote none.
+
+Cost: one list call per page of each collection, one python process, one read of the transcript from its end, 7 git
+starts for the check (one the fetch), 3 more for `--from-session` (and up to 2 `git show` to read the registry on the
+record branch), 3 to find an uncommitted copy (3 more on a run that writes nothing), and up to 6 more with one commit when there is
 one. No timer, no watcher.
 
 ## Register and cite an artifact
