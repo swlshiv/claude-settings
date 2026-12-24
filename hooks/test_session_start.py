@@ -685,6 +685,7 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
     # The 51-worktree case builds 51 worktrees; this class does not repeat it.
     test_no_notice_at_fifty_and_one_notice_at_fifty_one = None
     MARK = "how to merge from here:"
+    MAIL = "swlshiv/session-mailbox"  # the name that marks the mail line
 
     def origin_at(self, name):
         """A local bare origin whose path ends in `name`, so no case reaches GitHub."""
@@ -760,10 +761,12 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
                 self.assertEqual(self.route_lines(remote="true"), [], "a route with a list that is %s" % cause)
 
     def route_cost(self, **run):
-        """The number of python starts of one hook run, and its route lines."""
+        """The number of python starts of one hook run, its route lines and its mail lines."""
         open(self.python_log, "w").close()
-        found = self.route_lines(path_dir=self.python_folder, **run)
-        return len(log_lines(self.python_log)), found
+        lines = self.run_hook(path_dir=self.python_folder, **run)
+        self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
+        return (len(log_lines(self.python_log)), [line for line in lines if line.startswith(self.MARK)],
+                [line for line in lines if self.MAIL in line])
 
     def counted_clone(self, origin):
         path = self.listed_clone()
@@ -774,28 +777,34 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
 
     def test_claude_settings_keeps_its_route_with_no_list_and_no_added_python_start(self):
         os.remove(self.counted_clone("swlshiv/claude-settings.git"))
-        off, found = self.route_cost(remote="true")
+        local_off, _, _ = self.route_cost()
+        off, found, mail_off = self.route_cost(remote="true")
         self.assertEqual(len(found), 1, "claude-settings lost its route with no child list")
         vcs(self.primary, "switch", "-q", "-c", "lane/some-step")
-        on, _ = self.route_cost(remote="true")
-        self.assertGreater(on, 0, "control: the shim counted no python start")
-        self.assertEqual(off, on, "the claude-settings route started python")
+        local_on, _, _ = self.route_cost()
+        on, _, mail_on = self.route_cost(remote="true")
+        self.assertGreater(local_on, 0, "control: the shim counted no python start")
+        self.assertEqual((off, on), (local_off, local_on), "a claude-settings cloud start added a python start")
+        self.assertEqual((len(mail_off), len(mail_on)), (1, 1), "claude-settings has no mail line with no child list")
 
     def test_the_route_of_another_repo_costs_at_most_one_python_start(self):
-        self.counted_clone(self.CHILD)
+        self.counted_clone("swlshiv/claude-settings.git")
+        self_local, _, _ = self.route_cost()  # claude-settings is a constant match, so its local count is the floor
         for name, routes in ((self.CHILD, 1), ("swlshiv/made-up-unlisted", 0)):
             with self.subTest(origin=name):
                 self.move_origin(name)
                 vcs(self.primary, "switch", "-q", "main")
-                local_off, _ = self.route_cost()
-                cloud_off, found = self.route_cost(remote="true")
+                local_off, _, _ = self.route_cost()
+                cloud_off, found, mail_off = self.route_cost(remote="true")
                 vcs(self.primary, "switch", "-q", "-C", "lane/some-step")
-                local_on, _ = self.route_cost()
-                cloud_on, _ = self.route_cost(remote="true")
-                self.assertEqual(len(found), routes, "scope: the counted start prints %d route lines" % routes)
+                local_on, _, _ = self.route_cost()
+                cloud_on, _, mail_on = self.route_cost(remote="true")
+                self.assertEqual((len(found), len(mail_off), len(mail_on)), (routes,) * 3,
+                                 "scope: the counted starts print %d of each line" % routes)
                 self.assertGreater(local_on, 0, "control: the shim counted no python start")
-                self.assertLessEqual(cloud_off - cloud_on, 1, "a cloud start off a lane branch added more than one python start")
-                self.assertEqual((local_off, cloud_on), (local_on, local_on), "a local or lane-branch start added a python start")
+                self.assertLessEqual(cloud_off - local_off, 1, "a cloud start off a lane branch added more than one python start")
+                self.assertLessEqual(cloud_on - local_on, 1, "a cloud start on a lane branch added more than one python start")
+                self.assertEqual((local_off, local_on), (self_local, self_local), "a local start added a python start")
 
     def test_the_route_opens_the_draft_with_a_typed_boolean_and_a_session_line(self):
         self.origin_at("swlshiv/claude-settings.git")
@@ -818,6 +827,59 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
 
     # "merges only the pull request whose head is its own step branch, from a checkout on that branch"
     OWN_HEAD_ONLY = re.compile(r"only the (?:PR|pull request) whose head[^.]*step branch[^.]*checkout[^.]*branch")
+
+    def mail_lines(self, **run):
+        lines = self.run_hook(**run)
+        self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
+        return [line for line in lines if self.MAIL in line]
+
+    def test_the_mail_line_prints_once_in_each_merge_repo_on_any_branch(self):
+        repos = sorted(children.merge_repos(self.listed_clone()))
+        self.assertIn(self.CHILD, repos, "scope: the made-up child is not a merge repo of the fixture list")
+        for name in repos + ["SwlShiv/Claude-Settings"]:
+            self.move_origin(name)
+            for branch in ("main", "lane/some-step"):
+                with self.subTest(origin=name, branch=branch):
+                    vcs(self.primary, "switch", "-q", "-C", branch)
+                    found = self.mail_lines(remote="true")
+                    self.assertEqual(len(found), 1, "no single mail line in a merge repo")
+                    self.assertLessEqual(len(found[0]), 600, "the mail line is %d characters" % len(found[0]))
+
+    def test_the_mail_line_names_the_mailbox_the_wait_and_the_triage(self):
+        self.origin_at("swlshiv/claude-settings.git")
+        found = self.mail_lines(remote="true")
+        self.assertEqual(len(found), 1, "scope: expected one mail line, found %r" % found)
+        for text in (self.MAIL, "add_repo", "~/.claude/bin/mail wait", "mail take", "~/.claude/bin/lease show triage", "every turn"):
+            with self.subTest(text=text):
+                self.assertIn(text, found[0], "the mail line does not say %s" % text)
+        with self.subTest("write access"):
+            self.assertRegex(found[0], r"\bwrite\b", "the mail line does not say the access is write access")
+        self.assertNotRegex(found[0], r"(?i)switch|another branch", "the mail line speaks of switching branches")
+
+    def test_no_mail_line_locally_or_outside_the_merge_repos(self):
+        self.listed_clone()
+        self.move_origin(self.CHILD)
+        self.assertEqual(len(self.mail_lines(remote="true")), 1, "control: no mail line in the listed repo of the owner")
+        with self.subTest("local"):
+            self.assertEqual(self.mail_lines(), [])
+            self.assertEqual(self.mail_lines(remote_session_id="cse_abc"), [])
+        for cause, name in (("not in the list", "swlshiv/made-up-unlisted"), ("another owner's", self.STRANGER)):
+            with self.subTest(cause):
+                self.move_origin(name)
+                self.assertEqual(self.mail_lines(remote="true"), [], "a mail line in a repo that is %s" % cause)
+
+    def test_a_list_that_cannot_be_read_leaves_the_mail_line_to_claude_settings(self):
+        path = self.listed_clone()
+        self.move_origin(self.CHILD)
+        self.assertEqual(len(self.mail_lines(remote="true")), 1, "control: no mail line with a readable list")
+        for cause, break_it in (("unparsable", lambda: self.put(path, "not a list line\n")), ("missing", lambda: os.remove(path))):
+            break_it()
+            with self.subTest(cause, origin="listed"):
+                self.move_origin(self.CHILD)
+                self.assertEqual(self.mail_lines(remote="true"), [], "a mail line with a list that is %s" % cause)
+            with self.subTest(cause, origin="claude-settings"):
+                self.move_origin("swlshiv/claude-settings.git")
+                self.assertEqual(len(self.mail_lines(remote="true")), 1, "claude-settings lost its mail line")
 
     def test_a_cloud_session_off_a_lane_branch_gets_the_route_once(self):
         self.origin_at("swlshiv/claude-settings.git")
