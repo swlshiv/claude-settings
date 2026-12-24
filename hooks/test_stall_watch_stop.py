@@ -6665,6 +6665,127 @@ def CI248_local_ready_is_silent_until_a_verdict_then_demands_again():
     return problems + ["control, green: " + p for p in expect_silent([ready(), prompt(GREEN)], remote=False)]
 
 
+NEXT_HEAD = "feat-next"  # the head branch of CI_CREATED_PR, the PR the folder is switched to (CI254-CI257)
+
+
+def unnumbered_wait(shape, form, created=True, switched=False):
+    """(records, stubbed-check names the ask may use) of a desktop wait from a `gh pr ready` that names no number. form
+    'bare' is `gh pr ready`, 'branch' is `gh pr ready feat-own`. shape 'open' is that ready wait with its CronCreate
+    check-in. 'parked' is the same, then a draft create of CI_CREATED_PR with its own check-in, which parks it.
+    created: the transcript shows this session opened CI_PR on feat-own. False: it shows no create for it, and a PR on
+    another branch was opened first, so a guess has a number to take. switched: the folder is switched to feat-next
+    after the ready call."""
+    records = [prompt("merge when green")]
+    if created:
+        if shape == "open" and switched:  # the PR checked out at the Stop: opened by this session, on the other branch
+            records += opened("gh", number=CI_CREATED_PR, head=NEXT_HEAD, draft=False, check_in=False)
+        records += checked_out(OWN_HEAD) + opened("gh", head=OWN_HEAD, check_in=False)
+    else:
+        records += opened("gh", number=CI_OTHER_PR, head="feat-other", draft=False, check_in=False)
+    records += [ready(command="gh pr ready" if form == "bare" else "gh pr ready %s" % OWN_HEAD)]
+    records += cron_set(RET_A, fires_in=FIRED_AHEAD)[0]
+    if switched:
+        records += checked_out(NEXT_HEAD)
+    if shape == "parked":
+        records += opened("gh", number=CI_CREATED_PR, head=None if switched else NEXT_HEAD, check_in=False)
+        records += cron_set(RET_B, fires_in=FIRED_AHEAD, pr=CI_CREATED_PR)[0]
+    names = (THIS_BRANCH, CI_PR) if form == "bare" else (OWN_HEAD, CI_PR)
+    return desktop(records), names
+
+
+def stop_reading(records, states):
+    """(stdout, the PR numbers read from GitHub) of one Stop on records, with pr_state answering states."""
+    log = []
+    _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader(states, log)}, remote=True)
+    return out, log
+
+
+def read_bound_problems(log):
+    """The problems with one Stop's GitHub reads: more than the two the hook may make."""
+    return expect(len(log) <= 2, f"one Stop made {len(log)} GitHub reads, want at most 2: {log!r}")
+
+
+def ask_names_problems(out, names):
+    """The problems with out as the Auto-fix block of a wait that may be named by any of names."""
+    found = [watched_out_problems(out, name) for name in names]
+    return [] if [] in found else found[0]
+
+
+def silent_on_ready_pr_problems(out, shape, names):
+    """The problems with what a Stop printed once the ready PR is merged or closed by hand. An open wait asks for nothing.
+    A parked one leaves the draft's wait, so the block names CI_CREATED_PR and none of names."""
+    if shape == "open":
+        return expect(out.strip() == "", f"the Stop still printed: {out[:200]!r}")
+    problems = watched_out_problems(out, CI_CREATED_PR)
+    named = block_reason(out, []) or ""
+    return problems + expect(not any(re.search(r"(?<!\w)%s(?!\w)" % re.escape("PR " + n), named) for n in names),
+                             f"the block still names the ready wait: {named[:200]!r}")
+
+
+@case
+def CI254_bare_or_branch_wait_on_a_pr_merged_or_closed_by_hand_prints_no_auto_fix_block():
+    """CI254. decision `ci-wait-reads-run-status`, "A ready PR merged or closed by hand gets no ask": a desktop wait from a
+    bare or branch `gh pr ready`, open or parked by another PR's draft, whose PR the transcript shows (this session opened
+    it on that branch), asks for nothing once GitHub reads that PR merged or closed (CI203 covers a numbered wait)."""
+    problems = []
+    for shape, form in itertools.product(("parked", "open"), ("bare", "branch")):
+        records, names = unnumbered_wait(shape, form)
+        for state in ("merged", "closed"):
+            out, log = stop_reading(records, {CI_PR: state})
+            label = "%s %s wait, PR %s %s by hand: " % (shape, form, CI_PR, state)
+            problems += [label + p for p in silent_on_ready_pr_problems(out, shape, names) + read_bound_problems(log)]
+    return problems
+
+
+@case
+def CI255_bare_or_branch_wait_on_a_pr_still_open_keeps_its_auto_fix_block():
+    """CI255. Control for CI254: the same four waits with GitHub reading every PR open still print the ask for the ready
+    wait, in at most two reads."""
+    problems = []
+    for shape, form in itertools.product(("parked", "open"), ("bare", "branch")):
+        records, names = unnumbered_wait(shape, form)
+        out, log = stop_reading(records, "open")
+        label = "%s %s wait, every PR open: " % (shape, form)
+        problems += [label + p for p in ask_names_problems(out, names) + read_bound_problems(log)]
+    return problems
+
+
+@case
+def CI256_bare_or_branch_wait_with_no_create_seen_keeps_the_ask_and_reads_no_guessed_pr():
+    """CI256. The same four waits where the transcript shows no create for the ready PR: its number is unknown, so the ask
+    stays even with GitHub reading every number merged except the draft's, and no number is read for it. A parked wait's
+    Stop may read only CI_CREATED_PR, the draft wait's own PR."""
+    problems = []
+    for shape, form in itertools.product(("parked", "open"), ("bare", "branch")):
+        records, names = unnumbered_wait(shape, form, created=False)
+        states = {CI_PR: "merged", CI_OTHER_PR: "merged"}
+        out, log = stop_reading(records, states)
+        label = "%s %s wait, no create seen: " % (shape, form)
+        allowed = {CI_CREATED_PR} if shape == "parked" else set()
+        problems += [label + p for p in ask_names_problems(out, names[:1]) + read_bound_problems(log)]
+        problems += expect(set(log) <= allowed, label + f"GitHub was read for a guessed number: {log!r}")
+    return problems
+
+
+@case
+def CI257_bare_wait_after_a_branch_switch_reads_the_pr_that_was_ready():
+    """CI257. A bare `gh pr ready` on feat-own, then `git switch` to feat-next (open wait), then also the draft create there
+    (parked wait). The PR read for the bare wait is CI_PR, the one that was ready, never CI_CREATED_PR, now checked out."""
+    problems = []
+    for shape in ("parked", "open"):
+        records, names = unnumbered_wait(shape, "bare", switched=True)
+        out, log = stop_reading(records, {CI_PR: "merged"})
+        label = "%s wait, the ready PR merged: " % shape
+        problems += [label + p for p in silent_on_ready_pr_problems(out, shape, names) + read_bound_problems(log)]
+        problems += expect(CI_PR in log, label + f"GitHub was not read for PR {CI_PR}: {log!r}")
+        out, log = stop_reading(records, {CI_CREATED_PR: "merged"})
+        label = "%s wait, only the PR now checked out merged: " % shape
+        problems += [label + p for p in ask_names_problems(out, names) + read_bound_problems(log)]
+        if shape == "open":
+            problems += expect(CI_CREATED_PR not in log, label + f"GitHub was read for the PR checked out now: {log!r}")
+    return problems
+
+
 @case
 def CI210_local_wait_opened_only_by_a_running_read_still_blocks():
     """CI210. a local session whose open wait comes only from a read that showed checks running: this session created its
