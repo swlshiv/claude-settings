@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T16:22:58-06:00",
+  "context": "Goal: every answer you save reaches the session doing the work.\nProblem (goal): if the one check for a missed answer does not run, your answer can sit unseen, and you have not said whether you want a backup.\nBased on (read): the page's check script (skills/waiting-page/stale_pages.py) lists an answer with no record of being sent to the session named on its roadmap step.\nBased on (read): the page's instructions (skills/waiting-page/SKILL.md) run that check only when a comment wakes the session that looks after the page, and a save normally sends one.\nDeparts from: main has that one check \u2014 option b also makes the roadmap rebuild fail while an answer has not been passed on.\nWaiting on: nothing stopped; you pick, and a session builds it only if you choose b.",
+  "home": "return-path-p3",
+  "kind": "decision",
+  "n": 1352,
+  "options": [
+    {
+      "gain": "Nothing new to build or run.",
+      "how": "Keep only the check that runs when the page's session is woken.",
+      "id": "one-check",
+      "key": "a",
+      "label": "One check is enough",
+      "lose": "If that session is never woken, a missed answer stays hidden until someone looks."
+    },
+    {
+      "gain": "A missed answer shows up even when the page's session was not woken.",
+      "how": "The roadmap rebuild also reads your answers and send records, and fails while one was never passed on.",
+      "id": "add-backup",
+      "key": "b",
+      "label": "Add the backup",
+      "lose": "A failed rebuild can block other sessions that are only filing their own work."
+    }
+  ],
+  "rank": 28,
+  "rankAt": "2026-12-24T16:22:58-06:00",
+  "rankWhy": "Nothing waits on it; a first check already exists.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Missed-answer backup",
+  "shown": [
+    {
+      "id": "one-check",
+      "key": "a",
+      "label": "One check is enough"
+    },
+    {
+      "id": "add-backup",
+      "key": "b",
+      "label": "Add the backup"
+    }
+  ],
+  "status": "open",
+  "title": "Add a backup check for an answer that never reaches the session doing the work?",
+  "why": "A check already covers the normal case, and a failing rebuild can get in other sessions' way."
+}

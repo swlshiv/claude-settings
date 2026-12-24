@@ -1,5 +1,6 @@
 {
   "added": "2026-12-09T16:04:30-06:00",
+  "closed": "2026-12-24T16:22:58-06:00",
   "context": "Goal: no leftover step to forget once the page lives somewhere else.\nProblem (rule): the move would retire two checks you ruled, the export check and the stale-publish guard, plus the artifact comment watch.\nBased on (ruling): your 14:17 CST Nov 6 export check ruling, and your Nov 25 stale-publish guard.\nDeparts from: main \u2014 both checks and the comments are live \u2014 option a removes them at cutover, option b runs them beside the new store until it is proven.\nWaiting on: nothing stopped until cutover; the off-artifacts lane acts next.",
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
@@ -27,6 +28,8 @@
   "rankWhy": "Needed only at cutover, which is several steps away.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (the page leaves Claude artifacts)",
+  "replied": "2026-12-24T16:22:58-06:00",
+  "reply": "Replaced by card 1351, in plainer words. You can still comment on cards on the new page.",
   "repo": "swlshiv/claude-settings",
   "short": "Retire old checks",
   "shown": [
@@ -41,7 +44,7 @@
       "label": "Keep them until the new page is proven"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Retire the page's old checks when the page moves?",
   "why": "After the switch these checks would watch a page nobody writes."
 }

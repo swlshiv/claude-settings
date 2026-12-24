@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T16:24:30-06:00",
+  "context": "Goal: merge rules block only what you want blocked.\nProblem (rule): you asked if this block is just how the merge queue works, and it is our own rule, so only you can keep or drop it.\nBased on (notes): you wrote on card 1339 that this looked like the same thing as the merge queue point you accept.\nBased on (read): our merge tool and our guard refuse the ready mark until the change's checks pass (merge/merge.py and hooks/guard.py on main).\nBased on (ruling): decisions/guards-never-ask (2026-11-23 10:49), may be stale: it says a check refuses instead of asking you, and does not say whether this block stays.\nDeparts from: main blocks an early ready mark \u2014 option b removes that block.\nWaiting on: nothing stopped; a session changes the rule only if you pick b.",
+  "home": "grants-list-rulings-dec21",
+  "kind": "decision",
+  "n": 1369,
+  "options": [
+    {
+      "gain": "A change shown as ready has already passed its checks.",
+      "how": "Nothing changes.",
+      "id": "keep",
+      "key": "a",
+      "label": "Keep the block",
+      "lose": "A change cannot be marked ready while checks still run."
+    },
+    {
+      "gain": "A change can be marked ready early.",
+      "how": "A session removes the refusal, and merging still waits for passing checks.",
+      "id": "drop",
+      "key": "b",
+      "label": "Drop the block",
+      "lose": "A change may show as ready and then fail."
+    }
+  ],
+  "rank": 92,
+  "rankAt": "2026-12-24T16:24:30-06:00",
+  "rankWhy": "Your grants interview waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Ready-mark block",
+  "shown": [
+    {
+      "id": "keep",
+      "key": "a",
+      "label": "Keep the block"
+    },
+    {
+      "id": "drop",
+      "key": "b",
+      "label": "Drop the block"
+    }
+  ],
+  "status": "open",
+  "title": "Keep the block on marking a change ready before its checks pass?",
+  "why": "It costs a short wait and keeps the ready list true."
+}

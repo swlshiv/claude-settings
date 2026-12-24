@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T22:12:00Z",
+  "closed": "2026-12-24T16:24:30-06:00",
   "context": "Goal: you can merge quick work without fighting the checks, and nothing broken slips in.\nProblem (rule): loosening either merge limit needs your word.\nBased on (notes): you wrote today that you sometimes tell sessions in casual repos to skip all checks, and today a failing check blocks a session's merge until you type override.\nBased on (notes): the block on marking a change ready before its checks pass is our own, not the merge queue's, and you have not yet said to keep it.\nBased on (ruling): decisions/guards-never-ask (2026-11-23 10:49), may be stale: it says a check refuses instead of asking you, and does not say whether these limits stay.\nDeparts from: main has both limits \u2014 option b accepts your plain words in casual repos, and option c changes the ready block.\nWaiting on: nothing stopped; a session builds a change only if you pick b or c.",
   "home": "grants-list-rulings-dec21",
   "kind": "decision",
@@ -35,6 +36,8 @@
   "rankAt": "2026-12-24T22:12:00Z",
   "rankWhy": "Your grants interview waits on it.",
   "recommended": "a",
+  "replied": "2026-12-24T16:24:30-06:00",
+  "reply": "You told the grants review that typing override is enough for skipping checks. Card 1369 asks the one point left.",
   "repo": "swlshiv/claude-settings",
   "short": "Two merge limits",
   "shown": [
@@ -54,7 +57,7 @@
       "label": "Change the ready block"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should either of these two merge limits loosen?",
   "why": "Typing one word is cheap, and each limit stops work that is not proven."
 }

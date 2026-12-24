@@ -8,24 +8,6 @@
       "label": "comment",
       "n": 1108,
       "note": "I need someone on top of fixing the red shards. Ask windows consultant what work it's still got going on ideally it winds down for the weekend so i gotta know what's been in iits radar. and then tell the coordinator we need to address the full run being red right now and why is that and how to fix it. \n\n2. Calling checkout's head is local main or that worktree's main?\nMaybe, call me crazy, but maybe, claude-settings uniquely always points to main and stable is just the release for all other repos ? maybe you just cant have the governance and the engineer be split"
-    },
-    "start-fast-forward-or-drop": {
-      "at": "2026-12-12T03:02:13.510Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "start-fast-forward-or-drop",
-      "label": "comment",
-      "n": 1077,
-      "note": "why do we still have pins like that when we have main and stable why do pin system"
-    },
-    "unsent-notice-alarm": {
-      "at": "2026-12-24T21:11:18.265Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "unsent-notice-alarm",
-      "label": "comment",
-      "n": 1085,
-      "note": "can i get more context on this question "
     }
   },
   "asks": {
@@ -1194,6 +1176,52 @@
       "title": "Should a failed daily test run also send your coordinator a message?",
       "why": "It matches your Dec 11 choice that the coordinator is woken."
     },
+    "keep-the-ready-block": {
+      "added": "2026-12-24T16:24:30-06:00",
+      "context": "Goal: merge rules block only what you want blocked.\nProblem (rule): you asked if this block is just how the merge queue works, and it is our own rule, so only you can keep or drop it.\nBased on (notes): you wrote on card 1339 that this looked like the same thing as the merge queue point you accept.\nBased on (read): our merge tool and our guard refuse the ready mark until the change's checks pass (merge/merge.py and hooks/guard.py on main).\nBased on (ruling): decisions/guards-never-ask (2026-11-23 10:49), may be stale: it says a check refuses instead of asking you, and does not say whether this block stays.\nDeparts from: main blocks an early ready mark \u2014 option b removes that block.\nWaiting on: nothing stopped; a session changes the rule only if you pick b.",
+      "home": "grants-list-rulings-dec21",
+      "kind": "decision",
+      "n": 1369,
+      "options": [
+        {
+          "gain": "A change shown as ready has already passed its checks.",
+          "how": "Nothing changes.",
+          "id": "keep",
+          "key": "a",
+          "label": "Keep the block",
+          "lose": "A change cannot be marked ready while checks still run."
+        },
+        {
+          "gain": "A change can be marked ready early.",
+          "how": "A session removes the refusal, and merging still waits for passing checks.",
+          "id": "drop",
+          "key": "b",
+          "label": "Drop the block",
+          "lose": "A change may show as ready and then fail."
+        }
+      ],
+      "rank": 92,
+      "rankAt": "2026-12-24T16:24:30-06:00",
+      "rankWhy": "Your grants interview waits on it.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Ready-mark block",
+      "shown": [
+        {
+          "id": "keep",
+          "key": "a",
+          "label": "Keep the block"
+        },
+        {
+          "id": "drop",
+          "key": "b",
+          "label": "Drop the block"
+        }
+      ],
+      "status": "open",
+      "title": "Keep the block on marking a change ready before its checks pass?",
+      "why": "It costs a short wait and keeps the ready list true."
+    },
     "lighter-stuck-watcher": {
       "added": "2026-12-24T22:12:00Z",
       "context": "Goal: a Mac that stays usable while many sessions run.\nProblem (goal): looking less often saves processor time but may call a healthy command stuck a little more often, so may it?\nBased on (notes): reading only a command's own programs costs about a tenth of reading every program.\nBased on (notes): most watched programs, 94 of 106, were in their command's own group.\nBased on (notes): a stuck report only tells the session, and does not stop the command.\nDeparts from: main reads every program about once a second \u2014 only the command's own every 3 seconds, and all every 30 and before any report.\nWaiting on: nothing stopped; the session working on it builds it on a yes.",
@@ -1299,6 +1327,52 @@
       "title": "Should a brief memory spike still end a working helper's job?",
       "why": "It survives a brief spike and still stops helpers if memory stays critical."
     },
+    "missed-answer-backup": {
+      "added": "2026-12-24T16:22:58-06:00",
+      "context": "Goal: every answer you save reaches the session doing the work.\nProblem (goal): if the one check for a missed answer does not run, your answer can sit unseen, and you have not said whether you want a backup.\nBased on (read): the page's check script (skills/waiting-page/stale_pages.py) lists an answer with no record of being sent to the session named on its roadmap step.\nBased on (read): the page's instructions (skills/waiting-page/SKILL.md) run that check only when a comment wakes the session that looks after the page, and a save normally sends one.\nDeparts from: main has that one check \u2014 option b also makes the roadmap rebuild fail while an answer has not been passed on.\nWaiting on: nothing stopped; you pick, and a session builds it only if you choose b.",
+      "home": "return-path-p3",
+      "kind": "decision",
+      "n": 1352,
+      "options": [
+        {
+          "gain": "Nothing new to build or run.",
+          "how": "Keep only the check that runs when the page's session is woken.",
+          "id": "one-check",
+          "key": "a",
+          "label": "One check is enough",
+          "lose": "If that session is never woken, a missed answer stays hidden until someone looks."
+        },
+        {
+          "gain": "A missed answer shows up even when the page's session was not woken.",
+          "how": "The roadmap rebuild also reads your answers and send records, and fails while one was never passed on.",
+          "id": "add-backup",
+          "key": "b",
+          "label": "Add the backup",
+          "lose": "A failed rebuild can block other sessions that are only filing their own work."
+        }
+      ],
+      "rank": 28,
+      "rankAt": "2026-12-24T16:22:58-06:00",
+      "rankWhy": "Nothing waits on it; a first check already exists.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Missed-answer backup",
+      "shown": [
+        {
+          "id": "one-check",
+          "key": "a",
+          "label": "One check is enough"
+        },
+        {
+          "id": "add-backup",
+          "key": "b",
+          "label": "Add the backup"
+        }
+      ],
+      "status": "open",
+      "title": "Add a backup check for an answer that never reaches the session doing the work?",
+      "why": "A check already covers the normal case, and a failing rebuild can get in other sessions' way."
+    },
     "note-seen-twice-debt": {
       "added": "2026-12-24T22:09:00Z",
       "context": "Goal: Notes stay tracked, and only real problems become debts.\nProblem (rule): Your main rules and the notes record disagree on when a note becomes a debt, so does a second sighting still do it?\nBased on (notes): On main a note moves to the debt list on its second sighting.\nBased on (notes): An old note is only listed and never deleted.\nBased on (ruling): On Dec 17 you said notes are meant to be tracked, not all solved.\nDeparts from: main moves a note seen twice to the debt list \u2014 a no keeps it a note until it causes a real problem.\nWaiting on: nothing is stopped; a session changes the record after your pick.",
@@ -1345,52 +1419,51 @@
       "title": "Should a note seen twice still turn into a debt?",
       "why": "It matches your main rules and your wish that notes are tracked, not all solved."
     },
-    "page-retire-checks-at-cutover": {
-      "added": "2026-12-09T16:04:30-06:00",
-      "context": "Goal: no leftover step to forget once the page lives somewhere else.\nProblem (rule): the move would retire two checks you ruled, the export check and the stale-publish guard, plus the artifact comment watch.\nBased on (ruling): your 14:17 CST Nov 6 export check ruling, and your Nov 25 stale-publish guard.\nDeparts from: main \u2014 both checks and the comments are live \u2014 option a removes them at cutover, option b runs them beside the new store until it is proven.\nWaiting on: nothing stopped until cutover; the off-artifacts lane acts next.",
-      "home": "step page-moves-off-artifacts",
+    "old-page-checks-at-cutover": {
+      "added": "2026-12-24T16:22:58-06:00",
+      "context": "Goal: No leftover checks once your page no longer lives on Claude.\nProblem (rule): You approved some of these checks yourself, so removing them needs your word.\nBased on (read): The move plan on main keeps every old check live until the switch and then removes them (docs/decisions/page-moves-off-claude-artifacts.md).\nBased on (read): You can still comment on cards on the new page (skills/waiting-page/host/README.md).\nDeparts from: main checks that page answers are saved, blocks publishing an old page and watches the old comment threads \u2014 all three end at the switch.\nWaiting on: nothing is stopped until the switch; you answer next.",
+      "home": "page-moves-off-artifacts",
       "kind": "decision",
-      "n": 1080,
+      "n": 1351,
       "options": [
         {
-          "gain": "Nothing to keep in step afterwards.",
-          "how": "All stay live until the switch, then go.",
-          "id": "retire-at-cutover",
+          "gain": "Nothing is left to look after on a page nobody uses.",
+          "how": "All three are deleted on the day the new page takes over.",
+          "id": "remove-at-move",
           "key": "a",
-          "label": "Retire them at cutover",
-          "lose": "Your Nov 6 ruling and the Nov 25 guard end."
+          "label": "Remove them at the switch",
+          "lose": "Going back to the old page would mean rebuilding them."
         },
         {
-          "gain": "Nothing is lost early.",
-          "how": "They run beside the new store for a while.",
+          "gain": "Going back to the old page is easy if the new one fails.",
+          "how": "All three stay for a while after the switch and are deleted later.",
           "id": "keep-until-proven",
           "key": "b",
-          "label": "Keep them until the new page is proven",
-          "lose": "Two stores side by side after cutover."
+          "label": "Keep them until the new page proves itself",
+          "lose": "Unused checks linger and someone has to remember to delete them."
         }
       ],
-      "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
       "rank": 22,
+      "rankAt": "2026-12-24T16:22:58-06:00",
       "rankWhy": "Needed only at cutover, which is several steps away.",
       "recommended": "a",
-      "ref": "step page-moves-off-artifacts (the page leaves Claude artifacts)",
       "repo": "swlshiv/claude-settings",
-      "short": "Retire old checks",
+      "short": "Old page checks",
       "shown": [
         {
-          "id": "retire-at-cutover",
+          "id": "remove-at-move",
           "key": "a",
-          "label": "Retire them at cutover"
+          "label": "Remove them at the switch"
         },
         {
           "id": "keep-until-proven",
           "key": "b",
-          "label": "Keep them until the new page is proven"
+          "label": "Keep them until the new page proves itself"
         }
       ],
       "status": "open",
-      "title": "Retire the page's old checks when the page moves?",
-      "why": "After the switch these checks would watch a page nobody writes."
+      "title": "When the page moves, remove the old page's checks right away?",
+      "why": "After the switch these checks would watch a page nobody writes to."
     },
     "question-cost-check-strictness": {
       "added": "2026-12-24T22:12:00Z",
@@ -1650,109 +1723,6 @@
       "title": "Share the Windows app warning with every Windows PC?",
       "why": "It honours your earlier yes while fixing the part that failed its test."
     },
-    "start-fast-forward-or-drop": {
-      "added": "2026-12-09T15:58:16-06:00",
-      "context": "Goal: your Nov 12 request and your cleanup rule for session start stop pulling against each other.\nProblem (rule): you asked that a session bring its own clean checkout up to date at start, which was never merged, and the session start lane may now only trim what start does.\nBased on (ruling): your 21:59 CST Nov 12 request that a session fast-forward its own clean checkout at start.\nBased on (read): the start command at settings.json:242 already brings the claude-settings copy's own main up to date, and only reports other checkouts as behind.\nDeparts from: main \u2014 a session's own stale checkout is only reported \u2014 option a withdraws the Nov 12 request and archives the unmerged branch, option b builds it so start pulls clean checkouts.\nWaiting on: nothing stopped; the session start lane acts next.",
-      "earlier": [
-        {
-          "answer": {
-            "at": "2026-12-10T22:57:39.473Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "How would the tree be shared by another session if its a new session? Help me understand "
-          },
-          "replied": "2026-12-10T23:03:16Z",
-          "reply": "A new session does not share your tree unless it is started in the same folder. Sessions opened in the claude-settings folder itself, not in their own worktree, all stand in the same files. If start pulled that folder up to date while another session in it was mid-edit, files would change under it. A session in its own worktree has its own copy, so a pull there touches nobody. That is my reading of how sessions are started, not checked in code. If you only ever start sessions in their own worktrees, option b is safe and option a loses little."
-        },
-        "Understood: investigate first. I asked the session start lane to check how sessions are started (whether a new session shares a tree with another, and which sessions start in the claude-settings folder itself) and report, so your pick rests on that. The item stays open; nothing changes meanwhile.",
-        {
-          "answer": {
-            "at": "2026-12-11T19:27:42.810Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "investigate first then "
-          },
-          "replied": "2026-12-11T13:40:26-06:00",
-          "reply": "The session start lane investigated (read of main, nothing run). Main's start already fast-forwards the primary checkout's main when a session starts, so the step adds little. A session started in a worktree gets its own copy of the record; a session started in the primary checkout gets none, so two sessions started there share its files, and how many do is unmeasured. The old branch adds only a clean-state check and one printed line saying why it did not fast-forward; its pull request was closed unmerged on Nov 19. The lane's recommendation: drop the step and archive the branch, unless you want the clean-state check and the printed line. That is your call: pick the drop option to take it, or the keep option to ask for the check and line."
-        },
-        {
-          "answer": {
-            "at": "2026-12-11T20:17:03.058Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "Does this occur upon compacitons and stuff too (is that a good idea?) "
-          },
-          "replied": "2026-12-11T20:18:49Z",
-          "reply": "From the session start lane's read of main, not by me: the fast-forward runs only when a session starts or resumes, not at compaction, clear or fork; at those, the session only gets a printed line saying how many commits it is behind main. Is that a good idea? My view, unmeasured: yes. A fast-forward at compaction would move files under a session in the middle of work, and the printed line costs nothing and moves nothing. Your pick stays: drop the request and archive the branch, or keep it."
-        },
-        "Routed. I asked the session start lane to measure how often, per session, the start hook and any compaction or resume start actually move a checkout, to write a short plan, and to run a refuter on that plan. I put the numbers, the plan and the verdict here. The item stays open.",
-        {
-          "answer": {
-            "at": "2026-12-11T23:22:27.518Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "\"a fast-forward, then the install runs if the pin differs\" we still use pins?"
-          },
-          "replied": "2026-12-11T15:23:29-06:00",
-          "reply": "Measure and plan from the session start lane (read at main 516c04b1bc, window Dec 1 to 11). Answer to your question: compaction, clear and fork move no checkout; only startup and resume move the checkout that holds main in the claude-settings clone (a fast-forward, then the install runs if the pin differs). Numbers: 290 main fast-forwards in 10 days, about 19 (6 percent) trace to a start or resume, almost all resume; about 94 percent trace to merges, installs and manual runs. 244 sessions: median 1 startup, 0 resume, 0 compact per session. Unmeasured: successful refresh runs (only failures are logged). First plan: no fast-forward on compact, clear or fork; leave startup and resume; drop the old branch (clean gate, ignored-file gate, one printed line). The refuter said revise: the existing refresh moves only the checkout holding main in this clone, while your Nov 12 ruling (fast-forward-clean-start) asks a session to fast-forward its own clean checkout in any repo, which nothing on main does; the 6 percent figure is claude-settings only. Dropping the step would drop your ruling, so I need your word. The lane's lean after the refuter: park it for now; the floor idea on item 1108 (age of the base behind main, read at a prompt) covers the same harm with one read and no move. Your picks: build the old branch under your Nov 12 ruling (needs your word that it is allowed despite your Dec 6 bar on new session-start parts), retire the Nov 12 ruling, or keep the step parked. The options on this item are unchanged; the item stays open."
-        },
-        {
-          "replied": "2026-12-11T17:31:49-06:00",
-          "reply": "Yes, pins are still used. A pin is the commit of the live copy of these settings that your sessions run their hooks from; this session's pin is 4b0e2941bfa7 (its hooks run from a folder named for it). At start the command fast-forwards the claude-settings copy's main, and runs the install again if the pin differs from what is installed. Option b would extend a pull like that to any clean checkout a session starts in; option a drops the old branch. The lane's lean after the refuter is to park it, since the 'how far behind main' line on item 1108 covers the same harm. Your picks: a, b, or park."
-        }
-      ],
-      "home": "step fast-forward-clean-start",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-12T03:02:13.510Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "why do we still have pins like that when we have main and stable why do pin system"
-      },
-      "n": 1077,
-      "options": [
-        {
-          "gain": "No new write to any checkout at start.",
-          "how": "The lane archives the branch; main stays as it is.",
-          "id": "withdraw-request",
-          "key": "a",
-          "label": "Drop the request and archive the branch",
-          "lose": "A stale clean checkout is still only reported, and you or the session pull it."
-        },
-        {
-          "gain": "Clean checkouts catch up on their own.",
-          "how": "The lane rebuilds the change: only the session's own checkout, only when clean, fast-forward only.",
-          "id": "keep-request",
-          "key": "b",
-          "label": "Keep it and add the pull",
-          "lose": "Start gains a git write, in a tree another session may share."
-        }
-      ],
-      "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
-      "rank": 20,
-      "rankWhy": "Nothing waits on it; it settles an old request that was never built.",
-      "recommended": "a",
-      "ref": "step fast-forward-clean-start (a session brings its own clean checkout up to date at start)",
-      "replied": "2026-12-11T21:03:36-06:00",
-      "reply": "A pin and stable are one mechanism, not two: stable is the branch the pin follows, and the pin is the commit your sessions run their hooks from, so they keep running tested rules while main moves. Whether claude-settings should simply follow main is the open question on card 1108.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Pull checkouts at start",
-      "shown": [
-        {
-          "id": "withdraw-request",
-          "key": "a",
-          "label": "Drop the request and archive the branch"
-        },
-        {
-          "id": "keep-request",
-          "key": "b",
-          "label": "Keep it and add the pull"
-        }
-      ],
-      "status": "open",
-      "title": "Should session start still pull your clean checkouts up to date?",
-      "why": "Start already reports a stale checkout, and a write at start is the risk your cleanup rule is there to stop."
-    },
     "start-new-page-setup": {
       "added": "2026-12-24T22:09:00Z",
       "context": "Goal: Your waiting page moves off Claude artifacts, so switching accounts stops breaking it.\nProblem (goal): It cannot go live until you make its keys yourself, which no session may hold, so will you start now?\nBased on (notes): On main nobody has permission to put it live, and its settings file says its GitHub app does not exist yet.\nBased on (notes): Your Cloudflare login is already done.\nDeparts from: main has the new page in code but not live \u2014 a yes starts your setup steps toward putting it live.\nWaiting on: going live; you decide, then a session walks you through it.",
@@ -1986,134 +1956,51 @@
       "title": "May we fix the exposed GitHub token, though PowerShell loses its own login?",
       "why": "A wrong account is a nuisance, while a readable token is a real security risk."
     },
-    "two-merge-limits-loosen": {
-      "added": "2026-12-24T22:12:00Z",
-      "context": "Goal: you can merge quick work without fighting the checks, and nothing broken slips in.\nProblem (rule): loosening either merge limit needs your word.\nBased on (notes): you wrote today that you sometimes tell sessions in casual repos to skip all checks, and today a failing check blocks a session's merge until you type override.\nBased on (notes): the block on marking a change ready before its checks pass is our own, not the merge queue's, and you have not yet said to keep it.\nBased on (ruling): decisions/guards-never-ask (2026-11-23 10:49), may be stale: it says a check refuses instead of asking you, and does not say whether these limits stay.\nDeparts from: main has both limits \u2014 option b accepts your plain words in casual repos, and option c changes the ready block.\nWaiting on: nothing stopped; a session builds a change only if you pick b or c.",
-      "home": "grants-list-rulings-dec21",
+    "update-old-folders-at-start": {
+      "added": "2026-12-24T16:22:58-06:00",
+      "context": "Goal: A session never works from old files without knowing it.\nProblem (rule): You asked for this update on Nov 12 and it was never merged, so only you can drop it or keep it.\nBased on (ruling): On Nov 12 you picked the update and said there was probably some nuance to think through.\nBased on (read): At start, main updates only the settings project's own main copy and just warns about other old folders (hooks/session_start.sh, settings.json).\nBased on (read): The automatic update was built in a pull request that was closed unmerged.\nDeparts from: main only warns about an old folder \u2014 option b updates a clean folder by itself at start.\nWaiting on: nothing is stopped; a session acts after your pick.",
+      "home": "fast-forward-clean-start",
       "kind": "decision",
-      "n": 1365,
+      "n": 1350,
       "options": [
         {
-          "gain": "Casual talk is never mistaken for permission.",
-          "how": "You type override to skip checks, and a change is not marked ready before its checks pass.",
-          "id": "keep-both",
+          "gain": "Starting a session never changes files in your other folders.",
+          "how": "The unmerged work is archived and the warning stays the only step.",
+          "id": "warn-only",
           "key": "a",
-          "label": "Keep both",
-          "lose": "Asking in your own words to skip checks does nothing."
+          "label": "Just warn and drop the old request",
+          "lose": "An old folder stays old until someone updates it."
         },
         {
-          "gain": "You talk normally in throwaway repos.",
-          "how": "In a repo without our merge tool, your request to skip checks lets that merge through, and the ready block stays.",
-          "id": "accept-plain-words",
+          "gain": "Clean folders catch up on their own.",
+          "how": "The work is rebuilt to update only a session's own folder, and only with no unsaved work.",
+          "id": "update-clean",
           "key": "b",
-          "label": "Plain words in casual repos",
-          "lose": "A guard has to guess your meaning, so it may merge failing work you did not intend.",
-          "widens": true
-        },
-        {
-          "gain": "The one limit you questioned gets reshaped.",
-          "how": "You write in the note box how marking a change ready should work.",
-          "id": "change-ready",
-          "key": "c",
-          "label": "Change the ready block",
-          "lose": "It takes another round with you and then a build."
+          "label": "Update clean folders at start",
+          "lose": "A folder shared with another session could change under it."
         }
       ],
-      "rank": 92,
-      "rankAt": "2026-12-24T22:12:00Z",
-      "rankWhy": "Your grants interview waits on it.",
+      "rank": 20,
+      "rankAt": "2026-12-24T16:22:58-06:00",
+      "rankWhy": "Nothing waits on it; it settles an old request that was never built.",
       "recommended": "a",
       "repo": "swlshiv/claude-settings",
-      "short": "Two merge limits",
+      "short": "Update folders at start",
       "shown": [
         {
-          "id": "keep-both",
+          "id": "warn-only",
           "key": "a",
-          "label": "Keep both"
+          "label": "Just warn and drop the old request"
         },
         {
-          "id": "accept-plain-words",
+          "id": "update-clean",
           "key": "b",
-          "label": "Plain words in casual repos"
-        },
-        {
-          "id": "change-ready",
-          "key": "c",
-          "label": "Change the ready block"
+          "label": "Update clean folders at start"
         }
       ],
       "status": "open",
-      "title": "Should either of these two merge limits loosen?",
-      "why": "Typing one word is cheap, and each limit stops work that is not proven."
-    },
-    "unsent-notice-alarm": {
-      "added": "2026-12-09T16:04:30-06:00",
-      "context": "Goal: your answers reach the lane doing the work.\nProblem (goal): the current check already lists most missed messages, and you asked for a plan but never picked whether to add a second alarm.\nBased on (notes): the current check lists an answer to a roadmap step's lane, open or closed, when no send is recorded, but skips some already marked as passed on.\nBased on (notes): that check runs only when a comment wakes the page writer.\nBased on (notes): the roadmap build reads no answers or send records today.\nDeparts from: main \u2014 only the page writer's check lists a missed message \u2014 option b also makes the roadmap build fail on one.\nWaiting on: nothing is stopped; you pick next, and the waiting page lane builds b if you choose it.",
-      "earlier": [
-        {
-          "replied": "2026-12-11T17:31:49-06:00",
-          "reply": "I asked the waiting page lane for a short plan for option b: what gets built, what it costs, and what could go wrong. It goes here when it arrives. Nothing is built meanwhile. For reference: option a does nothing new, since the page writer's wake check already lists answers whose notice was not sent; option b makes the roadmap build fail on such an answer."
-        },
-        {
-          "replied": "2026-12-11T17:45:56-06:00",
-          "reply": "Plan for option b, from the waiting page lane (read from main, nothing built). The item's text overstates option a: the writer's wake check lists an answer nobody has read, not an answer whose notice was not sent, and nothing records a notice to you at all. So b needs three parts: the writer records a delivery mark for each notice to you; the page export that feeds the roadmap build carries answers and receipts (it reads none today); and the build prints 'unsent notice: item N' and fails. Cost: three files plus tests; each build would read 432 answers and 531 receipts (time unmeasured). Risks: 432 old answers carry no delivery mark, so the first build goes red unless a start date is set; a red build that only the writer can clear blocks every other lane's build; two alarms with two clocks will disagree. The lane's lean, and mine: a (nothing new), and fix the item's text. Your pick: a or b."
-        },
-        {
-          "replied": "2026-12-24T13:47:16-06:00",
-          "reply": "Checked Dec 24. Still your pick: you asked for a plan and never chose between keeping the current check and adding a build failure. The plan on the card is wrong on one point, because the current check already catches an answer that was never sent to its lane."
-        }
-      ],
-      "home": "step return-path-p3",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-11T23:22:27.518Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "i need a plan on this"
-      },
-      "n": 1085,
-      "options": [
-        {
-          "gain": "Nothing new to build or run.",
-          "how": "Keep only the check that runs when a comment wakes the page writer.",
-          "id": "drop-alarm",
-          "key": "a",
-          "label": "Drop it",
-          "lose": "A missed message stays hidden if that check is skipped or does not cover it."
-        },
-        {
-          "gain": "A second catch that does not wait for a comment.",
-          "how": "Also make the roadmap build fail on an answer never sent to its lane.",
-          "id": "build-alarm",
-          "key": "b",
-          "label": "Build it",
-          "lose": "The build must also read answers and send records, and a failed build can get in other lanes' way."
-        }
-      ],
-      "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
-      "rank": 28,
-      "rankWhy": "Nothing waits on it; a first check already exists.",
-      "recommended": "a",
-      "ref": "step return-path-p3 (a build failure for an unsent answer notice)",
-      "replied": "2026-12-24T13:58:46-06:00",
-      "reply": "Rewritten Dec 24: The card now says what today's check covers and where it falls short, drops the old claim resting on a lane's note, and shows that your pick comes next.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Second send alarm",
-      "shown": [
-        {
-          "id": "drop-alarm",
-          "key": "a",
-          "label": "Drop it"
-        },
-        {
-          "id": "build-alarm",
-          "key": "b",
-          "label": "Build it"
-        }
-      ],
-      "status": "open",
-      "title": "Add a second alarm for an answer never sent to its lane?",
-      "why": "The first check covers the normal case, and the second one costs a step on every build."
+      "title": "Should a session update its own old folder when it starts?",
+      "why": "The warning already tells the session, without changing files another session may be using."
     },
     "work-and-process-limits": {
       "added": "2026-12-24T22:12:00Z",
@@ -2180,13 +2067,6 @@
     "behind-main-line-for-lanes": {
       "filed": "2026-12-11T21:06:30-06:00",
       "read": "2026-12-11T21:08:04Z"
-    },
-    "start-fast-forward-or-drop": {
-      "filed": "2026-12-11T21:03:36-06:00",
-      "read": "2026-12-11T21:08:04Z"
-    },
-    "unsent-notice-alarm": {
-      "filed": "2026-12-11T17:31:49-06:00"
     }
   },
   "v": 1

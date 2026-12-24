@@ -1,5 +1,6 @@
 {
   "added": "2026-12-09T15:58:16-06:00",
+  "closed": "2026-12-24T16:22:58-06:00",
   "context": "Goal: your Nov 12 request and your cleanup rule for session start stop pulling against each other.\nProblem (rule): you asked that a session bring its own clean checkout up to date at start, which was never merged, and the session start lane may now only trim what start does.\nBased on (ruling): your 21:59 CST Nov 12 request that a session fast-forward its own clean checkout at start.\nBased on (read): the start command at settings.json:242 already brings the claude-settings copy's own main up to date, and only reports other checkouts as behind.\nDeparts from: main \u2014 a session's own stale checkout is only reported \u2014 option a withdraws the Nov 12 request and archives the unmerged branch, option b builds it so start pulls clean checkouts.\nWaiting on: nothing stopped; the session start lane acts next.",
   "earlier": [
     {
@@ -81,8 +82,8 @@
   "rankWhy": "Nothing waits on it; it settles an old request that was never built.",
   "recommended": "a",
   "ref": "step fast-forward-clean-start (a session brings its own clean checkout up to date at start)",
-  "replied": "2026-12-11T21:03:36-06:00",
-  "reply": "A pin and stable are one mechanism, not two: stable is the branch the pin follows, and the pin is the commit your sessions run their hooks from, so they keep running tested rules while main moves. Whether claude-settings should simply follow main is the open question on card 1108.",
+  "replied": "2026-12-24T16:22:58-06:00",
+  "reply": "Stable is the latest main that passed its automatic checks, and the pin is your computer's separate copy of it that sessions run their rules from. Replaced by card 1350.",
   "repo": "swlshiv/claude-settings",
   "short": "Pull checkouts at start",
   "shown": [
@@ -97,7 +98,7 @@
       "label": "Keep it and add the pull"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should session start still pull your clean checkouts up to date?",
   "why": "Start already reports a stale checkout, and a write at start is the risk your cleanup rule is there to stop."
 }

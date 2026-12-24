@@ -1,5 +1,6 @@
 {
   "added": "2026-12-09T16:04:30-06:00",
+  "closed": "2026-12-24T16:22:58-06:00",
   "context": "Goal: your answers reach the lane doing the work.\nProblem (goal): the current check already lists most missed messages, and you asked for a plan but never picked whether to add a second alarm.\nBased on (notes): the current check lists an answer to a roadmap step's lane, open or closed, when no send is recorded, but skips some already marked as passed on.\nBased on (notes): that check runs only when a comment wakes the page writer.\nBased on (notes): the roadmap build reads no answers or send records today.\nDeparts from: main \u2014 only the page writer's check lists a missed message \u2014 option b also makes the roadmap build fail on one.\nWaiting on: nothing is stopped; you pick next, and the waiting page lane builds b if you choose it.",
   "earlier": [
     {
@@ -47,8 +48,8 @@
   "rankWhy": "Nothing waits on it; a first check already exists.",
   "recommended": "a",
   "ref": "step return-path-p3 (a build failure for an unsent answer notice)",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: The card now says what today's check covers and where it falls short, drops the old claim resting on a lane's note, and shows that your pick comes next.",
+  "replied": "2026-12-24T16:22:58-06:00",
+  "reply": "A session passes your answer to whoever does the work, and one check notices if that never happened. Card 1352 asks only whether to add a backup check.",
   "repo": "swlshiv/claude-settings",
   "short": "Second send alarm",
   "shown": [
@@ -63,7 +64,7 @@
       "label": "Build it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Add a second alarm for an answer never sent to its lane?",
   "why": "The first check covers the normal case, and the second one costs a step on every build."
 }
