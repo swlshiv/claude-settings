@@ -2845,7 +2845,8 @@ def consult_problem(records, turn, text, hook):
     if any(sends):  # a send to the session's parent id, or to the lease or key writer, is a relay too
         from override import remote_session_id
         own_id = remote_session_id()
-        parent = _own_parent(hook.get("transcript_path"), own_id) if own_id else None
+        import own_session
+        parent = own_session.own_parent(hook.get("transcript_path"), own_id) if own_id else None
         writers = {_triage_send_id(root), layout.page_writer_key(root)} if root else set()
         relay = (writers | {parent}) - {None, ""}
         if any(t & relay for t in sends):
@@ -2919,14 +2920,6 @@ def mistake_problem(text):
             or any(MISTAKE_GUARD_WORD_RE.search(s) and DONE_REF_RE.search(s) for s in _sentences(deviations))):
         return ""
     return MISTAKE_REASON % repr(clause[:80])
-
-
-def _own_parent(path, own_id):
-    """The parent id of this session's own newest get_session record in the transcript, with or without a `tags` field,
-    else None. An address only: it makes no session a lane."""
-    import own_session
-    found = (own_session.own_session_ccr(path, own_id) or {}).get("parent_session_id")
-    return found if isinstance(found, str) and found else None
 
 
 def _on_lane_branch(hook):
@@ -3121,7 +3114,8 @@ def _question_route(records, turn, hook, text=None):
     _hooks_on_path()
     from override import remote_session_id
     own_id = remote_session_id()
-    parent = _own_parent(hook.get("transcript_path"), own_id) if own_id else None
+    import own_session
+    parent = own_session.own_parent(hook.get("transcript_path"), own_id) if own_id else None
     if parent:
         to_parent = {parent} | PARENT_TARGETS
         acks[parent] = to_parent
@@ -4650,7 +4644,7 @@ def _names_probe_check(sentence):
 
 def _turn_acks(records, hook):
     """The ack map of last_incoming_index for the cannot-claim turn: each peer sender acks a send to its own session id.
-    Only the parent, whose id this session's own record names (_own_parent), also acks a send to @parent. A send to
+    Only the parent, whose id this session's own record names (own_session.own_parent), also acks a send to @parent. A send to
     @parent that another peer answers is no ack, so that peer's message starts a turn. The own record is read only when
     the transcript holds a peer message and a send to a parent target."""
     senders = {sender for sender in map(peer_sender, records) if sender}
@@ -4661,7 +4655,8 @@ def _turn_acks(records, hook):
     _hooks_on_path()
     from override import remote_session_id
     own_id = remote_session_id()
-    parent = _own_parent(hook.get("transcript_path"), own_id) if own_id else None
+    import own_session
+    parent = own_session.own_parent(hook.get("transcript_path"), own_id) if own_id else None
     if parent in senders:
         acks[parent] = {parent} | PARENT_TARGETS
     return acks

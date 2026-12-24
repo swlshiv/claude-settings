@@ -27,8 +27,7 @@ from git_reads import github_repo, origin_slug  # the one home of a checkout's G
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, REPO_TAG, SETTINGS_REPO, LEAVE_THE_MERGE, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the session tags and head refs, shared with the roadmap build
-from shared_names import LANE_TAG, STEP_TAG  # noqa: F401  rows of hooks/mutants/ insert these names into this module
+from shared_names import opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, SETTINGS_REPO, LEAVE_THE_MERGE, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -2674,7 +2673,6 @@ STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standi
 LANE_BRANCH_PREFIX = lane_head_refs("")[1]  # `lane/`, from the one home of the head refs; a bare slug branch is no proof of a lane
 STEP_LEASE_PREFIX = step_lease_name("")  # the name prefix of a lane's step lease (hooks/shared_names.py, the one home)
 LANE_MERGE_REPO = SETTINGS_REPO  # the settings repo, where a lane's branch is its whole proof; merge.py LANE_MERGE_REPO reads the same constant
-ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
     "merge-role-proof: this session does not prove the merge role it claims. "
     "Only a lane records a role. The merge tool reads any other right to merge by itself. "
@@ -2806,11 +2804,6 @@ def role_step_of(segment: str) -> str:
         elif arg.startswith("--step="):
             step = arg[len("--step="):]
     return step
-
-
-def _own_session_read(transcript: str, own_id: str):
-    """(tags, tagged_after): the own-record read of hooks/own_session.py, without the parent id."""
-    return own_session.own_session_read(transcript, own_id)[:2]
 
 
 def _nested_segments(text: str, depth: int = 0):
@@ -3084,7 +3077,7 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
             if own_id and _lane_branch_proves(step, target) and _lane_pr_is_checkout(flags.pr, step, target):
                 continue
             # The lease arm: a live lease of any standing hat that this session holds on the origin of the target checkout proves the
-            # confirm (ruling 992a). No record is needed, and a set_session_tags call does not void it: a tag proves nothing.
+            # confirm (ruling 992a). No record is needed.
             if own_id and _lease_proves(_lease_names_for(STANDING_ROLE), own_id, _checkout_top(target)):
                 continue
         except Exception:
@@ -3102,11 +3095,13 @@ LANE_READY_REASON = (
 
 
 def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
-    """Return a label when a cloud session that is a claude-settings lane (_own_record_is_lane: the checkout `folder` shows it),
+    """Return a label when a cloud session that is a claude-settings lane (_own_record_is_lane: the checkout the call acts in shows it),
     or a call that names the lane role, runs a ready mark the lane may not make, else ''. A call is let through only when it names the lane role and a --step, and the pull
     request it names has a head that is one of lane_head_refs of that step (_lane_ready_own_pr). A call that names no lane role, from a checkout that shows no lane, is not judged
     here: the repo proof (repo_proof_hit) still judges it. `transcript` is kept for the caller's signature and is not read. A script a wrapper hands on is read as a top-level call is (_nested_segments); one nested deeper
-    than MERGE_NEST_DEPTH that holds the flag counts as a call. Cost: one parse per merge-tool segment, the checkout read when a ready flag is found,
+    than MERGE_NEST_DEPTH that holds the flag counts as a call. The checkout judged is the one the call acts in (_call_checkout), else `folder`, the call's own. In a checkout the
+    call only points at (_points_elsewhere) a `lane/` branch shows no lane: the role file's step or a step lease does, so a session that holds a hat marks ready from a lane's
+    checkout. Cost: one parse per merge-tool segment, the checkout read when a ready flag is found, two `git rev-parse` when the call points away from `folder`,
     and one pull request read when the call names the lane role."""
     if not is_cloud() or "--ready" not in stripped:   # the cheap filter: a call with no ready flag reads no checkout
         return ""
@@ -3124,9 +3119,25 @@ def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
         # A call that names the lane role declares a lane's, so its head is checked whatever the checkout shows: a lane on the bare
         # `<slug>` branch shows none (_checkout_is_lane), and role_proof_hit has proved the branch and not the pull request.
         declared = not too_deep and role_call_of(segment) == ROLE_WITH_STEP
-        if (declared or _own_record_is_lane(transcript, folder)) and (too_deep or not _lane_ready_own_pr(segment, where)):
+        root = folder
+        if not too_deep:
+            try:
+                root = _call_checkout(segment, where) or folder
+            except Exception:
+                pass   # a call that does not parse is judged by its own folder
+        by_branch = not _points_elsewhere(root, folder)
+        if (declared or _own_record_is_lane(transcript, root, by_branch=by_branch)) and (too_deep or not _lane_ready_own_pr(segment, where)):
             return "merge --ready from a lane"
     return ""
+
+
+def _points_elsewhere(root, folder) -> bool:
+    """True when `root` is in a checkout other than the one that holds `folder`, so a cd or -C points the call there. A directory that is in no
+    checkout, or whose top git cannot read, is not elsewhere. Cost: none when the two are the same text, else two `git rev-parse`."""
+    if root == folder:
+        return False
+    top = _checkout_top(root)
+    return top is not None and top != _checkout_top(folder)
 
 
 def _lane_ready_own_pr(segment: str, where: str) -> bool:
@@ -3166,9 +3177,9 @@ def _own_step_lease_held(root) -> bool:
         return True
 
 
-def _checkout_is_lane(folder: str, read_lease: bool = True) -> bool:
+def _checkout_is_lane(folder: str, read_lease: bool = True, by_branch: bool = True) -> bool:
     """True when the checkout at `folder` shows this session is a claude-settings lane: its origin is LANE_MERGE_REPO and one of three holds.
-    The branch is `lane/<x>`; or the lane role file's step proves by
+    The branch is `lane/<x>` (not read as a proof when `by_branch` is False); or the lane role file's step proves by
     _lane_branch_proves (the step is the file's, never the branch name's); or the session holds a step lease (_own_step_lease_held), read last and only when `read_lease`.
     No folder, no checkout (no `.git` above it), no GitHub origin and another repo are False; a checkout whose origin git cannot name is True (_lease_checkout). Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`; the merge tool loads only when the lane role file exists; a lease read adds one `ls-remote`. A lease read that fails is True."""
     try:
@@ -3180,7 +3191,7 @@ def _checkout_is_lane(folder: str, read_lease: bool = True) -> bool:
     if not repo or repo.lower() != LANE_MERGE_REPO.lower():
         return False
     branch = _lane_branch_of(root) or ""
-    if branch.startswith(LANE_BRANCH_PREFIX):
+    if by_branch and branch.startswith(LANE_BRANCH_PREFIX):
         return True
     # The role file exists only in a session that was given a lane role; without it the merge tool's load (a heavy import) would find no step.
     module = merge_module() if os.path.isfile(merge_role_file()) else None
@@ -3190,10 +3201,10 @@ def _checkout_is_lane(folder: str, read_lease: bool = True) -> bool:
     return read_lease and _own_step_lease_held(root)
 
 
-def _own_record_is_lane(transcript: str, folder: str = "", read_lease: bool = True) -> bool:
+def _own_record_is_lane(transcript: str, folder: str = "", read_lease: bool = True, by_branch: bool = True) -> bool:
     """True when this cloud session is a claude-settings lane, told by the call's checkout `folder` alone (_checkout_is_lane: a `lane/` branch, the role file's step, or a
     step lease the session holds), never by its record's tags. No cloud session id or no folder is False: the callers refuse only a session that proves it is a lane,
-    and the repo proof judges the rest. A checkout read that fails refuses. `read_lease` False skips the lease read. `transcript` is kept for the
+    and the repo proof judges the rest. A checkout read that fails refuses. `read_lease` False skips the lease read, and `by_branch` False the `lane/` branch proof. `transcript` is kept for the
     callers' signature and is not read. Cost: none with no id or folder, else _checkout_is_lane."""
     try:
         from override import remote_session_id
@@ -3201,7 +3212,7 @@ def _own_record_is_lane(transcript: str, folder: str = "", read_lease: bool = Tr
             return False
     except Exception:
         return False
-    return bool(folder) and _checkout_is_lane(folder, read_lease)
+    return bool(folder) and _checkout_is_lane(folder, read_lease, by_branch)
 
 
 _AGENT_REF = re.compile(r"\s*\[[^\]]*\]\s*$")  # a SendMessage reply address ends in ` [ref]`; the bare id is what stays
@@ -3731,9 +3742,9 @@ def _lease_proves(names, holder: str, root) -> bool:
 
 
 def _own_role_proved(transcript: str, role: str, session_id: str = "", root=None) -> bool:
-    """True when a live lease/<role> on the checkout's origin is held by this session (_lease_proves), for the triage role only: a cs-build tag is no proof
+    """True when a live lease/<role> on the checkout's origin is held by this session (_lease_proves), for the triage role only: the lease is the only proof
     of a role (ruling 992a), so the transcript is not read (it stays a parameter for the callers). The holder is the cloud session's own id, session_<x> for
-    the cloud id cse_<x> (hooks/override.py remote_session_id), else the hook payload's `session_id`, a local session's. A set_session_tags call does not void the lease.
+    the cloud id cse_<x> (hooks/override.py remote_session_id), else the hook payload's `session_id`, a local session's.
     Fails closed: no id, no checkout or any read error is False. Cost: one lease read, at most 4 git starts."""
     try:
         from override import LANE_ENV, remote_session_id
@@ -4513,7 +4524,6 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
 BRIEF_TOOL = "mcp__claude-code-remote__send_message"
 # The first non-blank line of a brief (after its Grant line, if any) starts `Lane brief: <step>. Topic: <topic>.`
 # (LANE_BRIEF_MARKER, shared_names).
-TOPIC_TAG_PREFIX = TOPIC_TAG
 _MARKDOWN_LEAD = MARKDOWN_LEAD  # a brief may open with markdown: a heading, bold, a quote
 _BRIEF_MARKER_LINE = LANE_BRIEF_MARKER_LINE  # the patterns live in shared_names, beside the lane start's own reader
 _BRIEF_LINE = LANE_BRIEF_LINE
@@ -5178,8 +5188,8 @@ def brief_roster_hit(tool: str, tool_input, cwd: str):
 # ---- A send_message goes to an id the roster knows (rule target-id-in-roster)
 TARGET_ROSTER_REASON = (
     "the target session id is in no roster source: not the id of a live hat lease, not the sender of a message this "
-    "session received, and not in what your own list_sessions, get_session and create_session results show for this "
-    "repo. A hand-typed id can wake the wrong session or none. {rows} Copy the id from a row, from the message you "
+    "session received, and not in what your own list_sessions, get_session and create_session results show. "
+    "A hand-typed id can wake the wrong session or none. {rows} Copy the id from a row, from the message you "
     "received, or from your own list_sessions or get_session result, then send again. "
     "(decision brief-ids-in-roster, every session knows the right ids from the harness)"
 )
@@ -5196,32 +5206,15 @@ def _parent_targets():
     return layout.PARENT_TARGETS
 
 
-def _sender_facts(transcript: str, own_id):
-    """(slugs, parent, made) from one read of the sender's transcript. slugs: the owner/name repos named by the cs-repo
-    tags of the sender's own newest record, lowercased, or None when that record is unread or carries none. The
-    checkout's origin is not used: a session may coordinate one repo from another's checkout, so only its own record
-    says which repo its sessions belong to. parent: the parent_session_id of that record, or None. made: the sessions
-    the sender created (own_session.created_sessions). Each is empty or None when the transcript does not read."""
-    if not (own_id and transcript):
-        return None, None, {}
-    try:
-        tags, parent, made = own_session.own_record_and_created(transcript, own_id)
-    except Exception:
-        return None, None, {}
-    slugs = {t[len(REPO_TAG):].lower() for t in tags or () if isinstance(t, str) and t.startswith(REPO_TAG)}
-    return slugs or None, parent, made
-
-
 def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
     """Return (matched, reason) when a send_message names a target session id that is in no roster source, else None.
     The parent alias (layout.PARENT_TARGETS) passes with no read. The roster is the live hat
     leases (own_session.lease_rows_read), the sender's parent id (parent_session_id of its own get_session record),
-    every session the sender created, the sender of each message the sender received
+    the sender of each message the sender received
     (own_session._peer_sender_ids), and every id the sender's own transcript shows from
-    list_sessions and get_session with a cs-repo tag of the sender's repo (the cs-repo tags of its own
-    record; with none read, every sighting counts). A lane has no row, so it counts only when the sender saw or made
+    list_sessions, get_session and create_session results (own_session.sessions_seen). A lane has no row, so it counts only when the sender saw or made
     it. The reason prints the leases' rows and never the target. Cost: one local git read of the lease refs, two
-    transcript reads (own_session.own_record_and_created, own_session.sessions_seen), on a send_message only; no
+    transcript reads (own_session.own_parent, own_session.sessions_seen), on a send_message only; no
     network, no file. Fails open with one stderr line when neither source reads, and on any error: the roster is advice
     about an id."""
     if tool != BRIEF_TOOL or not isinstance(tool_input, dict):
@@ -5234,18 +5227,17 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
         if target in _parent_targets():
             return None
         rows = own_session.lease_rows_read(cwd)
-        slugs, parent, made = _sender_facts(transcript, remote_session_id())
+        own_id = remote_session_id()
+        parent = own_session.own_parent(transcript, own_id) if own_id else None
         seen, senders = None, set()
         if isinstance(transcript, str) and transcript:
             seen = own_session.sessions_seen(transcript, senders)
         if rows is None and seen is None:
             print(TARGET_UNKNOWN_LINE, file=sys.stderr)
             return None
-        known = {row[2] for row in rows or () if row[2]} | set(made) | senders
+        known = {row[2] for row in rows or () if row[2]} | senders | set(seen or ())
         if parent:
             known.add(parent)
-        known |= {sid for sid, tags in seen or ()
-                  if tags is None or slugs is None or any(repo_tag_names(t, s) for t in tags for s in slugs)}
         if target in known:
             return None
         if rows is None:
