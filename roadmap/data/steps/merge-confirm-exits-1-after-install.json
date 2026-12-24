@@ -1,0 +1,12 @@
+{
+ "id": "merge-confirm-exits-1-after-install",
+ "title": "An after-merge run exits 1 with its work done",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T19:31:53-06:00",
+ "why": "A finished merge reads as failed.",
+ "note": "Debt candidate, relayed, unchecked. At 14:42 CST Dec 23, merge 5550 --confirm exited 1 after its install step was done and main was green. The same run could not move local main, because two git fetches collided on a remote ref lock. What set exit 1 was not found. Near step merge-fetches-retry-a-held-ref-lock.",
+ "source": "Message from local_7a4d653e-f6ce-4be4-a8b3-a0b9d17544a1 to triage, 19:31 CST Dec 23."
+}
