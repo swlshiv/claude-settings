@@ -860,7 +860,8 @@ def _unread_files(args, cwd):
     reads such a document from the file, so one that does not read would pass them all."""
     import question_form
     return [str(w.get("file_path")) for w in args.get("writes") or []
-            if w.get("op") != "delete" and w.get("collection") in ("items", "asks")
+            if w.get("op") != "delete"
+            and (w.get("collection") in ("items", "asks") or (w.get("collection"), w.get("doc_id")) == ("meta", "page"))
             and not isinstance(question_form._write_data(w, cwd), dict)]
 
 
@@ -940,12 +941,12 @@ def main():
                     if why:
                         return refuse(payload, tool, args, guard_search_claim.CONSULT_RULE, why)
         elif tool == DATA_TOOL:
-            if args.get("action") not in PAGE_WRITE_ACTIONS or not writes_an_item(args):
-                return 0
             if payload.get("tool_name") == shared_names.CLAUDE_ARTIFACTS_DB + "write_files":
                 unread_files = _unread_files(args, payload.get("cwd") or "")
                 if unread_files:
                     return refuse(payload, tool, args, QUESTION_RULE, UNREAD_FILE % ", ".join(unread_files))
+            if args.get("action") not in PAGE_WRITE_ACTIONS or not writes_an_item(args):
+                return 0
             import question_form
             import override  # the writer's record id, as guard.py reads it; the payload's id is a local UUID
             hit, writes = question_form.page_item_hit(args, payload.get("cwd") or "", override.remote_session_id())

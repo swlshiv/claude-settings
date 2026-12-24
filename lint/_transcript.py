@@ -821,8 +821,22 @@ def _has_n(node, n, verb=None):
             return False
         if is_n(node.get("n"), n):
             return True
-        return any(_has_n(c, n) for c in node.values())
+        return any(_has_n(c, n) for c in node.values()) or _file_has_n(node, n)
     return isinstance(node, list) and any(_has_n(c, n) for c in node)
+
+
+def _file_has_n(write, n):
+    """True when a write with no inline `data` names a `file_path` whose document holds n. The transcript keeps the path
+    alone, so the file is read as it stands now; one that is gone, changed or unreadable proves nothing."""
+    path = write.get("file_path")
+    if "data" in write or not isinstance(path, str) or not path:
+        return False
+    try:
+        with open(path, encoding="utf-8") as f:
+            document = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return isinstance(document, dict) and is_n(document.get("n"), n)
 
 
 def writes_n(node, n, verb=None):

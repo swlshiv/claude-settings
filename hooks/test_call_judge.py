@@ -1516,6 +1516,29 @@ def case_page_files_unreadable_file_is_not_passed_silently():
               and os.path.basename(paths[0]) in r.reason(), detail(r))
 
 
+    stdin_text, paths = db_write_files_input([{"op": "set", "path": "meta/page", "text": "{ not json"}])
+    r = run_hook(stdin_text, answer=ALLOW)
+    check("page files: an unreadable meta/page file, which the parked-line check reads, is denied and named",
+          (r.deny() or {}).get("permissionDecision") == "deny" and os.path.basename(paths[0]) in r.reason(), detail(r))
+    # Controls: no check reads these files, so the call judge does not refuse them and calls no model.
+    for label, doc in (("a delete of an item", {"op": "delete", "path": "items/p1"}),
+                       ("an unreadable file of another collection", {"op": "set", "path": "answers/p1", "text": "{ not json"}),
+                       ("an unreadable file of another meta document", {"op": "set", "path": "meta/other", "text": "{ not json"}),
+                       ("a readable meta/page file", {"op": "set", "path": "meta/page", "data": {"parked": []}})):
+        r = run_hook(db_write_files_input([doc])[0], answer=ALLOW)
+        check("page files: %s is not refused as unread" % label, r.code == 0 and r.out == "" and not r.calls, detail(r))
+
+
+def case_page_files_inline_data_is_not_judged_in_place_of_the_file():
+    doc = {"op": "set", "path": "items/p1", "data": dict(good_page_item(), n=4321)}
+    payload = json.loads(db_write_files_input([doc])[0])
+    payload["tool_input"]["files"][0]["data"] = dict(good_page_item(), n=8765)
+    r = run_hook(json.dumps(payload), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("page files: the judge reads the file's document, never the inline data beside it",
+          len(r.calls) == 1 and "4321" in prompt and "8765" not in prompt, detail(r))
+
+
 def case_page_no_model_call():
     # Cost proof: a model call only for an items write that is not closed, passes item_hit, and carries options or
     # context on a decision, or context, steps or options on a task, or a str_replace on context or options. Each
@@ -4125,6 +4148,7 @@ CASES = (
     case_box_route_skips_an_agent_box, case_box_route_skips_a_box_with_no_transcript,
     case_page_fixture_passes_the_form, case_page_reject_and_accept,
     case_page_files_write_is_judged_as_db_write, case_page_files_unreadable_file_is_not_passed_silently,
+    case_page_files_inline_data_is_not_judged_in_place_of_the_file,
     case_page_no_model_call, case_page_batch_one_call, case_page_override,
     case_page_model_failure_fails_open, case_page_str_replace_judged,
     case_page_task_item_judged, case_page_task_exempt_from_decision_items, case_page_steps_judged,
