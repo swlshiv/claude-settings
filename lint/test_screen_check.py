@@ -63,15 +63,58 @@ def pose(udid):
         return "pro"
     return {"0.0": "folded", "90.0": "half", "180.0": "open"}[get("angle")]
 
+def encode(rows, kind):
+    """A real RGB png of `rows` (bytes of pixels): row 0 stored under filter 0, each later row under filter `kind`."""
+    def guess(f, a, b, c):
+        if f == 4:
+            near = a + b - c
+            return min((a, b, c), key=lambda v: abs(near - v))  # min keeps the first on a tie: a, b, c
+        return (0, a, b, (a + b) // 2)[f]
+    packed, above = b"", bytes(len(rows[0]))
+    for at, row in enumerate(rows):
+        f = kind if at else 0
+        packed += bytes([f]) + bytes(
+            (row[i] - guess(f, row[i - 3] if i >= 3 else 0, above[i], above[i - 3] if i >= 3 else 0)) & 255
+            for i in range(len(row)))
+        above = row
+    def chunk(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+    size = struct.pack(">IIBBBBB", len(rows[0]) // 3, len(rows), 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", size) + chunk(b"IDAT", zlib.compress(packed))
+            + chunk(b"IEND", b""))
+
+def drawn(spec):
+    """A 20x100 screen of one colour with the named parts. "marks": the status bar's own marks, in rows 2 to 4. "top":
+    content in the top quarter under the status bar. "patch": content in row 50. "zeros": each row from 50 down is what a
+    row of zero bytes under the average filter decodes to, below a flat row."""
+    flat, ink = bytes((200, 100, 50)), bytes((10, 20, 30))
+    rows = [flat * 20 for _ in range(100)]
+    def paint(first, last):
+        for y in range(first, last):
+            rows[y] = flat * 2 + ink * 8 + flat * 10
+    for part in spec.get("parts", []):
+        if part == "marks":
+            paint(2, 5)
+        elif part == "top":
+            paint(14, 22)
+        elif part == "patch":
+            paint(50, 51)
+        elif part == "zeros":
+            for y in range(50, 100):
+                row = bytearray(60)
+                for i in range(60):
+                    row[i] = ((row[i - 3] if i >= 3 else 0) + rows[y - 1][i]) // 2
+                rows[y] = bytes(row)
+    return encode(rows, spec.get("filter", 0))
+
 def png(look):
-    """A real 4x4 RGB png: two colours taken from the look, or one colour for the look "blank"."""
+    """A real RGB png. A dict look is drawn (see `drawn`). A word look is 4x4: two colours taken from the word, or one
+    colour for the word "blank"."""
+    if isinstance(look, dict):
+        return drawn(look)
     digest = hashlib.sha256(look.encode()).digest()
     first, second = digest[:3], digest[:3] if look == "blank" else digest[3:6]
-    rows = b"".join(b"\x00" + (first if y < 2 else second) * 4 for y in range(4))
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return encode([(first if y < 2 else second) * 4 for y in range(4)], 0)
 
 def broken(what):
     """True when `what` is the restore step this case breaks, and the last picture of the run has been taken."""
@@ -194,7 +237,7 @@ FAKES = ("sim-test", "duo-fold", "hinge", "xcrun", "compile-queue", "sleep")
 class Case:
     """One case folder: the fake simulator's state, the fakes, a copy of the command, and a repo with two screens."""
 
-    def __init__(self, name, angle="180.0", theme="light", screens=()):
+    def __init__(self, name, angle="180.0", theme="light", screens=None, build=None):
         self.dir = os.path.join(RUN, re.sub(r"\W+", "-", name))
         shutil.rmtree(self.dir, ignore_errors=True)
         self.state = os.path.join(self.dir, "state")
@@ -215,13 +258,13 @@ class Case:
         for udid in ("UDID-duo", "UDID-pro"):
             self.write("theme-" + udid, theme)
         config = {
-            "build": 'mkdir -p build/Fixture.app && echo "queued=$FAKE_IN_QUEUE" >> "$FAKE_STATE/build.log"',
+            "build": build or 'mkdir -p build/Fixture.app && echo "queued=$FAKE_IN_QUEUE" >> "$FAKE_STATE/build.log"',
             "app": "build/Fixture.app",
             "bundle": BUNDLE,
             "screens": [
                 {"name": "alpha", "args": ["-screen", "alpha"]},
                 {"name": "bravo", "link": BRAVO_KEY, "once": True},
-            ] + [{"name": n, "args": ["-screen", n]} for n in screens],
+            ] if screens is None else [{"name": n, "args": ["-screen", n]} for n in screens],
         }
         with open(os.path.join(self.repo, ".claude", "screens-ios.json"), "w") as f:
             json.dump(config, f)
@@ -357,6 +400,26 @@ class ScreenCheck(unittest.TestCase):
                 self.assertNotEqual(code, 0, "exit 0 with a %s picture:\n%s" % (label, out))
                 self.assertRegex(out, "(?i)" + cause)
 
+    def assert_judged(self, name, look, is_blank):
+        case = Case(name)
+        code, out = case.run("--screen", "bravo", FAKE_LOOKS=json.dumps({BRAVO_KEY: look}))
+        if is_blank:
+            self.assertNotEqual(code, 0, "a flat picture passed:\n" + out)
+            self.assertIn("blank picture", out)
+        else:
+            self.assertEqual(code, 0, "a picture with content failed:\n" + out)
+
+    def test_content_above_the_top_quarter_line_is_not_blank(self):
+        for label, parts, is_blank in (("content", ["marks", "top"], False), ("status-bar-only", ["marks"], True)):
+            with self.subTest(label):
+                self.assert_judged("top-" + label, {"parts": parts}, is_blank)
+
+    def test_a_filtered_png_is_read_right(self):
+        for kind, parts, is_blank in ((1, ["patch"], False), (1, [], True), (2, ["patch"], False), (2, [], True),
+                                      (3, ["zeros"], False), (3, [], True), (4, ["patch"], False), (4, [], True)):
+            with self.subTest(filter=kind, blank=is_blank):
+                self.assert_judged("filter-%d-%s" % (kind, is_blank), {"filter": kind, "parts": parts}, is_blank)
+
     def test_an_interrupt_waits_for_the_cleanup_of_sim_test(self):
         for name in ("SIGINT", "SIGTERM"):
             with self.subTest(name):
@@ -381,11 +444,18 @@ class ScreenCheck(unittest.TestCase):
                 self.assertRegex(out, r"(?i)(restor|left|still)[^\n]*(%s)|(%s)[^\n]*(restor|left|still)" % (state, state))
 
     def test_a_screen_set_too_long_for_one_hold_stops_before_it_starts(self):
-        case = Case("long", screens=["s%03d" % n for n in range(200)])
+        case = Case("long-6", screens=["s%d" % n for n in range(6)])
         code, out = case.run()
-        self.assertNotEqual(code, 0, "a run that cannot end inside the hold passed:\n" + out[-2000:])
+        self.assertNotEqual(code, 0, "a run of 6 screens passed:\n" + out[-2000:])
         self.assertEqual([c for c in case.calls() if c[0] in ("sim-test", "xcrun", "duo-fold")], [], "it started anyway")
-        self.assertRegex(out, r"(?i)900|\bhold\b")
+        self.assertEqual(case.read("build.log"), "", "a run of 6 screens ran the build")
+        self.assertRegex(out, r"\b900 s\b", "the refusal does not name the limit")
+        self.assertIn("--pose", out, "the refusal does not name --pose")
+
+        # 5 screens get as far as the build, which fails here so that no picture is taken.
+        case = Case("long-5", screens=["s%d" % n for n in range(5)], build='echo built >> "$FAKE_STATE/build.log"; exit 1')
+        code, out = case.run()
+        self.assertEqual(case.read("build.log"), "built\n", "a run of 5 screens was refused:\n" + out)
 
     def test_a_failure_in_the_middle_restores_what_was_found(self):
         # The failing picture is in another fold and theme than the ones found, so a restore to a fixed value shows.
