@@ -1047,6 +1047,7 @@ class Pages:
         self.path, self.records, self.owners, self.unread, self.skip = path, None, None, None, {}
         self.last_message = last_message if isinstance(last_message, str) else ""
         self.failed, self.queued, self.delivered, self.cleared = set(), set(), set(), {}
+        self.stored = {}  # the store writer's runs, as the page writes they made (_transcript.store_writes)
 
     def _load(self):
         if self.records is None:
@@ -1061,6 +1062,7 @@ class Pages:
             errored = _transcript.failed_tool_use_ids(self.records)
             undelivered = _transcript.undelivered_tool_use_ids(self.records)
             self.failed = errored | undelivered
+            self.stored = _transcript.store_writes(self.records)
             # The queued ids are read only when a desktop send reports a state other than delivered: one more pass, once.
             self.queued = _transcript.queued_tool_use_ids(self.records, errored) if undelivered else set()
             self.delivered = _transcript.delivered_tool_use_ids(self.records) if undelivered else set()
@@ -1118,6 +1120,8 @@ class Pages:
                 continue
             for use in _transcript.tool_uses(r):
                 use_id, sent = use.get("id"), _send_key(use)
+                if use_id in self.stored:
+                    use = {"id": use_id, "name": ARTIFACT_DATA[0], "input": dict(self.stored[use_id], url="")}
                 if sent is not None and sent in held and use_id not in self.delivered:
                     yield use, "resend"
                 elif sent is not None and use_id in self.queued:
@@ -1227,7 +1231,8 @@ def norm(text):
 def _proves(use, n):
     """True when a tool_use sends page item n: a message naming n as a whole token, or an
     ArtifactData write with key n == n under collection `items`. The write names a page url: the
-    schema requires it, so a call without one is refused and sends nothing."""
+    schema requires it, so a call without one is refused and sends nothing. A store writer run comes here in that
+    shape, with an empty url (Pages._walk)."""
     name, tool_input = use.get("name") or "", use.get("input")
     if not isinstance(tool_input, dict):
         return False
@@ -2130,7 +2135,8 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
     """(reason, note) of the page link check (roadmap step surface-page-link-in-chat; skill waiting-page,
     "Print the page link"). `reason` is the block text when this session is the page writer, this turn (the
     records after the last owner or peer message) holds a successful ArtifactData write of an exported
-    collection to the repo's waiting page, and the last reply names no claude.ai artifact URL (either form) whose
+    collection to the repo's waiting page, or a store writer run that printed one (_transcript.store_writes; no writer
+    read, and the link is the registered one), and the last reply names no claude.ai artifact URL (either form) whose
     id is the id of the link the newest write went to, compared whole by layout.artifact_id: another account's link
     of the page does not answer the write, and the refusal names the written link. The last reply is `last_message`, the hook's own
     field, else the last assistant text of the turn. A repo with no waiting page, a session that is not the
@@ -2148,15 +2154,22 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
     owing = tuple(c for c in layout.WAITING_COLLECTIONS if c != "meta")
     writes, _, results = _scan_transcript(turn, owing)
     writes = [w for w in writes if w[1] in results and not results[w[1]][0]]
-    if not writes:
-        return None, None
-    if not _is_page_writer(records, session_id, writes):
+    # A store writer run owes the link too. It needs no writer read: the script refuses a session without lease/triage.
+    store = _transcript.store_writes(turn)
+    stored = [(_ts(rec), use.get("id"), None) for rec in turn for use in _transcript.tool_uses(rec)
+              if use.get("id") in store and _ts(rec) is not None and _exported_write(store[use.get("id")], owing)]
+    if writes and not _is_page_writer(records, session_id, writes):
+        writes = []
+    if not writes and not stored:
         return None, None
     try:
         root = Homes(cwd)._cwd_root()
         if root is None:
             return None, None
         writes = [w for w in writes if _on_page(layout, root, w[2])]
+        page = layout.waiting_page(root) if stored else "unknown"
+        if page != "unknown":
+            writes = sorted(writes + [(when, use_id, page) for when, use_id, _ in stored], key=lambda w: w[0])
         if not writes:
             return None, None
         # the refusal names the link the newest write went to, whichever account's link of the page that is

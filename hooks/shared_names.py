@@ -387,6 +387,10 @@ COMMENTS_TOOL = "ArtifactComments"
 # maps these calls, and hooks/guard.py and hooks/call_judge.py gate the import of that mapping on it. A guard copy with no lint/ still reads it here.
 CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"
 
+# The head of the line skills/waiting-page/store_write.py prints for each write it pushed: the writer and its one reader,
+# lint/_transcript.py store_writes, share it.
+STORE_WRITE_PREFIX = "store_write: "
+
 # The folder under the config dir that holds per-hook state files.
 STATE_DIR_NAME = "state"
 
