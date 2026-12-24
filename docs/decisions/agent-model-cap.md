@@ -168,13 +168,12 @@ the coordinator's chat only when the act cannot be undone (coordinator, 2026-11-
 comes from the field, because a slash command runs only as the whole prompt (measured by the
 coordinator's probe, 2026-10-30 15:26 CDT: that prompt set `effort_level` medium; the same line with text
 after it set none). Guard rule `lane-effort-pin` (likely risk, first landed 2026-10-30) refuses a `create_session`
-call that is a lane start (tagged `cs-build:lane`, or its prompt's first non-blank line after the Grant line starts `Lane brief:`) unless its `effort` is `medium` and its prompt's first non-blank line is a Grant line
+call that is a lane start (any line of its prompt opens `Lane brief:`, see "What a lane start is" below) unless its `effort` is `medium` and its prompt's first non-blank line is a Grant line
 with the owner's words after it. The owner's words hold a letter or digit and no `<`, so a placeholder Grant such as
-`<owner words>` is refused. Rule `lane-one-topic` also reads a lane `create_session` prompt. When the prompt's
-`Lane brief:` line follows the Grant line, its Topic must match the call's `cs-topic` tag. A `send_message`
-brief follows the same rule (owner chat, 2026-11-10 13:19 CST, "B is good", page item 495 a). A lane
-started with neither a `cs-build:lane` tag nor a `Lane brief:` first line is unseen; the
-tag is the coordinator's rule in `session-tiers`. An owner override lifts it; it is not one of the role and model guards
+`<owner words>` is refused. Rule `lane-one-topic` also reads a lane `create_session` prompt. Its `Lane brief:` line must be the first
+line after the Grant line, and must name a step and a Topic. A `send_message` brief is judged against the
+target's work (owner chat, 2026-11-10 13:19 CST, "B is good", page item 495 a; `session-tiers`). A start with
+no `Lane brief:` line is not a lane start, so no lane-start rule judges it. An owner override lifts it; it is not one of the role and model guards
 that `owner-override` keeps beyond every override (owner, 2026-10-30 16:25 CDT, in chat to lane-effort-medium (session_013NEJL28Sky6HBLLehmziKH), pick a: liftable). `LANE_EFFORT` in `hooks/guard.py` is the one
 value; `lint/check_agent_models.py` fails when the lane row's effort cell does not start with it.
 
@@ -183,34 +182,55 @@ The session rows that set an effort are the coordinator, triage, consultant, arb
 5.5, project settings and an environment's `CLAUDE_CODE_EFFORT_LEVEL` reach every tier, and a
 SessionStart hook reaches only Bash.
 
-**The lane repo tag.** Guard rule `lane-repo-tag` refuses a `create_session` call that is a lane start (as for `lane-effort-pin`) that
-carries no tag equal to `cs-repo:` plus the calling checkout's GitHub `owner/name`. A lane start with no tags at all is judged by the repo its `source_url` names (`lane_source_repo` in `hooks/shared_names.py`: `https://github.com/` and the owner/name) against the same checkout; a start with tags is judged by its tags alone. The tag is read as the
-roadmap reads it (`repo_tag_names` in `hooks/shared_names.py`, which both import): the exact prefix, no strip,
-the owner/name compared without case. A tag the roadmap cannot read does not pass the guard. The repo is read
-as the roadmap build reads it (`github_repo` in `hooks/git_reads.py`, which both call). The `github` key of the
-`roadmap` object in the layout extras file comes first. Else the repo is the last two segments of the origin's
-path, with `.git` stripped. The host is never read, since the cloud proxy serves another host. An https, scp, or ssh origin with
-a port counts, and a local path with no scheme counts by its path. With no readable repo, any
-`cs-repo:<owner>/<name>` tag passes. The deny reason names the tag to add. A roll-out lane carries this repo's
-tag beside its target's. The rule runs after `lane-effort-pin`, so a call that breaks both reads the pin
-first. An owner override lifts it.
-The roadmap build shares this read (`github_slug` and `blob_url` in `skills/roadmap/build.py`). For an ssh origin with a port, a non-GitHub https origin or a POSIX local path, the build links its last two path segments on github.com.
-Cost, per lane `create_session` only: one extras file read, and one `git remote get-url origin` process start
-when the extras name no repo (unmeasured). A deny writes one guard.log line (unmeasured). No other file, and no timer.
-Known gaps: a Windows drive path with backslashes reads as no origin. A `cwd` below the repo root reads no
-extras file. Tags set by `set_session_tags` after the start are not judged.
-Kind of risk: incident. Landed 2026-11-01.
+**What a lane start is, and what the guard reads.** A `create_session` call is a lane start when any line of
+its prompt opens with `Lane brief:` (`is_lane_create_session` in `hooks/shared_names.py`). No lane-start rule
+reads a start's tag. The step and Topic come from the brief line (`lane_brief_first_line`, `lane_brief_step`). The
+repo comes from the `source_url` owner and name (`lane_source_repo`). No rule refuses a start because
+that repo differs from the checkout's. Lane-step-dup reads the step lease only when the two match (`_step_lease_hit` in `hooks/guard_merge.py`). A `source_url` with no GitHub owner and name leaves
+lane-step-dup no repo, so it refuses the start as unknown (`hooks/guard_merge.py` `step_dup_hit`). Tags are not read for a start's lane status (`session-tiers`, lane one topic).
 
-Incident: 2026-11-01 18:08 CST, lanes tagged with the short repo name made 18 false in-progress flags on
-the roadmap page, because the live check matches the full tag.
+The guard does not refuse: a start with tags and no `Lane brief:` line, since it is no lane start
+(`hooks/shared_names.py` `is_lane_create_session`); a `source_url` that names another repo than the checkout's;
+a tag that disagrees with the brief; a second step or repo tag (`hooks/own_session.py` `created_sessions`); a send
+to a session the sender created, whatever its repo (`hooks/guard_merge.py` `target_roster_hit`).
+
+The guard refuses: a `Lane brief:` line that is not the first line after the Grant line, quoted or fenced lines
+too (`BRIEF_PLACE_REASON`); a brief line that names no step or no Topic, or a Topic that is not one slug
+(letters, digits, `-`, `_`) then `.` or the line's end, whatever the tags say (`BRIEF_START_TOPIC_REASON`). Both
+come from `brief_hit` in `hooks/guard_merge.py`.
+
+A session whose start had no `Lane brief:` line shows the guard no work, whatever tags the start carried
+(`_target_work` in `hooks/guard_merge.py`). With no live step lease:
+- A brief to it is refused, because nothing shows its work.
+- A second start on its step is not refused by lane-step-dup, unless the step has an open lane pull request.
+- The archive guard does not learn its step from the start. When its record holds no tags, only the branches the
+  record names are judged.
+
+A start gives one step. A tag of the start gives no second one. A brief for another step on the lane's Topic passes,
+save for three cases that lane-step-dup refuses (`step_dup_hit`, `step_pr_hit` and `_step_lease_hit` in `hooks/guard_merge.py`):
+- The step has an open lane pull request. The words `continues #N` or `replaces #N` in the brief lift this.
+- Another live session that this transcript started is on that step, in the same repo.
+- Another session holds a live lease on that step. A brief is not refused when that lease records no id a send can name (`own_session.record_send_id`).
+
+A start with no Topic, to a lane with no live step lease, limits a brief to the start's own step (`topic_hit`).
+
+Each fact has one reader: the brief line gives the step and Topic, and `source_url` gives the repo. A start is
+judged on the text its lane reads, so no copy can disagree with it.
+
+`bin/lane-start` passes its checkout to the guard on every call (`bin/lane-start` `main`). Without `--transcript`, the guard runs no
+lane-step-dup rule. The helper exits 2 on a `--repo` that is not exactly `owner/name`, with no `.git` ending.
+
+A start's tags stay in its transcript. No lane-start rule reads them.
+
+The repo read is `github_repo` in `hooks/git_reads.py`: the `github` key of the `roadmap` object in the layout
+extras file, else the last two segments of the origin's path, `.git` stripped. The host is never read. The
+roadmap build shares it (`github_slug` and `blob_url` in `skills/roadmap/build.py`).
 
 **The lane start settings.** Guard rule `lane-start-settings` refuses a `create_session` call that is a lane start
 whose input has no `model` or no `source_url`; an empty or whitespace-only value counts as missing. A lane with no
 repo has nothing to work in. A lane with no model starts on the coordinator's model, not the lane row's. The coordinator
-passes both on every lane start. The rule runs after `lane-repo-tag`. An owner override lifts it.
-Known gaps: a lane tag set after the start is not judged, and `start_session` is not judged (both inherited from the
-lane effort pin and the lane repo tag). Only a `create_session` that is a lane start (`is_lane_create_session`: the lane tag, or a `Lane brief:` first line) is a lane start to the guard,
-because `start_session` carries no tags field and reaches no PreToolUse hook (decision `start-session-not-pretooluse`).
+passes both on every lane start. The rule runs after `lane-effort-pin`. An owner override lifts it.
+Known gap: `start_session` is not judged. Only a `create_session` whose prompt has a `Lane brief:` line is a lane start to the guard (`is_lane_create_session`), because `start_session` reaches no PreToolUse hook (decision `start-session-not-pretooluse`).
 Mac lanes start by `start_session` (decision `lanes-start-as-agents`), so they pass this rule unjudged; the owner decides whether to judge them. The rule checks that a model is present, not
 which model.
 Kind of risk: likely. Landed 2026-11-08.
@@ -222,15 +242,15 @@ open `Lane <branch slug>:` is removed. `bin/lane-start` prints `<slug>: <topic>`
 still its branch slug (rule `git-slug-then-claim-number`). Known gap: `bin/lane-start` no longer refuses a slug with an
 underscore or a capital.
 
-**The lane start in one pass.** A lane start is judged by its six rules together (`lane-one-topic`,
-`brief-ids-in-roster`, `agent-model-floor`, `lane-effort-pin`, `lane-repo-tag`, `lane-start-settings`)
+**The lane start in one pass.** A lane start is judged by its five rules together (`lane-one-topic`,
+`brief-ids-in-roster`, `agent-model-floor`, `lane-effort-pin`, `lane-start-settings`)
 and refused once: the reason opens with `N lane-start rules broken:` and lists each rule with its own
 remedy. One broken rule keeps its own refusal. An override names one rule and lifts only that one; the call then
 goes on to the rules still broken. `bin/lane-start <slug> <topic> <grant-line> <brief-file>` prints the start's fields
 from the constants in `hooks/shared_names.py` (`LANE_EFFORT`, `LANE_MODEL`, the tag prefixes, `LANE_BRIEF_MARKER`, `lane_switch_line`, `step_lease_name`, `lane_lease_line`) and runs
 the same collected check before it prints, so the helper and the guard cannot differ; a session's handoff names the helper
 and carries no recipe. Outcome: a lane starts in one try, not four or five (the incident of 2026-11-15, two sessions
-each refused once per rule). Known gap: the helper judges the checkout's repo tag only when it reads the repo itself.
+each refused once per rule).
 Kind of risk: likely.
 
 **The step-up.** Guard rule `roles-third-round-steps-up` reads the `Round N of 3` marker in

@@ -330,7 +330,8 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
 - A lane has no chat with the owner. Its question goes in its report, and a lane also sends it
   to its parent with `send_message` in the same turn. The Stop report guard blocks a lane reply whose
   Input Needed asks a pick or a yes/no unless the same turn sent it to its parent or the writer. A box,
-  a page link or a promise does not pass.
+  a page link or a promise does not pass. A lane with no parent, or one that
+  holds `lease/triage`, is judged as any other session.
 
 - The writer keeps the page on main's code (see "Keep the page on main's code").
 - The writer keeps a copy of the page's data in the repo (see "Keep a copy in the repo"). A closed item leaves the copy with its answer and receipt once no account's page holds it open (owner, 2026-11-22 21:02 and 21:05 CST; decision `waiting-data-in-repo`). The export deletes by the item's key and its own `closed` status, never by `n` or absence, and only with `--account`. The export commits the copy folder on the record branch, and the writer pushes it; a commit with deletes starts `DELETE:` and lists each path. No session restores a deleted item.

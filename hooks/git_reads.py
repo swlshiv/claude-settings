@@ -1,7 +1,7 @@
 """The git and session reads the guard and the janitor share: one `git` call, the primary
 checkout, a tree's status, the default branch, a branch's proof of survival, a worktree's lock
 and whether a live session stands in it. The roadmap build also imports it for `github_repo`, the one
-reading of a checkout's GitHub repo, which the guard's rule lane-repo-tag shares.
+reading of a checkout's GitHub repo, which the guard shares.
 
 The janitor (janitor/sweep.py, janitor/session_end_sweep.py) imports this file and no guard module,
 so its start-up never loads the guard. guard_core.py imports it by name, and a test or the janitor
@@ -763,8 +763,8 @@ def origin_slug(url):
 
 @functools.lru_cache(maxsize=None)
 def checkout_repo(root):
-    """github_repo(root), read once per process. A guard process judges one call, and both the lane repo-tag rule and
-    the lane hits block ask for the calling checkout's repo, so the second ask starts no second git."""
+    """github_repo(root), read once per process. A guard process judges one call, and the lane hits block
+    may ask for the calling checkout's repo more than once, so a second ask starts no second git."""
     return github_repo(root)
 
 

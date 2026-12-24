@@ -1190,6 +1190,7 @@ class Flow(Env):
                 if not rival_holds:
                     for part in ("at the end of this turn", "no work is left", "If work is left"):
                         self.assertIn(part, out + err, "the `fin` line may mark a session with work left as done")
+                    self.assertIn("no higher code applies", out + err, "the `fin` line may hide a waiting question")
                 if rival_holds:
                     self.assertEqual(self.head("merge-lock/main"), rival_ref, "the after-merge tail moved the rival run's merge lock")
 
@@ -1465,6 +1466,8 @@ class ConfirmHead(Env):
                     self.assertTrue(line, "merge.QUEUED_LINE is not defined")
                     self.assertIn(line, out + err, "the queued confirm did not print QUEUED_LINE")
                     self.assertEqual(set_codes(out + err), [] if i == 1 else ["mq"], "the title line of the enqueue is wrong:\n" + out + err)
+                    if i != 1:
+                        self.assertIn("no higher code applies", out + err, "the `mq` line may hide a waiting question")
                     if i != 1:
                         self.assertIn("at the end of this turn", out + err, "the `mq` line asks for a rename in the middle of work")
                     self.assertTrue(self.head(), "the queued confirm cut the branch: the after-merge tail ran before the group merged")
