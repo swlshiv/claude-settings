@@ -18,7 +18,10 @@ The contract the cases pin:
   so its change skips nothing.
 - Report lines on stdout: `changes: N`, `skip-any: K of N`, `no-rule: <path>`, `shared: <path> <picked>/<all>`
   (more than half), `whole-tree: <suite>` or `whole-tree: none ...`, `select-failed: <path> ...`,
-  `missing-test: <path>: <suite>`.
+  `missing-test: <path>: <suite>`, `checked-by: <path> <check>`, `gone: <count>`, `every-test: <path>`.
+- A config path that a shared check reads, with no pick, is `checked-by`, not `no-rule`, when the checkout runs
+  that check. A changed path that HEAD does not hold is counted in `gone`. A profile's lockfile, and the manifest
+  beside a `package-lock.json`, that picks every test is `every-test`, not `shared`.
 - An unread report, a failed select and a listed test that does not exist each exit non-zero. A report that could
   not be read prints a line that starts `ERROR`.
 """
@@ -110,6 +113,12 @@ class Fixture:
         git(self.root, "checkout", "-q", "main")
         git(self.root, "merge", "-q", "--no-ff", "-m", "Merge pull request #%d from o/%s" % (self.number, branch), branch)
 
+    def remove(self, *paths):
+        """One change that deletes `paths`."""
+        for path in paths:
+            os.remove(os.path.join(self.root, path))
+        self.squash()
+
     def publish(self):
         git(self.root, "update-ref", "refs/remotes/origin/main", "main")
         git(self.root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -193,6 +202,136 @@ class SkipAndRules(ReportCase):
         self.assertEqual(lines(done, "shared"), ["src/hub.py 3/5"],
                          "a file the suite_filter drops is no test:\n" + done.stdout)
         self.assertEqual(lines(done, "no-rule"), ["t/t7/__init__.py"], done.stdout)
+
+
+def step(text):
+    """A workflow whose one job has the steps `text`."""
+    return "on: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n" + text
+
+
+ZIZMOR = "      - uses: o/claude-settings/actions/zizmor@%s\n" % ("a" * 40)
+CODE_CHECK = "      - uses: o/claude-settings/actions/code-check@%s\n" % ("a" * 40)
+ALWAYS_CHECKED = [".claude/layout-extras.json", ".github/stamp.json"]  # read by checks that need no workflow step
+ZIZMOR_READS = [".github/dependabot.yml", ".github/workflows/nightly.yaml", ".github/workflows/other.yml"]
+
+
+def checked(done):
+    """{path: check name} of the `checked-by` lines."""
+    return dict((value.split(" ", 1) + [""])[:2] for value in lines(done, "checked-by"))
+
+
+class CheckedElsewhere(ReportCase):
+    def with_workflow(self, name, text, changed, picks=None):
+        """A fixture whose tracked workflow is `text`, with one change for each path of `changed`."""
+        fixture = Fixture(name, picks or {})
+        fixture.put(".github/workflows/ci.yml", text)
+        fixture.commit([], "add the workflow")
+        for path in changed:
+            fixture.squash(path)
+        return fixture
+
+    def test_a_config_a_shared_check_reads_is_checked_by_it(self):
+        read = ALWAYS_CHECKED + ZIZMOR_READS + [".code-check.json"]
+        unread = [".github/other.json", ".github/scripts/ci-scope.sh", ".github/workflows/notes.txt",
+                  ".github/zizmor.yml", ".gitignore", "src/bare.py", "sub/.code-check.json",
+                  "sub/.github/workflows/ci.yml"]
+        fixture = self.with_workflow("checked", step(ZIZMOR + CODE_CHECK), read + unread)
+        fixture.squash(TESTS[0])
+        done = self.report(fixture, len(read + unread) + 1)
+        said = checked(done)
+        self.assertEqual(sorted(said), sorted(read), "the wrong paths are checked-by:\n" + done.stdout)
+        self.assertEqual(lines(done, "no-rule"), sorted(unread), "the wrong paths are no-rule:\n" + done.stdout)
+        for paths, check in ((ZIZMOR_READS, "zizmor"), ([".code-check.json"], "code-check"),
+                             ([".claude/layout-extras.json"], "layout"), ([".github/stamp.json"], r"\bci\b|merge")):
+            for path in paths:
+                self.assertRegex(said[path], check, "%s names the wrong check:\n%s" % (path, done.stdout))
+        self.assertEqual(lines(done, "skip-any"), ["1 of %d" % (len(read + unread) + 1)],
+                         "a checked-by path still runs every test:\n" + done.stdout)
+
+    def test_a_workflow_check_excuses_only_when_a_step_runs_it(self):
+        changed = [".code-check.json", ".github/dependabot.yml"]
+        zizmor, code_check = [".github/dependabot.yml"], [".code-check.json"]
+        use = "o/claude-settings/actions/%s@v1"
+        for name, text, excused in (
+                ("shared-actions", step(ZIZMOR + CODE_CHECK), code_check + zizmor),
+                ("zizmor-only", step(ZIZMOR), zizmor),
+                ("code-check-only", step(CODE_CHECK), code_check),
+                ("upstream-action", step("      - uses: zizmorcore/zizmor-action@v1\n"), zizmor),
+                ("run-step", step("      - run: pipx run zizmor .\n"), zizmor),
+                ("lone-quote", step("      - name: Don't skip  # the audit\n        run: zizmor .\n"), zizmor),
+                ("hash-in-string", step('      - run: |\n          echo "# /* //" && zizmor .\n'), zizmor),
+                ("yaml-comments", step("      # - uses: %s\n      # run: zizmor .\n      - run: make  # uses: %s\n"
+                                       % (use % "zizmor", use % "code-check")), []),
+                ("shell-comment", step("      - run: |\n          # zizmor .\n          make  # zizmor .\n"), []),
+                ("uses-in-a-block", step("      - run: |\n          echo '\n          uses: %s\n          uses: %s'\n"
+                                         % (use % "zizmor", use % "code-check")), []),
+                ("untracked", step("      - run: make\n"), [])):
+            with self.subTest(workflow=name):
+                fixture = self.with_workflow("runs-" + name, text, changed)
+                if name == "untracked":
+                    fixture.put(".github/workflows/local.yml", step(ZIZMOR + CODE_CHECK))
+                done = self.report(fixture, len(changed))
+                self.assertEqual((sorted(checked(done)), lines(done, "no-rule")),
+                                 (sorted(excused), sorted(set(changed) - set(excused))), done.stdout)
+
+    def test_a_config_that_select_lists_a_test_for_keeps_its_grading(self):
+        fixture = self.with_workflow("picked", step(ZIZMOR + CODE_CHECK),
+                                     [".code-check.json", ".github/stamp.json", ".github/dependabot.yml"],
+                                     {".code-check.json": TESTS[:3], ".github/stamp.json": TESTS[:1]})
+        done = self.report(fixture, 3)
+        self.assertEqual((sorted(checked(done)), lines(done, "shared"), lines(done, "no-rule")),
+                         ([".github/dependabot.yml"], [".code-check.json 3/4"], []), done.stdout)
+
+    def test_a_config_whose_only_listed_test_is_missing_is_not_excused(self):
+        fixture = self.with_workflow("lost", step(ZIZMOR), [".github/stamp.json", ".claude/layout-extras.json"],
+                                     {".github/stamp.json": ["t/test_gone.py"]})
+        fixture.publish()
+        done = run(fixture.root, "--count", "2", "--profile-file", fixture.profile())
+        self.assertEqual((done.returncode, sorted(checked(done)), lines(done, "no-rule"), lines(done, "missing-test")),
+                         (1, [".claude/layout-extras.json"], [".github/stamp.json"],
+                          [".github/stamp.json: t/test_gone.py"]), done.stdout + done.stderr)
+
+
+class DeletedPaths(ReportCase):
+    def test_a_path_that_head_does_not_hold_is_counted_as_gone(self):
+        fixture = Fixture("deleted", {"src/one.py": [TESTS[0]]})
+        fixture.commit(["src/old.py", "src/back.py", "src/held.py", ".github/stamp.json"], "add the files")
+        fixture.remove("src/old.py")
+        fixture.remove(".github/stamp.json", TESTS[3])
+        fixture.remove("src/back.py")
+        fixture.squash("src/back.py")  # deleted, then added again: present
+        fixture.squash("src/held.py")
+        fixture.squash("src/one.py")
+        fixture.publish()
+        os.remove(os.path.join(fixture.root, "src/held.py"))  # HEAD still holds it
+        done = run(fixture.root, "--count", "6", "--profile-file", fixture.profile())
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(lines(done, "gone"), ["3"], done.stdout)
+        self.assertEqual(lines(done, "no-rule"), ["src/back.py", "src/held.py"], done.stdout)
+        self.assertEqual(lines(done, "checked-by"), [], "a deleted config is gone, not checked-by:\n" + done.stdout)
+        self.assertEqual(lines(done, "skip-any"), ["1 of 6"], "a gone path makes no change easier to skip:\n" + done.stdout)
+
+
+class Lockfiles(ReportCase):
+    def test_a_lockfile_that_every_test_needs_is_not_shared(self):
+        every = ["app/package-lock.json", "app/package.json", "requirements.txt"]
+        wide = ["package.json", "pyproject.toml", "src/hub.py"]
+        picks = {path: TESTS for path in every + wide}
+        picks.update({"web/package-lock.json": TESTS[:3], "web/package.json": TESTS[:3], "bare/package-lock.json": []})
+        fixture = Fixture("locks", picks)
+        for path in sorted(picks):
+            fixture.squash(path)
+        select = [sys.executable, fixture.select, "{path}"]
+        profile = fixture.profile({"parts": {
+            name: {"code": r"\.py$", "tests": TESTS_PATTERN, "select": select, "lockfile": lockfile}
+            for name, lockfile in (("app", "app/package-lock.json"), ("py", "requirements.txt"),
+                                   ("web", "web/package-lock.json"), ("bare", "bare/package-lock.json"))}})
+        done = self.report(fixture, len(picks), "--profile-file", profile)
+        self.assertEqual(lines(done, "every-test"), every, done.stdout)
+        self.assertEqual(lines(done, "shared"), sorted(["%s 4/4" % path for path in wide]
+                                                       + ["web/package-lock.json 3/4", "web/package.json 3/4"]),
+                         done.stdout)
+        self.assertEqual(lines(done, "no-rule"), ["bare/package-lock.json"], done.stdout)
 
 
 class WhichChanges(ReportCase):
