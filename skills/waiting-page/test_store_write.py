@@ -1007,7 +1007,6 @@ class UndoCapture(MailSide):
     def take_undone(self, mid, rerun=False):
         """Take `mid` while the page takes it back: between the two pushes, or, with `rerun`, after a take whose mail
         push failed. -> the store tip the capture left."""
-        since = self.tip()
         if rerun:
             hook = self.refuse_pushes(self.mailbox.path)
             self.assertNotEqual(self.take(mid).returncode, 0, "setup: a take the mail ref refused exited 0")
@@ -1026,7 +1025,7 @@ class UndoCapture(MailSide):
         self.assertEqual(self.tip(), captured[-1], "setup: the store moved past the capture")
         done = self.take(mid)
         self.assertNotEqual(done.returncode, 0, "the rerun of an undone mail exited 0: " + done.stdout)
-        return since if self.tip() == since else captured[-1]
+        return captured[-1]
 
     def test_take_undone_after_capture_takes_the_record_back(self):
         with self.subTest("first-answer"):
@@ -1053,6 +1052,14 @@ class UndoCapture(MailSide):
         with self.subTest("untouched"):
             self.take_undone(self.mail("rer-first", "answer", answer(3, T1, done=True), re="item-0003"), rerun=True)
             self.assertIsNone(self.doc("answers/item-0003"), "the undone answer is still stored after the rerun")
+        # control: a mail under done/ was taken, not taken back, so a second take writes nothing
+        with self.subTest("already-taken"):
+            given = answer(2, T1, done=True)
+            self.give("rer-taken", given, "item-0002")
+            at = self.tip()
+            self.assertNotEqual(self.take("rer-taken").returncode, 0, "a second take of a taken mail exited 0")
+            self.assertEqual(self.tip(), at, "a second take wrote to the store")
+            self.assertEqual(self.doc("answers/item-0002"), given, "a second take took the answer back")
         # a newer answer landed after the capture: the undo is of the older one, so nothing is written
         with self.subTest("a-newer-answer-since"):
             mid = self.mail("rer-older", "answer", answer(3, T2, choice="a"), re="item-0003")
