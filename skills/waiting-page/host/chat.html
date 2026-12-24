@@ -136,7 +136,7 @@ h2:focus, #olderText:focus { outline: none; }
 .rest { padding-bottom: var(--space-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
 .rest p { flex: 1 1 14rem; min-width: 0; font-size: .9375rem; line-height: 1.45; overflow-wrap: anywhere; }
 .rest a { display: inline-flex; align-items: center; min-height: 44px; color: var(--acc); font-weight: 600; text-underline-offset: 3px; }
-.box { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.box { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-2); }
 .box label { font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 /* The message being answered, in the box itself. It stays at the top when the box scrolls. */
 .quote { position: sticky; top: calc(-1 * var(--space-3)); z-index: 1; min-height: 3em; max-height: min(5.8em, 15vh); max-height: min(5.8em, 15dvh); overflow-y: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); font-size: .9375rem; line-height: 1.45; color: var(--muted); }
@@ -508,8 +508,13 @@ const KEYFAULTS = { blank: "Paste the send key first.", chatkey: "This is the ch
 /* A reply's status that says the Worker wrote nothing. Any other failure leaves it open. */
 const PHASES = { 400: "rejected", 413: "rejected", 500: "rejected", 503: "busy" };
 
+/* The draft whose box keeps its height: a fault that leaves as he types must not shorten the page under him. */
+let held;
+function release() { held = undefined; $("box").style.minHeight = ""; }
+
 function drawSend() {
   const d = boxes.get(current), done = sent.get(current), writing = !!d, busy = writing && d.phase === "sending";
+  if (d !== held) release();
   $("send").hidden = !writing && !done && !isSession(current);
   document.body.toggleAttribute("data-writing", writing && document.body.dataset.view === "thread");
   $("rest").hidden = writing; $("box").hidden = !writing;
@@ -847,7 +852,7 @@ $("text").addEventListener("input", () => {
      cannot arrive twice. The key ask stays open. */
   const text = $("text").value, again = d.last?.text === text ? d.last : null;
   Object.assign(d, { text, id: again ? again.id : newId(), unsure: !!again?.unsure, said: undefined });
-  if (d.phase !== "edit" && d.phase !== "key") { d.phase = "edit"; drawSend(); }
+  if (d.phase !== "edit" && d.phase !== "key") { held = d; $("box").style.minHeight = $("box").offsetHeight + "px"; d.phase = "edit"; drawSend(); }
   keep(d);
 });
 /* Enter makes a new line. Control or Command with Enter sends. */
@@ -865,7 +870,7 @@ $("keyform").addEventListener("submit", (e) => {
 document.addEventListener("click", (e) => { if (!$("keymenu").contains(e.target)) $("keymenu").open = false; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("keymenu").open) { $("keymenu").open = false; $("keymenu").firstElementChild.focus(); } });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.key && !reading) refresh(); });
-addEventListener("resize", fitMore);
+addEventListener("resize", () => { release(); fitMore(); });
 
 addEventListener("hashchange", () => {
   const was = current, view = document.body.dataset.view;
