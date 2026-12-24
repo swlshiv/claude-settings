@@ -18,7 +18,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 ## Page rules
 
 - `GET /` reads `skills/waiting-page/page.html` of `swlshiv/claude-settings` at branch `stable` from `raw.githubusercontent.com`, with no token and no api.github.com call. So a page edit needs no deploy, and the page needs no App config. The route takes no key, so this keeps a stranger's loads off the App installation's API quota. GitHub limits downloads with no token and Workers share addresses, so a page load can get a 502 from others' traffic; unmeasured. Cost: one Worker request and one subrequest per load. Cite: core.mjs `PAGE_URL` and `servePage`.
-- The page can lag `stable`. The raw host sends `cache-control: max-age=300`, and the Worker's cache holds the reply by that header (`cf.cacheEverything`). The raw host has its own cache first, so the two can add up to about 10 minutes. Not measured on a deployed Worker.
+- The page can lag `stable`. The raw host sends `cache-control: max-age=300`, and the Worker's cache holds the reply by that header (`cf.cacheEverything`). The raw host has its own cache first, so the two can add up to about 10 minutes. Not measured on a deployed Worker. Cite: core.mjs `servePage`, the `cf` option of its fetch; no test covers it.
 - It takes no key, and the HTML holds none.
 - `?addr=` picks the address, else the first of `ALLOWED_ADDRS`. One not listed gets 400 before any read. A 404, 429, 5xx or other non-200, a thrown read, an empty body or a file with no script that runs gets a plain 502.
 - The reply is a doctype, the viewport meta, the artifact host's base style, then the file, with the `hostConfig` block before its first script and a new nonce on each script tag that runs. Cite: core.mjs `addNonce`; core.test.mjs "GET / puts the CSP's nonce on the page's two real script tags, and on no script tag inside a string or comment".
@@ -31,9 +31,9 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 | `style-src https://fonts.googleapis.com` | the font stylesheet |
 | `font-src https://fonts.gstatic.com` | the font files |
 | `img-src data:` | the repo's icon |
-| `connect-src 'self'` | `/state`, `/mail`, `/send`, `/undo` |
+| `connect-src 'self'` | `/state`, `/status`, `/mail`, `/send`, `/undo` |
 
-- Objects, framing, `base-uri` and `form-action` are `'none'`.
+- Objects, framing, `base-uri` and `form-action` are `'none'`. Cite, for the table and this line: core.mjs `servePage`; no test covers objects; core.test.mjs "GET / sends a policy that lets only nonce'd scripts run and keeps the key on this origin, with a new nonce each load".
 
 ## Send rules
 
@@ -65,7 +65,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
   id and saying "not sent".
 - A GitHub write that was lost in flight, or answered 502 or 504, gets 502 naming the id and saying the send may have
   gone through: send the same id again to find out.
-- The bare form (`GET /form`) keeps one id per answer until a 200, so a retry of a failed send reuses its id.
+- The bare form (`GET /form`) keeps one id per answer until a 200, so a retry of a failed send reuses its id. Cite: core.mjs `formPage`, the submit handler; core.test.mjs "a submit after a failed send (<failure>) carries the id of that send, not a new one".
 
 ## Undo rules
 
@@ -85,7 +85,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 ## Read rules
 
 - All three routes check the device key, then the address (as `/send` does), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
-- `GET /status` replies the bytes of the repo's `waiting/status.json`. `GET /state` replies
+- `GET /status` replies the bytes of the repo's `waiting/status.json`: the roadmap data, and under `build` what the Status tab draws, with no chat titles or session rows (`skills/roadmap/build.py` `status_build`). The page asks when the Status tab first opens, once, and again at the next opening after a failed read (`skills/waiting-page/page.html` `readStatus`). `GET /state` replies
   `{"v":1,"view":<waiting/view.json bytes>,"mail":[{id,text,author}]}`. The view is spliced in as it stands, never parsed. Cite: core.mjs `readStoreFile` (returns the text, no parse) and `readRoute`; core.test.mjs "GET /status with a good key gets 200 with the status file's bytes verbatim" and "GET /state splices a view of CRLF and tabs byte for byte". No test covers a view that is not JSON.
 - `mail` holds every `.md` file directly under `mail/<addr>/` on the `mail` branch (never `done/`), from one GraphQL call. Cite: core.mjs `readMail` (the `.md` filter, the `errors` check and the `isTruncated` check); core.test.mjs "GET /state's mail holds only files directly under the address folder, never done/" and "GET /state returns all ten open mail files, with no cap on their count". `author` is the author of the last commit that touched that folder, since GraphQL gives a file no commit of its own (core.mjs `readMail`; core.test.mjs "GET /state's reply parses as v 1, the view as its JSON value, and mail entries of id, text and author"). No cap on the list. A GitHub limit or a failed or partial read gets 502 naming `view` or `mail`, never a short list (core.test.mjs "GET /state answers 502 that names the mail when GitHub answers <code>, with no partial list"). No test covers a truncated blob or an `errors` array in the GraphQL reply.
 - `GET /mail?addr=<addr>&id=<id>` replies `{"state":"open"}` for a file in `mail/<addr>/`, `taken` for one in `done/<addr>/` and `gone` for neither. A failed read gets 502 "mail read failed", never `gone`. The hosted page asks it about a kept send that is off the open mail (`askGone` in `skills/waiting-page/page.html`). Cite: core.mjs `readMailState`; core.test.mjs "GET /mail of a mail <where> answers 200 state <state>" and "GET /mail whose <place> read <what> gets 502 that names the mail read, and no state".
