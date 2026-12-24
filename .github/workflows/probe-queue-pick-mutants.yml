@@ -1,0 +1,49 @@
+# Throwaway: three mutants of queue_pick, each must turn the parity case red, and the unchanged code green. Never merged.
+name: probe-queue-pick-mutants
+
+on:
+  push:
+    branches: [probe-queue-pick-mutants]
+
+permissions:
+  contents: read
+
+jobs:
+  mutant:
+    name: "${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: "control, unchanged", old: "", new: ""}
+          - {name: "ignore root", old: "_tracked_files(root)\n", new: "_tracked_files()\n"}
+          - {name: "drop added-file readers", old: "names |= scope_readers(tracked, root, cache)", new: "pass"}
+          - {name: "drop the changed suite", old: "item for item in changed if item in on_disk", new: "item for item in () if item in on_disk"}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Change one line
+        env:
+          OLD: ${{ matrix.old }}
+          NEW: ${{ matrix.new }}
+        run: |
+          python3 - <<'E'
+          import os
+          p, old, new = "hooks/mutate_guard.py", os.environ["OLD"], os.environ["NEW"]
+          t = open(p, encoding="utf-8").read()
+          if old:
+              assert t.count(old) == 1, t.count(old)
+              open(p, "w", encoding="utf-8").write(t.replace(old, new))
+          E
+          git diff
+
+      - name: Parity case
+        run: python3 hooks/test_mutate_ci.py AddedFileSuites.test_queue_pick_on_another_root_gives_what_lint_suites_prints
