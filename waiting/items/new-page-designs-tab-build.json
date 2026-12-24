@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T21:24:20-06:00",
+  "context": "Goal: your new page shows mockups from the day you switch.\nProblem (goal): the Designs tab of the new page is empty until someone builds it and that build needs your word, so may the lane build it now?\nBased on (ruling): on Nov 2 you made each repo's design folder the home of its mockups, which grants no build.\nBased on (read): the record says the Designs tab needs its own grant (docs/decisions/page-moves-off-claude-artifacts.md:33).\nDeparts from: main holds mockups inside the page you use today \u2014 adds a Designs tab that reads them from files in git.\nWaiting on: the Designs tab of the new page; the lane builds it on your yes.",
+  "home": "step page-moves-off-artifacts",
+  "id": "new-page-designs-tab-build",
+  "kind": "decision",
+  "n": 1325,
+  "options": [
+    {
+      "gain": "Mockups work on the new page from the first day.",
+      "how": "The lane puts each mockup in the design folder and builds the tab before the switch.",
+      "id": "now",
+      "key": "a",
+      "label": "Yes",
+      "lose": "The switch waits for this build."
+    },
+    {
+      "gain": "The switch can come sooner.",
+      "how": "The new page takes over with no Designs tab.",
+      "id": "later",
+      "key": "b",
+      "label": "No, switch without it",
+      "lose": "Questions with mockups show no picture until the tab is built."
+    }
+  ],
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "port": false,
+  "rank": 21,
+  "rankWhy": "Needed before the new page takes over.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Designs tab build",
+  "shown": [
+    {
+      "id": "now",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "later",
+      "key": "b",
+      "label": "No, switch without it"
+    }
+  ],
+  "status": "open",
+  "title": "May the lane build the Designs tab for the new page now?",
+  "why": "Your new page then loses nothing you use today."
+}

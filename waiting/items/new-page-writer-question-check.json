@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T21:24:20-06:00",
+  "context": "Goal: your new page stops unclear questions from reaching you, as the page does today.\nProblem (rule): your approval of the Opus model names one check, so may the program that writes the new page make that check too?\nBased on (ruling): you approved the Opus model for this one question check on Oct 21.\nBased on (read): the check does not run when the new page is written (docs/decisions/page-moves-off-claude-artifacts.md:63).\nDeparts from: main runs the check only on writes to the page you use today \u2014 adds the same check on writes to the new page.\nWaiting on: nothing stopped; the lane adds the check before the new page takes over.",
+  "home": "step page-moves-off-artifacts",
+  "id": "new-page-writer-question-check",
+  "kind": "decision",
+  "n": 1324,
+  "options": [
+    {
+      "gain": "Unclear questions are still stopped before you see them.",
+      "how": "The program that writes the new page makes the same model call.",
+      "id": "run",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Opus use goes on, at most one call for each write."
+    },
+    {
+      "gain": "Page writes use no Opus.",
+      "how": "The new page is written with the plain code checks only.",
+      "id": "skip",
+      "key": "b",
+      "label": "No",
+      "lose": "Unclear questions can reach your page."
+    }
+  ],
+  "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+  "port": false,
+  "rank": 20,
+  "rankWhy": "Needed before the new page takes over.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Check on new page",
+  "shown": [
+    {
+      "id": "run",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "skip",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May the new page run the same Opus check on your questions?",
+  "why": "It keeps the check you have today."
+}

@@ -2511,6 +2511,102 @@
       "title": "Should a full Mac stop spawned sessions' commands, as it stops agents'?",
       "why": "A full Mac is slowing every session now."
     },
+    "new-page-designs-tab-build": {
+      "added": "2026-12-23T21:24:20-06:00",
+      "context": "Goal: your new page shows mockups from the day you switch.\nProblem (goal): the Designs tab of the new page is empty until someone builds it and that build needs your word, so may the lane build it now?\nBased on (ruling): on Nov 2 you made each repo's design folder the home of its mockups, which grants no build.\nBased on (read): the record says the Designs tab needs its own grant (docs/decisions/page-moves-off-claude-artifacts.md:33).\nDeparts from: main holds mockups inside the page you use today \u2014 adds a Designs tab that reads them from files in git.\nWaiting on: the Designs tab of the new page; the lane builds it on your yes.",
+      "home": "step page-moves-off-artifacts",
+      "id": "new-page-designs-tab-build",
+      "kind": "decision",
+      "n": 1325,
+      "options": [
+        {
+          "gain": "Mockups work on the new page from the first day.",
+          "how": "The lane puts each mockup in the design folder and builds the tab before the switch.",
+          "id": "now",
+          "key": "a",
+          "label": "Yes",
+          "lose": "The switch waits for this build."
+        },
+        {
+          "gain": "The switch can come sooner.",
+          "how": "The new page takes over with no Designs tab.",
+          "id": "later",
+          "key": "b",
+          "label": "No, switch without it",
+          "lose": "Questions with mockups show no picture until the tab is built."
+        }
+      ],
+      "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+      "port": false,
+      "rank": 21,
+      "rankWhy": "Needed before the new page takes over.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Designs tab build",
+      "shown": [
+        {
+          "id": "now",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "later",
+          "key": "b",
+          "label": "No, switch without it"
+        }
+      ],
+      "status": "open",
+      "title": "May the lane build the Designs tab for the new page now?",
+      "why": "Your new page then loses nothing you use today."
+    },
+    "new-page-writer-question-check": {
+      "added": "2026-12-23T21:24:20-06:00",
+      "context": "Goal: your new page stops unclear questions from reaching you, as the page does today.\nProblem (rule): your approval of the Opus model names one check, so may the program that writes the new page make that check too?\nBased on (ruling): you approved the Opus model for this one question check on Oct 21.\nBased on (read): the check does not run when the new page is written (docs/decisions/page-moves-off-claude-artifacts.md:63).\nDeparts from: main runs the check only on writes to the page you use today \u2014 adds the same check on writes to the new page.\nWaiting on: nothing stopped; the lane adds the check before the new page takes over.",
+      "home": "step page-moves-off-artifacts",
+      "id": "new-page-writer-question-check",
+      "kind": "decision",
+      "n": 1324,
+      "options": [
+        {
+          "gain": "Unclear questions are still stopped before you see them.",
+          "how": "The program that writes the new page makes the same model call.",
+          "id": "run",
+          "key": "a",
+          "label": "Yes",
+          "lose": "Opus use goes on, at most one call for each write."
+        },
+        {
+          "gain": "Page writes use no Opus.",
+          "how": "The new page is written with the plain code checks only.",
+          "id": "skip",
+          "key": "b",
+          "label": "No",
+          "lose": "Unclear questions can reach your page."
+        }
+      ],
+      "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
+      "port": false,
+      "rank": 20,
+      "rankWhy": "Needed before the new page takes over.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Check on new page",
+      "shown": [
+        {
+          "id": "run",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "skip",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "May the new page run the same Opus check on your questions?",
+      "why": "It keeps the check you have today."
+    },
     "note-step-line-meaning": {
       "added": "2026-12-16T23:56:58-06:00",
       "context": "Goal: a note can carry a step line so its step can find it, like a ticket tag, with no new session to run.\nProblem (goal): the Step line can mean fixed by this step, found by it, or two keys, and your ruling at 08:42 CST Dec 17 that notes are tracked and not all solved changes which meaning fits.\nBased on (notes): lane backlog-health's plan and refuter verdict \"revise\" (relayed 23:54 CST Dec 16, read-only, nothing built, and I did not re-run its samples).\nBased on (notes): the lane relayed your typed words at 08:56 CST Dec 17, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\" and \"yeah rewrite em\", and reads them as favoring a label with no delete list.\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it says a repeat sighting refreshes the date, two sightings make a debt and an expired note is only listed, and your 08:42 CST Dec 17 words say notes are tracked, not all solved.\nDeparts from: main \u2014 a note carries no step line; the options add a Step: line to a note.\nWaiting on: nothing stopped; the lane's first act waits on your pick.\nEvidence: the lane measured that about 15 to 22 percent of 40 sampled notes fit a step and 31 of 40 fit none; in the old notes file 36 of 45 Step lines mean \"found by\" and were kept on purpose.\nEvidence: the refuter's changes: no merge-time shape check, counts go in the existing notes row, the parser reads every note and accepts the old forms, the rule for writers goes in the list of note-writing rules that every spawned agent is told, and a lane may name a step only if it will fix the note.",
