@@ -22,6 +22,7 @@ The contract the cases pin:
 - An unread report, a failed select and a listed test that does not exist each exit non-zero. A report that could
   not be read prints a line that starts `ERROR`.
 """
+import argparse
 import json
 import os
 import subprocess
@@ -34,8 +35,10 @@ REPO = os.path.dirname(os.path.dirname(SKILL))
 SCRIPT = os.path.join(SKILL, "pick_check.py")
 sys.path.insert(0, os.path.join(REPO, "lint"))
 sys.path.insert(0, os.path.join(REPO, "hooks"))
+sys.path.insert(0, SKILL)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402  the home of WHOLE_TREE_SUITES
+import pick_check  # noqa: E402
 
 RUN_FOLDER = _test_temp.run_folder()
 TESTS = ["t/test_%s.py" % letter for letter in "abcd"]
@@ -311,6 +314,45 @@ class WhichProfile(ReportCase):
         said = lines(done, "whole-tree")
         self.assertEqual(len(said), 1, done.stdout)
         self.assertTrue(said[0].startswith("none"), done.stdout)
+
+
+class ProfileParts(unittest.TestCase):
+    """`profile_of` leaves out a part that names no product file; every other part needs `tests` and `select`."""
+
+    def read(self, name=None, path=None):
+        return pick_check.profile_of(argparse.Namespace(profile=name, profile_file=path, root=None))[1]
+
+    def parts_of(self, name):
+        try:
+            return self.read(name=name)
+        except pick_check.Unread as error:
+            self.fail("profile_of cannot read %s: %s" % (name, error))
+
+    def assert_file_unread(self, name, profile):
+        path = os.path.join(RUN_FOLDER, name + ".json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(profile, handle)
+        with self.assertRaises(pick_check.Unread, msg="%s was read" % name):
+            self.read(path=path)
+
+    def test_every_replay_profile_can_be_read(self):
+        for name in mutate_guard.REPLAY_PROFILES:
+            with self.subTest(profile=name):
+                self.parts_of(name)
+
+    def test_banchi_reads_as_its_two_product_parts(self):
+        parts = mutate_guard.REPLAY_PROFILES["banchi"]["parts"]
+        self.assertEqual(self.parts_of("banchi"), [parts["ts"], parts["py"]], "banchi's parts read are not ts and py")
+
+    def test_a_product_part_without_select_is_unread(self):
+        good = {"code": r"\.py$", "tests": TESTS_PATTERN, "select": ["true"]}
+        self.assert_file_unread("no-select", {"parts": {"good": good, "bad": {"code": r"\.mjs$", "tests": TESTS_PATTERN}}})
+
+    def test_a_profile_of_no_product_parts_only_is_unread(self):
+        code = mutate_guard.REPLAY_PROFILES["banchi"]["parts"]["selftest_py"]["code"]
+        for name, extra in (("no-product", {}), ("no-product-select", {"select": ["true"]})):
+            with self.subTest(part=name):
+                self.assert_file_unread(name, {"parts": {"selftest": dict(extra, code=code, tests=TESTS_PATTERN)}})
 
 
 class UnknownIsNotAPass(unittest.TestCase):

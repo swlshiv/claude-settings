@@ -1496,6 +1496,8 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
                     got = mutate_shared.run_suite_file(folder, suite, 60, argv=argv, cwd=folder,
                                                        classify=mutate_shared.CLASSIFIERS[part["classify"]])[0]
                     self.assertEqual(got, wanted, "%s read %s" % (suite, got))
+                    code = mutate_shared.run_in_group(argv, folder)[0]  # actions/touched-tests judges by exit code
+                    self.assertEqual(code == 0, wanted == "pass", "%s exited %s" % (suite, code))
 
 
 # The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous and degen. A row is
