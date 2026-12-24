@@ -191,6 +191,9 @@ ARCHINC_DEFAULT = os.path.join(ROOT, "archinc-default")        # the branch is m
 ARCHINC_ARCHIVE = os.path.join(ROOT, "archinc-archive")        # the branch is archive/..., ahead in both repos
 ARCHINC_404ALL = os.path.join(ROOT, "archinc-404-all")         # the branch is in neither repo: a 404 in each
 ARCHINC_GONE_MERGED = os.path.join(ROOT, "archinc-gone-merged")  # the branch is in neither repo, and its pull request in q_max was merged
+ARCHINC_BEHIND_BOTH = os.path.join(ROOT, "archinc-behind-both")  # the branch is contained in main in both repos
+ARCHNT_DRAFT = os.path.join(ROOT, "archnt-draft")  # an open draft on ARCH_COPY_BRANCH whose head is already in main
+ARCHNT_MAINHEAD = os.path.join(ROOT, "archnt-mainhead")  # an open pull request whose head is named main
 ARCHINC_COMPARE500 = os.path.join(ROOT, "archinc-compare-500") # the compare of the branch in q_max is a server error
 ARCHINC_NETWORK = os.path.join(ROOT, "archinc-network")        # the compare of the branch in q_max is a refused connection
 ARCHINC_PULLS500 = os.path.join(ROOT, "archinc-pulls-500")     # the pull request list of the branch in q_max is a server error
@@ -1442,6 +1445,12 @@ def build_fixtures():
     make_fake_gh(ARCHCOPY_SUFFIX_R2, "main", repos={"o/r": arch_copies({ARCH_COPY_REF + "-r2": "identical"})})
     make_fake_gh(ARCHINC_OPEN, "main", repos=arch_pair(qmax={"others": [arch_row(ARCH_BRANCH, 24)]}))
     make_fake_gh(ARCHINC_BEHIND, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "behind"}}))
+    make_fake_gh(ARCHINC_BEHIND_BOTH, "main", repos=arch_pair(settings={"compares": {"main..." + ARCH_BRANCH: "behind"}},
+                                                               qmax={"compares": {"main..." + ARCH_BRANCH: "behind"}}))
+    make_fake_gh(ARCHNT_DRAFT, "main", repos={"o/r": {
+        "others": [dict(arch_row(ARCH_COPY_BRANCH, 31), draft=True)],
+        "compares": {"main..." + ARCH_COPY_BRANCH: "behind", "main...%040d" % 31: "behind"}}})
+    make_fake_gh(ARCHNT_MAINHEAD, "main", repos={"o/r": {"others": [arch_row("main", 32)]}})
     make_fake_gh(ARCHINC_IDENT, "main", repos=arch_pair(qmax={"compares": {"main..." + ARCH_BRANCH: "identical"}}))
     # The default branch is judged by no compare: an unlisted pair is diverged (ahead), so a guard that judged it would refuse.
     make_fake_gh(ARCHINC_DEFAULT, "main", repos=arch_pair(qmax={"compares": {}}, settings={"compares": {}}))
