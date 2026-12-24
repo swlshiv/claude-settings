@@ -1183,6 +1183,8 @@ class ConfirmBatchHint(tm.CloudSession):
         self.assertEqual([n for n, _sha in self.host.enqueued], [7], "scope: the run did not enqueue #7: " + text)
         self.assertEqual(reads.calls, 0, "under a merge queue the hint read the ready pull requests and their comments %d times, want none: %s" % (reads.calls, text))
         self.assertEqual(self.host.queue_reads, 0, "under a merge queue the hint read the CI queue depth %d times, want none: %s" % (self.host.queue_reads, text))
+        hint = [line for line in batch_hint_lines(text) if "CI queue" in line]  # the enqueue's own lines name the queue too; every hint line says CI queue
+        self.assertEqual(hint, [], "under a merge queue the confirm printed a queue hint: " + text)
 
     def test_a_failed_queue_rule_read_does_not_stop_the_hint(self):
         """queue_hint is called directly: a lasting queue_rule failure stops confirm at its own read, so only the hint is judged here."""
