@@ -101,15 +101,35 @@ else:
     print(json.dumps([item for page in pages for item in page]))
 '''
 
-# Logs each git call. FAKE_GIT_FAIL fails an ls-remote of the lease refs. FAKE_GIT_MOVE (bare, branch, sha) moves that branch in the
+# Runs the sweep as its file does, but the delete push of feature/stuck raises as a process that cannot start does.
+UNSTARTED = r'''import sys
+sys.path.insert(0, %r)
+import sweep
+real = sweep.run
+
+
+def run(args, stdin=None):
+    if "push" in args and ":refs/heads/feature/stuck" in args:
+        raise OSError("no process could be started")
+    return real(args, stdin)
+
+
+sweep.run = run
+sys.exit(sweep.main(sys.argv[1:]))
+''' % os.path.dirname(SWEEP)
+
+# Logs each git call. FAKE_GIT_HANG names a branch whose delete push prints nothing and never ends. FAKE_GIT_FAIL fails an ls-remote of the lease refs. FAKE_GIT_MOVE (bare, branch, sha) moves that branch in the
 # bare origin just before the first push that names it, as a lane pushing between the sweep's read and its delete would.
 FAKE_GIT = r'''#!%(python)s
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 args = sys.argv[1:]
 open(os.environ["FAKE_GIT_LOG"], "a").write(json.dumps(args) + "\n")
 if os.environ.get("FAKE_GIT_FAIL") == "leases" and "ls-remote" in args and any("lease/" in a for a in args):
     print("fatal: unable to access the remote", file=sys.stderr)
     sys.exit(128)
+hang = os.environ.get("FAKE_GIT_HANG")
+if hang and "push" in args and ":refs/heads/" + hang in args:
+    time.sleep(600)
 move = os.environ.get("FAKE_GIT_MOVE")
 if move and "push" in args:
     bare, name, sha = json.loads(move)
@@ -189,7 +209,7 @@ class Fixture:
         out = self.git(self.bare, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/")
         return dict(line[len("refs/heads/"):].split(" ") for line in out.splitlines())
 
-    def sweep(self, delete=True, pulls=(), activity=(), env=()):
+    def sweep(self, delete=True, pulls=(), activity=(), env=(), program=(SWEEP,)):
         """Run the sweep. `pulls` and `activity` are lists of pages. Returns the run, with .deletes and .counts read from stdout."""
         data = os.path.join(self.root, "rest.json")
         with open(data, "w", encoding="utf-8") as f:
@@ -201,7 +221,7 @@ class Fixture:
             run_env["SWEEP_DELETE"] = "true"
         run_env.update(env)
         self.git(self.clone, "fetch", "-q", "--prune", "origin")
-        done = subprocess.run([sys.executable, SWEEP, "--repo", self.clone, "--default", self.default],
+        done = subprocess.run([sys.executable, *program, "--repo", self.clone, "--default", self.default],
                               capture_output=True, text=True, env=run_env)
         rows = [line.split() for line in done.stdout.splitlines()]
         done.deletes = sorted(row[1] for row in rows if len(row) > 1 and row[0] == "delete")
@@ -374,6 +394,20 @@ class Sweep(unittest.TestCase):
         self.assertNotIn("feature/still", fx.refs(), "a moved tip stopped the other delete:\n" + said)
         self.assertTrue(any("moved" in line and "feature/moving" in line for line in said.splitlines()),
                         "no line says that feature/moving moved:\n" + said)
+
+    def test_delete_push_that_hangs_or_does_not_start_keeps_that_branch_only(self):
+        for label, how in (("hangs", {"env": {"FAKE_GIT_HANG": "feature/stuck", "VERDICT_HANG_SECONDS": "5"}}),
+                           ("does not start", {"program": ("-c", UNSTARTED)})):
+            with self.subTest(push=label):
+                fx = Fixture(self)
+                fx.branch("feature/stuck")
+                fx.branch("feature/zlast")  # deleted after the stuck one
+                done = fx.sweep(**how)
+                said = done.stdout + done.stderr
+                self.assertEqual(done.returncode, 0, "the run did not end green:\n" + said)
+                self.assertIn("::warning::could not delete feature/stuck", said, "no warning names the branch:\n" + said)
+                self.assertIn("feature/stuck", fx.refs(), "the branch did not stay:\n" + said)
+                self.assertNotIn("feature/zlast", fx.refs(), "the failed push stopped the next delete:\n" + said)
 
     def unknown(self, fx, env):
         """A run whose read fails deletes nothing and says unknown; the same fixture with good reads does delete."""
