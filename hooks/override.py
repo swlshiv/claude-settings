@@ -1553,6 +1553,16 @@ def _claimed_by_this_call(path, raw):
     return "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32]) in _claimed_here
 
 
+def give_back():
+    """Free each one-act claim this process made, for an act that did not happen after all: the grant lifts the next
+    refusal of its rule until it ends."""
+    while _claimed_here:
+        try:
+            os.remove(_claimed_here.pop())
+        except OSError:
+            pass  # the claim stands: the grant stays spent
+
+
 def _log_reason(session_id, reason, at):
     """Write the owner's reason as one guard.log line through the guard's own locked writer. A lone
     surrogate cannot be encoded, so it becomes `?` before the write rather than losing the line."""

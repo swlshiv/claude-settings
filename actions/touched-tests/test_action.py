@@ -15,6 +15,9 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "hooks"))
 import mutate_guard  # noqa: E402  REPLAY_PROFILES, the one home of a profile's keys
+from workflow_steps import drop_comment  # noqa: E402  the one home of the workflow step reader
+sys.path.insert(0, os.path.join(HERE, "..", "stable-mover"))
+from test_proof_step import action_steps, run_text  # noqa: E402  the reader of a composite action's steps
 
 RUN_FOLDER = _test_temp.run_folder()
 SCRIPT = os.path.join(HERE, "touched_tests.py")
@@ -28,6 +31,12 @@ RAISES = "raise RuntimeError('boom')\n"
 KILLED = "import os, signal\nos.kill(os.getpid(), getattr(signal, 'SIGKILL', signal.SIGTERM))\n"
 HANGS = "import time\ntime.sleep(600)\n"
 SKIP_LINE = "live-store: SKIPPED - no store on this machine"
+POWERSHELL_SUITES = {
+    "tests/green.ps1": "Write-Output 'ran'\nexit 0\n",
+    "tests/exit_one.ps1": "Write-Output 'ran'\nexit 1\n",
+    "tests/throws.ps1": "throw 'boom'\n",
+    "tests/no_parse.ps1": "if (\n",
+}
 
 
 def profile(**over):
@@ -117,7 +126,7 @@ class ActionCase(unittest.TestCase):
 
     def ran(self, output):
         """{path: "PASS" or "FAIL"} from the action's per-file lines."""
-        return {path: word for word, path in re.findall(r"^(PASS|FAIL) (tests/\S+\.py|\w/tests/\S+\.py)", output, re.M)}
+        return {path: word for word, path in re.findall(r"^(PASS|FAIL) (tests/\S+\.(?:py|ps1)|\w/tests/\S+\.py)", output, re.M)}
 
 
 class PickCases(ActionCase):
@@ -233,6 +242,17 @@ class RunCases(ActionCase):
         self.assertEqual((code, self.ran(output)), (0, {"tests/test_a.py": "PASS"}), output)
 
 
+@unittest.skipUnless(os.name == "nt", "Windows PowerShell runs on Windows only")
+class PowerShellCases(ActionCase):
+    def test_the_exit_code_of_a_ps1_suite_decides(self):
+        argv = mutate_guard.REPLAY_PROFILES["tile_windows"]["argv"]
+        repo = merge_checkout({}, POWERSHELL_SUITES)
+        code, output, _ = self.run_action(repo, profile(tests=r"^tests/[^/]+\.ps1$", argv=argv))
+        self.assertEqual(self.ran(output), {"tests/green.ps1": "PASS", "tests/exit_one.ps1": "FAIL",
+                                            "tests/throws.ps1": "FAIL", "tests/no_parse.ps1": "FAIL"}, output)
+        self.assertEqual(code, 1, output)
+
+
 class InstallCases(ActionCase):
     def test_the_packages_of_every_part_are_installed_when_one_part_is_picked(self):
         parts = {name: profile(tests=r"^%s/tests/test_[^/]*\.py$" % name, install=installs("pkg-" + name),
@@ -262,6 +282,24 @@ class ActionFileCases(unittest.TestCase):
         self.assertEqual(re.findall(r"^  ([\w-]+):", block.group(1), re.M), ["profile"])
         self.assertIn("touched_tests.py", text)
         self.assertIn("--profile", text)
+
+    def test_a_windows_runner_starts_python_and_never_python3(self):
+        """A Windows runner may answer `python3` with the Microsoft Store alias."""
+        with open(ACTION, encoding="utf-8") as handle:
+            steps = action_steps(handle.read())
+        found = []
+        for step in steps:
+            # Only the `shell:` launcher and the `run:` text: a step's raw text holds the comment above the next step.
+            run = run_text(step) or ""
+            starts = (re.findall(r"^      shell:[ \t]*(python3?)\b", step, re.M)
+                      + re.findall(r"(?m)(?:^|[;&|])[ \t]*(python3?)\b", run))
+            if not starts:
+                continue
+            guard = re.search(r"^      if:(.*)$", step, re.M)
+            found.append((drop_comment(guard.group(1).strip()) if guard else None, starts, '"$TOOL" --profile' in run))
+        self.assertEqual(sorted(found, key=repr), [("runner.os != 'Windows'", ["python3", "python3"], True),
+                                                   ("runner.os == 'Windows'", ["python", "python"], True)],
+                         "action.yml does not split its Python starts by runner.os")
 
 
 if __name__ == "__main__":

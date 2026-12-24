@@ -1,0 +1,1 @@
+- find-count-gap-not-in-design: The gap between the Find box and its count on the waiting page is 6 px in the build and 4 px in the mockup. The design notes of the Find box do not name the difference. Source: design review of #5633, the Find box. Seen: 2026-12-24 x1

@@ -75,6 +75,20 @@ JOB = "checks"
 # The old checks job split into the lint family and the two suite jobs. The lint family is read from merge.lintJobs, so a job
 # that moves into it is covered here too.
 SPLIT_JOBS = (*LINT_FAMILY, *ws.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-rest-3")
+# Suites of the split jobs that run in a job outside SPLIT_JOBS, whose other steps are not of the split. Each is read with the
+# split jobs' steps, by its name, in the job that holds it.
+GUEST_JOB = "checks-merge-git-2"
+GUEST_STEPS = ("Mutation verdict fixture suite", "Mutation replay fixture suite")
+
+
+def split_steps(text):
+    """(job, step block) for each step of the split jobs, then each GUEST_STEPS step of GUEST_JOB."""
+    out = []
+    for job in (*SPLIT_JOBS, GUEST_JOB):
+        block = ws.job_block(text, job)
+        if block is not None:
+            out += [(job, st) for st in ws.step_blocks(block) if job != GUEST_JOB or identity(st) in GUEST_STEPS]
+    return out
 PR_ONLY_IF = "${{ github.event_name == 'pull_request' }}"
 # The same if, narrowed by one lint flag that ci-scope.sh sets (step ci-skip-untouched-steps slice 1).
 PR_ONLY_LINT_IF = re.compile(r"^\$\{\{ github\.event_name == 'pull_request' && needs\.scope\.outputs\.lint_\w+ == 'true' \}\}$")
@@ -83,7 +97,7 @@ DOC = "docs/decisions/x.md"
 # The Linux jobs whose steps a push run reads: the checks job and its split, and the guard and shoot jobs. The mutate-guard jobs and
 # mutation-report stay out: their job-level `if:` skips every push (`github.event_name != 'push'`), so no push run reads a step of theirs.
 LINUX_SUITE_JOBS = (*LINT_FAMILY, *ws.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-rest-3", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
-                    "checks-shoot", "checks-waiting-page", "checks-page-2")
+                    "checks-fixtureless", GUEST_JOB, "checks-shoot", "checks-waiting-page", "checks-page-2")
 FALLBACK = "github.event_name != 'pull_request'"
 
 # The audit's NO-MD steps: each reads no .md file at run time, so each takes the scope condition.
@@ -391,6 +405,7 @@ def runs_on(expr, flags):
 # copy-of: .github/workflows/checks.yml: the step table that the checks step scope suite keeps each name in the workflow
 PR_ONLY = [
     'Red-run trailer',
+    'Pending red run check',
     'Plan refuter line',
     'Ruling kind check',
     'Silent undo check',
@@ -569,6 +584,7 @@ MAIN_STEPS = [
     'Mutant anchor census',
     'Mutant anchor census fixture suite',
     'Red-run trailer',
+    'Pending red run check',
     'Kept growth suite',
     'Plan refuter line',
     'Map check',
@@ -748,7 +764,8 @@ def if_of(st):
 def suite_step_names():
     """The names of the steps of the three lint jobs that run a test suite. Each reads the records-only skip (SuiteStepsTakeTheRecordsOnlySkip)."""
     text = read_repo(WORKFLOW)
-    return set().union(*(suite_names(text, job) for job in SPLIT_JOBS))
+    guests = suite_names(text, GUEST_JOB) & set(GUEST_STEPS)
+    return set().union(guests, *(suite_names(text, job) for job in SPLIT_JOBS))
 
 
 def scope_skip_problems(name, got, scope):
@@ -769,10 +786,9 @@ def scope_skip_problems(name, got, scope):
 def checks_steps():
     """The steps of the checks job and the two jobs it split into, or None when the workflow has no checks job."""
     text = read_repo(WORKFLOW)
-    blocks = [ws.job_block(text, j) for j in SPLIT_JOBS]
-    if blocks[0] is None:
+    if ws.job_block(text, SPLIT_JOBS[0]) is None:
         return None
-    return [st for b in blocks if b is not None for st in ws.step_blocks(b)]
+    return [st for _job, st in split_steps(text)]
 
 
 def runs_on_pull_request_with(st, code):
@@ -1784,6 +1800,11 @@ class SuiteStepsTakeTheRecordsOnlySkip(unittest.TestCase):
                 with self.subTest(job=job, step=name):
                     self.assertIn(RECORDS_ONLY_CONDITION, cond or "",
                                   "%s / %r runs a suite and its if: %r has no records-only skip" % (job, name, cond))
+        for name, cond in suite_steps(text, GUEST_JOB):
+            if name in GUEST_STEPS:
+                with self.subTest(job=GUEST_JOB, step=name):
+                    self.assertIn(RECORDS_ONLY_CONDITION, cond or "",
+                                  "%s / %r runs a suite and its if: %r has no records-only skip" % (GUEST_JOB, name, cond))
 
 
 # The long CI steps the hang stop wraps (decision hang-stop): (job, step name, the command the
@@ -1883,15 +1904,7 @@ class SuiteStepsNameTheirOwnSuite(unittest.TestCase):
 
     def suite_steps_of_split_jobs(self):
         text = read_repo(WORKFLOW)
-        out = []
-        for job in SPLIT_JOBS:
-            block = ws.job_block(text, job)
-            if block is None:
-                continue
-            for st in ws.step_blocks(block):
-                if runs_suite(st):
-                    out.append((job, st))
-        return out
+        return [(job, st) for job, st in split_steps(text) if runs_suite(st)]
 
     def test_every_suite_step_names_its_own_suite_and_no_other(self):
         for job, st in self.suite_steps_of_split_jobs():
@@ -2228,6 +2241,7 @@ class MutateVerdictCache(unittest.TestCase):
 # suites. A test-file step named check reads as a quick check here, and StepNameSaysWhatItRuns refuses it in checks.yml. A test-file
 # step whose name says neither is reported, so no step is skipped in silence.
 READY_LIST_SKIPS = {
+    ("checks", "Pending red run check"): "runs the lane's test files, so only CI runs it",
     ("scope", "Detect which jobs and suites this change needs"): "CI's scope step: its flags come from the run's own base and green-head "
                                                                  "context (EVENT, BASE_SHA, GREEN_HEAD), and the ready pass runs ci-scope.sh itself",
     ("checks-debt-retire", "Compare the merge commit's tree with the PR head's"): "reads the merge commit CI builds for the pull request "
