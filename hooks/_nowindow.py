@@ -706,8 +706,10 @@ def proc_table(timeout=TOOL_TIMEOUT, runner=None):
     On Windows, with no runner, it comes from win_process_table: there is no ps there. With no runner, a PATH with no ps takes /bin/ps."""
     if runner is None and os.name == "nt":
         return win_process_table()
-    ps = "ps" if runner or shutil.which("ps") else "/bin/ps"  # an unanswered ps switches every hang stop off
-    out = (runner or run_text)([ps, "-axo", "pid=,ppid=,stat=,time="], timeout)
+    args = ["ps", "-axo", "pid=,ppid=,stat=,time="]
+    if runner is None and not shutil.which("ps"):
+        args[0] = "/bin/ps"  # an unanswered ps switches every hang stop off
+    out = (runner or run_text)(args, timeout)
     if out.startswith(PS_DOWN):
         return {}, {}, out.strip()
     rows, kids = {}, {}
