@@ -345,6 +345,34 @@ class Counted(Base):
         self.assertTrue(os.path.isfile(fetched + ".stamp.used"), "the checker did not keep its used stamp")
 
 
+class Hosted(Base):
+    """Rule 1 with a hosted page address: the waiting entry's "hosted-origin", path "/" and addr repo/<owner>-<repo>."""
+    ORIGIN = "https://waiting.made-up.workers.dev"  # a made-up hosted origin
+    URL = ORIGIN + "/?addr=repo/acme-widgets"
+
+    def hosted_repo(self, hosted=True):
+        entries = registry()
+        if hosted:
+            entries[1] = dict(entries[1], **{"hosted-origin": self.ORIGIN})
+        root = self.repo(artifacts=entries)
+        write_text(os.path.join(root, ".git", "config"),
+                   '[remote "origin"]\n\turl = https://github.com/acme/widgets.git\n')
+        return root
+
+    def test_hosted_page_url_counted_only_at_the_repos_address(self):
+        root = self.hosted_repo()
+        self.assertCounted(self.check(root, self.pair(), page=self.URL), verdict("a"))
+        self.assertCounted(self.check(root, self.pair(), page=PAGE_URL), verdict("a"))
+        other = self.ORIGIN + "/?addr=repo/acme-gadgets"
+        self.assertNotCounted(self.check(root, self.pair(), page=other), "another repo's address",
+                              reason="registered waiting page")
+
+    def test_hosted_page_url_with_no_hosted_origin_not_counted(self):
+        """Control: an entry with no "hosted-origin" key judges a hosted link as today."""
+        r = self.check(self.hosted_repo(hosted=False), self.pair(), page=self.URL)
+        self.assertNotCounted(r, "hosted link, no hosted origin on the entry", reason="registered waiting page")
+
+
 class CountedLabel(Base):
     """The counted line prints the picked option's label as `label=<JSON>`, after `at` and before `note`, on one line."""
 

@@ -173,6 +173,32 @@ def case_p12_link_refusal_ends_with_the_correction_tail():
               "tail=%r reason=%r" % (tail, reason))
 
 
+HOSTED = "https://waiting.made-up.workers.dev"  # a made-up hosted origin
+HOSTED_URL = HOSTED + "/?addr=repo/acme-widgets"
+
+
+def hosted_repo(name, hosted=True):
+    """page_repo with a GitHub origin, and the waiting entry's "hosted-origin" key unless `hosted` is False."""
+    data = json.loads(twe.registry())
+    if hosted:
+        next(a for a in data["artifacts"] if a["role"] == layout.WAITING_ROLE)["hosted-origin"] = HOSTED
+    root = page_repo(name, extras=json.dumps(data))
+    twe.git(root, "remote", "add", "origin", "https://github.com/acme/widgets.git")
+    return root
+
+
+def case_h01_write_to_the_hosted_address_is_a_page_write():
+    """The match is layout's: a write at the hosted address owes a link, and the hosted link in the reply pays it.
+    Controls: with no "hosted-origin" key, or another repo's addr, the write is no page write."""
+    expect_link_block("H01", twe.run_stop("h01", hosted_repo("h01"), page_turn("Done.", url=HOSTED_URL)), named=HOSTED)
+    twe.expect_pass("H01 linked", twe.run_stop("h01l", hosted_repo("h01l"),
+                                               page_turn("Page: " + HOSTED_URL, url=HOSTED_URL)))
+    other = HOSTED + "/?addr=repo/acme-gadgets"
+    twe.expect_pass("H01 other addr", twe.run_stop("h01a", hosted_repo("h01a"), page_turn("Done.", url=other)))
+    twe.expect_pass("H01 no origin key", twe.run_stop("h01n", hosted_repo("h01n", hosted=False),
+                                                      page_turn("Done.", url=HOSTED_URL)))
+
+
 # --------------------------------------------------------------------------- pass cases (green on the old code)
 
 def case_g01_reply_with_the_link_passes():
@@ -423,6 +449,7 @@ CASES = (
     case_p10_queue_page_reply_with_the_old_id_blocks,
     case_p11_full_size_turn_with_no_link_blocks,
     case_p12_link_refusal_ends_with_the_correction_tail,
+    case_h01_write_to_the_hosted_address_is_a_page_write,
     case_g01_reply_with_the_link_passes,
     case_g02_code_form_link_passes,
     case_g03_queue_page_reply_with_its_own_link_passes,
