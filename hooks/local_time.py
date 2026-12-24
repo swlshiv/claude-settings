@@ -13,7 +13,8 @@ Modes:
   A plain typed ask that holds the word `override` may grant one too, after a model call
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
-  When a typed message ends a `!!` or `??` title code, it prints the rename line (decision session-title-status).
+  It prints a title line on each message (decision session-title-status): the rename that ends a `!!` or `??` on a
+  typed one, else a title check, and on one no person typed a line that ends no code.
 - --agent: Gives an agent the time in US Central as context. settings.json no longer runs it at SubagentStart,
   because hooks/agent_brief.py prints the same text (`agent_context`) in the brief. The flag stays for a session that
   read its hook list before that change.
@@ -473,11 +474,11 @@ def capture(raw, stamp, titles=None):
     return typed
 
 
-def title_line(raw, titles=()):
-    """The title line that an owner's typed message calls for (hooks/title_status.py), or None."""
+def title_line(raw, titles=(), typed=True):
+    """The title line that a message calls for (hooks/title_status.py), or None. `typed` is capture's answer."""
     try:
         import title_status
-        return title_status.message_line(json.loads(raw.decode("utf-8")), titles)
+        return title_status.message_line(json.loads(raw.decode("utf-8")), titles, typed)
     except Exception:  # advisory and quiet: the title keeps its code
         return None
 
@@ -836,10 +837,10 @@ def main(argv):
             raw = sys.stdin.buffer.read()
             try:
                 titles = []
-                if capture(raw, stamp[len("Local time: "):], titles):
-                    rename = title_line(raw, titles)
-                    if rename:
-                        print(rename)
+                typed = capture(raw, stamp[len("Local time: "):], titles)
+                rename = title_line(raw, titles, bool(typed))
+                if rename:
+                    print(rename)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
             try:

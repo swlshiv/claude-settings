@@ -327,11 +327,6 @@ def opens_fence(stripped: str) -> bool:
     return stripped.startswith("```") and not _INLINE_TRIPLE_SPAN.match(stripped)
 
 
-def lane_title(slug: str, topic: str) -> str:
-    """The label bin/lane-start gives a lane. No rule reads or requires it (decision agent-model-cap, The lane title)."""
-    return "%s: %s" % (slug, topic)
-
-
 def lane_start_tags(slug: str, topic: str, repo: str) -> list[str]:
     """The tags of a lane start: the lane tag, then its topic, step and repo tags."""
     return [LANE_TAG, TOPIC_TAG + topic, STEP_TAG + slug, REPO_TAG + repo]

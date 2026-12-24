@@ -7,7 +7,8 @@ Modes:
   in the payload (17 lowercase hex), it puts the agent marker ahead of the wrapper. A call from a
   worktree agent (in_agent_worktree) gets `export CLAUDE_AGENT_ID=<id>; <command>` only: no wrapper, no stall report.
 - --stop: At Stop, lists each open background job whose output file did not change for
-  the quiet age, and blocks a Stop while a CI wait has no check-in.
+  the quiet age, and blocks a Stop while a CI wait has no check-in. It also blocks once while the title still reads
+  `bz` and no own agent or workflow is open (title_status.busy_line).
 
 Planned pause (pause_seconds, one parse for --hook and --stop): the one `sleep` that has a command after it,
   anywhere in a background command, is a known silent wait, so the quiet time starts after it. The length is
@@ -958,7 +959,7 @@ def parse_time(text):
     return whole + (float("0." + m.group(7)) if m.group(7) else 0.0)
 
 
-def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None):
+def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None, flows=None):
     """Return ({job id: (output path or None, until note or '', (named logs, cwd, unresolved logs),
     start time or None, is an agent, seconds of its planned pause)}, previous Stop time or None) for every job with no terminal task notice and no TaskStop
     result, unless an agent was resumed after that close (a user record whose toolUseResult.resumedAgentId names it):
@@ -979,7 +980,10 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None):
     newest timestamp of any record in the file (None when none reads), so an age is measured against the transcript,
     never the wall clock. It adds one pattern search per line, only for a caller that passes it.
     prs (an OpenedPRs, filled in place) takes the PRs the session opened from the same pass (OpenedPRs.take). It is no
-    part of extra, so its caller pays no timestamp search."""
+    part of extra, so its caller pays no timestamp search.
+    flows (a set, filled in place) takes the ids of the open local workflows (toolUseResult taskType local_workflow,
+    taskId), which are no jobs of this dict."""
+    workflows = set()
     jobs, done, stops, notes, job_call, logs, began, agents = {}, {}, set(), {}, {}, {}, {}, set()
     cmds, newest = {}, None
     pauses, descs, waits, checkins = {}, {}, {}, {}  # waits: id -> record number of its latest waiting notice
@@ -1036,6 +1040,9 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None):
             jid = None
             if kind == "user" and isinstance(tur, dict) and isinstance(tur.get("resumedAgentId"), str):
                 resumed[tur["resumedAgentId"]] = (order, when)  # a resume reopens an agent that a notice or a TaskStop closed
+            if (isinstance(tur, dict) and tur.get("taskType") == "local_workflow" and tur.get("status") == "async_launched"
+                    and isinstance(tur.get("taskId"), str)):
+                workflows.add(tur["taskId"])
             if isinstance(tur, dict) and isinstance(tur.get("backgroundTaskId"), str):
                 jid = tur["backgroundTaskId"]
                 m = RESULT_PATH.search(text)
@@ -1087,6 +1094,8 @@ def scan_jobs(transcript, keep_waiting=False, extra=None, prs=None):
     sent = sorted(checkins.values(), key=lambda c: c[0] or 0)
     # A job is closed only by a notice or a TaskStop newer than its latest resume. An agent's age counts from that resume.
     open_ids = {k for k in jobs if k not in done or (k in resumed and done[k] < resumed[k][0])}
+    if flows is not None:
+        flows.update(w for w in workflows if w not in done)
     if extra is not None:
         extra["commands"] = {k: cmds.get(job_call.get(k)) for k in open_ids}
         extra["newest"] = newest
@@ -2787,9 +2796,10 @@ def stop():
         return 0
     out = {}
     jobs = None  # scan_jobs's answer: one read serves the cancel line (the open agents) and the job rows
+    flows = set()
     try:
         if TASK_NOTIFICATION_TAG:
-            jobs = scan_jobs(call["transcript_path"], keep_waiting=True)
+            jobs = scan_jobs(call["transcript_path"], keep_waiting=True, flows=flows)
     except Exception:  # the job rows read it again, and print nothing if that fails too
         pass
     desktop = False  # scan_ci_wait returns the flag and this assigns it; a failed scan leaves it False, so the plain remedy prints
@@ -2920,6 +2930,16 @@ def stop():
                 head += " Say whether each until condition is met."
             out["systemMessage"] = "\n".join([head] + rows)
     except Exception:  # guard-hooks-fail-closed: a failed check prints nothing and does not block
+        pass
+    try:  # the busy-title backstop (decision session-title-status)
+        if jobs is not None and not flows and not any(spec[4] for spec in jobs[0].values()):
+            import title_status  # imported here: only a Stop needs it
+            line = title_status.busy_line(title_status.newest_title(call["transcript_path"]) or "") \
+                if title_status.rename_tool() else None
+            if line:
+                out["decision"] = "block"
+                out["reason"] = (out["reason"] + " " + line) if "reason" in out else line
+    except Exception:  # advisory: a title is never worth a failed Stop
         pass
     if out:
         # Imported here: the --hook path runs on every tool call and needs none of report_guard.

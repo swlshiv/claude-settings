@@ -9,7 +9,7 @@ Home: hooks/title_status.py
 
 ## Status
 
-Ruled by the owner. Being built. Until the build lands, the hooks print the old form, `<code> - <title>`, with `held` and `wait`.
+Ruled by the owner. Built.
 
 ## The ruling
 
@@ -29,8 +29,8 @@ Each ruling is stated once, with its date. Each entry is a ruling, except the on
 - owner, 2026-12-24 15:26 CST: a session needs a hierarchy, because it can be waiting, in review, in the merge queue, or have a question for him. The code shown follows the hierarchy. Words: "also i think we need a hierarchy because sometimes a session is wiating, in review, in mq, has a questino for me, etc," and "(for prefixes)".
 - owner, 2026-12-24 15:32 CST: a `bz` code shows a session that is actively working. `held` becomes `park`. Words: "can i get a bz to show it's actively working too? also held vs wait seem a litlte obscure let's call held park instead".
 - owner, 2026-12-24 15:32 CST: a cloud session gets `-c` after its repo short name, and a local session gets none. Each repo has a short name, and an unnamed repo takes its first two letters. Two repos with the same letters take `1` and `2`, until he addresses it (his example: degen and depo as `de1` and `de2`). He said the order he was shown was fine.
-- owner, 2026-12-24 15:54 CST: a cloud session's repo carries `-c` inside the brackets, as in `mq [dg-c]` for a cloud session in the merge queue in degen. He wants limits on titles, so each title shows exactly what he needs to see. He suggested a maximum near 45 characters, and asked for slightly less if possible. His example title was "?? - claude-settings grants and fences review".
-- owner, 2026-12-24 16:00 CST: a lane that takes a role's lease or hat carries the role in its title, after the repo, as in `mq [dg-c] triage:`. He agreed that the form is right.
+- owner, 2026-12-24 15:54 CST: a cloud session's repo carries `-c` inside the brackets, as in `mq [dg-c]` for a cloud session in the merge queue in degen. He wants limits on titles, so each title shows exactly what he needs to see. He suggested a maximum near 45 characters, and asked for slightly less if possible. His example title was "?? - claude-settings grants and fences review". Words: "let's do it this way mq [dg-c] for a cloud session in merge queue in degen, vs bz cs: for a busy local claude settings session, does that stylism make sense? and then <what's it doing> let's have that have some restrictions so that it has exactly what i need to see a proper title ... i'm thinking \"?? - claude-settings grants and fences review\" is a good max character limit (if anything slightly less)".
+- owner, 2026-12-24 16:00 CST: a lane that takes a role's lease or hat carries the role in its title, after the repo, as in `mq [dg-c] triage:`. He agreed that the form is right. Words: "I do think if a lane takes the lease/hat of a role like coordinator or triage it should be part of its title so mq [dg-c] triage:\n\nbz [cs] coordinator: <txt>\nbz [dg] : <txt>\n\nwould be like the completely correct stylisms, does that look right?" (the line breaks are written as `\n`; the role word is `coo`, ruled below).
 - owner, 2026-12-24 16:02 CST: the code for waiting is `W8`, and the old `wait` reads as `W8`. The words of a title are in Title Case. The role word for coordinator is `coo`. Words: "change to W8"; "ideally title case, Grants and Fences Review"; "Wake Fixes"; "lets do coo".
 
 ## The design
@@ -82,7 +82,7 @@ The hook does not work out the repo from folders. In a cloud session whose start
 
 No rules file carries the codes. A printed line does:
 
-- each message the owner types (`message_line` in `hooks/title_status.py`): the rename that drops `!!` or `??`, else a check of the whole title, done at the end of the turn. On a turn that a machine message starts, the line never ends or lowers a code;
+- each message the owner types (`message_line` in `hooks/title_status.py`): the rename that drops `!!` or `??`, else a check of the whole title, done at the end of the turn. On a turn that a machine message starts, the line never ends or lowers a code. A desktop session with no title yet gets a start line;
 - each next-step box, on the desktop or in the cloud (`wrap_up_line` in `hooks/title_status.py`): `!!` when the session marks itself blocked, `??` for any other question, else a check of the whole title;
 - a pull request opened (`rev`), from a hook that runs only on a shell call whose text holds `create`;
 - the merge tool's enqueue line (`mq`) and its after-merge run (`fin`).
@@ -101,11 +101,11 @@ A PreToolUse hook on the two rename tools refuses a title that:
 
 The refusal states the rule. The owner asked for these restrictions. A title the owner types himself does not pass through this hook.
 
-The rename check is the only new hook. It costs one process per rename call, writes no file, and is silent on any error. `bin/lane-start` and `shared_names.lane_title` print the new form for the cloud starts they make.
+The rename check is the only new hook. It costs one process per rename call, writes no file, and is silent on any error (`hooks/test_title_status.py`). `bin/lane-start` prints the new form for the cloud starts it makes (`cloud_title` in `hooks/title_status.py`).
 
 ## Backstop
 
-In `hooks/stall_watch.py`, `stop()` checks the title. If the title is still `bz`, and the session has no open agent of its own and no open local workflow task, the stop blocks once and asks for the end code. `stop_hook_active` prevents a loop. A background shell does not count. A Workflow launch shows as a task with status `async_launched`, a `taskId` and `taskType` `local_workflow`, and no `isAsync` or `agentId`. The backstop is silent when the title has another code, in a terminal session, or while an agent or workflow is open. (Pick.) Its cost is unmeasured, since it is not built.
+In `hooks/stall_watch.py`, `stop()` checks the title. If the title is still `bz`, and the session has no open agent of its own and no open local workflow task, the stop blocks once and asks for the end code. `stop_hook_active` prevents a loop. A background shell does not count. A Workflow launch shows as a task with status `async_launched`, a `taskId` and `taskType` `local_workflow`, and no `isAsync` or `agentId`. The backstop is silent when the title has another code, in a terminal session, or while an agent or workflow is open. (Pick.) It reads the transcript backward to the newest title, in the Stop hook that already runs.
 
 ## Picks
 
@@ -130,7 +130,8 @@ These are the lane's picks. The owner did not rule them.
 - The hooks send an agent no line: the session it runs in renames itself.
 - A title check can print for a check-in the session set, when its record is not on disk yet and the call that set it is before the transcript's last 1 MiB: telling it apart would need a further read of the transcript.
 - The shapes of the cloud event frames (`CLOUD_EVENT_HEADS` in `hooks/shared_names.py`) come from a probe, not from a seen transcript.
-- A desktop session with no title to read gets no title check on a message.
+- A desktop session with no title to read gets the start line, also when its title is only outside what the hook reads.
+- A cloud rename that the check refused is still in the transcript, so it reads as the title until the next rename.
 - A check-in the session set, with a text under 20 characters, can still end `!!` or `??`, or print a title check: it is too short to match.
 - When the hook is given no title and the transcript's last 1 MiB holds none, the code stays.
 - A stale `bz` can stay after an interrupted or limit-ended turn.
@@ -138,4 +139,4 @@ These are the lane's picks. The owner did not rule them.
 
 ## Cost
 
-Per owner message: no new process and no file written (`hooks/test_title_status.py`), and no further read of the transcript: the title is the one the hook is given, else the one in the transcript's end that the message hook already reads (`hooks/test_feedback_inbox.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Each typed message of a desktop session with a title, and of a cloud session, also puts a check line in its context. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop or cloud session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per title change: at most one rename call by the session. Each next-step box of a titled desktop session, and of a cloud session, also puts a line in its context (`hooks/test_title_status.py`). Per rename call under the new check: the planned cost is one process and no file (see Enforced), unmeasured, since the check is not built.
+Per message: no new process and no file written (`hooks/test_title_status.py`), and no further read of the transcript: the title is the one the hook is given, else the one in the transcript's end that the message hook already reads (`hooks/test_feedback_inbox.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Each message of a desktop or cloud session also puts a title line in its context. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop or cloud session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per title change: at most one rename call by the session. Each next-step box of a titled desktop session, and of a cloud session, also puts a line in its context (`hooks/test_title_status.py`). Per rename call: at most one process and no file written (`hooks/test_title_status.py`). Per Stop with no open agent or workflow, in a desktop or cloud session, the backstop reads the transcript backward to the newest title, in the hook that already runs; that time is unmeasured.
