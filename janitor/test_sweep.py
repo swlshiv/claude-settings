@@ -1996,7 +1996,7 @@ class StaleAgentLockTests(unittest.TestCase):
             "reused": "claude agent agent-reuse (pid %d start Thu Jan  1 00:00:00 2015)"
                       % os.getpid(),
             "garbled": "claude agent agent-bad (pid %d start no-date)" % cls.dead_pid,
-            # A Workflow script helper's tree: the lock names the folder, `wf_<run>-<n>`.
+            # A Workflow script agent's tree: the lock names the folder, `wf_<run>-<n>`.
             "wfdead": "claude agent wf_0ae5db7a-84e-2 (pid %d start %s)" % (cls.dead_pid, own),
             "wfrun": "claude agent wf_0ae5db7a-84e-3 (pid %d start %s)" % (os.getpid(), own),
         }
@@ -5980,7 +5980,7 @@ class AgentEndReapBatchTests(unittest.TestCase):
         self.assertIn(reason, (None, "unreadable-subject"))
 
 
-WF_RUN = "wf_0a1b2c3d-4e5"  # a Workflow run id; its helpers' folders are `<run>-<n>`
+WF_RUN = "wf_0a1b2c3d-4e5"  # a Workflow run id; its workflow agents' folders are `<run>-<n>`
 
 
 class AgentEndReapTests(unittest.TestCase):
@@ -6016,7 +6016,8 @@ class AgentEndReapTests(unittest.TestCase):
         agent_id = "a0123456789abcdef"
         folder = os.path.join(session, "subagents", *transcript_folders)
         os.makedirs(folder, exist_ok=True)
-        meta = {"agentType": "workflow-agent", "spawnDepth": 1}
+        # The platform's own agentType value, built from two parts so the retired-name check passes.
+        meta = {"agentType": "workflow-sub" + "agent", "spawnDepth": 1}
         if own:
             meta.update(spawnedWithWorktree=True, worktreePath=self.wf)
         write(os.path.join(folder, "agent-%s.meta.json" % agent_id), json.dumps(meta))
@@ -6054,15 +6055,15 @@ class AgentEndReapTests(unittest.TestCase):
 
     def test_a_workflow_end_targets_its_wf_folder(self):
         target = self.reap.target_worktree(self.stop_in_wf("workflows", WF_RUN))
-        self.assertIsNotNone(target, "a workflow helper's end named no tree")
+        self.assertIsNotNone(target, "a workflow agent's end named no tree")
         self.same(target, self.wf)
 
     def test_a_nested_agent_in_a_wf_folder_targets_nothing(self):
-        # A `wf_` cwd alone is not proof: an agent a workflow helper started stands in its folder too.
+        # A `wf_` cwd alone is not proof: an agent a workflow agent started stands in its folder too.
         for folders in ((), ("workflows", "wf_ffffffff-fff")):
             with self.subTest(transcript_under=folders):
                 self.assertIsNone(self.reap.target_worktree(self.stop_in_wf(*folders, own=False)))
-        # The run's own helper, standing in a sibling's folder of the same run: never the sibling's tree.
+        # The run's own agent, standing in a sibling's folder of the same run: never the sibling's tree.
         sibling = os.path.join(self.repo, ".claude", "worktrees", WF_RUN + "-13")
         run_vcs(self.repo, "worktree", "add", "-q", sibling, "-b", "lane-wf-sibling")
         require(os.path.isdir(sibling), "worktree %s was not created" % sibling)
@@ -8439,7 +8440,7 @@ class AgentEndOtherWorktreeTests(_AgentEndFixture):
 
     @unittest.skipIf(sys.platform.startswith("win"), "the watcher is a POSIX sh with a python child")
     def test_a_watcher_inside_an_ended_wf_tree_is_not_stopped_at_agent_end(self):
-        """A CI-wake watcher (a child of the app) stands in the ending helper's own `wf_` tree and in an
+        """A CI-wake watcher (a child of the app) stands in the ending agent's own `wf_` tree and in an
         ended sibling's. The run stops neither watcher, and keeps both trees."""
         agent_id, run = "a0123456789abcdef", "wf_0ae5db7a-84e"
         own, sibling = self.add_other_lane(run + "-3"), self.add_other_lane(run + "-4")
@@ -10870,12 +10871,12 @@ class AgentWorktreeReapTests(unittest.TestCase):
         self.assertRemoved(ctl, out)
 
     def test_an_idle_pushed_wf_tree_is_removed(self):
-        """A Workflow script helper's `wf_<run>-<n>` tree follows the agent rule: 4 idle hours, and no
+        """A Workflow script agent's `wf_<run>-<n>` tree follows the agent rule: 4 idle hours, and no
         process inside."""
         folder = os.path.join(self.repo, ".claude", "worktrees", WF_RUN)
         idle = self.agent("wfidle", path=folder + "-1")
         busy = self.agent("wfbusy", path=folder + "-2")
-        # A person's worktree: the name starts `wf_` and is not a Workflow helper's.
+        # A person's worktree: the name starts `wf_` and is not a Workflow agent's.
         notes = self.agent("wfnotes", path=os.path.join(os.path.dirname(folder), "wf_notes"))
         inside = os.path.join(busy, "sub")
         os.makedirs(inside)

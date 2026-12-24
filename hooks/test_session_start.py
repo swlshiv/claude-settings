@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Session-start notice for agent worktrees. hooks/session_start.sh prints
 one notice when more than 50 agent worktrees (`.claude/worktrees/agent-*` and the
-Workflow helpers' `wf_<run>-<n>`) exist. At exactly 50 it prints
+Workflow agents' `wf_<run>-<n>`) exist. At exactly 50 it prints
 none. Real git repo and real `git worktree add`. The hook runs as the harness runs it: `sh
 session_start.sh` with the session payload on stdin. Stdlib only. Exit 0 on PASS, 1 on FAIL.
 
@@ -281,7 +281,7 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         with self.subTest(agent_worktrees=LIMIT):
             extra = [line for line in at_limit if line not in baseline]
             self.assertEqual(extra, [], "a notice printed at %d agent worktrees" % LIMIT)
-        self.add_agent_worktrees(1, name="wf_0ae5db7a-84e-%d")  # a Workflow script helper's tree counts too
+        self.add_agent_worktrees(1, name="wf_0ae5db7a-84e-%d")  # a Workflow script agent's tree counts too
         above = self.run_hook()
         extra = [line for line in above if line not in baseline]
         with self.subTest(agent_worktrees=LIMIT + 1):
