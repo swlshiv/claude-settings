@@ -1296,7 +1296,7 @@ class Host:
         self.pause(30)  # no gh call: the next pass reads the checks (decision ci-wait-reads-run-status)
 
     def ready(self, n):
-        """Mark a draft ready after the records step. -> (ok, why). Locally `gh pr ready <n>`. A failed call is (False, its output). A cloud session gets HTTP 403 on
+        """Mark a draft ready after the draft step. -> (ok, why). Locally `gh pr ready <n>`. A failed call is (False, its output). A cloud session gets HTTP 403 on
         that GraphQL call, so it goes by REST (cloud_ready)."""
         if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":
             return self.cloud_ready(n)

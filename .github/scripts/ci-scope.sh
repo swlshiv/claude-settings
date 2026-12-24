@@ -141,6 +141,8 @@ if [ -n "$files" ]; then
       bin/verdict|bin/verdict.cmd|lint/test_verdict.py) on="$on $R $Z $X code " ;;
       # The fixture copy helpers: suites in every job copy the repo's modules through them.
       testing/tracked_tree.py|testing/tracked_tree.sh|testing/TrackedTree.ps1|testing/SharedRead.ps1) on="$on $ALL " ;;
+      # The shard switch: janitor/test_sweep.py, the merge/ shard suites and lint/test_report_guard.py import it.
+      testing/shards.py) on="$on $M $R $Z $X code sweep " ;;
       # The test-run signing opt-out helper: suites in every job import it.
       lint/_test_git.py|lint/_test_git.sh|lint/_test_git.mjs) on="$on $ALL " ;;
       bin/ci-job) on="$on code " ;;
@@ -157,8 +159,8 @@ if [ -n "$files" ]; then
       # bin/compile-queue: the compile queue's launcher; macOS only, and sim-test and ios-ship call it, so their job runs too.
       bin/compile-queue) on="$on $S code " ;;
       # bin/shoot: its suite installs Playwright and Chromium, so only these paths run it.
-      bin/shoot|lint/test_shoot.mjs|testing/skip-locally-fail-in-ci.mjs|testing/page_session_role_sort.test.mjs) on="$on code shoot " ;;
-      # actions/playwright-setup has seven callers: checks-shoot and checks-waiting-page (shoot), checks-guard, its shards 2 to 4 and checks-fixtureless (checks_guard). Each guard job also
+      bin/shoot|lint/test_shoot.mjs|testing/skip-locally-fail-in-ci.mjs|testing/shards.mjs|testing/page_session_role_sort.test.mjs) on="$on code shoot " ;;
+      # actions/playwright-setup has eight callers: checks-shoot and the two page suite jobs (shoot), checks-guard, its shards 2 to 4 and checks-fixtureless (checks_guard). Each guard job also
       # install the Playwright that .github/shoot pins (package-dir), so that dir takes this arm too. Set checks_guard
       # directly: the guard flag would also start the guard suites, which this action does not touch. A .md edit runs none of these jobs.
       actions/playwright-setup/*.md) ;;

@@ -1,0 +1,1 @@
+- retire-run-refusal-paragraph: the debt-close refusal for a debt with no runnable check says to cite a passing run in the PR body, and not that `Retire-run:` counts only in the body's last paragraph (lint/check_debt_retire.py `judge_close`, `cites`). PR 5578 left the merge queue over it. Seen: 2026-12-23 x1
