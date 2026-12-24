@@ -19,6 +19,7 @@
       "state": "refused"
     }
   ],
+  "holds": "The phone step of the new page setup waits on where you paste the key.",
   "home": "step page-moves-off-artifacts",
   "id": "device-key-place",
   "kind": "decision",
@@ -46,8 +47,9 @@
   ],
   "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
   "port": false,
-  "rank": 20,
-  "rankWhy": "The served page's build waits on it.",
+  "rank": 1,
+  "rankAt": "2026-12-24T17:27:00-06:00",
+  "rankWhy": "Your new page setup is stopped at this step.",
   "recommended": "a",
   "repo": "swlshiv/claude-settings",
   "short": "Device key field",
