@@ -283,19 +283,22 @@ def agent_folder(folder, run=None):
     return path
 
 
-def agent_file(folder, aid, start_hm, end_hm, run=None):
+def agent_file(folder, aid, start_hm, end_hm, run=None, head=b"", tail=b""):
     """One agent's transcript, first stamped start_hm and last end_hm. In a Workflow run, its meta file and the run's
-    journal lines (which carry no time) sit beside it, as the harness writes them."""
+    journal lines (which carry no time) sit beside it, as the harness writes them. `head` and `tail` are raw bytes
+    before and after the records. Returns the file's path."""
     where = agent_folder(folder, run)
     records = [dict(plain(at(hm)), isSidechain=True, agentId=aid) for hm in (start_hm, start_hm, end_hm)]
-    with open(os.path.join(where, "agent-%s.jsonl" % aid), "w", encoding="utf-8") as f:
-        f.write("".join(json.dumps(rec) + "\n" for rec in records))
+    path = os.path.join(where, "agent-%s.jsonl" % aid)
+    with open(path, "wb") as f:
+        f.write(head + "".join(json.dumps(rec) + "\n" for rec in records).encode("utf-8") + tail)
     if run:
         with open(os.path.join(where, "agent-%s.meta.json" % aid), "w", encoding="utf-8") as f:
             json.dump({"agentType": "builder", "inWorkflowRun": True}, f)
         with open(os.path.join(where, "journal.jsonl"), "a", encoding="utf-8") as f:
             for kind in ("started", "result"):
                 f.write(json.dumps({"type": kind, "key": "v2:synthetic", "agentId": aid}) + "\n")
+    return path
 
 
 class PaceNumbersBase(unittest.TestCase):
@@ -690,6 +693,29 @@ class PaceNumbersWorkflowTests(PaceNumbersBase):
         path = write_transcript(self.folder, flat(
             plain(at("10:00")), workflow_call(at("10:05"), "w1", "wf_one")), runs_to="11:00")
         os.mkdir(os.path.join(agent_folder(self.folder, "wf_one"), "agent-%s.jsonl" % agent_id(1)))  # no file to open
+        self.expect_unknown(path, "10:00", "11:00")
+
+    def test_half_written_last_line_of_a_workflow_agent_ends_its_span_at_the_last_whole_line(self):
+        path = write_transcript(self.folder, flat(
+            plain(at("10:00")), workflow_call(at("10:05"), "w1", "wf_one")), runs_to="11:00")
+        whole = json.dumps(dict(plain(at("10:40")), note="caf\u00e9"), ensure_ascii=False).encode("utf-8")
+        half = whole[:whole.index(b"\xc3") + 1]  # cut between the two bytes of the last character
+        self.assertIn(at("10:40").encode("utf-8"), half, "scope: the half line carries a later time")
+        with self.assertRaises(UnicodeDecodeError, msg="scope: the cut is inside a character"):
+            half.decode("utf-8")
+        agent_file(self.folder, agent_id(1), "10:05", "10:20", run="wf_one", tail=half)
+        self.expect(path, "10:00", "11:00", expected_lines(agents=1, most=1, idle=45),
+                    cause="a half-written last line does not leave the span ending at the last whole line")
+
+    def test_first_line_of_a_workflow_agent_not_utf8_prints_one_unknown_line(self):
+        path = write_transcript(self.folder, flat(
+            plain(at("10:00")), workflow_call(at("10:05"), "w1", "wf_one")), runs_to="11:00")
+        head = json.dumps(dict(plain(at("10:05")), note="X")).encode("utf-8").replace(b'"X"', b'"\xff"') + b"\n"
+        agent = agent_file(self.folder, agent_id(1), "10:05", "10:20", run="wf_one", head=head)
+        with open(agent, "rb") as f:
+            first = f.readline()
+        with self.assertRaises(UnicodeDecodeError, msg="scope: the first line is not valid UTF-8"):
+            first.decode("utf-8")
         self.expect_unknown(path, "10:00", "11:00")
 
 
