@@ -1,0 +1,1 @@
+- guard-build-weight-unpinned: no CI case goes red when `FULL_BUILD_COST` in `hooks/test_guard.py` loses its Windows value, because the beat suite that checks it runs on Linux only. The Windows guard shards would then take longer, with no case lost (review of branch guard-fixtures-built-once). Fix: run the class `GuardShardParts` in a Windows job. Seen: 2026-12-24 x1
