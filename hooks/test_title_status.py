@@ -77,7 +77,7 @@ def env_for(where, entrypoint="claude-desktop"):
     return dict(CLEARED, HOME=where, USERPROFILE=where, CLAUDE_CODE_ENTRYPOINT=entrypoint)
 
 
-def message(prompt="carry on", title=None, earlier=(), typed=True, readable=True, record=None, entrypoint="claude-desktop"):
+def message(prompt="carry on", title=None, earlier=(), typed=True, readable=True, record=None, entrypoint="claude-desktop", cloud=False):
     """One UserPromptSubmit run of local_time.py. `earlier`: the transcript's custom-title values, oldest first."""
     where = folder()
     records = [custom_title(t) for t in earlier]
@@ -86,7 +86,8 @@ def message(prompt="carry on", title=None, earlier=(), typed=True, readable=True
     payload = {"session_id": SESSION, "prompt": prompt, "transcript_path": path, "cwd": where}
     if title is not None:
         payload["session_title"] = title
-    return cost_probe.run_hook(LOCAL_TIME, json.dumps(payload), where, env=env_for(where, entrypoint))
+    env = cloud_env(where) if cloud else env_for(where, entrypoint)
+    return cost_probe.run_hook(LOCAL_TIME, json.dumps(payload), where, env=env)
 
 
 def output_of(run):
@@ -209,6 +210,32 @@ class OwnerMessage(unittest.TestCase):
             fired = prompt + "\n" + SYSTEM_REMINDER_TAG + "\nThis task fired at 10:00.</system-reminder>"
             for title in ("!! - X", "rev - X"):
                 self.assert_no_title(message(fired, title=title, record=custom_title(title)))
+
+        # A cloud session: the event frames it is sent, and its own send_later check-in, whose record is not on disk yet.
+        wait = "Check the CI run on the pull request now"
+        sent = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t2", "name": "mcp__claude-code-remote__send_later",
+             "input": {"message": wait, "delay_minutes": 30}}]}}
+        machine = [("child session event", "<child-session-event>done</child-session-event>", None),
+                   ("GitHub event", '<event source="github">pull_request</event>', None),
+                   ("GitHub webhook activity", "<github-webhook-activity>CI failed on PR 7</github-webhook-activity>",
+                    None),
+                   ("send_later check-in", wait, sent)]
+        for name, prompt, record in machine:
+            for title in ("?? - X", "rev - X", None):
+                with self.subTest("cloud: " + name, title=title):
+                    self.assert_no_title(message(prompt, title=title, record=record, cloud=True))
+        typed = [("plain words", "yes, merge that pull request now"),
+                 ("a tag quoted mid-sentence", "why did <github-webhook-activity> and <child-session-event> rename it?"),
+                 ("a pasted block", '<pasted_content>\n<event source="github">x</event>\n</pasted_content>\nfix this')]
+        for name, prompt in typed:
+            with self.subTest("cloud, typed: " + name):
+                run = message(prompt, title="rev - X", record=sent, cloud=True)
+                self.assertIn("Title check: the old title reads `rev - X`", run["out"],
+                              "the owner's typed message printed no title check: " + run["err"])
+                run = message(prompt, title="?? - X", record=sent, cloud=True)
+                self.assertIn("set this session's title to `<new words>`, with no code", run["out"],
+                              "the owner's typed message kept the code: " + run["err"])
 
     def test_a_session_outside_the_desktop_app_gets_no_line(self):
         self.assert_rename(message(title="!! - X"), "", "!! - X")  # the desktop case beside the silent ones
