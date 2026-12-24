@@ -2879,7 +2879,7 @@ UV_VALUE_FLAGS = frozenset((
 
 def uv_run_start(tokens, index: int):
     """The index of the first word after `uv [flags] run [flags]` at `index`, else None."""
-    if basename(tokens[index]) != "uv":
+    if _runner_word(tokens[index]) != "uv":
         return None
     run = index + 1
     while run < len(tokens) and tokens[run].startswith("-"):
@@ -2905,20 +2905,33 @@ def _runner_word(token: str) -> str:
     return stem if stem in THROUGH_RUNNERS + ("sim-test", "uv") else name
 
 
+def runner_at(tokens, at: int):
+    """(word, rest) of the runner at `tokens[at]`: its command word and the words after it. A script runner is named
+    through its interpreter: a `THROUGH_RUNNERS` script run by `python`, and `sim-test` run by a shell. A shell's
+    `-c` word is inline code, never a script."""
+    word, rest = _runner_word(tokens[at]), tokens[at + 1:]
+    if SCRIPT_INTERPRETER.match(word.removesuffix(".exe")):
+        scripts = THROUGH_RUNNERS
+    elif word in INLINE_SCRIPT_SHELLS:
+        scripts = ("sim-test",)
+    else:
+        return word, rest
+    index, flags = _wrapper_flags(word, rest, 0)
+    if rest[index:] and "-c" not in dict(flags) and _runner_word(rest[index]) in scripts:
+        return _runner_word(rest[index]), rest[index + 1:]
+    return word, rest
+
+
 def wrapped_commands(tokens, at: int, strict: bool = False):
     """The command texts the runner at `tokens[at]` starts, else []. Read: `docker|podman exec`,
     `kubectl exec ... --`, `find -exec ... ;`, `su -c`, `flock FILE`, `stdbuf`, `ionice`, `unbuffer`,
     `caffeinate`, `watch`, `red-run`, `compile-queue run`, `sim-test --hold`, `uv run`. `red-run` and `compile-queue`
-    are read by `python` too, and by their `.cmd` launcher. A text keeps its quoting, so `docker exec c sh -c 'x y'` still reads as
+    are read by `python` too, and by their `.cmd` launcher, and `sim-test` is read through a shell too (`runner_at`). A text keeps its quoting, so `docker exec c sh -c 'x y'` still reads as
     `sh -c`. `watch` joins its words with spaces and hands the line to `sh -c`, so its text is that
     line.
     With `strict`, a `docker|podman exec` that has a flag before the container the tables do not list reads
     as no child: the flag may take a value, and the container is then misplaced."""
-    word, rest = _runner_word(tokens[at]), tokens[at + 1:]
-    if SCRIPT_INTERPRETER.match(word.removesuffix(".exe")):
-        index, _ = _wrapper_flags(word, rest, 0)
-        if rest[index:] and _runner_word(rest[index]) in THROUGH_RUNNERS:
-            word, rest = _runner_word(rest[index]), rest[index + 1:]
+    word, rest = runner_at(tokens, at)
     if word in ("red-run", "compile-queue", "sim-test"):
         # `red-run COMMIT [--add P]... [--replace P OLD NEW]... -- CMD` (bin/red-run `parse`), `compile-queue run
         # [flags] -- CMD`, `sim-test [flags] --hold [flags] -- CMD`: the first `--` ends the head, so a --replace

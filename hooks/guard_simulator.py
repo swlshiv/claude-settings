@@ -35,7 +35,7 @@ import sys
 import time
 
 import guard_core
-from guard_core import REDIRECTION, basename, command_indexes, inner_commands, refuse, segment_tokens, split_segments
+from guard_core import REDIRECTION, basename, command_indexes, inner_commands, refuse, runner_at, segment_tokens, split_segments
 from guard_core import HOOKS_HOME as _HERE
 
 
@@ -70,9 +70,11 @@ def _sim_commands(segment: str):
     for start in command_indexes(tokens):
         yield tokens[start], tokens[start + 1:]
     # `sim-test --hold -- CMD` is the sanctioned boot path, so CMD is not read: it may test on the device held.
-    held = next((at for at in command_indexes(tokens) if basename(tokens[at]) == "sim-test" and "--" in tokens[at:]), None)
-    if held is not None:
-        tokens = tokens[:tokens.index("--", held)]
+    for at in command_indexes(tokens):
+        word, rest = runner_at(tokens, at)
+        if word == "sim-test" and "--" in rest:
+            tokens = tokens[:tokens.index("--", len(tokens) - len(rest))]
+            break
     for text in inner_commands(tokens):
         for part in split_segments(text):
             yield from _sim_commands(part)
