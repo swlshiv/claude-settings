@@ -184,6 +184,10 @@ class RateLimited(Unknown):
     """A read that GitHub's rate limit refused at each try until the deadline. The message names the rate limit."""
 
 
+class Hung(Unknown):
+    """A read the hang stop ended (decision hang-stop). A caller with more reads ends its group on it, and not on a failed read."""
+
+
 class NoPR(Exception):
     """The number names no pull request: no watch, not an unknown."""
 
@@ -200,12 +204,14 @@ def emit(lines):
     return 2
 
 
-def gh(args, cwd, timeout=READ_TIMEOUT):
+def gh(args, cwd, timeout=READ_TIMEOUT, hang=None):
     """-> (rc, stdout, stderr). gh is found with `_nowindow.resolve_program`, the one home of the lookup (stall_watch pr_state
     reads it too): it returns the App shim ~/.claude/bin/gh when that exists, so a read spends the App login's limit, not the
     owner's; else it finds a .cmd launcher that a list-form call of a bare "gh" misses on Windows. The shim steps aside when
     CLAUDECODE is unset, and whether a hook process has it set is unmeasured, so the child gets CLAUDECODE=1 when it is absent.
-    No other variable is changed. A timeout kills gh and never waits on its pipes."""
+    No other variable is changed. A timeout kills gh and never waits on its pipes.
+    `hang=N` (decision hang-stop): no total time, and `timeout` is ignored. A gh that is silent and idle for N seconds is
+    stopped and raises Hung."""
     try:
         import _nowindow  # the one home of a no-window child start
     except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
@@ -216,9 +222,15 @@ def gh(args, cwd, timeout=READ_TIMEOUT):
         raise Unknown("gh is not on PATH")
     env = None if "CLAUDECODE" in os.environ else dict(os.environ, CLAUDECODE="1")
     try:
-        p = _nowindow.Popen([exe, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, cwd=cwd, env=env)
-        out, err = p.communicate(timeout=timeout)
+        if hang is not None and _nowindow is not subprocess:
+            p = _nowindow.run([exe, *args], hang=hang, stdin=subprocess.DEVNULL, capture_output=True, cwd=cwd, env=env)
+            out, err = p.stdout, p.stderr
+        else:
+            p = _nowindow.Popen([exe, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, cwd=cwd, env=env)
+            out, err = p.communicate(timeout=timeout)
+    except getattr(_nowindow, "ChildHung", ()) as e:
+        raise Hung("gh %s %s" % (" ".join(args[:2]), e))
     except subprocess.TimeoutExpired:
         p.kill()
         raise Unknown("gh %s timed out" % " ".join(args[:2]))
@@ -248,16 +260,17 @@ def rate_limited_verdict(line, merge):
     return bool(pattern.search(detail))
 
 
-def gh_read(args, cwd, timeout=READ_TIMEOUT, deadline=None):
+def gh_read(args, cwd, timeout=READ_TIMEOUT, deadline=None, hang=None):
     """-> (rc, stdout, stderr) as gh() gives them, with one difference: a read refused by a rate limit is never the failed
     read. It is read again after each `pauses` gap until one works or the deadline passes, and then raises RateLimited.
     The last pause ends at the deadline and no read is made at or past it. deadline: the caller's, else READ_DEADLINE (set by
     main(), so a read with no deadline of its own waits to the process's); with neither, a rate limit is a failed read.
-    The one helper of the watch's gh reads, so a read of any kind never turns a rate limit into a wrong line."""
+    The one helper of the watch's gh reads, so a read of any kind never turns a rate limit into a wrong line.
+    hang: see gh."""
     deadline = READ_DEADLINE[0] if deadline is None else deadline
     gaps = None
     while True:
-        rc, out, err = gh(args, cwd, timeout)
+        rc, out, err = gh(args, cwd, timeout) if hang is None else gh(args, cwd, hang=hang)
         if rc == 0 or deadline is None or not rate_limited(out, err):
             return rc, out, err
         gaps = gaps or pauses()
@@ -269,11 +282,11 @@ def gh_read(args, cwd, timeout=READ_TIMEOUT, deadline=None):
                               % (" ".join(args[:2]), (err or out).strip()))
 
 
-def gh_json(args, cwd, gone="", timeout=READ_TIMEOUT, deadline=None):
+def gh_json(args, cwd, gone="", timeout=READ_TIMEOUT, deadline=None, hang=None):
     """-> the JSON gh prints. gone: text in a failed read's output that means the PR does not exist (NoPR).
-    timeout: seconds for the one gh read; swlshiv_precompaction's goal-order reminder passes a short one.
+    timeout: seconds for the one gh read. hang: see gh; a hook passes its silence window.
     deadline: see gh_read."""
-    rc, out, err = gh_read(args, cwd, timeout, deadline)
+    rc, out, err = gh_read(args, cwd, timeout, deadline, hang)
     if rc != 0:
         if gone and gone in (out + err).lower():
             raise NoPR()

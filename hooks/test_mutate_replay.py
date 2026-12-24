@@ -682,6 +682,7 @@ from typing import List, NamedTuple
 class Result(NamedTuple):
     passed: bool
     detail: str = ""
+    skips: tuple = ()
 
 
 class NotImplementedYet(Exception):
@@ -728,6 +729,8 @@ def isolated_home(root=None):
 '''
 BANCHI_GREEN = "from harness.tests import Result\n\n\ndef run():\n    return Result(True, 'all checks passed')\n"
 BANCHI_RED = "from harness.tests import Result\n\n\ndef run():\n    return Result(False, 'the band is wrong')\n"
+BANCHI_SKIP = ("from harness.tests import Result\n\n\ndef run():\n"
+               "    return Result(True, 'all checks passed', (('live-store', 'no store on this machine'),))\n")
 BANCHI_RAISE = "def run():\n    raise RuntimeError('boom')\n"
 BANCHI_NONE = "def run():\n    return None\n"
 BANCHI_METHOD = ("class Odd:\n    detail = 'odd'\n\n    def passed(self):\n        return True\n\n\n"
@@ -2126,6 +2129,13 @@ class BanchiRunnerTests(unittest.TestCase):
                         done.stdout)
         self.assertEqual(self.kind(BANCHI_RED), "assert")
 
+    def test_a_skip_in_a_passed_result_is_printed(self):
+        folder, argv = banchi_suite(BANCHI_SKIP)
+        done = subprocess.run(argv, cwd=folder, capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("live-store: SKIPPED \u2014 no store on this machine", done.stdout.splitlines(),
+                      "the runner dropped the suite's own skip, so the skip reads as a run")
+
     def test_a_raise_is_a_crash(self):
         self.assertEqual(self.kind(BANCHI_RAISE), "crash")
 
@@ -2176,6 +2186,19 @@ class BanchiT7GroupTests(unittest.TestCase):
         self.assertEqual(survivor_set(row), want, api("format_replay_row")(row))
         line = unique_line(text, "    if score >= 50:")
         self.assertIn("%s:%d L%d compare GtE -> Lt" % (GRADE_PATH, line, line), api("format_replay_row")(row))
+
+    def test_t7_box_map_runs_its_own_checks_as_a_group(self):
+        """It has CHECKS and no run(), like a group, and sits beside the group folder."""
+        repo, sha, logs = t7_pr("whole")
+        for path in logs.values():
+            if os.path.exists(path):
+                os.remove(path)  # the replay of another case left its own lines here
+        suite = "harness/tests/t7_box_map.py"
+        argv = [piece.replace("{suite}", suite) for piece in banchi_profile()["argv"]]
+        done = subprocess.run(argv, cwd=checkout_of(repo, sha), capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, "t7_box_map did not run as a group\n" + done.stdout + done.stderr)
+        self.assertTrue(os.path.exists(logs["box"]), "the box-map check never ran")
+        self.assertFalse(os.path.exists(logs["alpha"]), "a group's check ran in the box-map run")
 
     def test_a_changed_helper_with_no_checks_is_not_a_suite(self):
         row, _logs = self.scored("helper")

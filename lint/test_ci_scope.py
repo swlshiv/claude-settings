@@ -2626,7 +2626,10 @@ CENSUS_BLIND_SUITES = frozenset((
     "merge/test_review_tally.py",  # imports test_merge, whose top level calls audit.cite_homes() (test_merge.py:48): lists output-styles/
     "merge/test_lost_work.py",  # the same import-time listing, through test_merge.py:48
     "merge/test_lane_lint.py",  # lane_lint, tool_key and tool_files walk the tool tree (merge_lane_lint.py, `_m.os.walk`) via load_family
+    "merge/test_merge_lane_mutate.py",  # the same walk: its cases left merge/test_lane_lint.py
+    "merge/test_merge_lane_pass.py",  # the same walk: its cases left merge/test_lane_lint.py
     "merge/test_merge_lane_ready_checks.py",  # the same walk: its cases left merge/test_lane_lint.py
+    "merge/test_merge_lane_resume.py",  # the same walk: its cases left merge/test_lane_lint.py
     "merge/test_merge_lane_touched.py",  # the same walk: its cases left merge/test_lane_lint.py
     "merge/test_merge_lane_tree.py",  # the same walk: its cases left merge/test_lane_lint.py
     "merge/test_ledger_out.py",  # kept: no in-process listing in a full run; child processes are not traced
@@ -4208,10 +4211,10 @@ class DocGroups(unittest.TestCase):
 
 @unittest.skipUnless(BASH, "bash not on PATH")
 class MutationReport(unittest.TestCase):
-    """The mutation_report output: on a pull request only from a `batch-` branch, on a push or a schedule, and never on a merge queue run."""
+    """The mutation_report output: on a pull request only from a `batch-` branch, on a push, a schedule and a merge queue run."""
 
-    # Named failure: the mutation-report job starts on every pull request, or on none, not only the batch ones. A merge_group starts it
-    # too, since the case's `*)` arm is every other event.
+    # Named failure: the mutation-report job starts on every pull request, or on none, not only the batch ones, or its steps stay off
+    # in the merge queue, so no run replays the known defects before a merge.
     def test_only_a_batch_pull_request_turns_it_on_and_a_push_always_does(self):
         feature = run(["README.md"], head_ref="feature-x")
         self.assertIn("mutation_report", feature, feature)
@@ -4221,7 +4224,12 @@ class MutationReport(unittest.TestCase):
         push = run(["README.md"], event="push")
         self.assertEqual(push["mutation_report"], "true", f"a push: {push}")
         merge = run(["README.md"], event="merge_group", base="")
-        self.assertEqual(merge["mutation_report"], "false", f"a merge queue run starts the mutation report: {merge}")
+        self.assertEqual(merge["mutation_report"], "true", f"a merge queue run replays no known defect: {merge}")
+        draft = run(["README.md"], head_ref="feature-x", draft=True)
+        self.assertEqual(draft["mutation_report"], "false", f"a draft from feature-x: {draft}")
+        queued = run(["README.md"], head_ref="feature-x", rules=QUEUE_RULES)
+        self.assertEqual(queued["pr_full"], "false", f"the fixture: the base has no queue rule: {queued}")
+        self.assertEqual(queued["mutation_report"], "false", f"a ready pull request on a queued base: {queued}")
 
 
 # The guard-inputs gate. The daily runs the Windows guard shards (checks-windows-guard and its -2 to -n copies) when a diff touches a guard

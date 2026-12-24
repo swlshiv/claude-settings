@@ -2,8 +2,9 @@
 """The session title status codes (decision session-title-status): the one home of the codes and the separator.
 
 A title is `<code> - <rest>`. `code_of` splits one. `reminder` is the printed line that asks a session to rename
-itself: `--pr-opened` (`rev`) and the merge tool (`mq`, `fin`) print it. `cleared_title` is the title
-hooks/local_time.py sets when the owner's typed message removes a `!!` or `??`.
+itself: `--pr-opened` (`rev`) and the merge tool (`mq`, `fin`) print it. `message_line` is the line
+hooks/local_time.py prints when the owner's typed message ends a `!!` or `??`. No hook sets a title itself: the
+desktop app's session list does not show a title that a hook set.
 
 Modes:
 - --wrap-up: after the next-step box, prints the rename line when the title's code must change.
@@ -31,7 +32,7 @@ import sys
 
 CODES = ("!!", "??", "held", "rev", "mq", "wait", "fin")  # highest first
 SEP = " - "
-OWNER_CLEARS = ("!!", "??")  # the codes the owner's message removes
+OWNER_CLEARS = ("!!", "??")  # the codes the owner's message ends
 COMES_BACK = ("held", "rev", "mq", "wait")  # the codes that show again once a code above them is removed
 TOOL = "mcp__ccd_session_mgmt__set_session_title"
 _TITLE_LINE = re.compile(rb'"custom-title"')
@@ -96,6 +97,12 @@ def cleared_title(hook, tail_titles=()):
     if override.session_wrote(prompt, transcript) or (isinstance(prompt, str) and override.FIRED_TASK.search(prompt)):
         return None
     return _title_without_ask(rest, transcript)
+
+
+def message_line(hook, tail_titles=()):
+    """The rename line for one owner's message, or None when the title keeps its code or no session list shows it."""
+    title = cleared_title(hook, tail_titles) if desktop() else None
+    return None if title is None else reminder(*code_of(title))
 
 
 def wrap_up_line(hook):
