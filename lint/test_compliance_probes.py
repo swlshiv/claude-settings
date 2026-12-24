@@ -2637,12 +2637,12 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
     def test_a_job_that_runs_the_action_on_a_draft_passes(self):
         published = [block for block in snippet_blocks("### Child's edited-tests job") if "actions/touched-tests" in block]
         self.assertEqual(len(published), 1, "the skill no longer publishes one edited-tests job")
-        step = "      - uses: %s\n"
+        published = self.swap(published[0], "<REPLAY_PROFILES name>", "q_max")
         for case, text in (
-                ("the published job", published[0]),
+                ("the published job", published),
                 ("the fixture job", self.flow()),
-                ("another ref", self.flow(self.job(steps=step % self.ACTION.replace("@stable", "@0123abc")))),
-                ("a quoted ref with a comment", self.flow(self.job(steps=step % ('"%s"  # run them' % self.ACTION)))),
+                ("another ref", self.flow(self.job(steps=self.STEP.replace("@stable", "@0123abc")))),
+                ("a quoted ref with a comment", self.flow(self.job(steps=self.STEP.replace(self.ACTION, '"%s"  # run them' % self.ACTION)))),
                 ("no job if", self.flow(self.job(more=""))),
                 ("a compound if that holds on a draft", self.flow(self.job(
                     more="    if: ${{ !cancelled() && github.event.pull_request.draft }}\n"))),
@@ -2738,6 +2738,45 @@ class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
                                    ("no origin", self.TEST_FILE, None)):
             with self.subTest(case=case):
                 self.graded(self.child(test=test, origin=origin), "unknown")
+
+    def test_the_steps_profile_names_the_childs_own(self):
+        bare = "      - uses: %s\n" % self.ACTION
+        named = bare + "        with:\n          profile: %s\n"
+        for case, want, steps in (
+                ("the right name, quoted", "pass", named % '"q_max"  # this repo'),
+                ("another profile's name", "gap", named % "banchi"),
+                ("another name, quoted", "gap", named % "'banchi'"),
+                ("no `with:` block", "gap", bare),
+                ("a `with:` block without it", "gap", bare + "        with:\n          other: q_max\n"),
+                ("only in a comment", "gap", bare + "        with:\n          # profile: q_max\n          other: x\n"),
+                ("only under `env:`", "gap", bare + "        env:\n          profile: q_max\n"),
+                ("an expression", "unknown", named % "${{ vars.PROFILE }}")):
+            with self.subTest(case=case):
+                self.graded(self.child(self.flow(self.job(steps=steps))), want, self.TOUCHED)
+
+    def test_the_job_and_step_hold_on_a_synchronize_push(self):
+        first = "  first:\n    runs-on: ubuntu-latest\n    if: %s\n    steps:\n" + HANG_DOWNLOAD
+        for want, expr in (
+                ("gap", "github.event.action == 'opened'"),
+                ("gap", "github.event.pull_request.draft && github.event.action != 'synchronize'"),
+                ("pass", "github.event.action == 'synchronize'")):
+            for where, jobs in (
+                    ("the job", (self.job(more="    if: ${{ %s }}\n" % expr),)),
+                    ("a job it needs", (first % ("${{ %s }}" % expr), self.job(more="    needs: first\n"))),
+                    ("the step", (self.job(steps=self.STEP.replace(
+                        "- uses:", "- if: ${{ %s }}\n        uses:" % expr)),))):
+                with self.subTest(where=where, expr=expr):
+                    self.graded(self.child(self.flow(*jobs)), want, self.TOUCHED)
+
+    def test_a_draft_call_of_a_local_workflow_that_holds_the_job_is_unknown(self):
+        called = ".github/workflows/x.yml"
+        call = "  call:\n%s    uses: ./%s\n" % (self.DRAFT_IF, called)
+        for case, want, jobs in (("the call alone", "unknown", (call,)),
+                                 ("beside a passing job", "pass", (call, self.job()))):
+            with self.subTest(case=case):
+                repo = self.child(self.flow(*jobs))
+                repo.write(called, self.flow(on="on:\n  workflow_call:\n"))
+                self.graded(repo, want)
 
     def test_claude_settings_may_run_them_with_its_own_workflow(self):
         rel = ".github/workflows/lane-touched-tests.yml"
