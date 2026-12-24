@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Harness for the traps of a shell tool that only the tool's own process may act on. lint/test_sim_test.sh and
 # lint/test_ios_ship.sh source it, and so do the harness scripts they write. A harness is a tool's own process: it sources a
 # tool's functions, sets up what a run holds, and takes the tool's trap lines.
