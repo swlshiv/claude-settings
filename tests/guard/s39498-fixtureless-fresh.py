@@ -75,8 +75,9 @@ def fixtureless_fresh_check():
         hang (decision hang-stop)."""
         # run_until_hang writes the output to a file, not a pipe, since a child's own background process inherits
         # a pipe and would hold the read. It counts that output's growth as work, beside the CPU of the tree.
+        # -u: a print waits in no buffer, so an error's own line is the last one.
         code, text, stopped = _nowindow.run_until_hang(
-            [sys.executable, "-c", FRESH_CHILD, target] + argv, hang=hang, env=env, stderr=subprocess.STDOUT)
+            [sys.executable, "-u", "-c", FRESH_CHILD, target] + argv, hang=hang, env=env, stderr=subprocess.STDOUT)
         if stopped:
             return None, "the child was stopped on a hang: %s %d s" % (stopped, hang)
         lines = text.splitlines()
@@ -132,7 +133,8 @@ if mode == STUCK:
     if HOW == "silent":
         time.sleep(30)
     elif HOW == "error":
-        print("first line\nstub: the last line")
+        print("an earlier line, on stdout")
+        sys.stderr.write("stub: the last line\n")
         sys.exit(3)
     elif HOW == "busy":
         end = time.time() + 4
@@ -177,9 +179,9 @@ def fresh_silent_child_check():
 
 
 def fresh_error_child_check():
-    """A child that ends with an error gives its last output line in the note, for both kinds of child."""
+    """A child that ends with an error gives its error, written last and to stderr, in the note, for both kinds of child."""
     notes = [fresh_check_on_stub(mode, "error") for mode in ("all", "batch")]
-    ok = all(not result and "stub: the last line" in note for result, note in notes)
+    ok = all(not result and "last line: stub: the last line" in note for result, note in notes)
     return ok, " | ".join(note for _, note in notes)
 
 
