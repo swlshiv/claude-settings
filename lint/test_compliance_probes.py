@@ -2033,6 +2033,25 @@ class ChildCi(unittest.TestCase):
         with self.subTest(case="scope-skips names it"):
             self.judge(self.repo(named), 0, "in shape", queue_ready="pass")
 
+    def test_a_step_the_queue_skips_that_may_hold_the_tests_is_unknown(self):
+        pr_only = "      - if: github.event_name == 'pull_request'\n        %s\n"
+        gate = "      - id: gate\n        run: bash .github/scripts/gate.sh\n"
+        for case, step in (
+                ("a script not shown to be light", pr_only % "run: ./run-suite"),
+                ("a test command", pr_only % "run: npm test"),
+                ("an action of unknown weight", pr_only % "uses: example/check@v1"),
+                ("an `if:` on the output of the child's own script",
+                 gate + "      - if: steps.gate.outputs.run == 'true'\n        run: npm test\n")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.step(self.green(), step)), 2, "unknown", queue_ready="unknown")
+        for case, step in (
+                ("no `if:`", "      - run: npm test\n"),
+                ("an `if:` true on merge_group", "      - if: github.event_name == 'merge_group'\n        run: npm test\n"),
+                ("a light step the queue skips", pr_only % "run: echo done"),
+                ("an artifact upload on failure", "      - if: failure()\n        uses: actions/upload-artifact@v4\n")):
+            with self.subTest(case=case):
+                self.judge(self.repo(self.step(self.green(), step)), 0, "in shape", queue_ready="pass")
+
     def test_jobs_outside_the_rollups_needs_are_not_judged(self):
         nightly = "    if: ${{ github.event_name == 'schedule' }}\n"
         alarm = self.job(self.green(), "alarm", self.UNREADABLE, needed=False)
@@ -2112,6 +2131,8 @@ class ChildCi(unittest.TestCase):
     def test_a_diff_base_with_a_fallback_or_a_step_the_queue_skips_passes(self):
         env = "      - env:\n          BASE_REF: ${{ github.base_ref || 'main' }}\n        run: git diff \"origin/$BASE_REF...HEAD\"\n"
         url = '      - env:\n          BASE_URL: ${{ vars.SITE }}\n        run: curl "$BASE_URL"\n'
+        skipped = ("      - if: github.event_name == 'pull_request'\n        env:\n"
+                   '          BASE: ${{ github.event.pull_request.base.sha }}\n        run: git diff "$BASE" HEAD\n')
         for case, text in (
                 ("a key that only holds the word base", self.step(self.green(), url)),
                 ("a GITHUB_BASE_REF with a fallback",
@@ -2119,8 +2140,7 @@ class ChildCi(unittest.TestCase):
                 ("merge_group base", self.base_step("${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}")),
                 ("main", self.base_step("${{ github.event.pull_request.base.sha || 'main' }}")),
                 ("env falls back to main", self.step(self.green(), env)),
-                ("the step skips the queue", self.base_step("${{ github.event.pull_request.base.sha }}",
-                                                            "        if: ${{ github.event_name == 'pull_request' }}\n"))):
+                ("the step skips the queue", self.step(self.green(), skipped))):
             with self.subTest(case=case):
                 self.judge(self.repo(text), 0, "in shape", queue_ready="pass")
 
@@ -2137,7 +2157,10 @@ class ChildCi(unittest.TestCase):
                 ("only on a pull request", 'if [ "$EVENT" = pull_request ]; then git diff "$BASE" HEAD; fi'),
                 ("only when set", 'if [ -n "$BASE" ]; then\n  git diff "$BASE" HEAD\nfi'),
                 ("a guarded diff whose output is thrown away",
-                 'if [ -n "$BASE" ]; then git diff --name-only "$BASE" > /dev/null 2>&1; fi')):
+                 'if [ -n "$BASE" ]; then git diff --name-only "$BASE" > /dev/null 2>&1; fi'),
+                ("a guarded log", 'if [ -n "$BASE" ]; then git log --oneline "$BASE..HEAD"; fi'),
+                ("a guarded merge-base", 'if [ -n "$BASE" ]; then git merge-base "$BASE" HEAD; fi'),
+                ("a guarded diff after git's own -C", 'if [ -n "$BASE" ]; then git -C . diff --name-only "$BASE"; fi')):
             with self.subTest(case=case):
                 self.judge(self.shell_base(script), 0, "in shape", queue_ready="pass")
         with self.subTest(case="the heavy test in its own step, which the queue always runs"):
@@ -2186,7 +2209,17 @@ class ChildCi(unittest.TestCase):
                 ("a variable read makes from the base, read outside the guard",
                  '[ -n "$BASE" ] && read -r RANGE <<< "$BASE"\ngit diff --name-only $RANGE'),
                 ("a variable a default expansion makes from the base, read outside the guard",
-                 '[ -n "$BASE" ] && : "${RANGE:=$BASE}"\ngit diff --name-only $RANGE')):
+                 '[ -n "$BASE" ] && : "${RANGE:=$BASE}"\ngit diff --name-only $RANGE'),
+                # A git command that keeps the base lets a later step read it under another name.
+                ("a guarded fetch of the base, diffed later as FETCH_HEAD",
+                 'if [ -n "$BASE" ]; then git fetch origin "$BASE"; fi',
+                 "      - run: git diff --quiet FETCH_HEAD HEAD\n"),
+                ("a guarded ref made at the base, diffed later",
+                 'if [ -n "$BASE" ]; then git update-ref refs/x "$BASE"; fi',
+                 "      - run: git diff --quiet refs/x HEAD\n"),
+                ("a guarded tag made at the base, diffed later",
+                 'if [ -n "$BASE" ]; then git tag x "$BASE"; fi',
+                 "      - run: git diff --quiet x HEAD\n")):
             with self.subTest(case=case):
                 code, out = self.shell_base(script, "".join(later), step_id="d").run("ci")
                 self.assertIn("  queue-ready: ", out)
