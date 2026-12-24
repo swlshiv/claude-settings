@@ -5203,10 +5203,14 @@ function readLine() {
 // Keeps the line being read where it is over a redraw that changes heights above it.
 function keepStill(redraw) {
   const mark = readLine(), card = mark && mark.closest("article.card"), was = mark ? mark.getBoundingClientRect().top : 0;
+  const pics = [...$("list").querySelectorAll(".dfitwrap")].map((w) => [w, w.offsetHeight]);
   redraw();
   const now = mark && (mark.isConnected ? mark : (mark.id && $(mark.id)) || (card && $(card.id) && samePlace(mark, card, $(card.id))));
   const by = now ? now.getBoundingClientRect().top - was : 0;
-  if (Math.abs(by) > 0.5) { window.scrollBy({ top: by, behavior: "instant" }); dY += by; } // dY: where closing the viewer scrolls back to
+  if (Math.abs(by) <= 0.5) return;
+  window.scrollBy({ top: by, behavior: "instant" }); dY += by; // dY: where closing the viewer scrolls back to
+  // A shrink above the line cannot be scrolled away at scroll 0: the pictures that shrank then keep the height they had.
+  if (now.getBoundingClientRect().top - was < -0.5) pics.forEach(([w, high]) => { if (w.offsetHeight < high) w.style.minHeight = high + "px"; });
 }
 /* The full-size windows still to fill: each GET /frame window this page opened, with the design it shows. A window is sent only the mockup's
    HTML with its state, or the words that stand in for it, and is forgotten once it has the mockup. */
@@ -5318,10 +5322,6 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
   let po;
   const fit = () => {
     if (head) head();
-    // While a mockup is read, and until it reports its size, the picture keeps the height it has: the page would else shrink and then
-    // grow under the reader, and at scroll 0 or at the page's end a shrink cannot be scrolled away.
-    const unsized = MOCK_NOTE[slug] ? MOCK_NOTE[slug] === MOCK_READING : !FIT[key] && !size;
-    const held = unsized && hostConfig() ? wrap.style.height : "";
     // A note stands in for a mockup not held: no size or part of the mockup applies to it.
     const note = !!MOCK_NOTE[slug], c = note ? null : FIT[key], sz = note ? null : size, ww = maxH ? (wrap.parentElement ? Math.max(wrap.parentElement.clientWidth - 2, 1) : Infinity) : wrap.clientWidth || DW; // a capped picture sizes to its card; before it is placed, to its own cap
     let box = focus && !note ? (c && c.f) || (sz ? { x: 0, y: 0, w: sz.w, h: sz.h } : null) : null;
@@ -5371,7 +5371,6 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
       const dw = focus ? sz.w : DW;
       wrap.style.height = ""; wrap.style.aspectRatio = dw + " / " + sz.h; wrap.style.maxHeight = Math.min(maxH || Infinity, Math.ceil(sz.h * (maxScale || 1))) + "px";
     }
-    if (held) wrap.style.height = held;
     if (scroll || slide) picEdges(wrap);
   };
   wrap.fitKey = key;
@@ -5580,8 +5579,6 @@ function render() {
 // database: it reads GET /state, and a write goes out as page mail (POST /send) or takes open mail back (POST /undo). Decision page-moves-off-claude-artifacts.
 const HOST_POLL_MS = 30000;
 const hostConfig = () => { try { const c = JSON.parse($("hostConfig").textContent); return c && typeof c.addr === "string" && c.addr ? c : null; } catch (e) { return null; } };
-// The hosted page holds the line being read itself (keepStill), so the browser's own scroll anchoring would move it twice.
-if (hostConfig()) document.documentElement.style.overflowAnchor = "none";
 const MAIL_HEADER = /^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)/;
 const MAIL_DOC_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const isDoc = (v) => !!v && typeof v === "object" && !Array.isArray(v);

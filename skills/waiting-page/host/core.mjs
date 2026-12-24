@@ -690,7 +690,7 @@ function htmlReply(html, csp) {
 }
 
 /* GET /frame: the window "Open full size" opens, one fixed page with no data and no key. Its sandbox policy gives it an
-   origin of its own. It takes the mockup from its opener by message, once, drops the opener and writes the mockup into
+   origin of its own. It takes the mockup from its opener by message, once and only from this site, drops the opener and writes the mockup into
    itself, so the mockup runs as a top-level page. The write waits one task, so `window.event` holds no opener for it. */
 const FRAME_PAGE = `<!doctype html>
 <meta charset="utf-8">
@@ -704,7 +704,7 @@ const FRAME_PAGE = `<!doctype html>
   const from = window.opener, say = document.getElementById("say");
   if (!from) return;
   const take = (e) => {
-    if (e.source !== from || !e.data) return;
+    if (e.source !== from || e.origin !== location.origin || !e.data) return;
     if (e.data.wframe === "note") say.textContent = e.data.note;
     if (e.data.wframe !== "mockup") return;
     removeEventListener("message", take);
@@ -713,7 +713,7 @@ const FRAME_PAGE = `<!doctype html>
     setTimeout(() => { document.open(); document.write(html); document.close(); });
   };
   addEventListener("message", take);
-  from.postMessage({ wframe: "ready" }, "*");
+  from.postMessage({ wframe: "ready" }, location.origin);
 })();
 </script>
 `;
