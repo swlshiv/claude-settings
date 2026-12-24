@@ -262,6 +262,10 @@ when a session reads a file it matches, so read the repo's rule by hand before y
     Example: over 8 queue runs of claude-settings (51499989065 to 51517345949), a model of five cuts took the middle of the
     longest jobs from 20.1 to 16.6 min. Then measure: the longest job took 15.9 min in one full run with the cuts
     (51541447150) and 16.5 min in another (51531221546). After each cut, take the step times of a full run again and place the suites by them, because the room moves. Here the Windows wrappers suite fell from 551 s (run 51585886390) to 76 s (run 51608325092), so placement by the old times no longer held. A child repo compares only runs that started the same jobs.
+    Expect less than the model says, and judge a cut on five full runs or more. One suite on one kind of runner can take
+    half as long again in the next run: a Windows half took 534 to 881 s over 8 full queue runs of claude-settings
+    (51643829403 to 51655933441). There a model gave 12.9 min for the longest job. Eight full runs after the cuts
+    (51655929340 to 51659642038) gave 13.5 on average, 11.7 to 15.0.
     List when each job ends, not only the longest one. Jobs that end close together are one group.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
     tests the change does not touch instead (step 3). Use the runner's
@@ -283,7 +287,11 @@ when a session reads a file it matches, so read the repo's rule by hand before y
     suite that depends on timing or on shared files can go red: two suites went red in both tries of that
     run. So try each job several times before you change it. When a suite goes red beside the others,
     run that suite on its own: as a normal step before the first background step, or after the wait.
-    When the same case turns two unrelated queue runs red, it is flaky: each red rebuilds every entry behind it, so find
+    A merge queue run holds the changes of the entries ahead of it, so a red may not be its own. Before you call a red
+    yours or a flake, read the failing cases of the entries ahead. Example: claude-settings PR 5721 went red (run
+    51653596021) on cases that the runs of PR 5672 (51653585145) and PR 5720 (51653592055), both ahead of it, had
+    failed. The queue dropped those two and built it again, and it merged unchanged.
+    When the same case turns two unrelated queue runs red, and no entry they share caused it, it is flaky: each red rebuilds every entry behind it, so find
     its cause at once. One cause to look for: a test starts a program in the background, then polls its output file.
     The file still holds the previous case's text until the program opens it. Empty the file before the start (claude-settings PR 5680).
     actionlint 1.7.12 refuses both keys, so a repo that runs it waits for a version that takes them.
