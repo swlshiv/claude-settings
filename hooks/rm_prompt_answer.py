@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""At a permission request, answers allow for a guarded delete of a safe, bound path (Bash, bypass mode), refuses an agent's MCP call, and in auto mode declines every other prompt. Prints nothing otherwise.
+"""At a permission request, answers allow for a guarded delete of a safe, bound path (Bash, bypass mode), refuses an agent's MCP call, and in auto mode refuses every other prompt. Prints nothing otherwise.
 
 Auto mode shows the owner no permission prompt (decision auto-mode-owner-acts, "No prompt in auto mode"): a request that no
 rule below answers gets a deny with AUTO_NO_PROMPT_REASON. The tools of QUESTION_TOOLS are the exception, since they ask the
@@ -9,7 +9,7 @@ An MCP tool (`tool_name` starting `mcp__`) is judged first, before any read of t
 non-empty `agent_id`) gets a deny decision with AGENT_NO_MCP_REASON, with no allow-list read: a prompt only appears when no allow
 entry covers the call, and an agent cannot answer it (rule agent-no-mcp-tools in hooks/guard.py, decision
 agent-no-remote-tools). A main session's call, an empty `agent_id`, or a call that an active override for that rule
-lifts is not answered here, so the normal prompt shows (in auto mode, the decline).
+lifts is not answered here, so the normal prompt shows (in auto mode, the refusal).
 
 Decision rm-on-a-variable-needs-a-guard (an rm on a variable needs a guard).
 It answers allow only when all of these hold:
@@ -20,7 +20,7 @@ It answers allow only when all of these hold:
 - NAME is assigned once, before the rm, to a plain literal that guard.py's `_rm_target_bad`
   does not read as /, home, the cwd or a parent of either.
 The shell reading (`split_segments`, `segment_tokens`) and the critical-path reading come from
-guard.py. Any error gives no output and exit 0.
+guard.py. An error gives no answer from these rules and exit 0. Input that is no JSON object prints nothing in any mode.
 """
 import json
 import os
@@ -36,11 +36,11 @@ FALLBACK_MCP_REASON = ("An agent's MCP call is refused: the guard that judges it
 
 
 AUTO_MODE = "auto"
-# The tools whose prompt is the question itself: a decline would take the owner's answer away.
+# The tools whose prompt is the question itself: a refusal would take the owner's answer away.
 QUESTION_TOOLS = frozenset({"AskUserQuestion", "EnterPlanMode", "ExitPlanMode"})
 AUTO_NO_PROMPT_REASON = (
     "This call needs a permission prompt, and auto mode shows the owner none (decision auto-mode-owner-acts), so it is "
-    "declined. Nothing ran. If the form of the call raised the prompt, redo the step in a form that needs none: leave out a "
+    "refused. Nothing ran. If the form of the call raised the prompt, redo the step in a form that needs none: leave out a "
     "write to a device file or through a symlink, run one plain command per call, and edit files inside the working folder. "
     "If the act itself needs the owner's yes, do not get it done another way: name it under Input Needed and go on with the "
     "rest.")

@@ -385,22 +385,24 @@ silent("rm-prompt: bad JSON that names an agent and an MCP tool gets no answer",
 
 
 # AUTO MODE: nothing prompts the owner (decision auto-mode-owner-acts; owner, 19:13 CST Dec 23, 2026). A request no other rule
-# answers is declined with the auto reason. Each decline row prints nothing on the old hook, so each is red there.
-def decline(name, tool, tool_input=None, agent_id=None, agent_type=None, grants=(), block=()):
+# answers is refused with the auto reason. Each refusal row prints nothing on the old hook, so each is red there.
+def refuse_auto(name, tool, tool_input=None, agent_id=None, agent_type=None, grants=(), block=()):
     CASES.append({"name": name, "kind": "auto", "stdin": mcp_payload(tool, tool_input, agent_id, agent_type, mode="auto"),
                   "real_home": False, "grants": grants, "block": block})
 
 
 SED_STDIN = {"command": "sed -i -e 's/a/b/' /dev/stdin < /dev/null; gh api repos/o/r/pulls/1"}  # the form that prompted him
-decline("rm-prompt: auto, a Bash line that edits a device file is declined", "Bash", SED_STDIN)
-decline("rm-prompt: auto, the guarded rm that bypass mode allows is declined", "Bash", {"command": GOOD})
-decline("rm-prompt: auto, a Bash call with no command is declined", "Bash", {})
-decline("rm-prompt: auto, an Edit is declined", "Edit", {"file_path": "/tmp/x"})
-decline("rm-prompt: auto, a main session's MCP call is declined", MCP_TOOL, MCP_INPUT)
-decline("rm-prompt: auto, an agent's Bash call is declined", "Bash", SED_STDIN, agent_id=AGENT_ID, agent_type=GENERAL)
-decline("rm-prompt: auto, an agent's MCP call under an active timed override is declined, never a prompt", MCP_TOOL, MCP_INPUT,
-        agent_id=AGENT_ID, agent_type=GENERAL, grants=((SESSION, 0),))
-decline("rm-prompt: auto, a Bash call is declined when guard.py will not import", "Bash", SED_STDIN, block=("guard",))
+refuse_auto("rm-prompt: auto, a Bash line that edits a device file is refused", "Bash", SED_STDIN)
+refuse_auto("rm-prompt: auto, the guarded rm that bypass mode allows is refused", "Bash", {"command": GOOD})
+refuse_auto("rm-prompt: auto, a Bash call with no command is refused", "Bash", {})
+refuse_auto("rm-prompt: auto, an Edit is refused", "Edit", {"file_path": "/tmp/x"})
+refuse_auto("rm-prompt: auto, a main session's MCP call is refused", MCP_TOOL, MCP_INPUT)
+refuse_auto("rm-prompt: auto, an agent's Bash call is refused", "Bash", SED_STDIN, agent_id=AGENT_ID, agent_type=GENERAL)
+refuse_auto("rm-prompt: auto, an agent's MCP call under an active timed override is refused, never a prompt", MCP_TOOL, MCP_INPUT,
+            agent_id=AGENT_ID, agent_type=GENERAL, grants=((SESSION, 0),))
+refuse_auto("rm-prompt: auto, a Bash call is refused when guard.py will not import", "Bash", SED_STDIN, block=("guard",))
+refuse_auto("rm-prompt: auto, a request with no tool name is refused", None)
+refuse_auto("rm-prompt: auto, a tool name that is a list is refused", ["Bash"])
 CASES.append({"name": "rm-prompt: auto, an agent's MCP call keeps the agent reason", "kind": "deny",
               "stdin": mcp_payload(MCP_TOOL, MCP_INPUT, mode="auto"), "real_home": False, "grants": ()})
 for _tool in ("AskUserQuestion", "EnterPlanMode", "ExitPlanMode"):
