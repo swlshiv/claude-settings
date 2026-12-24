@@ -11,7 +11,8 @@
 # The tool's contract, as these cases hold it:
 #  - `duo-fold <udid> <folded|half|open>`: folded runs hinge close (target 0), half runs hinge half (target 90), open runs
 #    hinge open (target 180). Then hinge get
-#    reads the angle back. A reading within 0.5 of the target passes. Exit 0 passes, 1 refuses, 64 is wrong arguments.
+#    reads the angle back. A reading within the posture's tolerance of the target passes, inclusive: 0.5 for folded and
+#    open, 10 for half, whose pose settles anywhere from 85 to 95. Exit 0 passes, 1 refuses, 64 is wrong arguments.
 #  - A refusal writes a line that starts `duo-fold:` on stderr. The usage line names `duo-fold <udid>` and all three postures.
 #  - A move that exits non-zero is noted on stderr, the angle is read anyway, and nothing is retried.
 #  - A Mac that is not arm64 is refused before hinge is fetched or run.
@@ -188,7 +189,7 @@ setup; tool_present
 need "the tool is not executable" test -x "$DUO_FOLD"
 end_case "the tool is executable as a command"
 
-# ---- angle: a reading within 0.5 of the target passes ----
+# ---- angle: a reading within the posture's tolerance of the target passes ----
 pass_case "folded reads 0.0 and passes" folded 0.0
 pass_case "folded reads 0 and passes" folded 0
 pass_case "folded reads -0.0 and passes" folded -0.0
@@ -200,7 +201,10 @@ pass_case "open reads 179.5 and passes at the tolerance" open 179.5
 pass_case "open reads a blank-padded 180.0 and passes" open '  180.0  '
 
 pass_case "half reads 90.0 and passes" half 90.0
-pass_case "half reads 89.5 and passes at the tolerance" half 89.5
+pass_case "half reads 80 and passes at the tolerance" half 80
+pass_case "half reads 85 and passes" half 85
+pass_case "half reads 95 and passes" half 95
+pass_case "half reads 100 and passes at the tolerance" half 100
 
 # ---- angle: a reading off the target, or not one number, is refused ----
 refuse_case "folded reads 180.0 and is refused" folded 180.0 180.0
@@ -215,8 +219,8 @@ refuse_case "open reads 179.4 and is refused" open 179.4 179.4
 
 refuse_case "half reads 0.0 and is refused" half 0.0 0.0
 refuse_case "half reads 180.0 and is refused" half 180.0 180.0
-refuse_case "half reads 89.4 and is refused" half 89.4 89.4
-refuse_case "half reads 90.6 and is refused" half 90.6 90.6
+refuse_case "half reads 79.9 and is refused" half 79.9 79.9
+refuse_case "half reads 100.1 and is refused" half 100.1 100.1
 
 # ---- get and move faults: a get that fails is refused; a move that fails is noted, read back, and not retried ----
 setup; tool_present
