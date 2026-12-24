@@ -57,4 +57,8 @@ ROWS = [
      'if (declared or _own_record_is_lane(transcript, folder)) and (too_deep',
      'if _own_record_is_lane(transcript, folder) and (too_deep',
      "guard", "a lane on its step's branch marks a lane PR ready whose head is another step's branch is refused by the head check"),
+    ('merge-role-proof: lane_ready_hit judges only the first segment, so a ready mark behind a cd or a wrapper passes',
+     '    for segment, too_deep in _nested_segments(stripped):\n        if too_deep:\n            called = "--ready" in segment\n',
+     '    for segment, too_deep in list(_nested_segments(stripped))[:1]:\n        if too_deep:\n            called = "--ready" in segment\n',
+     "guard", 'marks a PR ready with no lane role after a cd in the same call is refused'),
 ]
