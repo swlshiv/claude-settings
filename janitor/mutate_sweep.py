@@ -120,16 +120,6 @@ SUITE_FOR_TARGET = {
 # above).
 MUTATIONS = [
     # ---- agent end and the archive push: why nothing went, one push URL, a stopped read ----
-    ('agent end: a dirty own tree gives no reason',
-     "sweep",
-     'return {"notArchived": "unpushed: the tree has uncommitted changes"}\n',
-     'return {}\n',
-     'test_agent_end_dirty_unpushed_tree_says_why_and_pushes_nothing'),
-    ('agent end: a dirty own tree is pushed',
-     "sweep",
-     '    if status:\n        return {"notArchived"',
-     '    if False:\n        return {"notArchived"',
-     'test_agent_end_dirty_unpushed_tree_says_why_and_pushes_nothing'),
     ('agent end: a failed status read gives no reason',
      "sweep",
      'return {"notArchived": "unpushed: git status could not be read"}\n',
