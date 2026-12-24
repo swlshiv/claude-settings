@@ -32,7 +32,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   A coordinator's work in another repo is compliance only, by handoff or by its own lane PR in that repo
   (claude-settings decision `session-tiers`, the session roles decision, bullet "A coordinator in another repo"). Before it acts,
   it checks whether that repo has an active coordinator: `~/.claude/bin/lease show coordinator --repo-dir <a checkout of that repo>`
-  names the holder, and `get_session` on it shows whether it still runs. If one is active, it coordinates with it.
+  names the holder. `get_session` on the lease's `local` id, or on the holder when the lease shows no `local` id, tells whether it still runs. If one is active, it coordinates with it.
   If none is active, it proceeds. It does not wait for a reply.
 - **Triage.** A standing session. It writes the roadmap. Only triage writes a new step, merges two steps, changes the work order, or closes a step. It never marks the repo rolled out.
   At each wake it reads the outbox, `roadmap/outbox/` ("Messages between sessions" below), and files by "Filing" below.
@@ -86,7 +86,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   a cloud lane reads its PR's CI run instead, where CI can prove the head),
   posts the review record, then merges its own PR (decision `session-tiers`, merge path). Where the merge tool refuses its confirm, a local
   session or the repo's coordinator, triage or consultant merges it. It ends with the
-  four-point check, commits its handoff to `roadmap/outbox/<slug>-handoff.md` and says `archive-ready` in its last report
+  four-point check, commits its handoff to `roadmap/outbox/<slug>-handoff.md`, whose first line names its own session id, and says `archive-ready` in its last report
   (ruling R46). When its step is done, it also gives its step lease back (the give-back line in its brief, decision
   `lease`). The owner never reads a lane: it sends each owner act and question to its parent with the
   exact line. It ends with no step still doing under its id. It marks each part that is ruled but not built "ruled, not built".
