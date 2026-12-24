@@ -1523,7 +1523,10 @@ CHILD_ROWS = [
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
         "lockfile": "chrome/package-lock.json", "link": "node_modules"}),
     ("ios_adblock", "shell", "ios/WebExtension/src/strictmode.js", "tests/test_strictmode.sh", {
-        "classify": "fail_line", "argv": ["bash", "{suite}"], "install": None, "lockfile": None}),
+        "classify": "fail_line", "argv": ["bash", "{suite}"],
+        "install": ["sh", "-c",
+                    "command -v zsh || { sudo -n apt-get update -qq && sudo -n apt-get install -y -qq zsh; }"],
+        "lockfile": "chrome/package-lock.json", "link": None}),
     ("joyous", None, "src/lib/conversions/normalize.ts", "tests/conversions/normalize.test.ts", {
         "classify": "node_tap",
         "argv": ["node", "--experimental-strip-types", "--test", "--test-reporter=tap", "{suite}"],
@@ -1550,10 +1553,18 @@ TILE_SUITES = ["test/%s.ps1" % name for name in (
     "shard-count-cases", "stack-lock", "suite-kill", "teams-call", "triggers")]
 TILE_LEFT_OUT = ["test/%s.ps1" % name for name in (
     "direct-run-job", "place-step", "preview-proxy", "run", "run-folders", "shard", "shard-count")]
-# Suites left out of ios_adblock: test_chrome_slice.sh is TAP, which the node part covers; test_build_rules.sh and
-# test_export_lists.sh are zsh; test_merge_chunks.sh needs macOS Swift.
-IOS_LEFT_OUT = ["tests/test_chrome_slice.sh", "tests/test_build_rules.sh", "tests/test_export_lists.sh",
-                "tests/test_merge_chunks.sh"]
+# Suites left out of ios_adblock: test_chrome_slice.sh is TAP, which the node part covers; test_build_rules.sh reads
+# an earlier build's output; test_merge_chunks.sh needs a built converter. An e2e browser script is no suite.
+IOS_LEFT_OUT = ["tests/test_chrome_slice.sh", "tests/test_build_rules.sh", "tests/test_merge_chunks.sh",
+                "tempo/test/e2e.mjs", "open-inline/test/e2e.mjs", "chrome/test/switch-e2e.mjs"]
+# The suites each part names: one per node folder, and every shell suite that runs alone on Linux.
+IOS_SUITES = {
+    "node": ["chrome/test/slice.test.mjs", "tempo/test/keys.test.mjs", "open-inline/test/decide.test.mjs",
+             "tests/sample.test.mjs", "tests/test_strict_sync.mjs"],
+    "shell": ["tests/test_%s.sh" % name for name in (
+        "build_rules_patch", "chrome_check", "ci_done", "content_early", "export_lists", "merge_chunks_dedupe",
+        "pin_bump", "publish_lists", "strictmode", "tests_for")],
+}
 
 
 def child_label(key, part):
@@ -1708,9 +1719,13 @@ class ChildProfileTests(unittest.TestCase):
                 self.assertFalse(child_is_product(child_profile("home", part), label, suite),
                                  "%s code reads the suite %s as product" % (label, suite))
 
-    def test_ios_adblock_tests_skip_the_suites_left_out(self):
+    def test_ios_adblock_tests_name_the_suites_that_run_alone(self):
         for part in ("node", "shell"):
             label = child_label("ios_adblock", part)
+            for path in IOS_SUITES[part]:
+                with self.subTest(profile=label, suite=path):
+                    tests = child_pattern(child_profile("ios_adblock", part), "tests", label)
+                    self.assertIsNotNone(tests.search(path), "%s tests misses the suite %s" % (label, path))
             for path in IOS_LEFT_OUT:
                 with self.subTest(profile=label, suite=path):
                     tests = child_pattern(child_profile("ios_adblock", part), "tests", label)
