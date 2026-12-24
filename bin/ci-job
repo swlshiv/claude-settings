@@ -65,7 +65,8 @@
 # `bin/ste-changed <base>` (shared with the action through actions/ste-lint/run.sh), actions/code-check as its
 # action.yml's command, `python3 code_check.py --base <base>`,
 # and actions/zizmor as its run.sh with the step's `with: paths` in ZIZMOR_PATHS. The first two need a base; zizmor
-# needs none, and with no pipx it is unknown ("tool missing: pipx"). The step's uses: picks which checkout, as CI
+# needs none, and with no pipx it is unknown ("tool missing: pipx"). With a base, each of the three is skipped when its
+# step's if: reads false, with a run: step's reason; an if: this runner cannot read still runs it. The step's uses: picks which checkout, as CI
 # does. A local uses: (`$/actions/...`, `./actions/...`) runs the repo under test's own code_check.py or run.sh,
 # never another's: missing or failing, it FAILs. A remote uses: (`owner/repo/actions/code-check@ref`) runs the copy
 # beside ci-job, else (code-check, zizmor) the one in the checkout the global rules file names, else the step is
@@ -686,6 +687,9 @@ def plan(step, pr, values, top, lint=False, pinned=False):
     if step_key(step, "continue-on-error") not in (None, "false"):
         return "unknown", "continue-on-error: this runner reads no step as allowed to fail", None, None, None
     action = known_action(step)
+    held = if_held(step, pr) if action and pr else None
+    if held and held[0] == "skipped":  # an if: this runner cannot read still runs the check: it must not go quiet on a guess
+        return held[0], held[1], None, None, None
     if action == "zizmor":  # run.sh under the action's folder, with the step's with: paths; it needs no base
         if not shell_argv(None):
             return "unknown", no_shell("bash"), None, None, None

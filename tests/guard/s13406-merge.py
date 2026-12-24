@@ -1466,6 +1466,58 @@ role_allow("a comment that names the role form is text", "echo done # " + MERGE_
            role_path("lane"))
 role_allow("a heredoc body that names the role form is data",
            "cat > notes.txt <<'EOF'\n" + MERGE_SHIM + " --role batch-runner\nEOF", role_path("lane"))
+
+# A quoted delimiter makes the body data to the program that reads it: a backtick or a `$(` in it runs nothing. A reader that is no
+# shell so names no merge call, whatever the body's own quotes look like. A shell reader and an unquoted delimiter still run it.
+QH_CALL = MERGE_SHIM + " --role batch-runner"
+QH_TICKS = "`" + QH_CALL + "`"
+QH_PY = 's = "run ' + QH_TICKS + ' by hand"'
+
+
+def qh(header, body, mark="'E'"):
+    return header + " <<" + mark + "\n" + body + "\nE"
+
+
+role_allow("quoted heredoc: a python script's text that quotes the role form in backticks is data", qh("python3 -", QH_PY), role_path("lane"))
+role_allow("quoted heredoc: test input to a python file that quotes the role form in backticks is data",
+           qh("python3 hooks/probe.py", "the refused call was " + QH_TICKS, "\\E"), role_path("lane"))
+role_allow("quoted heredoc: a python body that quotes the role form in $( ) is data",
+           qh("python3 -", 's = "run $(' + QH_CALL + ') by hand"', '"E"'), role_path("lane"))
+role_allow("quoted heredoc: a node body that quotes the role form in backticks is data",
+           qh("node -", 'const s = "run ' + QH_TICKS + ' by hand";'), role_path("lane"))
+for _qh_reader in ("bash", "sh", "zsh", "source /dev/stdin"):
+    role_refuse("quoted heredoc: " + _qh_reader + " runs the body, so its role call is refused", qh(_qh_reader, QH_CALL), role_path("lane"))
+role_refuse("quoted heredoc: eval runs the body, so its role call is refused",
+            'eval "$(cat <<\'E\'\n' + QH_CALL + '\nE\n)"', role_path("lane"))
+role_refuse("quoted heredoc: an unquoted delimiter lets the shell run the backticks of a python body", qh("python3 -", QH_PY, "E"),
+            role_path("lane"))
+role_refuse("quoted heredoc: a python body hands the backticked role call to os.system, so it is refused",
+            qh("python3 -", 'import os\nos.system("echo ' + QH_TICKS + '")'), role_path("lane"))
+role_refuse("quoted heredoc: a python body hands the role call in $( ) to a subprocess shell, so it is refused",
+            qh("python3 -", 'import subprocess\nsubprocess.run("echo $(' + QH_CALL + ')", shell=True)'), role_path("lane"))
+role_refuse("quoted heredoc: a shell body after a python data body is still judged",
+            qh("python3 -", QH_PY) + "\n" + qh("bash", QH_CALL), role_path("lane"))
+role_refuse("quoted heredoc: a call after the closer of a python data body is still judged",
+            qh("python3 -", QH_PY) + "\n" + QH_CALL, role_path("lane"))
+
+# The header line names python before the program that reads the body: the body is that program's, not python's.
+role_refuse("quoted heredoc: a node body after a python command on the header line hands the role call to a shell, so it is refused",
+            qh("python3 a.py && node -", 'const cp = require("child_process");\ncp.execSync("echo ' + QH_TICKS + '");'), role_path("lane"))
+role_refuse("quoted heredoc: a perl body after a python command on the header line hands the role call to a shell, so it is refused",
+            qh("python3 -V && perl -", 'system("echo ' + QH_TICKS + '");'), role_path("lane"))
+# A file write is no shell spot, so a script that rewrites a record stays data.
+role_allow("quoted heredoc: a python body that rewrites a record with text that quotes the role form in backticks is data",
+           qh("python3 -", 'import pathlib\np = pathlib.Path("docs/notes/x.md")\n'
+              'p.write_text(p.read_text().replace("old", "run ' + QH_TICKS + ' by hand"))'), role_path("lane"))
+sh("merge-bare-call: a quoted heredoc: a python body that quotes the bare script call in backticks is data",
+   qh("python3 -", 's = "run `python3 merge/merge.py 12` by hand"'), "allow", silent=True, cwd=NOGIT)
+role_refuse("quoted heredoc: a python body hands a variable that holds the role call to os.system, so it is refused",
+            qh("python3 -", 'import os\ns = "echo ' + QH_TICKS + '"\nos.system(s)'), role_path("lane"))
+role_refuse("quoted heredoc: a python body whose output is piped to bash is refused",
+            qh("python3 -", 'print("echo ' + QH_TICKS + '")', "'E' | bash"), role_path("lane"))
+role_refuse("quoted heredoc: a python body written to a file that sh then runs is refused",
+            qh("python3 -", 'print("echo ' + QH_TICKS + '")', "'E' > x.sh; sh x.sh"), role_path("lane"))
+
 role_allow("quoted text that names the role form is text", "echo '" + MERGE_SHIM + " --role batch-runner'",
            role_path("lane"))
 role_allow("a multi-line quoted string that names the role form is text",
@@ -1555,15 +1607,28 @@ LANE_BR_DEGEN = os.path.join(ROOT, "lanebr-degen")           # shivinate7/q_max,
 LANE_BR_DEGEN_SLUG = os.path.join(ROOT, "lanebr-degen-slug")  # shivinate7/q_max, on the step's branch ARCHIVE_SLUG: the wrong origin
 LANE_BR_HEADS = {LANE_BR_ON: ARCHIVE_SLUG, LANE_BR_FORM: "lane/" + ARCHIVE_SLUG, LANE_BR_ICON: "icon-b", LANE_BR_MAIN: "main",
                  LANE_BR_DETACHED: DETACHED_HEAD, LANE_BR_DEGEN: "own", LANE_BR_DEGEN_SLUG: ARCHIVE_SLUG}
+# The checkouts of repos other than claude-settings (section 29943): {name: (origin's owner/name, branch)}. The child list names
+# banchi and compassdc/q_max, and neither not-listed nor another owner's banchi.
+LANE_BR_OTHER_REPOS = {"banchi": ("swlshiv/banchi", ARCHIVE_SLUG), "banchi-form": ("swlshiv/banchi", "lane/" + ARCHIVE_SLUG),
+                       "banchi-main": ("swlshiv/banchi", "main"), "banchi-icon": ("swlshiv/banchi", "icon-b"),
+                       "qmax": ("compassdc/q_max", ARCHIVE_SLUG), "unlisted": ("swlshiv/not-listed", ARCHIVE_SLUG),
+                       "other-owner": ("someone/banchi", ARCHIVE_SLUG), "extras-lie": ("swlshiv/not-listed", ARCHIVE_SLUG)}
+LANE_BR_IN = {name: os.path.join(ROOT, "lanebr-" + name) for name in LANE_BR_OTHER_REPOS}
+LANE_BR_HEADS.update({LANE_BR_IN[name]: head for name, (_repo, head) in LANE_BR_OTHER_REPOS.items()})
 LANE_BR_ORIGINS = {LANE_BR_ON: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_FORM: "https://github.com/" + ARCH_REPO_SETTINGS,
                    LANE_BR_ICON: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_MAIN: "https://github.com/" + ARCH_REPO_SETTINGS,
                    LANE_BR_DETACHED: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_DEGEN: "https://github.com/" + ARCH_REPO_QMAX,
                    LANE_BR_DEGEN_SLUG: "https://github.com/" + ARCH_REPO_QMAX}
+LANE_BR_ORIGINS.update({LANE_BR_IN[name]: "https://github.com/" + repo for name, (repo, _head) in LANE_BR_OTHER_REPOS.items()})
 
 
 def _build_lane_branch_checkouts():
-    """The seven checkouts of the lane-branch cases, each on the head LANE_BR_HEADS names (see _build_origins)."""
+    """The checkouts of the lane-branch cases, each on the head LANE_BR_HEADS names (see _build_origins). The extras-lie checkout's
+    layout extras name claude-settings, against its origin."""
     _build_origins(LANE_BR_ORIGINS, LANE_BR_HEADS)
+    os.makedirs(os.path.join(LANE_BR_IN["extras-lie"], ".claude"), exist_ok=True)
+    with open(os.path.join(LANE_BR_IN["extras-lie"], ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+        json.dump({"roadmap": {"github": ARCH_REPO_SETTINGS}}, handle)
 
 
 lazy_fixture(list(LANE_BR_ORIGINS), _build_lane_branch_checkouts)
@@ -1610,7 +1675,7 @@ role_refuse("a lane whose record names its step is refused from another step's b
 role_refuse("a lane whose record names its step is refused from its step's branch in another repo's origin", LANE_ROLE,
             role_path("lane-step"), cwd=LANE_BR_DEGEN_SLUG)
 role_allow("a lane on lane/<its step>, the other head form, allows", LANE_ROLE, role_path("lane-step"), cwd=LANE_BR_FORM)
-role_refuse("a lane's own step from its step's branch in shivinate7/q_max is refused: the origin must be claude-settings",
+role_refuse("a lane's own step from its step's branch in shivinate7/q_max is refused: the child list does not name that origin",
             MERGE_SHIM + " --role lane --step own", role_path("lane-step-degen"), cwd=LANE_BR_DEGEN)
 # The scanner respects strings and comments for the lane's call too, as it does for the batch runner's above.
 role_allow("a comment opener inside a string does not hide a lane's --role lane --step call", 'echo "# note" && ' + LANE_ROLE,

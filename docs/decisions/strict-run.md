@@ -53,6 +53,7 @@ Session picks, 2026-12-23 12:00 CST. Not owner rulings.
 
 - Each row of skill `compliance-check`'s probe table and each audit item of `ci-hygiene` carries one marker: `hand`, `probe` or `none`. A row a probe reads only in part is a `hand` row.
 - The readings are the `hand` group of the child's scorecard. The skill holds their form and what strict checks.
+- The row `hand:silent-undo` asks for no unjudged hit, not for no hit: nothing can remove a hit of an old merge. Session pick, 2026-12-24 01:29 CST, after a refuter's read.
 - A reading is stale, and unknown, when the child changed a file but the scorecard since the commit it names, or the row's text changed since the parent commit it names. An unrelated parent commit keeps it fresh.
 
 The tool cannot check:
@@ -84,9 +85,9 @@ Open for lane 2: the key must fit both exemption forms. The iOS waiver grades `p
 
 ## A strict run of ci-hygiene
 
-Audit items 1 to 19 in `skills/ci-hygiene/SKILL.md`, section "Audit a repo", each answer yes, or n/a where the item says so. The procedure steps are not graded, because step 1 needs finished runs.
+The audit items in `skills/ci-hygiene/SKILL.md`, section "Audit a repo", each answer yes, or n/a where the item says so. The procedure steps are not graded, because step 1 needs finished runs.
 
-- The `pick_check` row and the 19 audit items do not both count ci-hygiene: audit item 17 is read by the `test-pick` probe.
+- The `pick_check` row and the audit items do not both count ci-hygiene: audit item 17 is read by the `test-pick` probe.
 - Audit item 3 is a hand row. The session that reads it asks GitHub; the strict command does not.
 
 ## Red cases
@@ -113,7 +114,7 @@ Each lands alone.
 
 1. The command. Prints fail or unknown only.
 2. The exception list, with its first granted row.
-3. Hand-read rows and the 19 audit items are input. Strict can print pass from here.
+3. Hand-read rows and the audit items are input. Strict can print pass from here.
 4. CI probe unknowns.
 5. One UI row: the grade is open, debt `scorecard-ui-row-always-partial`.
 6. The first private repo: its CI-on commit is judged, then pushed. Whether private repos join the merge queue is open: debt `private-repo-queue-clash`.

@@ -162,6 +162,19 @@ class Case(unittest.TestCase):
         sh(self.dir, "git", "commit", "-q", "-m", "head")
         self.head = sh(self.dir, "git", "rev-parse", "HEAD")
 
+    def owed(self, pr_body=""):
+        """owed_cites() for this case's PR. A missing function is a named red: a cite the queue run would miss goes unsaid without it."""
+        self.assertTrue(hasattr(D, "owed_cites"), "check_debt_retire has no owed_cites(): nothing says before the merge queue which Retire-run cite a close lacks")
+        return D.owed_cites(self.dir, self.base, self.head, pr_body)
+
+    def owed_one(self, pr_body, slug):
+        """The one line owed_cites() gives, which must name `slug`, the line to write and where it goes."""
+        owed = self.owed(pr_body)
+        self.assertEqual(len(owed or []), 1, "the closes that owe a cite are not one: %r" % owed)
+        self.assertIn("Retire-run: %s -- " % slug, owed[0], "the line does not give the cite to write for the closed debt")
+        self.assertIn("last paragraph", owed[0], "the line does not say where the cite goes")
+        return owed[0]
+
     def findings(self, head=None, pr_body="", run_state=None):
         return D.check(self.dir, self.base, head=head or self.head, pr_body=pr_body, run_state=run_state)
 
@@ -333,6 +346,9 @@ class Closes(Case):
         found = self.findings()
         self.assertEqual(self.ran(), [("test_pass.py", self.dir)], "the close's Retire check did not run in the head folder")
         self.assertEqual(pairs(found), [], "a passing Retire check gave a finding")
+        os.remove(self.marks)
+        self.assertEqual(self.owed(), [], "a close whose Retire names a runnable check was asked for a cite")
+        self.assertEqual(self.ran(), [], "asking which cites are owed ran a Retire check")
 
     def test_2_a_deleted_debt_whose_retire_names_a_failing_test_is_red(self):
         self.repo(debts={"d-fail": FAIL})
@@ -399,6 +415,12 @@ class Closes(Case):
         self.assertEqual(self.ran(), [], "a rename inside the folder ran a Retire check")
         self.assertEqual(pairs(found), [])
 
+    def test_5b_a_prose_debt_renamed_in_the_folder_with_its_retire_unchanged_owes_no_cite(self):
+        self.repo(debts={"d-old": PROSE})
+        self.change(mv=[("docs/debts/d-old.md", "docs/debts/d-new.md")])
+        self.assertEqual(self.statuses(), ["R"], "git did not pair the new debt with the old one, so the case proves nothing")
+        self.assertFalse(self.owed(), "a rename that is no close was asked for a cite")
+
     def test_6_a_rename_out_of_the_debts_folder_runs_the_check(self):
         self.repo(debts={"d-fail": FAIL})
         self.change(mv=[("docs/debts/d-fail.md", "docs/archive/d-fail.md")])
@@ -419,6 +441,12 @@ class Closes(Case):
         found = self.findings()
         self.assertEqual(sorted(self.ran()), [("test_fail.py", self.dir), ("test_pass.py", self.dir)], "not both Retire checks ran")
         self.assertEqual(pairs(found), [("d-bad", "red")])
+
+    def test_7b_of_two_prose_debts_closed_with_one_cited_only_the_other_owes_a_cite(self):
+        self.repo(debts={"d-cited": PROSE, "d-other": PROSE})
+        self.change(rm=["docs/debts/d-cited.md", "docs/debts/d-other.md"])
+        line = self.owed_one("Retire-run: d-cited -- %s\n" % RUN_URL, "d-other")
+        self.assertNotIn("d-cited", line, "the cited debt is named too")
 
     def test_8a_the_debts_folder_is_the_one_the_layout_names(self):
         self.layout_elsewhere()
@@ -460,6 +488,7 @@ class Closes(Case):
         found = self.findings()
         self.assertEqual(self.ran(), [], "a PR with no debt change ran a check")
         self.assertEqual(pairs(found), [])
+        self.assertIsNone(self.owed(), "a PR that closes no debt did not read as None")
 
     def test_12_a_debt_edited_in_place_is_not_a_close(self):
         self.repo(debts={"d-fail": FAIL})
@@ -475,6 +504,12 @@ class Closes(Case):
         found = self.findings()
         self.assertEqual(self.ran(), [("test_fail.py", self.dir)], "the base Retire did not run for a debt whose Retire changed")
         self.assertEqual(pairs(found), [("d-fail", "red")], "a close by rename with a changed Retire gave no red finding")
+
+    def test_14b_a_prose_debt_renamed_with_a_changed_retire_owes_a_cite_under_its_old_slug(self):
+        self.repo(debts={"d-old": PROSE})
+        self.change(write={"docs/debts/d-new.md": debt(PROSE + " Ask first.")}, rm=["docs/debts/d-old.md"])
+        self.assertEqual(self.statuses(), ["R"], "git did not pair the new debt with the old one, so the case proves nothing")
+        self.assertNotIn("d-new", self.owed_one("Summary.\n", "d-old"), "the cite is asked under the new slug")
 
     def test_15_a_repo_without_rolled_out_extras_is_read_at_docs_debts(self):
         self.repo(debts={"d-fail": FAIL}, rolled=False)
@@ -637,6 +672,12 @@ class RetireRun(Case):
         found = self.findings(pr_body=body, run_state=runs)
         self.assertEqual(runs.urls, [RUN_URL], "the cited run was not read")
         self.assertEqual(pairs(found), [], "a green run on the PR head did not clear the prose debt")
+        self.assertEqual(self.owed(body), [], "a cite in the last paragraph did not count")
+
+    def test_r1d_a_cite_in_an_earlier_paragraph_is_owed_and_said_to_be_misplaced(self):
+        self.closed_prose()
+        line = self.owed_one("Retire-run: d-prose -- %s\n\nSummary.\n" % RUN_URL, "d-prose")
+        self.assertIn("outside the last paragraph", line, "the line does not say that the cite stands in the wrong place")
 
     def test_r1b_a_green_run_on_a_commit_above_the_head_clears_the_prose_debt(self):
         self.closed_prose()
@@ -683,6 +724,10 @@ class RetireRun(Case):
         found = self.findings(pr_body=body, run_state=runs)
         self.assertEqual(runs.urls, [], "a cite inside a code fence was read")
         self.assertEqual(pairs(found), [("d-prose", "prose")], "a fenced cite cleared the prose debt")
+        owed = self.owed(body)
+        self.assertEqual(len(owed or []), 1, "scope: a fenced cite did not leave the debt owing one: %r" % owed)
+        self.assertRegex(owed[0], r"(?i)code (block|fence)", "the line does not say that a cite in a code block does not count")
+        self.assertNotIn("outside the last paragraph", owed[0], "a cite in the body's last block is said to stand outside the last paragraph")
 
     def test_r6_a_cite_inside_an_html_comment_is_ignored(self):
         self.closed_prose()
@@ -741,6 +786,7 @@ class RetireRun(Case):
         self.assertEqual(pairs(self.findings(run_state=runs)), [("d-prose", "prose")], "scope")
         self.assertEqual(self.retired_of("Summary.\n", runs), {})
         self.assertEqual(runs.urls, [], "a run was read with no cite")
+        self.assertNotIn("outside the last paragraph", self.owed_one("Summary.\n", "d-prose"), "a body with no cite is said to hold a misplaced one")
 
     def test_r13_retired_returns_nothing_without_a_run_reader(self):
         self.closed_prose()

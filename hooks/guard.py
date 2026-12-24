@@ -186,8 +186,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the
                        standing role is the hat lease the session holds, which the merge tool reads, so the flag is
                        refused whatever tag or lease the session has (ruling 992a). The lane role is proved by the
-                       checkout, never by a tag: a cloud session whose call acts in a swlshiv/claude-settings checkout
-                       on the lane branch of its `--step`. Read inside wrappers
+                       checkout, never by a tag: a cloud session whose call acts in a checkout of claude-settings, or
+                       of another listed repo of the owner's, on the lane branch of its `--step`. Read inside wrappers
                        (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a claude-settings lane, or an
                        MCP update_pull_request with draft false from one, except a lane's own:
                        `merge --role lane --step <its step> <pr> --ready`, where the pull request's head is that step's

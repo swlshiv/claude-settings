@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 from guard_core import (
     COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, GIT_WORK_TREE_RE,
-    REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
+    REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments, drop_data_scripts,
     dirs_before_segments, is_cloud, lint_dir, segment_with_vars, shell_abs, strip_heredoc_bodies, strip_redirections, walk_quotes,
 )
 import cut_list  # the one home of a cut list's total line
@@ -2652,12 +2652,12 @@ STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session merges
 STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
 LANE_BRANCH_PREFIX = lane_head_refs("")[1]  # `lane/`, from the one home of the head refs; a bare slug branch is no proof of a lane
 STEP_LEASE_PREFIX = step_lease_name("")  # the name prefix of a lane's step lease (hooks/shared_names.py, the one home)
-LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
+LANE_MERGE_REPO = SETTINGS_REPO  # the settings repo, where a lane's branch is its whole proof; merge.py LANE_MERGE_REPO reads the same constant
 ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
     "merge-role-proof: this session does not prove the merge role it claims. "
     "Only a lane records a role. The merge tool reads any other right to merge by itself. "
-    "A lane proves its role by its checkout: be on the lane's own branch, `lane/<slug>` for step <slug> (create it when it does not exist, else switch to it), in a claude-settings checkout, "
+    "A lane proves its role by its checkout: be on the lane's own branch, `lane/<slug>` for step <slug> (create it when it does not exist, else switch to it), in a checkout of claude-settings or of another listed repo of the owner's, "
     "name that step with --step, then retry; or post the review log on the PR for your branch. Once the review passes: " + LEAVE_THE_MERGE + " "
     "(ruling own-998-b-lane-branch-proof, a lane proves itself by its branch)"
 )
@@ -2814,7 +2814,7 @@ def _nested_segments_in(text: str, cwd: str, depth: int = 0):
     is _nested_segments."""
     try:
         from guard_env import _substitutions  # the one cut of `$(...)`, backtick and process substitutions outside single quotes
-        found, deep = _substitutions(text)
+        found, deep = _substitutions(drop_data_scripts(text))
         texts = [part for part, _in_message in found]
     except Exception:
         texts, deep = [text], True   # an unreadable cut is read whole and judged as a refusal where it holds the flag
@@ -2837,7 +2837,7 @@ def _nested_segments_in(text: str, cwd: str, depth: int = 0):
 
 
 def _tags_name_lane_merge_repo(tags) -> bool:
-    """True when a cs-repo tag of the own record names LANE_MERGE_REPO: the only repo whose lanes hold the lane merge role. Own tags only, no REST read."""
+    """True when a cs-repo tag of the own record names LANE_MERGE_REPO, the settings repo. Own tags only, no REST read."""
     return any(repo_tag_names(tag, LANE_MERGE_REPO) for tag in tags)
 
 
@@ -2850,14 +2850,56 @@ def _lane_branch_of(root):
     return (done.stdout.strip() or None) if done is not None and done.returncode == 0 else None
 
 
+def _lane_merge_repos():
+    """The repos a lane merges in (lint/children.py merge_repos), casefolded. The child list is read from a clone of claude-settings
+    (settings_roots), never from the call's checkout: an installed guard has no list beside it. Any failure leaves LANE_MERGE_REPO alone."""
+    before = list(sys.path)
+    try:
+        sys.path.insert(0, guard_core.lint_dir())
+        import children
+        for root in settings_roots():
+            path = os.path.join(root, "docs", "children.txt")
+            if os.path.isfile(path):
+                return children.merge_repos(path)
+    except Exception:
+        pass
+    finally:
+        sys.path[:] = before  # the import adds its own hooks folder, which must not redirect a later import
+    return frozenset({LANE_MERGE_REPO.casefold()})
+
+
+def _origin_repo(root):
+    """The `owner/name` of the origin of the checkout at `root`, casefolded, or "". The layout extras are not read: a file in a checkout
+    must not name the repo it may merge in."""
+    return (github_repo(root, extras=None) or "").casefold()
+
+
 def _lane_branch_proves(step, root):
-    """True when the checkout at `root` is a lane's (ruling own-998-b-lane-branch-proof): its origin is LANE_MERGE_REPO, compared without case, and its branch is one of
+    """True when the checkout at `root` is a lane's (ruling own-998-b-lane-branch-proof): its origin is one of _lane_merge_repos, and its branch is one of
     lane_head_refs of `step`. A record's tags prove nothing (ruling 992a). No step, no folder, a detached HEAD, another repo and a failed read are each False.
-    Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`."""
+    Cost: one origin read, one `symbolic-ref` and one read of the child list."""
     if not step or not root or not os.path.isdir(root):
         return False
-    repo = github_repo(root)
-    return bool(repo) and repo.lower() == LANE_MERGE_REPO.lower() and _lane_branch_of(root) in lane_head_refs(step)
+    return _origin_repo(root) in _lane_merge_repos() and _lane_branch_of(root) in lane_head_refs(step)
+
+
+def _lane_pr_is_checkout(number, step, root) -> bool:
+    """True when pull request `number` may be merged by the lane of `step` from the checkout at `root`, which _lane_branch_proves passed.
+    Outside LANE_MERGE_REPO its head branch is the branch the checkout is on and one of lane_head_refs of `step`, and its head and base sit
+    in the origin's repo: a lane's step is its own word, so the branch alone would prove `main`. One pull request read, by the merge tool's
+    own Host; any failure is False. In LANE_MERGE_REPO nothing is read (owner: "any PR, correct.")."""
+    try:
+        repo = _origin_repo(root)
+        if repo == LANE_MERGE_REPO.casefold():
+            return True
+        module = merge_module()
+        if not repo or module is None or not str(number or "").isdigit():
+            return False
+        info = module.Host(repo=repo).pr(int(number))
+        return (info["branch"] == _lane_branch_of(root) and info["branch"] in lane_head_refs(step)
+                and (info.get("head_repo") or "").casefold() == repo == (info.get("base_repo") or "").casefold())
+    except Exception:
+        return False
 
 
 def _lease_names_for(role: str):
@@ -2871,11 +2913,11 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     clause: any error in the reads is a refusal, because the allow rule has no classifier behind it and the guard-wide crash path fails open.
     Only the lane role is recorded now (ruling 992a): a standing session's role is the hat lease it holds, which merge/merge.py
     reads, so the role flag is refused for every other tier whatever tag or lease the session has. A lane's call is proved by its checkout (ruling
-    own-998-b-lane-branch-proof): a cloud session with an id whose checkout is on one of the lane branches of its --step, in LANE_MERGE_REPO
-    (_lane_branch_proves). The checkout is the one the call acts in, read as _unproved_confirm reads it: the directory in force where the segment runs
+    own-998-b-lane-branch-proof): a cloud session with an id whose checkout is on one of the lane branches of its --step, in a repo of
+    _lane_merge_repos (_lane_branch_proves). The checkout is the one the call acts in, read as _unproved_confirm reads it: the directory in force where the segment runs
     (_nested_segments_in; a script a wrapper hands on runs where its own segment does) and the -C or --repo-dir value. `transcript` is kept for the callers' signature,
     and no tag of the own record is read.
-    Cost: none for a call with no role flag; else, for a lane call, one parse of the call, one origin read and one `symbolic-ref`; no transcript read and no lease read.
+    Cost: none for a call with no role flag; else, for a lane call, one parse of the call, one origin read, one `symbolic-ref` and one read of the child list; no transcript read and no lease read.
     A script a wrapper hands on (`bash -c`, `$(...)`: _nested_segments_in) is judged as a top-level call is; one nested deeper than
     MERGE_NEST_DEPTH that holds a role flag is refused."""
     if "--role" not in stripped:   # the cheap filter: every spelling of the flag holds this text, so no other call is cut or read
@@ -2902,7 +2944,8 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
 # ---- merge --confirm: the checkout it acts in must be a repo the own record names (rule merge-confirm-repo)
 REPO_REASON = (
     "merge-confirm-repo: this session does not prove it may merge in the checkout this command acts in. "
-    "A cloud merge is allowed only from a checkout that proves the session: a lane's own branch (`lane/<slug>` for step <slug>) in a claude-settings checkout, "
+    "A cloud merge is allowed only from a checkout that proves the session: a lane's own branch (`lane/<slug>` for step <slug>) in a checkout of claude-settings, "
+    "or of another listed repo of the owner's where that branch is also the pull request's own head branch, "
     "or a checkout whose origin holds a live hat lease of this session (the lease tool takes it by hand). A tag of the session's record proves nothing. "
     "If this session is a lane: be on its lane branch `lane/<slug>` in the checkout the merge acts in (create it when it does not exist, else switch to it), then retry. "
     "Otherwise: " + LEAVE_THE_MERGE + " "
@@ -2965,10 +3008,11 @@ def _call_checkout(segment: str, where: str):
 
 def repo_proof_hit(stripped: str, cwd: str, transcript: str, session_id: str = "") -> str:
     """Return a short label when a cloud session's `merge --confirm` or `merge --ready` acts in a checkout that proves neither a lane (the lane arm: its branch is
-    one of its step's lane branches, in LANE_MERGE_REPO) nor a lease holder (the lease arm), else ''. A record's tags prove nothing. Fails closed inside the clause,
+    one of its step's lane branches, in a repo of _lane_merge_repos; outside LANE_MERGE_REPO it is also the pull request's own head branch) nor a lease holder (the lease arm), else ''. A record's tags prove nothing. Fails closed inside the clause,
     like role_proof_hit: an unparseable command and an unreadable checkout are each a refusal, because the guard-wide crash path fails open.
     --lane-lint merges no pull request and is not judged. Cost: none for a call that is no merge confirm;
-    else one parse; the lane arm adds one origin read and one `symbolic-ref` (and one small read of the lane role file when the call names no --role), and the lease arm one lease read.
+    else one parse; the lane arm adds the reads of _lane_branch_proves (and one small read of the lane role file when the call names no --role), outside LANE_MERGE_REPO
+    one pull request read (_lane_pr_is_checkout), and the lease arm one lease read.
     `transcript` is kept for the callers' signature.
 
     A local session is not judged here, and the merge tool reads no merge role for it
@@ -3022,13 +3066,13 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
             target = _merge_target_dir(segments, number, cwd, ends, flags.repo_dir)
             from override import remote_session_id
             own_id = remote_session_id()
-            # The lane arm (ruling own-998-b-lane-branch-proof): the target checkout is on one of the lane branches of the lane's step, in LANE_MERGE_REPO. The step is
+            # The lane arm (ruling own-998-b-lane-branch-proof): the target checkout is on one of the lane branches of the lane's step, in a repo of the owner's. The step is
             # the call's own --step when it names the lane role, else the step of this session's lane role file, which the merge tool reads (lane_role_record). A tag proves nothing.
             step = flags.step if flags.role == ROLE_WITH_STEP else ""
             if own_id and not step:
                 module = merge_module()
                 step = ((module.lane_role_record() or {}).get("step") or "") if module is not None else ""
-            if own_id and _lane_branch_proves(step, target):
+            if own_id and _lane_branch_proves(step, target) and _lane_pr_is_checkout(flags.pr, step, target):
                 continue
             # The lease arm: a live lease of any standing hat that this session holds on the origin of the target checkout proves the
             # confirm (ruling 992a). No record is needed, and a set_session_tags call does not void it: a tag proves nothing.
@@ -3041,7 +3085,7 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
 
 
 LANE_READY_REASON = (
-    "merge-role-proof: this session's own record is a claude-settings lane's. A lane marks only its own pull request ready, once, "
+    "merge-role-proof: this session is a claude-settings lane's, by its own record or its checkout. A lane marks only its own pull request ready, once, "
     "through the merge tool: the tool's role flag with its own step, then the pull request number and the ready flag, on a pull request whose head is that step's branch. "
     "A lane makes no other ready mark. " + LEAVE_THE_MERGE + " "
     "(decision session-tiers, a session's role decides which merge acts it may run)"  # glossary-ok: session-tiers is the decision's file name
@@ -3058,7 +3102,7 @@ def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
     and one pull request read when the call names the lane role."""
     if not is_cloud() or "--ready" not in stripped:   # the cheap filter: a call with no ready flag reads no transcript
         return ""
-    for segment, too_deep in _nested_segments(stripped):
+    for segment, too_deep, where in _nested_segments_in(stripped, folder):
         if too_deep:
             called = "--ready" in segment
         else:
@@ -3069,14 +3113,15 @@ def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
                 called = True   # an unreadable merge-tool segment fails closed, as the other clauses do
         if not called:
             continue
-        if _own_record_is_lane(transcript, folder) and (too_deep or not _lane_ready_own_pr(segment)):
+        if _own_record_is_lane(transcript, folder) and (too_deep or not _lane_ready_own_pr(segment, where)):
             return "merge --ready from a lane"
     return ""
 
 
-def _lane_ready_own_pr(segment: str) -> bool:
+def _lane_ready_own_pr(segment: str, where: str) -> bool:
     """True when the merge-tool call in `segment` is a lane's ready mark of its own pull request: the lane role with a step (role_proof_hit proves it by the checkout),
-    the ready flag without --confirm, a pull request number, and a head on that number in LANE_MERGE_REPO that is one of lane_head_refs of the step.
+    the ready flag without --confirm, a pull request number, and a head on that number that is one of lane_head_refs of the step. The number is read in the origin's repo of the
+    checkout the call acts in (`where` is the shell's directory there), which must be one of _lane_merge_repos.
     The read is the merge tool's own Host, so the guard and the tool read a head alike. Any failure is False: an unread pull request is refused."""
     try:
         bare = merge_tool_args(strip_redirections(segment))
@@ -3088,7 +3133,11 @@ def _lane_ready_own_pr(segment: str) -> bool:
         module = merge_module()
         if module is None:
             return False
-        info = module.Host(repo=LANE_MERGE_REPO).pr(int(flags.pr))
+        root = _call_checkout(segment, where)
+        repo = _origin_repo(root) if root and os.path.isdir(root) else ""
+        if repo not in _lane_merge_repos():
+            return False
+        info = module.Host(repo=repo).pr(int(flags.pr))
         return info["branch"] in lane_head_refs(flags.step)
     except Exception:
         return False

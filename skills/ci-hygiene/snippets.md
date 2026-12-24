@@ -55,6 +55,9 @@ jobs:
     outputs:
       slow: ${{ steps.d.outputs.slow }}
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v4.x.x
         with: {fetch-depth: 0, persist-credentials: false}
       - id: d
@@ -73,6 +76,9 @@ jobs:
     needs: detect
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - name: Slow check
         if: ${{ needs.detect.outputs.slow == 'true' }}   # the scope skip sits on the CI step
         run: echo "run the slow check here"
@@ -136,6 +142,35 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
+## Hang stop in a child repo
+
+A child has no `bin/hang-shell`. It runs the copy that GitHub downloads for a claude-settings `uses:` at `@stable`
+(decision `hang-stop`). Put this at the top level of each workflow:
+
+```yaml
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+```
+
+- A Windows job's line starts `python`, not `python3`.
+- A step or job that names its own shell uses the same line, with `bash`, `pwsh` or `powershell` before `{0}`.
+- No job or step sets `timeout-minutes`.
+- GitHub downloads the repo of every `uses:` of a job before its first step, a skipped step's too (measured
+  on an `if:` that came out false, not on a literal `false`: decision `hang-stop`). A job with a `run:` step and no
+  claude-settings `uses:` at `@stable` adds this step:
+
+```yaml
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
+```
+
+- A composite action takes no default. Each of its `run:` steps names the line in its own `shell:`, with `bash` or
+  `pwsh` before `{0}`.
+
+The `ci` probe's `hang-stop` item reads each workflow and each local action that a job uses.
+
 ## 5a. Skip every job on a draft
 
 ```yaml
@@ -152,6 +187,9 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v4.x.x
         with: {persist-credentials: false}
       - uses: actions/setup-node@<full-sha>  # v4.x.x
@@ -167,6 +205,8 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
 ```
+
+Each `run:` step in this file's child templates runs under the line of "Hang stop in a child repo", above.
 
 A skipped `needs` job skips the job that needs it, so `if:` on `shards` stays: a draft skips both.
 The rollup needs `always()`. Without it, GitHub skips the rollup when a needed job fails, and a
@@ -216,6 +256,9 @@ jobs:
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.draft_unqueued == 'false' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - run: echo "queue-deferred - this head runs its full checks in the merge queue"
   all-jobs-passed:
     needs: [scope, static, shards]
@@ -325,17 +368,19 @@ Same-repo action: `uses: $/path` (GitHub changelog 2026-07-30). This repo's `che
 `uses: ./...` call, an action or a workflow. For a reusable workflow call, the replacement is
 unknown; read zizmor's docs for self-repository.
 
-Pins of claude-settings' `ste-lint` and `zizmor` actions follow the session's tools. Check drift with
-the tool that reads the pins. A direct run exits 3 when a pin lags:
+A repo other than claude-settings pins every `swlshiv/claude-settings/actions/<name>` at the literal
+`@stable`. A SHA pin of one is a finding under audit item 8 of `SKILL.md`, unless the repo has a known
+exemption with the owner's grant (decision `compliance-defined`). The repo's `.github/zizmor.yml` allows
+`swlshiv/claude-settings/*: ref-pin`. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor` only (decision `action-pins-follow-sessions`), so it
+reads no `@stable` pin. For a SHA pin that an exemption keeps, check drift with the tool that reads it.
+A direct run exits 3 when that pin lags:
 
 ```sh
 bin/ste-changed origin/main
 ```
 
-Move the pin in a lane of its own (decision `action-pins-follow-sessions`, pins follow the session's
-tools). Ask before moving a zizmor pin: the no-question grant covers ste-lint pins only. Other
-pins keep full-SHA pinning, except the claude-settings actions that audit item 8 of `SKILL.md`
-names, which pin `@stable`. Which bot, if any, bumps them is set per repo.
+A kept SHA pin moves in a lane of its own. Ask before moving a zizmor pin: the no-question grant covers
+ste-lint pins only. Third-party pins keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
 
 This repo's `.github/dependabot.yml` ignores every version update for `github-actions`, so only a
 security fix opens a PR (decision `dependabot-security-only`, Dependabot runs security updates only):
@@ -458,6 +503,9 @@ a step-level skip still starts a runner.
     needs: scope
     runs-on: ubuntu-latest
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
       - name: Shell suite
@@ -497,7 +545,7 @@ needed job fails the rollup unless `scope-skips` names it (step 19).
       - name: Decide whether the push can skip
         id: decide
         if: ${{ github.event_name == 'push' }}
-        uses: swlshiv/claude-settings/actions/push-skip@<full-sha>  # <version>
+        uses: swlshiv/claude-settings/actions/push-skip@stable
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -544,6 +592,9 @@ section 19).
       fail-fast: false  # one red shard does not cancel the others
       matrix: {shard: [1, 2, 3]}  # the only axis: give a second system its own job
     steps:
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {persist-credentials: false}
       - uses: actions/setup-node@<full-sha>  # v4.x.x; this and npm ci are Node's: use your language's setup and install
@@ -596,6 +647,28 @@ checks. One check can hold a third of the time, as in claude-settings, where one
 
 Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
 file, or use a runner that balances by seconds.
+
+A job that takes its proof from the shards (step 15). Each shard writes the tree it tested, and that job
+compares it with its own. With a matrix, the outputs overwrite each other, so name each shard as its own job:
+
+```yaml
+  shard-1:
+    outputs:
+      tree: ${{ steps.tree.outputs.tree }}
+    steps:  # after the checkout
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+  proof:
+    needs: [scope, shard-1]  # list every shard
+    if: ${{ !cancelled() && needs.scope.result == 'success' }}  # a red or skipped shard must not skip this job
+    steps:  # after the checkout
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Run what the shards did not prove
+        # for each shard: its result and its tree. `tests` is the flag that says the shards ran.
+        if: ${{ !(needs.scope.outputs.tests == 'true' && needs.shard-1.result == 'success' && needs.shard-1.outputs.tree == steps.tree.outputs.tree) }}
+        run: npm test
+```
 
 Suites side by side in one job (step 15). Keep the checkout, the setup and the install as normal steps
 above these:
