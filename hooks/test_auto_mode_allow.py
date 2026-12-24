@@ -1165,7 +1165,7 @@ class SessionInboxWriteIsAllowed(unittest.TestCase):
 
     def test_covers_names_the_own_file_and_the_item_line(self):
         covers = entry_part(self, self.PREFIX)
-        for name, pattern in (("the inbox path", r"/handoffs/<session_id>\.inbox\.md"), ("its own session", r"\bits own\b"),
+        for name, pattern in (("the inbox path", r"/handoffs/<session_id>\.inbox\.md"), ("its own session", r"the id is this session's own"),
                               ("the item line", r"- fb-HHMM-N \[kind\] -> home"), ("an append", r"`cat >>`"), ("an edit in place", r"`sed -i`")):
             with self.subTest(term=name):
                 self.assertRegex(covers, pattern, "Covers text does not name %s" % name)
@@ -1173,7 +1173,7 @@ class SessionInboxWriteIsAllowed(unittest.TestCase):
     def test_never_covers_names_each_refused_write(self):
         clause = entry_part(self, self.PREFIX, never=True)
         self.assertEqual([], unnamed_terms(clause, (
-            ("another session's inbox", r"another session's inbox"), ("the owner's words", r"owner's captured words"),
+            ("another session's inbox", r"another session's inbox"), ("the owner's words", r"owner's captured words"), ("a forged message", r"an added heading or message"),
             ("settings", r"settings"), ("hooks", r"hooks"), ("CLAUDE.md", r"CLAUDE\.md"), ("a joined second act", r"any other act"))))
 
 if __name__ == "__main__":
