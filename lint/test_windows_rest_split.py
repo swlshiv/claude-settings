@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pins for the Windows rest split and the Windows full shards on a ready pull request (R62, step ci-linux-windows-once).
 
-checks-windows-rest runs in five parallel jobs, each capped at a provisional 60 minutes, and all-jobs-passed and
+The Windows rest suites run in the parallel jobs of WINDOWS_REST_JOBS, and all-jobs-passed and
 ci-done need every one of them. Since the Nov 24 cut (owner, 21:19 CST Nov 24 2026) the held Windows shards start on a schedule
 and a dispatch only: a ready pull request starts none of them, and its base jobs run the Windows slice. No held shard is dropped,
 and each rest command runs in one job.
@@ -17,7 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_windows_split import (CHECKS, RECORDS_ONLY_CONDITION, SPEC_JOBS, SUITE_CONDITIONED_JOBS, all_jobs, eval_if,  # noqa: E402  the one home of the checks.yml reader
                                 condition_problem, job_if_without_records, spec_conditioned, suite_names)
 from all_jobs_passed_rules import needs_of  # noqa: E402  the one home of the needs reader
-from test_windows_split import CHECKS_JOB, SUITE_FLAG, WINDOWS_GUARD_JOBS, WINDOWS_MERGE_JOBS, eval_with  # noqa: E402  the one home of the merge and rest flags, the shard families and the flag evaluator
+from test_windows_split import CHECKS_JOB, SUITE_FLAG, WINDOWS_GUARD_JOBS, WINDOWS_MERGE_JOBS, WINDOWS_MERGE_PARTS, eval_with  # noqa: E402  the one home of the merge and rest flags, the shard families, the merge part jobs and the flag evaluator
+from test_windows_split import WINDOWS_REST_JOBS  # noqa: E402  the one home of the rest job family
 from test_windows_split import FULL_OFF_READY_PR, GUARD_JOB, GUARD_SLICE, SHARD_CMD, SLICE, WINDOWS_SHARDED_CMDS, key, shard_base  # noqa: E402  the one home of the step keys, the slice commands, the shard bases and the sharded family steps
 from test_windows_split import PUSH_OFF_SHARDS, QUEUE_SHARDS, short_run_off  # noqa: E402  the one home of the daily-only and queue shard lists
 from workflow_steps import job_block  # noqa: E402  the one home of the job parser
@@ -31,6 +32,16 @@ HELD_SHARDS = WINDOWS_GUARD_JOBS[1:] + WINDOWS_MERGE_JOBS[1:]
 # The held shards that start on the daily alone. A queue shard (QUEUE_SHARDS) is held too, and starts like its base job.
 DAILY_ONLY_SHARDS = PUSH_OFF_SHARDS
 SKIP_EVENTS = ("push", "pull_request", "schedule", "workflow_dispatch")
+# The Windows hook suites that take four minutes or more. Each runs in a rest job of its own, apart from the others.
+# copy-of: .github/workflows/checks.yml: which suites are long is a choice the workflow does not state, and the check refuses a name that it lacks
+LONG_WINDOWS_SUITES = (
+    "python lint/test_report_guard.py",
+    "python hooks/test_wrappers.py",
+    "python hooks/test_session_start.py",
+    "python lint/test_verdict.py",
+    "python hooks/test_feedback_inbox.py",
+    "python hooks/test_lease.py",
+)
 # The compile queue's suites that must run on Windows, where the Job Object CPU path is. Each runs in exactly one checks-windows-rest job.
 # A later suite is one more line here. Exact run strings, so a python3 run in the ubuntu checks-hooks job does not count.
 COMPILE_QUEUE_WINDOWS_SUITES = (
@@ -59,11 +70,11 @@ def open_events(name, st):
     (the prose judge and the main-run cases) and its whole-file steps (FULL_OFF_READY_PR), run on a push, a schedule and a dispatch, never on a ready pull request. A pull-request lint step of `checks` runs on a pull request alone: it reads base..HEAD
     through the base ref, which a push has none of. Every other step keeps all four events: a shard job past the first gates its start at
     the job level, which the held-shard case pins."""
-    if name in (GUARD_JOB, "checks-windows-merge", *QUEUE_SHARDS):
+    if name in (GUARD_JOB, "checks-windows-merge", *WINDOWS_MERGE_PARTS, *QUEUE_SHARDS):
         k = key(st)
         if k in (SLICE, GUARD_SLICE):
             return ("pull_request",)
-        if k in (SHARD_CMD[shard_base(name) or name], *WINDOWS_SHARDED_CMDS) or k in FULL_OFF_READY_PR.get(name, ()):
+        if k in (SHARD_CMD.get(shard_base(name) or name), *WINDOWS_SHARDED_CMDS) or k in FULL_OFF_READY_PR.get(name, ()):
             return ("push", "schedule", "workflow_dispatch")
     if name == CHECKS_JOB and st.get("name") in pull_request_lint_steps():
         return ("pull_request",)
@@ -77,10 +88,22 @@ class WindowsRestSplit(unittest.TestCase):
         self.jobs = all_jobs(self.text)
         self.rest = sorted(name for name in self.jobs if name.startswith(REST_PREFIX))
 
-    def test_the_windows_rest_suites_run_in_five_parallel_jobs(self):
-        # Named failure: the rest suites run in fewer than five jobs, so the Stop-hook guard suite (745 s) still shares a job with other suites.
-        self.assertEqual(len(self.rest), 5, f"the Windows rest suites run in {self.rest}, want five parallel jobs")
+    def test_the_windows_rest_jobs_are_exactly_the_listed_ones(self):
+        # Named failure: a listed rest job is not in checks.yml, so its suites still wait in another job, or a rest job is in no list,
+        # so the pins that read the list skip it.
+        missing = sorted(set(WINDOWS_REST_JOBS) - set(self.rest))
+        self.assertEqual(missing, [], f"these listed Windows rest jobs are not in checks.yml: {missing}")
+        unlisted = sorted(set(self.rest) - set(WINDOWS_REST_JOBS))
+        self.assertEqual(unlisted, [], f"these Windows rest jobs are not in WINDOWS_REST_FLAGS: {unlisted}")
 
+    # Named failure: two suites of four minutes or more share one job, so the merge queue waits for their sum.
+    def test_the_long_windows_hook_suites_run_in_different_jobs(self):
+        held = {name: [st["run"] for st in self.jobs[name]["steps"] if st.get("run") in LONG_WINDOWS_SUITES] for name in self.rest}
+        absent = [cmd for cmd in LONG_WINDOWS_SUITES if not any(cmd in runs for runs in held.values())]
+        self.assertEqual(absent, [], f"these long suites run in no Windows rest job: {absent}")
+        for name, runs in held.items():
+            with self.subTest(job=name):
+                self.assertLessEqual(len(runs), 1, f"{name} holds more than one long suite: {runs}")
 
     def test_each_rest_command_runs_in_one_windows_rest_job(self):
         runs = [st["run"] for name in self.rest for st in self.jobs[name]["steps"] if "run" in st]

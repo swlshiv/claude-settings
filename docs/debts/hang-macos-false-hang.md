@@ -10,4 +10,4 @@
 
 Fix: none built; the time it takes to fix is not sized yet.
 
-Seen: 2026-12-23 x2
+Seen: 2026-12-23 x2 (commit `69e2ed2519a`; one false HANG is on record, and a debt with no Seen line counts as 1, `raised_debt` in `lint/check_record_slugs.py`)

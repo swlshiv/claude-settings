@@ -1651,19 +1651,18 @@ class ShallowDeepen(unittest.TestCase):
                 kind, msg = undo_outcome(self.failed_deepen_clone(how))
                 self.assertEqual(kind, "Unread", "a failed deepen is not refused as Unread; the read is %s: %s" % (kind, msg))
 
-    def test_the_reason_flag_does_not_lift_a_shallow_clone_it_could_not_deepen(self):
+    def test_an_unreadable_history_refuses_as_unread(self):
         import merge
-        for how in ("remote_gone", "no_remote"):
+        for how, repo, base in (("remote_gone", self.failed_deepen_clone("remote_gone"), "origin/main"),
+                                ("no_remote", self.failed_deepen_clone("no_remote"), "origin/main"),
+                                ("whole clone, missing base", landed_pr_repo(revert=True), "origin/nope")):
             with self.subTest(how=how):
-                sh = self.failed_deepen_clone(how)
                 try:
-                    lifted = merge.undo_check(sh, "origin/main", unknown_ok="octopus read it")
-                except merge.Unread:
-                    continue
-                self.fail("the reason flag lifted a shallow clone it could not deepen (undo_check returned %r); it must refuse as Unread" % (lifted,))
-        r = landed_pr_repo(revert=True)  # control: the flag still lifts an unknown that is not a shallow clone
-        lifted = merge.undo_check(r.dir, "origin/nope", unknown_ok="control reason")
-        self.assertEqual(lifted, "control reason", "control: the reason flag does not lift a whole clone's unknown; it returned %r" % (lifted,))
+                    merge.undo_check(getattr(repo, "dir", repo), base)
+                except merge.Stop as e:
+                    self.assertIsInstance(e, merge.Unread, "not refused as Unread, so a flag may lift it: %s: %s" % (type(e).__name__, e))
+                else:
+                    self.fail("an unreadable history was not refused")
 
     def test_control_full_clone_reads_both_fixtures(self):
         for revert, want in ((True, "Dropped"), (False, "clean")):
@@ -2940,12 +2939,12 @@ class DropsLinesHint(unittest.TestCase):
         self.assertGreater(fault.hits, before, "the faulted read never ran on the merge leg")
         self.assertIn("app.txt", str(cm.exception))
 
-    def test_the_unknown_override_does_not_excuse_a_finding_when_the_hint_read_fails(self):
-        """--undo-check-unknown-ok is the way out of an unreadable history. It never excuses a finding."""
+    def test_a_failed_hint_read_still_refuses_the_finding(self):
+        """The hint read fails, and the finding still stops the merge leg."""
         import merge
         fault = self.misplaced_repo_with_a_failing_hint_read()
         with fault.armed(), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(merge.Stop) as cm:
-            merge.undo_check(self.r.dir, "origin/main", unknown_ok="the owner accepts an unreadable history")
+            merge.undo_check(self.r.dir, "origin/main")
         self.assertGreater(fault.hits, 0, "the faulted read never ran")
         self.assertIn("app.txt", str(cm.exception))
 

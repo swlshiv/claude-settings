@@ -81,9 +81,10 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 
 
 # THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; the numbers 4 and 8, owner 23:48 CST Dec 9 2026;
-# decision machine-load-brake). The one home of the CPU limits and of what each caller does when the CPU is over them. Busy is the row
+# cloud 4.0, owner 15:50 CST Dec 23 2026; decision machine-load-brake). The one home of the CPU limits and of what each caller does
+# when the CPU is over them. Busy is the row
 # `load-per-cpu-<platform>` of hooks/limits.json and Full is the row `load-per-cpu-full-<platform>`; a platform with no row judges no
-# CPU. The reading is the 5-minute load average per CPU on darwin (the 1-minute value is a burst, not a load) and the busy share of CPU
+# CPU. The reading is the 5-minute load average per CPU on darwin and in cloud (the 1-minute value is a burst, not a load) and the busy share of CPU
 # time, 0 to 1, on win32; the row check in hooks/limits.py enforces the win32 unit, and `_cpu_row` still returns None for a win32
 # value above 1 as a backstop. Over is at or above the limit. A
 # caller names itself, and the table holds its word for an over CPU: the callers act on that word and keep no copy of the limits.
@@ -92,7 +93,7 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 CPU_LIMIT_BASE = "load-per-cpu"
 CPU_FULL_LIMIT_BASE = "load-per-cpu-full"
 CPU_DEFAULT_ACTION = "wait"
-CPU_ACTIONS = {"agent": "refuse", "heavy-shell": "refuse", "combine": "merge alone", "session-start": "none", "ready-rows": "ci"}
+CPU_ACTIONS = {"agent": "refuse", "heavy-shell": "refuse", "combine": "merge alone", "session-start": "none", "ready-rows": "ci", "queued-test": "ci"}
 CPU_NO_ACTION = "none"
 CPU_PUSH_OFFER = "Push and let GitHub CI run it, or wait."   # the line a wait or a refusal on the CPU gives for a run the web CI can do (owner, 17:05 CST Dec 10 2026)
 CPU_TURBO_OFFER = "To raise the limit, type `brake turbo 8h`."
@@ -819,7 +820,7 @@ def load_full(reading, disk_only=False) -> list:
 # never refused (cpu_heavy_hit), so the load can always be brought down. `compile-queue run` waits for the CPU itself, with no time limit unless the caller passes `--wait` or sets `COMPILE_QUEUE_WAIT_S`, and then runs the
 # command, so it is the remedy (a lint or an idle sim hold runs at once: `needs_no_slot`). A foreground call ends at the tool's own limit, so the reason says to start the queued run in the background. The load is read only for a heavy command: any other call reads nothing.
 LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push and let GitHub CI run it%s, or wait for the load to drop, then retry. Or run it through "
-                         "`compile-queue run -- <command>`, which waits for the CPU to fall for as long as it needs and then runs it (a lint, or a sim hold with no build or test after `--`, runs at once); a foreground call ends at the tool's own limit, so a run that may wait long belongs in the background (run_in_background). "
+                         "`compile-queue run -- <command>`, which waits for the CPU to fall for as long as it needs and then runs it (a lint, or a sim hold with no build or test after `--`, runs at once, and a whole test-file run that the draft pull request's run takes is refused there instead: commit and push); a foreground call ends at the tool's own limit, so a run that may wait long belongs in the background (run_in_background). "
                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 
@@ -834,7 +835,8 @@ LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). 
 # THE REQUIRED COMPILE QUEUE (decision machine-load-brake, "The compile queue is required, and its wait has no cap"). Where the queue
 # is on, a build or test shell is refused at any load, and no load is read for it.
 LOAD_QUEUE_REQUIRED_REASON = ("this command builds or runs tests (%s), and on this machine such a run goes through the compile queue. Run it as "
-                              "`compile-queue run -- <command>`, which waits for its turn with no time limit and then runs it; start it in the "
+                              "`compile-queue run -- <command>`, which waits for its turn with no time limit and then runs it (one whole test file on a busy "
+                              "machine may be refused instead, with the line that says what to do); start it in the "
                               "background (run_in_background), as a foreground call ends at the tool's own limit. A simulator test runs "
                               "through `sim-test`. (decision machine-load-brake, the compile queue is required)")
 

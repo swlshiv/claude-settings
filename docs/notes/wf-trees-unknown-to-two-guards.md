@@ -1,0 +1,1 @@
+- wf-trees-unknown-to-two-guards: `in_agent_worktree` in `hooks/stall_watch.py` and the home lookup in `hooks/guard_checkout.py` build only the folder name `agent-<agent_id>`, so neither knows a workflow agent's `wf_<run>-<n>` folder. Seen: 2026-12-23 x1

@@ -3735,80 +3735,42 @@ def case_ruled_store_scope_keeps_a_public_ruling_in_a_public_repo():
           SCOPE_PUBLIC_ID in listed, str(listed))
 
 
-class _BrokenPipeGit:
-    """A git child that dies before its stdin is read: the write raises BrokenPipeError, and stderr holds the text."""
-
-    def __init__(self, stderr):
-        self.stdin = self
-        self.stdout = io.BytesIO(b"")
-        self.stderr = io.BytesIO(stderr)
-        self.returncode = 128
-
-    def write(self, data):
-        raise BrokenPipeError(32, "Broken pipe")
-
-    def flush(self):
-        pass
-
-    def close(self):
-        pass
-
-    def poll(self):
-        return self.returncode
-
-    def wait(self, timeout=None):
-        return self.returncode
-
-    def communicate(self, data=None, timeout=None):
-        return b"", self.stderr.read()
-
-
-def _unknown_after_broken_pipe(name, stderr):
-    """The unknown lines of past_rulings for a folder with a .git entry, where git's stdin write raises a broken pipe."""
-    import subprocess
-    from unittest import mock
-    import ruled_store  # the one home of the step folder read, which the question form's step reader calls through
+def _unknown_at_a_broken_git_entry(name, entry):
+    """The unknown lines of past_rulings for a folder whose `.git` entry is a file holding `entry`, which real git
+    refuses to read."""
     import question_form  # the one form check (hooks/question_form.py)
     folder = os.path.join(RUN_FOLDER, name)
     os.makedirs(folder, exist_ok=True)
-    open(os.path.join(folder, ".git"), "w", encoding="utf-8").close()
-    real = ruled_store._nowindow.Popen
-
-    def popen(argv, *args, **kwargs):
-        # The fake stands for the step reader's git alone, the one start that writes its request down a pipe.
-        if list(argv)[-2:] == ["cat-file", "--batch"] and kwargs.get("stdin") == subprocess.PIPE:
-            return _BrokenPipeGit(stderr)
-        return real(argv, *args, **kwargs)
-
-    with mock.patch.object(ruled_store._nowindow, "Popen", side_effect=popen):
-        _candidates, unknown = question_form.past_rulings(tcj.APPS_GOAL, folder)
+    with open(os.path.join(folder, ".git"), "w", encoding="utf-8") as handle:
+        handle.write(entry)
+    _candidates, unknown = question_form.past_rulings(tcj.APPS_GOAL, folder)
     return unknown
 
 
 def case_roadmap_broken_pipe_not_a_repo_is_absent():
     import question_form  # the one form check (hooks/question_form.py)
     fn = getattr(question_form, "past_rulings", None)
-    check("roadmap broken pipe: question_form.past_rulings exists", callable(fn), "missing function")
+    check("roadmap broken git entry: question_form.past_rulings exists", callable(fn), "missing function")
     if not callable(fn):
         return
-    unknown = _unknown_after_broken_pipe(
-        "roadmap-not-a-repo", b"fatal: not a git repository (or any of the parent directories): .git\n")
-    check("roadmap broken pipe: a .git entry that is no repository reads the roadmap as absent, not unreadable",
+    unknown = _unknown_at_a_broken_git_entry(  # git: "fatal: not a git repository: <dir>"
+        "roadmap-not-a-repo", "gitdir: %s\n" % os.path.join(RUN_FOLDER, "no-such-git-dir"))
+    check("roadmap broken git entry: a .git entry that is no repository reads the roadmap as absent, not unreadable",
           "roadmap step notes (absent)" in unknown
           and not any("roadmap step notes (unreadable" in line for line in unknown), str(unknown)[:300])
-    check("roadmap broken pipe: the absent roadmap does not refuse the question",
+    check("roadmap broken git entry: the absent roadmap does not refuse the question",
           not question_form.unreadable_sources(unknown), str(question_form.unreadable_sources(unknown))[:300])
 
 
 def case_roadmap_broken_pipe_other_stderr_stays_unreadable():
     import question_form  # the one form check (hooks/question_form.py)
     fn = getattr(question_form, "past_rulings", None)
-    check("roadmap broken pipe: question_form.past_rulings exists", callable(fn), "missing function")
+    check("roadmap broken git entry: question_form.past_rulings exists", callable(fn), "missing function")
     if not callable(fn):
         return
-    unknown = _unknown_after_broken_pipe("roadmap-other-stderr", b"fatal: unable to read tree deadbeef\n")
+    unknown = _unknown_at_a_broken_git_entry("roadmap-other-stderr", "")  # git: "fatal: invalid gitfile format"
     roadmap = [line for line in unknown if "roadmap step notes" in line]
-    check("roadmap broken pipe: other stderr text stays unreadable, so the question refuses",
+    check("roadmap broken git entry: other stderr text stays unreadable, so the question refuses",
           len(roadmap) == 1 and "unreadable" in roadmap[0] and "absent" not in roadmap[0], str(unknown)[:300])
 
 

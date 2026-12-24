@@ -68,7 +68,7 @@ The session stall watch reports and never stops; a stop on a hang in CI and lane
   `test_cost_one_thread_and_one_append_per_beat` (one thread, one append per line) and
   `test_the_beat_interval_defaults_to_120_seconds` (the 120 s wait when the variable is unset, empty, not a number or not positive). Limit: the thread beats while the main thread waits, so a
   merge run hung in a `gh` or `git` call shows life and draws no STALL. Those calls have no timeout in a real run
-  (`SH_TIMEOUT` is set only by the guard's preview reads), so nothing bounds it (note `merge-beat-masks-hung-call`;
+  (`merge/merge.py` `sh` sets no time limit outside a hook unless its caller passes `hang`), so nothing bounds it (note `merge-beat-masks-hung-call`;
   how often it happens is unmeasured). The merge tool's own 60 s scan line goes to stdout, the beat to
   the beat file, so a redirect of stdout hides only the first. The merge
   tool also prints `merge: waiting on ...` while it waits on checks, and while GitHub still shows the head before
@@ -175,9 +175,10 @@ never reported (the watcher counts CPU as life). A builtin spin in the job's she
 watcher only: in a hook-wrapped job `tree_cpu` (home `hooks/_nowindow.py`) counts the job subshell, so Stop does not list it. Limit: a job
 dropped as busy at its crossing Stop has used up its one listing, so a job busy and then hung is never listed by
 Stop (the watcher still catches a hook-wrapped one). Limit (partial fix): one 1.5 s sample at whole-second `ps` resolution
-reliably spares only CPU-bound jobs; a job at about 25% CPU can still be listed as quiet. Time bound: one
-deadline of 6 s (`BUSY_BUDGET`) covers `lsof`, both `ps` reads and the wait. Each call's timeout is the time left.
-Past the deadline the check returns none, and every job is listed as before. The Stop entry sets no `timeout`, so the app cuts it only at its command-hook limit (`hooks/limits.json`, row `command-hook-timeout`), far above that 6 s deadline. Cost: no process
+reliably spares only CPU-bound jobs; a job at about 25% CPU can still be listed as quiet. No total time
+(decision `hang-stop`): `lsof` stops on silence (`hooks/limits.json`, row `hook-read-silence-seconds`). Each `ps` call keeps
+`TOOL_TIMEOUT` (5 s), because the hang stop itself reads `ps`, and the first `ps` with no answer ends the check.
+A check that ends early returns none, and every job is listed as before. The Stop entry sets no `timeout`, so the app cuts it only at its command-hook limit (`hooks/limits.json`, row `command-hook-timeout`). Cost: no process
 that lives on, no file, no timer. A quiet shell job whose output file a process holds costs at most one `lsof`,
 two `ps` reads and a 1.5 s wait at that Stop. The `ps` reads run only when a process holds the file. A Stop that lists no shell job costs none.
 

@@ -16,8 +16,8 @@ Coordinator-reported, from its own tool results on 2026-11-01. Not measured in t
   "allowed only for a session that may reach its owner's other sessions". The answer by
   `SendMessage` to the bridge address got HTTP 401. Decision `auto-mode-owner-acts` records the
   same error code from another lane.
-- Rule `trust-card-in-build` (guard rule that refuses the owner-card calls in a `cs-build:`
-  session) exists because of one incident: the coordinator took the trust card on 2026-10-30,
+- Rule `trust-card-in-build` (guard rule that refuses the owner-card calls, in every session since
+  Dec 23, 2026) exists because of one incident: the coordinator took the trust card on 2026-10-30,
   16:19-17:06 CDT, and every message into that session was blocked (decision `session-tiers`).
 - Decision `auto-mode-owner-acts` (which acts auto mode allows with no ask), Notes: that refusal
   is the server, not the auto-mode classifier. No allow entry lifts it.
@@ -56,7 +56,7 @@ read source for it.
 | Setting | Lifts the refusal? | Security cost | Mark |
 |---|---|---|---|
 | Take the card in every session | Unknown: the docs say a cloud session cannot answer another machine, with no trust condition | Each session is limited to trusted devices for good. If the hypothesis above holds, no other session can message it, which breaks the coordinator, lanes and batch runner. | cost read; message break unknown |
-| Take the card in one untagged bridge session | Unknown, as above | The same cost, kept to one session. This is the steer of `trust-card-in-build` today. | steer: read, decision `session-tiers`. Effect: unknown |
+| Take the card in one untagged bridge session | Unknown, as above | The same cost, kept to one session. `trust-card-in-build` refuses it since Dec 23, 2026, unless the owner overrides. | refusal: read, decision `session-tiers`. Effect: unknown |
 | Account or org setting to trust every session | No such setting is documented | | unknown |
 | A setting that lets messages pass with no trust | None documented. `crossSessionInbound` (accept, hold, refuse), `isolatePeerMachines` and `dialogExpiry` do not name trust. | | read: docs, settings-reference |
 | Turn off "Require trusted devices" | Unknown: the docs tie that setting to view and steer, not to this server refusal | Any signed-in browser or phone could steer Remote Control sessions | cost read; effect unknown |
@@ -138,7 +138,7 @@ Meanwhile: the session waits on this question for the build. Nothing else depend
   into the session.
 - Based on (read): rule `trust-card-in-build` and its incident.
 - Based on (unknown): how trust blocked the messages; the record says it did.
-- Departs from: main, the card is refused in `cs-build:` sessions — keeps that refusal, or lifts it.
+- Departs from: main, the card is refused in every session — keeps that refusal, or lifts it.
 
 | Option | Gain | Lose |
 |---|---|---|

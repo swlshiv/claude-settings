@@ -261,7 +261,7 @@ class CloudAllow(unittest.TestCase):
 # `* --review-record *` rule also matches a command with --confirm in it. merge.py refuses those combinations at parse time, so no
 # merge runs; the checks below count the merging acts that run a merge, not those refusals.
 REPO_MERGE_SHIMS = ("~/.claude/bin/merge", "bin/merge")
-MERGING_ACTS = ("--confirm", "--express", "--ready", "--unlock", "--draft-idle")
+MERGING_ACTS = ("--confirm", "--ready", "--unlock", "--draft-idle")
 
 def rule_command(rule):
     """-> the command word of a `Bash(...)` rule, up to its first space or colon: `~/.claude/bin/merge` for
@@ -395,7 +395,7 @@ class RepoMergeRules(unittest.TestCase):
 
     def test_a_merging_act_rule_is_flagged_on_the_act(self):
         for rule, act in (("Bash(bin/merge --confirm *)", "--confirm"), ("Bash(~/.claude/bin/merge * --confirm *)", "--confirm"),
-                          ("Bash(~/.claude/bin/merge --express *)", "--express"), ("Bash(~/.claude/bin/merge --ready *)", "--ready"),
+                          ("Bash(~/.claude/bin/merge --ready *)", "--ready"),
                           ("Bash(~/.claude/bin/merge --unlock)", "--unlock"), ("Bash(~/.claude/bin/merge --draft-idle *)", "--draft-idle")):
             with self.subTest(rule=rule):
                 self.assertEqual(merge_rule_fault(rule, ()), f"admits the merging act {act}")  # () : the act is named before the read-only set is read

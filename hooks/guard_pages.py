@@ -10,7 +10,6 @@ import importlib
 import json
 import os
 import sys
-import time
 
 import guard_core
 from guard_core import HOOKS_HOME as _HERE, cap_safe, record, refuse
@@ -234,10 +233,8 @@ def page_stale_hit(tool_input, cwd):
 # whose data carries `designs` or an option `design` runs skills/waiting-page/check_designs.mjs against the page
 # file the last allowed publish stamped (stale_pages.PUBLISHED). The checker runs the page's own code, so the
 # sentence a miss quotes is the page's. A miss denies. Unknown (no node, no stamp, the file gone, the checker
-# unable to render, a run past its cap) allows and logs one `noted` line. A write with no picture starts no node.
-# One deadline for every pictured item of one call, under the guard hook's timeout (row `command-hook-timeout`). A run never outlasts what is left of it.
-PAGE_ITEM_DESIGN_BATCH_SECONDS = 45
-_design_deadline = [None]  # time.monotonic() of the deadline of the call being judged; read by _run_check_designs
+# unable to render, a run stopped on silence) allows and logs one `noted` line. A write with no picture starts no node.
+# No total bounds the pictured items of one call (decision hang-stop). The first run stopped on silence ends the batch.
 PAGE_ITEM_DESIGN_FIX = " (decision page-item-design, a waiting item's design picture is checked when the item is written). Republish the design (the waiting-page skill, \"Add a design\"), then write the item again."
 
 
@@ -253,15 +250,12 @@ def _page_check_module():
 
 def _run_check_designs(page_file, item):
     """(code, text) from the checker on `item` (a dict) against `page_file`: code 0 pass, 1 miss with the page's
-    sentence as text, 3 unknown with the reason as text. The seam of the guard; skills/waiting-page/page_check.py
-    is the one home that starts node, and this call only sets the cap from the call's deadline."""
+    sentence as text, 3 unknown with the reason as text, page_check.CHECK_HUNG unknown because the run was stopped on
+    silence. The seam of the guard; skills/waiting-page/page_check.py is the one home that starts node."""
     page_check = _page_check_module()
     if page_check is None:
         return 3, "page_check.py not found"
-    cap = page_check.CHECK_DESIGNS_CAP
-    if _design_deadline[0] is not None:
-        cap = max(1.0, min(cap, _design_deadline[0] - time.monotonic()))
-    return page_check.run_check_designs(page_file, item, cap)
+    return page_check.run_check_designs(page_file, item)
 
 
 # ------------------------------------------------------------------ a design names its file, in a mockup home
@@ -294,8 +288,8 @@ def page_design_hit(writes, tool_input, cwd):
     """(reason, matched) for the first write in `writes` whose picture the page would refuse, else None. A write
     with no picture leaves before the record is read. A set is judged whole. An update is judged only when it
     carries both `options` and `designs`: the checker needs the other half, which the write does not hold, so a
-    partial update is allowed with one noted line. The pictured items of one call share one deadline. Fails open
-    on any unread state."""
+    partial update is allowed with one noted line. A run stopped on silence ends the batch. Fails open on any unread
+    state."""
     question_form = _question_form_module()
     pictured = []
     for op, doc_id, data in question_form.design_writes(writes):
@@ -330,27 +324,19 @@ def page_design_hit(writes, tool_input, cwd):
         record(DATA_TOOL, "noted", "page-item-design", "unknown: page_check.py not found")
         return None
 
-    def run_one(entry):
-        doc_id, data = entry
+    for index, (doc_id, data) in enumerate(pictured):
         try:
-            return _run_check_designs(page_file, dict(data, id=doc_id or data.get("id") or "item"))
+            code, text = _run_check_designs(page_file, dict(data, id=doc_id or data.get("id") or "item"))
         except Exception as err:
-            return 3, type(err).__name__ + ": " + str(err)
-
-    _design_deadline[0] = time.monotonic() + PAGE_ITEM_DESIGN_BATCH_SECONDS
-    try:
-        results, left = page_check.run_within_budget(pictured, PAGE_ITEM_DESIGN_BATCH_SECONDS, run_one, stop_on_miss=True)
-    finally:
-        _design_deadline[0] = None
-    for (doc_id, data), code, text in results:
+            code, text = 3, type(err).__name__ + ": " + str(err)
         if code == 1:
             return text + PAGE_ITEM_DESIGN_FIX, "item " + str(doc_id or data.get("id") or "?")
+        if code == page_check.CHECK_HUNG:
+            record(DATA_TOOL, "noted", "page-item-design",
+                   "unknown: %s, %d item(s) after it not checked" % (cap_safe(text, 100), len(pictured) - index - 1))
+            break
         if code != 0:
             record(DATA_TOOL, "noted", "page-item-design", "unknown: " + cap_safe(text, 100))
-    if left:
-        record(DATA_TOOL, "noted", "page-item-design",
-               "unknown: the %d s budget of this call is spent, %d item(s) not checked"
-               % (PAGE_ITEM_DESIGN_BATCH_SECONDS, left))
     return None
 
 
