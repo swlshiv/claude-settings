@@ -218,7 +218,7 @@ Each fact has one reader: the brief line gives the step and Topic, and `source_u
 judged on the text its lane reads, so no copy can disagree with it.
 
 `bin/lane-start` passes its checkout to the guard on every call (`bin/lane-start` `main`). Without `--transcript`, the guard runs no
-lane-step-dup rule. The helper exits 2 on a `--repo` that gives no GitHub owner and name.
+lane-step-dup rule. The helper exits 2 on a `--repo` that is not exactly `owner/name`, with no `.git` ending.
 
 A start's tags stay in its transcript. No lane-start rule reads them.
 
