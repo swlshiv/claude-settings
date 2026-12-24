@@ -68,6 +68,11 @@ passes, and `none and swordfish` does not. `PWD=<path>`, a no-reply address and 
 too. So does a `key` that ends one of nine everyday words (monkey, hotkey, turkey, turnkey, donkey, whiskey, jockey,
 hockey, lackey), when the word starts at a non-letter or the string start: `turnkey=` passes, `superturnkey=` refuses.
 
+Cost: one list call per page of each collection, one python process, one read of the transcript from its end, 7 git
+starts for the check (one the fetch), 3 more for `--from-session` (and up to 2 `git show` to read the registry on the
+record branch), 3 to find an uncommitted copy (3 more on a run that writes nothing), and up to 6 more with one commit when there is
+one. No timer, no watcher.
+
 ### A fetched folder
 
 `--check`, `--all`, `--merge` and an export with no transcript read a folder, not the transcript. Use
@@ -76,11 +81,6 @@ Follow `next_cursor` until it is empty. A list call that errors, or that ends wi
 pending, stops the run: touch no `.complete` file and run no export. A missed cursor page leaves its docs
 stale in the copy. After the last page of a collection, touch `.complete` in its folder. An empty collection
 is an empty folder with that marker. Make the folder by hand if the tool wrote none.
-
-Cost: one list call per page of each collection, one python process, one read of the transcript from its end, 7 git
-starts for the check (one the fetch), 3 more for `--from-session` (and up to 2 `git show` to read the registry on the
-record branch), 3 to find an uncommitted copy (3 more on a run that writes nothing), and up to 6 more with one commit when there is
-one. No timer, no watcher.
 
 ## Register and cite an artifact
 

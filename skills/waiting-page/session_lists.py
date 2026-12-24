@@ -5,13 +5,13 @@
 It reads this session's transcript from the end, until it holds a call with no `cursor` for each collection, and takes
 for each the chain that call starts: each later call that passes the last nextCursor, to an empty one. A chain that does
 not end, a `count` that differs from the documents read, a document that came back `tooLarge`, a list run with
-`asLevel` or a filter, and a list of a page that is not the registered one each raise NoSet, as does a list that only a
-subagent's transcript holds.
+`asLevel` or a filter, and a list of a page that is not the registered one each raise NoSet, as does a list that only an
+agent's transcript holds.
 
 Only a tool_result of a `db_list` call is read, and only the block after its summary holds documents, so a document
 whose text looks like a result stays data.
 
-Cost: one read of the transcript from its end, one read of each saved list file, and of each subagent transcript only
+Cost: one read of the transcript from its end, one read of each saved list file, and of each agent transcript only
 when a collection is missing. It starts no process; layout.py starts up to two `git show` for a checkout with no extras
 file. It writes nothing.
 """
@@ -27,7 +27,6 @@ for _root in (os.path.join(HERE, "..", ".."), os.path.join(os.path.expanduser("~
     for _name in ("hooks", "lint"):
         sys.path.append(os.path.join(_root, _name))
 
-SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
 LIST_VERB = "list"
 # A list input key outside these may filter the page it returns, and `count` would not show it.
 LIST_KEYS = frozenset(("slug", "collection", "limit", "cursor", "as_file", "asLevel"))
@@ -52,7 +51,8 @@ class ListSet:
 
 def transcript_path():
     """This session's transcript (the copy with the latest record), "" when none can be read."""
-    session = os.environ.get(SESSION_ENV)
+    from proc_env import TAG_NAME  # the one home of the name of the variable that holds the session id
+    session = os.environ.get(TAG_NAME)
     if not session:
         return ""
     from swlshiv_precompaction import find_transcript
@@ -106,7 +106,7 @@ def _list_calls(path, collections):
 
 
 def _agent_listed(path):
-    """True when a subagent transcript of the session at `path` holds a db_list call."""
+    """True when an agent transcript of the session at `path` holds a db_list call."""
     folder = os.path.join(glob.escape(os.path.splitext(path)[0]), "subagents")
     for name in glob.glob(os.path.join(folder, "**", "*.jsonl"), recursive=True):
         with open(name, "rb") as handle:

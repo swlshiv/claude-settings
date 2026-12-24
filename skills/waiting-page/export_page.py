@@ -11,7 +11,7 @@ Export, the writer's step at each wake and before each republish:
 The docs are those of the newest whole set of `db_list` results in this session's transcript (session_lists.py), so no
 session picks or types a record. One `unknown` or `refused` line, with nothing written, when a collection has no list,
 a chain did not end, a count differs, a doc is `tooLarge`, a list is of another page or ran with `asLevel` or a filter,
-only a subagent listed, --account is not the label of the listed page's link, or the set's first list is older than the
+only an agent listed, --account is not the label of the listed page's link, or the set's first list is older than the
 last commit on the copy folder and that commit did not use this set. The commit names its set in a `Page-set:` line.
 With no --account it prints the label of the listed page's link.
 
