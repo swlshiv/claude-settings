@@ -1537,7 +1537,7 @@ CHILD_ROWS = [
         "classify": "fail_line", "argv": ["python3", "{suite}"], "install": None, "lockfile": None,
         "select": ["node", "tools/tests-for.mjs", "{path}"]}),
     ("home", "addon", "addon/homeapp-push/app/push.py", "addon/homeapp-push/tests/test_push.py", HOME_ADDON_PINS),
-    ("home", "addon", "addon/adlist-publish/run.sh", "addon/adlist-publish/tests/test_run_sh.py", HOME_ADDON_PINS),
+    ("home", "addon", "addon/homeapp-push/app/main.py", "addon/adlist-publish/tests/test_run_sh.py", HOME_ADDON_PINS),
     ("ios_adblock", "node", "chrome/slice.mjs", "chrome/test/slice.test.mjs", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
@@ -1753,6 +1753,24 @@ class ChildProfileTests(unittest.TestCase):
                     open(os.path.join(root, os.path.dirname(suite), "requirements.txt"), "w").close()
                 code, output, _ = mutate_shared.run_in_group(mutate_shared.suite_command(profile, suite, None), root)
                 self.assertEqual((code, output.strip()), (0, want), "the add-on command did not run the suite")
+
+    def test_home_addon_code_takes_only_files_the_mutant_maker_reads(self):
+        profile = child_profile("home", "addon")
+        paths = ["addon/%s/%s" % (folder, name) for folder in ("homeapp-push", "adlist-publish")
+                 for name in ("run.sh", "app/main.py", "app/run.sh", "Dockerfile", "config.yaml")]
+        code = [path for path in paths if child_is_product(profile, "home addon", path)]
+        self.assertTrue(code, "home addon code takes none of the sample paths")
+        for path in code:
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as root:
+                if path.endswith(".py"):
+                    continue  # ast_mutants reads it; any other file goes to the JS engine, as in replay_pr
+                scratch = os.path.join(root, os.path.basename(path))
+                with open(scratch, "w", encoding="utf-8") as handle:
+                    handle.write("x=1\n")
+                try:
+                    mutate_shared.js_mutants(scratch)
+                except ValueError as error:
+                    self.fail("home addon code takes %s, which the mutant maker cannot read: %s" % (path, error))
 
     def test_ios_adblock_tests_name_the_suites_that_run_alone(self):
         for part in ("node", "shell"):
