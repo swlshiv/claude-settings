@@ -7377,6 +7377,8 @@ class UICopyLintTests(unittest.TestCase):
                            ("fatalError", 'fatalError("In order to save.")'),
                            ("Logger().error", 'Logger().error("In order to save.")'),
                            ("Log.error", 'Log.error("In order to save.")'),
+                           ("Logger with a nested call in its arguments",
+                            'Logger(subsystem: "x", category: String(describing: Self.self)).error("In order to save.")'),
                            ("assertionFailure", 'assertionFailure("In order to save.")'),
                            ("translator comment", 'NSLocalizedString("Save", comment: "Shown in order to save")'),
                            ("placeholder", 'Text("In order \\(x) to save.")')):
@@ -7425,6 +7427,15 @@ class UICopyLintTests(unittest.TestCase):
     def test_astro_front_matter_template_literal_holding_a_rule_line_is_code(self):
         text = "---\nconst a = `\n---\nin order to go\n`;\n---\n<p>In order to go.</p>\n"
         self.assertEqual(self.at("a.astro", text), [("STE011", 7)])
+        # A regex literal opens no comment and no template literal, so the front matter still closes at its --- line.
+        for name, code in (("comment opener in a regex literal", r"const a = /\/*$/;"),
+                           ("backtick in a regex literal", "const a = /`/g;")):
+            with self.subTest(name):
+                try:
+                    found = self.at("a.astro", "---\n%s\n---\n<p>In order to go.</p>\n" % code)
+                except ValueError as error:  # ste-lint exits 2 on this
+                    self.fail("the file is reported unread: %s" % error)
+                self.assertEqual(found, [("STE011", 4)])
 
     def test_90_generic_and_comparison_are_not_jsx(self):
         text = ("function f<T>(a: Array<T>) { return a.length < 3 && b > 1; }\n"
