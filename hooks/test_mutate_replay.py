@@ -1442,10 +1442,12 @@ class BanchiSelftestTests(unittest.TestCase):
 # cannot run green on clean source; the profile's comment gives each reason.
 SELFTEST_PY = "scripts/holdings-selftest.py"
 SELFTEST_SH = "scripts/janitor-selftest.sh"
+# Needs PIL and zxing-cpp in the runner's python3, which banchi's draft job installs there.
+SELFTEST_GITHOOKS = "scripts/githooks-selftest.sh"
 # Files that look close to a suite and are none: another file loads each, or it is a module.
 NOT_SELFTESTS = ["scripts/docs_audit/selftest.py", "scripts/docs_audit/selftest_records.py", "scripts/status.py",
                  "scripts/githooks/pre-commit"]
-LEFT_OUT = ["scripts/map-check-selftest.py", "scripts/githooks-selftest.sh", "scripts/worktree-provision-selftest.sh"]
+LEFT_OUT = ["scripts/map-check-selftest.py", "scripts/worktree-provision-selftest.sh"]
 SELFTEST_BODIES = {  # suite: (green text, red text)
     SELFTEST_PY: ('print("  ok    a case")\n', 'import sys\nprint("  FAIL  a case")\nsys.exit(1)\n'),
     SELFTEST_SH: ('echo "  ok    a case"\n', 'echo "  FAIL  a case"\nexit 1\n'),
@@ -1467,9 +1469,9 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
 
     def test_an_edited_selftest_is_picked_and_no_other_script(self):
         others = ["app/tests/unit/a.unit.ts", "harness/tests/t1_a.py"]
-        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, *others, *NOT_SELFTESTS, *LEFT_OUT])
+        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others, *NOT_SELFTESTS, *LEFT_OUT])
         self.assertEqual(sorted(suite for suites in picks.values() for suite in suites),
-                         sorted([SELFTEST_PY, SELFTEST_SH, *others]),
+                         sorted([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others]),
                          "the banchi profile does not pick exactly the edited tests")
         self.assertEqual((picks["ts"], picks["py"]), (others[:1], others[1:]), "the ts or py pick changed")
 
