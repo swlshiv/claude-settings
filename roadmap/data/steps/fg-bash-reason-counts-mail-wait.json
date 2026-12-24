@@ -1,0 +1,12 @@
+{
+ "id": "fg-bash-reason-counts-mail-wait",
+ "title": "A running mail watcher makes the foreground command guard refuse long commands",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T00:22:47-06:00",
+ "why": "Guard rule fg-bash-while-bg refuses a long foreground command while a mail wait runs, because its first reason counts every background job; its second reason already leaves mail wait out (cloud parity lane report, code unread by triage). Sessions now keep the watcher on, so each meets it.",
+ "note": "Proposed: the first reason leaves mail wait out too.",
+ "source": "Message from local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5, 00:22 CST Dec 24."
+}
