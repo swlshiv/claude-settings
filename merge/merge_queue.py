@@ -122,7 +122,7 @@ def queue_section_clash(wt, base_ref, n, sha, entries):
 def queue_clash(host, wt, n, sha, base_ref):
     """-> the refusal text when the head `sha` of #n conflicts, by `git merge-tree`, with the head of a merge-queue entry ahead of it (Host.queue_entries), or adds a guard test section number that
     an entry ahead adds (queue_section_clash, read against `base_ref`), else "". The text names each entry
-    and its files; a conflict only in generated pages (is_generated_page) is said to be so, because those pages are rebuilt, not merged by hand. A read that could not run (the queue, a head the
+    and its files; a conflict only in pages the generator writes whole (GENERATED_PAGES) is said to be so, because either side will do. A concept page holds hand text, so it is never said of one. A read that could not run (the queue, a head the
     checkout lacks (the caller fetched the branch heads before the lock), a merge-tree that gave no answer, a section read) refuses (READ_CITE, a failed read refuses): it raises Stop, and nothing is enqueued. A clash found by another entry's read is reported first, with the unreadable entries named.
     A cloud session reads only the entries in the build window (Host.cloud_queue_entries), and one line says so when they fill it.
     Cost: one GraphQL read (in a cloud session one branch list read and one pull request read per entry) and one merge-tree per entry; for the section read, one `git diff` for the head; only when the head adds a section file, one `git diff` per entry, one blob read for the head's added section files and one per entry that adds a section file; only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
@@ -149,9 +149,9 @@ def queue_clash(host, wt, n, sha, base_ref):
         raise _m.Stop(f"cannot test-merge the head {sha[:9]} of #{n} with every merge-queue entry ahead, so a clash cannot be ruled out {_m.READ_CITE}.{unread_text} Nothing was enqueued. Run again.")
     lines = []
     for m, head, files in clashes:
-        pages = bool(files) and all(_m.is_generated_page(f) for f in files)
+        pages = bool(files) and all(f in _m.GENERATED_PAGES for f in files)
         shown = ", ".join(files[:5]) + (" and more" if len(files) > 5 else "") if files else "no path named"  # cut-ok: the cut is marked by "and more", and a clash refusal names enough files to start on; the pull request holds the whole list
-        lines.append(f"#{m} (head {head[:9]}) in {shown}" + (": only generated pages, which are rebuilt, not merged by hand" if pages else ""))
+        lines.append(f"#{m} (head {head[:9]}) in {shown}" + (": only generated pages, which hold no hand text, so either side will do" if pages else ""))
     section = queue_section_clash(wt, base_ref, n, sha, entries)
     if not lines:
         return section

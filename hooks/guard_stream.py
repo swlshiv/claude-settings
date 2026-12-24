@@ -2149,13 +2149,13 @@ def _fg_tokens_hit(tokens, depth: int, cpu: bool = False, required: bool = False
 # The short merge tool options, named from MERGE_OPTIONS (hooks/merge_options.py, the one home of the tool's option
 # names; importing merge/merge.py for its parser would load the whole tool on each long-capable call). Whether an
 # option takes a value is read from build_parser() in merge/merge_args.py: -C/--repo-dir, --session and --head do;
-# --ready, --confirm and --express do not. A renamed option drops out of these sets, so the call is refused, never exempt.
-FG_MERGE_EXEMPT_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--ready", "--confirm", "--express"))
+# --ready and --confirm do not. A renamed option drops out of these sets, so the call is refused, never exempt.
+FG_MERGE_EXEMPT_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--ready", "--confirm"))
 FG_MERGE_EXEMPT_VALUE_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--repo-dir", "--session", "--head")) | {"-C"}
 
 
 def _fg_merge_exempt(segment: str) -> bool:
-    """True when the segment runs a short merge tool call: one PR number, with `--ready`, `--confirm`, `--express`,
+    """True when the segment runs a short merge tool call: one PR number, with `--ready`, `--confirm`,
     `--head SHA`, `--session NAME` and `-C PATH` (or `--repo-dir PATH`) in any order. guard_merge's one reader says which
     segment runs the merge tool (a git merge, or merge text in a string or heredoc, is not one). Any other option, such as
     `--lane-lint` (a long local test run), or a value that is missing or starts with `-`, is not exempt."""

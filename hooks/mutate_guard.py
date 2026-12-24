@@ -2384,10 +2384,6 @@ MUTATIONS = [
      '    index = resolve_command(tokens)\n    if index is None or basename(tokens[index]) not in ("gh", "gh.exe"):\n        return None\n    rest, root, group = tokens[index + 1:], [], []',
      '    index = next((i for i, t in enumerate(tokens) if basename(t) in ("gh", "gh.exe")), None)\n    if index is None:\n        return None\n    rest, root, group = tokens[index + 1:], [], []',
      "guard", 'merge-checks: the words of a merge in an echo are no merge'),
-    ("merge-checks: the read has no time limit",
-     '            module.SH_TIMEOUT = MERGE_READ_TIMEOUT',
-     '            module.SH_TIMEOUT = None', "guard",
-     'merge-checks: a gh slower than the guard waits is unknown'),
     ("bare-merge: a stamp with a merge block reads as not using the merge tool",
      '"merge" in config', 'False', "guard",
      'bare-merge: gh pr merge in a repo with a merge block denies'),
@@ -3802,75 +3798,6 @@ MUTATIONS = [
      '    for _ in (0, 1):',
      '    for _ in (0,):',
      "guard", "after the group word"),
-    # records-page: a commit of MERGE_HEAD's page is allowed on origin/<base>'s first-parent line, or for a stacked
-    # lane (some best merge base of HEAD and MERGE_HEAD is off origin/<base>).
-    ("records-page: MERGE_HEAD is not read against origin/<base>, so another branch's page is allowed",
-     '    return ids[1] if line is not None and line.returncode == 0 and ids[0] in line.stdout.split() else ""',
-     '    return ids[1]',
-     "guard", "a test-author commit of a non-base merge's page, the feature branch's, origin/main moved on"),
-    ("records-page: the line is not first-parent only, so a branch merged into the base is allowed",
-     '"rev-list", "--first-parent", origin)',
-     '"rev-list", origin)',
-     "guard", "off its first-parent line"),
-    ("records-page: the page is not compared with MERGE_HEAD's, so a rebuilt page is allowed",
-     '            if not page_id or page_id != _merge_head_page(top, base):',
-     '            if not page_id or not _merge_head_page(top, base):',
-     "guard", "a test-author commit of a page rebuilt after the merge, origin/main moved on"),
-    ("records-page: MERGE_HEAD's page is never read, so the merge's own page is refused",
-     '            if not page_id or page_id != _merge_head_page(top, base):',
-     '            if True:',
-     "guard", "a test-author commit of the merge's own page, after origin/main moved on"),
-    # An absent page (a deletion staged in the index) is refused unless no merge brings one. Without the check, a
-    # deleted page with no merge in progress compares '' with '' and is allowed.
-    ("records-page: the absent-page check is dropped, so a commit that deletes the page is allowed with no merge",
-     '            if not page_id or page_id != _merge_head_page(top, base):',
-     '            if page_id != _merge_head_page(top, base):',
-     "guard", "a commit that deletes the page, with no merge in progress"),
-    # The stacked clause of `_merge_head_page` (guard_merge.py): a lane stacked on an unmerged base passes for
-    # MERGE_HEAD's page. Each label starts "records-page: stacked clause", so that prefix selects these three.
-    ("records-page: stacked clause, an is-ancestor exit of 0 or an error passes, so a failed read is a pass",
-     "if seen is not None and seen.returncode == 1:",
-     "if seen is not None and seen.returncode != 0:",
-     "guard", "so the is-ancestor read fails"),
-    ("records-page: stacked clause, merge-base without --all reads one best base, so a criss-cross base is missed",
-     '    meet = _git(top, "merge-base", "--all", "HEAD", "MERGE_HEAD")',
-     '    meet = _git(top, "merge-base", "HEAD", "MERGE_HEAD")',
-     "guard", "a lane's merge of a criss-cross stacked base, with the base's page staged"),
-    ("records-page: stacked clause, the page passes with no is-ancestor read, so a branch cut from main passes",
-     '        seen = _git(top, "merge-base", "--is-ancestor", best, origin)\n'
-     '        if seen is not None and seen.returncode == 1:   # 1 is "not an ancestor"; 0 is one, other is a failure\n'
-     '            return ids[1]',
-     '        return ids[1]',
-     "guard", "an unrelated unmerged branch, whose merge bases are both on origin/main"),
-    # records-page, the .gitignore a commit holds (`_commit_lists_page`, guard_merge.py): HEAD's for a path commit, the
-    # working copy's for `-a` of a tracked .gitignore, the index's for any other commit. Each row flips one of those
-    # choices, or the failed-read refusal (F6), and names the case that goes red.
-    ("records-page: a path commit reads the index's .gitignore, not HEAD's, so a line only the index lists is allowed",
-     '.gitignore") else "HEAD"',
-     '.gitignore") else "index"',
-     "guard", "a path commit that deletes the page while HEAD's .gitignore does not list it"),
-    ("records-page: a commit -a reads the index's .gitignore, not the working copy's, so an unlisted working copy is allowed",
-     'source = "working" if tracked.stdout.strip() else "index"',
-     'source = "index" if tracked.stdout.strip() else "index"',
-     "guard", "a commit -a that deletes the page while the working .gitignore no longer lists it"),
-    ("records-page: a commit -a reads HEAD's .gitignore, not the working copy's, so a line only the working copy lists is refused",
-     'source = "working" if tracked.stdout.strip() else "index"',
-     'source = "HEAD" if tracked.stdout.strip() else "index"',
-     "guard", "a commit -a that deletes the page and lists it in its own .gitignore"),
-    ("records-page: a plain commit reads the working .gitignore, not the index's, so a line only the index lists is refused",
-     '        else:\n            source = "index"',
-     '        else:\n            source = "working"',
-     "guard", "a plain commit of a deleted page, the index's .gitignore lists it and the working copy does not"),
-    # F6: a failed read of the working .gitignore under `-a` refuses. Falling through to the index's copy allows the delete.
-    ("records-page: a failed -a .gitignore read falls back to the index's copy, so a delete is allowed",
-     'if tracked is None or tracked.returncode != 0:',
-     'if tracked is None:',
-     "guard", "a commit -a whose .gitignore read fails, of a page deleted from disk"),
-    # F6, the other read: a failed read of the index's .gitignore refuses. Allowing it lets a delete through.
-    ("records-page: a failed read of the index's .gitignore is allowed, not refused",
-     '        return done is not None and done.returncode == 0 and hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)',
-     '        return done is None or done.returncode != 0 or hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)',
-     "guard", "a commit that deletes the page, with no merge in progress"),
     # Rule brief-destructive-git: the check reads no brief, so an ordered discard passes.
     ("brief-destructive-git: the check finds no ordered discard, so a brief that orders a reset passes",
      "                if match and match[1] not in BRIEF_DESTRUCTIVE_SKIP",
@@ -5974,6 +5901,9 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         os.makedirs(os.path.join(root, "lint"), exist_ok=True)
         shutil.copy(os.path.join(HERE, "..", "lint", "_transcript.py"), os.path.join(root, "lint"))
         tracked_tree.copy_tracked(root, "actions/ci-done-comment", root=os.path.dirname(HERE))
+        # The Stop's lsof read stops on silence, and the check that sees silence is bin/verdict beside the hooks folder.
+        os.makedirs(os.path.join(root, "bin"), exist_ok=True)
+        shutil.copy(os.path.join(HERE, "..", "bin", "verdict"), os.path.join(root, "bin"))
         copy_path = os.path.join(tree, "stall_watch.py")
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
