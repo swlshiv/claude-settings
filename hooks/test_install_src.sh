@@ -3228,6 +3228,90 @@ npmskip6() {
   rm -rf "$h"
 }
 
+# relink_setup NAME: a checkout with 40 agent files and 5 skills, landed once by a local install. Sets h, co, cfg.
+relink_setup() {
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/$1-checkout"
+  make_checkout "$co" "# $1 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+  i=0
+  while [ "$i" -lt 40 ]; do i=$((i + 1)); printf 'agent %s\n' "$i" > "$co/agents/rl$i.md"; done
+  for i in 1 2 3 4 5; do mkdir -p "$co/skills/rl$i"; printf 'skill %s\n' "$i" > "$co/skills/rl$i/SKILL.md"; done
+  ( cd "$co" && git add -A && git commit -q -m landed )
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+}
+
+# ---- readlink1: links that are already right cost no readlink start each ----
+# The bound is 20: today's install starts at least one per landed file (45 here), and 20 leaves room for one batched
+# read per landed folder and for reads that do not grow with the file count.
+readlink1() {
+  name="readlink1: a second local install with every link right starts at most 20 readlink processes for 45 landed entries"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"; return
+  fi
+  relink_setup readlink1
+  bin="$work/readlink1-bin"; log="$work/readlink1-calls"
+  mkdir -p "$bin"; : > "$log"
+  printf '#!/bin/sh\necho "$*" >> "%s"\nexec "%s" "$@"\n' "$log" "$(command -v readlink)" > "$bin/readlink"
+  chmod +x "$bin/readlink"
+  if [ "$rc" -ne 0 ] || [ ! -L "$cfg/agents/rl40.md" ] || [ ! -L "$cfg/skills/rl5" ]; then
+    bad "$name" "FIXTURE the first install exited $rc or landed no links: $(printf '%s' "$out" | tail -n 5 | tr '\n' ' ')"
+  else
+    out=$(run_local_install "$co" "$h" "$cfg" "$bin"); rc=$?
+    n=$(wc -l < "$log" | tr -d ' ')
+    if [ "$rc" -ne 0 ]; then
+      bad "$name" "the second install exited $rc: $(printf '%s' "$out" | tail -n 5 | tr '\n' ' ')"
+    elif [ "$n" -gt 20 ]; then
+      bad "$name" "the second install started readlink $n times, want at most 20"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- relink1: a link or file that is not the shipped link is replaced; a person's own name is left alone ----
+# A link that reaches the right file by another path is rewritten too: the install record holds the checkout's path, and
+# a later install removes a dropped file's link only while the link still reads as recorded.
+relink1() {
+  name="relink1: a local install replaces a wrong, dangling or other-path link and a file at a shipped name, and keeps a person's own names"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"; return
+  fi
+  relink_setup relink1
+  if [ "$rc" -ne 0 ] || [ ! -L "$cfg/agents/rl1.md" ] || [ ! -L "$cfg/skills/rl1" ]; then
+    bad "$name" "FIXTURE the first install exited $rc or landed no links: $(printf '%s' "$out" | tail -n 5 | tr '\n' ' ')"
+    rm -rf "$h"; return
+  fi
+  alias="$work/relink1-alias"; ln -s "$co" "$alias"
+  printf 'other\n' > "$h/other.md"
+  ln -sfn "$h/other.md" "$cfg/agents/rl1.md"
+  ln -sfn "$h/gone.md" "$cfg/agents/rl2.md"
+  rm -f "$cfg/agents/rl3.md"; printf 'mine\n' > "$cfg/agents/rl3.md"
+  ln -sfn "$alias/agents/rl4.md" "$cfg/agents/rl4.md"
+  rm -f "$cfg/skills/rl1"; ln -s "$alias/skills/rl1" "$cfg/skills/rl1"
+  printf 'mine\n' > "$cfg/agents/own.md"
+  ln -s "$h/other.md" "$cfg/agents/own-link.md"
+  out=$(run_local_install "$co" "$h" "$cfg"); rc=$?
+  wrong=
+  for p in agents/rl1.md agents/rl2.md agents/rl3.md agents/rl4.md skills/rl1; do
+    [ -L "$cfg/$p" ] && [ "$(readlink "$cfg/$p")" = "$co/$p" ] || wrong="$wrong $p"
+  done
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "the second install exited $rc: $(printf '%s' "$out" | tail -n 5 | tr '\n' ' ')"
+  elif [ -n "$wrong" ]; then
+    bad "$name" "not a link to the checkout's own path:$wrong"
+  elif [ "$(cat "$h/other.md")" != other ]; then
+    bad "$name" "the file a wrong link pointed at was changed"
+  elif [ -L "$cfg/agents/own.md" ] || [ "$(cat "$cfg/agents/own.md" 2>/dev/null)" != mine ]; then
+    bad "$name" "a person's own file at a name the repo does not ship was changed"
+  elif [ "$(readlink "$cfg/agents/own-link.md")" != "$h/other.md" ]; then
+    bad "$name" "a person's own link at a name the repo does not ship was changed"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
 # ---- skills backups, cloud mode: a repeat run replaces its own copy, and a needed backup lands outside skills/ ----
 # Each cloud run installs again, so a backup inside skills/ piled up and loaded as one more skill each.
 skills_bak_setup() {
@@ -10811,6 +10895,8 @@ run npmskip3
 run npmskip4
 run npmskip5
 run npmskip6
+run readlink1
+run relink1
 run skills_bak1
 run skills_bak2
 run skills_bak3
