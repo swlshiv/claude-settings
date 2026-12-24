@@ -381,7 +381,7 @@ def no_gh_folder():
 
 
 def run_stop(transcript_path, base=None, stop_hook_active=False, quiet=None, stdin=None, nt=False,
-             module=None, now=None, path_first=None, long=None, remote=None, window=None):
+             module=None, now=None, path_first=None, long=None, remote=None, window=None, entrypoint=None):
     """Run the Stop mode the way the Stop hook does. Return (rc, stdout, stderr). module, when
     given, is the script run in place of MODULE. now, when given, is the clock of this Stop (epoch
     seconds), so a case can run an earlier Stop than the others. path_first, when given, is a folder put
@@ -402,6 +402,8 @@ def run_stop(transcript_path, base=None, stop_hook_active=False, quiet=None, std
             env[REMOTE_ENV] = "true"
         else:
             env.pop(REMOTE_ENV, None)
+    if entrypoint is not None:
+        env["CLAUDE_CODE_ENTRYPOINT"] = entrypoint
     env["STALL_WATCH_NOW"] = str(NOW if now is None else now)
     if base is not None:
         env["STALL_WATCH_OUTPUT_BASE"] = base
@@ -7995,6 +7997,102 @@ def CI266_wait_that_names_no_pr_number_blocks_and_reads_nothing():
     problems, out = ci_run([ready(command="gh pr ready")], path_first=bindir)
     problems += block_problems(out, pr=None)
     return problems + expect(stub_calls(log) == [], f"a wait with no PR number ran gh {stub_calls(log)!r}, want no call")
+
+
+# The busy-title backstop (decision session-title-status): a Stop under a `bz` title with no own agent or workflow open
+# blocks once and asks for the end code.
+
+BUSY_TITLE = "bz [cs]: Wake Fixes"
+
+
+def titled(title):
+    """A desktop session's title record."""
+    return {"type": "custom-title", "customTitle": title, "sessionId": "test-stall-watch-stop"}
+
+
+def workflow_launch(task):
+    """A Workflow launch: its tool_use, then a result with a taskId and taskType, no isAsync and no agentId."""
+    cid = "toolu_" + task
+    use = {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": cid, "name": "Workflow", "input": {"script": "s"}}]}}
+    result = {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": cid, "content": "Workflow launched in background. Task ID: %s" % task}]},
+        "toolUseResult": {"status": "async_launched", "taskId": task, "taskType": "local_workflow"}}
+    return [use, result]
+
+
+def title_block(records, agents=(), folder=None, stop_hook_active=False, entrypoint="claude-desktop", remote=False):
+    """One Stop over the records. -> (problems, the block reason, "" when the Stop does not block)."""
+    path = transcript(records, agents, folder)
+    with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE_SESSION_ID": "cse_abc"}):
+        rc, out, err = run_stop(path, new_dir(), stop_hook_active=stop_hook_active, entrypoint=entrypoint, remote=remote)
+    problems = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
+    try:
+        body = json.loads(out) if out.strip() else {}
+    except ValueError:
+        return problems + [f"stop output is not JSON: {out[:200]!r}"], ""
+    return problems, body.get("reason", "") if body.get("decision") == "block" else ""
+
+
+def asks_for_end_code(reason):
+    return expect("bz" in reason and "fin" in reason, f"the Stop did not block for the end code: {reason!r}")
+
+
+@case
+def BZ1_stale_busy_title_blocks_once():
+    """BZ1. a `bz` title with nothing open blocks, and the run after that block is silent"""
+    problems, reason = title_block([titled(BUSY_TITLE)])
+    problems += asks_for_end_code(reason)
+    more, again = title_block([titled(BUSY_TITLE)], stop_hook_active=True)
+    return problems + more + expect(again == "", f"the Stop after a block blocked again: {again!r}")
+
+
+@case
+def BZ2_other_titles_and_a_terminal_session_do_not_block():
+    """BZ2. silent for another code, no code, or a terminal session. Control: `bz` blocks"""
+    problems, reason = title_block([titled("rev [cs]: Wake Fixes"), titled(BUSY_TITLE)])
+    problems += asks_for_end_code(reason)
+    for name, records, entrypoint in (
+            ("rev", [titled(BUSY_TITLE), titled("rev [cs]: Wake Fixes")], "claude-desktop"),
+            ("no code", [titled("[cs]: Wake Fixes")], "claude-desktop"),
+            ("terminal", [titled(BUSY_TITLE)], "cli")):
+        more, reason = title_block(records, entrypoint=entrypoint)
+        problems += more + expect(reason == "", f"{name}: blocked: {reason!r}")
+    return problems
+
+
+@case
+def BZ3_open_agent_keeps_busy_and_a_finished_one_does_not():
+    """BZ3. silent while an own agent is open. Control: its completed notice brings the block"""
+    folder, aid = new_dir(), agent_id(901)
+    launch, spec = background_agent(folder, aid, [agent_step("t1")], 10)
+    records = [titled(BUSY_TITLE)] + stamped(launch, 60)
+    problems, reason = title_block(records + [notice(aid)], [spec], folder)
+    problems += asks_for_end_code(reason)
+    more, reason = title_block(records, [spec], folder)
+    return problems + more + expect(reason == "", f"blocked with an agent open: {reason!r}")
+
+
+@case
+def BZ4_open_workflow_keeps_busy_and_a_background_shell_does_not():
+    """BZ4. silent while a local workflow is open. Controls: a finished workflow, and an open shell, block"""
+    launch = [titled(BUSY_TITLE)] + stamped(workflow_launch("wabc123"), 60)
+    problems, reason = title_block(launch + [notice("wabc123")])
+    problems += asks_for_end_code(reason)
+    more, reason = title_block([titled(BUSY_TITLE)] + stamped(flagged("bsh901"), 60))
+    problems += more + asks_for_end_code(reason)
+    more, reason = title_block(launch)
+    return problems + more + expect(reason == "", f"blocked with a workflow open: {reason!r}")
+
+
+@case
+def BZ5_cloud_title_comes_from_the_rename_call():
+    """BZ5. a cloud session's `bz` title is its own rename call, and it blocks"""
+    renamed = {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "t", "name": "mcp__claude-code-remote__set_session_title",
+         "input": {"session_id": "session_abc", "title": "bz [cs-c]: Wake Fixes"}}]}}
+    problems, reason = title_block([renamed], entrypoint="remote_desktop", remote=True)
+    return problems + asks_for_end_code(reason)
 
 
 if __name__ == "__main__":
