@@ -812,6 +812,7 @@ PRIVACY_LIMITS = (
     # A flat claim with no hold word.
     "The other repo names are private.",
     "Treat the repo names as private.",
+    "Mark these repo names private.",
 )
 PRIVACY_NONE = (  # no model call: no privacy word, no hold word beside it, or a code word
     "Build the settings screen and do not touch the menu.",
@@ -843,7 +844,7 @@ def case_privacy_limit_in_a_brief_is_refused():
         check("privacy: the brief '%s' gets one call that carries the rule and the stance" % text[:40],
               page_call(r) and PRIVACY_RULE + ":" in prompt and stance in prompt, detail(r))
         check("privacy: that brief is refused under the decision's slug, with its cite",
-              page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7") and privacy_module().CITE in page_order_reason(r)
+              page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7") and "(decision public-paths-no-scrub," in page_order_reason(r)
               and r.log.count("\tdeny\t%s\t" % PRIVACY_RULE) == 1, detail(r))
         r = run_hook(spawn_input("builder", model="sonnet", brief=text), answer=ALLOW)
         check("privacy control: the same brief passes when the model says ok", r.code == 0 and r.out == "", detail(r))

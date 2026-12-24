@@ -112,6 +112,7 @@ SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
 # and the code rules question_form.chat_hit names) is the question reviewer's.
 SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses an audit Explore on haiku and a brief that orders a page item)"
 QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed before it reaches the owner)"
+PRIVACY_CITE = "(decision public-paths-no-scrub, only secrets are private)"
 REPLY_RULE = "page-reply-in-proportion"
 REPLY_CITE = "(decision page-reply-in-proportion, a reply on the page is in proportion to the owner's comment)"
 # The anchors of output-styles/shiv-stylisms.md the reply judge reads. Without REPLY_ANCHOR no reply is judged; a
@@ -653,7 +654,7 @@ def workflow_text(args):
 
 def cite_of(rule):
     """The record a refusal under `rule` cites."""
-    return {SPAWN_RULE: SPAWN_CITE, REPLY_RULE: REPLY_CITE, privacy_stance.RULE: privacy_stance.CITE}.get(rule, QUESTION_CITE)
+    return {SPAWN_RULE: SPAWN_CITE, REPLY_RULE: REPLY_CITE, privacy_stance.RULE: PRIVACY_CITE}.get(rule, QUESTION_CITE)
 
 
 def explore_off_model(tool, args):

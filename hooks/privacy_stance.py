@@ -18,7 +18,6 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 
 RULE = "public-paths-no-scrub"
-CITE = "(decision public-paths-no-scrub, only secrets are private)"
 
 # A word that a privacy claim uses. The lookahead drops code words, such as a private method or a public/ folder.
 SUBJECT = re.compile(
@@ -34,11 +33,13 @@ HOLD = re.compile(
 # A flat claim, which needs no hold word: "those names are private", "treat them as private", "private information".
 FLAT = re.compile(
     r"\b(?:is|are|was|were|as|be|being|stays?|remains?|counts?)\s+(?:\w+\s+){0,2}?(?:private|confidential|sensitive|personal|proprietary)\b"
+    r"|['’]s\s+(?:private|confidential|sensitive)\b"
+    r"|\b(?:consider|mark|call|label|flag|deem|class)\w*\s.{0,60}?\b(?:private|confidential|sensitive)\b"
     r"|\b(?:private|personal|sensitive|confidential)\s+(?:data|info\w*|details?|names?)\b", re.I)
 # A sentence ends at its mark, at a blank line or before a list line. A single line break is a wrap, not an end.
 SENTENCE_END = re.compile(r"(?<=[.!?;])\s+|\n\s*\n|\n(?=\s*(?:[-*#>]|\d+[.)])\s)")
 ESCAPED_BREAK = re.compile(r"\\[nrt]")
-EXCERPT_MAX = 60000  # characters of a brief or script the judge reads; the clip bounds cost and latency only (unmeasured)
+EXCERPT_MAX = 60000  # time-pinned-ok: a size cap in characters, not an item count, the form decision outsider-fixed-numbers allows; it bounds cost and latency only
 
 
 def plain(text) -> str:
