@@ -228,7 +228,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        tag, and a read that fails (gh missing too) are refusals. A target whose tags hold no lane tag passes,
                        unless a live step lease names it. A record with no tags field is judged by its work, lane or not:
                        step and repo from the live step lease, else this transcript's start call; no named branch, no known
-                       repo, and a named branch with an open or no pull request are refusals.
+                       repo, a named branch with an open or no pull request, one never pushed, and only the default branch with no
+                       known step are refusals.
                        On the desktop tool, a target with no tagged record is judged by its bare desktop record
                        (guard_merge._desktop_archive_hit): a parentSessionId or a live step lease makes it a lane; a lane
                        with an OPEN pull request is refused; MERGED or CLOSED passes. With no pull request, a branch is
