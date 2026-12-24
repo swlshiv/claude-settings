@@ -116,7 +116,7 @@ No daemon and no timer.
 - A range that changes `hooks/route_rows.json` reads it at base and at head (read lint/stale_cites.py:126; the rows file path at lint/stale_cites.py:36-37; not pinned: no test counts these reads). A line with a verb or a route word reads its file's head blob, and a sentence that cites a route, or a `(read ...)` or `(test ...)` file, reads the rows file or that file's presence at head (read lint/stale_cites.py:119-120) (unmeasured).
 - When a row id is removed, one `git ls-tree` runs and each tracked `.md` is read (read lint/stale_cites.py:1288-1312; read lint/stale_cites.py:1475-1479) (unmeasured).
 - STALE005's judge, `judge()`, is rule-based and starts no model (read lint/stale_cites.py:1256-1286).
-- The merge takes the changed names from a `--name-only` diff (merge/merge.py confirm). The merge judge runs its own `git diff -U0` (merge/merge_prose_judge.py prose_judge_lines) and up to 3 model calls per merge, run at once, each up to 300 s (merge/merge_prose_judge.py PROSE_JUDGE_MAX_CALLS; merge/merge_prose_judge.py PROSE_JUDGE_TIMEOUT). Its model calls are unmeasured.
+- The merge takes the changed names from a `--name-only` diff (merge/merge_confirm.py confirm). The merge judge runs its own `git diff -U0` (merge/merge_prose_judge.py prose_judge_lines) and up to 3 model calls per merge, run at once, each up to 300 s (merge/merge_prose_judge.py PROSE_JUDGE_MAX_CALLS; merge/merge_prose_judge.py PROSE_JUDGE_TIMEOUT). Its model calls are unmeasured.
 
 ## Owner-only
 
