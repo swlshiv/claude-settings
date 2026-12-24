@@ -4011,6 +4011,28 @@ class LintStepWorkflow(unittest.TestCase):
             with self.subTest(flag=flag):
                 self.assertEqual(declared.get(flag), flag, f"the scope job does not declare {flag} from steps.scope.outputs")
 
+    def test_the_pending_red_run_step_follows_the_red_run_trailer_step(self):
+        """The CI proof of a `Red-run: ci-pending` line (decision red-run-trailer-on-test-commits): the step sits right after
+        "Red-run trailer" in job checks, with its `if:` and its BASE_REF, runs the script, and takes no token."""
+        self.assertIsNotNone(self.checks, "checks.yml has no checks job")
+        steps = step_blocks(self.checks)
+        names = [step_key(s, "name") for s in steps]
+        self.assertIn("Pending red run check", names, "job checks has no step that runs the pending red runs")
+        at = names.index("Pending red run check")
+        self.assertEqual(names[at - 1], "Red-run trailer", "the step does not sit right after Red-run trailer")
+        step, before = steps[at], steps[at - 1]
+        self.assertEqual(step_key(step, "if"), step_key(before, "if"), "the step's if: differs from Red-run trailer's")
+        self.assertIn("BASE_REF: ${{ github.base_ref }}", step, "the step sets no BASE_REF")
+        self.assertEqual(step_key(step, "run"), 'python3 .github/scripts/pending-red-runs.py --base "origin/$BASE_REF"')
+        self.assertNotRegex(step, r"(?i)token|secrets\.", "the step runs the lane's test files, so it takes no token")
+
+    def test_a_change_to_the_pending_red_run_script_picks_its_suite(self):
+        script, suite = ".github/scripts/pending-red-runs.py", "lint/test_check_red_run.py"
+        got = run([script], event="pull_request", draft=True, existing=[script, suite], base_texts={suite: 'SCRIPT = "%s"\n' % script})
+        self.assertNotEqual(got.get("suites"), "all", "the script has no row in ci-scope.sh, so its change runs every suite")
+        self.assertIn(" %s " % suite, got.get("suites", ""), f"a change to the script does not pick its suite: {got}")
+        self.assertEqual(got.get("lint_red_run"), "true", f"the suite's step needs lint_red_run: {got}")
+
     def test_the_silent_undo_check_stays_on_the_pull_request_condition_only(self):
         raw = self.step_if("Silent undo check")
         self.assertEqual(conjuncts(raw), {"github.event_name == 'pull_request'"}, f"the Silent undo check's if: is {raw!r}")
