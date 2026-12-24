@@ -1,6 +1,6 @@
 # Concept: testing
 
-Built from commit b30bb2588eca9d618e0a5c8dd29e9a44517548c4
+Built from commit 54a1afbdff322fa5187d73c96949b36ce610de8a
 
 Testing covers test practices, red runs, and mutants. A record or ruling belongs here when it governs how a test is written, how it is isolated, how it is proven red, how mutants score it, how it is timed, or how its cases are kept from being lost in a merge. Where suites run, how browsers install, and how CI steps stop belong on other pages. Each ruling or record that governs these things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -38,7 +38,7 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 <!-- concept-rulings:begin -->
 Built from store commit ee88295f35df770c33ce0a7fc4784925d2875ad7
 
-Built from records commit b30bb2588eca9d618e0a5c8dd29e9a44517548c4
+Built from records commit 54a1afbdff322fa5187d73c96949b36ce610de8a
 
 - owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-red-run-keep-refuse-a, step red-run-warn-before-commit
 - owner, 2026-11-12T21:59:00-06:00: `"q4 A"` — store builder-test-comments, step builder-test-comment-edit
@@ -49,7 +49,16 @@ Built from records commit b30bb2588eca9d618e0a5c8dd29e9a44517548c4
 - record, 2026-11-07: Tests earn their keep by catching a real defect first, ruling text: `A test must catch a real defect before the person meets it; a test that misses it, or fails with no defect, costs time and trust and catches nothing.` — test-practices, no step
 - record, no date: Tests prove outcomes, run where their subject lives, and never fail on runner speed, ruling text: `A test must not fail on runner speed.` — test-strategy-reset, no step
 - record, 2026-11-01: Builders cannot edit tests, ruling text: `A builder that cannot pass a test must not delete, skip or rewrite it.` — builders-cannot-edit-tests, no step
-- record, 2026-12-22: A commit that adds test lines carries the red run of those lines, ruling text: `` `lint/check_red_run.py` is the one home. `` — red-run-trailer-on-test-commits, no step
+- record, no date: "The line." — red-run-trailer-on-test-commits, no step
+- record, no date: "The proof." — red-run-trailer-on-test-commits, no step
+- record, no date: "The parent run." — red-run-trailer-on-test-commits, no step
+- record, no date: "The control." — red-run-trailer-on-test-commits, no step
+- record, no date: "What Linux can run." — red-run-trailer-on-test-commits, no step
+- record, no date: "The two-commit form." — red-run-trailer-on-test-commits, no step
+- record, no date: "A repo without the script" — red-run-trailer-on-test-commits, no step
+- record, no date: "The queue." — red-run-trailer-on-test-commits, no step
+- record, no date: "What stays local." — red-run-trailer-on-test-commits, no step
+- record, no date: "When CI says not red." — red-run-trailer-on-test-commits, no step
 - record, 2026-11-20: A red run or mutant copies an old commit to the test temp root, and the copy goes when its run ends, ruling text: `Owner, 2026-11-20 13:26 CST: a red-run or mutant copy of an old commit is made where the guards allow and the sweep knows, and is removed when its run ends.` — red-run-copies-in-temp, no step
 - record, no date: The mutation report scores suites, on demand, ruling text: `` `hooks/mutate_guard.py --report` scores the suites of other verdict-deciding files with mechanical mutants, on demand. `` — mutation-report-scores-suites, no step
 - record, 2026-11-10: "Report." — mutation-ci-report-and-replay, no step
