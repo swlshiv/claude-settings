@@ -1,0 +1,12 @@
+{
+ "id": "own-page-view-tests-on-ready-run",
+ "at": "2026-12-24T15:27:00-06:00",
+ "title": "Page view tests run on the ready run",
+ "ruling": "Owner, 15:27 CST Dec 24, typed in the off-artifacts lane's chat (relayed): the page view tests run on the ready run, between the draft run and the merge queue (card 1345; the lane reads it as: on a pull request that changes page.html or view.py).",
+ "quote": "It should be on the ready run probably in CI",
+ "source": "mail 9250d43a085e from cloud/session_01MVD32Mzvq3Vxr3hmJF6ibV; PR 5745",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "draft-run-page-html-runs-test-view"
+}
