@@ -2547,7 +2547,7 @@ def judge(payload) -> None:
 
     # The MCP update tool marks a pull request ready with draft false (rule records-page-ready).
     if tool == "mcp__github__update_pull_request":
-        # A lane never marks a pull request ready this way (rule merge-role-proof, as for `merge --ready`): judged before the page read.
+        # A lane's own record never marks a pull request ready (rule merge-role-proof, as for `merge --ready`): judged before the page read.
         matched = lane_mcp_ready_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd)
         if matched:
             refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)
