@@ -1,15 +1,12 @@
 # section 42900
 FAMILY = "lane-step-dup"
 #
-# Rule lane-step-dup, part one: a live session carries the step. A create_session whose tags hold cs-step:<slug>, or a
-# send_message whose first non-blank line is `Lane brief: <slug>. Topic: <topic>.`, is refused when another live session
-# in the same cs-repo carries <slug> as a cs-step tag. The refusal names that session's id. The guard reads this
-# session's transcript: the list_sessions reads, their cursors, the create_session calls with their results, the
-# archive_session calls, and the target's get_session record. A list that is not whole (one read with no cursor, or a
-# chain of reads whose cursor is the last row of the page before, ending with has_more false), or that cannot be
-# parsed, is refused. Archived sessions, other steps and other repos hold no step. A session that an earlier
-# create_session in the transcript started is live until an archive_session call archives it; a create whose result names
-# no session started none.
+# Rule lane-step-dup, part one: a lane already holds the step. A create_session for a step, or a send_message whose first
+# non-blank line is `Lane brief: <slug>. Topic: <topic>.`, is refused while a session that this transcript started on the step
+# in the same repo is not archived, and the refusal names that session's id; it is refused too while the step's lease is live
+# (the lease arm below). No list_sessions row's tags are read, and no whole list read is asked for: a row only shows that a
+# started session is archived. A brief's target takes its step, topic and repo from its live step lease, else from its start
+# call here. A create whose result names no session started none.
 # Part two (open pull requests) is in the lane-step-dup-pr section, so the two can be held apart.
 STEPDUP_RULE = "lane-step-dup"
 STEPDUP_LIVE = "SESSION_STATUS_RUNNING"
@@ -62,6 +59,7 @@ def stepdup_failed_create(tool_id, tags, body="Error: the session could not be c
 
 
 STEPDUP_CARRIER_ROW = stepdup_row(STEPDUP_CARRIER, STEPDUP_LIVE, STEPDUP_CARRIER_TAGS)
+STEPDUP_ARCHIVED_ROW = stepdup_row(STEPDUP_CARRIER, STEPDUP_ARCHIVED, STEPDUP_CARRIER_TAGS)
 STEPDUP_PAGE_A = stepdup_row("session_STEPDUPPAGEA", STEPDUP_LIVE, ["cs-build:lane", "cs-step:dup-step-b", "cs-repo:o/r"])
 STEPDUP_PAGE_B = stepdup_row("session_STEPDUPPAGEB", STEPDUP_LIVE, ["cs-build:lane", "cs-step:dup-step-c", "cs-repo:o/r"])
 
@@ -74,19 +72,25 @@ STEPDUP_LINES = {
     "stepdup-create-near": stepdup_started(STEPDUP_NEAR_TAGS) + stepdup_list("l1", []),
     "stepdup-create-other-repo": stepdup_started(STEPDUP_OTHER_REPO_TAGS) + stepdup_list("l1", []),
     "stepdup-create-empty": stepdup_list("l1", []),
-    "stepdup-create-full": stepdup_list("l1", stepdup_fill(39) + [STEPDUP_CARRIER_ROW]),
-    "stepdup-create-cut": stepdup_list("l1", [STEPDUP_CARRIER_ROW], cut=True),
+    # Sessions this transcript started, then list reads that show them archived in one place or another.
+    "stepdup-create-full": stepdup_started(STEPDUP_CARRIER_TAGS)
+                           + stepdup_list("l1", stepdup_fill(39) + [STEPDUP_ARCHIVED_ROW]),
+    "stepdup-create-cut": stepdup_started(STEPDUP_CARRIER_TAGS) + stepdup_list("l1", [STEPDUP_ARCHIVED_ROW], cut=True),
     "stepdup-create-no-read": stepdup_noise(),
     # A chain of two reads: the second names the last row of the first by after_id.
-    "stepdup-create-chain-empty": stepdup_list("l1", [STEPDUP_PAGE_A, STEPDUP_PAGE_B], more=True)
-                                  + stepdup_list("l2", [], args={"after_id": STEPDUP_PAGE_B["id"]}),
-    "stepdup-create-chain-carrier-first": stepdup_list("l1", [STEPDUP_CARRIER_ROW, STEPDUP_PAGE_B], more=True)
-                                          + stepdup_list("l2", [], args={"after_id": STEPDUP_PAGE_B["id"]}),
-    "stepdup-create-chain-carrier-second": stepdup_list("l1", [STEPDUP_PAGE_A, STEPDUP_PAGE_B], more=True)
-                                           + stepdup_list("l2", [STEPDUP_CARRIER_ROW], args={"after_id": STEPDUP_PAGE_B["id"]}),
-    "stepdup-create-chain-wrong-cursor": stepdup_list("l1", [STEPDUP_PAGE_A, STEPDUP_PAGE_B], more=True)
-                                         + stepdup_list("l2", [], args={"after_id": STEPDUP_PAGE_A["id"]}),
-    "stepdup-create-chain-incomplete": stepdup_list("l1", [STEPDUP_CARRIER_ROW], more=True),
+    "stepdup-create-chain-archived-first": stepdup_started(STEPDUP_CARRIER_TAGS)
+                                           + stepdup_list("l1", [STEPDUP_ARCHIVED_ROW, STEPDUP_PAGE_B], more=True)
+                                           + stepdup_list("l2", [], args={"after_id": STEPDUP_PAGE_B["id"]}),
+    "stepdup-create-chain-archived-second": stepdup_started(STEPDUP_CARRIER_TAGS)
+                                            + stepdup_list("l1", [STEPDUP_PAGE_A, STEPDUP_PAGE_B], more=True)
+                                            + stepdup_list("l2", [STEPDUP_ARCHIVED_ROW], args={"after_id": STEPDUP_PAGE_B["id"]}),
+    "stepdup-create-chain-wrong-cursor": stepdup_started(STEPDUP_CARRIER_TAGS)
+                                         + stepdup_list("l1", [STEPDUP_PAGE_A, STEPDUP_PAGE_B], more=True)
+                                         + stepdup_list("l2", [STEPDUP_ARCHIVED_ROW], args={"after_id": STEPDUP_PAGE_A["id"]}),
+    "stepdup-create-chain-incomplete": stepdup_started(STEPDUP_CARRIER_TAGS)
+                                       + stepdup_list("l1", [STEPDUP_ARCHIVED_ROW], more=True),
+    # A list row tagged with the step, for a session this transcript never started.
+    "stepdup-create-row-only": stepdup_list("l1", [STEPDUP_CARRIER_ROW]),
     # A brief: the target is a lane on the brief's topic, read with get_session, then the list read.
     "stepdup-send-carrier": stepdup_new("t0")
                             + stepdup_started(STEPDUP_CARRIER_TAGS) + stepdup_list("l1", []),
@@ -112,6 +116,13 @@ STEPDUP_LINES = {
     "stepdup-chain-made-listed-archived": stepdup_list("l1", stepdup_fill(40))
                                           + role_create_call("c1", STEP_CREATE_TAGS, session=STEPDUP_MADE)
                                           + stepdup_list("l2", [stepdup_row(STEPDUP_MADE, STEPDUP_ARCHIVED, [])]),
+    # The same session, whose later live row holds a tag the host set, none of the lane's.
+    "stepdup-chain-made-listed-tagged": stepdup_list("l1", stepdup_fill(40))
+                                        + role_create_call("c1", STEP_CREATE_TAGS, session=STEPDUP_MADE)
+                                        + stepdup_list("l2", [stepdup_row(STEPDUP_MADE, STEPDUP_LIVE, ["machine-id:abc123"])]),
+    # A start by its brief line, with no tags, and the brief's target.
+    "stepdup-start-brief-line": role_create_call("c1", None, session=ROLE_NEW, brief_step="dup-step-a", topic="dup-topic",
+                                                 repo="o/r"),
     # An archive_session call on it whose result is an error: the session still runs.
     "stepdup-chain-archive-refused": stepdup_list("l1", stepdup_fill(40))
                                      + role_create_call("c1", STEP_CREATE_TAGS, session=STEPDUP_MADE)
@@ -151,10 +162,9 @@ STEPDUP_LINES = {
     # A brief's lease arm: a whole read with no carrier, or with one, then the record of a target that carries no step.
     "stepdup-brief-empty": stepdup_list("l1", stepdup_fill(40))
                           + stepdup_new("t2"),
+    # The lease holder: its record holds no tags, and this transcript did not start it.
     "stepdup-brief-holder-empty": stepdup_list("l1", stepdup_fill(40))
-                                 + role_target_call("t2", STEPDUP_NEW_TAGS, target="session_1STEPDUPHOLD01", wrapped=True),
-    "stepdup-brief-holder-carrier": stepdup_list("l1", stepdup_fill(39) + [STEPDUP_CARRIER_ROW])
-                                   + role_target_call("t2", STEPDUP_NEW_TAGS, target="session_1STEPDUPHOLD01", wrapped=True),
+                                 + role_target_call("t2", None, target="session_1STEPDUPHOLD01", wrapped=True),
     # The target carries the step and no cs-repo tag, so the lease of the checkout's origin judges it alone.
     "stepdup-brief-carries-norepo": stepdup_started(["cs-step:dup-step-a", "cs-topic:dup-topic"], STEPDUP_NEW) + role_target_call("t0", ["cs-build:lane", "cs-topic:dup-topic", "cs-step:dup-step-a"],
                                                      target=STEPDUP_NEW, wrapped=True),
@@ -186,37 +196,42 @@ def stepdup_create(name, expected, transcript, tags, prompt=LANE_PROMPT, carries
 
 
 def stepdup_send(name, expected, transcript, message, target=STEPDUP_NEW, carries=(), lacks=(), env_path=STEPDUP_NO_OPEN_PR,
-                 cwd=NOGIT):
-    """A send_message the rule judges. The target's own record is in the transcript, so lane-one-topic passes the brief
-    and only lane-step-dup decides it. An allow must print nothing."""
-    add("lane-step-dup: " + name, expected, rule=None if expected == "allow" else STEPDUP_RULE, tool=SEND_MESSAGE,
+                 cwd=NOGIT, rule=STEPDUP_RULE):
+    """A send_message the rule judges. The target's start call is in the transcript, or its live lease names it, so
+    lane-one-topic passes the brief and only lane-step-dup decides it. A case that lane-one-topic refuses names it as
+    `rule`. An allow must print nothing."""
+    add("lane-step-dup: " + name, expected, rule=None if expected == "allow" else rule, tool=SEND_MESSAGE,
         cwd=cwd, transcript=transcript, env=ROLE_ENV, silent=expected == "allow", carries=carries, lacks=lacks,
         env_path=env_path, session_id=target, message=message)
 
 
 # Refused: a live session carries the step. The refusal names that session.
-stepdup_create("a create_session tagged cs-step:dup-step-a is refused while a live session in the cs-repo carries it, and names that session",
+stepdup_create("a create_session tagged cs-step:dup-step-a is refused while a session this transcript started on it in the cs-repo is not archived, and names that session",
                "deny", role_path("stepdup-create-carrier"), STEP_CREATE_TAGS, carries=STEPDUP_CARRIER)
 # Refused: a start with no step tag takes its step from its brief line. Its cs-topic matches the brief, so only the
 # step read decides it.
-stepdup_create("a create_session with a brief line for dup-step-a and no step tag is refused while a live session in the cs-repo carries it, and names that session",
+stepdup_create("a create_session with a brief line for dup-step-a and no step tag is refused while a session this transcript started on it in the cs-repo is not archived, and names that session",
                "deny", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-topic:dup-topic", "cs-repo:o/r"],
                prompt=LANE_GRANT + "\n" + STEPDUP_BRIEF, carries=STEPDUP_CARRIER)
-stepdup_send("a brief for dup-step-a to a new lane is refused while a live session carries the step, and names that session",
+stepdup_send("a brief for dup-step-a to a new lane is refused while another session this transcript started holds the step, and names that session",
              "deny", role_path("stepdup-send-carrier"), STEPDUP_BRIEF, carries=STEPDUP_CARRIER)
-# Refused: the carrier is read from a chain's second page, so the chain is read to its end.
-stepdup_create("a create_session tagged cs-step:dup-step-a is refused when the live carrier is on the second page of a whole chain",
-               "deny", role_path("stepdup-create-chain-carrier-second"), STEP_CREATE_TAGS, carries=STEPDUP_CARRIER)
-# Refused: the carrier is on the first page, and the second page holds no carrier. A reader that keeps only the last page
-# of a chain misses it.
-stepdup_create("a create_session tagged cs-step:dup-step-a is refused when the live carrier is on the first page of a whole chain",
-               "deny", role_path("stepdup-create-chain-carrier-first"), STEP_CREATE_TAGS, carries=STEPDUP_CARRIER)
-# Refused: the carrier is on a page that says more pages follow, and no later page was read.
-stepdup_create("a create_session tagged cs-step:dup-step-a is refused when the live carrier is on an incomplete first page",
-               "deny", role_path("stepdup-create-chain-incomplete"), STEP_CREATE_TAGS, carries=STEPDUP_CARRIER)
-# Refused: a page of forty rows, the carrier as its last row. A reader that stops before a page's last row misses it.
-stepdup_create("a create_session tagged cs-step:dup-step-a is refused when the carrier is the last row of a full page of forty",
-               "deny", role_path("stepdup-create-full"), STEP_CREATE_TAGS, carries=STEPDUP_CARRIER)
+# Allowed: a list row's tags name no carrier. This transcript never started that session, and no list read is needed.
+stepdup_create("a create_session tagged cs-step:dup-step-a is allowed though a live list row of a session this transcript never started is tagged with the step",
+               "allow", role_path("stepdup-create-row-only"), STEP_CREATE_TAGS)
+# Allowed: the archived row frees the started session wherever a read shows it, in a whole chain or not.
+stepdup_create("a create_session for dup-step-a is allowed when the started session's archived row is on the first page of a whole chain",
+               "allow", role_path("stepdup-create-chain-archived-first"), STEP_CREATE_TAGS)
+stepdup_create("a create_session for dup-step-a is allowed when the started session's archived row is on the second page of a whole chain",
+               "allow", role_path("stepdup-create-chain-archived-second"), STEP_CREATE_TAGS)
+stepdup_create("a create_session for dup-step-a is allowed when the started session's archived row is on an incomplete first page",
+               "allow", role_path("stepdup-create-chain-incomplete"), STEP_CREATE_TAGS)
+stepdup_create("a create_session for dup-step-a is allowed when the started session's archived row is on a page whose cursor is not the page before's last row",
+               "allow", role_path("stepdup-create-chain-wrong-cursor"), STEP_CREATE_TAGS)
+stepdup_create("a create_session for dup-step-a is allowed when the started session's archived row is the last row of a full page of forty",
+               "allow", role_path("stepdup-create-full"), STEP_CREATE_TAGS)
+# Refused: a list read that is cut short is text, not a read, so it frees nothing.
+stepdup_create("a create_session for dup-step-a is refused when the only archived row of the started session is in a list read cut short",
+               "deny", role_path("stepdup-create-cut"), STEP_CREATE_TAGS, carries=STEPDUP_CARRIER)
 # Refused: a step tag in capitals is the same step as the carrier's lower-case tag.
 stepdup_create("a create_session tagged cs-step:DUP-STEP-A is refused by a live carrier of dup-step-a, and names it",
                "deny", role_path("stepdup-create-carrier"), ["cs-build:lane", "cs-step:DUP-STEP-A", "cs-repo:o/r"],
@@ -224,18 +239,14 @@ stepdup_create("a create_session tagged cs-step:DUP-STEP-A is refused by a live 
 # Refused: the carrier's tag is in capitals, and the create's tag is lower case.
 stepdup_create("a create_session tagged cs-step:dup-step-a is refused by a live carrier whose step tag is in capitals, and names it",
                "deny", role_path("stepdup-create-carrier-upper"), STEP_CREATE_TAGS, carries=STEPDUP_CARRIER)
-# Refused: without a whole list read, the guard cannot tell whether a live session carries the step.
-stepdup_create("a create_session tagged cs-step:dup-step-a is refused when this session has no list_sessions read",
-               "deny", role_path("stepdup-create-no-read"), STEP_CREATE_TAGS)
-stepdup_send("a brief for dup-step-a is refused when this session has no list_sessions read",
-             "deny", role_path("stepdup-send-no-read"), STEPDUP_BRIEF)
-# Refused: the list read's text is cut, so its rows are text and not a read.
-stepdup_create("a create_session tagged cs-step:dup-step-a is refused when the list_sessions read is cut short",
-               "deny", role_path("stepdup-create-cut"), STEP_CREATE_TAGS)
-# Refused: the second read's cursor is not the last row of the first page, so the two reads are not one list. The second
-# page is empty, so a reader that joined the pages without checking the cursor would allow the create.
-stepdup_create("a create_session tagged cs-step:dup-step-a is refused when the second read's cursor is not the first page's last row",
-               "deny", role_path("stepdup-create-chain-wrong-cursor"), STEP_CREATE_TAGS)
+# Allowed: a free step needs no list_sessions read.
+stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when this session has no list_sessions read",
+               "allow", role_path("stepdup-create-no-read"), STEP_CREATE_TAGS)
+stepdup_send("a brief for dup-step-a is allowed when this session has no list_sessions read",
+             "allow", role_path("stepdup-send-no-read"), STEPDUP_BRIEF)
+# Refused: the transcript cannot be read, so the guard cannot tell whether it started a session on the step.
+stepdup_create("a create_session tagged cs-step:dup-step-a is refused when the transcript cannot be read",
+               "deny", role_path("unreadable"), STEP_CREATE_TAGS)
 
 # Allowed: each shape changes one fact of a refused case. These keep the rule narrow.
 stepdup_send("a brief to the live carrier itself is allowed: the target already carries the step",
@@ -257,8 +268,6 @@ stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the l
                "allow", role_path("stepdup-create-near"), STEP_CREATE_TAGS)
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when the live carrier is in another cs-repo",
                "allow", role_path("stepdup-create-other-repo"), STEP_CREATE_TAGS)
-stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when a two-page chain holds no live session on it",
-               "allow", role_path("stepdup-create-chain-empty"), STEP_CREATE_TAGS)
 
 # Refused: an earlier create_session for the step started STEPDUP_MADE, which no list read shows. The whole read before it
 # holds no carrier, so only the create's own result makes the session live. The refusal names it.
@@ -271,6 +280,12 @@ stepdup_send("a lane brief for dup-step-a is refused while the session an earlie
 # Refused: a later list read shows that session live with no tags. The row says it runs, and the create says what it carries.
 stepdup_create("a second create_session tagged cs-step:dup-step-a is refused while a later list row shows the session an earlier create started, live and with no tags",
                "deny", role_path("stepdup-chain-made-listed"), STEP_CREATE_TAGS, carries=STEPDUP_MADE)
+# Refused: the later row is live and holds a tag of the host's own. A row's tags never replace what the start call says.
+stepdup_create("a second create_session tagged cs-step:dup-step-a is refused while a later list row shows the session an earlier create started, live and with a host tag",
+               "deny", role_path("stepdup-chain-made-listed-tagged"), STEP_CREATE_TAGS, carries=STEPDUP_MADE)
+# Allowed: a start that named its step by its brief line, with no tags, is the brief's target.
+stepdup_send("a brief to a lane this session started by a brief line with no tags is allowed",
+             "allow", role_path("stepdup-start-brief-line"), STEPDUP_BRIEF, target=ROLE_NEW)
 # Refused: the archive of that session failed, so it still runs.
 stepdup_create("a second create_session tagged cs-step:dup-step-a is refused when the archive of the session an earlier create started failed",
                "deny", role_path("stepdup-chain-archive-refused"), STEP_CREATE_TAGS, carries=STEPDUP_MADE)
@@ -325,13 +340,10 @@ stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when an ea
 stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when an earlier create failed and its result is an object with an id",
                "allow", role_path("stepdup-error-flat-id"), STEP_CREATE_TAGS)
 
-# Refused, pinned as it is now: a brief to a triage target with no whole list read is refused as unproved. The target is
-# no lane, so lane-one-topic passes the brief, and this rule alone judges it.
-stepdup_send("a lane brief for dup-step-a to a cs-build:triage target is refused with no whole list_sessions read, as unproved",
-             "deny", role_path("step-triage"), STEPDUP_BRIEF, target=ROLE_OTHER, carries="does not prove")
-# Allowed, pinned as it is now: the same brief to the same triage target passes once a whole read shows no carrier.
-stepdup_send("a lane brief for dup-step-a to a cs-build:triage target is allowed with a whole list_sessions read that shows no carrier",
-             "allow", role_path("step-triage-listed"), STEPDUP_BRIEF, target=ROLE_OTHER)
+# Refused: a triage target has no step lease and no start call here, so its work is unknown. Its record is not read for it,
+# and a whole list read changes nothing. Chosen refusal: the step itself may be free.
+stepdup_send("a lane brief for dup-step-a to a cs-build:triage target with no lease and no start call here is refused, though a whole read shows no carrier",
+             "deny", role_path("step-triage-listed"), STEPDUP_BRIEF, target=ROLE_OTHER, rule="lane-one-topic")
 
 
 # The lease arm of the create (decision lease, slice 3a): a live lease on the step, read from this checkout's origin, refuses
@@ -401,9 +413,6 @@ stepdup_lease_send("a lane brief to a cs-build:triage target is refused while an
 # Allowed: the target is the holder, so the brief starts no second lane, though its tags name no step.
 stepdup_lease_send("a brief to the step lease's own holder, whose tags name no step, is allowed",
                    "allow", "stepdup-brief-holder-empty", STEPDUP_HOLDER, STEPDUP_HELD)
-# Refused: holding the lease lifts no tag refusal. Another live session carries the step.
-stepdup_lease_send("a brief to the step lease's holder is still refused while another live session carries the step",
-                   "deny", "stepdup-brief-holder-carrier", STEPDUP_HOLDER, STEPDUP_HELD, carries=STEPDUP_CARRIER)
 # Allowed: the checkout's origin is another repo than the target's cs-repo, so its lease on the step is not the target's step.
 STEPDUP_ELSEWHERE = lt_lease_clone("stepdup-elsewhere", holder=STEPDUP_HOLDER, lease=STEPDUP_LEASE, topic="dup-topic",
                                    repo="other")

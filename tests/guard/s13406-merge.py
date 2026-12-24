@@ -1256,23 +1256,21 @@ ROLE_LINES = {
     # lane has no cs-topic, so its cs-step tags alone judge a brief. The create shapes read the start of the lane.
     "step-topic-lane": role_started_lane("t1", STEP_TOPIC_TAGS),
     "step-old-lane": role_started_lane("t1", STEP_OLD_TAGS),
-    "step-triage": role_target_call("t1", TRIAGE_TAGS),
-    "step-lane-then-triage": role_target_call("t1", STEP_TOPIC_TAGS) + role_target_call("t2", TRIAGE_TAGS),
     "step-create-json": role_create_call("c1", STEP_TOPIC_TAGS),
     "step-create-text": role_create_call("c1", STEP_TOPIC_TAGS, plain=True),
     # A lane read, then the target's tags set after it: the record is stale until it is read again.
     "step-topic-lane-retagged": role_started_lane("t1", STEP_TOPIC_TAGS) + role_tag_call("t2", session=ROLE_OTHER),
-    "step-old-lane-retagged": role_started_lane("t1", STEP_OLD_TAGS) + role_tag_call("t2", session=ROLE_OTHER),
+    # A lane known by its record alone, and one this session started on colors whose newer record is tagged icons.
+    "step-record-only": role_target_call("t1", STEP_TOPIC_TAGS) + LIST_NO_CARRIER,
+    "step-start-colors-record-icons": role_create_call("c1", STEP_COLORS_TAGS, session=ROLE_OTHER)
+                                      + role_target_call("t2", STEP_TOPIC_TAGS),
     # A create_session result that names the new id as {"session_id": ...}, not {"id": ...}.
     "step-create-session-id": role_create_call("c1", STEP_TOPIC_TAGS, key="session_id"),
-    # The lane-step-dup shapes: a brief that names a step needs a whole list read first (section 42900). Each is a
-    # lane-one-topic shape above with LIST_NO_CARRIER after its lines.
+    # The lane-step-dup shapes: each is a lane-one-topic shape above with LIST_NO_CARRIER, a whole list read, after its lines.
     "step-topic-lane-listed": role_started_lane("t1", STEP_TOPIC_TAGS) + LIST_NO_CARRIER,
     "step-create-json-listed": role_create_call("c1", STEP_TOPIC_TAGS) + LIST_NO_CARRIER,
     "step-create-text-listed": role_create_call("c1", STEP_TOPIC_TAGS, plain=True) + LIST_NO_CARRIER,
     "step-triage-listed": role_target_call("t1", TRIAGE_TAGS) + LIST_NO_CARRIER,
-    "step-lane-then-triage-listed": role_target_call("t1", STEP_TOPIC_TAGS) + role_target_call("t2", TRIAGE_TAGS)
-                                    + LIST_NO_CARRIER,
     "step-create-session-id-listed": role_create_call("c1", STEP_TOPIC_TAGS, key="session_id") + LIST_NO_CARRIER,
     # A create_session for a lane that names a step, with the whole list read and no session on the step.
     "lane-start-listed": LIST_NO_CARRIER,

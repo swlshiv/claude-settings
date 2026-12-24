@@ -1,12 +1,11 @@
 # section 15173
 FAMILY = "lane-one-topic"
 #
-# Rule lane-one-topic. A lane is one topic: its cs-topic tag, set at create_session beside its cs-step tags. A
-# send_message whose first non-blank line is `Lane brief: <step>. Topic: <topic>.` is refused when the target's newest
-# record is a lane whose cs-topic differs from the brief's Topic, or a lane with a cs-topic when the brief names no
-# Topic. A lane with no cs-topic (an older lane) is judged by its cs-step tags: the brief's step must be one of them.
-# Any other message passes, and so does a brief to a target that is no lane. A marker brief with no record of its
-# target is refused. Only a marker brief reads the transcript: a message without the marker passes unread.
+# Rule lane-one-topic. A lane is one topic. A send_message whose first non-blank line is `Lane brief: <step>. Topic: <topic>.`
+# is judged by the target's work: its live step lease, else this transcript's create_session call of it. The tags of its
+# get_session or list_sessions record are not read. A brief whose Topic differs from the one that work names is refused. Work
+# with no topic (an older lane) is judged by its steps. A target with neither a lease nor a start call here is refused.
+# Any other message passes unread. Only a marker brief reads the transcript.
 LANE_ONE_TOPIC = "lane-one-topic"
 SEND_MESSAGE = "mcp__claude-code-remote__send_message"
 TOPIC_STEER = (("topic", "Topic"),)  # the refusal steers the sender to name the topic
@@ -62,7 +61,13 @@ step_refuse("a brief for topic colors to a lane that create_session started on t
 # Refused: the lane's record comes back wrapped as another session's untrusted text. The topic is still read from it.
 step_refuse("a brief for topic colors to a lane on topic icons, its record wrapped, is refused",
             role_path("step-topic-lane-wrapped"), "Lane brief: icon-a. Topic: colors.",
-            carries=("names a topic the lane does not hold",))
+            carries=("names a topic",))
+# Refused: a tagged lane record with no start call and no lease. Record tags are not read, so the lane's work is unknown.
+step_refuse("a brief to a lane known only by its tagged record, with no start call and no lease, is refused",
+            role_path("step-record-only"), "Lane brief: icon-a. Topic: icons.")
+# Refused: the start call says colors, and a newer record is tagged icons. The start call decides.
+step_refuse("a brief for topic icons to a lane this session started on colors is refused, though a newer record is tagged icons",
+            role_path("step-start-colors-record-icons"), "Lane brief: icon-a. Topic: icons.", carries=("names a topic",))
 # Refused: no record of the target in the transcript, so the guard cannot tell the lane's topic.
 step_refuse("a marker brief to a target with no record in the transcript is refused",
             role_path("no-record"), "Lane brief: icon-b. Topic: icons.")
@@ -92,27 +97,16 @@ step_allow("a brief for a new step on topic icons to a lane that create_session 
            role_path("step-create-json-listed"), "Lane brief: icon-b. Topic: icons.", target=ROLE_NEW)
 step_allow("a brief for a new step on topic icons to a lane that create_session started (plain result) is allowed",
            role_path("step-create-text-listed"), "Lane brief: icon-b. Topic: icons.", target=ROLE_NEW)
-# Passes: a brief to a target that is no lane is not judged, whatever its topic line says.
-step_allow("a brief with topic colors to a target that is no lane (cs-build:triage) is allowed",
-           role_path("step-triage-listed"), "Lane brief: icon-b. Topic: colors.")
-# Passes: the newest record decides. A lane read, then a newer triage read, makes the target no lane.
-step_allow("the newest record decides: a lane read, then a newer triage read, lets a brief through",
-           role_path("step-lane-then-triage-listed"), "Lane brief: icon-b. Topic: colors.")
-# Refused: the target's tags were set after its newest record, so the record is stale. The steer re-reads the record
-# with get_session. It never tells the sender to start a new lane, for a topic lane or a lane with no topic.
-step_refuse("a brief for topic icons, after set_session_tags on a topic lane, is refused: re-read the record with get_session",
-            role_path("step-topic-lane-retagged"), "Lane brief: icon-b. Topic: icons.",
-            carries=("get_session",), lacks=("new lane",))
-step_refuse("a brief for topic icons, after set_session_tags on a lane with no topic, is refused: re-read with get_session",
-            role_path("step-old-lane-retagged"), "Lane brief: icon-b. Topic: icons.",
-            carries=("get_session",), lacks=("new lane",))
+# Allowed: a tag change after the record changes nothing, since the start call gives the topic.
+step_allow("a brief for topic icons to a lane this session started is allowed after set_session_tags on it",
+           role_path("step-topic-lane-retagged"), "Lane brief: icon-b. Topic: icons.")
 # A create_session result shaped {"session_id": ...} is a record too: the brief is judged against the lane's topic.
 step_allow("a create_session result shaped session_id counts as the record: a brief for its own topic icons passes",
            role_path("step-create-session-id-listed"), "Lane brief: icon-b. Topic: icons.", target=ROLE_NEW)
 # The refusal must be the topic's, not the no-record one: a reader that misses the record refuses every brief here.
 step_refuse("a create_session result shaped session_id counts as the record: a brief for topic colors is refused",
             role_path("step-create-session-id"), "Lane brief: icon-b. Topic: colors.", target=ROLE_NEW,
-            lacks=("holds no get_session",))
+            carries=("names a topic",))
 # Marker variants: bold, heading and lowercase all open a marker brief. Each names topic icons to a lane on colors.
 step_refuse("a bold marker, **Lane brief:** x. Topic: icons., to a lane on topic colors is refused",
             role_path("step-colors-lane"), "**Lane brief:** x. Topic: icons.")
@@ -127,7 +121,7 @@ step_refuse("a lowercase marker, lane brief: x. topic: icons., to a lane on topi
 step_refuse("a Grant line, then a brief for topic colors to a lane on topic icons, is refused: the Grant line is skipped",
             role_path("step-topic-lane"),
             'Grant: "%s" (owner, 13:19 CST Nov 10) covers merging PR 12.\nLane brief: icon-a. Topic: colors.' % OWNER_GO,
-            carries=("names a topic the lane does not hold",), session=RELAY_SENDER, config=RELAY_CFG)
+            carries=("names a topic",), session=RELAY_SENDER, config=RELAY_CFG)
 # Passes, the green control beside the refusal above: a Grant line, then plain text with no marker, passes as plain
 # text does with no Grant line. The Grant line alone is not a refusal.
 step_allow("a Grant line, then plain status text with no marker, is allowed",
@@ -165,9 +159,8 @@ LEASE_BRIEF_LINES = {
     "lease-desk-lane": role_started_lane("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK, wrapped=True),
     "lease-desk-other-lane": role_started_lane("t0", LEASE_BRIEF_OLD_TAGS, target=LEASE_BRIEF_DESK_OTHER, wrapped=True),
     "lease-other-repo-lane": role_started_lane("t0", LEASE_BRIEF_OTHER_REPO_TAGS, target=LEASE_BRIEF_LANE, wrapped=True),
-    # No lane tag, but its own steps: a brief for one of them then runs only the topic check, not the step-duplicate read.
-    "lease-untagged-lane": role_target_call("t0", ["cs-step:icon-a", "cs-step:icon-b", "cs-repo:o/r"], target=LEASE_BRIEF_UNTAGGED,
-                                            wrapped=True),
+    # A record with no tags, and no start call: its live step lease is the only source of its work.
+    "lease-untagged-lane": role_target_call("t0", None, target=LEASE_BRIEF_UNTAGGED, wrapped=True),
 }
 
 
@@ -223,16 +216,17 @@ add("lane-one-topic: a brief to a lane whose step lease another session holds is
 # Passes: a given-back lease holds nothing, so the record's tags decide.
 step_allow("a brief for topic colors to a lane whose step lease was given back is allowed: the record decides",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_GIVEN, env_path=LEASE_BRIEF_PATH)
-# Passes: the target is in another repo than this checkout, so the lease of this checkout's repo is not its lease.
-step_allow("a brief for topic colors to a lane in another repo is allowed: the lease of this checkout's repo is not judged",
-           role_path("lease-other-repo-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD,
-           env_path=LEASE_BRIEF_PATH)
+# Refused: the lease of this checkout's origin names the target, so it judges the topic, whatever repo the start call names.
+step_refuse("a brief for topic colors to a lane whose step lease here holds topic icons is refused, though its start call names another repo",
+            role_path("lease-other-repo-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD,
+            carries=("names a topic",), env_path=LEASE_BRIEF_PATH)
 
 # Refused: the target's record holds no lane tag, so only its live lease marks it a lane. The lease names topic icons, and the
 # brief says colors. The tag read alone would let it through, so the lease refuses it.
 step_refuse("a brief for topic colors to a lane with no lane tag, whose live step lease holds topic icons, is refused",
             role_path("lease-untagged-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_UNTAGGED,
-            cwd=LEASE_BRIEF_UNTAGGED_HELD, lacks=("lease lift", LEASE_BRIEF_UNTAGGED), env_path=LEASE_BRIEF_PATH)
+            cwd=LEASE_BRIEF_UNTAGGED_HELD, carries=("names a topic",), lacks=("lease lift", LEASE_BRIEF_UNTAGGED),
+            env_path=LEASE_BRIEF_PATH)
 # Passes, the green control beside the refusal: the brief's topic is the lease's topic.
 step_allow("a brief for topic icons to a lane with no lane tag, whose live step lease holds topic icons, is allowed",
            role_path("lease-untagged-lane"), "Lane brief: icon-a. Topic: icons.", target=LEASE_BRIEF_UNTAGGED,
@@ -297,13 +291,12 @@ lease_other_step("a brief is refused when its step's lease holds another topic, 
                  "colors", LEASE_BRIEF_OWN_STEPS, step="icon-a", refuse=True, carries=LEASE_OTHER_TOPIC)
 lease_other_step("a brief on the topic its own step's lease holds is allowed when the target's other step lease holds another",
                  "colors", LEASE_BRIEF_OWN_STEPS)
-lease_other_step("a brief on another step is allowed when the target's step lease holds no topic", "colors", LEASE_BRIEF_NO_TOPIC)
+lease_other_step("a brief on the lease's own step is allowed when the target's step lease holds no topic", "colors",
+                 LEASE_BRIEF_NO_TOPIC, step="icon-a")
 lease_other_step("a brief on another step is allowed when the lease on the first step is another session's",
                  "colors", LEASE_BRIEF_OTHER_HELD)
 lease_other_step("a brief on another step is allowed when the target's lease on the first step was given back",
                  "colors", LEASE_BRIEF_GIVEN)
-lease_other_step("a brief on another step is allowed when the target's cs-repo is not this checkout's repo",
-                 "colors", LEASE_BRIEF_HELD, transcript="lease-other-repo-lane")
 
 
 # =========================================================================== a header stamp matches the clock
