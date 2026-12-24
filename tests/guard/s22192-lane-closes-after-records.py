@@ -42,8 +42,7 @@ LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a settings.json matcher rou
                          archive_matcher_case))
 
 
-# The cost of lane-closes-after-records, pinned: one archive of a lane makes one gh call, a non-lane archive makes
-# none, and an archive writes no file in the folders the session owns. Each check builds its own counted fake, so no
+# The cost of lane-closes-after-records, pinned: the gh calls of one archive, and an archive writes no file in the folders the session owns. Each check builds its own counted fake, so no
 # other fake logs a call.
 ARCHIVE_CALLS = "calls.log"  # the counted fake's log, beside its state: one line per gh call
 
@@ -124,20 +123,6 @@ def archive_lane_one_read_case():
     return True, "4 gh calls: the open list, the default branch, and the branches under each slug form; the lane is allowed"
 
 
-def archive_non_lane_no_read_case():
-    """A target that is no lane is not judged: its archive is allowed and makes no gh call, though its record carries
-    a step slug that an open-list read would find."""
-    folder = archive_counted_gh()
-    gh_calls_taken(folder)
-    decision, reason = archive_judged(role_path("archive-triage-slug"), folder)
-    calls = gh_calls_taken(folder)
-    if decision != "allow" or reason:
-        return False, "a non-lane target: %s (%r)" % (decision, reason)
-    if calls:
-        return False, "a non-lane target made %d gh call(s): %r" % (len(calls), calls)
-    return True, "allowed, and no gh call"
-
-
 def archive_writes_nothing_case():
     """An archive of a lane writes no file in its working folder, its transcript folder or the config folder."""
     folder = archive_counted_gh()
@@ -157,28 +142,8 @@ def archive_writes_nothing_case():
 
 LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a lane archive reads the open pull requests in one gh call",
                          archive_lane_one_read_case))
-LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a non-lane archive makes no gh call",
-                         archive_non_lane_no_read_case))
 LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a lane archive writes no file in the session's folders",
                          archive_writes_nothing_case))
-
-
-def archive_agent_non_lane_no_read_case():
-    """An agent's archive of a target that is no lane is refused by agent-no-remote-tools, and makes no gh call, though
-    its own record carries a step slug that an open-list read would find. lane-closes-after-records allows it first."""
-    folder = archive_counted_gh()
-    gh_calls_taken(folder)
-    decision, reason = archive_judged(role_path("agent-own-triage-slug"), folder, agent_id=AGENT_OWN_ID)
-    calls = gh_calls_taken(folder)
-    if decision != "deny" or AGENT_NO_REMOTE not in reason:
-        return False, "an agent's non-lane target: %s (%r)" % (decision, reason)
-    if calls:
-        return False, "an agent's non-lane target made %d gh call(s): %r" % (len(calls), calls)
-    return True, "refused by %s, and no gh call" % AGENT_NO_REMOTE
-
-
-LOG_CHECKS_EXTRA.append(("lane-closes-after-records: an agent's non-lane archive is refused by agent-no-remote-tools, and makes no gh call",
-                         archive_agent_non_lane_no_read_case))
 
 
 def archive_branch_reads_case():

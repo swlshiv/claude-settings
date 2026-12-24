@@ -5,12 +5,12 @@ FAMILY = "lane-closes-after-records"
 # on the remote archive tool and on the desktop app's archive tool, which takes the same session id and the same checks.
 # A lane must not close while its records pull request is open, or those records are lost. The guard reads
 # the target's newest get_session record in this session's own transcript, as merge-role-proof
-# reads its own:
-#   - the record has no cs-build:lane tag: allow, the target is not a lane;
-#   - a lane, with no record of the target in the transcript: refuse, and the remedy steers to get_session;
-#   - a lane: the guard reads the open pull requests of the lane's cs-repo. Any open one whose head names the
-#     cs-step slug refuses. None allows. A read that cannot run refuses: guards fail closed.
-#   - a lane whose record names branches (external_metadata.current_branches): each branch ahead of its repo's
+# reads its own. A cloud record is judged by its work, and its `tags` list, when it has one, is ignored:
+#   - no record of the target in the transcript: refuse, and the remedy steers to get_session;
+#   - the step and the repo come from the live step lease, else this session's start call of the target, plus the repos
+#     the record names. Any open pull request whose head names the step slug refuses. A read that cannot run refuses:
+#     guards fail closed;
+#   - each branch the record names (external_metadata.current_branches): each branch ahead of its repo's
 #     default branch, on no pull request in any state, refuses. A 404 on the branch's compare means the branch is not
 #     in that repo. Any other failed read refuses. A branch equal to the default, or behind it, or archive/..., is skipped.
 #     A branch whose archive copy holds its tip is covered. The copies are listed under archive/<branch>, and only the
@@ -89,9 +89,6 @@ archive_allow("a lane c1 with an open head claude/c10-x1 is allowed: that head i
               fake_gh_path(ARCHNEAR_C10X))
 archive_allow("a lane ci with an open head claude/fix-ci-retry-x1 is allowed: that head is not ci",
               role_path("arch-lane-ci"), fake_gh_path(ARCHNEAR_CI))
-# A target whose record names no lane is not judged, even with an open pull request on the slug.
-archive_allow("a target tagged cs-build:triage is allowed, though a slug pull request is open",
-              role_path("archive-triage"), fake_gh_path(ARCHOPEN))
 # A wrapped record of a target whose work is covered, as another session's untrusted text. A reader that json-parses the
 # whole body finds no record, and refuses.
 archive_allow("a wrapped record of a target with covered work is allowed: the record is read inside its wrapper",
@@ -231,7 +228,6 @@ DESK_SELF = "local_5a1e0d10-0000-4000-8000-00000000d504"  # the calling desktop 
 DESK_REPO = os.path.join(ROOT, "desk-repo")  # the git tree a desktop record names as its worktree, built by build_desk_repo
 DESK_BRANCH_BEHIND = "claude/desk-behind-x1"  # a branch at main's first commit: origin/main is ahead of it, on no pull request
 DESK_BRANCH_AHEAD = "claude/desk-ahead-x1"    # a branch with one commit on top of origin/main, on no pull request
-ARCHIVE_TAGS_PIN = ("no cs-step tag or no cs-repo tag",)  # the tags reason: a desktop record has no tags, so it never names one
 
 
 def desk_record(session, parent=None, branch=None, pr_number=None, pr_state=None, worktree="/work/desktop-lane"):
@@ -258,8 +254,8 @@ ARCH_STEER_FIXTURES = {
     "archive-batch-wrapped-absent-one-line": arch_batch_transcript(2, True, wrapped=True),
     "archive-batch-wrapped-same-message-lines": arch_same_message_transcript(False),
     "archive-batch-wrapped-same-message-one-line": arch_same_message_transcript(True),
-    # A lane whose record names a step and no repo: the tags reason, and the steer it carries.
-    "archive-tags-no-repo": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ["cs-build:lane", "cs-step:" + ARCHIVE_SLUG]),
+    # A tagged record that names a step tag and no branch: the no-branch reason, and the steer it carries.
+    "archive-tags-no-branch": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ["cs-build:lane", "cs-step:" + ARCHIVE_SLUG]),
     # Desktop-shaped records: a lane with its pull request OPEN, with a branch and no pull request, and MERGED and CLOSED;
     # and a session with no parentSessionId, which is not a lane.
     "desk-lane-open": desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state="OPEN")),
@@ -343,10 +339,11 @@ archive_refuse("a wrapped get_session of a target in the same message as its arc
 archive_refuse("a wrapped get_session of a target in the same message as its archive, with no result yet, is refused (one line per message)",
                archive_steer_path("archive-batch-wrapped-same-message-one-line"), fake_gh_path(ARCHCLOSED), carries=ARCHIVE_NO_RECORD_PIN,
                lacks=ARCHIVE_OPEN_PIN, target=ARCH_BATCH_TARGETS[2])
-# The tags reason names the same batch steer: fix the tags, then get_session on each target in one message, then archive.
-archive_refuse("a lane whose record has no cs-repo tag is refused, and the remedy names one message, then the next",
-               archive_steer_path("archive-tags-no-repo"), fake_gh_path(ARCHCLOSED),
-               carries=ARCHIVE_STEER + ("no cs-step tag or no cs-repo tag",), lacks=ARCHIVE_OLD_STEER)
+# The no-branch reason names the same batch steer: get_session on each target in one message, then archive. A step tag on
+# the record names no work.
+archive_refuse("a tagged record that names no branch is refused as naming none, and the remedy names one message, then the next",
+               archive_steer_path("archive-tags-no-branch"), fake_gh_path(ARCHCLOSED),
+               carries=ARCHIVE_STEER + ("names no branch",), lacks=ARCHIVE_OLD_STEER)
 # A read that cannot run refuses: a broken gh, and a missing gh.
 archive_refuse("a lane whose open pull requests cannot be read is refused", role_path("arch-lane"),
                fake_gh_path(GHBROKEN))
@@ -581,7 +578,7 @@ ARCHIVE_READ_LACKS = (ARCHIVE_NOPR_PIN[0], ARCH_BRANCH)  # a read-failure refusa
 # desktop tool only.
 archive_refuse("a desktop-shaped record of a lane whose pull request is OPEN is refused for that pull request",
                archive_steer_path("desk-lane-open"), fake_gh_path(ARCHCLOSED), carries=ARCHIVE_OPEN_PIN,
-               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_TAGS_PIN, target=DESK_LANE, tools=DESK_TOOLS)
+               lacks=ARCHIVE_NO_RECORD_PIN, target=DESK_LANE, tools=DESK_TOOLS)
 def build_desk_repo():
     """The git tree the desktop cases read. main has two commits, and origin/main is its second: set with update-ref, never
     pushed, so no real origin is read or moved. A branch at main's first commit is behind origin/main; a branch with one
@@ -622,11 +619,11 @@ archive_allow("a desktop-shaped record of a lane whose branch is behind origin/m
               cwd=DESK_REPO)
 archive_refuse("a desktop-shaped record of a lane whose branch is ahead of origin/main, on no pull request, is refused for that missing pull request",
                archive_steer_path("desk-lane-no-pr-ahead"), DESK_GIT_PATH, carries=ARCHIVE_NOPR_PIN,
-               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN + ARCHIVE_TAGS_PIN + ARCHIVE_NO_BRANCH, target=DESK_LANE,
+               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN + ARCHIVE_NO_BRANCH, target=DESK_LANE,
                tools=DESK_TOOLS, cwd=DESK_REPO)
 archive_refuse("a desktop-shaped record of a lane whose branch is behind origin/main, on no pull request, is refused when no git tree can hold its read",
                archive_steer_path("desk-lane-no-pr-no-tree"), DESK_GIT_PATH, carries=ARCHIVE_NOPR_PIN,
-               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN + ARCHIVE_TAGS_PIN, target=DESK_LANE, tools=DESK_TOOLS,
+               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN, target=DESK_LANE, tools=DESK_TOOLS,
                cwd=NOGIT)
 archive_allow("a desktop-shaped record of a lane whose pull request was MERGED is allowed",
               archive_steer_path("desk-lane-merged"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=DESK_TOOLS)
@@ -830,7 +827,6 @@ AGENT_FIXTURES = {
     "main-triage-agent-lane": (ARCH_AGENT_RECORD, [(AGENT_OWN_ID, ARCH_AGENT_LANE)]),
     "main-lane-agent-triage": (ARCH_AGENT_LANE, [(AGENT_OWN_ID, ARCH_AGENT_RECORD)]),
     "agent-malformed-id": (AGENT_QUIET, [("x.y", ARCH_AGENT_DONE)]),
-    "agent-own-triage-slug": (AGENT_QUIET, [(AGENT_OWN_ID, role_target_call("g1", ARCH_TRIAGE_SLUG_TAGS))]),
     "agent-file-absent": (ARCH_AGENT_DONE, []),
     "agent-dir-at-file": (ARCH_AGENT_DONE, [(AGENT_OWN_ID, None)]),
     # Each record names one branch of its own, and no start call names a step.
@@ -840,6 +836,12 @@ AGENT_FIXTURES = {
     # The main transcript holds no record of the target: the lane's record is only in the agent's own file, with a branch.
     "agent-own-branch-lane": (AGENT_QUIET, [(AGENT_OWN_ID, role_target_raw("g1", role_wrapped(arch_record(
         None, {"": ARCH_BRANCH}, [ARCH_QMAX_SOURCE]))))]),
+    # A desktop record of a lane in the main transcript, and a tagged cloud record of the same id, its work covered, in
+    # the agent's own.
+    **{"desk-beside-cloud-" + state.lower(): (
+        desk_call("d1", desk_record(DESK_LANE, parent=DESK_PARENT, branch=ARCH_BRANCH, pr_number=4681, pr_state=state)),
+        [(AGENT_OWN_ID, role_target_raw("g1", arch_record(ARCH_TRIAGE_TAGS, {"o/r": ARCH_DONE_BRANCH}, session=DESK_LANE),
+                                        target=DESK_LANE))]) for state in ("OPEN", "MERGED")},
 }
 
 
@@ -1007,9 +1009,17 @@ ARCH_NO_TAGS_LINES = {
     "arch-notags-two-repos": no_tags_lines(branches={ARCH_REPO_SETTINGS: ARCH_BRANCH, ARCH_REPO_QMAX: ARCH_BRANCH}),
     "arch-notags-start-main": no_tags_lines(branches={"o/r": "main"}, start_repo="o/r"),
     "arch-notags-default": no_tags_lines(branches={"": "main"}, sources=[ARCH_QMAX_SOURCE]),
-    # A tagged lane record, then a newer record with no tags field that names only the default branch.
-    "arch-notags-after-tagged": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_LANE_TAGS)
-    + role_target_raw("t2", role_wrapped(arch_record(None, {"": "main"}, [{"git_repository": {"url": "https://github.com/o/r"}}]))),
+    # An older record tagged with a step whose pull request is open, then a newer one that names a covered branch.
+    "arch-newer-decides": role_call("r0", RUNNER_TAGS) + role_target_call("t1", ARCH_LANE_TAGS)
+    + role_target_raw("t2", arch_record(None, {"o/r": ARCH_DONE_BRANCH})),
+    # The same two records, of a target this session started on that step.
+    "arch-newer-started": role_call("r0", RUNNER_TAGS)
+    + role_create_call("c1", None, session=ROLE_OTHER, brief_step=ARCHIVE_SLUG, repo="o/r")
+    + role_target_call("t1", ARCH_LANE_TAGS) + role_target_raw("t2", arch_record(None, {"o/r": ARCH_DONE_BRANCH})),
+    # Records that hold a `tags` list: a triage one, and a lane one with no step or repo tag. Each names a branch of q_max.
+    **{name: role_call("r0", RUNNER_TAGS) + role_target_raw("t1", arch_record(
+        tags, {ARCH_REPO_QMAX: ARCH_BRANCH}, [ARCH_QMAX_SOURCE]))
+       for name, tags in (("arch-tags-triage", ARCH_TRIAGE_TAGS), ("arch-tags-lane-only", ["cs-build:lane"]))},
 }
 
 
@@ -1025,7 +1035,7 @@ lazy_fixture([role_path(name) for name in ARCH_NO_TAGS_LINES], write_archive_no_
 
 # Unknown is never clear: the record names no branch, and no lease or start call names a step.
 ARCH_NAMES_NO_BRANCH = ("names no branch",)
-ARCH_UNKNOWN_LACKS = ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN + ARCHIVE_NOPR_PIN + ARCHIVE_TAGS_PIN
+ARCH_UNKNOWN_LACKS = ARCHIVE_NO_RECORD_PIN + ARCHIVE_OPEN_PIN + ARCHIVE_NOPR_PIN
 archive_refuse(ARCH_NO_TAGS + " and no current_branches is refused, not read as no record",
                role_path("arch-notags-no-field"), fake_gh_path(ARCHINC_MERGED), carries=ARCH_NAMES_NO_BRANCH, lacks=ARCH_UNKNOWN_LACKS)
 archive_refuse(ARCH_NO_TAGS + " and an empty current_branches is refused, not read as no record",
@@ -1057,7 +1067,7 @@ archive_refuse(ARCH_NO_TAGS + " whose live step lease names it is refused while 
 # No repo: no lease, no start call, no source, and a current_branches key that names none.
 archive_refuse(ARCH_NO_TAGS + " whose repo cannot be found is refused, not read as no record",
                role_path("arch-notags-no-repo"), fake_gh_path(ARCHINC_MERGED), carries=("no repo is known",),
-               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_TAGS_PIN + ARCHIVE_NO_ACT)
+               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_NO_ACT)
 # No step is known, so each named branch needs evidence that its work landed.
 ARCH_NO_EVIDENCE_LACKS = ARCHIVE_NO_RECORD_PIN + ARCHIVE_READ_PIN
 archive_refuse(ARCH_NO_TAGS + " whose named branch was never pushed and has no pull request is refused",
@@ -1083,10 +1093,36 @@ archive_allow(ARCH_NO_TAGS + " naming main, started here, is allowed past an ope
 archive_refuse("a desktop record sent through the cloud archive tool is refused",
                role_path("arch-notags-desk"), fake_gh_path(ARCHCLOSED), target=DESK_LANE, tools=(ARCHIVE_TOOL,),
                carries=("is a desktop record",), lacks=ARCHIVE_NO_RECORD_PIN)
-# A newer record with no tags field leaves the older tagged record's lane standing.
-archive_refuse("a lane stays a lane past a newer record with no tags field that names the default branch",
-               role_path("arch-notags-after-tagged"), fake_gh_path(ARCHOPEN_LANE), carries=ARCHIVE_OPEN_PIN,
+# The newest record decides alone: an older record's step tag names no work. A start call of that step still does.
+archive_allow("an older record tagged with a step whose pull request is open, then a newer one with a covered branch, is allowed",
+              role_path("arch-newer-decides"), fake_gh_path(ARCHOPEN))
+archive_refuse("the same two records of a target started here on that step are refused for its open pull request",
+               role_path("arch-newer-started"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN,
                lacks=ARCHIVE_NO_RECORD_PIN)
+# A `tags` list is ignored: a record tagged triage is judged by its named branch.
+archive_refuse("a record tagged cs-build:triage whose named branch is ahead on no pull request is refused for that branch",
+               role_path("arch-tags-triage"), fake_gh_path(ARCHINC_NOPR), carries=ARCHIVE_NOPR_PIN,
+               lacks=ARCHIVE_NO_RECORD_PIN)
+archive_allow("a record tagged cs-build:triage whose named branch is merged is allowed",
+              role_path("arch-tags-triage"), fake_gh_path(ARCHINC_MERGED))
+# A lane tag with no step or repo tag is no refusal of its own.
+archive_allow("a record tagged cs-build:lane alone whose named branch is merged is allowed",
+              role_path("arch-tags-lane-only"), fake_gh_path(ARCHINC_MERGED))
+archive_refuse("a record tagged cs-build:lane alone whose named branch is on an open pull request is refused for it",
+               role_path("arch-tags-lane-only"), fake_gh_path(ARCHINC_OPEN), carries=ARCHIVE_OPEN_PIN,
+               lacks=ARCHIVE_NO_RECORD_PIN)
+# A desktop record is judged by the desktop checks beside a tagged cloud record too. The two records sit in two transcripts,
+# an agent's and the main one, so where this rule lets the call through, the agent rule refuses it (the MERGED case).
+archive_refuse("a desktop lane record with an open pull request beside a tagged cloud record is refused for that pull request",
+               role_path("desk-beside-cloud-open"), fake_gh_path(ARCHCLOSED), agent_id=AGENT_OWN_ID, target=DESK_LANE,
+               tools=DESK_TOOLS, carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_NO_RECORD_PIN)
+add("lane-closes-after-records: a desktop lane record with a MERGED pull request beside a tagged cloud record passes this "
+    "rule, and agent-no-mcp-tools refuses the agent", "deny", rule="agent-no-mcp-tools", tool=DESKTOP_ARCHIVE_TOOL, cwd=NOGIT,
+    lacks=ARCHIVE_NAMED + ARCHIVE_OPEN_PIN, transcript=role_path("desk-beside-cloud-merged"), env=ROLE_ENV,
+    env_path=fake_gh_path(ARCHCLOSED), session_id=DESK_LANE, agent_id=AGENT_OWN_ID)
+archive_refuse("a desktop lane record beside a tagged cloud record is refused on the cloud archive tool",
+               role_path("desk-beside-cloud-merged"), fake_gh_path(ARCHCLOSED), agent_id=AGENT_OWN_ID, target=DESK_LANE,
+               tools=(ARCHIVE_TOOL,), carries=("is a desktop record",), lacks=ARCHIVE_NO_RECORD_PIN)
 # The desktop record has no tags field either. The lease's `local:` line names the target, whose own take holds it by its bare uuid.
 ARCH_DESK_LEASE_HELD = lt_lease_clone("arch-lease-desk", holder=DESK_LANE.removeprefix("local_"), local=DESK_LANE, lease=ARCH_LEASE_STEP,
                                       topic="arch-topic")
