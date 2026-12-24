@@ -1769,8 +1769,9 @@ def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd
     ends the shell: every later segment gets None. A `return` does not: outside a function bash reports an error and
     the next command runs. A brace group after the `||` is not read. Off by
     default, so a rule that fails closed on an untrusted `cd` keeps doing so.
-    `by_name` reads each `cd` by the folder its text names: a folder that does not exist yet counts, and so does a
-    variable assigned earlier when the `cd` follows an `&&`. None then means the text names no folder.
+    `by_name` reads a variable assigned earlier even when the `cd` follows an `&&`, and trusts a `cd` into a folder
+    of `made` only when `&&` or `|` alone joins it to `segments[number]`: after `;`, a newline or `||` the segment
+    can run though the `cd` failed.
     `made` holds normalized folders an earlier segment of the same call makes (a mkdir, a clone): a `cd`
     into one is read as one that works, though the folder is missing at check time. Empty by default.
     `uncertain`, a list, gets one bool when the walk reaches `segments[number]`: True when a `cd` ahead of it
@@ -1890,7 +1891,9 @@ def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made, by_name=False):
                 where = None
             else:
                 target = shell_abs(move or "~", where)
-                if target and (by_name or os.path.isdir(target) or os.path.normpath(target) in made):
+                if target and (os.path.isdir(target) or (os.path.normpath(target) in made and (not by_name or all(
+                        (ends[i] if i < len(ends) else "") in ("&&", "|")
+                        for i in range(at, len(segments) - 1) if segments[i].strip())))):
                     where = target
                 elif target and failed_cd_stays:
                     skipping = end == "&&"   # the cd failed: the shell stays, and an `&&` chain stops

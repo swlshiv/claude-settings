@@ -18,6 +18,7 @@ from guard_core import (
     COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, GIT_WORK_TREE_RE,
     REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments, drop_data_scripts,
     dirs_before_segments, is_cloud, lint_dir, segment_with_vars, shell_abs, strip_heredoc_bodies, strip_redirections, walk_quotes,
+    _track_variables, _variable_text,
 )
 import cut_list  # the one home of a cut list's total line
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
@@ -2430,10 +2431,10 @@ def _operands(args, value_flags):
     return found
 
 
-def _made_folders(segments, number, cwd, ends):
+def _made_folders(segments, number, cwd, ends, worktree: bool = True):
     """The normalized folders that a segment ahead of `segments[number]` makes: a `mkdir`'s operands, a `git clone`'s
     target (git's default name when none is given), a `git init`'s folder and a `git worktree add`'s path, each with its
-    parents. A `mkdir`'s parents count only with `-p`; without it the folder counts only when its parent is present
+    parents. `worktree` False leaves the `git worktree add` paths out. A `mkdir`'s parents count only with `-p`; without it the folder counts only when its parent is present
     (a folder on disk, or one made earlier), because the mkdir fails otherwise. Each is resolved against the folder its own segment runs in. Parsing only: no process is
     spawned."""
     made = set()
@@ -2455,7 +2456,7 @@ def _made_folders(segments, number, cwd, ends):
                 paths = [default[:-4] if default.endswith(".git") else default]
         elif call is not None and call[0] == "init":
             paths = _operands(call[1], _INIT_VALUE_FLAGS)[:1]
-        elif call is not None and call[0] == "worktree" and call[1][:1] == ["add"]:
+        elif worktree and call is not None and call[0] == "worktree" and call[1][:1] == ["add"]:
             paths = _operands(call[1][1:], _WORKTREE_ADD_VALUE_FLAGS)[:1]
         if not paths:
             continue
@@ -2475,6 +2476,18 @@ def _made_folders(segments, number, cwd, ends):
                 made.add(target)
                 target = os.path.dirname(target) if parents else None
     return frozenset(made)
+
+
+def dir_the_call_names(segments, number, cwd, ends):
+    """The folder `segments[number]` surely runs in, or None when the call does not show it. A missing folder counts
+    only when the call makes it (`_made_folders`, no worktree) and `&&` joins the `cd` to the segment
+    (`dir_before_segment` with `by_name`). A variable assigned in the call is read in the folder's maker too."""
+    known, read = {}, []
+    for segment in segments[:number]:
+        _track_variables(known, segment, segment_tokens(segment), True)
+        read.append(_variable_text(known, segment) if known else segment)
+    made = _made_folders(read, number, cwd, ends, worktree=False)
+    return dir_before_segment(segments, number, cwd, ends, made=made, by_name=True)
 
 
 def _git_segment_dir(segments, number, cwd, ends):

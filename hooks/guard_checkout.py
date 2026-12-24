@@ -68,7 +68,7 @@ from guard_core import (
     strip_heredoc_bodies,
 )
 from guard_frozen import MUTATING_COMMAND, _shell_write_hit, interpreter_may_write, interpreter_write_hit
-from guard_merge import CREATE_SESSION_TOOL
+from guard_merge import CREATE_SESSION_TOOL, dir_the_call_names
 from guard_shared_tree import (
     SESSION_ID_RE, STASH_READ_ACTIONS, clean_deletes_files, in_any_session_scratchpad, stash_action,
     under_session_scratchpad,
@@ -884,7 +884,7 @@ def session_home_git_hit(command: str, where: str, in_primary, git_verbs=None, u
     IN_PRIMARY accepts, else ''. GIT_VERBS names the verbs; none means SESSION_HOME_GIT_VERBS. A
     leading `cd` and `git -C <path>` name the folder it runs in. A folder that holds a variable is
     unknown: it passes, unless UNKNOWN_HITS counts it as a hit. BY_NAME, which UNKNOWN_HITS implies, reads a `cd`
-    by the folder its text names (`dir_before_segment`), so a folder the call has yet to make is not unknown."""
+    as the call shows it (`dir_the_call_names`), so a folder the call makes and enters by `&&` is not unknown."""
     ends = []
     segments = split_segments(command, ends)
     for number, segment in enumerate(segments):
@@ -896,7 +896,7 @@ def session_home_git_hit(command: str, where: str, in_primary, git_verbs=None, u
         tokens = segment_tokens(segment)
         named = _segment_git_c_target(tokens) if tokens else None
         if by_name or unknown_hits:
-            folder = dir_before_segment(segments, number, where, ends, by_name=True)
+            folder = dir_the_call_names(segments, number, where, ends)
         if unknown_hits and not (folder if named is None else not _unexpanded(named) and shell_abs(named, folder)):
             named, folder = None, "?"   # no real folder is relative, so "?" marks the unknown one
         if named is not None:
