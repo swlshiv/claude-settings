@@ -3,8 +3,8 @@
 
 A title is `<code> - <rest>`. `code_of` splits one. `reminder` is the printed line that asks a session to rename
 itself: `--pr-opened` (`rev`) and the merge tool (`mq`, `fin`) print it. `message_line` is the line
-hooks/local_time.py prints on each message the owner types: the rename that ends a `!!` or `??`, else a title check. No hook sets a title itself: the
-desktop app's session list does not show a title that a hook set.
+hooks/local_time.py prints on each message the owner types: the rename that ends a `!!` or `??`, else a title check. No hook that sets a title is built:
+such a hook only copies text from the event's JSON, so it cannot write the words or pick the code.
 
 Modes:
 - --wrap-up: after the next-step box, prints the rename line, or a line that asks to check the whole title.
