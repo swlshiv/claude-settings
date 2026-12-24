@@ -1440,8 +1440,10 @@ class LaneInAListedRepo(tm.CloudSession):
         self.assert_confirm_and_ready_refused("-C into a checkout on main", before=("-C", self.other))
 
     def test_a_lane_is_refused_when_the_checkout_is_another_listed_repo(self):
-        self.lay(self.LISTED, origin="swlshiv/degen")
-        self.assert_confirm_and_ready_refused("a checkout of another repo than the pull request's")
+        for repo, origin in ((self.LISTED, "swlshiv/degen"), ("swlshiv/claude-settings", self.LISTED)):
+            self.new_repos()
+            self.lay(repo, origin=origin)
+            self.assert_confirm_and_ready_refused("a checkout of " + origin + " for a pull request in " + repo)
 
     def test_a_lane_in_a_listed_repo_is_refused_a_fork_head_with_its_own_branch_name(self):
         self.lay(self.LISTED)

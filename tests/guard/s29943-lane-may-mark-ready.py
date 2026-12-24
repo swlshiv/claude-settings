@@ -111,13 +111,18 @@ LANE_IN_ROLE_ONLY = MERGE_SHIM + " --role lane --step " + ARCHIVE_SLUG
 LANE_IN_PRS = {"own": ("swlshiv/banchi", ARCHIVE_SLUG), "other-head": ("swlshiv/banchi", "other-step"),
                "qmax": ("compassdc/q_max", ARCHIVE_SLUG), "unlisted": ("swlshiv/not-listed", ARCHIVE_SLUG),
                "other-owner": ("someone/banchi", ARCHIVE_SLUG)}
+# The rows whose pull request is in banchi on the step's branch, with one side of it outside banchi.
+LANE_IN_SIDES = {"fork-head": {"head": "someone/banchi"}, "foreign-base": {"base": "someone/banchi"},
+                 "no-head-repo": {"head": None}}
+LANE_IN_PRS.update({name: ("swlshiv/banchi", ARCHIVE_SLUG) for name in LANE_IN_SIDES})
 LANE_IN_GH = {name: os.path.join(ROOT, "lane-in-gh-" + name) for name in LANE_IN_PRS}
 
 
 def _build_lane_in_gh():
     '''One fake gh per LANE_IN_PRS row: a draft pull request 12 that answers only a call that names its repo.'''
     for name, (repo, head) in LANE_IN_PRS.items():
-        make_fake_gh(LANE_IN_GH[name], "main", need=[repo], head_sha=LANE_READY_SHA, head_ref=head, draft=True, repo_name=repo)
+        make_fake_gh(LANE_IN_GH[name], "main", need=[repo], head_sha=LANE_READY_SHA, head_ref=head, draft=True, repo_name=repo,
+                     pr_repos=LANE_IN_SIDES.get(name))
 
 
 lazy_fixture(list(LANE_IN_GH.values()), _build_lane_in_gh)
@@ -162,6 +167,9 @@ for _in_word, _in_command in (("confirm", LANE_IN_CONFIRM), ("ready mark", LANE_
                 _in_name, pr=_in_name)
     lane_in("a %s whose pull request has another head branch is refused" % _in_word, _in_command, "deny", "banchi",
             pr="other-head")
+    for _in_name in LANE_IN_SIDES:
+        lane_in("a %s of a pull request with the %s case in banchi is refused" % (_in_word, _in_name), _in_command, "deny",
+                "banchi", pr=_in_name)
     lane_in("a %s from main, with main as the lane's step, is refused" % _in_word, _in_command, "deny", "banchi-main",
             config=LANE_IN_MAIN)
 lane_in("a confirm from another step's branch is refused", LANE_IN_CONFIRM, "deny", "banchi-icon")
