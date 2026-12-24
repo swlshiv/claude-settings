@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 from guard_core import (
     COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, GIT_WORK_TREE_RE,
-    REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
+    REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments, drop_data_scripts,
     dirs_before_segments, is_cloud, lint_dir, segment_with_vars, shell_abs, strip_heredoc_bodies, strip_redirections, walk_quotes,
 )
 import cut_list  # the one home of a cut list's total line
@@ -2814,7 +2814,7 @@ def _nested_segments_in(text: str, cwd: str, depth: int = 0):
     is _nested_segments."""
     try:
         from guard_env import _substitutions  # the one cut of `$(...)`, backtick and process substitutions outside single quotes
-        found, deep = _substitutions(text)
+        found, deep = _substitutions(drop_data_scripts(text))
         texts = [part for part, _in_message in found]
     except Exception:
         texts, deep = [text], True   # an unreadable cut is read whole and judged as a refusal where it holds the flag

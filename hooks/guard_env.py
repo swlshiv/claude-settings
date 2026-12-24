@@ -693,7 +693,7 @@ def _js_module_names(script: str):
     return names, calls
 
 
-def script_spots(script: str, lang: str = "", unread: bool = False):
+def script_spots(script: str, lang: str = "", unread: bool = False, files: bool = True):
     """The shell text of each spot of a script where it hands a string to a shell: the call text of each shell
     call, and the command of each perl or ruby backtick span, `qx` and `%x`. `lang` is "py", "js", "perl" or
     "ruby", or '' for a script of unknown language (every language is tried). Python is read with `ast`
@@ -703,13 +703,13 @@ def script_spots(script: str, lang: str = "", unread: bool = False):
     without comments. In the other languages, a call whose arguments hold no quote, a variable handed to a
     shell, reads the whole script: the string it holds cannot be told. So does a node script that names
     child_process other than as `name.call(` (`_js_module_names`). With `unread`, a node call whose arguments are no
-    literal is still a call text, with its arguments as they stand, for the reader of lines."""
+    literal is still a call text, with its arguments as they stand, for the reader of lines. `files` is `py_spots`'s."""
     langs = [lang] if lang else list(_SPOT_CALLS)
     out = []
     if lang in ("", "py"):
         from guard_frozen import py_spots   # the home of the ast reading; it imports this module
         try:
-            found = py_spots(script)
+            found = py_spots(script, files=files)
         except (SyntaxError, ValueError):
             pass   # python runs no line of it, so the pattern reader below only tries a literal name
         else:

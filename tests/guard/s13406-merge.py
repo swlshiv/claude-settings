@@ -1466,6 +1466,58 @@ role_allow("a comment that names the role form is text", "echo done # " + MERGE_
            role_path("lane"))
 role_allow("a heredoc body that names the role form is data",
            "cat > notes.txt <<'EOF'\n" + MERGE_SHIM + " --role batch-runner\nEOF", role_path("lane"))
+
+# A quoted delimiter makes the body data to the program that reads it: a backtick or a `$(` in it runs nothing. A reader that is no
+# shell so names no merge call, whatever the body's own quotes look like. A shell reader and an unquoted delimiter still run it.
+QH_CALL = MERGE_SHIM + " --role batch-runner"
+QH_TICKS = "`" + QH_CALL + "`"
+QH_PY = 's = "run ' + QH_TICKS + ' by hand"'
+
+
+def qh(header, body, mark="'E'"):
+    return header + " <<" + mark + "\n" + body + "\nE"
+
+
+role_allow("quoted heredoc: a python script's text that quotes the role form in backticks is data", qh("python3 -", QH_PY), role_path("lane"))
+role_allow("quoted heredoc: test input to a python file that quotes the role form in backticks is data",
+           qh("python3 hooks/probe.py", "the refused call was " + QH_TICKS, "\\E"), role_path("lane"))
+role_allow("quoted heredoc: a python body that quotes the role form in $( ) is data",
+           qh("python3 -", 's = "run $(' + QH_CALL + ') by hand"', '"E"'), role_path("lane"))
+role_allow("quoted heredoc: a node body that quotes the role form in backticks is data",
+           qh("node -", 'const s = "run ' + QH_TICKS + ' by hand";'), role_path("lane"))
+for _qh_reader in ("bash", "sh", "zsh", "source /dev/stdin"):
+    role_refuse("quoted heredoc: " + _qh_reader + " runs the body, so its role call is refused", qh(_qh_reader, QH_CALL), role_path("lane"))
+role_refuse("quoted heredoc: eval runs the body, so its role call is refused",
+            'eval "$(cat <<\'E\'\n' + QH_CALL + '\nE\n)"', role_path("lane"))
+role_refuse("quoted heredoc: an unquoted delimiter lets the shell run the backticks of a python body", qh("python3 -", QH_PY, "E"),
+            role_path("lane"))
+role_refuse("quoted heredoc: a python body hands the backticked role call to os.system, so it is refused",
+            qh("python3 -", 'import os\nos.system("echo ' + QH_TICKS + '")'), role_path("lane"))
+role_refuse("quoted heredoc: a python body hands the role call in $( ) to a subprocess shell, so it is refused",
+            qh("python3 -", 'import subprocess\nsubprocess.run("echo $(' + QH_CALL + ')", shell=True)'), role_path("lane"))
+role_refuse("quoted heredoc: a shell body after a python data body is still judged",
+            qh("python3 -", QH_PY) + "\n" + qh("bash", QH_CALL), role_path("lane"))
+role_refuse("quoted heredoc: a call after the closer of a python data body is still judged",
+            qh("python3 -", QH_PY) + "\n" + QH_CALL, role_path("lane"))
+
+# The header line names python before the program that reads the body: the body is that program's, not python's.
+role_refuse("quoted heredoc: a node body after a python command on the header line hands the role call to a shell, so it is refused",
+            qh("python3 a.py && node -", 'const cp = require("child_process");\ncp.execSync("echo ' + QH_TICKS + '");'), role_path("lane"))
+role_refuse("quoted heredoc: a perl body after a python command on the header line hands the role call to a shell, so it is refused",
+            qh("python3 -V && perl -", 'system("echo ' + QH_TICKS + '");'), role_path("lane"))
+# A file write is no shell spot, so a script that rewrites a record stays data.
+role_allow("quoted heredoc: a python body that rewrites a record with text that quotes the role form in backticks is data",
+           qh("python3 -", 'import pathlib\np = pathlib.Path("docs/notes/x.md")\n'
+              'p.write_text(p.read_text().replace("old", "run ' + QH_TICKS + ' by hand"))'), role_path("lane"))
+sh("merge-bare-call: a quoted heredoc: a python body that quotes the bare script call in backticks is data",
+   qh("python3 -", 's = "run `python3 merge/merge.py 12` by hand"'), "allow", silent=True, cwd=NOGIT)
+role_refuse("quoted heredoc: a python body hands a variable that holds the role call to os.system, so it is refused",
+            qh("python3 -", 'import os\ns = "echo ' + QH_TICKS + '"\nos.system(s)'), role_path("lane"))
+role_refuse("quoted heredoc: a python body whose output is piped to bash is refused",
+            qh("python3 -", 'print("echo ' + QH_TICKS + '")', "'E' | bash"), role_path("lane"))
+role_refuse("quoted heredoc: a python body written to a file that sh then runs is refused",
+            qh("python3 -", 'print("echo ' + QH_TICKS + '")', "'E' > x.sh; sh x.sh"), role_path("lane"))
+
 role_allow("quoted text that names the role form is text", "echo '" + MERGE_SHIM + " --role batch-runner'",
            role_path("lane"))
 role_allow("a multi-line quoted string that names the role form is text",
