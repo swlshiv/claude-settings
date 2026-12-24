@@ -46,8 +46,8 @@ An item write reads one transcript when it sets options. One that sets designs o
 --tip (and fetches the branch when the checkout lacks --tip); each pictured item then costs two git processes per design,
 at most one fetch of origin's branches for the batch, and one node and Chromium start, from a temporary copy of page.html
 that is removed.
-A batch that writes a question also costs the reads of the repo's ruling records and at most one model call (one `claude`
-process), once however often the push is retried, with its guard.log line.
+A batch that writes a question also costs the search of the repo's ruling records, which starts git, and at most one model
+call (one `claude` process), once however often the push is retried, with its guard.log line. A refusal or a lift adds one.
 """
 import argparse
 import json
@@ -399,18 +399,21 @@ def review_questions(top, pairs, started):
 
 def override_lifts(session, rule):
     """True when the owner's override lifts this refusal of `rule`, which spends a one-act grant. A failed read is no
-    lift."""
+    lift. Either outcome gets its guard.log line: a typed `override` binds only to a refusal the log holds."""
     try:
         lifted = override.take(session, None, override.now(), rule)
-        if lifted not in override.LIFTS:
-            return False
+    except Exception:
+        lifted = None
+    lifts = lifted in override.LIFTS
+    try:  # the log line never decides: a grant that take() spent stays a lift
         import guard_core
         guard_core.set_log_session(session)
-        guard_core.record("store_write.py", lifted, rule, "store write")
+        guard_core.record("store_write.py", lifted if lifts else "deny", rule, "store write")
     except Exception:
-        return False
-    print("note: %s: lifted by the owner's override" % rule, file=sys.stderr)
-    return True
+        pass
+    if lifts:
+        print("note: %s: lifted by the owner's override" % rule, file=sys.stderr)
+    return lifts
 
 
 def merged_items(top, branch, read_tip, writes):
