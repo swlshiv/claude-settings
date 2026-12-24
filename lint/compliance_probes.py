@@ -168,7 +168,8 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   runs has a `run:` script or an action not in that list. Another `run:` step (a lint, an install, an unsure
   command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group
   trigger, a rollup that runs on merge_group, no needed job that skips on merge_group unless the rollup's
-  `scope-skips` names it, and no diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
+  `scope-skips` names it, no step of such a job that may not run on merge_group and is not light (else unknown), and no
+  diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
   env or a script is unknown, and so is a script's bare `$GITHUB_BASE_REF`, unless ci_guarded passes the step's own
   script (a step's own `env:` variable or GITHUB_BASE_REF only). Exit
   1 on any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
@@ -2121,6 +2122,8 @@ CI_LIGHT_COMMANDS = frozenset(("git", "echo", "printf", "test", "[", "grep", "se
 # output or env file, a `::set-` command), `read`, or a `${NAME:=}`. `tee` and `mapfile` are not light commands.
 CI_PASSES_ON = re.compile(r""">(?!>?[ \t]*(?:["']?/dev/null["']?|&[ \t]*(?:\d+|-))(?![^\s;&|)]))"""
                           r"|--output\b|GITHUB_(?:OUTPUT|ENV)\b|::set-(?:output|env)\b|\bread\b|\$\{\w+(?:\[[^]]*\])?:?=")
+CI_GIT_READS = frozenset(("diff", "log", "show", "rev-parse", "rev-list", "merge-base", "ls-files", "ls-tree",
+                          "cat-file", "diff-tree", "status", "name-rev", "describe"))  # git commands that only read and print
 CI_SHELL_WORDS = LOOP_KEYWORDS | {"fi", "done", "!", "}", ")"}  # words that stand before a command and run nothing
 CI_FD_AMP = re.compile(r"(?<=[<>])&(?=[\d-])|&(?=>)")  # the `&` of `2>&1` and `&>`, which backgrounds nothing
 
@@ -2296,15 +2299,26 @@ def ci_whole_script(step):
     return ci_script(step).strip() or None
 
 
-def ci_light(step):
+def ci_light(step, child_scripts=True):
     """True when the step's script can be read in full and ci_light_text reads it as light."""
     script = ci_whole_script(step)
-    return script is not None and ci_light_text(script)
+    return script is not None and ci_light_text(script, child_scripts)
 
 
-def ci_light_text(script, child_scripts=True):
+def ci_light_step(step, child_scripts=True):
+    """True when `step` is shown to be light: a script that ci_light reads as light with no heavy hit, or a bookkeeping
+    or QUEUE_SCOPE_USES action."""
+    from all_jobs_passed_rules import step_key, yaml_scalar
+    if step_key(step, "run") is not None:
+        return not ci_heavy_hits(step) and ci_light(step, child_scripts)
+    uses = yaml_scalar(step_key(step, "uses") or "")
+    return uses.startswith(CI_LIGHT_USES) or uses == QUEUE_SCOPE_USES
+
+
+def ci_light_text(script, child_scripts=True, git_reads=False):
     """True when each command of `script` is known light: a CI_LIGHT_COMMANDS word, or, with `child_scripts`, `bash` or
-    `python3` with a script under .github/scripts/, which is not read."""
+    `python3` with a script under .github/scripts/, which is not read. With `git_reads`, a `git` command is light only when
+    its subcommand, after any `-C dir` or `--no-pager`, is in CI_GIT_READS."""
     texts, too_deep = _substitutions(strip_heredoc_bodies(script), arithmetic=False)
     for text, _ in texts:
         for segment in split_segments(text):
@@ -2317,6 +2331,12 @@ def ci_light_text(script, child_scripts=True):
                 if not words or words[0] == "for":  # a `for` header runs nothing; its body is in later segments
                     continue
                 command = GLUED_OPEN.sub("", words[0])
+                if command == "git" and git_reads:
+                    rest = words[1:]
+                    while rest[:1] in (["-C"], ["--no-pager"]):
+                        rest = rest[2 if rest[0] == "-C" else 1:]
+                    if not rest or rest[0] not in CI_GIT_READS:
+                        return False
                 if command in CI_LIGHT_COMMANDS:
                     continue
                 path = words[1] if child_scripts and command in ("bash", "python3") and len(words) > 1 else ""
@@ -2361,7 +2381,8 @@ def ci_guard_test(command, var, events):
 def ci_guarded(script, var, events):
     """True when `script` expands `$var` only where a merge_group run never gets: in the `then` of an `if` on a
     ci_guard_test, or later in its `&&` list. A name set from `var` counts as `var`. False when a command other than
-    such a test is not light (a child's script too: it may read `var` from the environment), or when the script has a
+    such a test is not light (a child's script too: it may read `var` from the environment; a `git` command that does more
+    than read and print too: it may keep the base for a later step), or when the script has a
     CI_PASSES_ON hit, a here-document, `printf -v`, `!` or a lone `&`, or sets `var` or an event variable."""
     names = "|".join(re.escape(name) for name in (var, *events))
     sets = (r"(?<![\w$])(?:%s)\+?=|\$\{(?:%s):?=|\b(?:read|for|unset)\b[^;\n]*(?<![\w$])(?:%s)\b"
@@ -2407,7 +2428,7 @@ def ci_guarded(script, var, events):
             used = ci_uses_in(command, var)
             uses = uses or used
             used = used or any(ci_uses_in(command, name) for name in made)
-            if (used and not guarded) or not ci_light_text(command, child_scripts=False):
+            if (used and not guarded) or not ci_light_text(command, child_scripts=False, git_reads=True):
                 return False
             if used:
                 made.update(re.findall(r"(?<![\w$-])([A-Za-z_]\w*)\+?=", command))
@@ -2574,7 +2595,7 @@ class CiWorkflow:
     def draft_load(self, job):
         """(grade, why) for a needed job that starts on a draft pull request. A gap is a shown test or build, or any script
         on macOS. What is neither that nor shown to be light is unknown."""
-        from all_jobs_passed_rules import job_key, step_key, yaml_scalar
+        from all_jobs_passed_rules import job_key, step_key
         if job_key(self.block(job), "uses"):
             return "unknown", "calls a reusable workflow, which is not read"
         steps = self.steps(job)
@@ -2592,11 +2613,8 @@ class CiWorkflow:
             detects = set()
         heavy, hidden = False, None
         for step, answer in running:
-            if step_key(step, "id") in detects and not ci_heavy_hits(step) and ci_light(step):
-                continue
-            uses = yaml_scalar(step_key(step, "uses") or "")
             script = step_key(step, "run") is not None
-            if not script and (uses.startswith(CI_LIGHT_USES) or uses == QUEUE_SCOPE_USES):
+            if (not script or step_key(step, "id") in detects) and ci_light_step(step):
                 continue
             if answer is None:
                 hidden = "has a step `if:` that cannot be read"
@@ -2626,7 +2644,10 @@ class CiWorkflow:
         return set()
 
     def queue_bases(self, job):
-        """(grade, why) for each diff base a needed job reads that is empty or unreadable on a merge_group run."""
+        """(grade, why) for each diff base a needed job reads that is empty or unreadable on a merge_group run, and for a
+        step that may not run there and is not shown to be light. A step only for after a failure or a cancel is no such
+        step. A script under .github/scripts/ is not read, so it is not shown to be light here."""
+        from all_jobs_passed_rules import step_key
         from workflow_steps import step_map, step_with
         if self.runs(job, "merge_group", False) is False:
             return []
@@ -2638,6 +2659,11 @@ class CiWorkflow:
             found.append(("unknown", "its steps cannot be read"))
         for step in steps:
             answer = self.step_runs(job, step, "merge_group", False)
+            after_failure = re.fullmatch(r"(?:\$\{\{)? *(?:failure|cancelled)\(\)(?: *\|\| *(?:failure|cancelled)\(\))* *(?:&&[^|]*?)?(?:\}\})?",
+                                         step_key(step, "if") or "")
+            dropped = ("unknown", "a step may not run on merge_group")
+            if answer is not True and not after_failure and not ci_light_step(step, False) and dropped not in found:
+                found.append(dropped)
             if answer is not False:
                 found += ci_base_values(step, step_with(step), answer is None, ci_whole_script(step), step_map(step, "env"))
         return found

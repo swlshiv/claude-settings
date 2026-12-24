@@ -18,6 +18,7 @@ Limits of lane 1:
 - A hang in a probe other than `words` and `test-pick` stalls the command.
 - A hung git inside `words` also stalls it: `git` in `lint/check_glossary.py` takes no hang stop.
 - A child's `known exemption` text counts as a miss only where the supersede probe prints it.
+- claude-settings' own jobs still read unknown in the `ci` probe: their scope comes from its own script, and the probe reads only the shared `queue-scope` action.
 
 ## Picks
 

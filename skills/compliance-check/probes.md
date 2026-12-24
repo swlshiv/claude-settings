@@ -315,10 +315,14 @@ unknown, and so is an `if:` whose answer depends on the value of an output that 
 in two cases. A skipped step or job leaves it empty. The `queue-scope` action at `@stable` gets its values from the
 action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown.
 
-For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. A diff base
+For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. In a needed job
+that runs or may run there, a step whose `if:` is false or unreadable there is unknown, unless it is light: a
+bookkeeping or `queue-scope@stable` action, or a script of light commands with no `.github/scripts/` call. A step only
+for after `failure()` or `cancelled()` is excused. A diff base
 that is empty there passes when the step's own script reads it only behind a guard: `if [ -n "$BASE" ]`, a test that
 the event is another one, or an `&&` list after either. The variable is one of the step's `env:` or
-`GITHUB_BASE_REF`. Each command is light, not a script, and the script writes no file and uses no `read`, `::set-` command or `${N:=}`.
+`GITHUB_BASE_REF`. Each command is light, not a script, each `git` command only reads and prints (`git -C dir` and
+`git --no-pager` are read; any other option before the subcommand is not), and the script writes no file and uses no `read`, `::set-` command or `${N:=}`.
 The module docstring holds the rest.
 
 | Exit | Group line |
