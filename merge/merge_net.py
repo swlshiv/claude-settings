@@ -134,7 +134,7 @@ def mint_app_token(app_id, installation_id, key_path):
 def app_token(host, rel):
     """-> the App's token for a GET of route `rel` by `host`, or None when the read goes with the owner's login. The App folder is CLAUDE_MERGE_APP_DIR,
     else ~/.config/claude-merge-app: with no key.pem or app.json there, None and no line. A failed mint prints one line."""
-    if not _m.APP_READS or _m._READ_DEADLINE is not None or not APP_ROUTES.fullmatch(rel):
+    if not _m.APP_READS or _m.no_retry() or not APP_ROUTES.fullmatch(rel):
         return None
     folder = _m.os.environ.get("CLAUDE_MERGE_APP_DIR") or _m.os.path.join(_m.os.path.expanduser("~"), ".config", "claude-merge-app")
     files = _m.gh_app.app_files(folder)

@@ -4,8 +4,8 @@ import override as _lb_override  # the offer line's one home (hooks/override.py)
 import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, hooks/guard_load_brake.py)
 # The machine-load brake. On a start call only (Agent, Task, Workflow, mcp__ccd_session__start_session)
 # the guard reads the machine's load once: memory in use as a share of this machine's memory, and disk free on
-# the home drive (the root drive in a cloud session) in GB against the drive's size. CPU is judged on darwin only
-# (owner B1 a, 18:02 CST Dec 3 2026; the darwin scope, 18:03 CST): the 5-minute load average per CPU against the
+# the home drive (the root drive in a cloud session) in GB against the drive's size. CPU is judged where
+# hooks/limits.json has a row (darwin, and "cloud" below). On darwin (owner B1 a, 18:02 CST Dec 3 2026; scope 18:03 CST): the 5-minute load average per CPU against the
 # limit in hooks/limits.json, row load-per-cpu-darwin (4.0, owner 23:48 CST Dec 9 2026). A 200 ms CPU tick sample is still never read
 # (decision machine-load-brake). It counts no claude process and no running
 # lane. A GB here is 2**30 bytes, as df -k and PowerShell 1GB give. The levels:
@@ -818,6 +818,25 @@ def lb_neutral_shell_check():
 lb_add("neutral default: a heavy shell command of another family's case runs under the neutral reading, not the host's CPU",
        lb_neutral_shell_check)
 
+
+def lb_neutral_cloud_check():
+    """A heavy shell case that sets CLAUDE_CODE_REMOTE=true is judged by the cloud row, whatever the host: on a host with no
+    row of its own (a Linux CI runner) it still runs under the neutral reading, so a busy runner never refuses it."""
+    import limits
+    rows = [row for row in lb_limit_rows() if row.get("platform") not in (sys.platform, "cloud")]
+    rows.append(lb_cpu_row(3.0, row_id="load-per-cpu-cloud", platform="cloud"))
+    case = {"tool": "Bash", "tool_input": {"command": "pytest -q"}, "env": {"CLAUDE_CODE_REMOTE": "true"}}
+    with mock.patch.object(limits, "rows", lambda path=None: rows), mock.patch.dict(os.environ):
+        os.environ.pop("CLAUDE_CODE_REMOTE", None)
+        if _reads_the_cpu(dict(case, env={})):
+            return False, "scope: a local case on a host with no CPU row is probed, so the cloud case below proves nothing"
+        probed = _reads_the_cpu(case)
+    return probed, "a cloud heavy shell case on a host with no CPU row of its own runs the guard directly, on the live load"
+
+
+lb_add("neutral default: a heavy shell command of a cloud case runs under the neutral reading on any host",
+       lb_neutral_cloud_check)
+
 LB_MEM_BUSY = lb_names("memory", "85.5", "85", "86")
 LB_MEM_FULL = lb_names("memory", "97.2", "97")
 LB_MEM99 = lb_names("memory", "99.0", "99")
@@ -1464,6 +1483,43 @@ lb_add("an agent's Bash, memory 90% and 8 GB free of 100 GB (8%): busy, not full
 lb_add("an agent's Write, memory 90.0% and 5.0 GB free of 100 GB: on the line, not over it, allowed",
        lb_decision_check("Write", lb_reading(memory_pct=90.0, disk_free_gb=5.0, disk_total_gb=100.0), "allow",
                          tool_input={"file_path": "{cwd}/notes.txt", "content": "a"}, agent=LB_AGENT))
+# THE LAST COMMIT (owner, 15:17 CST Dec 23 2026, "yes they should be allowed to commit first"; decision machine-load-brake,
+# "The last commit"). At Full (memory, CPU or disk) an agent's Bash call of only `git add` and `git commit` passes, and
+# every other refusal says so.
+LB_COMMIT_OFFER = re.compile(r"git add.*git commit")
+LB_LAST_COMMITS = ("git add notes.txt && git commit -m 'Keep the last pass'",
+                   "git commit -am 'Keep; the \"last\" pass & more'",
+                   "git -C . add notes.txt; git -C . commit -m \"Keep the last pass\"",
+                   "git commit -m 'Keep `x` and $(y)\n\nBody > text'")
+LB_NOT_LAST_COMMITS = ("git add notes.txt && echo hi", "echo hi; git commit -m x", "git commit -m x\necho hi",
+                       "git commit -m x | tee log", "git commit -m x & echo hi", "git commit -m \"$(echo hi)\"",
+                       "git commit -m \"`echo hi`\"", "git commit -m x > log", "git commit -F <(echo hi)",
+                       "git -c alias.commit=!sh commit -m x", "PAGER=sh git commit -m x", "git status", "git push",
+                       "git commit -m \"don't $(echo hi)\"", "git commit -m 'x", "",
+                       "git commit -m $'\\'' & echo hi -m \\'", "git commit -m $'\\'' -m \"$(echo hi)\" -m \\'")
+for _command in LB_LAST_COMMITS:
+    lb_add("an agent's last commit %r, memory 97.2%%: allowed, one read" % _command,
+           lb_decision_check("Bash", lb_reading(memory_pct=97.2), "allow", tool_input={"command": _command}, agent=LB_AGENT))
+lb_add("an agent's last commit, 3.1 GB free of 926 GB: allowed, a commit is small and Full still leaves space",
+       lb_decision_check("Bash", lb_reading(disk_free_gb=3.1, disk_total_gb=926.0), "allow",
+                         tool_input={"command": LB_LAST_COMMITS[0]}, agent=LB_AGENT))
+lb_add("an agent's Bash, memory 97.2%: the refusal offers the last commit",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2), "deny", (LB_STOP_AGENT, LB_COMMIT_OFFER),
+                         tool_input={"command": "echo hi"}, agent=LB_AGENT))
+
+
+def lb_last_commit_reader_check():
+    """last_commit_call takes each form of LB_LAST_COMMITS and none of LB_NOT_LAST_COMMITS."""
+    reader = getattr(_lb_brake, "last_commit_call", None)
+    if reader is None:
+        return False, "hooks/guard_load_brake.py has no last_commit_call"
+    wrong = [c for c in LB_LAST_COMMITS if not reader("Bash", {"command": c})]
+    wrong += [c for c in LB_NOT_LAST_COMMITS if reader("Bash", {"command": c})]
+    wrong += [t for t in ("Write", "PowerShell") if reader(t, {"command": LB_LAST_COMMITS[0]})]
+    return (False, "misread: %r" % wrong) if wrong else (True, "each form is read as wanted")
+
+
+lb_add("the last-commit reader takes only git add and git commit", lb_last_commit_reader_check)
 lb_add("the orchestrator's own Bash, full machine: never braked, no read",
        lb_no_read_check("Bash", {"command": "df -h"}))
 lb_add("an agent's Bash, normal reading: allowed, one read, no file",
@@ -1529,6 +1585,10 @@ def lb_call_check(tool, tool_input, want, fake, agent=None, names=(), lacks=(), 
                 return False, "the reason matches %r, which it must not: %s" % (pattern.pattern[:30], reason[:120])
         return True, "%s as wanted" % got
     return check
+
+
+lb_add("an agent's last commit at the CPU Full limit: allowed",
+       lb_call_check("Bash", {"command": LB_LAST_COMMITS[0]}, "allow", LB_CPU_FULL_OVER, agent=LB_AGENT))
 
 
 def lb_shell_check(command, want, fake, background=None, agent=None, names=(), lacks=(), scope=True):
@@ -2737,8 +2797,9 @@ lb_add("light, the light factor row missing, 4.5 per CPU, heavy lint: refused at
                      mode=lb_mode("light"), clock=LB_CLOCK, limits_rows=lb_factor_missing_rows()))
 
 # CLOUD CPU (owner, 00:09 CST Dec 23 2026, "cpu brake was intended to be built on cloud"; decision machine-load-brake). The limit is
-# the row load-per-cpu-cloud. hooks/limits.json holds none yet, so each case injects a fixture row of 3.0: under the darwin 4.0, so a
-# brake that reads another platform's row allows the 3.5 the cases refuse. A cloud host reports linux.
+# the row load-per-cpu-cloud. The mechanism cases inject a fixture row of 3.0: under the darwin 4.0, so a brake that reads another
+# platform's row allows the 3.5 they refuse. The shipped-row cases read hooks/limits.json as it is, at the owner's 4.0 (15:50 CST
+# Dec 23 2026, "C then"). A cloud host reports linux.
 LB_CLOUD_LIMIT, LB_CLOUD_FULL_LIMIT = 3.0, 6.0
 LB_NO_QUOTA_LINE = "max 100000\n"   # cgroup v2: no quota
 LB_OPEN_PR = re.compile(r"open pull request", re.I)
@@ -2752,7 +2813,9 @@ def lb_cloud_host(load5, cpus=4, affinity=None, cpu_max=LB_NO_QUOTA_LINE, **chan
 
 LB_CLOUD_OVER = lb_cloud_host(14.0)    # 3.5 per CPU on 4
 LB_CLOUD_UNDER = lb_cloud_host(10.0)   # 2.5 per CPU on 4
-LB_CLOUD_OVER_FULL = lb_cloud_host(28.0)   # 7.0 per CPU on 4: over the fixture Full row
+LB_CLOUD_OVER_FULL = lb_cloud_host(36.0)   # 9.0 per CPU on 4: over the fixture Full row and the Mac's
+LB_CLOUD_AT_SHIPPED = lb_cloud_host(16.0)      # 4.0 per CPU on 4: at the shipped cloud row
+LB_CLOUD_UNDER_SHIPPED = lb_cloud_host(15.6)   # 3.9 per CPU on 4
 
 
 def lb_no_cloud_rows():
@@ -2775,10 +2838,10 @@ def lb_cloud_shell(command, want, fake, rows=lb_cloud_rows, remote="true", agent
     return check
 
 
-def lb_cloud_spawn(want, fake, rows=lb_cloud_rows, remote="true", background=True, names=(), lacks=()):
-    """An Agent start under the real reader on the fake host `fake`."""
+def lb_cloud_spawn(want, fake, rows=lb_cloud_rows, remote="true", background=True, names=(), lacks=(), tool="Agent"):
+    """A start of `tool` under the real reader on the fake host `fake`."""
     def check():
-        return lb_decision_check("Agent", None, want, names=names, lacks=lacks, background=background, fake=fake,
+        return lb_decision_check(tool, None, want, names=names, lacks=lacks, background=background, fake=fake,
                                  remote=remote, limits_rows=rows())()
     return check
 
@@ -2816,13 +2879,23 @@ lb_add("cloud control: Agent, run_in_background left out, 3.5 per CPU: allowed, 
        lb_cloud_spawn("allow", LB_CLOUD_OVER, background=None))
 lb_add("cloud control: Agent, run_in_background true, memory 85.5%, 2.5 per CPU: allowed, memory busy still refuses no cloud start",
        lb_cloud_spawn("allow", lb_cloud_host(10.0, memory=85.5)))
-lb_add("local linux control: 'pytest -q' at 3.5 per CPU with a cloud row: allowed, the cloud row judges no local session",
-       lb_cloud_shell("pytest -q", "allow", lb_cloud_host(14.0), remote=None, loaded=True))
-lb_add("local linux control: Agent, run_in_background true, 3.5 per CPU with a cloud row: allowed",
-       lb_cloud_spawn("allow", LB_CLOUD_OVER, remote=None))
+lb_add("local linux control: 'pytest -q' at 9.0 per CPU with a cloud row: allowed, no CPU row judges a local Linux session",
+       lb_cloud_shell("pytest -q", "allow", LB_CLOUD_OVER_FULL, remote=None, loaded=True))
+lb_add("local linux control: Agent, run_in_background true, 9.0 per CPU with a cloud row: allowed",
+       lb_cloud_spawn("allow", LB_CLOUD_OVER_FULL, remote=None))
 for _command in ("git push origin HEAD:lb-branch", "rm -rf /tmp/lb-scratch"):
-    lb_add("cloud control: a running agent's %r at 7.0 per CPU, over the cloud Busy and Full rows: allowed" % _command,
+    lb_add("cloud control: a running agent's %r at 9.0 per CPU, over the cloud Busy and Full rows: allowed" % _command,
            lb_cloud_shell(_command, "allow", LB_CLOUD_OVER_FULL, agent=LB_AGENT))
+# The shipped row: each start the brake holds, at the owner's number and just under it, with no injected row.
+for _want, _fake, _load, _names in (("deny", LB_CLOUD_AT_SHIPPED, "4.0", (LB_CPU_WORD,)),
+                                    ("allow", LB_CLOUD_UNDER_SHIPPED, "3.9", ())):
+    _say = "refused for the CPU" if _want == "deny" else "allowed"
+    lb_add("shipped cloud row: 'pytest -q' at %s per CPU: %s" % (_load, _say),
+           lb_cloud_shell("pytest -q", _want, _fake, rows=lb_limit_rows, names=_names))
+    lb_add("shipped cloud row: Agent, run_in_background true, at %s per CPU: %s" % (_load, _say),
+           lb_cloud_spawn(_want, _fake, rows=lb_limit_rows, names=_names))
+    lb_add("shipped cloud row: Workflow at %s per CPU: %s" % (_load, _say),
+           lb_cloud_spawn(_want, _fake, rows=lb_limit_rows, names=_names, background=None, tool="Workflow"))
 lb_add("light, memory 90.1% (over the full point), an agent's Write: full, refused, the mode changes no memory point",
        lb_decision_check("Write", lb_reading(memory_pct=90.1), "deny", names=LB_MEM_FULL_OVER, tool_input=LB_WRITE, agent=LB_AGENT,
                          mode=lb_mode("light"), clock=LB_CLOCK))

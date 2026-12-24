@@ -125,7 +125,7 @@ a turn end in these cases:
     whose step file at origin/<record branch> holds shared_names.TEMPLATE_DIR, or `[note] -> not-page-form`. The
     remedy names both. Risk kind: likely risk. Incident: owner, Nov 10 09:13 CST (every page feedback goes into the
     shared template). Cost: one regex per block plus the transcript read the guard already makes, and, for a step
-    home, one `git cat-file --batch` read of the whole step folder per Stop (lint/ruled_store.py step_texts). No
+    home, one read of the whole step folder per Stop, two git starts (lint/ruled_store.py step_texts). No
     long-lived process or file. A repo, layout or git read that fails passes the block;
   - inbox-close-needs-home. A closed note needs a home that is a file some branch tracks (a ledger branch does not count),
     `step:<slug>` (roadmap/data/steps/<slug>.json, resolved by ruling_home.value_resolves), `page:<n>`
@@ -189,7 +189,7 @@ state file that predates the key counts every item there as judged. One model ca
 all new items (`invoke_model`, the feedback guard row's model and effort, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
-characters: roadmap steps at the local `origin` record-branch ref (one bounded `git cat-file --batch`, never fetched), the layout's backlog files
+characters: roadmap steps at the local `origin` record-branch ref (`git ls-tree`, then `git cat-file --batch`, each stopped only on a hang, never fetched), the layout's backlog files
 in the working tree, this inbox's blocks, and the blocks of the REPEAT_INBOXES newest other
 inboxes whose sidecar `<sid>.inbox.repo` (local_time.bind_repo) names a folder in this repo. Each item
 has its own candidate list: the judge drops the step, debt, note file, todo or old notes file the item's home names
@@ -836,7 +836,7 @@ class Homes:
         A git that timed out or did not start raises _GitFailure instead, with no message. The steps are read by
         ruled_store.step_texts, which reads the record branch of `root`; `branch` names it in the message."""
         if root not in self._step_texts:
-            self._step_texts[root] = ruled_store.step_texts(root, ruling_home.GIT_TIMEOUT)
+            self._step_texts[root] = ruled_store.step_texts(root)
         texts, state = self._step_texts[root]
         if state in (ruled_store.TIMED_OUT, ruled_store.NOT_STARTED):
             raise ruling_home._GitFailure(state)
@@ -1676,7 +1676,7 @@ def roadmap_candidates(root):
     one reader. Steps whose status is not `done` come first, so the share keeps every open step. A record with no
     title, why or note text, a file that is no JSON object, a record branch that is absent or a failed read: none."""
     import ruled_store  # lint/ruled_store.py, the one reader of the step folder
-    records, state, _bad = ruled_store.step_records(root, ruling_home.GIT_TIMEOUT)
+    records, state, _bad = ruled_store.step_records(root)
     if state != "ok":
         return []
     out, done = [], set()

@@ -3668,7 +3668,7 @@ class RecordsOnlyEveryJob(unittest.TestCase):
 
     # The three lint jobs. A comment-only run starts `checks` (its lint steps read the text); the cases below check every suite step
     # in all three.
-    SUITE_JOBS = ("checks", "checks-hooks", "checks-rest")
+    SUITE_JOBS = ("checks", "checks-9", "checks-hooks", "checks-rest")
 
     # One suite file per runner form the lint jobs run. The case reads each form's command lines from checks.yml, so a form that
     # leaves the workflow fails it, and the case holds no copy of those command lines.

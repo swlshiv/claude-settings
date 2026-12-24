@@ -12,7 +12,7 @@
                           across the claim commit. A confirm with nothing to claim merges in one run.
                           On a draft it is the records step and never merges: rebuild the page, push it, ask to mark the PR ready.
                           A repo that lists merge.readyChecks in its config (step names of the checks job, such as "check invariants",
-                          or `<job>:<step>` for a step of another job, such as "checks-2:project-ops skill scaffold suite")
+                          or `<job>:<step>` for a step of another job, such as "checks-10:project-ops skill scaffold suite")
                           gets them run first: one `bin/ci-job <job> --step NAME ... --base origin/<base>` per job in a temporary worktree on the tree
                           the step would push, before any push and before the ready mark, on every path (default base, other base,
                           Record-claim head). A FAIL or an unknown stops the step with the step lines and the log: nothing pushed, not
@@ -191,7 +191,10 @@
                           --lint-unknown-ok gives a reason; it is then logged and no `PASS:` line prints. A lint that ran no lint
                           CI step is an unknown. The `PASS:` line names the CI steps skipped, as a count and names. Takes no lock and merges
                           no pull request. A PASS on a PR number posts one comment on it, as the account that runs it
-                          (the join and --reviewed count only an owner's); any session may run it, cloud included. Cost per call: one
+                          (the join and --reviewed count only an owner's); any session may run it. A cloud session runs no lint where CI can
+                          prove the head (merge.requiredChecks "first-proof", a list that holds all-jobs-passed, or "protection" with a
+                          workflow that defines that job): it exits non-zero, posts nothing and says to read the CI run; a config or
+                          workflow it cannot read is unknown and lints nothing (ruling own-cloud-lint-goes-to-ci). Cost per call: one
                           ci-job run (about 550 s, measured once on one PR head), one worktree, and on a PASS one comment post.
                           When another lane lint of this clone is running (a live pid in a locked merge-wt- tree marked `lane lint`), it first prints one line:
                           the ready PRs with passing records (the `lane lint` rows of --reviewed on main, the heads with no proof yet, the front PR left out) and the command `combine_train.py --build --own`
@@ -296,7 +299,7 @@ GitHub App installation token, on the App's budget (app_token; decision gh-api-b
 A cloud session runs the whole flow (c53): its proxy passes `gh api` reads, PUT pulls/N/merge and a push to refs/heads, so the lock is a
 git push there (default_lock). Its proxy refuses a ref delete: the lock is released by an expired commit, and the branch deletes print "not deleted".
 Under a merge_queue rule on the base (Host.queue_rule, read under every merge.requiredChecks value) the merge call is an enqueue, not the PUT: after the same gates, on a green head only
-(no lane-lint lift), Host.enqueue sends the merge path's one GraphQL write, enqueuePullRequest at the proven head, and the run prints QUEUED_LINE and ends. A cloud session prints the MCP auto-merge call instead.
+(no lane-lint lift), Host.enqueue sends the merge path's one GraphQL write, enqueuePullRequest at the proven head, and the run prints QUEUED_LINE and ends. A cloud session has no GraphQL and sends Host.cloud_enqueue, a REST call, instead.
 `merge N --confirm` on a pull request the queue merged runs the after-merge steps alone (confirm_merged). It takes no merge lock; after_landed holds the clone's after-merge lock (after_merge_lock) around the local base and afterMerge, waiting for another run's turn at most AFTER_MERGE_LOCK_WAIT_SECONDS.
 An enqueue holds the merge lock for one span (confirm): the queue-entry read (Host.queue_entries), the `git merge-tree` of the head with each entry's head and the read of the guard test section numbers the head and each entry add (queue_clash) and the enqueue call; the fetch of the branch heads runs before the take. The record claim, its push, prove and every wait for a pushed head run unlocked: GitHub's queue orders the merges. A live lock is waited for at most ENQUEUE_LOCK_WAIT_SECONDS before the span (take_merge_lock, patient). confirm refuses on a conflict, naming the entry and files, on a section number that the head and an entry ahead both add, naming the number, both files, the entry and the next free number (SECTION_CLASH_CITE), and on a failed read: the queue, a head the clone lacks, a merge-tree with no answer or a section read (READ_CITE). A PUT merge (no queue rule) takes the merge lock and stops at once on a live one. Without a queue the PUT refuses a green proof that is fast-only (Host.fast_only).
 """
@@ -447,7 +450,10 @@ UNKNOWN_CITE = "(rule verification-report-unknown-reads, a read that could not r
 # The two role cites name no tier: a lane must not learn which tier may claim a merge.
 ROLE_CITE = "(decision session-tiers, a session's tier decides whether it may merge)"
 BUDGET_CITE = "(decision gh-api-budget, a bulk read stops below a tenth of the GitHub API budget)"
-LANE_LINT_CITE = "(decision lanes-run-no-full-ci-job, a lane hands off only a head that passes `merge --lane-lint`)"
+LANE_LINT_CITE = "(decision lanes-run-no-full-ci-job, a lane hands off only a head with proof)"
+CLOUD_LINT_CITE = "(decision cloud-lint-goes-to-ci, a cloud session reads its lint verdict from CI)"
+# The one home of how a head gets its proof, for each refusal that names the lane lint: true in the cloud and on a computer, with a queue and without.
+PROOF_WAYS = "A green CI run of this head is the proof. With no merge queue, on a computer, there is another way: Run `merge --lane-lint {n}`. Where no CI run can prove the head, the lane lint is the proof, in the cloud too."
 WORKFLOW_READ_CITE = "(decision private-repos-no-ci, the workflow files on the base set the wait, so a file the tool cannot read stops the merge)"
 HEAD_STAMP_CITE = "(decision private-repos-no-ci, a setup PR's own stamp that turns CI off is read and checked in full, so a broken one stops the merge)"
 HEAD_CONFIG_CITE = "(decision config-lands-after-its-reader, a merge config change that needs new tool code lands in a second pull request, after the stable branch holds that code)"
@@ -457,8 +463,6 @@ OFF_CITE = "(decision standing-merge-grant, the owner's grant for a repo decides
 TYPE_LABEL_CITE = "(decision pr-ledger, the merge tool alone sets a pull request's type labels, and a failed label write is reported as unknown and never stops the run)"
 REPO_CITE = "(decision merge-confirm-repo, -C names the checkout a merge acts in, so a -C that names no folder stops the merge)"
 
-SH_TIMEOUT = None  # seconds; the guard sets it, so a hung `gh` cannot outlast its hook
-
 def resolve_program(name, env=None):
     """Find the real program by full path, for sh(), block() and after_merge(). The lookup (PATHEXT on Windows, and Git Bash for `bash`,
     decision bare-bash-on-windows-can-resolve-to-the-wsl-stub) has one home, hooks/_nowindow.py `resolve_program`, which lint/report_guard.py calls too."""
@@ -467,24 +471,101 @@ def resolve_program(name, env=None):
         return home(name, env)
     return shutil.which(name, path=(env or os.environ).get("PATH")) or name  # the degraded path: no Git Bash lookup, as the helper is missing
 
-# Set only inside `shared_deadline`, below. A fixed per-call SH_TIMEOUT would let a hung `gh`
-# hold the read for each call in turn; one shared deadline bounds the whole read. `Host.head_read` makes four calls (five with a branch name, one more
-# run-list read when the check runs link more than one run) for one read, so it shares a single deadline across them instead: each call gets whatever of
-# that one budget the earlier calls left.
+# Set only inside `shared_deadline`, below: a total for the reads of one block, such as a ready mark's budget.
 _READ_DEADLINE = None
+# A process that runs as a hook calls enter_hook() on its copy of this module. This is a switch of its own, never a deadline.
+_HOOK = False
+_PATIENT = threading.local()  # .on inside patient_reads
+_START_NEEDS = 0  # seconds a read under a deadline must have left to start (start_rule); 0 asks for none
+_HUNG_SINKS = []  # the lists noting_hung fills
+
+def enter_hook():
+    """This copy of the tool runs inside a hook: a read with no deadline and no `timeout` stops only on the hook's silence window
+    (hook_window, decision hang-stop), and the tool retries no network error, waits out no rate limit and asks for no App token."""
+    global _HOOK
+    _HOOK = True
+
+def hook_window():
+    """The `hang=` of a hook's read: hooks/git_reads.silence_window."""
+    import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
+    return git_reads.silence_window()
+
+def no_retry():
+    """True where a read is sent once: under a deadline, or in a hook outside patient_reads."""
+    return _READ_DEADLINE is not None or (_HOOK and not getattr(_PATIENT, "on", False))
 
 @contextlib.contextmanager
-def shared_deadline(seconds):
-    """Give every `sh()` call made in this block one shared time budget (seconds) instead of the
-    fixed SH_TIMEOUT each would otherwise get. `seconds=None` is a no-op: sh() keeps using
-    SH_TIMEOUT alone, as it does everywhere outside this context."""
-    global _READ_DEADLINE
-    prior = _READ_DEADLINE
-    _READ_DEADLINE = (time.monotonic() + seconds) if seconds is not None else None
+def patient_reads():
+    """This thread's reads keep their network retries and rate-limit waits inside a hook too, each still under the silence
+    window: for the CI watch, which is a hook that waits."""
+    prior = getattr(_PATIENT, "on", False)
+    _PATIENT.on = True
     try:
         yield
     finally:
-        _READ_DEADLINE = prior
+        _PATIENT.on = prior
+
+@contextlib.contextmanager
+def shared_deadline(seconds):
+    """Give every `sh()` call made in this block one shared time budget (seconds). `seconds=None` sets none. The block asks for
+    no start rule until it sets one, so a cleanup's own budget inside a read's block is never refused a start."""
+    global _READ_DEADLINE, _START_NEEDS
+    prior = _READ_DEADLINE, _START_NEEDS
+    _READ_DEADLINE, _START_NEEDS = (time.monotonic() + seconds) if seconds is not None else None, 0
+    try:
+        yield
+    finally:
+        _READ_DEADLINE, _START_NEEDS = prior
+
+def deadline_left():
+    """Seconds left of the deadline of the running block, or None outside one."""
+    return None if _READ_DEADLINE is None else _READ_DEADLINE - time.monotonic()
+
+class NotStarted(subprocess.TimeoutExpired):
+    """A read that start_rule did not let start. `timeout` is the seconds it needed."""
+
+    not_started = True
+
+@contextlib.contextmanager
+def start_rule(needs):
+    """Inside a shared_deadline block, no read starts with less than `needs` seconds of the deadline left: it raises NotStarted."""
+    global _START_NEEDS
+    prior, _START_NEEDS = _START_NEEDS, needs
+    try:
+        yield
+    finally:
+        _START_NEEDS = prior
+
+def check_start():
+    left = deadline_left()
+    if _START_NEEDS and left is not None and left < _START_NEEDS:
+        raise NotStarted("a read", _START_NEEDS)
+
+@contextlib.contextmanager
+def noting_hung(sink):
+    """Each read of this block that a hang stop ends is appended to the list `sink`, wherever its error is caught later, so a
+    caller can tell a hung read from another unknown one. None notes nothing."""
+    if sink is None:
+        yield
+        return
+    _HUNG_SINKS.append(sink)
+    try:
+        yield
+    finally:
+        _HUNG_SINKS.pop()
+
+def noting_hung_reads(read):
+    """`read` with a keyword `hung`: a list that takes each of its reads that a hang stop ends (noting_hung). The answer
+    stays the same, so a hook that reads several records can end its group on the first hang."""
+    @functools.wraps(read)
+    def noted(*args, hung=None, **kwargs):
+        with noting_hung(hung):
+            return read(*args, **kwargs)
+    return noted
+
+def note_hung(cause):
+    for sink in _HUNG_SINKS:
+        sink.append(cause)
 
 UNATTENDED_GIT = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 
@@ -518,15 +599,28 @@ def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, ra
     if hang:
         return sh_until_hang(args, cwd, env, hang, stderr)
     kw = {"tree": True} if tree else {}
-    limits = [t for t in (SH_TIMEOUT, timeout) if t is not None]
-    timeout = max(0.05, _READ_DEADLINE - time.monotonic()) if _READ_DEADLINE is not None else min(limits) if limits else None
+    window = None
+    if _READ_DEADLINE is not None:
+        check_start()
+        timeout = max(0.05, deadline_left())
+    elif timeout is None and _HOOK:
+        window = hook_window()
+    bound = {"timeout": timeout} if window is None else {"hang": window}
+
+    def run(**how):
+        try:
+            return _nowindow.run(args, cwd=cwd, input=input, env=env, **how, **bound, **kw)
+        except subprocess.TimeoutExpired as e:
+            if window is not None:
+                note_hung(e)
+            raise
     if live_stderr:  # the child's stderr goes straight to ours; only its stdout is read
-        r = _nowindow.run(args, cwd=cwd, input=input, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=timeout, **kw)
+        r = run(stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
         return r.returncode, r.stdout.strip()
     if raw:  # the child's stdout as bytes, untouched: for a compare that must be byte for byte
-        r = _nowindow.run(args, cwd=cwd, input=input, env=env, capture_output=True, timeout=timeout, **kw)
+        r = run(capture_output=True)
         return r.returncode, r.stdout
-    r =_nowindow.run(args, cwd=cwd, input=input, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **kw)
+    r = run(capture_output=True, text=True, encoding="utf-8", errors="replace")
     if stdout_only and r.returncode == 0:
         return 0, r.stdout.strip()
     return r.returncode, (r.stdout + r.stderr).strip()
@@ -539,7 +633,9 @@ def sh_until_hang(args, cwd, env, hang, stderr=None):
     return code, text.strip()
 
 def git(cwd, *a, input=None):
-    return sh(["git", "-C", cwd, *a], input=input)
+    """-> (code, output) of `git -C cwd <a>`. A fetch that loses the ref lock runs once more (git_reads.retry_lock_loss), so no caller can skip that."""
+    import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
+    return git_reads.retry_lock_loss(a, lambda: sh(["git", "-C", cwd, *a], input=input))
 
 def merge_dates(wt, *shas):
     """The environment for a commit made of `shas`: author and committer dates both the latest committer date among them, so a rerun of one head and one
@@ -565,13 +661,24 @@ def branch_refspec(branch):
 def ancestry(cwd, tip, base):
     """(answer, cause): `ancestor`'s answer with the cause of a None, for a text that names it. The one home is hooks/git_reads.branch_ancestry."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.branch_ancestry(cwd, base, tip, hang=_nowindow.hang_seconds_default())
+    check_start()
+    answer, cause = git_reads.branch_ancestry(cwd, base, tip, hang=ancestry_window())
+    if answer is None and _HOOK and cause.startswith(("timed out after", "stopped on a hang")):
+        note_hung(cause)
+    return answer, cause
+
+def ancestry_window():
+    """The `hang=` of an ancestry read: the hook's silence window inside a hook, else the default stop."""
+    return hook_window() if _HOOK else _nowindow.hang_seconds_default()
 
 def ancestor(cwd, tip, base):
     """True when `tip` is reachable from `base`, False when it is not, None when git could not tell. A shallow clone
     that cut the history reads None, never False. The one home is hooks/git_reads.branch_is_ancestor."""
     import git_reads  # hooks/git_reads.py, on sys.path from the top of this file
-    return git_reads.branch_is_ancestor(cwd, base, tip, hang=_nowindow.hang_seconds_default())
+    if _HUNG_SINKS:  # ancestry keeps the cause, which names a hang
+        return ancestry(cwd, tip, base)[0]
+    check_start()
+    return git_reads.branch_is_ancestor(cwd, base, tip, hang=ancestry_window())
 
 RULE_FILES = ("claude.md", ".claude/claude.md")  # lower case: the match ignores case. Plus each file under RULE_PREFIX (decision claude-md-change-is-flagged)
 RULE_PREFIX = "output-styles/"
@@ -668,7 +775,7 @@ def deepen_shallow(wt):
     """Fetch the history a shallow clone lacks, so the silent-undo check can read it (it raises Unknown on a shallow clone).
     Two bounded `--deepen` fetches (DEEPEN_STEPS), each ending the loop once the clone is whole; a clone still shallow then gets `--unshallow`.
     A failed fetch stops the loop and leaves the clone shallow: the check then reads unknown and refuses. A failed fetch is never clear.
-    A full clone, or a read of the probe that fails, runs no fetch. Cost: one `git rev-parse` start, and per fetch one `git fetch` start (two on a ref-lock loss, git_fetch_retry_lock) and one
+    A full clone, or a read of the probe that fails, runs no fetch. Cost: one `git rev-parse` start, and per fetch one `git fetch` start (two on a ref-lock loss, git_reads.retry_lock_loss) and one
     `git rev-parse` start; the fetches write objects and the `shallow` file."""
     import git_reads  # hooks/git_reads.py: the one shallow probe
     refs = ("-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
@@ -1049,8 +1156,8 @@ def refuse_dropped_lane(wt, base_ref, sha, unknown_ok=""):
 # ------------------------------------------------------------------ the flow
 
 def host_default_branch(root):
-    # time.sleep is looked up at call time, so a test's patch of it holds. No retry inside `shared_deadline`, as in Host.gh.
-    c, out, n = retry_net(lambda: sh(["gh", "api", "repos/{owner}/{repo}", "-X", "GET"], cwd=root, stdout_only=True), lambda s: time.sleep(s), NET_RETRIES if _READ_DEADLINE is None else 0, "`gh api repos`")
+    # time.sleep is looked up at call time, so a test's patch of it holds. No retry where no_retry says so, as in Host.gh.
+    c, out, n = retry_net(lambda: sh(["gh", "api", "repos/{owner}/{repo}", "-X", "GET"], cwd=root, stdout_only=True), lambda s: time.sleep(s), 0 if no_retry() else NET_RETRIES, "`gh api repos`")
     if is_net(c, out):
         raise NetStop(f"network error from `gh api repos`, still failing after {n} retries. Run again.\n{out}")
     try:
@@ -1349,22 +1456,13 @@ def parse_with(value, own):
         numbers[int(item)] = None
     return list(numbers)
 
-FETCH_LOCK_LOSS = "cannot lock ref"  # git's text when another fetch into the same checkout moved a ref between this fetch's read and its write
-FETCH_LOCK_PAUSE = 2  # seconds before the one retry of a fetch that lost the ref lock
-
 def git_fetch_retry_lock(root, *args):
-    """-> (code, output) of `git -C root fetch <args>`, run once more after FETCH_LOCK_PAUSE seconds when the first run failed with "cannot lock ref".
-    The one home of that retry: a fetch that two lints run at once into one checkout collides on a ref lock. Any other failure, and a second lock loss, return as they are.
-    Cost: at most one more `git fetch` start, and one pause, a run."""
-    c, out = git(root, "fetch", *args)
-    if c and FETCH_LOCK_LOSS in out:
-        time.sleep(FETCH_LOCK_PAUSE)
-        c, out = git(root, "fetch", *args)
-    return c, out
+    """-> git(root, "fetch", *args), by name for the callers whose fetches a test records. The retry is git()'s."""
+    return git(root, "fetch", *args)
 
 def fetch_branch_heads(root):
     """-> (code, output) of one `git fetch origin` of every branch head into origin/*: the one home of that fetch (cross_measure, merge_state).
-    A ref-lock loss is retried once (git_fetch_retry_lock)."""
+    A ref-lock loss is retried once (git)."""
     return git_fetch_retry_lock(root, "-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
 
 def missing_commits(root, *shas):
@@ -1540,7 +1638,8 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
         stop = "\n".join([f"the cross-measure of {head[:9]} is unknown, not a pass:", *unfetched, *unknown,
                           f"Ask the owner of that head to push it to origin, or compare it with this head by hand. {LANE_LINT_CITE}"])
     elif unknown:
-        stop = "\n".join([f"the cross-measure of {head[:9]} is unknown, not a pass:", *unknown, "Run again. " + LANE_LINT_REMEDY])
+        stop = "\n".join([f"the cross-measure of {head[:9]} is unknown, not a pass:", *unknown,
+                          "Run again. Do not hand this head on to merge, or join it to a batch, without proof. " + PROOF_WAYS.format(n=n) + " " + LANE_LINT_CITE])
     return fails, reports, stop
 
 def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, script=None):
@@ -2050,7 +2149,7 @@ def wait_head_green(host, n, sha, minutes, needs_proof):
             said = True
         host.pause(host.minute)
 
-FIRST_PROOF_REMEDY = " Run `merge --lane-lint {n}` to prove the head, or wait for its run to finish, then run again."  # a pending proof under "first-proof": the two ways to a proof
+FIRST_PROOF_REMEDY = " While the CI run of this head goes on, wait for it to finish, then run again. " + PROOF_WAYS  # a pending proof under "first-proof"
 QUEUE_PROOF_REMEDY = " A merge queue takes a green run of the live head {sha}, and a lane-lint PASS is no proof there: wait for its run to finish, then run again."  # a pending proof under "first-proof" and a queue: the one way to a proof
 
 def proof_kw(needs_proof):
@@ -2096,7 +2195,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         if expected_head and not relayed_head_holds(root, info["branch"], expected_head, info["head"], base, lambda: heal):  # moved between main's read and the lock: still before any claim
             raise Stop(HEAD_MOVED.format(n=n))
         if linted_head and info["head"] != linted_head:  # the lane-lint PASS names linted_head; a push since then was not linted
-            raise Stop(f"the head of #{n} moved from {linted_head[:9]} to {info['head'][:9]} after {linted_head[:9]} was checked. Run `merge --lane-lint {n}` on the new head, then join again. {LANE_LINT_CITE} Nothing was claimed or pushed.")
+            raise Stop(f"the head of #{n} moved from {linted_head[:9]} to {info['head'][:9]} after {linted_head[:9]} was checked. {PROOF_WAYS.format(n=n)} Then join again. {LANE_LINT_CITE} Nothing was claimed or pushed.")
         if info["base"] != base:
             raise Stop(f"the base of #{n} changed from {base} to {info['base']} while the lock was taken {BASE_CITE}. Nothing was claimed or pushed.")
         host.take_base = base
@@ -2340,8 +2439,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                 say(f"merge: the claim is pushed to {branch} at {claim_sha[:9]}. Nothing was merged. Run --confirm again when the new head is green. {CLAIM_STEP_CITE}")
                 return 0
             if queue:  # the one lock span of a queue run: the queue-entry read, the merge-trees, the guard section number reads and the enqueue call, so no other enqueue slips in between them. The claim, its push, prove and every wait ran unlocked above, and the fetch of the branch heads runs before the take
-                if os.environ.get("CLAUDE_CODE_REMOTE") != "true":  # a cloud session has no GraphQL: it reads no queue
-                    fetch_branch_heads(wt)  # a head it fails to bring in reads as unknown in queue_clash, which refuses
+                fetch_branch_heads(wt)  # a head it fails to bring in reads as unknown in queue_clash, which refuses
                 with timed_phase("enqueue-lock"):  # the lock take, the clash check and the enqueue call, so their owner calls file under it
                     try:
                         token = take_merge_lock(lock, base, patient=True)
@@ -2357,13 +2455,10 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
                             lock.release(base, token)
                             token = host.before_wait = None
 
-                    if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
-                        clash = queue_clash(host, wt, n, sha, base_ref)
-                        if clash:
-                            fail(clash)
-                    code = enqueue_step(host, n, sha, info, lifts, fail, unlock)
-                    unlock()  # the cloud path of enqueue_step returns before it unlocks
-                    return code
+                    clash = queue_clash(host, wt, n, sha, base_ref)
+                    if clash:
+                        fail(clash)
+                    return enqueue_step(host, n, sha, info, lifts, fail, unlock)
             try:  # the PR's own paths. --no-renames: a moved file names both paths. -z: git does not quote a non-ASCII name. Any failure of this read leaves the list unknown and never holds the merge
                 c, names = git(wt, "diff", "--name-only", "--no-renames", "-z", f"{base_ref}...{sha}")
             except (subprocess.TimeoutExpired, OSError):
@@ -2895,7 +2990,7 @@ def build_parser():
     p.add_argument("-C", "--repo-dir", default=None, metavar="PATH", help="act in the checkout at PATH, not the one the process stands in; the last value wins")
     p.add_argument("--confirm", action="store_true")
     p.add_argument("--express", action="store_true", help="with --confirm: merge a prose-only PR whose body names a ruling in origin/roadmap's store; any other PR refuses")
-    p.add_argument("--lane-lint", action="store_true", help="lint the head of a lane (PR number, commit or ref); takes no lock, merges no pull request; a PR on main behind main's tip is linted as the merge of its head and the tip, which is not pushed; a pass on a PR number posts one comment")
+    p.add_argument("--lane-lint", action="store_true", help="lint the head of a lane (PR number, commit or ref); takes no lock, merges no pull request; a PR on main behind main's tip is linted as the merge of its head and the tip, which is not pushed; a pass on a PR number posts one comment; a cloud session runs none where CI can prove the head, and reads the CI run instead")
     p.add_argument("--base", default="", metavar="BRANCH", help="with --lane-lint on a commit or ref: the base branch to lint against (default main)")
     p.add_argument("--lint-unknown-ok", default="", metavar="REASON", help="with --lane-lint: go on when a lint step is unknown (never when one FAILs); logged")
     p.add_argument("--with", dest="with_prs", default=None, metavar="PR,PR,...", help="with --lane-lint on a PR number: also check the head against each named open PR (a comma list), even one of another session")
@@ -3190,7 +3285,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
             say(*lines)
             return 0 if ok else 1
         if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not read_merge_role(a.repo_dir):  # before any host read or lock
-            raise Stop("this session may not merge. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request. Once the review passes: " + LEAVE_THE_MERGE + " " + ROLE_CITE)
+            raise Stop("this session may not merge. " + PROOF_WAYS.format(n="<pr>") + " Then post the review record on the pull request. Once the review passes: " + LEAVE_THE_MERGE + " " + ROLE_CITE)
         if a.confirm and not a.head and read_merge_role(a.repo_dir) in MERGE_ROLES - {STANDING_ROLE}:  # before the lock, a claim or any write
             raise Stop(CONFIRM_NEEDS_HEAD)
         if a.confirm and not a.head and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:
@@ -3399,6 +3494,7 @@ _ll = load_family("merge_lane_lint.py")  # the lane lint family: lane_lint and t
 lane_head_and_base = _ll.lane_head_and_base
 no_github_env = _ll.no_github_env
 refuse_unstacked_head = _ll.refuse_unstacked_head
+refuse_cloud_lint = _ll.refuse_cloud_lint
 carried_count = _ll.carried_count
 HEAD_COPY_JOB = _ll.HEAD_COPY_JOB
 CI_JOB_REL = _ll.CI_JOB_REL
@@ -3659,8 +3755,6 @@ conflicted = _rc.conflicted
 records_proof = _rc.records_proof
 _q = load_family("merge_queue.py")  # the queue family: the enqueue, the clash read, the take-out and the queue hint; each name stays readable as merge.<name>
 QUEUED_LINE = _q.QUEUED_LINE
-AUTO_MERGE_LINE = _q.AUTO_MERGE_LINE
-AUTO_MERGE_CALL = _q.AUTO_MERGE_CALL
 queue_hint = _q.queue_hint
 take_out_refusal = _q.take_out_refusal
 take_out = _q.take_out
@@ -3787,7 +3881,6 @@ ready_load_word = _rp.ready_load_word
 ready_busy_text = _rp.ready_busy_text
 records_body_covered = _rp.records_body_covered
 draft_ready_read = _rp.draft_ready_read
-draft_ready_covered = _rp.draft_ready_covered
 head_has_draft_workflow = _rp.head_has_draft_workflow
 closes_a_debt = _rp.closes_a_debt
 queue_judges_close = _rp.queue_judges_close
