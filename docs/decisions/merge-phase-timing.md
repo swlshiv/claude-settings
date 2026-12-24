@@ -4,7 +4,7 @@
 
 Coordinator, 2026-11-14 06:51 CST, folded from step `merge-tool-phase-timing`: one merge run shows where its time goes. The merge tool prints `merge: phase <name>: start` and `merge: phase <name>: done in <N> s` around each phase of `merge --confirm`. A phase that raises prints `stopped after <N> s` and the error goes on.
 
-Every step of `merge --confirm`, before and after the merge, goes through `timed_phase` in `merge/merge.py`, and no second timer. The structural case `StepsArePhases` in `merge/test_merge_phase_timing.py` refuses a new step that does not; its two lists name the calls with no phase, each with its reason. A step that does not run prints no line.
+Every step of `merge --confirm`, before and after the merge, goes through `timed_phase` in `merge/merge.py`, and no second timer. The structural case `StepsArePhases` in `merge/test_merge_phase_timing.py` refuses a new step that does not; its two lists name the calls with no phase, each with its reason. A few steps stay untimed and their time is unmeasured; the `UNTIMED` list in that file says which. A step that does not run prints no line.
 
 Owner, 16:05 CST Dec 24 2026: "thats a gap on our concept of shared helpers, please fix". The after-merge steps had taken 143 s, 366 s and 931 s that day, and nobody could tell which step was slow.
 
@@ -20,7 +20,7 @@ Why: run `merge 3377 --confirm` ran 28 min 35 s with no progress line after a 2 
 
 Measure over 5 merges before any redesign. This record changes no wait, no order and no verdict. A redesign of a slow phase is a new record, with its numbers.
 
-Cost: two printed lines a phase that runs, at most 30 for a run (`ConfirmPhases` pins it). It starts no thread or process and writes no file. The same suite pins the line count, the thread starts and the file count. A timing line that cannot be written (a closed pipe, as in `merge N --confirm | head -1`) is dropped, so it never stops a phase or leaves the lock held; the same suite pins that.
+Cost: two printed lines a phase that runs, at most 30 for a direct merge that claims a record, 18 for a queue-merged pull request and 12 for an enqueue (`ConfirmPhases` pins the 30). It starts no thread or process and writes no file. The same suite pins the line count, the thread starts and the file count. A timing line that cannot be written (a closed pipe, as in `merge N --confirm | head -1`) is dropped, so it never stops a phase or leaves the lock held; the same suite pins that.
 
 Measured so far: two merges, in the reason above, and the three after-merge totals in the owner's line. Unmeasured: how long each phase takes.
 
