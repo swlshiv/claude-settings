@@ -1,0 +1,12 @@
+{
+ "id": "own-handover-uses-claim-checked-at-merge",
+ "at": "2026-12-24T00:29:00-06:00",
+ "title": "A handover uses a claim that the merge tool checks",
+ "ruling": "Owner, 00:29 CST Dec 24, typed in the cloud parity lane's chat (relayed): \"i think that makes a lot of sense rather than trusting prose have a plan and refute occur but then yes pass that on to the cloud session\", to the lane's proposal: \"make handovers use the claim, and have the merge tool refuse to mark ready or merge when a different session holds it.\" Home: decision lease, written by the cloud session of step cloud-parity. The lane's picks, not his words: the lease is lease/pr-<N>, the giver takes it in the taker's name, no hat is exempt, a free lease passes. Same question by another route: draft PR 3231 and step one-owner-per-pr.",
+ "quote": "i think that makes a lot of sense rather than trusting prose have a plan and refute occur but then yes pass that on to the cloud session",
+ "source": "Message from local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5 to triage, 00:43 CST Dec 24, quoting the owner (relayed).",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "cloud-parity"
+}
