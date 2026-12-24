@@ -175,8 +175,9 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   env or a script is unknown, and so is a script's bare `$GITHUB_BASE_REF`, unless ci_guarded passes the step's own
   script (a step's own `env:` variable or GITHUB_BASE_REF only).
   edited-tests, over every tracked workflow: a job with a TOUCHED_TESTS_ACTION step (claude-settings: or its local
-  action or draft selector) runs on a `synchronize` pull_request while a draft. One passing job passes. With none, an
-  unread job, `if:` or `on:` is unknown, a private child that waits for compliance with no such job is a known gap, and
+  action or draft selector) runs on a `synchronize` pull_request while a draft. The action's `profile:` is the child's
+  replay profile: another or none is a gap, an expression unknown. One passing job passes. With none, an
+  unread job, `if:` or `on:`, or a local reusable workflow call to such a job, is unknown, a private child that waits for compliance with no such job is a known gap, and
   the rest are gaps. No file that matches the `tests` of the child's replay profile (pick_check.profile_of) is n/a; no
   profile is unknown. Not read: `paths:` and `branches:` filters, and a local action that wraps the shared one.
   hang-stop (decision hang-stop), over every tracked workflow: a gap for a `timeout-minutes` on a job or a step (file
@@ -2307,10 +2308,11 @@ def ci_triggers(text):
     return events
 
 
-def ci_eval(expr, event, draft=False, results=None, known=None):
+def ci_eval(expr, event, draft=False, results=None, known=None, actions=None):
     """True or False when every possible value of the outputs `expr` reads gives that answer. None when they disagree or
     `expr` cannot be read. `known(ref, queued)` gives the value of an output on a base with or without a merge queue,
-    or None for one to guess."""
+    or None for one to guess. `actions`: the `github.event.action` values
+    tried, one true one being enough; by default each that starts a run of `event`."""
     from all_jobs_passed_rules import eval_value, unwrap  # lazy: it loads the rules of checks.yml
     inner = unwrap(expr)
     if not inner:
@@ -2326,7 +2328,7 @@ def ci_eval(expr, event, draft=False, results=None, known=None):
     inner = re.sub(r"'[^']*'|\b(true|false)\b", lambda m: m.group(1).title() if m.group(1) else m.group(0), inner)
     if not CI_IF_FORM.fullmatch(inner):
         return None
-    actions = ("checks_requested",) if event == "merge_group" else ("opened", "synchronize", "reopened")
+    actions = actions or (("checks_requested",) if event == "merge_group" else ("opened", "synchronize", "reopened"))
     answers = set()
     try:
         for picked in itertools.chain.from_iterable(
@@ -2574,8 +2576,9 @@ def ci_heavy(step):
 class CiWorkflow:
     """One uncommented workflow and the run state of its jobs."""
 
-    def __init__(self, text):
+    def __init__(self, text, actions=None):
         self.text = text
+        self.actions = actions  # ci_eval's `actions`
         self.states = {}
         self.reading = set()  # the step outputs being read, so a cycle of `if:`s ends
 
@@ -2629,7 +2632,7 @@ class CiWorkflow:
             results = {name: guess if state is None else "success" if state else "skipped"
                        for name, state in zip(ancestors, states)}
             answers.add(ci_eval(condition_of(expr or "${{ success() }}"), event, draft, results,
-                                self.known(job, event, draft)))
+                                self.known(job, event, draft), self.actions))
         return answers.pop() if len(answers) == 1 else None
 
     def steps(self, job):
@@ -2640,7 +2643,7 @@ class CiWorkflow:
         from all_jobs_passed_rules import step_key
         expr = step_key(step, "if")
         return True if expr is None else ci_eval(expr, event, draft, dict.fromkeys(self.ancestors(job), "success"),
-                                                 self.known(job, event, draft))
+                                                 self.known(job, event, draft), self.actions)
 
     def known(self, job, event, draft):
         """ci_eval's `known` for an `if:` of `job`: the value of `steps.S.outputs.X` or `needs.J.outputs.O`, or None."""
@@ -3118,65 +3121,120 @@ def ci_runs_edited_tests(step, parent):
                          re.M) is not None)
 
 
-def ci_test_job_grade(flow, job, steps):
-    """(grade, why) of one job whose `steps` run the edited tests: whether a draft push runs one of them."""
-    events = ci_triggers(flow.text)
+def ci_no_draft_push(events):
+    """(grade, why) when the triggers of a workflow, as ci_triggers reads them, do not show a `synchronize` pull_request
+    run, else None."""
     if events is None:
         return "unknown", "`on:` has a shape that is not read"
     if "pull_request" not in events:
         return "gap", "its workflow has no pull_request trigger"
     if events["pull_request"] is not None and "synchronize" not in events["pull_request"]:  # None: the default types
         return "gap", "its pull_request types lack synchronize"
+    return None
+
+
+def ci_profile_fault(step, name):
+    """(grade, why) when the `profile:` input of an action step is not the literal `name`, else None. A step with no
+    `uses:`, the draft selector's, takes no profile."""
+    from workflow_steps import step_value, step_with
+    if step_value(step, "uses") is None:
+        return None
+    inline = step_value(step, "with") or ""
+    given = step_with(step).get("profile")
+    if inline:  # a flow map, which step_with does not read
+        found = re.search(r"""[{,][ \t]*["']?profile["']?[ \t]*:[ \t]*([^,}]*)""", inline)
+        if not inline.startswith("{"):
+            return "unknown", "the `with:` of its test step is not read"
+        given = found.group(1).strip() if found else None
+    given = ci_scalar(given)
+    if not given:
+        return "gap", "its test step has no `profile` input"
+    if "${{" in given:
+        return "unknown", "the `profile` of its test step is an expression"
+    if given != name:
+        return "gap", "the `profile` of its test step is %s, not %s" % (given, name)
+    return None
+
+
+def ci_test_job_grade(flow, job, steps, name):
+    """(grade, why) of one job whose `steps` run the edited tests: whether a draft push runs one of them on the replay
+    profile `name`."""
+    fault = ci_no_draft_push(ci_triggers(flow.text))
+    if fault:
+        return fault
     state = flow.runs(job, "pull_request", True)
     if state is None:
         return "unknown", "its `if:` or a job it needs cannot be read"
     if not state:
         return "gap", "it is skipped on a draft"
-    answers = [flow.step_runs(job, step, "pull_request", True) for step in steps]
-    if True in answers:
-        return "pass", "runs on each draft push"
-    if None in answers:
-        return "unknown", "the `if:` of its test step cannot be read"
-    return "gap", "its test step is skipped on a draft"
+    faults = []
+    for step in steps:
+        answer = flow.step_runs(job, step, "pull_request", True)
+        if answer is False:
+            faults.append(("gap", "its test step is skipped on a draft"))
+            continue
+        fault = ci_profile_fault(step, name)
+        if answer is None and (fault is None or fault[0] != "gap"):
+            fault = "unknown", "the `if:` of its test step cannot be read"
+        if fault is None:
+            return "pass", "runs on each draft push"
+        faults.append(fault)
+    return next((fault for fault in faults if fault[0] == "unknown"), faults[0])
 
 
 def ci_edited_tests(root, files, workflows, parent):
     """(grade, why, where) of the `edited-tests` item: the best job of any tracked workflow."""
+    from all_jobs_passed_rules import job_key
     from workflow_steps import job_block, workflow_parts
     where = ".github/workflows"
+    path = list(sys.path)
     sys.path.insert(0, os.path.dirname(PICK_CHECK))
     try:
         import pick_check  # the one home of a repository's replay profile
     finally:
-        sys.path.pop(0)
+        sys.path[:] = path  # the import adds an entry of its own
     try:
         name, parts = pick_check.profile_of(argparse.Namespace(root=root, profile=None, profile_file=None))
     except (pick_check.Unread, ValueError, OSError) as err:
-        return "unknown", "no replay profile: %s" % one_line(err), where
+        cause = one_line(err).replace(" (pass --profile or --profile-file)", "")  # flags `ci` does not take
+        return "unknown", "no replay profile: %s; add the repo to REPLAY_PROFILES in hooks/mutate_guard.py" % cause, where
     if not any(re.search(part["tests"], rel) for part in parts for rel in files):
         return "n/a", "no file matches the `tests` pattern of profile %s" % name, where
     found, unread = [], []  # (grade, why, file) of each job that runs the tests, and of each thing not read
+    calls, holders = [], set()  # (flow, file, job, called file) of each local reusable call; the files with a test job
     for rel in workflows:
         text = read(root, rel)
         if text is None:
             unread.append(("unknown", "cannot be read as UTF-8", rel))
             continue
         try:
-            flow = CiWorkflow(ci_jobs_text("\n".join(line.rstrip() for line in uncommented(text.lstrip("\ufeff")))))
+            flow = CiWorkflow(ci_jobs_text("\n".join(line.rstrip() for line in uncommented(text.lstrip("\ufeff")))),
+                              actions=("synchronize",))  # a later push to a draft
             jobs = workflow_parts(flow.text)[1]
         except ValueError as err:
             unread.append(("unknown", "cannot be read: %s" % err, rel))
             continue
         for job, _, _ in jobs:
+            block = job_block(flow.text, job) or ""
+            called = job_key(block, "uses") or ""
+            if called.startswith(("./", "$/")):
+                calls.append((flow, rel, job, posixpath.normpath(called[2:])))
             try:
-                steps = [step for step in ci_job_steps(job_block(flow.text, job) or "")
-                         if ci_runs_edited_tests(step, parent)]
+                steps = [step for step in ci_job_steps(block) if ci_runs_edited_tests(step, parent)]
             except ValueError as err:
                 unread.append(("unknown", "job %s cannot be read: %s" % (job, err), rel))
                 continue
             if steps:
-                grade, why = ci_test_job_grade(flow, job, steps)
+                holders.add(rel)
+                grade, why = ci_test_job_grade(flow, job, steps, name)
                 found.append((grade, "job %s: %s" % (job, why), rel))
+    while more := {rel for _, rel, _, called in calls if called in holders} - holders:
+        holders |= more
+    for flow, rel, job, called in calls:
+        fault = ci_no_draft_push(ci_triggers(flow.text))
+        if called not in holders or (fault and fault[0] == "gap") or flow.runs(job, "pull_request", True) is False:
+            continue
+        found.append(("unknown", "job %s: calls %s, whose test job is not followed" % (job, called), rel))
     for grade in ("pass", "unknown"):
         best = next((item for item in found if item[0] == grade), None)
         if best:

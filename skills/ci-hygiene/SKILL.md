@@ -505,4 +505,4 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     job uses? Read its jobs or steps. n/a with neither. A third-party action has no hang stop, and that is no
     finding (decision `hang-stop`). <!-- hand:ci-hang-unread n/a -->
 21. Does a draft push run the test files that the pull request edits (`snippets.md`, "Child's edited-tests job")?
-    The `ci` probe's `edited-tests` item reads each tracked workflow. A repo with no test file answers n/a. <!-- probe:ci -->
+    The `ci` probe's `edited-tests` item reads each tracked workflow. A repo with no test file answers n/a. A repo with no replay profile is unknown. <!-- probe:ci -->

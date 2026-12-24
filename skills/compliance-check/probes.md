@@ -316,8 +316,10 @@ in two cases. A skipped step or job leaves it empty. The `queue-scope` action at
 action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown.
 
 `edited-tests` reads every tracked workflow. One job must run the pull request's edited test files on a draft push, with
-`actions/touched-tests` (skill `ci-hygiene` snippets, "Child's edited-tests job"). A child with no replay profile is
-unknown. A child with no file that its profile's `tests` pattern matches is n/a.
+`actions/touched-tests` (skill `ci-hygiene` snippets, "Child's edited-tests job"). Its `profile:` is the child's replay
+profile: another or none is a gap, and an expression is unknown. A local reusable workflow that holds the job is not
+followed: unknown. A child with no replay profile is unknown. A child with no file that its profile's `tests` pattern
+matches is n/a.
 
 `hang-stop` reads every tracked workflow (decision `hang-stop`). No job or step sets `timeout-minutes`, each `run:`
 step runs under the hang-shell line of skill `ci-hygiene` snippets, "Hang stop in a child repo", and its job has a
