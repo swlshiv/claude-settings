@@ -16444,9 +16444,9 @@ test("page-filter-bar: at 390 px the Step select has room for a chosen 32-charac
   assert.ok(m.room >= m.wide, `at 390 px the Step select leaves ${Math.floor(m.room)} px for "${m.text}", which needs ${Math.ceil(m.wide)} px: the select does not take the full row`);
 });
 
-// With filters that match no open item the empty state drew a Clear filters button and so did the filter bar, two buttons for one action.
+// With filters that match no open item the empty state drew a clear button and so did the filter bar, two buttons for one action.
 // The page draws one, and it shows every item again.
-test("page-filter-bar: under filters that match no open item the page draws one Clear filters button, and it shows every item again", async (t) => {
+test("page-filter-bar: under filters that match no open item the page draws one Clear button, and it shows every item again", async (t) => {
   const C1 = mk("clr-1", 150, { home: "c1", repo: "acme/alpha" }), C2 = mk("clr-2", 151, { home: "c2", repo: "" });
   const page = await open(t, { items: [C1, C2] }); if (!page) return;
   await pickFilter(filterOf(page, "Step"), "c1");
@@ -16454,37 +16454,218 @@ test("page-filter-bar: under filters that match no open item the page draws one 
   // Control, green on the old code: the empty state says no open item matches the filters.
   await need(page.locator("#empty-filter"), "no empty state under a c1 step and this repo filter, which no open item matches");
   assert.match(await page.locator("#empty-filter").innerText(), /No open item matches these filters\./, "the empty state does not say no open item matches these filters");
-  const clears = page.getByRole("button", { name: "Clear filters", exact: true });
+  const clears = page.getByRole("button", { name: "Clear", exact: true });
   const n = await clears.count();
-  assert.equal(n, 1, `the page draws ${n} Clear filters buttons under filters that match nothing, not one`);
+  assert.equal(n, 1, `the page draws ${n} Clear buttons under filters that match nothing, not one`);
   await clears.first().click();
   await need(card(page, C1), `No. ${C1.n} is not drawn once the filters are cleared`);
-  assert.match(flat(await page.locator("p.fcount").innerText()), /Showing all 2\./, "the count bar does not show all 2 after Clear filters");
+  assert.match(flat(await page.locator("p.fcount").innerText()), /Showing all 2\./, "the count bar does not show all 2 after Clear");
 });
 
-// Answering the last open item under a Step filter emptied the bar and its Clear filters button, but the filter stayed set: the answered item
-// outside it was drawn nowhere, with no control to show it again. The outcome: every answered item is drawn, and a hidden one has a Clear filters button.
-test("page-filter-bar: under a Step filter, once the last open item is answered, every answered item is drawn or has a Clear filters button to show it", async (t) => {
+// Answering the last open item under a Step filter emptied the bar and its clear button, but the filter stayed set: the answered item
+// outside it was drawn nowhere, with no control to show it again. The outcome: every answered item is drawn, and a hidden one has a Clear button.
+test("page-filter-bar: under a Step filter, once the last open item is answered, every answered item is drawn or has a Clear button to show it", async (t) => {
   const A = mk("ans-a", 200, { home: "c1", repo: "acme/alpha" }), B = mk("ans-b", 201, { home: "c2", repo: "acme/alpha" });
   const page = await open(t, { items: [A, B] }); if (!page) return;
-  const clear = page.getByRole("button", { name: "Clear filters", exact: true });
+  const clear = page.getByRole("button", { name: "Clear", exact: true });
   const drawn = (it) => page.evaluate(({ id, n }) => !!document.getElementById("item-" + id) || !!document.getElementById("line-" + n), it);
   await pickFilter(filterOf(page, "Step"), "c1");
   await choose(page, A, "a"); await send(page);
   await page.waitForFunction((id) => !!window.__answers()[id], A.id);
   await pickFilter(filterOf(page, "Step"), "c2");
-  // Control, green on the old code: with B still open under the step c2 filter, the bar draws its Clear filters button.
-  assert.equal(await clear.count(), 1, "control: with B open under a step c2 filter the page draws no Clear filters button");
+  // Control, green on the old code: with B still open under the step c2 filter, the page draws its Clear button.
+  assert.equal(await clear.count(), 1, "control: with B open under a step c2 filter the page draws no Clear button");
   await choose(page, B, "a"); await send(page);
   await page.waitForFunction((id) => !!window.__answers()[id], B.id);
   await card(page, B).locator(".receipt").waitFor();
   // Scope first: both answers are saved and B is drawn, so a missing A is the step c2 filter's doing, not a failed save.
   assert.equal(await drawn(B), true, `No. ${B.n}, answered at step c2, is not drawn under the step c2 filter`);
   if (!(await drawn(A))) {
-    assert.equal(await clear.count(), 1, `No. ${A.n}, answered at step c1, is hidden by the step c2 filter, and no Clear filters button is drawn to show it again`);
+    assert.equal(await clear.count(), 1, `No. ${A.n}, answered at step c1, is hidden by the step c2 filter, and no Clear button is drawn to show it again`);
     await clear.click();
   }
-  assert.equal(await drawn(A), true, `No. ${A.n}, answered at step c1, is still not drawn after Clear filters`);
+  assert.equal(await drawn(A), true, `No. ${A.n}, answered at step c1, is still not drawn after Clear`);
+});
+
+// ---- The Find box of the question list (docs/design/page-list-search-notes.md).
+const findBoxOf = (page) => page.getByRole("searchbox", { name: "Find", exact: true });
+// Types words and waits until the count line has answered them.
+async function find(page, words) {
+  await need(findBoxOf(page), "the overview has no Find box");
+  await findBoxOf(page).fill(words);
+}
+const findLine = async (page) => flat(await page.locator("#rail p.fcount").innerText());
+const drawnIds = (page) => page.evaluate(() => [...document.querySelectorAll("article.card")].map((c) => c.id.slice(5)).sort());
+const chipIds = (page) => page.evaluate(() => [...document.querySelectorAll("#rail .nchip")].map((c) => c.id.slice(2)).sort());
+const chipText = async (page, it) => flat(await page.locator("#c-" + it.id).textContent());
+const FQ = (id, n, title, over = {}) => mk("find-" + id, n, { title, context: "Plain words.", ...over });
+const FIND_SET = () => [
+  FQ("slip", 91, "Print the late fee on its own receipt?", { home: "desk", repo: "acme/alpha" }),
+  FQ("font", 82, "Which font goes on the shelf labels?", { home: "shelf", repo: "acme/alpha", short: "Label font" }),
+  FQ("lamp", 41, "Dim the kiosk screen at night?", { home: "kiosk", repo: "acme/beta", context: "A dark screen looks broken. It holds 82 lines." }),
+  FQ("cafe", 57, "Allow a CAFÉ cup in the reading room?", { home: "", repo: "acme/beta" }),
+];
+
+test("page-list-search: typed words narrow the rows and the cards together, with one count and one Clear that brings all back", async (t) => {
+  const [SLIP, FONT, LAMP, CAFE] = FIND_SET(), page = await open(t, { items: [SLIP, FONT, LAMP, CAFE] }); if (!page) return;
+  await find(page, "receipt");
+  assert.deepEqual(await drawnIds(page), [SLIP.id], "the cards do not narrow to the one match");
+  assert.deepEqual(await chipIds(page), [SLIP.id], "the rows do not narrow with the cards");
+  assert.match(await findLine(page), /^Showing 1 of 4\. ?Clear$/, "the count line does not say Showing 1 of 4 with a Clear");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  assert.equal((await drawnIds(page)).length, 4, "Clear does not bring every card back");
+  assert.equal(await findBoxOf(page).inputValue(), "", "Clear leaves the words in the box");
+  assert.match(await findLine(page), /Showing all 4\./, "the line does not say that all are back");
+});
+
+test("page-list-search: each place a word may be finds its question, in any order, with no care for capitals or accents", async (t) => {
+  const [SLIP, FONT, LAMP, CAFE] = FIND_SET();
+  const DONE = FQ("done", 30, "Paint the door?", { home: "door", options: [{ key: "a", label: "Teal", how: "h", gain: "g", lose: "l" }, { key: "b", label: "Mauve", how: "h", gain: "g", lose: "l" }] });
+  const page = await open(t, { items: [SLIP, FONT, LAMP, CAFE, DONE], answers: { [DONE.id]: { item: DONE.id, n: 30, at: "2026-10-26T01:00:00Z", choice: "b", note: "matte finish" } }, storage: { "waiting.draft": JSON.stringify({ [CAFE.id]: { note: "only with a lid" } }) } }); if (!page) return;
+  await need(findBoxOf(page), "the overview has no Find box");
+  const causes = [];
+  for (const [words, want, what] of [
+    ["fee late", SLIP, "two words of a title, in the other order"], ["label font", FONT, "the short name"], ["looks broken", LAMP, "the text"], ["cafe", CAFE, "a title with an accent and capitals"],
+    ["with a lid", CAFE, "his unsent note"], ["mauve", DONE, "an option"], ["matte", DONE, "his sent note"], ["shelf", FONT, "the step"], ["beta dim", LAMP, "the repo and a title word"], ["#82", FONT, "a number named with #"], ["no. 41", LAMP, "a number named with No."],
+  ]) {
+    await find(page, words);
+    const got = await chipIds(page);
+    if (JSON.stringify(got) !== JSON.stringify([want.id])) causes.push(`${what} ("${words}") finds ${got.join(", ") || "nothing"}, not ${want.id}`);
+  }
+  // A bare number is a number or a word: 82 is one question's number, and in another one's text.
+  await find(page, "82");
+  const both = await chipIds(page);
+  if (JSON.stringify(both) !== JSON.stringify([FONT.id, LAMP.id].sort())) causes.push(`a bare 82 finds ${both.join(", ") || "nothing"}, not the number and the text`);
+  assert.deepEqual(causes, [], causes.join("\n"));
+});
+
+test("page-list-search: the box keeps its focus, words and caret through redraws, and a composed character narrows only once it is whole", async (t) => {
+  const items = FIND_SET(), page = await open(t, { items }); if (!page) return;
+  await find(page, "receipt");
+  await findBoxOf(page).evaluate((b) => { window.__box = b; b.setSelectionRange(3, 3); });
+  const redraws = await page.evaluate(async () => { let n = 0; for (; n < 3; n++) { window.dispatchEvent(new Event("focus")); render(); await new Promise(requestAnimationFrame); } return n; }).catch(() => 0);
+  assert.equal(redraws, 3, "the case could not redraw the page three times");
+  const now = await findBoxOf(page).evaluate((b) => ({ same: b === window.__box, focus: document.activeElement === b, at: b.selectionStart, value: b.value }));
+  assert.deepEqual(now, { same: true, focus: true, at: 3, value: "receipt" }, "a redraw takes the box's focus, caret or words");
+  await findBoxOf(page).evaluate((b) => { b.value = "receiptn"; b.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true })); });
+  assert.equal((await drawnIds(page)).length, 1, "an unfinished character narrows the list");
+  await findBoxOf(page).evaluate((b) => { b.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+  assert.equal((await drawnIds(page)).length, 0, "a finished character does not narrow the list");
+});
+
+test("page-list-search: a row shows its whole title with the words marked, and says where the words are when the title lacks them", async (t) => {
+  const [SLIP, FONT, LAMP, CAFE] = FIND_SET(), EVIL = FQ("evil", 12, 'Keep <b id="hurt">bold</b> &amp; plain?', { context: "The <i>lamp</i> hums." });
+  const page = await open(t, { items: [SLIP, FONT, LAMP, CAFE, EVIL] }); if (!page) return;
+  assert.equal(await chipText(page, FONT), "82Label font", "control: at rest the row does not show the short name");
+  await find(page, "shelf labels");
+  assert.match(await chipText(page, FONT), /Which font goes on the shelf labels\?/, "the row does not show the whole title in a search");
+  assert.deepEqual(await page.locator(`#c-${FONT.id} mark`).allTextContents(), ["shelf", "labels"], "the words are not marked in the row");
+  await find(page, "broken");
+  assert.match(await chipText(page, LAMP), /Text: .*looks broken/, "the row does not say that the words are in the text");
+  await find(page, "bold");
+  assert.equal(await page.locator("#hurt").count(), 0, "an item's own text became markup");
+  assert.match(await chipText(page, EVIL), /Keep <b id="hurt">bold<\/b> &amp; plain\?/, "the row does not show the title as it is written");
+  await find(page, "hums");
+  assert.match(await chipText(page, EVIL), /Text: The <i>lamp<\/i> hums\./, "the place line does not show the text as it is written");
+});
+
+test("page-list-search: on a narrow screen the card says where the words are", async (t) => {
+  const [SLIP, FONT, LAMP, CAFE] = FIND_SET(), page = await open(t, { items: [SLIP, FONT, LAMP, CAFE], viewport: { width: 390, height: 844 } }); if (!page) return;
+  await find(page, "broken");
+  assert.match(flat(await card(page, LAMP).locator(".fwhy").innerText()), /^Text: .*looks broken/, "the card does not say where the words are");
+});
+
+test("page-list-search: with no match the page says why: nothing matches, a filter hides it, or only a sent question matches", async (t) => {
+  const [SLIP, FONT, LAMP, CAFE] = FIND_SET(), DONE = FQ("done", 30, "Paint the poster board?", { home: "door", repo: "acme/alpha" });
+  const page = await open(t, { items: [SLIP, FONT, LAMP, CAFE, DONE], answers: { [DONE.id]: { item: DONE.id, n: 30, at: "2026-10-26T01:00:00Z", choice: "a", note: "" } } }); if (!page) return;
+  const says = async () => flat(await page.locator("#empty-filter").innerText());
+  await find(page, "hamster");
+  assert.equal(await says(), "No question matches hamster. Clear shows every question again.");
+  await pickFilter(filterOf(page, "Repo"), "alpha");
+  await find(page, "kiosk");
+  assert.equal(await says(), "No question matches kiosk in repo alpha. Without the filter, 1 does.");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await find(page, "poster");
+  assert.equal(await says(), "No open question matches. One that you sent does, below.");
+  assert.match(await findLine(page), /^Showing 0 of 4, and 1 sent\./, "the count line does not name the sent match");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  assert.equal(await filterOf(page, "Repo").evaluate((x) => x.value), "", "Clear leaves a filter set");
+});
+
+test("page-list-search: Escape empties the words and keeps a filter; Enter goes to the exact number, else to the first match", async (t) => {
+  const [SLIP, FONT, LAMP, CAFE] = FIND_SET(), FOUR = FQ("four", 4, "Sell the 41 old chairs?", { repo: "acme/beta" });
+  const page = await open(t, { items: [SLIP, FONT, LAMP, CAFE, FOUR] }); if (!page) return;
+  const at = () => page.evaluate(() => (document.activeElement.closest("article") || {}).id || document.activeElement.id);
+  await find(page, "41");
+  assert.equal((await drawnIds(page)).length, 2, "control: 41 does not match the number and the title");
+  await findBoxOf(page).press("Enter");
+  assert.equal(await at(), "item-" + LAMP.id, "Enter does not go to No. 41");
+  await pickFilter(filterOf(page, "Repo"), "beta");
+  await find(page, "cup");
+  await findBoxOf(page).press("Enter");
+  assert.equal(await at(), "item-" + CAFE.id, "Enter does not go to the first match");
+  await findBoxOf(page).press("Escape");
+  assert.equal(await findBoxOf(page).inputValue(), "", "Escape leaves the words");
+  assert.equal(await at(), "findq", "Escape takes the cursor out of the box");
+  assert.deepEqual(await drawnIds(page), [LAMP.id, CAFE.id, FOUR.id].sort(), "Escape does not keep the Repo filter, or does not drop the words");
+});
+
+test("page-list-search: a ready answer that the search hides is counted by the send bar, and Send sends it", async (t) => {
+  const [SLIP, FONT, LAMP, CAFE] = FIND_SET(), page = await open(t, { items: [SLIP, FONT, LAMP, CAFE] }); if (!page) return;
+  await choose(page, SLIP, "a");
+  await find(page, "kiosk");
+  assert.equal(await gone(page, SLIP), true, "control: the ready question is still drawn");
+  assert.match(flat(await page.locator("#barStatus").innerText()), /1 ready, 1 of them hidden by your search\./, "the send bar does not count the hidden ready answer");
+  await pickFilter(filterOf(page, "Repo"), "beta");
+  assert.match(flat(await page.locator("#barStatus").innerText()), /hidden by your search and filters\./, "the send bar does not name both");
+  await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], SLIP.id);
+});
+
+test("page-list-search: a group with one match stays whole, and the mate is marked Outside search and not counted", async (t) => {
+  const A = FQ("ga", 65, "Which paper roll does the desk keep?", { group: "g-printer" }), B = FQ("gb", 64, "Print the name on the receipt?", { group: "g-printer" }), C = FQ("gc", 63, "Keep the old map?");
+  const page = await open(t, { items: [A, B, C] }); if (!page) return;
+  await find(page, "receipt");
+  assert.deepEqual(await drawnIds(page), [A.id, B.id].sort(), "the group is split, or a question outside it is drawn");
+  assert.equal(flat(await card(page, A).locator(".outtag").innerText()), "Outside search", "the mate is not marked");
+  assert.equal(await card(page, B).locator(".outtag").count(), 0, "the match is marked as outside");
+  assert.match(await findLine(page), /^Showing 1 of 3\./, "the count takes in the mate");
+});
+
+test("page-list-search: editing the note that matched keeps the card, and a search writes nothing to the store", async (t) => {
+  const [SLIP, FONT, LAMP, CAFE] = FIND_SET();
+  const page = await open(t, { items: [SLIP, FONT, LAMP, CAFE], storage: { "waiting.draft": JSON.stringify({ [CAFE.id]: { choice: "a", note: "only with a lid" } }) } }); if (!page) return;
+  const before = JSON.stringify([await page.evaluate(() => window.__answers()), await page.evaluate(() => localStorage.length)]);
+  await find(page, "lid");
+  assert.deepEqual(await drawnIds(page), [CAFE.id], "control: the note does not match");
+  const note = card(page, CAFE).locator("textarea").first();
+  await note.fill("never");
+  await page.evaluate(() => render());
+  assert.deepEqual(await drawnIds(page), [CAFE.id], "the card left while its note was edited");
+  assert.equal(await note.inputValue(), "never", "the note lost what was typed");
+  assert.equal(JSON.stringify([await page.evaluate(() => window.__answers()), await page.evaluate(() => localStorage.length)]), before, "a search wrote to the store or to this browser");
+});
+
+test("page-list-search: at each size and theme the box is 44 px tall with 16 px text, the page has no sideways scroll, and on a wide screen the box stays at the top of the scrolled list", async (t) => {
+  const many = Array.from({ length: 40 }, (_, i) => FQ("m" + i, 100 + i, "Question about shelf number " + i + " and the receipt that goes with it?"));
+  const page = await open(t, { items: many }); if (!page) return;
+  const causes = [];
+  for (const [w, hgt] of [[390, 844], [844, 390], [800, 1000], [1280, 800]]) for (const theme of ["light", "dark"]) for (const words of ["", "receipt", "hamster"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width: w, height: hgt });
+    await find(page, words);
+    const m = await findBoxOf(page).evaluate((b) => { const r = b.getBoundingClientRect(); return { tall: r.height, right: r.right, font: parseFloat(getComputedStyle(b).fontSize), over: document.documentElement.scrollWidth - innerWidth }; });
+    const at = `${w}x${hgt} ${theme} "${words}"`;
+    if (m.tall < 43.5) causes.push(`${at}: the box is ${m.tall} px tall`);
+    if (m.font < 16) causes.push(`${at}: the text is ${m.font} px`);
+    if (m.over > 0) causes.push(`${at}: the page scrolls sideways by ${m.over} px`);
+    if (m.right > w) causes.push(`${at}: the box runs off the screen`);
+  }
+  await find(page, "");
+  const r = await page.evaluate(async () => { const rail = document.getElementById("rail"); rail.scrollTop = 600; await new Promise(requestAnimationFrame); return { down: rail.scrollTop, gap: document.getElementById("findq").closest(".rfind").getBoundingClientRect().top - rail.getBoundingClientRect().top }; });
+  if (!(r.down > 100)) causes.push("control: the list did not scroll at 1280x800");
+  if (Math.abs(r.gap) > 2) causes.push(`the box is ${r.gap} px from the top of the scrolled list`);
+  assert.deepEqual(causes, [], causes.join("\n"));
 });
 
 // An item with no home, or an empty one, draws no Lands in line. The card never reads "Lands in undefined." or "Lands in .".
@@ -17506,6 +17687,11 @@ test("read failed: two reads unread draw one strip that stays the same node, and
   assert.equal(await unreadStrip(page).count(), 0, "the strip stayed after both reads arrived");
 });
 
+test("read failed: with the items unread too, the strip says only that the questions are missing", async (t) => {
+  const page = await open(t, { failRead: ["items", "answers", "groups", "meta"] }); if (!page) return;
+  assert.equal(flat(await unreadStrip(page).locator("p").innerText()), "Your questions are missing here. Try again", "with no question drawn, the strip says how questions show");
+});
+
 test("read failed: with the items unread the list says neither that it is loading nor that nothing waits", async (t) => {
   const page = await open(t, { failRead: ["items"] }); if (!page) return;
   const list = await page.locator("#list").textContent();
@@ -17624,4 +17810,33 @@ test("Open items: Next and Previous turn the page", async (t) => {
   assert.deepEqual(await where(), ["Page 2 of 2", 10], "Next did not turn the page");
   await page.locator('#svOL [data-pg="prev"]').first().click();
   assert.deepEqual(await where(), ["Page 1 of 2", 50], "Previous did not turn the page back");
+});
+
+import { mkdirSync as __mk } from "node:fs";
+const PROBE_PICS = process.env.PROBE_OUT || "probe-out", PROBE_SHAPES = [[390, 844], [844, 390], [800, 1000], [1280, 800]];
+const snap = async (page, name) => {
+  __mk(PROBE_PICS, { recursive: true });
+  for (const [width, height] of PROBE_SHAPES) for (const colorScheme of ["light", "dark"]) {
+    await page.setViewportSize({ width, height }); await page.emulateMedia({ colorScheme }); await page.waitForTimeout(250);
+    await page.screenshot({ path: `${PROBE_PICS}/${name}-${width}x${height}-${colorScheme}.png` });
+  }
+};
+test("PROBE strip", async (t) => {
+  const page = await open(t, { items: [DECISION, TASK], meta: { repo: "acme/alpha" }, failRead: ["answers", "receipts"] }); if (!page) return;
+  await snap(page, "strip");
+});
+test("PROBE held", async (t) => {
+  const page = await open(t, { items: [DECISION, TASK], meta: { repo: "acme/alpha" }, failRead: ["answers"], answers: { [DECISION.id]: { item: DECISION.id, n: DECISION.n, at: "2026-10-26T01:00:00Z", choice: "b", note: "" } } }); if (!page) return;
+  await choose(page, DECISION, "a"); await send(page); await page.waitForTimeout(800);
+  await snap(page, "held");
+});
+test("PROBE find", async (t) => {
+  const many = Array.from({ length: 30 }, (_, i) => FQ("p" + i, 100 + i, ["Print the late fee on its own receipt?", "Which font goes on the new shelf labels?", "Keep the reading room open one hour later on Thursdays?"][i % 3], { home: "c" + (i % 4), repo: i % 5 ? "acme/alpha" : "acme/beta", context: i % 7 ? "Two lines are easier to read." : "The old receipt stays in the drawer.", ...(i === 4 || i === 5 ? { group: "g-x" } : {}) }));
+  const DONE = FQ("pd", 30, "Put the name at the top of the receipt?", { home: "c1", repo: "acme/alpha" });
+  const page = await open(t, { items: [...many, DONE], meta: { repo: "acme/alpha" }, answers: { [DONE.id]: { item: DONE.id, n: 30, at: "2026-10-26T01:00:00Z", choice: "a", note: "" } } }); if (!page) return;
+  await snap(page, "find-rest");
+  await find(page, "receipt"); await snap(page, "find-match");
+  await pickFilter(filterOf(page, "Repo"), "beta"); await snap(page, "find-filter");
+  await find(page, "hamster"); await snap(page, "find-none");
+  await page.getByRole("button", { name: "Clear", exact: true }).click(); await snap(page, "find-cleared");
 });
