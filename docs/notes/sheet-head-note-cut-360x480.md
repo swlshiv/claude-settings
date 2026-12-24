@@ -1,0 +1,1 @@
+- sheet-head-note-cut-360x480: On the waiting page at 360 by 480 in a wider font, the sent note in the Ask sheet head is cut to "No....". Source: design read a5df2c2fae795e6a5; not re-measured on main. Seen: 2026-12-24 x1

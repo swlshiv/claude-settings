@@ -1,0 +1,1 @@
+- ask-hint-wraps-at-1280x800: On the waiting page at 1280 by 800, the hint in an empty Ask sheet wraps into a very narrow column. In a wider font it runs sideways off the page. This was the hint item of #4685. Source: design read a5df2c2fae795e6a5; not re-measured on main. Seen: 2026-12-24 x1

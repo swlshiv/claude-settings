@@ -1,0 +1,1 @@
+- chip-no1-clipped-at-360x480: On the waiting page at 360 by 480, the chip "No. 1" shows 57% of its box in view. Source: design read a5df2c2fae795e6a5, the same before and after the short-screen fixes; not re-measured on main. Seen: 2026-12-24 x1

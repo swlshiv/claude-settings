@@ -1,0 +1,1 @@
+- ask-sheet-clipped-at-360x480: On the waiting page at 360 by 480, editing the last queued ask shows 36% of its box in view, and its first line is hidden. Source: design read a5df2c2fae795e6a5, the same before and after the short-screen fixes; not re-measured on main. Seen: 2026-12-24 x1
