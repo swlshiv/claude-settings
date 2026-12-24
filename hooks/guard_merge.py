@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 from guard_core import (
     COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, GIT_WORK_TREE_RE,
-    REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
+    REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments, drop_data_scripts,
     dirs_before_segments, is_cloud, lint_dir, segment_with_vars, shell_abs, strip_heredoc_bodies, strip_redirections, walk_quotes,
 )
 import cut_list  # the one home of a cut list's total line
@@ -2891,7 +2891,7 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     MERGE_NEST_DEPTH that holds a role flag is refused."""
     if "--role" not in stripped:   # the cheap filter: every spelling of the flag holds this text, so no other call is cut or read
         return ""
-    for segment, too_deep, where in _nested_segments_in(stripped, cwd):
+    for segment, too_deep, where in _nested_segments_in(drop_data_scripts(stripped), cwd):
         if too_deep:
             if "--role" in segment:
                 return "merge role in a deep wrapper"
@@ -3069,7 +3069,7 @@ def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
     and one pull request read when the call names the lane role."""
     if not is_cloud() or "--ready" not in stripped:   # the cheap filter: a call with no ready flag reads no transcript
         return ""
-    for segment, too_deep in _nested_segments(stripped):
+    for segment, too_deep in _nested_segments(drop_data_scripts(stripped)):
         if too_deep:
             called = "--ready" in segment
         else:
