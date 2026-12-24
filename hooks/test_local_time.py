@@ -4307,6 +4307,16 @@ def case_relay_end_word_never_grants():
           "got %r; log %r" % (opus_override(cfg), ov_log(cfg)))
 
 
+def case_relay_end_word_in_another_form_starts_nothing():
+    """an end word across two lines or after a reply marker is no plain end word: it needs a step, so it starts nothing"""
+    for words in ("override\noff", "override <!-- reply 1 --> off"):
+        cfg = ov_cfg()
+        relay_sender(cfg, [owner_turn(words)])
+        relay_run(cfg, relay_text(" ".join(words.split())), steps={})
+        check("relay: the record %r starts no override with no step" % words, not ov_pass_files(cfg),
+              "got %r; log %r" % (ov_pass(cfg), ov_log(cfg)))
+
+
 def case_relay_step_status_and_pr_forms():
     """a status reads in any case, an unknown status grants nothing, and a PR written `#12` is read"""
     for name, step, granted, decision in (
@@ -6274,6 +6284,7 @@ def suite_cases():
         case_relay_first_use_needs_an_open_step,
         case_relay_end_word_needs_no_step,
         case_relay_end_word_never_grants,
+        case_relay_end_word_in_another_form_starts_nothing,
         case_relay_step_status_and_pr_forms,
         case_relay_reads_the_pr_from_github,
         case_relay_yes_stays_with_its_first_step,

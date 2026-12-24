@@ -1324,10 +1324,11 @@ def _relay_step_live(step, cwd):
 
 
 def _is_end_word(words):
-    """True when `words`, the owner's whole record, ends a grant: `override off`, `no <model>` or `<model> off`."""
-    said = _strip_quotes(_strip_blocks(_typed(words))).strip()
-    first = PROMPT.match(said)
-    return bool(END_WORD.fullmatch(said) or (first and " ".join(first.group(1).split()).lower() == "off"))
+    """True when `words`, the owner's whole record, is one plain line that ends a grant: `override off`, `no <model>` or
+    `<model> off`. Any other form (two lines, a reply marker, a quote line) takes the step route, since `grant` can read a
+    bare `override` line out of it and start one."""
+    said = words.strip()
+    return "\n" not in said and bool(END_WORD.fullmatch(said) or " ".join(said.lower().split()) == "override off")
 
 
 def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcript=None, cwd=None):
