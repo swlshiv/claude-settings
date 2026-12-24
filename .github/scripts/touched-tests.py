@@ -186,7 +186,7 @@ HEAVY = {
     "merge/test_merge_ready_pass.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-state jobs",
     "merge/test_merge_records.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-reads jobs",
     "merge/test_merge_head_runs.py": "heavy: runs whole, unsharded, in the batch's checks-merge-install and checks-windows-merge-reads jobs",
-    "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep and checks-windows-sweep-2 jobs",
+    "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep, checks-windows-sweep and checks-windows-sweep-2 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
 # The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them. A suite whose classes take
@@ -208,7 +208,7 @@ POSIX_ONLY = {
 
 # Suites that need a browser or a tool this workflow does not install (glob -> reason).
 NEEDS_SETUP = {
-    "*/tests/page.test.mjs": "needs Playwright and Chromium; runs in checks-shoot (roadmap) or checks-waiting-page (waiting page) on Linux only",
+    "*/tests/page.test.mjs": "needs Playwright and Chromium; runs in checks-shoot (roadmap) or in shards in checks-waiting-page and checks-page-2 (waiting page) on Linux only",
     "skills/waiting-page/tests/test_check_designs.mjs": "needs Playwright and Chromium; runs in checks-waiting-page on Linux only",
     "lint/test_shoot.mjs": "needs Playwright and Chromium; runs in checks-shoot on Linux only",
     "lint/test_ios_ship.sh": "needs macOS tooling (bin/ios-ship); runs in shell-macos and shell-macos-2 only",

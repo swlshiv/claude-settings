@@ -90,7 +90,7 @@ any, bumps them is set per repo.
    ready. Each lane PR stays a draft until the integration PR merges. A cloud session runs no lane lint where CI
    can prove the head: it reads its pull request's CI run (decision `cloud-lint-goes-to-ci`). On a computer whose main has a merge
    queue, no routine lint is owed (same decision). Elsewhere a lane runs `~/.claude/bin/merge --lane-lint <pr>` before it merges, and a session that batches its own PRs runs it again on
-   each head before the build starts, once per lane, all lanes at once (decision `lanes-run-no-full-ci-job`; owner, 2026-11-18 19:32 CST). Each `merge --lane-lint`, each `merge --ready`, each `bin/ci-job --lint` and each full `bin/cheap-lints` waits inside itself on the load brake. `bin/cheap-lints --diff` waits for no CPU and refuses only at a full disk. Where the compile queue is on, a test run or a build is refused at any load unless it runs through `compile-queue run -- <command>`, background calls and agents' calls too. The queued run waits as long as it needs (decision `machine-load-brake`). A red lane does not join. The session that batches
+   each head before the build starts, once per lane, all lanes at once (decision `lanes-run-no-full-ci-job`; owner, 2026-11-18 19:32 CST). Each `merge --lane-lint`, each `merge --ready`, each `bin/ci-job --lint` and each full `bin/cheap-lints` waits inside itself on the load brake. `bin/cheap-lints --diff` waits for no CPU and refuses only at a full disk. Where the compile queue is on, a test run or a build is refused at any load unless it runs through `compile-queue run -- <command>`, background calls and agents' calls too. The queued run waits as long as it needs. While the CPU is at its busy limit, the queue may refuse one whole test-file run that the draft run on GitHub takes. It tells the session to commit, push and read that run on GitHub (decision `machine-load-brake`). A test file the draft run does not take, and every other run, still waits its turn here. A red lane does not join. The session that batches
    marks the integration PR ready after its last review, and again after any return to draft. The PR merges on whichever proof of its live head arrives first: a green `all-jobs-passed` rollup, or, where main has no merge queue, a `~/.claude/bin/merge --lane-lint <PR number>` PASS on the head. The ready route (`merge <pr> --ready`) runs the repo's ready checks (`merge.readyChecks`).
    Start each run with no load read of your own: the run waits on the load brake (decision `machine-load-brake`), and refuses at a full disk. Each `merge --lane-lint` run goes through `verdict` in the background, in its own command, with no Bash `timeout`
    (the check-timeout guard rule refuses any `timeout` on it, a pick of the Sim Manager, decision `background-check-through-verdict`); only a hang stops it (decision `hang-stop`). When the disk refuses one, free space first, then retry (decision `lanes-run-no-full-ci-job`).
@@ -199,7 +199,7 @@ any, bumps them is set per repo.
    computer, `gh pr ready`). A cloud lane never marks by MCP: the guard refuses it (`lane_mcp_ready_hit` in `hooks/guard_merge.py`, reason `LANE_READY_REASON`; rule `merge-role-proof`). Never mark
    before `--ready` has run. Then run `merge <pr> --confirm`. The tool's
    printed hint gives those last steps (decision `records-index-at-merge`). The same CI-wake notice is meant to follow (decision
-   `ci-wait-reads-run-status`; in cloud proven for a ready run, unproven for a draft run), so
+   `ci-wait-reads-run-status`; seen in cloud for draft and ready runs, but a machine restart ends the watch), so
    also wait on the PR subscription and a check-in. Never run `gh run watch`. One watch made 131 API calls in one minute (decision
    `ci-wait-reads-run-status`, CI waits read the run status). Never poll with a sleep loop. Repeated
    `gh run view` or `gh pr checks` calls are a poll. To wait for any other condition, use the
@@ -247,6 +247,15 @@ any, bumps them is set per repo.
     (2) Move a step off the longest job to a job with room. A move adds no setup.
     (3) Add shards. Each shard repeats the checkout and the setup. Shards past the account's
     concurrent-job limit queue, so count both first.
+    Before you add shards, read one log of the job. Compare its fixed start with its case time. Two halves
+    each pay the whole start, so a cut pays only where the cases are most of the time. Then count the
+    cases that a shard would select. A suite that is one case gives an empty second shard. Example, claude-settings run
+    51517345949: a Windows guard job had 25 s of start in 1222 s, so it halves well. A 1067 s suite beside it was
+    one case, so no shard can cut it.
+    Before you build, work out what each cut is worth. Take the job times of several runs of one kind. Scale the
+    jobs you plan to cut. Read the longest job that is left in each run. Stop where the next cut gains little.
+    Example: over 8 queue runs of claude-settings, five cuts take the middle of the longest jobs from 20.1 to 16.6 min.
+    A sixth gives 0.2 min more. This is a model, so measure again after the merge.
     List when each job ends, not only the longest one. Jobs that end close together are one group.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
     tests the change does not touch instead (step 3). Use the runner's
@@ -269,7 +278,8 @@ any, bumps them is set per repo.
     run. So try each job several times before you change it. When a suite goes red beside the others,
     run that suite on its own: as a normal step before the first background step, or after the wait.
     actionlint 1.7.12 refuses both keys, so a repo that runs it waits for a version that takes them.
-    claude-settings' own jobs do not use them yet.
+    claude-settings runs most of its lint jobs and its merge and install suites this way. The merge and install job took 1044 to 1201 s in a row
+    (3 queue runs) and 397 to 530 s side by side (5 queue runs), on Dec 23, 2026.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
@@ -281,6 +291,12 @@ any, bumps them is set per repo.
     is not in that list: it can pass an empty shard, and the other shards run its cases. A repo where a
     split dropped a case records that in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
     event (step 19).
+    Prove a move too. Read the workflow before and after with a YAML parser, and compare every step with its
+    `if:`, `shell:`, `env:` and `run:`. Only the steps you meant to change may differ. A text diff of a large move hides a lost step.
+    Then search the repo for each job id and step name that moved: tests, scripts and the path map of the scope
+    job. A new helper file that a suite imports needs a row in that map, or an edit to it starts no suite.
+    A tool that copies part of the repo to run a suite there, such as a mutation test, must copy the helper too. A check
+    that pins a step to its job can turn an older open branch red. Merge main into that branch.
 17. **Slice tests on a slow platform.** On PRs, run a platform-specific test slice. Run the full suite
     in the daily run. A repo may name a platform as slice-only, or keep its slow jobs off push runs. A
     job kept off an event that way carries the guard in a job-level `if:`, because a step-level skip
@@ -349,6 +365,10 @@ any, bumps them is set per repo.
     change. For any other `no-rule` line, find the cause:
 
     - A test reads the path and `select` cannot see it. Teach `select` that link.
+    - A test runs a script with no file extension, and that script imports the path. `select` must read
+      such a script as code, by its first line. When a changed code file has no test, a queue run that picks
+      by changed file runs every test. A test that only globs or lists the
+      file's folder is not its test.
     - Every test reads it, such as a config file. Print every test. The line then shows as `shared`, or as
       `every-test` for the lockfile and the `package.json` beside a `package-lock.json`.
     - No test covers it. A test-author extends or writes one, or you record the gap.
