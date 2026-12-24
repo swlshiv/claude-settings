@@ -17,6 +17,12 @@ The contract the cases hold.
     at it) and page-item-design (check_designs.mjs on a copy of page.html that holds each mockup's bytes at its commit, once
     per item, on the item as the batch leaves it). An unreadable transcript, and a picture check that cannot run, allow the
     write and print a line.
+  Then the item-question review, call_judge.review_page_writes on the items the batch writes, never the reply review: one
+    model call for a batch with a question, none for another, once however often the push is retried, after the lease
+    check. A refusal carries the review's rule name (question-judge) and reason, and an owner override lifts it once. A
+    judge that fails refuses a question as the hook does, with the judge alert; an `Unvetted:` line lets it through.
+
+Each case runs with a stub `claude` on PATH and a config folder of its own: no case calls a real model.
 
 Capture: `bin/mail take --addr <repo/ address> <id> --store-branch <branch>`, run in the same checkout.
   For kind answer, ask or read sent from a page/ address: the store write is one pushed commit whose message holds the mail
@@ -37,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from datetime import datetime
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,6 +52,9 @@ ROOT = os.path.realpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "lint"))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
+import call_judge  # noqa: E402  the one home of the review's rule name
+import decision_watch  # noqa: E402  the one home of the judge alert's lead
+import override  # noqa: E402  the one writer of an owner's grant
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import export_page  # noqa: E402  the store's canonical text
 import layout  # noqa: E402  the one home of the record branch's name
@@ -112,12 +122,13 @@ class StoreCase(unittest.TestCase):
         self.seeder = os.path.join(self.base, "seeder")
         os.makedirs(self.base)
         drop = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_LANE_SESSION_ID", "GH_REPO",
-                "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+                "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "HOOK_API_KEY")
         self.env = {k: v for k, v in os.environ.items() if k not in drop}
         self.env.update(CLAUDE_CODE_SESSION_ID=ME, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
                         GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@localhost", GIT_COMMITTER_NAME="t",
                         GIT_COMMITTER_EMAIL="t@localhost",
                         GUARD_ITEM_FIELDS_PAGE=os.path.join(HERE, "page.html"))
+        self.stub_model()
         self.git(self.base, "init", "-q", "--bare", "-b", "main", self.bare)
         self.git(self.base, "init", "-q", "-b", "main", self.seeder)
         self.git(self.seeder, "remote", "add", "origin", self.bare)
@@ -140,6 +151,32 @@ class StoreCase(unittest.TestCase):
 
     def seed(self):
         return seed_docs()
+
+    def stub_model(self):
+        """A `claude` on PATH that records each prompt and answers as answer_model says, and this case's config folder."""
+        self.config = os.path.join(self.base, "config")
+        self.model_log = os.path.join(self.base, "model-calls")
+        self.model_mode = os.path.join(self.base, "model-mode")
+        self.answer_model(ALLOW)
+        bin_dir = os.path.join(self.base, "modelbin")
+        os.makedirs(bin_dir)
+        shim = os.path.join(bin_dir, "claude")
+        with open(shim, "w", encoding="utf-8") as handle:
+            handle.write(MODEL_SHIM % {"python": sys.executable, "log": self.model_log, "mode": self.model_mode})
+        os.chmod(shim, 0o755)
+        self.env.update(CLAUDE_CONFIG_DIR=self.config, PATH=bin_dir + os.pathsep + self.env["PATH"])
+
+    def answer_model(self, answer):
+        """The stub model's reply text, or "fail" for a model process that exits 1."""
+        with open(self.model_mode, "w", encoding="utf-8") as handle:
+            handle.write(answer)
+
+    def model_calls(self):
+        """The prompt of each model call of this case."""
+        if not os.path.exists(self.model_log):
+            return []
+        with open(self.model_log, encoding="utf-8") as handle:
+            return [json.loads(line) for line in handle]
 
     def git(self, cwd, *args):
         done = subprocess.run(["git", *args], cwd=cwd, env=self.env, capture_output=True, text=True)
@@ -1199,6 +1236,22 @@ class Collisions(StoreCase):
         self.assertEqual(self.pushes(log), 1)
 
 
+MODEL_SHIM = """#!%(python)s
+import json, sys
+with open(%(log)r, "a", encoding="utf-8") as handle:
+    handle.write(json.dumps(sys.stdin.buffer.read().decode("utf-8")) + "\\n")
+with open(%(mode)r, encoding="utf-8") as handle:
+    mode = handle.read()
+if mode == "fail":
+    sys.stderr.write("stub model failure\\n")
+    sys.exit(1)
+print(json.dumps({"result": mode}))
+"""
+ALLOW = '{"ok": true}'
+REASON = "stub-reason: the question names no goal."
+FLAG = json.dumps({"ok": False, "reason": REASON})
+ASKED = "Which paint goes on the shed?"
+
 FUTURE = "2099-01-01T00:00:00Z"  # ahead of any clock that runs this
 PAST = "2020-01-01T00:00:00Z"
 MOCKUP = "docs/design/item-0004/a.html"
@@ -1245,7 +1298,6 @@ class Checked:
 
     def setUp(self):
         super().setUp()
-        self.config = os.path.join(self.base, "config")
         self.node_log = os.path.join(self.base, "node-calls")
         self.node_mode = os.path.join(self.base, "node-mode")
         self.answer_node("pass")
@@ -1256,7 +1308,7 @@ class Checked:
             handle.write(NODE_SHIM % {"python": sys.executable, "log": self.node_log, "mode": self.node_mode,
                                       "node": shutil.which("node")})
         os.chmod(shim, 0o755)
-        self.env.update(CLAUDE_CONFIG_DIR=self.config, PATH=bin_dir + os.pathsep + self.env["PATH"])
+        self.env.update(PATH=bin_dir + os.pathsep + self.env["PATH"])
         self.put(self.clone, STRAY, DRAWN)
         self.put(self.clone, MOCKUP, DRAWN)
         self.drawn = self.commit(self.clone, "mockups")
@@ -1439,8 +1491,10 @@ class ChecksNoLease(Checked, StoreCase):
 
     def test_the_lease_is_judged_before_the_picture(self):
         self.answer_node("miss")
-        self.assertRefused(self.store([write("set", "items/item-0004", item(4, designs=[design(self.drawn)]))]), "lease")
+        self.assertRefused(self.store([write("set", "items/item-0004", item(4, context=ASKED,
+                                                                            designs=[design(self.drawn)]))]), "lease")
         self.assertEqual(self.node_calls(), [], "a session with no lease started the picture check")
+        self.assertEqual(self.model_calls(), [], "a session with no lease called the model")
 
 
 @unittest.skipUnless(os.name == "posix", "the node stub is a script on PATH")
@@ -1453,6 +1507,65 @@ class ChecksOnCapture(Checked, MailSide):
         body = {"coll": "items", "id": "item-0003", "dismissed": WHEN, "at": WHEN}
         self.assertCaptured(self.mail("read-bad", "read", body), "items/item-0003", self.start)
         self.assertEqual(self.node_calls(), [], "a captured mail ran the picture check")
+        self.assertEqual(self.model_calls(), [], "a captured mail called the model")
+
+
+def question(n, context=ASKED):
+    """A write that puts a question on the stored item `n`: the review judges it, and no code rule refuses it."""
+    return write("update", "items/item-%04d" % n, {"context": context})
+
+
+@unittest.skipUnless(os.name == "posix", "the model stub is a script on PATH")
+class QuestionReview(StoreCase):
+    def grant(self, rule):
+        """The owner's one-act override of `rule`, as his prompt writes it."""
+        path = os.path.join(self.config, "state", "override", ME + ".json")
+        override._write_override(ME, path, "once", datetime.fromisoformat("2099-01-01T00:00:00+00:00"), rule)
+
+    def test_a_refused_review_moves_no_branch(self):
+        self.answer_model(FLAG)
+        done = self.store([write("set", "items/item-0003", item(3)), question(1)])
+        self.assertRefused(done, call_judge.QUESTION_RULE)
+        self.assertIn(REASON, done.stdout + done.stderr, "the review's reason is lost")
+
+    def test_an_allowed_review_writes_after_one_call_and_a_batch_with_no_question_makes_none(self):
+        new = self.assertWrote(self.store([question(1), question(2, "Which wood is the shed door?"),
+                                           write("update", "items/item-0001", {"reply": "Painted it blue."})]))
+        calls = self.model_calls()
+        self.assertEqual(len(calls), 1, "not one model call for one batch with questions")
+        self.assertIn(ASKED, calls[0])
+        self.assertIn("Which wood is the shed door?", calls[0], "the one call did not read every question")
+        self.assertNotIn(call_judge.REPLY_PROMPT.split("%s")[0], calls[0], "the writer ran the reply review")
+        self.answer_model(FLAG)
+        rank = self.assertWrote(self.store([write("update", "items/item-0002", {"rank": 1, "rankWhy": "next"})], tip=new),
+                                parent=new)
+        self.assertWrote(self.store([write("update", "items/item-0002", {"reply": "Oak."})], tip=rank), parent=rank)
+        self.assertEqual(len(self.model_calls()), 1, "a batch with no question called the model")
+
+    def test_an_override_lets_the_refused_write_through_once(self):
+        self.answer_model(FLAG)
+        self.grant(call_judge.QUESTION_RULE)
+        new = self.assertWrote(self.store([question(1)]))
+        self.assertEqual(len(self.model_calls()), 1, "the override skipped the review")
+        self.assertRefused(self.store([question(2)], tip=new), call_judge.QUESTION_RULE, at=new)
+
+    def test_a_judge_that_fails_refuses_with_the_alert_and_an_unvetted_line_writes_with_it(self):
+        self.answer_model("fail")
+        done = self.store([question(1)])
+        said = done.stdout + done.stderr
+        self.assertRefused(done, call_judge.QUESTION_RULE)
+        self.assertIn("Unvetted:", said, "the refusal does not say how to send the question unchecked")
+        self.assertIn(decision_watch.JUDGE_ALERT_HEAD, said, "a failed judge raised no alert")
+        done = self.store([question(1, ASKED + "\nUnvetted: the model is down")])
+        self.assertWrote(done)
+        self.assertIn(decision_watch.JUDGE_ALERT_HEAD, done.stdout + done.stderr, "a failed judge passed in silence")
+
+    def test_a_push_collision_does_not_review_again(self):
+        theirs = self.elsewhere("items/item-0005", item(5))
+        env, log = self.racing([theirs])
+        self.assertWrote(self.store([question(1)], env=env), parent=theirs)
+        self.assertEqual(self.pushes(log), 2, "setup: the first push did not collide")
+        self.assertEqual(len(self.model_calls()), 1, "the review did not run once, outside the push retry")
 
 
 class UndoCases(unittest.TestCase):
