@@ -1105,10 +1105,11 @@ class StopWithoutWaiter(MailCase):
         self.assert_blocked_with_the_command(self.cloud())
 
     def test_cloud_stop_with_a_stale_lock_is_blocked(self):
-        for name, pid, started, deadline in (
-                ("dead-pid", self.NO_PID, None, self.AHEAD),
-                ("past-deadline", os.getpid(), mail_mod._start_time(os.getpid()), self.PAST),
-                ("reused-pid", os.getpid(), 1.0, self.AHEAD)):
+        began = mail_mod._start_time(os.getpid())
+        locks = [("dead-pid", self.NO_PID, None, self.AHEAD), ("past-deadline", os.getpid(), began, self.PAST)]
+        if began is not None:  # where no start time is read (not Linux), only the deadline shows a reused pid
+            locks.append(("reused-pid", os.getpid(), 1.0, self.AHEAD))
+        for name, pid, started, deadline in locks:
             with self.subTest(name):
                 machine = self.cloud(name)
                 write_lock(machine.cache, pid, started, deadline)
@@ -1118,6 +1119,20 @@ class StopWithoutWaiter(MailCase):
         machine = self.cloud()
         write_lock(machine.cache, os.getpid(), mail_mod._start_time(os.getpid()), self.AHEAD)
         self.assert_allowed(machine, "a live waiter holds the lock")
+
+    def test_cloud_stop_after_mail_wait_could_not_read_the_mailbox_is_allowed_until_a_wait_runs(self):
+        """A session with MAILBOX_REPO set and no access to it: `mail wait` exits 2 after its baseline retries. A later
+        turn end must not ask for it again. Once a wait reads the mailbox, an end with no waiter is blocked as before."""
+        machine = self.cloud()
+        reachable = machine.env["MAILBOX_REPO"]
+        machine.env["MAILBOX_REPO"] = os.path.join(self.case, "no-such-store")
+        code, text = run_wait(machine.env, FakeTime(), Procs())
+        self.assertEqual(code, 2, "control: a wait on an unreadable mailbox exited %r: %r" % (code, text))
+        self.assert_allowed(machine, "mail wait could not read the mailbox and exited 2")
+        machine.env["MAILBOX_REPO"] = reachable
+        code, text = run_wait(machine.env, FakeTime(), Procs(), max_seconds=90)
+        self.assertEqual(code, 3, "control: a wait on a readable mailbox exited %r: %r" % (code, text))
+        self.assert_blocked_with_the_command(machine)
 
     def test_stop_after_a_blocked_stop_is_allowed(self):
         self.assert_allowed(self.cloud(), "stop_hook_active is true", stop_hook_active=True)
