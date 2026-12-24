@@ -5017,6 +5017,16 @@ class FromSession(RecordBranch):
         before = self.state(clone)
         self.assertRefusal(self.from_session(clone, session), clone, before, "older")
 
+    def test_a_set_older_than_another_sessions_export_refuses(self):
+        clone, first, second = self.clone(), self.session(), self.session("s2")
+        first.whole(page_docs("new"))
+        r = self.from_session(clone, first)
+        self.assertEqual(r.returncode, 0, "the first session did not export. Output:\n" + shown(r))
+        self.push_record(clone)
+        second.whole(page_docs("old"), when=EARLIER_LIST_DAY % 0)
+        before = self.state(clone)
+        self.assertRefusal(self.from_session(clone, second), clone, before, "older")
+
     def test_a_later_commit_outside_the_copy_folder_makes_no_set_old(self):
         clone, session = self.clone(), self.session()
         self.seed_copy(clone, "items/i-1.json", {"n": 1, "status": "open", "title": "seed"})
