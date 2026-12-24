@@ -13,7 +13,8 @@ FAMILY = "override"
 # stdout: a PreToolUse JSON object whose hookSpecificOutput.additionalContext names the lifted rule and says override,
 # with no permissionDecision, so the normal permission flow runs (decision `owner-override`, an owner override
 # lets a refused or asked act through). It also logs one line with decision
-# `override` and the rule it lifted. What no override does: lift frozen-path,
+# `override` and the rule it lifted. What no blanket override does: lift frozen-path. A grant scoped to that rule
+# opens the installed paths the owner named (OVF_OPEN) and no other. What no override does: lift
 # git-env-set, or a kill of pid 0, 1 or -1, or count an unreadable override file as an override.
 #
 # A one-act override is state that a call uses up, so each case is a story over several guard calls on
@@ -360,9 +361,9 @@ LOG_CHECKS_EXTRA.append((
     ov_vetoed_check("kill-init", lambda config, session: ov_call(
         "Bash", {"command": "kill 1"}, NOGIT, config, session, 0))))
 LOG_CHECKS_EXTRA.append((
-    "override: a write of the config settings ends with the no-override line",
+    "override: a write of the override file ends with the no-override line",
     ov_vetoed_check("frozen", lambda config, session: ov_call(
-        "Write", {"file_path": slash(os.path.join(config, "settings.json")), "content": "{}"}, NOGIT,
+        "Write", {"file_path": slash(ov_pass_path(config, session)), "content": "{}"}, NOGIT,
         config, session, 0))))
 
 
@@ -1412,6 +1413,108 @@ def ov_frozen_acts(config, session):
     )
 
 
+# The installed paths a frozen-path grant opens (decision owner-override), one file for each.
+OVF_OPEN = ("settings.json", "CLAUDE.md", "hooks/guard.py", "lint/layout.py", "agents/builder.md", "janitor/sweep.py",
+            "state/merge-role.json")
+# Frozen paths he did not name, and the stores of his own grants: shut under every grant.
+OVF_SHUT = ("bin/merge", "output-styles/x.md", "docs/design/x.md", "skills/roadmap/SKILL.md", "installs/a/hooks/guard.py",
+            "state/override/x.json", "state/override/opus/x.json", "state/Override/x.json", "state/relay/x.key",
+            "hooks/../bin/merge", "hooks/../state/override/x.json")
+OVF_TIMED = "override frozen-path 15m"
+
+
+def ovf_write(config, session, rel, seconds, agent_id=None, content="{}"):
+    return ov_call("Write", {"file_path": slash(config) + "/" + rel, "content": content}, NOGIT, config, session, seconds,
+                   agent_id)
+
+
+def ovf_shell(config, session, command, seconds):
+    return ov_call("Bash", {"command": command}, NOGIT, config, session, seconds)
+
+
+def ovf_once_check():
+    """Each named path is refused, a bare `override` typed after the refusal lets it through once, by a Write and by a shell
+    write, and it is refused again."""
+    config = ov_config("frozen-once")
+    for number, rel in enumerate(OVF_OPEN):
+        for route in ("write", "shell"):
+            session = "ovf-once-%d-%s" % (number, route)
+
+            def act(seconds, rel=rel, route=route, session=session):
+                if route == "write":
+                    return ovf_write(config, session, rel, seconds)
+                return ovf_shell(config, session, "echo x > " + slash(config) + "/" + rel, seconds)
+            got, reason = act(0)
+            if got != "deny" or "override frozen-path" not in reason:
+                return False, "%s by %s: want a refusal that offers the override, got %s (%s)" % (rel, route, got, reason[-90:])
+            ov_restamp(config, 0)
+            note = ov_type(config, session, "override", 10)
+            ok, why = ov_story([("%s by %s, granted" % (rel, route), lambda: act(20), "allow", "frozen-path"),
+                                ("%s by %s, again" % (rel, route), lambda: act(30), "deny", "frozen-path")], note)
+            if not ok:
+                return False, why
+    return True, "%d paths opened once each, by a Write and by a shell write" % len(OVF_OPEN)
+
+
+def ovf_shut_check():
+    """Under a timed frozen-path grant, typed with no refusal before it, every path the owner did not name stays refused
+    with the no-override line, and a named path stays open to the end."""
+    config, session = ov_config("frozen-shut"), "ovf-shut"
+    note = ov_type(config, session, OVF_TIMED)
+    phrase = ov_home("NO_OVERRIDE")
+    for rel in OVF_SHUT:
+        for got, reason in (ovf_write(config, session, rel, 10),
+                            ovf_shell(config, session, "cp /tmp/x " + slash(config) + "/" + rel, 10)):
+            if got != "deny" or "frozen-path" not in reason or phrase.strip() not in reason:
+                return False, "%s: got %s (%s); %s" % (rel, got, reason[-90:], note)
+    return ov_story([("a named path", lambda: ovf_write(config, session, "settings.json", 20), "allow", "frozen-path"),
+                     ("an agent's write", lambda: ovf_write(config, session, "hooks/guard.py", 20, OV_AGENT), "allow",
+                      "frozen-path"),
+                     ("a named path, after the end", lambda: ovf_write(config, session, "settings.json", OV_TIMED_SECONDS + 1),
+                      "deny", "frozen-path")], note)
+
+
+def ovf_chain_check():
+    """A frozen-path grant lifts that rule alone: another refusal in the same command stands, in either order."""
+    config, session = ov_config("frozen-chain"), "ovf-chain"
+    note = ov_type(config, session, OVF_TIMED)
+    root = slash(config)
+    opened = "echo x > " + root + "/hooks/guard.py"
+    chains = [(opened + "; " + other, rule) for other, rule in (
+        ("echo x > " + root + "/bin/merge", "frozen-path"), ("pkill -f foo", "machine-wide-kill"), ("kill 1", "machine-wide-kill"),
+        ("export GIT_DIR=/x; python -m pytest", "git-env-set"))]
+    chains.append(("cat <<'EOF' > " + root + "/settings.json\n{\"env\": {\"" + CAP_KEY + "\": \"opus\"}}\nEOF",
+                   ("frozen-path", "agent-model-cap")))
+    for command, rule in chains:
+        got, reason = ovf_shell(config, session, command, 10)
+        if got not in ("deny", "ask") or not any(r in reason for r in ((rule,) if isinstance(rule, str) else rule)):
+            return False, "%s: got %s (%s); %s" % (command[-60:], got, reason[:90], note)
+    return True, "%d chained refusals stood" % len(chains)
+
+
+def ovf_later_rule_check():
+    """The rules after frozen-path still judge a call whose frozen write was lifted: a shell write onto a protected path."""
+    config, session = ov_config("frozen-later"), "ovf-later"
+    repo = os.path.join(ROOT, "ovf_protected")
+    if not os.path.isdir(repo):
+        make_repo(repo, {"fixtures/a.csv": "1\n", ".claude/layout-extras.json": json.dumps(
+            {"protected-paths": [{"path": "fixtures/", "why": "real data"}]})})
+    note = ov_type(config, session, OVF_TIMED)
+    got, reason = ov_call("Bash", {"command": "echo x > " + slash(config) + "/hooks/guard.py; echo x > fixtures/a.csv"}, repo,
+                          config, session, 10)
+    problem = ov_want(got, reason, "deny", "protected-path")
+    return (False, problem + "; " + note) if problem else (True, "the later rule refused the call")
+
+
+for _check in (
+    ("override: a one-act override opens each installed path the owner named, once", ovf_once_check),
+    ("override: a frozen path the owner did not name stays shut under a frozen-path grant", ovf_shut_check),
+    ("override: a frozen-path grant leaves another refusal in the same command standing", ovf_chain_check),
+    ("override: a frozen-path grant lifts no other refusal in the same command", ovf_later_rule_check),
+):
+    LOG_CHECKS_EXTRA.append(_check)
+
+
 def ov_kill_all_acts(config, session):
     """A kill of pid 0 (the process group), 1 (init) or -1 (every process) can end the owner's whole
     machine session. No override covers it, so an override that lifts `kill $(pgrep ...)` still refuses these."""
@@ -2059,7 +2162,7 @@ def svc_never_check():
 # the case is red on a grant that never lifts anything.
 # copy-of: hooks/override.py: the case pins each member, so a dropped one goes red, which reading the constant cannot do
 SVC_VETO_NAMES = (
-    "load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
+    "frozen-path", "load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
     "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc", "handoff-ruling-home",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
     "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread",
     "agent-handoff-brief",

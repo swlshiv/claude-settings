@@ -208,6 +208,39 @@ def is_frozen(path: str, cwd: str) -> bool:
     return False
 
 
+# The part of the frozen set the owner's typed override may open (decision owner-override,
+# "The frozen paths an override opens"). Everything else in the frozen set stays shut to every override.
+OVERRIDE_OPENS_FILES = tuple(os.path.normcase(name) for name in ("settings.json", "CLAUDE.md"))
+OVERRIDE_OPENS_DIRS = tuple(os.path.normcase(name) for name in ("hooks", "lint", "agents", "janitor", "state"))
+# The stores of the owner's grants, under `state`. A session that could write one could grant itself an override, and a
+# grant comes only from words the owner typed, so no override opens these.
+GRANT_STORES = (("state", "override"), ("state", "relay"))
+
+
+def is_never_opened(path: str, cwd: str) -> bool:
+    """True when the path is frozen and no override opens it. The literal spelling must name a path of OVERRIDE_OPENS under
+    the config directory: an installed file is a link into the clone, the pin or the mirror, so its resolved spelling
+    says nothing about what the owner named. Neither spelling may sit in a grant store."""
+    if not is_frozen(path, cwd):
+        return False
+    try:
+        literal, resolved = _literal_resolved(path, cwd), _resolved(path, cwd)
+        literal_root = os.path.normcase(os.path.normpath(guard_core.config_dir()))
+        resolved_root = os.path.normcase(os.path.realpath(guard_core.config_dir()))
+    except Exception:
+        return True
+    for target, root in ((literal, literal_root), (resolved, resolved_root), (resolved, literal_root)):
+        if target.startswith(root + os.sep):
+            # Lower case on every platform: a macOS disk reads `state/Override` as the store.
+            parts = tuple(target[len(root) + 1:].lower().split(os.sep))
+            if any(parts[:len(store)] == store for store in GRANT_STORES):
+                return True
+    if not literal.startswith(literal_root + os.sep):
+        return True
+    parts = literal[len(literal_root) + 1:].split(os.sep)
+    return not (parts[0] in OVERRIDE_OPENS_DIRS if len(parts) > 1 else parts[0] in OVERRIDE_OPENS_FILES)
+
+
 def is_project_config(path: str, cwd: str) -> bool:
     """True when the path is a project's own `.claude/settings*.json` or `.claude/hooks/*`.
 

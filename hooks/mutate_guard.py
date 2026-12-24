@@ -948,8 +948,8 @@ MUTATIONS = [
      '                    if False:\n', "guard",
      'env-child: deny, a runner given the file must not print it through a child'),
     ("frozen-path: name the path in the frozen reason",
-     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)',
-     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON + " " + target, target)', "guard", 'frozen: Write of a config hook'),
+     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON, target, continue_on_lift=True)',
+     '    refuse(tool, "deny", "frozen-path", FROZEN_REASON + " " + target, target, continue_on_lift=True)', "guard", 'frozen: Write of a config hook'),
     # Added: rules guard.py grew after the prior mutation run.
     ("live-stream: never refuse a live stream",
      '    for segment in split_segments(stripped):\n'
@@ -1252,19 +1252,19 @@ MUTATIONS = [
      '        reading.setdefault(found.group(0), "")', "guard", 'cap: a value the pattern cannot read still asks'),
     ("cap: the rule runs ahead of the frozen-path deny, so the config settings ask instead",
      '        if is_frozen(target, cwd):\n'
-     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)',
+     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target, continue_on_lift=True)',
      '        if is_settings_file(target, cwd):\n'
      '            change = cap_change_parts(write_content_parts(tool_input))\n'
      '            if change:\n'
      '                refuse(tool, "ask", "agent-model-cap", cap_ask_reason(change, target),\n'
      '                       target + " " + change)\n'
      '        if is_frozen(target, cwd):\n'
-     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)', "guard", 'cap: the config settings stay denied, never asked'),
+     '            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target, continue_on_lift=True)', "guard", 'cap: the config settings stay denied, never asked'),
     ("cap: the shell route runs ahead of the frozen-path deny, so a heredoc onto the config "
      "settings asks instead",
      '    matched = shell_write_hit(raw, cwd, is_frozen, _holds_frozen)\n'
      '    if matched:\n'
-     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)',
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)',
      '    matched = shell_write_hit(raw, cwd, is_settings_file)\n'
      '    if matched:\n'
      '        change = cap_change(raw)\n'
@@ -1273,7 +1273,7 @@ MUTATIONS = [
      '                   matched + " " + change)\n'
      '    matched = shell_write_hit(raw, cwd, is_frozen, _holds_frozen)\n'
      '    if matched:\n'
-     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)', "guard", 'cap: a heredoc onto the config settings stays denied'),
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)', "guard", 'cap: a heredoc onto the config settings stays denied'),
     ("cap: the shell route reads the stripped command, so a heredoc body's cap change walks past",
      '        change = cap_change(raw)',
      '        change = cap_change(stripped)', "guard", 'cap: a heredoc writing a project settings file asks'),
@@ -3192,9 +3192,25 @@ MUTATIONS = [
      'or False',
      "guard", 'override: a kill of pid 1 ends with the no-override line'),
     ("never-lifted: a write of the frozen config settings is liftable, so an override reaches it",
-     'if (is_frozen(target, cwd) or (role and role_write_hit',
+     'if (frozen(target, cwd) or (role and role_write_hit',
      'if (False or (role and role_write_hit',
-     "guard", 'override: a write of the config settings ends with the no-override line'),
+     "guard", 'override: a write of the override file ends with the no-override line'),
+    ("frozen override: the grant stores open, so a session under a grant can write itself another",
+     'GRANT_STORES = (("state", "override"), ("state", "relay"))',
+     'GRANT_STORES = ()',
+     "guard", 'override: a write of the override file ends with the no-override line'),
+    ("frozen override: every frozen path opens, so the merge shim and the shipped skills do too",
+     '    return not (parts[0] in OVERRIDE_OPENS_DIRS if len(parts) > 1 else parts[0] in OVERRIDE_OPENS_FILES)',
+     '    return False',
+     "guard", 'override: a frozen path the owner did not name stays shut'),
+    ("frozen override: a blanket override opens a frozen path, so one typed for another act does too",
+     'if (scoped_only or rule == FROZEN_RULE) and scope is None:',
+     'if scoped_only and scope is None:',
+     "override", 'override: frozen-path and git-env-set stay refused under a timed override'),
+    ("frozen override: a lifted frozen write ends the judging, so a later rule never reads the call",
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)',
+     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)',
+     "guard", 'override: a frozen-path grant lifts no other refusal in the same command'),
     ("never-lifted: the no-model refusal is liftable, so an owner override lifts it",
      'or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)',
      'or False',
@@ -3206,7 +3222,7 @@ MUTATIONS = [
      'return opus or step',
      "override", 'override: a one-act override lets through'),
     ("veto: refuse() takes an override even when the veto holds, so a never-lifted act is lifted",
-     '    vetoed = _vetoed()\n',
+     '    vetoed = _vetoed(rule)\n',
      '    vetoed = False\n',
      "guard", 'override: a kill of pid 0, 1 or -1 stays refused under a one-act override'),
     # THE OVERRIDE LINE (step c80, hooks/override.py and refuse() in hooks/guard_core.py). A refusal ends with

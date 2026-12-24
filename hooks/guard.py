@@ -608,7 +608,8 @@ Only the owner's own agent-model cap write still asks: that decision puts the an
 next refused act through, or every refused act for a time. The narrower lift, the owner's typed words that name the
 model for a spawn (a held model), lifts only the refusal of a spawn on that model, and so does a step grant on the lane's
 roadmap step whose words name it (decision agent-model-cap).
-No override lifts `frozen-path`, `git-env-set`, a kill of pid 0, 1 or -1, the
+A `frozen-path` refusal is lifted only by an override scoped to that rule, typed in the session itself, and only for the
+installed paths the owner named (guard_frozen.is_never_opened). No override lifts `git-env-set`, a kill of pid 0, 1 or -1, the
 role and model guards (the settings-write ask of `agent-model-cap`,
 the no-model refusal of `agent-role-model`, `roles-third-round-steps-up`, `builder-test-edit` and the other role guards),
 or `worktree-home`. `agent-model-floor` reads no override: only the owner's typed word for the model lifts it
@@ -785,7 +786,7 @@ while True:
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
         from guard_frozen import (
-            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, _holds_frozen, interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
+            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, _holds_frozen, interpreter_write_hit, is_frozen, is_never_opened, is_project_config, project_config_shell_hit, shell_write_hit,
             is_protected, protected_reason, protected_shell_hit,
             PROJECT_FROZEN_FILES,  # noqa: F401  re-export: test_shared_names and test_wrappers read guard.PROJECT_FROZEN_FILES
         )
@@ -2094,7 +2095,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # shell spots are lines of their own (`shell_write_hit`).
     matched = shell_write_hit(raw, cwd, is_frozen, _holds_frozen)
     if matched:
-        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)
+        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)
 
     # 7a. A protected path (decision protected-path). The plain forms are read from the stripped command, and only
     # when it looks like a write (PROTECTED_WRITE_HINT), so a read-only call opens no extras file. A python or node
@@ -2202,11 +2203,13 @@ def readonly_agent(payload) -> bool:
     return isinstance(kind, str) and kind.strip().lower().rsplit(":", 1)[-1] in roles
 
 
-def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
+def never_lifted(payload, tool: str, tool_input: dict, cwd: str, frozen=is_frozen) -> bool:
     """True when the call holds an act no owner override lifts (decision owner-override): a
     git location variable, a frozen path, a kill of pid 0, 1 or -1, a role or model guard, or a
     worktree-home refusal. refuse() asks this before it spends an override, because a lifted act ends the
-    check, and the load brake asks it first, to leave such a shell or file write to its own rule."""
+    check, and the load brake asks it first, to leave such a shell or file write to its own rule.
+    `frozen` is the test of a frozen path. The frozen-path rule's own refusal passes is_never_opened, so the owner's
+    override opens the paths he named. Every other rule keeps is_frozen: a lift of theirs never carries a frozen write."""
     POWERSHELL_CALL[0] = tool == "PowerShell"
     # role_model_check's above-row refusal is liftable (item 127 pick a); only its no-model refusal is never lifted.
     floor_model, floor_role = floor_call(tool, tool_input)  # the owner's own word for that model leaves the floor out of this list (step 9)
@@ -2217,13 +2220,13 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
     if tool in SHELL_TOOLS:
         raw = tool_input.get("command", "") or ""
         stripped = strip_heredoc_bodies(raw)
-        return bool(git_env_command_hit(raw, stripped) or shell_write_hit(raw, cwd, is_frozen, _holds_frozen)
+        return bool(git_env_command_hit(raw, stripped) or shell_write_hit(raw, cwd, frozen, _holds_frozen)
                     or any(t and kills_group_pid(t) for t in map(segment_tokens, split_segments(stripped)))
                     or (shell_write_hit(raw, cwd, is_settings_file) and cap_change(raw))
                     or (agent_role(payload) == BUILDER_ROLE and builder_shell_test_hit(raw, stripped, cwd, tool)))
     role = agent_role(payload)
     for target in write_targets(tool_input) if tool in WRITE_TOOLS else ():
-        if (is_frozen(target, cwd) or (role and role_write_hit(role, tool_input, target, cwd, session_id_of(payload)))
+        if (frozen(target, cwd) or (role and role_write_hit(role, tool_input, target, cwd, session_id_of(payload)))
                 or (is_settings_file(target, cwd) and cap_change_parts(write_content_parts(tool_input)))):
             return True
     return False
@@ -2307,7 +2310,8 @@ def judge(payload) -> None:
     if filled:
         tool_input = filled
         guard_core.CALL_REWRITE.append(filled)
-    guard_core.set_override_veto(lambda: never_lifted(payload, tool, tool_input, cwd))
+    guard_core.set_override_veto(lambda: never_lifted(payload, tool, tool_input, cwd),
+                                 {"frozen-path": lambda: never_lifted(payload, tool, tool_input, cwd, is_never_opened)})
     session_home_keep(payload, tool, cwd)  # rule session-home's record, kept before any refusal can end the call
     # 0, handoff-unread. After compaction, no call the guard judges runs from the main session until it reads its handoff.
     # Not in never_lifted: the owner may mean the call. A failed import of reread_check refuses as guard-crash at load.
@@ -2696,7 +2700,7 @@ def judge(payload) -> None:
 
         # 7. A frozen path. Only a writing tool reaches here, so a frozen path stays readable.
         if is_frozen(target, cwd):
-            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)
+            refuse(tool, "deny", "frozen-path", FROZEN_REASON, target, continue_on_lift=True)
 
         # 7a. The handoff rules (handoff-sections, handoff-too-big, handoff-checked-stamp, handoff-item-desc). Not in never_lifted:
         # the owner may mean the write.

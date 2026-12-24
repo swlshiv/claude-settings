@@ -254,7 +254,8 @@ HOOKS_DIR = os.path.dirname(os.path.realpath(__file__))  # where the hook script
 SERVICE_KIND, SERVICE_FOLDER = "service", "service"  # an in service file's kind, and its folder under state/override/
 # Names no in service grant may take: the rules and hooks that guard the session's own state or write and end the grants.
 # The pre-compact handoff family goes in by hook file and by rule id, so a grant for guard.py never lifts its rules.
-SERVICE_NEVER = ("load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
+FROZEN_RULE = "frozen-path"  # its refusal is lifted only by a grant scoped to it that the owner typed in the session (_take_override)
+SERVICE_NEVER = ("frozen-path", "load-brake", "guard-crash", "swlshiv_precompaction.py", "precompact_handoff.py", "reread_check.py", "local_time.py",
                  "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc", "handoff-ruling-home",  # glossary-ok: the rule's fixed id, listed so the in service veto matches it
                  "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread", "handoff-plan-unread",
                  "agent-handoff-brief",
@@ -315,6 +316,9 @@ def _length_end(at, number, unit):
     return at + (timedelta(hours=number) if unit and unit.lower() == "h" else timedelta(minutes=number))
 
 
+_relaying = False  # True while _relay_chain grants: the file then says that the words came by a relay
+
+
 def _write_override(session_id, path, kind, until, rule=None):
     """Write the session's override file whole: the one home of its shape, for the keyword grant and the plain ask.
     Clears old claim markers first. With `rule` the grant is scoped: the file kind is ONCE_RULE or TIMED_RULE with a `rule`
@@ -325,6 +329,8 @@ def _write_override(session_id, path, kind, until, rule=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     _sweep_claims(os.path.dirname(path))
     body = {"kind": kind, "id": uuid.uuid4().hex}  # the id gives each override its own claim marker
+    if _relaying:
+        body["relayed"] = True
     if kind == SERVICE_KIND:
         body.update(name=rule, **({"session": session_id} if session_id else {}))
         _write(path, body)
@@ -1471,9 +1477,14 @@ def _cloud():
 def _relay_chain(session_id, words, at, judge, scope_judge):
     """The matched words through the three grants, in local_time.grant_override's order, as the owner's typed turn. An
     exception goes to the caller, which removes a new binding."""
-    return (grant(session_id, words, at, transcript=None, source=RELAY_SOURCE)
-            or grant_model_ask(session_id, words, at, judge=judge, transcript=None, source=RELAY_SOURCE, scope_judge=scope_judge)
-            or grant_override_ask(session_id, words, at, transcript=None, source=RELAY_SOURCE))
+    global _relaying
+    _relaying = True
+    try:
+        return (grant(session_id, words, at, transcript=None, source=RELAY_SOURCE)
+                or grant_model_ask(session_id, words, at, judge=judge, transcript=None, source=RELAY_SOURCE, scope_judge=scope_judge)
+                or grant_override_ask(session_id, words, at, transcript=None, source=RELAY_SOURCE))
+    finally:
+        _relaying = False
 
 
 def _service_folder():
@@ -2098,7 +2109,8 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=F
     """LIFTED when the session's override lifts a refusal of `rule` (a one-act override is spent), UNREAD when its file cannot
     be read, else None. With `scoped_only` a blanket override lifts nothing and is left unspent: the CPU wait's lift
     (guard_load_brake._owner_lift) takes only a grant the owner scoped to the rule. With `parent`, a scoped one-act grant
-    that the process with that pid spent lifts too (_spent_by_parent): the spender's own child waits under the same grant."""
+    that the process with that pid spent lifts too (_spent_by_parent): the spender's own child waits under the same grant.
+    A frozen path (FROZEN_RULE) is lifted only by a scoped grant that came by no relay."""
     path = _path(session_id)
     if path is None:
         return None
@@ -2110,7 +2122,9 @@ def _take_override(session_id, agent_id, at, rule=None, lifted=(), scoped_only=F
         return None
     if scope is not None and (rule is None or rule.lower() != scope.lower()):
         return None  # a scoped grant lifts its own rule only, and a refusal of another rule leaves it unspent
-    if scoped_only and scope is None:
+    if (scoped_only or rule == FROZEN_RULE) and scope is None:
+        return None
+    if rule == FROZEN_RULE and json.loads(raw.decode("utf-8")).get("relayed"):
         return None
     if kind in ("timed", TIMED_RULE):
         return LIFTED

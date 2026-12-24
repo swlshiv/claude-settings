@@ -140,11 +140,27 @@ Orchestrator's call, not an owner grant: the required unit, the role list, and t
 - A record that cannot be read, a grant of the wrong shape, an unknown role or a git error is no lift.
 - `guard.log` gets one line per lift (`step-grant`, with the step) and per unreadable record (`step-grant-unread`).
 
+## The frozen paths an override opens
+
+Owner, 2026-12-24 16:40 CST, typed in chat, above the list of seven `Edit(~/.claude/...)` deny entries: "I want some way of being able to say "override" and it lifts the denies on these". This changes his 2026-10-18 15:34 CDT ruling, which shut every frozen path to every override.
+
+- Opened: `settings.json`, `CLAUDE.md`, `hooks/`, `lint/`, `agents/`, `janitor/` and `state/` in the config folder (`OVERRIDE_OPENS_FILES`, `OVERRIDE_OPENS_DIRS` in `hooks/guard_frozen.py`). Every other frozen path stays shut.
+- How: the guard refuses the write with `frozen-path`. He types `override`, which binds to that refusal and lifts the next one, once. `override frozen-path 15m` lifts each one until it ends.
+- The seven deny entries left `settings.json`. A deny entry refuses before the hook runs, so no override could lift it. The guard refuses the same writes, and the guard launcher blocks when the guard cannot run.
+- Session's picks, not his words:
+  - `state/override` and `state/relay` stay shut (`GRANT_STORES`). They hold his grants. A session that could write there could grant itself an override, against "The owner's words only".
+  - A blanket grant, such as `override 15m`, opens no frozen path. It may be typed for another act.
+  - A relayed grant (`relayed` in the grant file) and an in service grant open none.
+- A lifted write does not end the check. Every later rule still judges the call, and a write that raises the agent model cap stays refused.
+- Not covered: Claude Code's own permission check may still ask about, or refuse, a write under `~/.claude`. No hook lifts that.
+- Cost: no process start and no log write beyond the guard's own. A grant file gains one field on a relay.
+
 ## Outside every override
 
 Vetoed rules stay never lifted. The veto is `never_lifted` in `hooks/guard.py`. No grant of any kind, blanket or for one rule, lifts these.
 
-- Owner, 2026-10-18 15:34 CDT: a write to a frozen path, and a command that sets a git location variable (`git-env-set-refused`, a git-env-set command is refused).
+- Owner, 2026-10-18 15:34 CDT: a command that sets a git location variable (`git-env-set-refused`, a git-env-set command is refused).
+- A write to a frozen path that "The frozen paths an override opens" does not name.
 - Owner, 2026-10-18 16:00 CDT, `Never pass them`: a kill of pid 0, 1 or -1 (`a-kill-by-pid-needs-an-owned-pid`, a kill by pid needs an owned pid).
 - Owner, 2026-10-18 16:25 CDT: the role and model guards (the settings-write ask of `agent-model-cap`, the no-model refusal of `agent-role-model` (its above-row refusal is liftable, owner, 2026-11-01 17:25 CST, item 127, pick a), `roles-third-round-steps-up`, `builder-test-edit` and the other role guards). `agent-model-floor` is not an override matter: the owner's model name lifts it (owner, 2026-11-18 19:03 CST, "if i say haiku it should work, there shouldnt be any guards on a FLOOR"; decision `agent-model-cap`, the owner's model name). The owner's model word (decision `agent-model-cap`): a held haiku lifts the floor (`owner_names_model`), and a held model is the role row's ceiling (`role_hold_verdict`). `take()` lifts neither. A held model lifts the spawn refusal of its own model only (`_take_opus`, given the spawn's model).
 - Owner, 2026-10-18 18:37 CDT, `Never lift it`: `worktree-home`, the guard that keeps an agent inside its own worktree (`an-agent-outside-its-home-tree-must-stop`, an agent outside its home tree must stop).
