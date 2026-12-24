@@ -3060,7 +3060,7 @@ def case_read_pr_maps_rest_fields():
 
 def case_gh_json_passes_its_timeout_to_gh():
     """gh_json hands its one gh read the timeout it is given, and gh's own default (READ_TIMEOUT) when it is given
-    none, so a caller with a short bound (the goal-order reminder in precompact_handoff.py) is not held for 60 s.
+    none, so a caller with a bound of its own is not held to gh's.
     The errors it raises do not change with a timeout. In process, on a fake gh that keeps gh's own default."""
     mod = load_module()
     seen = []
