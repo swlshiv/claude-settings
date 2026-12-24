@@ -120,10 +120,10 @@ def sidechain(records):
     return records
 
 
-def agent_file(run_dir, records, agent="a1"):
+def agent_file(run_dir, records, agent="a1", run=None):
     """Write an agent's transcript where the harness does: <session>/subagents/agent-<id>.jsonl, with the session's
-    transcript at <run_dir>/transcript.jsonl."""
-    folder = os.path.join(run_dir, "transcript", "subagents")
+    transcript at <run_dir>/transcript.jsonl. An agent of the Workflow run `run` sits in subagents/workflows/<run>/."""
+    folder = os.path.join(run_dir, "transcript", "subagents", *(("workflows", run) if run else ()))
     os.makedirs(folder, exist_ok=True)
     trg.write_transcript(sidechain(records), folder, "agent-%s.jsonl" % agent)
 
@@ -312,6 +312,11 @@ class SheetCheckStopTests(unittest.TestCase):
                    trg.assistant_text(LINE)]
         agent_file(self.run_dir, sheet_search("tu_a1"))
         self.assert_passes(self.stop(records), "a line backed by an agent's search of the sheet")
+
+    def test_sc_workflow_agent_search_that_covers_the_sheet_passes(self):
+        records = [trg.human("check the sheet"), trg.assistant_text(LINE)]
+        agent_file(self.run_dir, sheet_search("tu_a1"), run="wf_a")
+        self.assert_passes(self.stop(records), "a line backed by a Workflow agent's search of the sheet")
 
     def test_sc_green_every_state_claim_with_all_states_passes(self):
         # Control for the every-state red: `--state all` lists PRs in every state.

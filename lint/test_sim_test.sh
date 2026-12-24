@@ -326,11 +326,13 @@ fresh() {
 }
 # start_tool [VAR=value...]: starts the tool in its own process group, behind a hard timeout. Its stdout and stderr go
 # to run.std and run.err, or to $tool_out.std and $tool_out.err when tool_out is set (a second run in flight beside the
-# first). Defaults: a temp HOME, no CLAUDE_CONFIG_DIR, the crash dir in the run folder, a 1 s poll and
+# first). Both files are emptied here, before the tool starts: the background child opens its redirects later, and a poll
+# in between would read an earlier run's lines. Defaults: a temp HOME, no CLAUDE_CONFIG_DIR, the crash dir in the run folder, a 1 s poll and
 # a 2 s lock wait, a 1 s lease poll, CI and GITHUB_ACTIONS unset (sim-lease does nothing under them), and reports that
 # name DUO1, the Duo of slot 1. SIM_TEST_DEVICES_DIR is devdir, unless no_devices_seam is set (then it is unset, so the
 # tool uses its default root). Sets tool_pid and wd_pid. ARGS holds the tool's own arguments.
 start_tool() {
+  : > "$work/${tool_out:-run}.std"; : > "$work/${tool_out:-run}.err"
   set -m
   devices_env=(SIM_TEST_DEVICES_DIR="$devdir")
   [[ -n ${no_devices_seam:-} ]] && devices_env=(-u SIM_TEST_DEVICES_DIR)
@@ -1987,6 +1989,24 @@ script=$work/cqtool/bin/sim-test; run COMPILE_QUEUE_WAIT_S=7; script=$saved_scri
 need "control: the queue stub was called" test -s "$work/cq_args"
 need "control: the caller's own cap 7 goes through as --wait 7" test "$(cq_wait_arg)" = 7
 end_case "135 the compile-slot wait has no cap: with no COMPILE_QUEUE_WAIT_S the compile-queue call carries no --wait; a caller's own COMPILE_QUEUE_WAIT_S=7 still goes through as --wait 7"
+
+# Case 136: start_tool empties both streams before it starts the tool, so no poll reads an earlier run's text.
+# start_late is start_tool with the child held before it opens its redirects, so what is read on return is the parent's
+# own work. The tool is `true`.
+eval "$(declare -f start_tool | sed -e '1s/^start_tool/start_late/' -e 's/env -u CLAUDE_CONFIG_DIR/"$REAL_SLEEP" 0.5 \&\& &/')"
+fresh
+need "fixture: start_late holds the child" grep -Fq '"$REAL_SLEEP" 0.5 && env' <<< "$(declare -f start_late)"
+real_script=$script; script=true
+for tool_out in '' late; do
+  stream=$work/${tool_out:-run}
+  echo "earlier run" > "$stream.std"; echo "earlier run" > "$stream.err"
+  start_late
+  need "${stream##*/}.std is empty before the tool starts" test ! -s "$stream.std"
+  need "${stream##*/}.err is empty before the tool starts" test ! -s "$stream.err"
+  finish_tool
+done
+script=$real_script; tool_out=
+end_case "136 the tool's stdout and stderr files hold no earlier run's text once start_tool returns"
 
 echo "sim-test suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 exit $fail

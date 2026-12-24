@@ -325,17 +325,19 @@ Same-repo action: `uses: $/path` (GitHub changelog 2026-07-30). This repo's `che
 `uses: ./...` call, an action or a workflow. For a reusable workflow call, the replacement is
 unknown; read zizmor's docs for self-repository.
 
-Pins of claude-settings' `ste-lint` and `zizmor` actions follow the session's tools. Check drift with
-the tool that reads the pins. A direct run exits 3 when a pin lags:
+A repo other than claude-settings pins every `swlshiv/claude-settings/actions/<name>` at the literal
+`@stable`. A SHA pin of one is a finding under audit item 8 of `SKILL.md`, unless the repo has a known
+exemption with the owner's grant (decision `compliance-defined`). The repo's `.github/zizmor.yml` allows
+`swlshiv/claude-settings/*: ref-pin`. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor` only (decision `action-pins-follow-sessions`), so it
+reads no `@stable` pin. For a SHA pin that an exemption keeps, check drift with the tool that reads it.
+A direct run exits 3 when that pin lags:
 
 ```sh
 bin/ste-changed origin/main
 ```
 
-Move the pin in a lane of its own (decision `action-pins-follow-sessions`, pins follow the session's
-tools). Ask before moving a zizmor pin: the no-question grant covers ste-lint pins only. Other
-pins keep full-SHA pinning, except the claude-settings actions that audit item 8 of `SKILL.md`
-names, which pin `@stable`. Which bot, if any, bumps them is set per repo.
+A kept SHA pin moves in a lane of its own. Ask before moving a zizmor pin: the no-question grant covers
+ste-lint pins only. Third-party pins keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
 
 This repo's `.github/dependabot.yml` ignores every version update for `github-actions`, so only a
 security fix opens a PR (decision `dependabot-security-only`, Dependabot runs security updates only):
@@ -497,7 +499,7 @@ needed job fails the rollup unless `scope-skips` names it (step 19).
       - name: Decide whether the push can skip
         id: decide
         if: ${{ github.event_name == 'push' }}
-        uses: swlshiv/claude-settings/actions/push-skip@<full-sha>  # <version>
+        uses: swlshiv/claude-settings/actions/push-skip@stable
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -575,7 +577,7 @@ cases of one file. Take every n-th case inside the file. For `node:test`, wrap `
 form takes plain `test(...)` calls only, so `test.skip` fails at once. Import no `it` or `describe` beside it: their cases
 would run in every shard. In CI a missing value fails, so a lost `env:` line cannot run the whole file in each job. claude-settings holds tested forms: `testing/shards.mjs`
 for `node:test` and `testing/shards.py` for `unittest`. These two run the whole file on a missing value, and a lint
-of the workflow file checks each job's value instead.
+of the workflow file (`lint/test_windows_split.py`) checks each job's value instead.
 
 ```js
 import { test as everyCase } from "node:test";
@@ -589,6 +591,10 @@ if (!kept) throw new Error("CASE_SHARD: this shard holds no case");  // the last
 ```
 
 Cases that lean on an earlier case break under such a split. Look for a variable that one case sets and another reads.
+
+When the longest suite is one loop that runs each check over many inputs, cut the inputs inside each check, not the list of
+checks. One check can hold a third of the time, as in claude-settings, where one check of
+`hooks/test_checks_never_raise.py` took 300 of 788 seconds (timed once in a cloud session, Dec 24, 2026).
 
 Read each shard's time over several runs (section 1). When one stays long, split or move its slowest
 file, or use a runner that balances by seconds.

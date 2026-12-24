@@ -243,6 +243,7 @@ import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py
 from app_notice_fixture import (  # noqa: E402  the one app block (testing/app_notice_fixture.py)
     app_owner_content, app_prompt, app_view_content, app_view_prompt)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+import store_proof_test  # noqa: E402  the one fixture of a store_write.py run (hooks/store_proof_test.py)
 import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
 import limits  # noqa: E402  the one reader of hooks/limits.json (field_cap: the per-field rows)
 import ruling_home  # noqa: E402  the one home of a ruling's git reads (hooks/ruling_home.py)
@@ -2004,6 +2005,28 @@ def case_page_artifactdata_n_proof_passes():
         p = page_run(new_cfg(), "page-artifact", [("98: a", (PAGE_ITEM,))],
                      [owner_rec("98: a"), used_rec(name, tool_input)])
         expect_silent("page: %s, %s, passes" % (name, label), p)
+    # The hosted page: the store writer's printed line is the write. n 98 is filed in this repo's copy.
+    cwd = record_repo("filed", copy_files(FILED))
+
+    def run(command, content, is_error=False, blocks=((NEUTRAL, (PAGE_ITEM,)),), text=NEUTRAL):
+        return page_run(new_cfg(), "page-store", list(blocks),
+                        [owner_rec(text), used_rec("Bash", {"command": command}, tool_id="w1"),
+                         result_rec("w1", content, is_error=is_error)], cwd=cwd)
+
+    written = store_proof_test.output(store_proof_test.line())
+    expect_silent("page: a store write of item 98 proves the send", run(store_proof_test.COMMAND, written))
+    note = (("98 b", ("- fb-0958-8 [note] -> noted",)),)
+    expect_silent("page: a store write of item 98 proves the send of the chat answer 98 b",
+                  run(store_proof_test.COMMAND, written, blocks=note, text="98 b"))
+    refused = [("an errored run", store_proof_test.COMMAND, written, True),
+               ("a run that wrote n 9", store_proof_test.COMMAND,
+                store_proof_test.output(store_proof_test.line("items/q9", 9)), False),
+               ("a delete of item 98", store_proof_test.COMMAND,
+                store_proof_test.output(store_proof_test.line(op="delete")), False)]
+    refused += [(label, command, written, False) for label, command in store_proof_test.NOT_RUNS]
+    for label, command, content, is_error in refused:
+        expect_send_missing("page: %s does not prove item 98" % label, run(command, content, is_error),
+                            "fb-0958-7", "98")
 
 
 def case_page_without_a_send_blocks():

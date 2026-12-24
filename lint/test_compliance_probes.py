@@ -1729,6 +1729,15 @@ class ChildCi(unittest.TestCase):
     HEAVY = "npm ci && npm test && npm run build"
     CHEAP_DETECT = 'echo "full=true" >> "$GITHUB_OUTPUT"'
     OUTPUTS = "    outputs:\n      full: ${{ steps.d.outputs.full }}\n"
+    # The shared actions that are lints, neither a test run nor a build, and the setup steps a lint job needs for them.
+    LINT_ACTIONS = tuple("swlshiv/claude-settings/actions/%s@stable" % name for name in (
+        "code-check", "zizmor", "ste-lint", "claude-md-cites", "silent-undo", "readme-links", "ruling-kind"))
+    SETUP_ACTIONS = ("actions/setup-python@v5", "actions/setup-node@v4")
+
+    @staticmethod
+    def uses(*actions):
+        """One `uses:` step per action."""
+        return "".join("      - uses: %s\n" % action for action in actions)
 
     @staticmethod
     def swap(text, old, new):
@@ -1743,10 +1752,10 @@ class ChildCi(unittest.TestCase):
         text = self.swap(text, "  lint:\n", "  lint:\n" + self.GUARD)
         return self.swap(text, "    if: ${{ github.event_name == 'pull_request' }}\n", self.GUARD)
 
-    def job(self, text, name, body, needed=True, run=HEAVY, step_id=None, more=""):
-        first = "      - %srun: %s\n" % ("id: %s\n        " % step_id if step_id else "", run)
+    def job(self, text, name, body, needed=True, run=HEAVY, step_id=None, more="", runner="ubuntu-latest"):
+        first = "" if run is None else "      - %srun: %s\n" % ("id: %s\n        " % step_id if step_id else "", run)
         text = self.swap(text, "  all-jobs-passed:\n",
-                         "  %s:\n    runs-on: ubuntu-latest\n%s    steps:\n%s%s  all-jobs-passed:\n" % (name, body, first, more))
+                         "  %s:\n    runs-on: %s\n%s    steps:\n%s%s  all-jobs-passed:\n" % (name, runner, body, first, more))
         return self.swap(text, "      - lint\n", "      - lint\n      - %s\n" % name) if needed else text
 
     def detect(self, text, run=CHEAP_DETECT, needed=True, more=""):
@@ -1867,6 +1876,22 @@ class ChildCi(unittest.TestCase):
         text = self.job(text, "report", "    needs:\n      - mac\n")  # two steps from the guard
         self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
 
+    def test_a_lint_job_of_setup_and_shared_lint_actions_is_light_on_a_draft(self):
+        rows = [(action, (action,)) for action in self.SETUP_ACTIONS + self.LINT_ACTIONS]
+        rows.append(("all of them in one job", self.SETUP_ACTIONS + self.LINT_ACTIONS))
+        for case, actions in rows:
+            with self.subTest(case=case):
+                text = self.job(self.green(), "static", "", run=None, more=self.uses("actions/checkout@v4", *actions))
+                self.judge(self.repo(text), 0, "in shape", draft_skip="pass", queue_ready="pass")
+        with self.subTest(case="checkout alone on macOS"):
+            text = self.job(self.green(), "static", "", run=None, more=self.uses("actions/checkout@v4"), runner="macos-latest")
+            self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
+        for runner in ("ubuntu-latest", "[self-hosted, linux]"):
+            with self.subTest(case="lint actions on " + runner):
+                text = self.job(self.green(), "static", "", run=None, runner=runner, more=self.uses(
+                    "actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1]))
+                self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
+
     def test_a_needed_job_that_runs_on_a_draft_is_a_gap(self):
         for case, text, name in (
                 ("no guard, no need", self.job(self.green(), "extra", ""), "extra"),
@@ -1874,7 +1899,12 @@ class ChildCi(unittest.TestCase):
                 ("always() past a skipped need", self.job(self.green(), "late", "    needs: lint\n    if: ${{ always() }}\n"), "late"),
                 ("!cancelled() past a skipped need", self.job(self.green(), "late", "    needs: lint\n    if: ${{ !cancelled() }}\n"), "late"),
                 ("the guard under ||", self.job(self.green(), "late",
-                                                "    if: ${{ !github.event.pull_request.draft || github.event_name == 'pull_request' }}\n"), "late")):
+                                                "    if: ${{ !github.event.pull_request.draft || github.event_name == 'pull_request' }}\n"), "late"),
+                ("a test run beside a shared lint action",
+                 self.job(self.green(), "suite", "", run="npm test", more=self.uses(self.LINT_ACTIONS[1])), "suite"),
+                ("setup and a shared lint action on macOS",
+                 self.job(self.green(), "static", "", run=None, runner="macos-latest",
+                          more=self.uses("actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1])), "static")):
             with self.subTest(case=case):
                 lines = self.judge(self.repo(text), 1, "out", draft_skip="gap")
                 self.assertIn(name, lines["draft-skip"])
@@ -1885,6 +1915,18 @@ class ChildCi(unittest.TestCase):
                 text = self.job(self.green(), "style", "", run=command)
                 lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown", queue_ready="pass")
                 self.assertIn("style", lines["draft-skip"])
+        with self.subTest(case="an install before a shared lint action"):
+            text = self.job(self.green(), "style", "", run="npm ci", more=self.uses(self.LINT_ACTIONS[1]))
+            lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown", queue_ready="pass")
+            self.assertIn("`run:` step", lines["draft-skip"], "the lint action, not the install, was read as unknown")
+        matrix = "    strategy:\n      matrix:\n        os: [macos-latest]\n"
+        for runner, body in (("macOS-latest", ""), ("[self-hosted, macOS, ARM64]", ""), ("\n      - macos-latest", ""),
+                             ("\n      labels: macos-latest", ""), ("${{ matrix.os }}", matrix), ("${{ vars.RUNNER }}", "")):
+            with self.subTest(case="lint actions on a runner not shown to be off macOS", runner=runner):
+                text = self.job(self.green(), "static", body, run=None, runner=runner, more=self.uses(
+                    "actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1]))
+                lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown")
+                self.assertIn("static", lines["draft-skip"])
 
     def test_an_if_on_an_output_whose_values_disagree_is_unknown(self):
         out = "needs.s.outputs.full"
@@ -1994,6 +2036,10 @@ class ChildCi(unittest.TestCase):
                 ("inside shell control words", "run: if true; then vite build; fi"),
                 ("a script outside .github/scripts", "run: bash scripts/scope.sh"),
                 ("an action outside the bookkeeping list", "uses: example/detect@v1"),
+                ("the shared mutation run", "uses: swlshiv/claude-settings/actions/mutation-report@stable"),
+                ("the shared test run", "uses: swlshiv/claude-settings/actions/touched-tests@stable"),
+                ("the shared browser setup", "uses: swlshiv/claude-settings/actions/playwright-setup@stable"),
+                ("another repo's action named as a lint", "uses: someone/claude-settings/actions/zizmor@stable"),
                 ("after set -euo pipefail", "run: |\n          set -euo pipefail\n          yarn jest"),
                 ("before || true", "run: yarn jest || true"),
                 ("in a while read body", "run: |\n          git diff --name-only | while read -r path; do\n"
@@ -2040,6 +2086,8 @@ class ChildCi(unittest.TestCase):
                 ("a script not shown to be light", pr_only % "run: ./run-suite"),
                 ("a test command", pr_only % "run: npm test"),
                 ("an action of unknown weight", pr_only % "uses: example/check@v1"),
+                ("a setup action", pr_only % ("uses: " + self.SETUP_ACTIONS[0])),
+                *(("the lint " + action, pr_only % ("uses: " + action)) for action in self.LINT_ACTIONS),
                 ("an `if:` on the output of the child's own script",
                  own_step + "      - if: steps.gate.outputs.run == 'true'\n        run: npm test\n")):
             with self.subTest(case=case):
