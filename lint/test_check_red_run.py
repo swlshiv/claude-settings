@@ -1196,7 +1196,10 @@ class PendingRedRunsCase(Fixture):
                 self.assertIn(name.lower(), text, lines[0])
                 self.assertTrue(any(word in text for word in ("renamed", "gone", "no longer")),
                                 "the line does not say %s may be gone or renamed at HEAD: %s" % (name, lines[0]))
-                self.assertIn("red-run:", text, "the line gives no next step, a `Red-run:` line to write: %s" % lines[0])
+                # A `Red-run: ci <run>` line clears no unlisted file. Two ways out work: the old name back at HEAD, or a real red line.
+                self.assertTrue(re.search(r"\b(restore|put)\b", text) or ("red-run:" in text and "->" in text),
+                                "the line gives no next step that works: %s" % lines[0])
+                self.assertNotIn("red-run: ci ", text, "a `Red-run: ci` line clears no file the table does not list: %s" % lines[0])
 
     def test_a_reverted_pending_commit_is_not_run(self):
         self.start()
