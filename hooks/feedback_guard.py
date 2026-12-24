@@ -336,6 +336,8 @@ LINK_REASON = (
     " link\").")
 LINK_CITE = " (rule questions-go-to-owner, roadmap step surface-page-link-in-chat)"
 LINK_FORM = "https://claude.ai/artifact/%s"  # the form the reason names, with the page id from layout
+# Any https URL in a reply, for the page's hosted address. layout.is_waiting_page_url says whether it names the page.
+TEXT_LINK = re.compile(r"""https://[^\s<>()\[\]{}"'`|\\]+""")
 ONCE_HOME = "once:"  # the home prefix of a [note] that records a one-shot approval: `once:<act>`
 STANDING_HOMES = "a [ruling] item whose home is a tracked file, or a [page] item `page:<n>` with its send"
 GRANT_HOMES = ("a [ruling] item whose home is a tracked file, a [page] item `page:<n>` with its send, a"
@@ -2118,6 +2120,13 @@ def _on_page(layout, root, url):
     return layout.is_waiting_page_url(root, url)  # glossary-ok: layout's function name, a code name the glossary keeps
 
 
+def _hosted_link_in(layout, root, text):
+    """True when `text` holds the hosted address of the repo's page. Each URL is tried whole, then without trailing
+    punctuation or markdown marks. A claude.ai link is not counted here: it compares by id."""
+    return any(_on_page(layout, root, url) for found in TEXT_LINK.findall(text)
+               for url in (found, found.rstrip(".,;:!?*_~")) if not ARTIFACT_URL.match(url))
+
+
 def _last_text(records):
     """The text of the last non-sidechain assistant record that has text, "" when none does."""
     for rec in reversed(records):
@@ -2136,9 +2145,11 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
     "Print the page link"). `reason` is the block text when this session is the page writer, this turn (the
     records after the last owner or peer message) holds a successful ArtifactData write of an exported
     collection to the repo's waiting page, or a store writer run that printed one (_transcript.store_writes; no writer
-    read, and the link is the registered one), and the last reply names no claude.ai artifact URL (either form) whose
-    id is the id of the link the newest write went to, compared whole by layout.artifact_id: another account's link
-    of the page does not answer the write, and the refusal names the written link. The last reply is `last_message`, the hook's own
+    read, and the link is the registered one), and the last reply names no link that answers the newest write. A write
+    to a claude.ai link is answered by a claude.ai artifact URL (either form) with the same id, compared whole by
+    layout.artifact_id: another account's link of the page does not answer it. A write to the hosted address is
+    answered by the hosted address (layout.is_waiting_page_url). A store writer run is answered by the registered link
+    or the hosted address. The refusal names the written link. The last reply is `last_message`, the hook's own
     field, else the last assistant text of the turn. A repo with no waiting page, a session that is not the
     writer and a transcript that cannot be read pass with no note. A write to meta alone owes no link, and a write
     is covered by a reply after it that names the link when a notice (a wake) comes after that reply. `note` is the systemMessage text only after a
@@ -2173,11 +2184,16 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
         if not writes:
             return None, None
         # the refusal names the link the newest write went to, whichever account's link of the page that is
-        page_id = layout.artifact_id(writes[-1][2])
+        written = writes[-1][2]
+        page_id = layout.artifact_id(written)
+        hosted = not ARTIFACT_URL.match(written)
+        from_store = writes[-1][1] in {use_id for _, use_id, _ in stored}
 
         # ruling own-page-link-require-written: only the written link answers; another account's link of the page does not
         def names_page(text):
-            return any(layout.artifact_id(m.group(0)) == page_id for m in ARTIFACT_URL.finditer(text))
+            if not hosted and any(layout.artifact_id(m.group(0)) == page_id for m in ARTIFACT_URL.finditer(text)):
+                return True
+            return (hosted or from_store) and _hosted_link_in(layout, root, text)
 
         # A write is covered when a reply after it names the link and a notice came after that reply: the owner
         # got the link, and a later wake brings no new write.
@@ -2191,7 +2207,7 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
             return None, None
     except layout.LayoutError as e:
         return None, FAIL_OPEN_LINK % (" ".join(str(e).split()) or type(e).__name__)
-    return LINK_REASON % (LINK_FORM % page_id), None
+    return LINK_REASON % (written if hosted else LINK_FORM % page_id), None
 
 
 def main():
