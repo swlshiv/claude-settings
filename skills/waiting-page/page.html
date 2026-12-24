@@ -166,7 +166,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .hline > .turn { min-height: 22px; }
 .hline .stake.holds { color: var(--holds); }
 .hline .stake.due { color: var(--due); background: none; box-shadow: none; }
-.title { font: 700 clamp(19px, 2vw, 22px)/1.3 var(--body); max-width: 40ch; }
+.title { font: 700 clamp(19px, 2vw, 22px)/1.3 var(--body); max-width: 40ch; overflow-wrap: anywhere; }
 .stake { margin: 0; display: flex; gap: 10px; align-items: baseline; padding: 9px 12px; border-radius: 8px; font-size: 15px; }
 .stake.due { background: var(--due-soft); box-shadow: inset 0 0 0 1.5px var(--due); }
 .stake.due b { color: var(--due); }
@@ -179,7 +179,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .about { margin: 0; font-size: 14px; color: var(--muted); }
 /* Related items sit together in one frame, with one sentence on how they connect. */
 .bundle { display: grid; gap: 10px; padding: 12px; border: 1.5px solid color-mix(in srgb, var(--acc) 55%, var(--line)); border-radius: 16px; background: var(--acc-soft); scroll-margin-top: 64px; }
-.bundle > header { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 4px 6px 2px; align-items: start; }
+.bundle > header { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 4px 6px 2px; align-items: start; overflow-wrap: anywhere; }
 .bundle > header svg { grid-row: span 2; margin-top: 2px; color: var(--acc); }
 .bundle > header b { font-size: 16px; }
 .bundle > header p { margin: 0; font-size: 15px; max-width: 72ch; }
@@ -214,7 +214,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .opt.sel .dfitwrap { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
 .opt.sel .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 .opt .lab { font-weight: 700; line-height: 1.3; padding-top: 2px; }
-.opt .how { margin: 0; font-size: 14.5px; color: var(--muted); }
+.opt .how { margin: 0; font-size: 14.5px; color: var(--muted); overflow-wrap: anywhere; }
 .opt .how .optnote { display: block; margin-top: 4px; font-weight: 600; color: var(--ink); }
 .opt .tr { margin: 0; display: grid; gap: 4px; font-size: 14.5px; align-content: start; }
 .opt .tr div { display: grid; grid-template-columns: 18px minmax(0, 1fr); }
@@ -467,7 +467,7 @@ mark.fm { background: none; color: inherit; font-weight: 700; text-decoration: u
 .receipt .line .changebtn { grid-column: 3; grid-row: 1; }
 .receipt .line:has(.read) .changebtn { grid-row: 1 / span 2; }
 .receipt .line b { overflow-wrap: anywhere; color: var(--good); }
-.receipt .rnote, .foldbody > .rnote { margin: 0; color: var(--muted); font-size: 14.5px; }
+.receipt .rnote, .foldbody > .rnote { margin: 0; color: var(--muted); font-size: 14.5px; overflow-wrap: anywhere; }
 /* A multi answer lists each pick with its letter and title, in order. */
 .receipt .picks { margin: 0; padding: 0 0 0 20px; list-style: none; display: grid; gap: 6px; counter-reset: pk; }
 .receipt .picks li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; min-height: 32px; font-size: 15.5px; }
@@ -1007,7 +1007,7 @@ body.sheet-open { overflow: hidden; }
 .ruledline { margin: 0; display: flex; gap: 10px; align-items: flex-start; font-size: 15.5px; }
 .ruledline .key { flex: none; max-width: none; }
 .ruledline b { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; padding-top: 1px; }
-.rwhy { margin: 0; max-width: 70ch; font-size: 14.5px; color: var(--muted); }
+.rwhy { margin: 0; max-width: 70ch; font-size: 14.5px; color: var(--muted); overflow-wrap: anywhere; }
 .rfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .rfoot .dest { flex: 1 1 12rem; border: 0; padding: 0; }
 .rfoot .btn { min-width: 7.5rem; justify-content: center; }
@@ -1929,7 +1929,8 @@ const CURLY = { "‘": "'", "’": "'", "“": '"', "”": '"' };
 const fold = (t) => [...String(t)].map((c) => { const f = CURLY[c] || c.normalize("NFD")[0].toLowerCase(); return f.length === c.length ? f : c; }).join("");
 // "No. 41", "no 41" and "#41" name a number only. A bare 41 is a number or a word.
 const findWords = () => fold(state.q).replace(/\bno\.?\s*(?=\d)/g, "#").split(/\s+/).filter((w) => w && w !== "#");
-const searching = () => findWords().length > 0;
+// With no item left the box is hidden, so its words narrow nothing.
+const searching = () => state.items.length > 0 && findWords().length > 0;
 const answerTexts = (it) => { const sv = savedOf(it) || lastOf(it); return sv ? [pickLine(it).replace(/^You picked: /, ""), ...messagesOf(sv).map((m) => m.text).filter((x) => x !== LEGACY_NOTE)] : []; };
 // Each place a word may be, with the name the row shows for it. The title comes first and needs no name.
 const FIND_IN = [
@@ -3533,9 +3534,9 @@ function narrow(change) {
   // Once nothing narrows the list, the line says so where Clear was, so a second press lands on nothing.
   state.cleared = !on && (was || state.cleared);
   if (!was && on) { finder.back = at; finder.went = ""; }
-  const kept = was && !on && finder.went ? $(finder.went) : null, y = kept ? kept.getBoundingClientRect().top : 0;
+  const kept = (was && !on || looked && !searching()) && finder.went ? $(finder.went) : null, y = kept ? kept.getBoundingClientRect().top : 0;
   // A search opens the Sent part and its read questions. Each goes back to how he left it, unless he went to a question in it.
-  if (!looked && searching()) { finder.sentOpen = state.answeredOpen; finder.readOpen = state.showReadItems; state.answeredOpen = state.showReadItems = true; }
+  if (!looked && searching()) { finder.went = ""; finder.sentOpen = state.answeredOpen; finder.readOpen = state.showReadItems; state.answeredOpen = state.showReadItems = true; }
   else if (looked && !searching()) {
     state.answeredOpen = finder.sentOpen || !!(kept && kept.closest("#tier-answered"));
     state.showReadItems = finder.readOpen || !!(kept && kept.closest("#readItemList"));
@@ -5654,7 +5655,8 @@ document.addEventListener("keydown", (e) => {
   if (e.target.closest && e.target.closest("textarea,select,input:not([type=radio],[type=checkbox])")) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const fc = document.activeElement && document.activeElement.closest && document.activeElement.closest(".card");
-  const it = byId(fc ? fc.id.replace("item-", "") : hoverItem);
+  // A card the mouse crossed takes a letter only while it is drawn: a filter, a search or another tab can hide it.
+  const c = fc || $("item-" + hoverItem), it = c && c.getClientRects().length ? byId(c.id.replace("item-", "")) : null;
   if (!it || isAnswered(it) || it.kind !== "decision" || (keptBack(it) && !state.changing[it.id])) return;
   const k = e.key.toLowerCase();
   if ((it.options || []).some((o) => o.key === k)) { e.preventDefault(); if (isMulti(it)) toggle(it, k); else choose(it, k); const r = $("o-" + it.id + "-" + k); if (r) r.focus({ preventScroll: true }); }
