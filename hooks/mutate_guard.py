@@ -4383,6 +4383,8 @@ def report_main(argv) -> int:
 # degen: py only. The app/ Playwright specs need a browser, so they are left out. test_ig_spike*.py is red on a
 # clean checkout. The install reads requirements-all.txt (runtime and dev pins, one flat file), so a module that
 # imports dev-only pins (PyYAML, openapi_core, jsonschema) installs. A commit before that file landed reads "no lockfile".
+# tile_windows: a suite is a test/*.ps1 file that Windows PowerShell runs alone. Left out as helpers: direct-run-job,
+# place-step, preview-proxy, run-folders, shard and shard-count. run.ps1 is left out too: it runs the other suites.
 BANCHI_MODULE_RUNNER = """\
 import importlib, os, sys
 sys.path.insert(0, os.getcwd())
@@ -4411,6 +4413,8 @@ if not passed:
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
 IOS_ADBLOCK_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
+# Runs one PowerShell suite with Windows PowerShell. Its exit code is the verdict.
+POWERSHELL_SUITE = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{suite}"]
 # banchi's venv install, named by the py and selftest_py parts so both share one install folder.
 BANCHI_VENV = [[sys.executable, "-m", "venv", "{deps}/venv"],
                ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"]]
@@ -4525,6 +4529,12 @@ REPLAY_PROFILES = {
                      "requirements-all.txt"]],
         "lockfile": "requirements-all.txt", "link": None, "sparse_skip": [],
         "select": ["python3", "scripts/tests-for.py", "{path}"],
+    },
+    "tile_windows": {
+        "code": r"^[^/]+\.ps1$",
+        "tests": r"^test/(?!(?:direct-run-job|place-step|preview-proxy|run|run-folders|shard|shard-count)\.ps1$)[^/]+\.ps1$",
+        "argv": POWERSHELL_SUITE, "classify": "fail_line", "install": None, "sparse_skip": [],
+        "select": ["python3", "test/tests-for.py", "{path}"],
     },
 }
 
