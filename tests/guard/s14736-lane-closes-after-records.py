@@ -1085,8 +1085,8 @@ archive_refuse("a desktop record sent through the cloud archive tool is refused"
 archive_refuse("a lane stays a lane past a newer record with no tags field that names the default branch",
                role_path("arch-notags-after-tagged"), fake_gh_path(ARCHOPEN_LANE), carries=ARCHIVE_OPEN_PIN,
                lacks=ARCHIVE_NO_RECORD_PIN)
-# The desktop record has no tags field either. The lease's `local:` line names the target.
-ARCH_DESK_LEASE_HELD = lt_lease_clone("arch-lease-desk", holder="session_1ARCHDESK01", local=DESK_LANE, lease=ARCH_LEASE_STEP,
+# The desktop record has no tags field either. The lease's `local:` line names the target, whose own take holds it by its bare uuid.
+ARCH_DESK_LEASE_HELD = lt_lease_clone("arch-lease-desk", holder=DESK_LANE.removeprefix("local_"), local=DESK_LANE, lease=ARCH_LEASE_STEP,
                                       topic="arch-topic")
 archive_refuse("a desktop record, " + ARCH_NO_TAGS + ", whose live step lease names it is refused while its step's pull request is open",
                role_path("arch-notags-desk"), ARCH_LEASE_OPEN_PATH, target=DESK_LANE, cwd=ARCH_DESK_LEASE_HELD,
