@@ -16987,8 +16987,9 @@ test("hosted writes: a Withdraw while another device's undo mail is open names t
   }
 });
 
-// The writer has stored an open mail's answer and not yet moved the mail to done/.
-const storedAndOpen = () => hostStore({ view: viewOf({ items: [W1], answers: { [W1.id]: held(W1, "b") } }), mail: [pageMail("m-phone", W1, "b", HELD_AT)] });
+// The writer has stored an open mail's answer and not yet moved the mail to done/. The view's text holds sorted keys, and the mail's body does not.
+const sortedKeys = (record) => Object.fromEntries(Object.entries(record).sort());
+const storedAndOpen = () => hostStore({ view: viewOf({ items: [W1], answers: { [W1.id]: sortedKeys(held(W1, "b")) } }), mail: [pageMail("m-phone", W1, "b", HELD_AT)] });
 
 test("hosted writes: a Withdraw of an open mail whose answer the view already stores sends withdraw mail and leaves that mail", async (t) => {
   const store = storedAndOpen();
