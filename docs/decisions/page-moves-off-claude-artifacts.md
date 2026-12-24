@@ -28,11 +28,11 @@ Requirement, owner ruling own-1164-a (the every-write-reaches-git ruling; 19:04 
 - Mark read: its own mail kind, `read`, with body `{coll, id, dismissed, at}`. Capture accepts it only for `coll` items or asks, updates only `dismissed`, and never writes `waiting/answers/`. Cite: `skills/waiting-page/store_write.py` `capture` (the read branch, `MARKED`) and `captured_writes` (the update holds `dismissed` alone). page_grant mail mode is not built (`skills/waiting-page/page_grant.py` has no `--mail`); when built, it counts only kind `answer`.
 - Store finding, measured 2026-12-10 on `origin/roadmap` 731ad80d86: `waiting/items` holds 1052 item files (3.1 MB), and 23 items are open. `waiting/page/` is 15 MB (`designData.json` 9.07 MB, `page.html` 5.97 MB). The Worker cannot find the open items without an index. The store writer (slice 2) writes that index as `waiting/view.json`, in the same commit as the write it reflects. The Worker reads the view file, never the folder.
 - Store scope. The owner's comment on page item 1114 asks whether the store must hold the whole record branch. The record's recommendation, not a ruling: no. The store is the record branch's `waiting/` folder only: items, answers, receipts, asks, groups, meta, `view.json` and `status.json`. Measured 2026-12-11 19:21 CST at origin/roadmap a6a115a6b6, that list is 3.52 MB in 2,097 files (items 3.31 MB in 1,096 files; answers 0.09 MB; asks 0.08 MB; receipts 0.04 MB; groups and meta 3.5 KB). `view.json` and `status.json` are not on that commit, so their size is unknown. Measured at origin/roadmap f7d7f3c5c9, 2026-12-11 19:40 CST, the same list is 3.60 MB in 2,171 files. `sightings/` also sits in `waiting/`: 0.02 MB in 1,096 files, written per account by `export_page.py` with `--account`. Its fate after slice 3 is unknown. The `waiting/page/` folder, 15.03 MB (`designData.json` 9.07 MB, `page.html` 5.97 MB), is the export's copy of the published page, not store. It retires with the export at slice 3 (a choice of this record; no ruling names the slice). The rest of the record branch, outside `waiting/`, is 37.10 MB in 4,865 files (same day, same commit): `roadmap/` 14.08 MB, `designs/` 19.47 MB, `artifacts/` 2.04 MB, `plans/` 0.92 MB, `briefs/` 0.37 MB, `handoffs/` 0.23 MB. It stays in git and reaches the page only through `status.json`, or through the Designs route if that proposal is granted. Ruling own-1164-a makes git the place every write lands. So a Durable Object (the option page item 1114 names) could only be a read cache of git, never the store.
-- Status tab. `roadmap build --status-json PATH` (PR 4649, merged; `skills/roadmap/build.py`) writes the Status block's data, the same data `ROADMAP_DATA` holds, as canonical JSON to PATH. The record branch holds it as `waiting/status.json`. Whoever runs the build commits that file (the plan). Today the page writer runs it (`skills/waiting-page/reference/repo-pages.md`, "Update the roadmap block", step 1), and the triage brief runs it before each publish (`skills/project-ops/templates/brief-triage.md`). The page writer is triage, or a session that takes the lease when no triage runs (`skills/waiting-page/SKILL.md`). Who commits the file: unpinned. Only triage may push the record branch (the guard under rule `roadmap-one-writer`), and the repo does not say how a run by another session gets its file committed. The Worker's GET `/status` returns the file. The Status tab fetches it when first opened. It is a data file in git, no longer baked into the published page.
+- Status tab. `roadmap build --status-json PATH` (PR 4649, merged; `skills/roadmap/build.py`) writes the Status block's data, the same data `ROADMAP_DATA` holds, as canonical JSON to PATH, and under `build` the fields of `ROADMAP_BUILD` that the Status tab draws, taken by name (`status_build`): no chat titles and no session rows, because the file is public. A pull row whose `url` names another address is left out, and `skipped` counts it. A pull row with no `url` stays, and its repo is not checked. The record branch holds it as `waiting/status.json`. Whoever runs the build commits that file (the plan). Today the page writer runs it (`skills/waiting-page/reference/repo-pages.md`, "Update the roadmap block", step 1), and the triage brief runs it before each publish (`skills/project-ops/templates/brief-triage.md`). The page writer is triage, or a session that takes the lease when no triage runs (`skills/waiting-page/SKILL.md`). Who commits the file: unpinned. Only triage may push the record branch (the guard under rule `roadmap-one-writer`), and the repo does not say how a run by another session gets its file committed. The Worker's GET `/status` returns the file. The hosted page's Status tab fetches it when first opened, once; after a failed read it says the status was not read and fetches again at the next opening. It is a data file in git, no longer baked into the published page.
 - Designs. Decision `mockup-home` (the design-folder ruling, fb-1458-1, 2026-11-02 14:58 CST, option A) makes each mockup that a waiting item or a roadmap step names a file in the repo's design folder, `docs/design/` by default. Today the mockups are not files there. They live in `designData`, baked into the artifact, and no store holds them. Debt `page-only-copy-of-mockup` counts 33 of them (measured 2026-11-02). On the Worker, the Designs tab is empty in slice 2 (PR 8, as the brief names it; repo and content unread here, so unknown). The record branch already has a `designs/` folder: 195 files, 19.47 MB at a6a115a6b6 (measured 2026-12-11 19:21 CST), all 195 files are `d4-banchi-phone*`, banchi phone explorations.
   - Proposal, not built. It needs its own owner grant before any build. Each mockup that a waiting item or a roadmap step names becomes a file in git, in the repo's design folder. The Worker lists them through a new read route, GET `/designs`, and the Designs tab reads the list when it opens. How the Worker gets the list is open. One option, not in the brief: a roadmap build writes an index of those files, as it writes `status.json`. The 9.07 MB `designData` retires with the copy in `waiting/page/`. Slice: 3 for claude-settings, with the cutover; 4 for the other repos, which slice 4 already moves designData-only mockups out of. Needs: the owner's grant; each mockup committed to its design folder; a Worker code change with its deploy grant; a page edit to the Designs tab (no deploy); and Q8 for other repos' folders.
 - Contract: the phone page builds the message text in JS. A contract test holds it to `mail.HEADER`: Node runs the builder, then `HEADER` must parse the output and `open_messages` must list it. `mail.build_message` (`hooks/mail.py`) is the one Python home of the text.
-- The chat view of the mailbox is drafted in the section Chat view (draft plan, not granted), at the end of this record. It is one more view of this page, on the same host, with its own second key (see Host and key).
+- The chat view of the mailbox is planned in the section Chat view, at the end of this record. It is one more view of this page, on the same host, with its own second key (see Host and key).
 
 ### Parts: kept, replaced, retired
 
@@ -92,6 +92,8 @@ Rules:
 
 Due before cutover:
 
+- The hosted Status tab does not show the thread list, the thread state counts, or the lane name and pull request on a step in progress, because the status file is public and holds no chat titles. Today's page shows them. Cite: `skills/roadmap/build.py` `STATUS_THREADS_WHY` and `status_build`.
+- A flood of `/form`, 404 or 401 requests can use up the Cloudflare account's 100,000 free requests a day, and `/send` and `/state` then stop. No limit on it is built.
 - The page writer must take page mail only after a 10-second wait, and in send order. Skill waiting-page (`SKILL.md`) does not state either for page mail yet. An undo taken before its answer writes nothing, and the answer then lands. Capture enforces neither: `store_write.py` `capture` takes the one mail it is given.
 - `bin/mail` `take` pushes an answer into the store before it moves the mail, so a page `POST /undo` between the two gets 200 and the answer comes back later. Cite: `bin/mail` `take` (calls `capture` before the move to `done/`); `deleteOpenMail` in `skills/waiting-page/host/core.mjs`.
 - With the hosted page's writes (PR 5502), while another device's `undo` mail is open, a Withdraw names the wrong stored answer and does nothing. Cite: `withdraw` (its `name`) and `laid` in `hostDb`, `skills/waiting-page/page.html`, which lay no other device's open `undo` mail over the view.
@@ -168,7 +170,7 @@ No App credentials are on this Mac. The saved wrangler login's file (`~/Library/
 - Doorbell: processes 1, interval 30 s, reads per hour 120, files written 1 (lock), pinned by `hooks/test_mail_wait.py`. Word for word as today. `--also` adds one grep path per address, no process or file.
 - Per answer: one commit on the mail ref, plus on a 409 one re-read and one retry; one fetch and one grep for each `mail wait` running then.
 - Store writer: one call is one commit and one push, plus one node start for the view. Per call it starts git for the lease read, one fetch, the doc reads, the commit and the push, and writes no file that stays. A push that loses to another writer repeats the fetch, the reads, node and the push, three pushes at most. Measured 2026-12-22 on this Mac, on a local remote seeded with `waiting/` of origin/roadmap 4e44716ea4 (2,221 files, view 1.22 MB): 0.66, 0.52 and 0.53 s per write. A write to GitHub adds the network time, unmeasured. `skills/waiting-page/test_store_write.py` pins the commit count and the three-push limit, not the time.
-- Status tab: `roadmap build --status-json` writes one file in a build that already runs. New processes: 0. Commits: unmeasured. The Worker's GET `/status` reads the file once per request. How it reads the file is Q2. CPU is U2. Cite: `skills/roadmap/build.py` `main` (the `status_path.write_text(status_json(data))` call, a plain write with no subprocess); `skills/waiting-page/host/core.mjs` `route`, its `/status` branch, then `readRoute` and `readStoreFile("status")`: one contents fetch of `waiting/status.json` on the store branch per request.
+- Status tab: `roadmap build --status-json` writes one file in a build that already runs. New processes: 0. Commits: `build.builtAt` changes the file at each build, so each build that commits it makes a commit; how often is unmeasured. The Worker's GET `/status` reads the file once per request. How it reads the file is Q2. CPU is U2. Cite: `skills/roadmap/build.py` `main` (the `status_path.write_text(status_json(data, info, slug))` call, a plain write with no subprocess); `skills/waiting-page/host/core.mjs` `route`, its `/status` branch, then `readRoute` and `readStoreFile("status")`: one contents fetch of `waiting/status.json` on the store branch per request.
 - Designs, proposal only: one index file per roadmap build, and one new Worker route. Unmeasured.
 - Record-branch commits per day, from `git log origin/roadmap --since=2026-11-28 --format=%ad --date=short` (run 2026-12-10, 16:46 CST): Dec 5, 50; Dec 6, 127; Dec 7, 56; Dec 8, 1; Dec 9, 23; Dec 10 up to 16:46, 29. The command lists no commit dated Nov 28 to Dec 4. The branch's oldest commit is dated 2026-10-22.
 - Phone: about 3 REST reads each time the page opens or regains focus, and 1 write per Send. Both unmeasured.
@@ -185,11 +187,11 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 ### Unknowns and probes
 
 - U1, the bot committer: one Contents API PUT with the App token. Then `git log -1 --format='%cn %ce'` in the mail cache must show `<slug>[bot]`.
-- U2, CPU: `wrangler tail` CPU time for one `/send` (RS256 sign), one `/state` and one `GET /`, against the 10 ms limit, after the deploy grant. Local Node, not Workers: `GET /` took 13 ms on the first call once Node was warm and about 1 ms warm, so it is unproven against the limit until deploy.
+- U2, CPU: `wrangler tail` CPU time for one `/send` (RS256 sign), one `/state` and one `GET /`, against the 10 ms limit, after the deploy grant. `GET /` on Workers is unmeasured. A run in local Node read 13 ms for the first call and about 1 ms after it; no command was recorded, so it proves nothing about the limit.
 - U3, Mac wake: in an idle local session whose doorbell runs, send one probe mail and time the turn. Repeat after the Mac sleeps. It uses the existing doorbell only: no new process or timer (rule `outcomes-mechanize-rules`).
 - U4, idle cloud wake, only if cheap: one cloud session left idle 30 minutes with its doorbell, then one probe mail. It takes about 35 cloud-session minutes.
 - U5, iOS key storage: whether the home-screen app keeps the key past 7 days. His own use measures it.
-- U6, escaping of item text: tested. `skills/waiting-page/tests/page.test.mjs` "served page: item text holding an img onerror shows as text and runs nothing".
+- U6, escaping of item text: tested. Cite: `skills/waiting-page/tests/page.test.mjs` "served page: item text holding an img onerror shows as text and runs nothing".
 
 ### Open questions for the owner
 
@@ -204,7 +206,7 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 
 ### Risks
 
-- A script in item text could steal the device key. A content-security policy with a per-load nonce and `connect-src 'self'` helps. Item text holding an `<img onerror>` shows as text on the served page, and an inline handler does not run under its policy (page.test.mjs "served page: item text holding an img onerror shows as text and runs nothing").
+- A script in item text could steal the device key. A content-security policy with a per-load nonce and `connect-src 'self'` helps. Item text holding an `<img onerror>` shows as text on the served page, and an inline handler does not run under its policy. Cite: `skills/waiting-page/tests/page.test.mjs` "served page: item text holding an img onerror shows as text and runs nothing".
 - iOS may clear the stored key without the home-screen install (after 7 days). Unmeasured (U5).
 - Whether a cloud session on the second account reaches the mailbox is unmeasured (`session-messages.md`, "Reach across GitHub accounts").
 - A private store repo is unsettled. The Q2 probe (14:33 CST Dec 22, 2026) read a public repo only. Whether an installation token reads a private repo its App is not installed on is unmeasured. `readStoreFile` checks no visibility. Slice 4 (other repos) and Q8 wait on it.
@@ -214,9 +216,9 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 - mailaudit's Worker holds no token and writes no git, so a Worker with an App token has no precedent.
 - Whether the deploy works from cloud or Windows is unknown.
 
-## Chat view (draft plan, not granted)
+## Chat view
 
-This is a draft for the owner to read. It grants no build and no deploy.
+The read-only half, slice (a), is built and not deployed. Sending, slice (b), has no grant (see Slices below).
 
 Order: the gaps first, then this view, then the switch to the git mailbox. The owner's words are below. Waiting-page item 1073 carries this order. It is closed and sits on the waiting page (origin/roadmap `waiting/items/messaging-revives-routing.json`), not on the roadmap.
 
@@ -228,8 +230,8 @@ Order: the gaps first, then this view, then the switch to the git mailbox. The o
 ### What it shows
 
 - The git mailbox, as threads by address. Each message is one file, `mail/<address>/<id>.md`, on the `mail` branch of the mailbox repo. Cites: `hooks/mail.py` module docstring (the file layout, `MAILBOX_REPO`) and `REF` (`refs/heads/mail`); decision `session-messages`, Format and path. The repo is private: decision `session-messages`, the Store answer. Current visibility unchecked.
-- Each message shows its sender, receiver, kind, time and body. The header line holds id, from, to, kind, re and try (`hooks/mail.py` `HEADER`). The header has no time field. The source of the time is unchecked.
-- Newest first.
+- Each message shows its sender, receiver, kind, time and body. The header line holds id, from, to, kind, re and try (`hooks/mail.py` `HEADER`). The header has no time field. The time is the commit date of the message's `mail <id>` or `page send <id>` commit (`core.mjs` `readThreads`).
+- Newest first. Open and taken messages both show, each marked. A file with no send commit does not show.
 - Read or unread, only where a receipt exists. Receipts come with `mail status` on the held draft (see Gap status).
 
 ### What he can do
@@ -243,7 +245,7 @@ Order: the gaps first, then this view, then the switch to the git mailbox. The o
 - Ruling own-chat-view-second-key (the chat view's own key), owner, 2026-12-21 21:08 CST: the chat view uses its own second device key, which reads mail and sends to session addresses. The page key keeps its limits. The host stays the same: the Worker that serves the page.
 - Departs from: the device key line in The design says a device key cannot write other mail paths or read the mail of other addresses. The second key does both: it reads all mail in the private mailbox repo and sends to session addresses. The page key keeps the limits that line states.
 - Added harm if the second key leaks: it could read all mail in the private mailbox repo, and write messages to any session address. Its scope gives no write to page paths. The page key is unchanged: it can already post page answers, asks, read marks and undo mail to the allowed page addresses, read their open mail, view and status files, and so forge grants.
-- Unchecked: whether the Worker can check a second key's scope without a code change.
+- The second key is its own secret, `CHAT_KEY_HASHES`, read only by GET `/threads` (`skills/waiting-page/host/core.mjs` `threadsRoute`). Slice (a) gives it no send.
 
 ### Until the switch
 
@@ -261,7 +263,7 @@ Order: the gaps first, then this view, then the switch to the git mailbox. The o
 
 Each slice needs its own build grant and its own deploy grant. This section grants neither.
 
-- Slice (a), read-only view. Build grant: none. Deploy grant: none.
+- Slice (a), read-only view. Build grant: owner, 2026-12-23 16:05 CST, typed in the messaging lane's chat and relayed in the cloud lane's brief: "let's do some testing this way, spawn a cloud session to start card 1293" (card 1293 asked whether the read-only half may be built, built and not deployed). Deploy grant: none.
 - Slice (b), send. Build grant: none. Deploy grant: none.
 - Both come after slice 2 of the page, the store writer (see Slices above for what has landed; the store writer's file is on main, and whether slice 2 is complete is unchecked here).
 

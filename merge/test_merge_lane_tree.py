@@ -63,7 +63,7 @@ jobs:
 BATCH = "batch-lint-flags"  # the batch the case lints: a pushed branch whose checks job holds the four CI steps below
 BATCH_MISSING = "batch-lint-flags-no-red-run"  # the same batch with the Red-run trailer's script left out
 BASE = "main"  # the base the lint runs against: lane_lint's base, and the PR base the CI steps read
-BATCH_CI_STEPS = ("Silent undo check", "Comment narration check", "Red-run trailer", "STE lint")  # checks.yml's job `checks` CI steps this suite lints
+BATCH_CI_STEPS = ("Silent undo check", "Comment narration check", "Red-run trailer", "STE lint")  # the checks.yml lint steps this suite lints
 STE = "STE lint"  # the one CI step whose script is bin/ste-changed, not a file of the batch
 CALL_STUB = "import json, sys\nwith open(%r, 'a', encoding='utf-8') as f:\n    print(json.dumps({'argv': sys.argv}), file=f)\n"  # logs its argv, exits 0
 BATCH_NO_LINT = "batch-lint-flags-no-lint"  # a batch whose checks job holds NO_LINT_STEPS: no lint step at all
@@ -80,10 +80,13 @@ WORKFLOW_PATH = ".github/workflows/checks.yml"  # the file the lint reads its st
 
 
 def real_ci_steps(names=BATCH_CI_STEPS):
-    """(name, CI step text) of `names` in checks.yml's checks job, in file order, read by the shared parser."""
+    """(name, CI step text) of `names` in checks.yml's lint jobs (merge.lintJobs of .github/stamp.json), read by the shared parser.
+    A step keeps its name when a split moves it to another lint job, so the read names no job."""
+    with open(os.path.join(tl.REPO, ".github", "stamp.json"), encoding="utf-8") as f:
+        jobs = json.load(f)["merge"]["lintJobs"]
     with open(tl.CHECKS_YML, encoding="utf-8") as f:
-        block = job_block(f.read(), "checks")
-    return [(step_key(st, "name"), st) for st in step_blocks(block) if step_key(st, "name") in names]
+        text = f.read()
+    return [(step_key(st, "name"), st) for job in jobs for st in step_blocks(job_block(text, job) or "") if step_key(st, "name") in names]
 
 
 def workflow_text(found):
@@ -248,7 +251,7 @@ class BatchLintFlags(tm.Env):
     def test_lane_lint_runs_each_batch_check_once_with_the_argv_checks_yml_gives(self):
         head = self.push_batch(BATCH)
         self.assertEqual(sorted(name for name, _ in self.found), sorted(BATCH_CI_STEPS),
-                         "checks.yml's checks job does not hold exactly the four CI steps this suite lints")
+                         "checks.yml's lint jobs do not hold exactly the four CI steps this suite lints")
         out = io.StringIO()
         rc = self.lane_lint(BATCH, out)
         text = out.getvalue()

@@ -1,1 +1,0 @@
-- opened-pr-budget-no-case: No case shows that two or more opened pull requests share one read deadline in reread_check; the budget case covers one call (#4837 review, F7). Seen: 2026-12-19 x1

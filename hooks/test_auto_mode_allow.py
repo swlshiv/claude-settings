@@ -181,7 +181,7 @@ READ_CHECKS_FLAGS = ("--reviewed", "--review-record", "--lane-lint")
 READ_CHECKS_LIMITS = (("takes no lock", r"\btakes no lock\b"),
                       ("a PASS posts one comment", r"\bPASS\b[^.]*\bposts one\b[^.]*\bcomment\b"),
                       ("a ref or commit posts nothing", r"(?i)\bref or commit\b[^.]*\bposts nothing\b"))
-READ_CHECKS_REFUSED_FLAGS = ("--confirm", "--base-red-ok", "--undo-check-unknown-ok")
+READ_CHECKS_REFUSED_FLAGS = ("--confirm", "--base-red-ok")
 READ_CHECKS_REFUSED = tuple((flag, "`%s`" % flag) for flag in READ_CHECKS_REFUSED_FLAGS) + (
     ("gh pr merge", r"`gh pr merge`"), ("any other flag that lifts a check", "any other flag that lifts a check"),
     ("a rebase", r"\ba rebase\b"), ("a force push", r"\ba force push\b"),

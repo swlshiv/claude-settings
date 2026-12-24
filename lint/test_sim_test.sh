@@ -807,7 +807,7 @@ copy_tool() {
   rm -rf "$1"
   /bin/mkdir -p "$1/bin"
   cp "$script" "$1/bin/sim-test"; cp "$sim_lease" "$1/bin/sim-lease"
-  cp -R "$root/hooks" "$1/hooks"; rm -f "$1/hooks/sim_boot_record.py"
+  python3 -I -c 'import shutil, sys; shutil.copytree(sys.argv[1], sys.argv[2], ignore=shutil.ignore_patterns("__pycache__"))' "$root/hooks" "$1/hooks"; rm -f "$1/hooks/sim_boot_record.py"
   if [ -f "$(dirname "$script")/sim-noise-services" ]; then cp "$(dirname "$script")/sim-noise-services" "$1/bin/"; fi
   chmod +x "$1/bin/sim-test" "$1/bin/sim-lease"
 }

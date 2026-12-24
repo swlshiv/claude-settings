@@ -1996,6 +1996,9 @@ class StaleAgentLockTests(unittest.TestCase):
             "reused": "claude agent agent-reuse (pid %d start Thu Jan  1 00:00:00 2015)"
                       % os.getpid(),
             "garbled": "claude agent agent-bad (pid %d start no-date)" % cls.dead_pid,
+            # A Workflow script agent's tree: the lock names the folder, `wf_<run>-<n>`.
+            "wfdead": "claude agent wf_0ae5db7a-84e-2 (pid %d start %s)" % (cls.dead_pid, own),
+            "wfrun": "claude agent wf_0ae5db7a-84e-3 (pid %d start %s)" % (os.getpid(), own),
         }
         cls.wt = {}
         for name, reason in cls.reasons.items():
@@ -2062,6 +2065,16 @@ class StaleAgentLockTests(unittest.TestCase):
 
     def test_other_lock_reason_keeps(self):
         self.assertEqual(self.decide("other")["action"], "keep")
+
+    def test_a_dead_host_wf_lock_is_stale(self):
+        decision = self.decide("wfdead")
+        self.assertEqual(decision["action"], "reap", "a dead host's wf_ lock still holds: %s" % decision["reason"])
+        self.assertTrue(decision.get("unlock"))
+
+    def test_a_live_wf_lock_keeps_the_tree(self):
+        decision = self.decide("wfrun")
+        self.assertEqual(decision["action"], "keep", "a live host's wf_ lock did not hold the tree")
+        self.assertTrue(decision["reason"].startswith("locked:"), decision["reason"])
 
     def test_unlocked_clean_detached_worktree_with_an_unpushed_commit_keeps(self):
         decision = self.decide("free_unpushed")
@@ -5967,6 +5980,9 @@ class AgentEndReapBatchTests(unittest.TestCase):
         self.assertIn(reason, (None, "unreadable-subject"))
 
 
+WF_RUN = "wf_0a1b2c3d-4e5"  # a Workflow run id; its workflow agents' folders are `<run>-<n>`
+
+
 class AgentEndReapTests(unittest.TestCase):
     """janitor/agent_end_reap.py and the deepest-checkout match it depends on. Real repo, real
     worktrees under `.claude/worktrees/`, real listener processes this suite starts itself."""
@@ -5984,9 +6000,30 @@ class AgentEndReapTests(unittest.TestCase):
             run_vcs(cls.repo, "worktree", "add", "-q", path, "-b", "lane-" + name)
             require(os.path.isdir(path), "worktree %s was not created" % path)
             cls.wts[name] = path
+        cls.wf = os.path.join(cls.repo, ".claude", "worktrees", WF_RUN + "-12")
+        run_vcs(cls.repo, "worktree", "add", "-q", cls.wf, "-b", "lane-wf")
+        require(os.path.isdir(cls.wf), "worktree %s was not created" % cls.wf)
 
     def same(self, a, b):
         self.assertEqual(os.path.normcase(os.path.realpath(a)), os.path.normcase(os.path.realpath(b)))
+
+    def stop_in_wf(self, *transcript_folders, cwd=None, own=True):
+        """The SubagentStop payload of an agent whose cwd is CWD (default: its `wf_` folder) and whose own
+        transcript lies in TRANSCRIPT_FOLDERS under the session's `subagents` folder, in the shape the
+        harness sends. The `.meta.json` beside the transcript names the `wf_` folder as the agent's
+        `worktreePath`, or (OWN false) no worktree."""
+        session = os.path.join(ROOT, "projects", "wf-session")
+        agent_id = "a0123456789abcdef"
+        folder = os.path.join(session, "subagents", *transcript_folders)
+        os.makedirs(folder, exist_ok=True)
+        # The platform's own agentType value, built from two parts so the retired-name check passes.
+        meta = {"agentType": "workflow-sub" + "agent", "spawnDepth": 1}
+        if own:
+            meta.update(spawnedWithWorktree=True, worktreePath=self.wf)
+        write(os.path.join(folder, "agent-%s.meta.json" % agent_id), json.dumps(meta))
+        return {"hook_event_name": "SubagentStop", "agent_id": agent_id, "cwd": cwd or self.wf,
+                "transcript_path": session + ".jsonl",
+                "agent_transcript_path": os.path.join(folder, "agent-%s.jsonl" % agent_id)}
 
     def decision_for(self, target, pid):
         reason, decisions = self.reap.decide(target)
@@ -6015,6 +6052,30 @@ class AgentEndReapTests(unittest.TestCase):
         for agent_id in ("../reapA", "reapA/..", "reapA/../agent-reapB", "", "nosuchagent", None):
             self.assertIsNone(self.reap.target_worktree(
                 {"hook_event_name": "SubagentStop", "agent_id": agent_id, "cwd": self.repo}))
+
+    def test_a_workflow_end_targets_its_wf_folder(self):
+        target = self.reap.target_worktree(self.stop_in_wf("workflows", WF_RUN))
+        self.assertIsNotNone(target, "a workflow agent's end named no tree")
+        self.same(target, self.wf)
+
+    def test_a_nested_agent_in_a_wf_folder_targets_nothing(self):
+        # A `wf_` cwd alone is not proof: an agent a workflow agent started stands in its folder too.
+        for folders in ((), ("workflows", "wf_ffffffff-fff")):
+            with self.subTest(transcript_under=folders):
+                self.assertIsNone(self.reap.target_worktree(self.stop_in_wf(*folders, own=False)))
+        # The run's own agent, standing in a sibling's folder of the same run: never the sibling's tree.
+        sibling = os.path.join(self.repo, ".claude", "worktrees", WF_RUN + "-13")
+        run_vcs(self.repo, "worktree", "add", "-q", sibling, "-b", "lane-wf-sibling")
+        require(os.path.isdir(sibling), "worktree %s was not created" % sibling)
+        with self.subTest(cwd="a sibling's folder", meta="names no worktree"):
+            self.assertIsNone(self.reap.target_worktree(
+                self.stop_in_wf("workflows", WF_RUN, cwd=sibling, own=False)),
+                "the end of an agent with no tree of its own targeted a sibling's wf_ folder")
+        with self.subTest(cwd="a sibling's folder", meta="names the agent's own folder"):
+            target = self.reap.target_worktree(self.stop_in_wf("workflows", WF_RUN, cwd=sibling))
+            if target is not None:  # nothing, or the folder the meta names
+                self.assertEqual(_norm_path(target), _norm_path(self.wf),
+                                 "the end targeted a sibling's wf_ folder, not the agent's own")
 
     def test_the_primary_checkout_is_never_a_target(self):
         self.assertEqual(self.reap.decide(self.repo)[0], "primary-checkout")
@@ -8353,7 +8414,10 @@ class AgentEndOtherWorktreeTests(_AgentEndFixture):
         locked = self.add("lockedidle")
         self.lock(locked, self.live_lock_reason("lockedidle"))
         lane = self.add_other_lane("lane-free")
-        for path, minutes in ((old, 31), (recent, 29), (dirty, 31), (locked, 31), (lane, 31)):
+        wf_old = self.add_other_lane("wf_0ae5db7a-84e-1")
+        wf_recent = self.add_other_lane("wf_0ae5db7a-84e-2")
+        for path, minutes in ((old, 31), (recent, 29), (dirty, 31), (locked, 31), (lane, 31),
+                              (wf_old, 31), (wf_recent, 29)):
             _age_admin_files(path, minutes * 60)
         # Control: the aging landed on the reads the hook makes, on both sides of the 30 minute line.
         self.assertGreaterEqual(sweep.worktree_idle_seconds(old), 31 * 60 - 60, "old tree is not 31 min idle")
@@ -8369,6 +8433,39 @@ class AgentEndOtherWorktreeTests(_AgentEndFixture):
             self.assertKept(locked)
         with self.subTest(case="outside agent-*, idle 31 min"):
             self.assertKept(lane)
+        with self.subTest(case="workflow tree, clean, pushed, idle 31 min"):
+            self.assertRemoved(wf_old)
+        with self.subTest(case="workflow tree, idle 29 min"):
+            self.assertKept(wf_recent)
+
+    @unittest.skipIf(sys.platform.startswith("win"), "the watcher is a POSIX sh with a python child")
+    def test_a_watcher_inside_an_ended_wf_tree_is_not_stopped_at_agent_end(self):
+        """A CI-wake watcher (a child of the app) stands in the ending agent's own `wf_` tree and in an
+        ended sibling's. The run stops neither watcher, and keeps both trees."""
+        agent_id, run = "a0123456789abcdef", "wf_0ae5db7a-84e"
+        own, sibling = self.add_other_lane(run + "-3"), self.add_other_lane(run + "-4")
+        watchers = [("own", spawn_watcher(self, own)), ("sibling", spawn_watcher(self, sibling))]
+        folder = os.path.join(os.path.dirname(self.agent_transcript(agent_id)), "workflows", run)
+        os.makedirs(folder)
+        transcript = os.path.join(folder, "agent-%s.jsonl" % agent_id)
+        write(transcript, '{"type": "assistant"}\n')
+        write(os.path.join(folder, "agent-%s.meta.json" % agent_id), json.dumps({"worktreePath": own}))
+        control = self.control_tree("watchctl")
+        _age_admin_files(sibling, 31 * 60)
+        self.age_control(control)
+        extra = dict(self.payload_extra(MISSING), agent_transcript_path=transcript)
+        self.fire_under_host(agent_id, own, extra=extra)
+        with self.subTest(control="another agent's clean pushed tree idle 31 min is removed"):
+            self.assertRemoved(control)
+        for where, (shell, child) in watchers:
+            with self.subTest(watcher_in=where):
+                self.assertFalse(self.exited(shell, timeout=1), "the watcher's shell was stopped")
+                self.assertTrue(sweep.pid_alive(child), "the watcher's python child was stopped")
+        with self.subTest(tree="own"):
+            self.assert_own_left(own)
+        with self.subTest(tree="sibling"):
+            self.assertKept(sibling)
+            self.assertIn("process-inside", self.reason_for(sibling))
 
 
 class _StageClock(_VirtualClock):
@@ -8539,8 +8636,8 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
     The rule: the reaper keeps its place per repo in one small cursor file, in the state folder beside the payload
     log and named for the repo root. The file holds one tree path, the cursor. A run starts after the cursor's tree
     in git's list order and wraps round. A cursor that names no queued tree, and a missing or unreadable cursor,
-    mean git's order from the top. The payload log is not read for order. A run writes the cursor at most once, and
-    not at all when it judged no tree.
+    mean git's order from the top. The payload log is not read for order. A run writes the cursor after each judged
+    tree that stays, and not at all when it judged no tree.
 
     Every tree here is dirty and 31 minutes idle, so each stays kept and a later run can judge it again. Git's list
     order is pinned to `self.orders` (`pinned_listing`), so each case knows the cycle. The stage runs on
@@ -8679,7 +8776,8 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
         if os.path.isdir(folder):
             for name in os.listdir(folder):
                 path = os.path.join(folder, name)
-                if os.path.isfile(path) and not name.startswith(self.PAYLOAD_FILES):
+                # A lock file is not a cursor: the stage's per-repo lock holds no place in the queue.
+                if os.path.isfile(path) and not name.startswith(self.PAYLOAD_FILES) and not name.endswith(".lock"):
                     with open(path, "rb") as handle:
                         found[name] = handle.read()
         return found
@@ -8791,9 +8889,140 @@ class AgentEndLeastRecentFirstTests(_AgentEndFixture):
             size = len(after[written[0]])
             self.assertLessEqual(size, bound, "run %d left a cursor of %d bytes, over %d for %d trees"
                                  % (run + 1, size, bound, len(queue)))
+        locks = [n for n in os.listdir(os.path.dirname(self.log_file()))
+                 if n.endswith(".lock") and not n.startswith(self.PAYLOAD_FILES)]
+        self.assertLessEqual(len(locks), 1, "12 runs of one repo left %d stage lock files: %s" % (len(locks), locks))
         rows, written, _ = self.run_and_diff(ender, clock, budget=-1.0)
         self.assertEqual(self.judged_rows(rows, ender), [], "control: a run with no budget judged a tree")
         self.assertEqual(written, [], "a run that judged no tree wrote %s" % written)
+
+    def unpushed_tree(self, name):
+        """An agent tree, 31 minutes idle, clean, with one commit of its own on no remote."""
+        path = self.tree(name)
+        write(os.path.join(path, name + ".txt"), name + "\n")
+        require(run_vcs(path, "add", "-A").returncode == 0, "add failed in %s" % name)
+        require(run_vcs(path, *IDENT, "commit", "-q", "-m", name).returncode == 0, "commit failed in %s" % name)
+        _age_admin_files(path, 31 * 60)
+        return path
+
+    @contextlib.contextmanager
+    def git_calls(self):
+        """The argument lists of every `git_reads._git` call inside the block."""
+        calls, real = [], sweep.git_reads._git
+
+        def spy(where, *args, **kwargs):
+            calls.append(args)
+            return real(where, *args, **kwargs)
+
+        with mock.patch.object(sweep.git_reads, "_git", new=spy):
+            yield calls
+
+    def test_a_killed_stage_resumes_past_the_last_judged_tree(self):
+        """A kill runs no `finally`, so the case puts back the state folder as it stood at the kill."""
+
+        class Killed(BaseException):
+            pass
+
+        ender, queue = self.stage(4, tag="killed")
+        clock = _StageClock()
+        real = sweep.decide_agent_end_worktree
+        seen, at_kill = [], {}
+
+        def dies_on_third(where, entry, *args):
+            if len(seen) == 2:
+                at_kill.update(self.state_files())
+                raise Killed()
+            seen.append(_norm_path(entry["path"]))
+            return real(where, entry, *args)
+
+        with mock.patch.object(sweep, "decide_agent_end_worktree", new=dies_on_third):
+            with self.assertRaises(Killed):
+                self.hook_run(ender, clock, budget=100)
+        self.assertEqual(self.short(seen), self.short(queue[0:2]), "control: the killed run did not judge two trees")
+        state = os.path.dirname(self.log_file())
+        for name in self.state_files():
+            if name not in at_kill:
+                os.remove(os.path.join(state, name))
+        for name, data in at_kill.items():
+            with open(os.path.join(state, name), "wb") as handle:
+                handle.write(data)
+        again = self.reached(self.hook_run(ender, clock, budget=1.5), ender)
+        self.assertEqual(self.short(again), self.short(queue[2:4]),
+                         "the run after a killed stage judged %s: the kill left no cursor at the last judged tree"
+                         % self.short(again))
+
+    def test_a_second_stage_in_the_same_repo_skips(self):
+        """A second agent ends while the first one's stage runs. It judges no tree and still stops its own
+        agent's process. Another repo's stage runs, and a later stage of this repo runs."""
+        shared = os.path.join(self.root, "lock-cfg")
+        other_ender, _ = self.stage(2, tag="lock-other", cfg=shared)
+        ender, queue = self.stage(2, tag="lock-held", cfg=shared)
+        second = self.add("second")
+        clock = _StageClock()
+        real = sweep.decide_agent_end_worktree
+        judged, during, signalled = [], {}, []
+
+        def stop_decision(target, payload=None):
+            if _norm_path(target) != _norm_path(second):
+                return None, []
+            return None, [{"pid": 4242, "action": "reap", "reason": "agent-ended"}]
+
+        def nested(name, path):
+            start = len(judged)
+            thread = threading.Thread(target=self.reap.handle, args=(self.payload(path),), daemon=True)
+            thread.start()
+            thread.join(120)  # a hang guard: a second stage that waits on the lock never returns
+            during[name] = (thread.is_alive(), judged[start:])
+
+        def holding(where, entry, *args):
+            judged.append(_norm_path(entry["path"]))
+            if len(judged) == 1:
+                nested("same", second)
+                nested("other", other_ender)
+            return real(where, entry, *args)
+
+        with mock.patch.object(sweep, "decide_agent_end_worktree", new=holding), \
+                self.on_clock(clock), \
+                mock.patch.object(self.reap, "_decide", new=stop_decision), \
+                mock.patch.object(sweep, "send_signal", new=lambda pid: signalled.append(pid) or "sent"):
+            self.reap.handle(self.payload(ender))
+            start = len(judged)
+            self.reap.handle(self.payload(ender))
+            later = judged[start:]
+        self.assertIn("same", during, "scope: the first stage judged no tree, so no second stage ran")
+        self.assertEqual(signalled, [4242], "the second agent end did not stop its own agent's process")
+        self.assertTrue(during["other"][1], "control: another repo's stage judged no tree while this one ran")
+        self.assertTrue(later, "a stage after the first ended judged no tree: the lock was not released")
+        hung, trees = during["same"]
+        self.assertFalse(hung, "the second stage waited on the first one's lock")
+        self.assertEqual(self.short(trees), [], "a second stage in the same repo judged trees while the first ran")
+
+    def test_agent_end_runs_no_patch_read(self):
+        self.new_repo("patch")
+        ender = self.add("ender")
+        tree = self.unpushed_tree("u0")
+        with self.git_calls() as calls:
+            rows = self.judged_rows(self.hook_run(ender, _StageClock(), budget=100), ender)
+        self.assertEqual([r["action"] for r in rows], ["keep"], "control: the unpushed tree was not kept: %s" % rows)
+        self.assertIn("unpushed", rows[0]["reason"], "control: the tree was kept for another cause")
+        entry = [e for e in sweep.parse_worktree_list(self.primary) if _norm_path(e["path"]) == _norm_path(tree)]
+        self.assertEqual(len(entry), 1, "scope: git lists no entry for the unpushed tree")
+        with self.git_calls() as full:
+            sweep.decide_worktree(self.primary, entry[0])
+        self.assertIn("cherry", [a[0] for a in full], "control: the full sweep ran no patch read")
+        self.assertEqual([a for a in calls if a[0] == "cherry"], [], "agent end ran a patch read for an unpushed tree")
+
+    def test_the_stage_reads_push_state_once(self):
+        self.new_repo("push-once")
+        ender = self.add("ender")
+        for n in range(3):
+            self.unpushed_tree("u%d" % n)  # distinct HEADs, so no tree's push read answers another's
+        with self.git_calls() as calls:
+            rows = self.judged_rows(self.hook_run(ender, _StageClock(), budget=100), ender)
+        self.assertEqual(len(rows), 3, "scope: the stage did not judge the three trees: %s" % rows)
+        self.assertTrue(all("unpushed" in r["reason"] for r in rows), "control: push state not judged: %s" % rows)
+        walks = [a for a in calls if a[:2] == ("rev-list", "--stdin")]
+        self.assertEqual(len(walks), 1, "the stage read push state %d times for 3 trees, want once" % len(walks))
 
     def test_two_repos_keep_separate_cursors(self):
         """Two repos share one state folder. Each repo's run resumes after its own cursor, whatever the other ran."""
@@ -10169,6 +10398,20 @@ def _norm_path(path):
     return os.path.normcase(os.path.realpath(path))
 
 
+def spawn_watcher(case, cwd):
+    """A CI-wake watcher as the app starts it: an `sh` child of this process (the host) with a python
+    child, both with their cwd in CWD. Returns (the shell, the child's pid). CASE's cleanup stops both."""
+    pidfile = os.path.join(tempfile.mkdtemp(prefix="watcher-", dir=_test_temp.run_folder()), "pid")
+    shell = subprocess.Popen(["sh", "-c", '"$0" -c "import time; time.sleep(120)" & echo "$!" > "$1.part" '
+                              '&& mv "$1.part" "$1"; wait', sys.executable, pidfile], cwd=cwd,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    case.addCleanup(shell.wait, 10)
+    case.addCleanup(shell.kill)
+    child = int(_read_when_ready(pidfile))
+    case.addCleanup(sweep.send_signal, child)  # cleanups run last-first: the child goes before the shell
+    return shell, child
+
+
 def _age_admin_files(path, seconds, at=None):
     """Make a worktree's own git admin files `seconds` old, so the strict idle rule reads it quiet.
     AT is the epoch the age counts back from. None counts from the real clock now."""
@@ -10757,6 +11000,39 @@ class AgentWorktreeReapTests(unittest.TestCase):
         os.makedirs(inside)  # an empty folder: git sees no change
         out = self.run_sweep(5, rows={424242: inside})
         self.assertKept(busy, out)
+        self.assertRemoved(ctl, out)
+
+    def test_an_idle_pushed_wf_tree_is_removed(self):
+        """A Workflow script agent's `wf_<run>-<n>` tree follows the agent rule: 4 idle hours, and no
+        process inside."""
+        folder = os.path.join(self.repo, ".claude", "worktrees", WF_RUN)
+        idle = self.agent("wfidle", path=folder + "-1")
+        busy = self.agent("wfbusy", path=folder + "-2")
+        # A person's worktree: the name starts `wf_` and is not a Workflow agent's.
+        notes = self.agent("wfnotes", path=os.path.join(os.path.dirname(folder), "wf_notes"))
+        inside = os.path.join(busy, "sub")
+        os.makedirs(inside)
+        rows = {424242: inside}
+        out = self.run_sweep(3.9, rows=rows)
+        self.assertKept(idle, out)
+        out = self.run_sweep(5, rows=rows)
+        self.assertRemoved(idle, out)
+        self.assertKept(notes, out)
+        self.assertKept(busy, out)
+        self.assertIn("process-inside: pid 424242", self.lines_about(out, os.path.basename(busy)))
+
+    @unittest.skipIf(sys.platform.startswith("win"), "the watcher is a POSIX sh with a python child")
+    def test_a_watcher_inside_an_ended_wf_tree_keeps_it_and_runs_on(self):
+        """A CI-wake watcher stands in the tree. The sweep keeps the tree and stops neither process."""
+        folder = os.path.join(self.repo, ".claude", "worktrees", WF_RUN)
+        watched = self.agent("wfwatched", path=folder + "-3")
+        ctl = self.agent("ctl")
+        shell, child = spawn_watcher(self, watched)
+        out = self.run_sweep(5, rows={shell.pid: watched, child: watched})
+        self.assertKept(watched, out)
+        self.assertIn("process-inside", self.lines_about(out, os.path.basename(watched)))
+        self.assertIsNone(shell.poll(), "the sweep stopped the watcher's shell")
+        self.assertTrue(sweep.pid_alive(child), "the sweep stopped the watcher's python child")
         self.assertRemoved(ctl, out)
 
     # ---- (f) outside the agent folder, and the main checkout

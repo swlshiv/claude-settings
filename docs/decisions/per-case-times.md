@@ -26,7 +26,7 @@ A suite total hides a slow case, and so does a slowest-25 list. A case that shou
 - Two copies of the home on `PYTHONPATH` do not recurse.
 - Guard runner (`hooks/test_guard.py`): one row per case and per log check. `suite` is `hooks/test_guard.py`, `group` is the case's family, and a log check's `case` starts with `log: `. `fixture_s` is the time of lazy fixture blocks, taken out of `s`.
 - Children: an armed process drops `CASE_TIMES` when `unittest.result` loads, so a child it starts after that writes no rows. Mutation runs drop it too, since their runner imports no unittest (`hooks/mutate_shared.py`, `run_suite_file`).
-- CI steps: the `checks` job of `.github/workflows/checks.yml` runs `lint/test_case_times.py` and `lint/test_case_times_report.py`, as the steps "Case timing helper suite" and "Case timing report suite". Their runs read no timing: no CI job sets `CASE_TIMES=1` yet.
+- CI steps: job `checks-9` of `.github/workflows/checks.yml` runs `lint/test_case_times.py` and `lint/test_case_times_report.py`, as the steps "Case timing helper suite" and "Case timing report suite". Their runs read no timing: no CI job sets `CASE_TIMES=1` yet.
 - Reader: `lint/case_times_report.py [--dir FOLDER]`, default `RUNNER_TEMP/case-times`. It prints `read: <path>` for each job file it reads, and `missing: <job>` for each job named in env `CASE_TIMES_JOBS` with no file. It merges every job file and groups rows by suite and group. Skipped rows stay out of every group. A case's time is `s` plus `fixture_s`. A case is flagged at 10 times its group's median of that time, and at least 1.0 s, in groups of 5 or more. A missing, empty or bad folder prints `unknown`. It exits 0 after any read and gates nothing.
 - Known false flag: a module-level fixture that a unittest file builds lazily in its first case lands on that case, which can be flagged.
 
@@ -38,7 +38,7 @@ Cost (rule `outcomes-mechanize-rules`): the recording runs only in armed Python 
 - Files written: one per armed job. Each armed process that has rows appends to it once, at exit.
 - How often: only in an armed run. An unarmed Python start with `testing/case_times` on `PYTHONPATH` runs one import, then `_chain` in `testing/case_times/sitecustomize.py`. That walks `sys.path`: one `isfile` check (a stat) per entry, and `_is_home` on each hit. It writes no file.
 - Unarmed guard runner: `run_cases` in `hooks/test_guard.py` reads the clock twice per case and twice per log check, and calls `_record_case`. That call returns at once when unarmed. `_timed` adds to `_FIXTURE_S` on every lazy fixture block, armed or not.
-- CI time: the two CI steps run one after the other in the `checks` job, on every run that is not records-only. Measured once, on this Mac: 10.2 s for the helper suite and 4.4 s for the report suite. CI time unmeasured.
+- CI time: the two CI steps run one after the other in job `checks-9`, on every run that is not records-only. Measured once, on this Mac: 10.2 s for the helper suite and 4.4 s for the report suite. CI time unmeasured.
 - Reader: on demand. It writes no file.
 - Not pinned by a test: the unarmed clock reads, the `_chain` stat walk, and the CI step time.
 

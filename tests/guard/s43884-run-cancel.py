@@ -46,6 +46,7 @@ RUNC_DEFAULT = os.path.join(RUNC_DIR, "gh-default-branch")    # a job in progres
 RUNC_OLD = os.path.join(RUNC_DIR, "gh-step-old")              # the same job on a feature branch: the allowed control
 RUNC_BROKEN = os.path.join(RUNC_DIR, "gh-broken")             # the jobs read answers text that is not JSON
 RUNC_GAP = os.path.join(RUNC_DIR, "gh-unguarded-gap")         # a long step in progress, its last step ended 2 h before: the Unguarded gap
+RUNC_SLOW = os.path.join(os.path.dirname(RUNC_GAP), "gh-slow")  # the moving run of RUNC_FLIGHT, answered after 12 s
 RUNC_OWNER_Q = "rests on owner question 95"
 RUNC_JOBS = "actions/runs/%d/jobs" % RUNC_RUN
 RUNC_REPO_JOBS = "repos/y/x/" + RUNC_JOBS                     # the route a cancel of y/x's run reads: the named repo, not the folder's
@@ -135,9 +136,10 @@ def _build_run_cancel():
     make_fake_gh(RUNC_OLD, "main", jobs=_runc_running("feat-duo"), count_file=RUNC_COUNT)
     make_fake_gh(RUNC_BROKEN, "main", broken=True, count_file=RUNC_COUNT)
     make_fake_gh(RUNC_GAP, "main", jobs=_runc_gap(), count_file=RUNC_COUNT)
+    make_fake_gh(RUNC_SLOW, "main", jobs=_runc_flight(), delay_s=12)
 
 
-lazy_fixture([RUNC_FLIGHT, RUNC_DONE, RUNC_DEFAULT, RUNC_OLD, RUNC_BROKEN, RUNC_GAP], _build_run_cancel)
+lazy_fixture([RUNC_FLIGHT, RUNC_DONE, RUNC_DEFAULT, RUNC_OLD, RUNC_BROKEN, RUNC_GAP, RUNC_SLOW], _build_run_cancel)
 
 
 def runc_bash(name, command, expected, fake, cwd=RPR_NOSEL, **kw):
@@ -173,6 +175,9 @@ def _runc_refused():
 
 
 _runc_refused()
+# No total: the jobs read says nothing for 12 s, far under the silence window, so it is read to the end and the cancel is judged.
+runc_bash("run-cancel: a jobs read that answers after 12 s is read to the end, and the cancel of a moving run is refused",
+          RUNC_BASH[0][0], "deny", RUNC_SLOW)
 
 
 # ALLOWED. The controls: each passes on the old code too. The in-progress run is the control beside the refusals (same job, its

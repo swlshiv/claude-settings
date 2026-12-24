@@ -1056,12 +1056,27 @@ def run_session_end(payload):
     return 0
 
 
+def _record_age(path):
+    """Sort key of one transcript copy: it opens, its last record's `timestamp`, its file time. Cost: read from the end
+    only as far as the first record that has a `timestamp`."""
+    mtime = os.path.getmtime(path)
+    try:
+        times = (r.get("timestamp") for r in _lint_transcript().tail_records(path, None))
+        return True, next((t for t in times if isinstance(t, str)), ""), mtime
+    except OSError:
+        return False, "", mtime
+
+
 def find_transcript(session_id):
-    """The newest <config dir>/projects/<project>/<session_id>.jsonl, or "" when none exists."""
+    """The <config dir>/projects/<project>/<session_id>.jsonl with the latest record, or "" when none exists. The file
+    written last can be a stale copy: Claude Code appends records with no `timestamp` to an old one."""
     root = os.path.join(config_dir(), "projects")
     try:
         found = [os.path.join(root, d, "%s.jsonl" % session_id) for d in os.listdir(root)]
-        return _newest([p for p in found if os.path.isfile(p)]) or ""
+        found = [p for p in found if os.path.isfile(p)]
+        if len(found) > 1:
+            return max(found, key=_record_age)
+        return found[0] if found else ""
     except OSError:
         return ""
 
@@ -1155,8 +1170,8 @@ def audit_brief(session_id, transcript):
 
 def run_audit_brief(payload, argv):
     """--audit-brief: print the audit brief. The session comes from the payload on stdin, else from the handoff path
-    after --handoff (its file name is <session_id>.md); the transcript path from the payload, else the newest
-    projects file of that session."""
+    after --handoff (its file name is <session_id>.md); the transcript path from the payload, else find_transcript's
+    pick for that session."""
     session_id = payload.get("session_id") if isinstance(payload.get("session_id"), str) else ""
     if not session_id and "--handoff" in argv[:-1]:
         session_id = os.path.splitext(os.path.basename(argv[argv.index("--handoff") + 1]))[0]
@@ -1245,17 +1260,12 @@ _PARENT_FLAG_RX = re.compile(r"(?:^|\s)(--resume|-r|--session-id)[ =]([A-Za-z0-9
 
 def _ps(column, pid):
     """One `ps` column of one process, or "" when `ps` cannot run or has no such process."""
-    import subprocess
     try:
-        import _nowindow  # the one home of a no-window child start
+        import _nowindow  # the one home of a no-window child start, and of the bounded ps read
     except ImportError:  # a hook never dies for a missing helper
-        _nowindow = subprocess
-    try:
-        return _nowindow.run(["ps", "-ww", "-o", "%s=" % column, "-p", str(pid)], stdin=subprocess.DEVNULL,
-                             capture_output=True, text=True, errors="replace",
-                             timeout=GOAL_READ_TIMEOUT).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
         return ""
+    out = _nowindow.run_text(["ps", "-ww", "-o", "%s=" % column, "-p", str(pid)])
+    return "" if out.startswith(_nowindow.PS_DOWN) else out.strip()
 
 
 def fork_parent(session_id):
@@ -2049,16 +2059,13 @@ def owner_waits_gap(payload):
 # At a Stop with no running background command or agent, a line names the earliest PR the handoff's
 # `## Goal` cites that is still open and has no lint running. Reminder only: it never blocks and
 # never raises, and a read that cannot run says nothing. The PR state is one REST read through
-# ci_wake.gh_json (5 s bound), cached in the nudge state file for GOAL_PR_TTL seconds; a closed or
+# ci_wake.gh_json (stopped on the hook's silence window, with no total time: decision hang-stop), cached in the nudge state file for GOAL_PR_TTL seconds; a closed or
 # merged PR is final and stays cached. A running lint is a `--lane-lint <target>` process in the local
-# process table (one `ps`), so a lint in another machine's session is not seen. The whole reminder
-# shares one GOAL_BUDGET, far under the app's own limit for a command hook (600 s, `hooks/limits.json` row `command-hook-timeout`; we set none), so a slow read never costs the checkpoint
-# and owner-wait blocks or the cache write: run_nudge computes those first, and the walk goes silent
-# once the budget is spent.
+# process table (one `ps`), so a lint in another machine's session is not seen. The walk goes silent
+# at the first read that cannot run. run_nudge computes the checkpoint and owner-wait blocks and writes
+# the state first.
 GOAL_PR_TTL = 300  # seconds an OPEN, NOTPR or UNKNOWN read is reused
 GOAL_PR_MAX = 10  # most cited PRs read in one Stop
-GOAL_READ_TIMEOUT = 5  # seconds for one gh read or the ps
-GOAL_BUDGET = 10  # seconds for every read of the reminder together
 _GOAL_CITE = re.compile(r"(?<![\w&#])#(\d{1,6})\b")
 _LINT_TARGET = re.compile(r"--lane-lint(?:=|\s+)(?!-)(\S+)")
 
@@ -2104,11 +2111,12 @@ def goal_cites(text):
     return seen
 
 
-def _goal_pr_state(number, cwd, cache, now, deadline=None, repo=None):
+def _goal_pr_state(number, cwd, cache, now, repo=None, hung=None):
     """OPEN, CLOSED, MERGED, NOTPR (no pull request has the number, such as an issue) or None (unknown)
-    for `number`, read from `cache` (the nudge state's "goal_prs") or by one bounded REST read. Sets the
+    for `number`, read from `cache` (the nudge state's "goal_prs") or by one REST read. Sets the
     cache entry, with the head ref and sha of an open PR. A failed read is cached as UNKNOWN for the TTL,
-    so a dead network costs one bounded read per TTL. None, and no read, once `deadline` (monotonic) is spent.
+    so a dead network costs one silence window per TTL. A read the hang stop ended sets `hung` (a
+    threading.Event) when one is given.
     `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the checkout's remote."""
     entry = cache.get(str(number))
     if isinstance(entry, dict):
@@ -2117,43 +2125,35 @@ def _goal_pr_state(number, cwd, cache, now, deadline=None, repo=None):
             return state
         if state in ("OPEN", "UNKNOWN", "NOTPR") and isinstance(at, (int, float)) and 0 <= now - at < GOAL_PR_TTL:
             return None if state == "UNKNOWN" else state
-    timeout = GOAL_READ_TIMEOUT if deadline is None else _goal_left(deadline)
-    if timeout <= 0:
-        return None
     import ci_wake  # the one home of the PR read
+    import git_reads  # the one home of the hook's silence window
     head = {}
     try:
         raw = ci_wake.gh_json(["api", "repos/%s/pulls/%d" % (repo or "{owner}/{repo}", number)], cwd, gone="http 404",
-                              timeout=timeout)
+                              hang=git_reads.silence_window())
         state = ci_wake.pr_state(raw)   # a closed or merged PR needs no head fields
         if state == "OPEN":
             pr = ci_wake.pr_fields(raw)
             head = {"ref": pr["headRefName"], "sha": pr["headRefOid"]}
     except ci_wake.NoPR:
         state = "NOTPR"
-    except Exception:
+    except Exception as e:
         state = "UNKNOWN"
+        if hung is not None and isinstance(e, ci_wake.Hung):
+            hung.set()
     cache[str(number)] = dict(head, state=state, at=now)
     return None if state == "UNKNOWN" else state
 
 
-def _lint_targets(deadline=None):
+def _lint_targets():
     """What each `--lane-lint <target>` process on this machine names: a set of PR numbers (a target of 1 to
-    6 digits) and a set of other targets (a ref or a sha). One `ps`; raises when ps cannot run or no time is left."""
-    import subprocess
-    try:
-        import _nowindow  # the one home of a no-window child start
-    except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
-        _nowindow = subprocess
-    timeout = GOAL_READ_TIMEOUT if deadline is None else _goal_left(deadline)
-    if timeout <= 0:
-        raise OSError("no time left for ps")
-    out = _nowindow.run(["ps", "-axo", "args="], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                         timeout=timeout)
-    if out.returncode != 0:
+    6 digits) and a set of other targets (a ref or a sha). One `ps`; raises when ps cannot run."""
+    import _nowindow  # the one home of a no-window child start, and of the bounded ps read
+    out = _nowindow.run_text(["ps", "-axo", "args="])
+    if not out or out.startswith(_nowindow.PS_DOWN):  # a ps that ran lists itself, so no output is a failed one
         raise OSError("ps failed")
     numbers, others = set(), set()
-    for line in out.stdout.splitlines():
+    for line in out.splitlines():
         for target in _LINT_TARGET.findall(line):
             target = target.strip("\"'")
             target = target[1:] if target.startswith("#") else target
@@ -2181,11 +2181,6 @@ def _lint_names(number, cache, numbers, others):
     return False
 
 
-def _goal_left(deadline):
-    """Seconds one read may take: GOAL_READ_TIMEOUT, cut to what is left of the shared budget. 0 when spent."""
-    return max(0, min(GOAL_READ_TIMEOUT, deadline - time.monotonic()))
-
-
 def goal_order_line(payload, state, now=None):
     """One reminder line naming the earliest open cited PR with no lint running, or "". "" for an agent's
     call, no handoff, no cite, a live background command or agent, and any read that fails. Sets
@@ -2207,20 +2202,19 @@ def goal_order_line(payload, state, now=None):
         if guard_stream.background_work_running(transcript):
             return ""
         now = time.time() if now is None else now
-        deadline = time.monotonic() + GOAL_BUDGET
         cache = state.get("goal_prs")
         if not isinstance(cache, dict):
             cache = {}
         state["goal_prs"] = cache
         linting = None
         for number in cites:
-            found = _goal_pr_state(number, payload.get("cwd"), cache, now, deadline)
+            found = _goal_pr_state(number, payload.get("cwd"), cache, now)
             if found is None:
-                return ""  # an unread PR, or a spent budget, could hide the earliest: say nothing
+                return ""  # an unread PR could hide the earliest: say nothing
             if found != "OPEN":
                 continue  # merged, closed, or no PR at all (an issue cite)
             if linting is None:
-                linting = _lint_targets(deadline)
+                linting = _lint_targets()
             if _lint_names(number, cache, *linting):
                 continue
             return ("Order check: #%d is the earliest cited PR still open, and no lint is running on it. Lint it or "
@@ -2282,8 +2276,8 @@ def run_nudge(payload):
         sys.stderr.write("swlshiv_precompaction: nudge error: %s\n" % e)
         reason = ""
     owner_reason = owner_waits_gap(payload)
-    # The reminder runs last: its reads share GOAL_BUDGET, and the blocks and the first state write
-    # above are done when it starts. Only its own cache change needs a second write.
+    # The reminder runs last: the blocks and the first state write above are done when its reads
+    # start. Only its own cache change needs a second write.
     saved = copy.deepcopy(state)
     goal_line = goal_order_line(payload, state)
     if state != saved:

@@ -9,8 +9,11 @@
    one open mail the page wrote: its first line says it is from page/<label>, for any label. env: DEVICE_KEY_HASHES
    (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined page addresses), STORE_REPOS (comma-joined
    `addr=owner/repo@branch`, where the view and status files live), MAILBOX_REPO, APP_ID, INSTALLATION_ID,
-   APP_PRIVATE_KEY (PKCS#8 PEM). deps: fetch, now, readView(addr), readStatus(addr). */
-import { buildMessage, safe, safeId } from "./message.mjs";
+   APP_PRIVATE_KEY (PKCS#8 PEM). deps: fetch, now, readView(addr), readStatus(addr).
+
+   The chat view reads all mail and writes nothing: GET /chat serves host/chat.html, and GET /threads lists messages. It
+   has its own key list, CHAT_KEY_HASHES, which no other route reads. */
+import { buildMessage, parseMessage, safe, safeId } from "./message.mjs";
 
 const GITHUB = "https://api.github.com";
 const MAX_BODY_BYTES = 64 * 1024;
@@ -18,6 +21,7 @@ const MAIL_BRANCH = "mail";
 // The page GET / serves. `stable` moves only on a green main, so a page edit goes live with no deploy.
 // GET / takes no key, so it reads the public raw host with no token: a stranger's loads cannot spend the App's API quota.
 const PAGE_URL = "https://raw.githubusercontent.com/swlshiv/claude-settings/stable/skills/waiting-page/page.html";
+const CHAT_URL = "https://raw.githubusercontent.com/swlshiv/claude-settings/stable/skills/waiting-page/host/chat.html";
 /* The base style the artifact host puts around page.html, so the served page lays out as it does there: the safe-area
    padding above all. A copy of the style in tests/host-wrapper.txt, which the Worker cannot import. */
 const HOST_STYLE = ":root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}";
@@ -52,11 +56,12 @@ async function sha256hex(text) {
   return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/* The label of the device whose key matches, or null. Every entry is compared, so the time does not say which one hit. */
-async function deviceOf(key, env) {
+/* The label of the device whose key matches in `hashes`, or null. Every entry is compared, so the time does not say
+   which one hit. */
+async function deviceOf(key, hashes) {
   const got = await sha256hex(key);
   let label = null;
-  for (const entry of (env.DEVICE_KEY_HASHES || "").split(",")) {
+  for (const entry of (hashes || "").split(",")) {
     const at = entry.indexOf(":");
     if (at < 1) continue;
     const want = entry.slice(at + 1).trim();
@@ -211,9 +216,9 @@ async function storedTextIs(env, deps, token, path, text) {
 }
 
 /* The label of the device whose key rides in `Authorization: Bearer <key>`, or null. */
-async function authorize(request, env) {
+async function authorize(request, hashes) {
   const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") || "");
-  return bearer ? deviceOf(bearer[1], env) : null;
+  return bearer ? deviceOf(bearer[1], hashes) : null;
 }
 
 // The address list is config, so safe() is checked as well: a listed address with `..` must not reach a path.
@@ -223,7 +228,7 @@ function addrAllowed(addr, env) {
 }
 
 async function send(request, env, deps) {
-  const label = await authorize(request, env);
+  const label = await authorize(request, env.DEVICE_KEY_HASHES);
   if (!label) return reply({ error: "unauthorized" }, 401);
 
   let input;
@@ -316,7 +321,7 @@ async function deleteOpenMail(env, deps, token, addr, id) {
 }
 
 async function undo(request, env, deps) {
-  if (!(await authorize(request, env))) return reply({ error: "unauthorized" }, 401);
+  if (!(await authorize(request, env.DEVICE_KEY_HASHES))) return reply({ error: "unauthorized" }, 401);
 
   let input;
   try {
@@ -450,7 +455,7 @@ function bytesReply(request, text, etag) {
 
 /* The device key first, then the address, then any read. */
 async function readRoute(kind, request, env, deps) {
-  if (!(await authorize(request, env))) return reply({ error: "unauthorized" }, 401);
+  if (!(await authorize(request, env.DEVICE_KEY_HASHES))) return reply({ error: "unauthorized" }, 401);
   const addr = new URL(request.url).searchParams.get("addr");
   if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
   if (kind === "mail") {
@@ -492,6 +497,122 @@ async function readRoute(kind, request, env, deps) {
   if (failed.length) return reply({ error: failed.join("; ") }, 502);
   const text = `{"v":1,"view":${view.value},"mail":${JSON.stringify(mail.value.mail)}}`;
   return bytesReply(request, text, `"${await sha256hex(`${mail.value.oid}\n${view.value}`)}"`);
+}
+
+/* ---------- the chat view: GET /threads ---------- */
+
+const PAGE_COMMITS = 100; // GitHub's cap on one history page
+// The commit headline of a send: bin/mail's and putMessage's.
+const SEND_HEADLINE = /^(?:mail|page send) (\S+)$/;
+const MAIL_PATH = /^(mail|done)\/(.+)\/([^/]+)\.md$/;
+
+const HISTORY_QUERY = `query($owner:String!,$name:String!,$branch:String!,$from:String!){
+  repository(owner:$owner,name:$name){
+    tip: ref(qualifiedName:$branch){ target { oid } }
+    page: object(expression:$from){ ... on Commit { history(first:${PAGE_COMMITS}){
+      pageInfo { hasNextPage } nodes { oid messageHeadline committedDate } } } }
+  }
+}`;
+
+/* One read-only GraphQL call's `repository`. A failed or partial answer throws ReadFailed. */
+async function queryRepo(env, deps, token, query, variables) {
+  const [owner, name] = String(env.MAILBOX_REPO).split("/");
+  let res, answer;
+  try {
+    res = await deps.fetch(`${GITHUB}/graphql`, {
+      method: "POST",
+      headers: { ...ghHeaders(token), "content-type": "application/json" },
+      body: JSON.stringify({ query, variables: { owner, name, ...variables } }),
+    });
+    if (res.status === 200) answer = await res.json();
+  } catch {
+    throw new ReadFailed("GitHub was unreachable or its answer unreadable");
+  }
+  if (res.status !== 200) {
+    dropRefusedToken(env, res.status);
+    throw new ReadFailed(`GitHub answered ${res.status}`);
+  }
+  const repo = answer && answer.data && answer.data.repository;
+  if (!repo || (Array.isArray(answer.errors) && answer.errors.length)) throw new ReadFailed("GitHub's answer held errors");
+  return repo;
+}
+
+/* The files of the whole tree at one commit, as [{path, sha}]. */
+async function readTree(env, deps, token, oid) {
+  let res, tree;
+  try {
+    res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/git/trees/${oid}?recursive=1`, { headers: ghHeaders(token), cache: "no-store" });
+    if (res.status === 200) tree = await res.json();
+  } catch {
+    throw new ReadFailed("GitHub was unreachable or its answer unreadable");
+  }
+  if (res.status !== 200) {
+    dropRefusedToken(env, res.status);
+    throw new ReadFailed(`the file list answered ${res.status}`);
+  }
+  if (tree.truncated || !Array.isArray(tree.tree)) throw new ReadFailed("the file list was cut");
+  return tree.tree.filter((e) => e.type === "blob");
+}
+
+/* One page of messages, newest send first: the sends among PAGE_COMMITS commits of the mail branch, from the tip or from
+   the parent of `before`. A send whose file is in neither mail/ nor done/ was undone and is left out. Three subrequests
+   after the token. */
+async function readThreads(env, deps, before) {
+  const token = await installationToken(env, deps);
+  const from = before ? `${before}~1` : MAIL_BRANCH;
+  const repo = await queryRepo(env, deps, token, HISTORY_QUERY, { branch: MAIL_BRANCH, from });
+  // No mail branch yet is an empty mailbox.
+  if (!repo.tip && !before) return { v: 1, messages: [], older: null };
+  const history = repo.page && repo.page.history;
+  if (!repo.tip || !history || !Array.isArray(history.nodes)) throw new ReadFailed("GitHub's answer had no history");
+  const older = history.pageInfo.hasNextPage ? history.nodes[history.nodes.length - 1].oid : null;
+
+  const files = new Map(); // id -> [{box, addr, sha}]
+  for (const { path, sha } of await readTree(env, deps, token, repo.tip.target.oid)) {
+    const at = MAIL_PATH.exec(path);
+    if (!at) continue;
+    const [, folder, addr, id] = at;
+    if (!files.has(id)) files.set(id, []);
+    files.get(id).push({ box: folder === "mail" ? "open" : "taken", addr, sha });
+  }
+  const found = [];
+  for (const node of history.nodes) {
+    const sent = SEND_HEADLINE.exec(node.messageHeadline);
+    if (!sent) continue;
+    for (const file of files.get(sent[1]) || []) found.push({ id: sent[1], sent: node.committedDate, ...file });
+    // A file's send is its id's newest one, so an older commit of the same id adds nothing.
+    files.delete(sent[1]);
+  }
+  if (!found.length) return { v: 1, messages: [], older };
+
+  // A sha is checked before it goes into the query text.
+  if (!found.every((f) => /^[0-9a-f]{40}$/.test(f.sha))) throw new ReadFailed("GitHub's file list held a bad id");
+  const blobs = found.map((f, i) => `b${i}: object(oid:"${f.sha}"){ ... on Blob { text isTruncated } }`).join("\n");
+  const read = await queryRepo(env, deps, token, `query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){\n${blobs}\n} }`, {});
+  const messages = found.map(({ id, addr, box, sent, sha }, i) => {
+    const blob = read[`b${i}`];
+    if (!blob || typeof blob.text !== "string" || blob.isTruncated) throw new ReadFailed(`${id} could not be read whole`);
+    const parsed = parseMessage(blob.text);
+    if (!parsed) return { id, addr, box, sent, unreadable: true, body: blob.text };
+    const { from: sender, to, kind, re, body } = parsed;
+    return { id, addr, box, sent, from: sender, to, kind, re, body };
+  });
+  return { v: 1, messages, older };
+}
+
+/* The chat key first, then the cursor, then any read. */
+async function threadsRoute(request, env, deps) {
+  if (!(await authorize(request, env.CHAT_KEY_HASHES))) return reply({ error: "unauthorized" }, 401);
+  const before = new URL(request.url).searchParams.get("before");
+  if (before !== null && !/^[0-9a-f]{40}$/.test(before)) return reply({ error: "bad before" }, 400);
+  let text;
+  try {
+    text = JSON.stringify(await readThreads(env, deps, before));
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    return reply({ error: mailReadFailed(err) }, 502);
+  }
+  return bytesReply(request, text, `"${await sha256hex(text)}"`);
 }
 
 const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -594,6 +715,32 @@ async function servePage(request, env, deps) {
   ]);
 }
 
+/* GET /chat: the chat view's page. Like GET /, it takes no key, holds no data and is read from `stable` with no token. */
+async function serveChat(deps) {
+  const unread = () => reply({ error: "the page could not be read" }, 502);
+  let page;
+  try {
+    const res = await deps.fetch(CHAT_URL, { cf: { cacheEverything: true } });
+    if (res.status !== 200) return unread();
+    page = await res.text();
+  } catch {
+    return unread();
+  }
+  const nonce = newNonce();
+  const body = addNonce(page, "", nonce);
+  if (body === null) return unread();
+  return htmlReply(body, [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    "style-src 'unsafe-inline'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ]);
+}
+
 /* The bare form. Its script and style carry the per-load nonce; the CSP allows nothing else to run, and connect-src
    'self' keeps a script that did run from sending the device key anywhere but this origin. The key is typed per send and
    held in no storage. */
@@ -657,6 +804,8 @@ export async function route(request, env, deps = {}) {
   d.readStatus = deps.readStatus || ((addr) => readStoreFile("status", addr, env, d));
   const path = new URL(request.url).pathname;
   if (path === "/") return request.method === "GET" ? servePage(request, env, d) : reply({ error: "method not allowed" }, 405);
+  if (path === "/chat") return request.method === "GET" ? serveChat(d) : reply({ error: "method not allowed" }, 405);
+  if (path === "/threads") return request.method === "GET" ? threadsRoute(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/form") return request.method === "GET" ? formPage(env) : reply({ error: "method not allowed" }, 405);
   if (path === "/send") return request.method === "POST" ? send(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/undo") return request.method === "POST" ? undo(request, env, d) : reply({ error: "method not allowed" }, 405);

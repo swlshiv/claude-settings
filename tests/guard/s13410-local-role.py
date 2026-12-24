@@ -573,9 +573,9 @@ lease_starts, push_starts = [], []
 real_git, real_popen = lease._git, subprocess.Popen
 
 
-def counted_git(repo, args, timeout, input=None):
+def counted_git(repo, args, *rest, **kwargs):
     lease_starts.append(list(args))
-    return real_git(repo, args, timeout, input=input)
+    return real_git(repo, args, *rest, **kwargs)
 
 
 class CountingPopen(real_popen):

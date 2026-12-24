@@ -43,6 +43,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run
 import test_refusal_note as hook_base  # noqa: E402  the route-rows seam name and fixture (one home, hooks/test_refusal_note.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+from shards import shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 sys.path.insert(0, os.path.join(HERE, "..", "skills", "waiting-page"))
 import question_source as QS  # noqa: E402  render: the one home of the chat form (`Page item:`, then `a) <label>` lines)
 
@@ -7923,17 +7924,17 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertIn("Unvetted guard", self.reason(out), out)
         self.assertEqual(len(self.model_calls()), 1)
 
-    # Three git starts: the roadmap read, the ruled store's ls-tree (one start when the roadmap ref is absent), and the key
+    # Four git starts: the roadmap read's ls-tree and cat-file, the ruled store's ls-tree, and the key
     # path's one git for-each-ref for the live lease row. The stub counts starts only, so the argv is not checked here.
-    def test_a_relayed_question_costs_three_git_processes_and_one_model_call(self):
+    def test_a_relayed_question_costs_four_git_processes_and_one_model_call(self):
         self.stop(self.ci, RELAY, answer=tcj.ALLOW)
         self.assertEqual(len(self.model_calls()), 1)
-        self.assertEqual(self.git_starts(), 3)
+        self.assertEqual(self.git_starts(), 4)
 
-    def test_a_prose_question_costs_two_git_processes_and_one_model_call(self):
+    def test_a_prose_question_costs_three_git_processes_and_one_model_call(self):
         self.stop(self.ci, PROSE_Q, answer=tcj.ALLOW)
         self.assertEqual(len(self.model_calls()), 1)
-        self.assertEqual(self.git_starts(), 2)
+        self.assertEqual(self.git_starts(), 3)
 
     def test_an_unvetted_line_elsewhere_in_the_reply_does_not_skip_the_check(self):
         out, _ = self.stop(self.decided, UNVETTED + "\n" + RELAY, answer=REFUSE_APPS)
@@ -9555,9 +9556,9 @@ class MistakeNamesGuardTests(unittest.TestCase):
 
 
 # The cost of one Stop (the past-ruling check, which reads the ruled store and the roadmap through git and makes one model
-# call). A reply that relays questions makes one past-ruling model call for all of them, and two git processes: the
-# ruled-store ls-tree and the roadmap cat-file. On the key path (no meta/page read) a pick also starts one git for-each-ref
-# for the live lease/triage row, so three. A reply with no question starts nothing. Each judged call, an allow or a
+# call). A reply that relays questions makes one past-ruling model call for all of them, and three git processes: the
+# ruled-store ls-tree and the roadmap's ls-tree and cat-file. On the key path (no meta/page read) a pick also starts one git for-each-ref
+# for the live lease/triage row, so four. A reply with no question starts nothing. Each judged call, an allow or a
 # refusal, appends its judge-call line to guard.log under the config dir (a refusal its deny line too), and writes no
 # other file (ruling 107a, owner 23:12 CST Dec 4, 2026).
 
@@ -9568,7 +9569,7 @@ class CostTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.decided = tcj.make_repo("cost-decided", decisions={tcj.APPS_SLUG: tcj.APPS_RULING})
-        cls.ci = tcj.CI_REPO  # a roadmap ref, so the two git processes are the ruled-store ls-tree and the roadmap cat-file
+        cls.ci = tcj.CI_REPO  # a roadmap ref, so the git processes are the ruled-store ls-tree and the roadmap's ls-tree and cat-file
 
     def stop(self, repo, reply, answers, earlier=()):
         """One Stop after the owner's message: the `earlier` replies, then `reply`, the one the hook reads."""
@@ -9597,25 +9598,32 @@ class CostTests(unittest.TestCase):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]])
         self.assertEqual((run["models"], run["children"], run["files"]), ([], [], []))
 
-    def assert_three_git_reads(self, run):
+    def assert_step_and_store_reads(self, run):
+        """Two ls-tree starts (the ruled store, the roadmap) and the roadmap's one cat-file."""
+        for verb, want in (("ls-tree", 2), ("cat-file", 1)):
+            self.assertEqual(sum(verb in argv for argv in run["children"]), want,
+                             "want %d git %s start(s); got %r" % (want, verb, run["children"]))
+
+    def assert_four_git_reads(self, run):
         """The key path reads the live lease/triage row once, with one git for-each-ref start (report_guard's
-        _triage_send_id, through own_session._lease_rows). With the ruled-store ls-tree and the roadmap cat-file, three."""
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git", "git"],
-                         "three children, the ruled-store ls-tree, the roadmap cat-file and the lease row's for-each-ref; "
-                         "got %r" % run["children"])
+        _triage_send_id, through own_session._lease_rows). With the ruled-store ls-tree and the roadmap's two, four."""
+        self.assertEqual(cost_probe.names(run["children"]), ["git"] * 4,
+                         "four children, the ruled-store ls-tree, the roadmap's ls-tree and cat-file and the lease row's "
+                         "for-each-ref; got %r" % run["children"])
+        self.assert_step_and_store_reads(run)
         self.assertEqual(sum("for-each-ref" in argv for argv in run["children"]), 1,
                          "the lease row is read by one git for-each-ref start; got %r" % run["children"])
 
-    def test_a_reply_with_one_question_costs_one_model_call_and_three_git_reads(self):
+    def test_a_reply_with_one_question_costs_one_model_call_and_four_git_reads(self):
         run = self.stop(self.ci, RELAY, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "one question, one past-ruling call; got %r" % run["models"])
-        self.assert_three_git_reads(run)
+        self.assert_four_git_reads(run)
         self.assert_one_judge_call_line(run)
 
-    def test_two_relayed_questions_cost_one_model_call_and_three_git_reads(self):
+    def test_two_relayed_questions_cost_one_model_call_and_four_git_reads(self):
         run = self.stop(self.ci, TWO_QUESTIONS, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "both questions share one past-ruling call; got %r" % run["models"])
-        self.assert_three_git_reads(run)
+        self.assert_four_git_reads(run)
         self.assert_one_judge_call_line(run)
 
     def test_a_refused_relayed_question_blocks_once_and_appends_one_guard_log_line(self):
@@ -9634,12 +9642,14 @@ class CostTests(unittest.TestCase):
         self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
                         "the past-ruling refusal's matched field opens with the durations (ruling 86e): %r" % lines[0])
 
-    def test_a_question_in_an_earlier_reply_costs_one_model_call_and_two_git_reads(self):
+    def test_a_question_in_an_earlier_reply_costs_one_model_call_and_three_git_reads(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]], earlier=[RELAY])
         self.assertEqual(len(run["models"]), 1,
                          "the question in an earlier reply is judged once; got %r" % run["models"])
-        self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
-                         "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
+        self.assertEqual(cost_probe.names(run["children"]), ["git"] * 3,
+                         "three children, the ruled-store ls-tree and the roadmap's ls-tree and cat-file; got %r"
+                         % run["children"])
+        self.assert_step_and_store_reads(run)
         self.assert_one_judge_call_line(run)
 
     def test_replies_with_no_question_since_the_owner_message_start_nothing(self):
@@ -10191,5 +10201,18 @@ class QueueMergeTurnTests(unittest.TestCase):
 
 
 
+class ShardWiring(unittest.TestCase):
+    """REPORT_GUARD_SHARD=<i>/<n> is read by this file's entry point, so the two CI jobs each run half. The split itself is
+    testing/shards.py's; a bad value fails loudly and runs nothing."""
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores REPORT_GUARD_SHARD, so 2/1 runs the whole file and prints a "Ran " line.
+        env = {**os.environ, "REPORT_GUARD_SHARD": "2/1"}
+        r = subprocess.run([sys.executable, os.path.abspath(__file__)], capture_output=True, text=True, env=env)
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "REPORT_GUARD_SHARD=2/1 ran tests")
+        self.assertNotEqual(r.returncode, 0, "REPORT_GUARD_SHARD=2/1 exited 0: " + r.stdout + r.stderr)
+        self.assertIn("REPORT_GUARD_SHARD", r.stdout + r.stderr, "the shard error does not name REPORT_GUARD_SHARD")
+
+
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testLoader=shard_loader("REPORT_GUARD_SHARD"))

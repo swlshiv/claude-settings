@@ -2,7 +2,7 @@
 
 ## Ruling
 
-An agent never chains a command that needs the owner's answer onto other commands in one shell call (owner, 2026-10-14). The guard rule `ask-alone` refuses such a call. The same command alone still asks. Only the model-cap settings write asks now. A refusal chained with other commands is not an ask-alone matter: it prints its own reason (decision `guards-never-ask`).
+An agent never chains a command that needs the owner's answer onto other commands in one shell call (owner, 2026-10-14). The guard rule `ask-alone` refuses such a call. The same command alone still asks, except in auto mode, where it is refused (decision `auto-mode-owner-acts`, "No prompt in auto mode"). Only the model-cap settings write asks now. A refusal chained with other commands is not an ask-alone matter: it prints its own reason (decision `guards-never-ask`).
 
 Owner, 2026-10-15 12:00 CDT: two harmless additions are no extra command, and the call asks once, as the command alone does. Only these named forms count:
 

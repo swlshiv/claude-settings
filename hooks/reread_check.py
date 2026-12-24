@@ -68,6 +68,7 @@ import os
 import re
 import shlex
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -839,17 +840,14 @@ REWRITE_WHY = {"base": "in the handoff at compaction", "missing": "the audit lis
                "opened": "a pull request this session opened, not shown merged or closed"}
 
 # The drop proofs the guard gathers at a rewrite write (gather_proofs). One REST read per distinct dropped `#N`, run
-# PROOF_WORKERS at a time, at most PROOF_MAX_IDS ids per write (an id past the cap is UNKNOWN and stays), all within
-# PROOF_BUDGET seconds. The PreToolUse guard's own timeout is the command-hook-timeout row (hooks/limits.json), so the
-# budget leaves it room.
+# PROOF_WORKERS at a time, at most PROOF_MAX_IDS ids per write (an id past the cap is UNKNOWN and stays). No total
+# time: each read stops on the hook's silence window, and the first hung read ends the group (decision hang-stop).
 PROOF_WORKERS = 8
 PROOF_MAX_IDS = 24
-PROOF_BUDGET = 30
 # One more read, once per write that has a `#N` to classify: the names of the repos of this repo's owner
 # (`gh repo list OWNER --limit PROOF_NAMES_LIMIT --json name`, one gh call, made beside the PR reads). A bare name of another
 # repo among a `#N`'s words makes the id foreign, so it is kept. A failed read, or an owner it cannot name, is UNKNOWN: a
 # dropped `#N` stays. A list that is known to name no other repo frees the id as before.
-PROOF_NAMES_TIMEOUT = 10
 PROOF_NAMES_LIMIT = 1000   # gh lists 30 repos unless told more
 def baseline(sid):
     """(tokens, foreign, words) PreCompact stored for the session: the ids the handoff held, the `#N` ids with a line that
@@ -939,12 +937,16 @@ def write_proofs(sid, tokens):
     os.replace(tmp, path)
 
 
-def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, repo=None, deadline=None):
+def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, repo=None):
     """{number: OPEN, CLOSED, MERGED, NOTPR or None (unknown)} from one REST read of each number, run PROOF_WORKERS at a
-    time and within `budget` seconds, by swlshiv_precompaction's one PR read with a cache of its own (no state file). A
-    number past `max_ids` is None. `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the
-    checkout. `deadline` (time.monotonic) replaces `budget`, so a caller with more than one call shares one budget.
-    Never raises."""
+    time, by swlshiv_precompaction's one PR read with a cache of its own (no state file). A number past `max_ids` is None.
+    `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the checkout. The first hung read
+    ends the group: no later read starts, and its numbers are None. A failed read ends nothing. Never raises."""
+    return _read_group(numbers, cwd, max_ids, repo, threading.Event())
+
+
+def _read_group(numbers, cwd, max_ids, repo, hung):
+    """read_pr_states, under `hung`: the threading.Event a caller with more than one repo shares between its calls."""
     numbers = list(dict.fromkeys(numbers))
     out = {n: None for n in numbers}
     todo = numbers[:max_ids]
@@ -953,11 +955,13 @@ def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, rep
     try:
         importlib.import_module("ci_wake")   # by name, and before the threads: one import, no race
         from concurrent.futures import ThreadPoolExecutor
-        cache, now, until = {}, time.time(), time.monotonic() + budget if deadline is None else deadline
+        cache, now = {}, time.time()
 
         def read(number):
+            if hung.is_set():
+                return number, None
             try:
-                return number, ph._goal_pr_state(number, cwd, cache, now, until, repo)
+                return number, ph._goal_pr_state(number, cwd, cache, now, repo, hung)
             except Exception:
                 return number, None
 
@@ -997,7 +1001,8 @@ def repo_names(own, cwd):
         if not own:
             return None
         rc, out, _err = importlib.import_module("ci_wake").gh(
-            ["repo", "list", own[0], "--limit", str(PROOF_NAMES_LIMIT), "--json", "name"], cwd, PROOF_NAMES_TIMEOUT)
+            ["repo", "list", own[0], "--limit", str(PROOF_NAMES_LIMIT), "--json", "name"], cwd,
+            hang=importlib.import_module("git_reads").silence_window())
         if rc != 0:
             return None
         found = json.loads(out)
@@ -1090,7 +1095,7 @@ def open_opened(opened, text, required, cwd):
     name (_names_opened) and that GitHub does not show merged or closed: `#N` for one of this repo's, OWNER/NAME#N for
     another's. An unknown own repo makes each named repo another's, which only keeps more. A failed or unknown read keeps
     it. One REST read per such pull request, in its own repo, and none for one `text` names or `required` already holds.
-    Every one is read, with no count cap, and all repos share one PROOF_BUDGET."""
+    Every one is read, with no count cap. The first hung read ends the reads of every repo (decision hang-stop)."""
     if not opened:
         return []
     stall = importlib.import_module("stall_watch")
@@ -1102,9 +1107,9 @@ def open_opened(opened, text, required, cwd):
         token = "#" + number if ours else "%s#%s" % (repo, number)
         if token not in required and not _names_opened(text, number, repo, ours):
             by_repo.setdefault(repo, []).append((int(number), token))
-    found, deadline = [], time.monotonic() + PROOF_BUDGET
+    found, hung = [], threading.Event()
     for repo, rows in by_repo.items():   # one call per repo: read_pr_states keys its answers by number alone
-        states = read_pr_states([n for n, _ in rows], cwd, max_ids=len(rows), repo=repo, deadline=deadline)
+        states = _read_group([n for n, _ in rows], cwd, len(rows), repo, hung)
         found += [token for n, token in rows if states.get(n) not in ("MERGED", "CLOSED")]
     return found
 

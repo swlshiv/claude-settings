@@ -70,7 +70,7 @@ carries no such label. The code raises the exception named in each item.
 - Unlock failed (sweep row `unlock-failed`; `NetStop` or `Stop`): the delete fails. On `GitLock` the
   released-commit push fails too.
 
-Why: a claim, a check wait and a merge must not race another run on the same base. Without a queue, the claim runs under the lock (`records-index-at-merge`, the records index rebuilt at merge time). Under a queue, the queue serializes the merges, and the entry-clash read keeps queued pull requests from merge conflicts with each other. The entry-clash read does not cover record-number claims. Under a queue the claim runs unlocked, so two queued runs can claim one number (known gap below).
+Why: a claim, a check wait and a merge must not race another run on the same base. Without a queue, the claim runs under the lock (`records-index-at-merge`, record numbers are claimed at merge and CI writes the index page). Under a queue, the queue serializes the merges, and the entry-clash read keeps queued pull requests from merge conflicts with each other. The entry-clash read does not cover record-number claims. Under a queue the claim runs unlocked, so two queued runs can claim one number (known gap below).
 
 Known gaps. Four are in `docs/debts/notes.md`:
 
@@ -86,7 +86,7 @@ Known gap under a queue: two queued runs can claim one record number, because th
 
 Risk: likely risk (`building-guard-needs-mistake-or-grant`: a guard or check needs a mistake Claude has made or is
 likely to make in normal work). Two runs on one base would race, and batches often run while another batch merges
-(`merge-needs-current-base`). The entry-clash read guards queued pull requests against merge conflicts with each other. It does not guard record-number claims (known gap above). An enqueue refuses when the queue cannot be read (rule in the queue bullet). A cloud session has no GraphQL (route graphql-gh-api-cloud), so it reads the entries from their queue branches by REST (`Host.cloud_queue_entries`). GitHub makes a branch only for an entry in the build window, so a cloud session cannot see a later entry. It prints one line when the entries fill the window. Landed 2026-09-30, the first merge lock in `merge/merge.py`.
+(`merge-needs-current-base`). The entry-clash read guards queued pull requests against merge conflicts with each other. It does not guard record-number claims (known gap above). An enqueue refuses when the queue cannot be read (rule in the queue bullet). A cloud session has no GraphQL (route graphql-gh-api-cloud), so it reads the entries by REST, from their queue branches and from the newest 100 issue events of the repo (`Host.cloud_queue_entries`). GitHub makes a branch only for an entry in the build window, and a new branch can lag. An entry that only its event shows is read too, and one line names it. A cloud session cannot see an entry with no branch that an older event added. Only a full build window holds one, and one line says when the window is full. Landed 2026-09-30, the first merge lock in `merge/merge.py`.
 
 Kind: process
 Home: merge/merge.py

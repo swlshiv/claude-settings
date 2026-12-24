@@ -42,7 +42,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
-from workflow_steps import CHECKS_SUITE_JOBS, drop_comment, gating_text, job_block, job_names, lint_family, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser, and of the map from a job id to its check name
+from workflow_steps import BACKGROUND_JOBS, CHECKS_SUITE_JOBS, WAKE_STEP, is_wait_step, LINUX_HOOK_JOBS, drop_comment, gating_text, job_block, job_names, lint_family, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser, and of the map from a job id to its check name
 from test_install_src_shards import list_cases  # noqa: E402  the one home of the install suite's case selection (--list)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 CHECKS = os.environ.get("CHECKS_YML") or os.path.join(HERE, "..", ".github", "workflows", "checks.yml")
@@ -90,6 +90,9 @@ def family(base):
 
 
 WINDOWS_MERGE_JOBS = family("checks-windows-merge")
+# The whole-file merge suites' own jobs, apart from checks-windows-merge so that a queue run waits for one job and not for the sum.
+# They are no shards: an id that ends in a number would read as one (shard_base).
+WINDOWS_MERGE_PARTS = ("checks-windows-merge-state", "checks-windows-merge-reads")
 WINDOWS_GUARD_JOBS = family("checks-windows-guard")
 LINUX_GUARD_JOBS = family("checks-guard")
 INSTALL_JOBS = family("checks-install-checkout")
@@ -265,7 +268,6 @@ LINUX_SUITES = {
     "python3 hooks/test_session_setup.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_guard_merge_imports.py": (None, None),
     "python3 lint/test_refusal_route.py": (None, None),
-    "python3 lint/test_report_guard.py": (SCOPE_DOC_ANY, None),
     "python3 lint/test_report_guard_cannot.py": (SCOPE_DOC_DECISIONS_RULES, None),  # its slug check stats docs/decisions/<id>.md
     "python3 lint/test_ste_autofix.py": (LINUX_CODE, None),
     "python3 hooks/test_ruling_home.py": (NO_MD_SCOPE_CONDITION, None),
@@ -390,7 +392,11 @@ LINUX_MERGE_CMD = "python3 merge/test_merge.py"
 LINUX_MERGE_JOBS = family("checks-merge-git")
 LINUX_PROSE_CMD = "python3 merge/test_merge_prose_judge.py"  # the prose judge cases moved out of test_merge.py; same two shards
 LINUX_MAIN_RUN_CMD = "python3 merge/test_merge_main_run.py"  # the main-run cases moved out of test_merge.py; same two shards
-LINUX_SHARDED = {  # cmd: (if, shell, shard jobs, shard variable)
+LINUX_REPORT_GUARD_CMD = "python3 lint/test_report_guard.py"
+LINUX_REPORT_GUARD_JOBS = ("checks-4", "checks-12")  # lint jobs, so no `<base>-<n>` family names: SHARD_COUNTS cannot spell them
+LINUX_SHARDED = {  # cmd: (if, shell, shard jobs, shard variable). A reader passes `if` through doc_suite_scope, as it does a
+    # LINUX_SUITES row's. That call imports test_ci_scope, which imports this module, so no module-level code may make it.
+    LINUX_REPORT_GUARD_CMD: (SCOPE_DOC_ANY, None, LINUX_REPORT_GUARD_JOBS, "REPORT_GUARD_SHARD"),
     LINUX_MERGE_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
     LINUX_PROSE_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
     LINUX_MAIN_RUN_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
@@ -419,12 +425,19 @@ MAC_PICK_RUNS_ON = (f"${{{{ (github.event_name == 'pull_request' && github.event
                     f"&& fromJSON('[\"macos-latest\"]') || fromJSON({MAC_PICK}) }}}}")
 # R61 part 1: a push starts no macOS runner. Each job named here keeps `github.event_name != 'push'` as its job-level if.
 MACOS_JOBS = ("shell-macos", "shell-macos-2", "checks-macos", "checks-macos-b", "checks-macos-sweep")
+# The Windows rest jobs, each with the scope output its suite steps read: the one home of the family. checks_windows_rest_2
+# repeats checks_windows_rest's value.
+WINDOWS_REST_FLAGS = {"checks-windows-rest": "checks_windows_rest", "checks-windows-rest-2": "checks_windows_rest_2",
+                      "checks-windows-rest-3": "checks_windows_rest_2", "checks-windows-rest-4": "checks_windows_rest",
+                      "checks-windows-rest-5": "checks_windows_rest_2", "checks-windows-rest-6": "checks_windows_rest_2",
+                      "checks-windows-rest-7": "checks_windows_rest_2", "checks-windows-rest-8": "checks_windows_rest",
+                      "checks-windows-rest-9": "checks_windows_rest"}
+WINDOWS_REST_JOBS = tuple(WINDOWS_REST_FLAGS)
 # The one R61 list of jobs a push starts no runner for (owner page item 880, 11:53 CST Nov 15): the macOS jobs, every Windows job and
 # every mutation job. The daily scheduled run runs them. Each job keeps `github.event_name != 'push'` as its job-level if; a shard's is
 # daily only (SHARD_JOB_IF). Linux fast jobs are every other ubuntu job (the default reading of item 880).
-WINDOWS_PUSH_OFF_JOBS = ("pointer-windows", "checks-windows", *WINDOWS_GUARD_JOBS, *WINDOWS_MERGE_JOBS,
-                         "checks-windows-sweep", "checks-windows-sweep-2", "checks-windows-rest", "checks-windows-rest-2", "checks-windows-rest-3",
-                         "checks-windows-rest-4", "checks-windows-rest-5")
+WINDOWS_PUSH_OFF_JOBS = ("pointer-windows", "checks-windows", *WINDOWS_GUARD_JOBS, *WINDOWS_MERGE_JOBS, *WINDOWS_MERGE_PARTS,
+                         "checks-windows-sweep", "checks-windows-sweep-2", *WINDOWS_REST_JOBS)
 # The guard mutation test's Linux shard jobs, in shard order: shard i of 8 runs in job i with MUTATE_SHARD=i/8 (cut F; 3 to 8 shards).
 MUTATE_JOB = "checks-mutate-guard"
 MUTATE_JOBS = [MUTATE_JOB] + [MUTATE_JOB + "-" + letter for letter in "bcdefgh"]
@@ -699,19 +712,19 @@ SHARD_CMD = {"checks-windows-guard": "python hooks/test_guard.py", "checks-windo
 # ready-PR slice never ran them, and their steps are off on a ready pull_request like the base job's full step. Each value is the
 # tuple of the run commands of those steps.
 # copy-of: .github/workflows/checks.yml: REQUIRED holds each name too, so WindowsSplit.test_each_suite_runs_exactly_once fails when one leaves
-FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py",
-                                          "python merge/test_merge_queue.py", "python merge/test_merge_lock.py", "python merge/test_merge_role.py",
-                                          "python merge/test_merge_review_rounds.py",
-                                          "python merge/test_merge_ready_pass.py",
-                                          "python merge/test_merge_records.py", "python merge/test_merge_claim.py",
-                                          "python merge/test_merge_net.py", "python merge/test_merge_config.py",
-                                          "python merge/test_merge_host.py", "python merge/test_merge_head_runs.py",
-                                          "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py",
-                                          "python merge/test_cloud_allow.py")}
-# The whole-file steps of checks-windows-merge that a merge queue run runs. Every other one runs on the daily and a dispatch alone: the queue
-# runs the Windows-marked merge cases (decision windows-prs-run-marked-tests), and these steps run in one job, one after another, so each
+FULL_OFF_READY_PR = {"checks-windows-merge": ("python merge/test_merge_lock.py", "python merge/test_cloud_allow.py"),
+                     "checks-windows-merge-state": ("python merge/test_merge_queue.py", "python merge/test_merge_ready_pass.py",
+                                                    "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py"),
+                     # copy-of: .github/workflows/checks.yml: test_each_suite_runs_exactly_once fails when a step of this job leaves
+                     "checks-windows-merge-reads": ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py",
+                                                    "python merge/test_merge_role.py", "python merge/test_merge_review_rounds.py",
+                                                    "python merge/test_merge_records.py", "python merge/test_merge_claim.py",
+                                                    "python merge/test_merge_net.py", "python merge/test_merge_config.py",
+                                                    "python merge/test_merge_host.py", "python merge/test_merge_head_runs.py")}
+# The whole-file steps of the Windows merge jobs that a merge queue run runs. Every other one runs on the daily and a dispatch alone: the
+# queue runs the Windows-marked merge cases (decision windows-prs-run-marked-tests), and the steps of one job run one after another, so each
 # file added here makes every queue run of a merge change longer.
-# copy-of: .github/workflows/checks.yml: the list says what the queue may run, and test_a_queue_run_runs_only_the_listed_whole_file_steps_of_the_windows_merge_job fails when a step differs
+# copy-of: .github/workflows/checks.yml: the list says what the queue may run, and test_a_queue_run_runs_only_the_listed_whole_file_steps_of_the_windows_merge_job fails when a step of those jobs differs
 QUEUE_WHOLE_FILES = ("python merge/test_merge_audit_prs.py", "python merge/test_merge_pr_ledger.py", "python merge/test_merge_queue.py",
                      "python merge/test_merge_lock.py", "python merge/test_merge_review_log.py", "python merge/test_merge_review_read.py")
 SHARD_JOB_IF = "${{ github.event_name != 'pull_request' && github.event_name != 'push' && github.event_name != 'merge_group' }}"
@@ -941,9 +954,8 @@ def unwrap(raw):
 #   SUITE_CONDITIONED_JOBS: each run step that runs a test suite (suite_names), and no other run step. A step that runs no suite,
 #   such as a doc step or a lint check, takes none. Every suite step of the three lint jobs reads the skip (SuiteStepsTakeTheRecordsOnlySkip).
 RECORDS_ONLY_CONDITION = "needs.scope.outputs.records_only_skip != 'true'"
-CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + ("checks-windows-rest", "checks-windows-rest-2", "checks-windows-rest-3",
-                                                             "checks-windows-rest-4", "checks-windows-rest-5")
-SUITE_CONDITIONED_JOBS = ("checks", "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2")
+CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + WINDOWS_MERGE_PARTS + WINDOWS_REST_JOBS
+SUITE_CONDITIONED_JOBS = ("checks", "checks-9", *LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2")
 SPEC_JOBS = CONDITIONED_JOBS + SUITE_CONDITIONED_JOBS
 # The records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026). A run whose diff turns no test flag on gets the scope output
 # SHORT_RUN_OUTPUT, true. Its heavy jobs (short_run_heavy_jobs) skip on it, and the lint family and the debt retire job still run.
@@ -1085,8 +1097,8 @@ def short_run_off(raw):
 def condition_problem(name, st):
     """None when run step `st` of job `name` ends in the condition: `(E) && RECORDS_ONLY_CONDITION`, `success() && RECORDS_ONLY_CONDITION`
     (no if:), or RECORDS_ONLY_CONDITION alone (a step that reads no scope flag). checks' keep-running guard comes off first
-    (keep_running_off), since a checks step carries it. Else the problem, named."""
-    raw = drop_suites_term(unwrap(keep_running_off(st.get("if")) if name == CHECKS_JOB else st.get("if")))  # a suite step's term is last
+    (keep_running_off), since a checks step carries it, and so does a step of checks-9, cut from checks. Else the problem, named."""
+    raw = drop_suites_term(unwrap(keep_running_off(st.get("if")) if name in (CHECKS_JOB, "checks-9") else st.get("if")))  # a suite step's term is last
     if raw in (RECORDS_ONLY_CONDITION, f"success() && {RECORDS_ONLY_CONDITION}") or re.fullmatch(rf"\(.+\) && {re.escape(RECORDS_ONLY_CONDITION)}", raw or ""):
         return None
     return f"{name} / {st.get('name') or st.get('run')}: the if: does not end in the records-only condition: {raw!r}"
@@ -1304,11 +1316,8 @@ def draft_guard_only(expr):
 # them only with that flag set.
 DRAFT_GUARD = "github.event_name != 'pull_request' || !github.event.pull_request.draft"
 # Each merge and rest job's scope output, read by its suite steps as the gated Windows jobs read theirs (checks-windows reads
-# checks_windows). checks-windows-rest-2 reads its own output, which repeats checks_windows_rest's value.
-# checks-windows-rest-4 reads checks_windows_rest; checks-windows-rest-5 reads checks_windows_rest_2, as -3 does.
-SUITE_FLAG = {**{name: "checks_windows_merge" for name in WINDOWS_MERGE_JOBS}, "checks-windows-rest": "checks_windows_rest",
-              "checks-windows-rest-2": "checks_windows_rest_2", "checks-windows-rest-3": "checks_windows_rest_2",
-              "checks-windows-rest-4": "checks_windows_rest", "checks-windows-rest-5": "checks_windows_rest_2"}
+# checks_windows). A rest job's output is its row of WINDOWS_REST_FLAGS.
+SUITE_FLAG = {**{name: "checks_windows_merge" for name in WINDOWS_MERGE_JOBS + WINDOWS_MERGE_PARTS}, **WINDOWS_REST_FLAGS}
 SWEEP_STEP_CMDS = ("python3 janitor/mutate_sweep.py", "python janitor/mutate_sweep.py")
 # checks-macos keeps its sweep-union checkout and setup (sweep_job_problems reads them), so it stays a sweep job after its sweep steps left.
 SWEEP_JOBS = ("checks-macos", "checks-macos-sweep", "checks-windows-sweep", "checks-windows-sweep-2")
@@ -1343,7 +1352,7 @@ def full_suite_problems(name, job):
         if "!cancelled()" not in rest:
             problems.append(f"{name}: step {label} lacks !cancelled(): {expr}")
         flags = set(re.findall(r"needs\.scope\.outputs\.(\w+)", rest))
-        if name in (GUARD_JOB, "checks-windows-merge") and "code" not in flags:
+        if name in (GUARD_JOB, "checks-windows-merge", *WINDOWS_MERGE_PARTS) and "code" not in flags:
             problems.append(f"{name}: step {label} does not read code, so a push runs the suite with no code change: {expr}")
         # The guard family (the base and its shards) also reads windows_guard, the guard-inputs gate. Merge and rest read their own flag.
         if (shard_base(name) or name) == GUARD_JOB:
@@ -1471,11 +1480,12 @@ def hardening_problems(text):
         problems.append(f"MERGE_TESTS appears {n} times in checks.yml, in {merge_homes}, want 1 in checks-windows-merge (the slice's env)")
     # A shard value outside a full step's own env (job, workflow or $GITHUB_ENV) would cut that suite's cases in every run.
     # The Linux shard steps (each LINUX_SHARDED command) and the Windows sharded family steps are homes too: each sets its own MERGE_SHARD in its env.
-    for var in SHARD_VAR.values():
+    for var in (*SHARD_VAR.values(), "REPORT_GUARD_SHARD"):
         homes = sum(1 for j in all_jobs(text).values() for st in j["steps"]
                     if isinstance(st.get("env"), dict) and var in st["env"]
                     and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS))
-        mentions = sum(strip_comment(line).count(var) for line in text.splitlines())  # a comment that names the var is no home
+        # The whole name only: REPORT_GUARD_SHARD holds GUARD_SHARD. A comment that names the var is no home.
+        mentions = sum(len(re.findall(rf"(?<!\w){var}(?!\w)", strip_comment(line))) for line in text.splitlines())
         if mentions != homes:
             problems.append(f"{var} appears {mentions} times in checks.yml, want {homes} (once per shard step's env)")
     for name, job in windows_jobs(text).items():
@@ -1747,7 +1757,7 @@ def linux_split_problems(text):
             if len(steps) != 1:
                 problems.append(f"{job}: {cmd!r} runs {len(steps)} times, want once (shard {index} of {len(shard_jobs)})")
             else:
-                problems += pin_problems(job, steps[0], cmd, want_if, want_shell, want_env={var: f"{index}/{len(shard_jobs)}"}, keep_running=True)
+                problems += pin_problems(job, steps[0], cmd, doc_suite_scope(want_if, cmd.split()[-1]), want_shell, want_env={var: f"{index}/{len(shard_jobs)}"}, keep_running=True)
     return problems
 
 
@@ -1986,7 +1996,7 @@ class WindowsSplit(unittest.TestCase):
         self.assertEqual(checks_run_problems(self.text), [])
         # The other lint family jobs (checks-2, checks-3) need scope and run on the same condition, each read with its own delta
         # clauses off (delta_off names the job's clauses). Named failure: a family job's if lets it run on a failed scope or on the
-        # records-only skip. checks-3 carries the comment-delta clause, so this reading is what covers its if.
+        # records-only skip. A job that carries the comment-delta clause has its if covered by this reading.
         for job in LINT_FAMILY:
             if job == CHECKS_JOB:
                 continue
@@ -2143,6 +2153,18 @@ class WindowsSplit(unittest.TestCase):
         self.assertEqual(full_suite_problems("checks-windows-merge", {"steps": [{"uses": checkout, "if": f"${{{{ {draft} }}}}"}]}), [])
         self.assertTrue(full_suite_problems("checks-windows-merge",
                                             {"steps": [{"uses": checkout, "if": f"${{{{ always() && ({draft}) }}}}"}]}))
+        # Each Windows merge part job takes the code rule too: a moved step without `code` runs the suite on a push with no code change.
+        jobs = windows_jobs(self.text)
+        code = "(needs.scope.outputs.code == 'true' || github.event_name == 'pull_request') && "
+        for name in WINDOWS_MERGE_PARTS:
+            with self.subTest(job=name):
+                self.assertIn(name, jobs, f"no {name} job")
+                self.assertEqual(full_suite_problems(name, jobs[name]), [])
+                first = next(st for st in jobs[name]["steps"] if "run" in st)
+                self.assertIn(code, first["if"], "scope: the step's if does not hold the code clause to drop")
+                dropped = {"steps": [{**first, "if": first["if"].replace(code, "")}]}
+                self.assertTrue([p for p in full_suite_problems(name, dropped) if "does not read code" in p],
+                                f"{name}: a step with no code clause passes")
 
     def test_a_records_only_job_if_is_allowed_alone_or_after_the_shard_if_and_no_wider(self):
         # Controls: the records-only condition alone on a scoped job, and a shard's daily-only if with the records-only condition after it
@@ -2551,17 +2573,104 @@ class StepConservation(unittest.TestCase):
                 self.assertEqual(macos_conservation_problems(text), want, label)
 
 
+# The named steps of three lint jobs that run no test file, as they stood before the late cuts. CiCoverage names a
+# dropped test file, but no other read names a dropped check step: merge.lintJobs and merge.readyChecks are edited by the same
+# change as checks.yml, so they cannot be the source. Keyed by (old job, the job its tail moves to).
+LINT_CHECK_STEPS = {
+    # copy-of: .github/workflows/checks.yml: the step names as they stood before the cuts; lint_check_step_problems reads them against the workflow, so a dropped step goes red, which a list read from the workflow cannot do
+    ("checks", "checks-9"): (
+        "Workflow supply-chain audit (zizmor)", "Code-check tools", "Code check", "Plan refuter line", "Artifact cite check",
+        "Layout readers hold no record path", "Glossary homes and avoided names", "Retired names, one word per meaning",
+        "Mod version bump", "Ruling kind check", "Rules and records move together", "Silent undo check",
+        "Stable readers accept this tree", "Git argument lists check", "Comment narration check", "Copied lists check",
+        "Guard dispatcher rule check", "Unknown-read contract (guard + session_start)",
+        "Guard-set lists (guardset4, guardset7, guardset8)", "Landed-directory manifest agreement", "Agent and skill model floor",
+        "Model row restated check", "Skill model rows check", "Project-ops roles check", "Python 3.9 floor check",
+        "No-window spawn check", "One-home UTF-8 check", "STE lint", "Suites have main check", "Hook catalog check",
+        "Decisions on a concept page", "Record slug length", "Cost line pins", "Prompt rule-id lint", "Mutant anchor census",
+    ),
+    ("checks-2", "checks-10"): ("Map check",),
+    # copy-of: .github/workflows/checks.yml: the step names as they stood before the cuts; lint_check_step_problems reads them against the workflow, so a dropped step goes red, which a list read from the workflow cannot do
+    ("checks-3", "checks-11"): (
+        "Rule mechanization audit", "all-jobs-passed job list check", "Tests set config check", "Time-pinned new-finding check",
+        "Hook stub check", "Cut list check", "Hook dup-name check",
+    ),
+}
+
+
+def lint_check_step_problems(text):
+    """Each LINT_CHECK_STEPS name is the name of exactly one step across its two jobs. A job that does not exist holds none."""
+    problems = []
+    for pair, names in LINT_CHECK_STEPS.items():
+        held = [(job, step_key(st, "name")) for job in pair for st in step_blocks(job_block(text, job) or "")]
+        for name in names:
+            homes = [job for job, got in held if got == name]
+            if len(homes) != 1:
+                problems.append(f"{pair[0]}: step {name!r} lands in {homes}, want exactly one of {list(pair)}")
+    return problems
+
+
 class LintToolSplit(unittest.TestCase):
     """The "CI and lint tool suites" job was the long pole of a draft and a merge queue run (owner, 14:55 CST Dec 21, 2026), so
     its steps run in two lint-family jobs, checks-3 and checks-5. The three lint jobs of a draft run then nearly tied, so checks-6, checks-7
-    and checks-8 were split off them. Each split-off job is a job of checks.yml in the lint family."""
+    and checks-8 were split off them. checks-9 to checks-14 take the second half of one older job each, cut after a named step
+    (LATE_CUTS). Each split-off job is a job of checks.yml in the lint family."""
+
+    # (old job, the last step it keeps, new job, the first step that moves)
+    LATE_CUTS = (
+        ("checks", "Copied lists fixture suite", "checks-9", "Copied lists check"),
+        ("checks-2", "Stop-hook cannot-claim suite", "checks-10", "Stop-hook landing fixture suite"),
+        ("checks-3", "Widening copies suite", "checks-11", "Checks step scope suite"),
+        ("checks-4", "Stop-hook guard fixture suite (shard 1 of 2)", "checks-12", "Stop-hook guard fixture suite (shard 2 of 2)"),
+        ("checks-8", "Scope detector fixture suite", "checks-13", "Touched-test selector fixture suite"),
+        ("checks-5", "Job runner fixture suite (bin/ci-job)", "checks-14", "Compliance probes fixture suite"),
+    )
+    # New jobs that took their old job's only comment lint: they keep the comment-delta clause, and the old job has none.
+    DELTA_MOVES = ("checks-11",)
+    # checks-10 runs the zero-case runs suite, which needs the pinned tsc on PATH, as checks-2 sets it up
+    TSC_STEP_LINES = ("          npm ci --ignore-scripts --prefix actions/code-check/tools\n",
+                      '          echo "$PWD/actions/code-check/tools/node_modules/.bin" >> "$GITHUB_PATH"\n')
+
+    def test_no_check_step_of_a_cut_lint_job_drops_out(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(lint_check_step_problems(text), [])
+
+    def test_each_late_cut_moves_the_tail_of_its_old_job_to_a_new_job_set_up_alike(self):
+        from all_jobs_passed_rules import COMMENT_DELTA_CLAUSE, COMMENT_DELTA_JOBS  # imported here: all_jobs_passed_rules imports this module
+        with open(CHECKS, encoding="utf-8") as f:
+            text = f.read()
+        jobs = all_jobs(text)
+
+        def named(job):
+            return [n for n in (step_key(st, "name") for st in step_blocks(job_block(text, job)) if not is_wait_step(st)) if n]
+
+        for old, last, new, first in self.LATE_CUTS:
+            with self.subTest(job=new):
+                self.assertIn(new, jobs, f"{new} is not a job of checks.yml")
+                self.assertEqual(named(old)[-1:], [last], f"{old} does not end at the cut")
+                self.assertEqual(named(new)[:1], [first], f"{new} does not start at the cut")
+                moved = new in self.DELTA_MOVES
+                for key in ("os", "if", "needs"):
+                    want = jobs[new][key]
+                    if moved and key == "if":
+                        want = want.replace(f"({RECORDS_ONLY_CONDITION} || {COMMENT_DELTA_CLAUSE})", RECORDS_ONLY_CONDITION)
+                    self.assertEqual(jobs[old][key], want, f"{old} has another {key} than the cut to {new} gives it")
+                self.assertEqual(jobs[new]["steps"][:2], jobs[old]["steps"][:2], f"{new} has another checkout or setup-python than {old}")
+                self.assertIn(f"\n          job: {new}\n", job_block(text, new), f"{new} has no wake step that names it")
+                self.assertEqual((old in COMMENT_DELTA_JOBS, new in COMMENT_DELTA_JOBS),
+                                 (False, True) if moved else (new in COMMENT_DELTA_JOBS,) * 2,
+                                 f"COMMENT_DELTA_JOBS does not hold {old} and {new} as the cut gives them")
+                if new == "checks-10":
+                    for line in self.TSC_STEP_LINES:
+                        self.assertIn(line, job_block(text, new), "checks-10 does not put the pinned tsc on PATH")
 
     def test_each_split_off_lint_job_is_a_lint_family_job(self):
         from all_jobs_passed_rules import needs_of  # imported here: all_jobs_passed_rules imports this module
         with open(CHECKS, encoding="utf-8") as f:
             text = f.read()
         jobs = all_jobs(text)
-        split_off = ("checks-3", "checks-5", "checks-6", "checks-7", "checks-8")
+        split_off = ("checks-3", "checks-5", "checks-6", "checks-7", "checks-8", *(cut[2] for cut in self.LATE_CUTS))
         self.assertEqual([name for name in split_off if name not in jobs], [], "a split-off lint job is not a job of checks.yml")
         for name in split_off:
             with self.subTest(job=name):
@@ -2574,6 +2683,11 @@ class LintToolSplit(unittest.TestCase):
                 for name in LINT_FAMILY for st in jobs[name]["steps"] if st.get("run") not in (None, "|")]
         self.assertTrue(runs, "no lint-family command was read")
         self.assertEqual(sorted(r for r in set(runs) if runs.count(r) > 1), [], "a command runs in two lint-family steps")
+
+
+def in_a_row(text):
+    """`text` with no `background: true` line, so a case that quotes a step word for word reads it in either form."""
+    return re.sub(r"(?m)^        background: true\n", "", text)
 
 
 class SplitJobs(unittest.TestCase):
@@ -2605,14 +2719,15 @@ class SplitJobs(unittest.TestCase):
         from test_ci_scope import suites_term  # lazy: test_ci_scope imports this module (the one home of the suites term)
         scope = f"(needs.scope.outputs.code == 'true') && {RECORDS_ONLY_CONDITION}"  # the scope condition, then the records-only skip
         term = suites_term("lint/test_guard_outcome.py")  # the suite step's own term, last
+        text = in_a_row(self.text)
         step = ("      - name: Guard outcome claims fixture suite\n"
                 f"        if: ${{{{ !cancelled() && {scope} && {term} }}}}\n"
                 "        run: python3 lint/test_guard_outcome.py\n")
-        self.assertIn(step, self.text, "the fixture: checks.yml runs the guard outcome suite with this if:")
-        drifted = self.text.replace(step, step.replace(f" && {scope}", f" && {RECORDS_ONLY_CONDITION}", 1), 1)
+        self.assertIn(step, text, "the fixture: checks.yml runs the guard outcome suite with this if:")
+        drifted = text.replace(step, step.replace(f" && {scope}", f" && {RECORDS_ONLY_CONDITION}", 1), 1)
         self.assertTrue([p for p in linux_split_problems(drifted) if "lint/test_guard_outcome.py" in p],
                         "an if: that drops the code scope from the guard outcome suite is not flagged (%s)" % PUSH_RULING)
-        no_skip = self.text.replace(step, step.replace(f" && {RECORDS_ONLY_CONDITION}", "", 1), 1)
+        no_skip = text.replace(step, step.replace(f" && {RECORDS_ONLY_CONDITION}", "", 1), 1)
         self.assertTrue([p for p in linux_split_problems(no_skip) + condition_problems(no_skip, [CHECKS_JOB])
                          if "lint/test_guard_outcome.py" in p or "Guard outcome claims" in p],
                         "an if: that drops the records-only skip from the guard outcome suite is not flagged (%s)" % PUSH_RULING)
@@ -2641,11 +2756,25 @@ class SplitJobs(unittest.TestCase):
         for job in CHECKS_SUITE_JOBS:
             for step in step_blocks(job_block(self.text, job)):
                 name = step_key(step, "name")
-                if name:
+                if name and not is_wait_step(step):
                     if name in seen:
                         repeat.append(name)
                     seen.add(name)
         self.assertEqual(repeat, [])
+
+    def test_the_linux_hook_jobs_are_exactly_the_listed_ones(self):
+        # Named failure: a hook job in no list, so the pins that read LINUX_HOOK_JOBS skip it.
+        found = [name for name in job_names(self.text) if name == "checks-hooks" or name.startswith("checks-hooks-")]
+        self.assertEqual(sorted(found), sorted(LINUX_HOOK_JOBS), "checks.yml's hook jobs are not LINUX_HOOK_JOBS (lint/workflow_steps.py)")
+
+    def test_the_never_raise_suite_shares_its_job_only_with_its_reach_suite(self):
+        # Named failure: the merge queue waits for the sum of the longest hook suite and each suite beside it.
+        from test_ci_scope import suite_paths  # lazy: test_ci_scope imports this module
+        longest, reach = "hooks/test_checks_never_raise.py", "hooks/test_checks_never_raise_reach.py"
+        held = {name: [p for step in step_blocks(job_block(self.text, name)) for p in suite_paths(step)] for name in job_names(self.text)}
+        holders = [name for name, paths in held.items() if longest in paths]
+        self.assertEqual(len(holders), 1, f"scope: {longest} runs in {holders}, want one job")
+        self.assertEqual([p for p in held[holders[0]] if p not in (longest, reach)], [], f"{holders[0]} runs these beside {longest}")
 
     def test_each_macos_suite_runs_once_in_its_split_and_the_guard_slice_in_checks_macos(self):
         self.assertEqual(macos_split_problems(self.text), [])
@@ -2656,6 +2785,8 @@ class SplitJobs(unittest.TestCase):
         self.assertEqual(hardening_problems(self.text), [])
         self.assertEqual(condition_problems(self.text), [], "a run step does not carry the records-only condition the spec gives it")
         self.assertTrue([p for p in hardening_problems(leak) if "GUARD_SHARD appears" in p])
+        report_leak = self.text.replace("    steps:\n", "    env:\n      REPORT_GUARD_SHARD: 1/2\n    steps:\n", 1)
+        self.assertTrue([p for p in hardening_problems(report_leak) if p.startswith("REPORT_GUARD_SHARD appears")])
 
     def test_checker_sees_the_linux_split_defects(self):
         def written(cmd, want_if):
@@ -2677,6 +2808,10 @@ class SplitJobs(unittest.TestCase):
             for k, job in enumerate(LINUX_MERGE_JOBS, 1):
                 for cmd in (LINUX_MERGE_CMD, LINUX_PROSE_CMD, LINUX_MAIN_RUN_CMD):
                     jobs[job].append((cmd, LINUX_CODE, None, {"MERGE_SHARD": f"{k}/{len(LINUX_MERGE_JOBS)}"}))
+            guard_if, guard_shell, guard_jobs, guard_var = LINUX_SHARDED[LINUX_REPORT_GUARD_CMD]
+            guard_if = doc_suite_scope(guard_if, LINUX_REPORT_GUARD_CMD.split()[-1])
+            for k, job in enumerate(guard_jobs, 1):
+                jobs.setdefault(job, []).append((LINUX_REPORT_GUARD_CMD, guard_if, guard_shell, {guard_var: f"{k}/{len(guard_jobs)}"}))
             return split_doc({job: ("ubuntu-latest", share) for job, share in jobs.items()})
 
         self.assertEqual(linux_split_problems(doc(rows)), [])
@@ -2756,19 +2891,20 @@ class SplitJobs(unittest.TestCase):
         linux_step = ("      - name: Unknown-read contract (guard + session_start)\n"
                       "        if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}\n"
                       "        run: python3 lint/check_unknown_reads_contract.py\n")
-        self.assertIn(mac_step, self.text)  # the fixture: checks-macos runs the check
-        self.assertIn(linux_step, self.text)  # the fixture: checks runs the check
-        self.assertIn("  checks-macos-b:\n", self.text)
-        head, sep, tail = self.text.partition("  checks-macos-b:\n")
+        text = in_a_row(self.text)
+        self.assertIn(mac_step, text)  # the fixture: checks-macos runs the check
+        self.assertIn(linux_step, text)  # the fixture: checks runs the check
+        self.assertIn("  checks-macos-b:\n", text)
+        head, sep, tail = text.partition("  checks-macos-b:\n")
         copied = head + sep + tail.replace("    steps:\n", "    steps:\n" + mac_step, 1)
         cases = {
             "a copy in checks-macos-b": (copied, macos_split_problems),
-            "the check dropped from checks-macos": (self.text.replace(mac_step, "", 1), macos_split_problems),
-            "the check dropped from checks (Linux)": (self.text.replace(linux_step, "", 1), linux_split_problems),
+            "the check dropped from checks-macos": (text.replace(mac_step, "", 1), macos_split_problems),
+            "the check dropped from checks (Linux)": (text.replace(linux_step, "", 1), linux_split_problems),
         }
-        for label, (text, check) in cases.items():
+        for label, (bad, check) in cases.items():
             with self.subTest(defect=label):
-                self.assertTrue([p for p in check(text) if "check_unknown_reads_contract" in p], label)
+                self.assertTrue([p for p in check(bad) if "check_unknown_reads_contract" in p], label)
 
     def test_the_linux_guard_runs_in_its_counted_shard_jobs(self):
         # The guard runner's homes are the counted shard jobs plus the one job that sets GUARD_FAMILY=fixtureless (the fixtureless
@@ -3382,7 +3518,7 @@ class PushOffPredicates(unittest.TestCase):
         self.assertFalse(push_off_job_if("checks-windows", None))
 
 
-FULL_SUITE_BASES = (GUARD_JOB, "checks-windows-merge", "checks-windows-rest")
+FULL_SUITE_BASES = (GUARD_JOB, "checks-windows-merge", *WINDOWS_MERGE_PARTS, "checks-windows-rest")
 PLATFORM_SWEEP_FLAG = {"macOS": "checks_macos", "Windows": "checks_windows_sweep"}
 
 
@@ -3631,16 +3767,37 @@ class ReadyPullShards(unittest.TestCase):
     def test_a_queue_run_runs_only_the_listed_whole_file_steps_of_the_windows_merge_job(self):
         # Named failure: a split of merge/test_merge.py gives a new file a step that a queue run starts, so unmarked cases that ran on the
         # daily alone make each queue run longer. The daily runs every whole-file step, listed or not.
-        job = windows_jobs(self.text)["checks-windows-merge"]
-        steps = [st for st in job["steps"] if key(st) in FULL_OFF_READY_PR["checks-windows-merge"]]
-        self.assertEqual(set(QUEUE_WHOLE_FILES) - {key(st) for st in steps}, set(), "a listed step is no whole-file step of the job")
-        values = flags_in(job["if"], *[st.get("if") for st in job["steps"]])
-        values["records_only_skip"] = "false"
-        for st in steps:
-            with self.subTest(step=key(st)):
+        jobs = windows_jobs(self.text)
+        names = ("checks-windows-merge", *WINDOWS_MERGE_PARTS)
+        for name in names:
+            self.assertIn(name, jobs, f"no {name} job")
+        # The base job holds other run steps (its slice and launcher steps), so only its listed ones are read. Every run step of a
+        # part is a whole-file step, so a new file that no list names is read too.
+        steps = [(name, st) for name in names for st in jobs[name]["steps"]
+                 if "run" in st and (name in WINDOWS_MERGE_PARTS or key(st) in FULL_OFF_READY_PR[name])]
+        self.assertEqual(set(QUEUE_WHOLE_FILES) - {key(st) for _, st in steps}, set(), "a listed step is no whole-file step of these jobs")
+        for name, st in steps:
+            job = jobs[name]
+            values = flags_in(job["if"], *[s.get("if") for s in job["steps"]])
+            values["records_only_skip"] = "false"
+            with self.subTest(job=name, step=key(st)):
                 self.assertEqual(runs_with_values(job, st, "merge_group", values), key(st) in QUEUE_WHOLE_FILES,
                                  f"a queue run and QUEUE_WHOLE_FILES disagree on {key(st)}: {st.get('if')}")
                 self.assertTrue(runs_with_values(job, st, "schedule", values), f"the daily does not run {key(st)}: {st.get('if')}")
+
+    def test_the_long_windows_merge_suites_are_split_over_the_merge_jobs(self):
+        # Named failure: the merge suites run one after another on one job again, so the queue waits for their sum.
+        jobs = windows_jobs(self.text)
+        long = {"python merge/test_merge_review_read.py",
+                "python merge/test_merge_queue.py",
+                "python merge/test_merge_audit_prs.py",
+                "python merge/test_merge_pr_ledger.py",
+                WINDOWS_MAIN_RUN_CMD}
+        held = {name: long & {key(st) for st in job["steps"]} for name, job in jobs.items()}
+        self.assertEqual(long - set().union(*held.values()), set(), "scope: these long merge suites run in no Windows job")
+        self.assertEqual([name for name, found in held.items() if found == long], [], "one job holds every long merge suite")
+        parts = sorted(name for name in jobs if name.startswith("checks-windows-merge-") and not shard_base(name))
+        self.assertEqual(parts, sorted(WINDOWS_MERGE_PARTS), "the Windows merge part jobs are not WINDOWS_MERGE_PARTS")
 
     def test_a_ready_pull_request_starts_the_seven_windows_jobs_and_no_shard(self):
         # Named failure: a daily-only shard starts on a ready pull_request. The expected set is every Windows job less those shards (a
@@ -3854,7 +4011,7 @@ def job_mod_step_problems(text, job):
     if len(homes) != 1:
         return [f"{job}: {len(homes)} steps run {MOD_SCRIPT_NAME}, want 1"]
     st = homes[0]
-    steps = step_blocks(job_block(text, job))
+    steps = [s for s in step_blocks(job_block(text, job)) if not is_wait_step(s)]
     i = steps.index(st)
     problems = []
     cond = unwrap(step_key(st, "if")) or ""
@@ -5535,6 +5692,77 @@ class FixturelessFamilyJob(unittest.TestCase):
                  if (st.get("env") or {}).get("GUARD_FAMILY") == "fixtureless" and st.get("run") == "python3 hooks/test_guard.py"]
         self.assertEqual(len(homes), 1, "want one step that runs python3 hooks/test_guard.py with GUARD_FAMILY=fixtureless, "
                                         "found %d: %s" % (len(homes), [name for name, _ in homes]))
+
+
+# A step that reads what earlier steps did: a status function other than `!cancelled()`, or a step or job result. Quoted text is no read.
+STATUS_READ = re.compile(r"\b(?:success|failure)\s*\(|\bsteps\.|\bjob\.status\b")
+STEP_FILE_WRITE = re.compile(r"GITHUB_(?:ENV|PATH|OUTPUT)")
+
+
+def every_step(text, job):
+    """Each step of `job`, the red-job wake step too (step_blocks leaves it out)."""
+    return [p for p in re.split(r"^(?=      - )", job_block(text, job) or "", flags=re.M) if p.startswith("      - ")]
+
+
+def in_background(st):
+    return drop_comment(step_key(st, "background") or "") == "true"
+
+
+class BackgroundSuites(unittest.TestCase):
+    """checks.yml: the suite steps of BACKGROUND_JOBS run side by side on the runner's four CPUs, and one wait step ends them."""
+
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+
+    def background_jobs(self):
+        """(job, all its steps) for each listed job, after asserting that each holds a background step, so no case reads nothing."""
+        jobs = [(job, every_step(self.text, job)) for job in BACKGROUND_JOBS]
+        none = [job for job, steps in jobs if not any(map(in_background, steps))]
+        self.assertEqual(none, [], "these listed jobs have no background step, so their suites run one after another: %s" % none)
+        return jobs
+
+    def test_each_suite_step_of_a_listed_job_runs_in_the_background_and_of_no_other(self):
+        from test_ci_scope import runs_suite  # lazy: test_ci_scope imports this module
+        in_row = []
+        for job in BACKGROUND_JOBS:
+            suites = [st for st in every_step(self.text, job) if runs_suite(st)]
+            self.assertTrue(suites, "the fixture: %s holds no suite step" % job)
+            in_row += ["%s / %s" % (job, step_key(st, "name")) for st in suites if not in_background(st)]
+        self.assertEqual(in_row, [], "%d suite step(s) lack `background: true`, so the run waits on each in turn: %s" % (len(in_row), in_row[:5]))
+        other = [job for job in job_names(self.text) if job not in BACKGROUND_JOBS and any(map(in_background, every_step(self.text, job)))]
+        self.assertEqual(other, [], "these unlisted jobs run steps side by side, where a time limit or a shared file can turn a run red: %s" % other)
+
+    def test_each_background_job_has_one_wait_step_after_its_background_steps_and_before_the_wake(self):
+        for job, steps in self.background_jobs():
+            with self.subTest(job=job):
+                waits = [i for i, st in enumerate(steps) if is_wait_step(st)]
+                self.assertEqual(len(waits), 1, "%s has %d wait steps, want one: with none, the job ends before a suite reports" % (job, len(waits)))
+                self.assertIsNone(step_key(steps[waits[0]], "if"), "%s: GitHub refuses the whole file for an `if:` on a wait step, so no job runs" % job)
+                late = [step_key(st, "name") for st in steps[waits[0]:] if in_background(st)]
+                self.assertEqual(late, [], "%s: these background steps start after the wait, so the wake step does not see them fail: %s" % (job, late))
+                early = [i for i, st in enumerate(steps) if WAKE_STEP.search(st) and i < waits[0]]
+                self.assertEqual(early, [], "%s: the wake step runs before the wait, so a red suite wakes no session" % job)
+
+    def test_no_background_step_hands_anything_to_a_later_step(self):
+        for job, steps in self.background_jobs():
+            bad = [step_key(st, "name") or step_key(st, "uses") for st in steps if in_background(st) and (
+                step_key(st, "id") is not None or step_key(st, "uses") is not None
+                or STEP_FILE_WRITE.search("\n".join(ln for ln in st.split("\n") if not ln.lstrip().startswith("#"))))]
+            self.assertEqual(bad, [], "%s: a later step can start before these background steps set what it reads "
+                             "(an id, a uses: step, or a write to GITHUB_ENV, GITHUB_PATH or GITHUB_OUTPUT): %s" % (job, bad))
+
+    def test_a_step_that_reads_a_background_steps_result_comes_after_the_wait(self):
+        for job, steps in self.background_jobs():
+            first = next(i for i, st in enumerate(steps) if in_background(st))
+            end = next((i for i, st in enumerate(steps) if is_wait_step(st)), len(steps))
+            early = []
+            for st in steps[first:end]:
+                cond = re.sub(r"'(?:[^']|'')*'", "''", drop_comment(step_key(st, "if") or ""))
+                if not in_background(st) and ("!cancelled()" not in cond or STATUS_READ.search(cond)):
+                    early.append(step_key(st, "name") or step_key(st, "uses"))
+            self.assertEqual(early, [], "%s: these steps judge the job's result before the background suites end, so a red suite is "
+                             "missed: %s" % (job, early))
 
 
 if __name__ == "__main__":
