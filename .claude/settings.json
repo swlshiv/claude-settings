@@ -15,7 +15,7 @@
       "mcp__ccd_session_mgmt__get_session",
       "mcp__ccd_session_mgmt__get_usage",
       "Bash(~/.claude/bin/lease show triage)",
-      "Bash(defaults read *)",
+      "Bash(defaults read /Applications/Claude.app/Contents/Info.plist *)",
       "mcp__ccd_session_mgmt__search_session_transcripts",
       "Bash(vm_stat)",
       "Bash(sysctl -n kern.memorystatus_vm_pressure_level)",
