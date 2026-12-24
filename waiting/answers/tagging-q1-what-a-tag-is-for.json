@@ -1,9 +1,0 @@
-{
-  "at": "2026-12-08T02:18:24.819Z",
-  "choice": "c",
-  "item": "tagging-q1-what-a-tag-is-for",
-  "label": "C: A tag says why a PR closed, using the reason words already planned (wrapped, superseded, dead-end, unknown); the reasons that point to another PR carry that PR's number",
-  "n": 1028,
-  "note": "",
-  "optionId": "tag-says-why-using-planned-words"
-}

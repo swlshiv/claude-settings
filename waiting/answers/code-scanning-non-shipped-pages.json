@@ -1,9 +1,0 @@
-{
-  "at": "2026-12-06T20:28:48.415Z",
-  "choice": "d",
-  "item": "code-scanning-non-shipped-pages",
-  "label": "D: Your combined route: a one-time clean up, a designer prose rule, cheap lints, and a path ignore for mockups once shipped code is proven scanned",
-  "n": 1001,
-  "note": "",
-  "optionId": "cleanup-prose-lints-path-ignore"
-}

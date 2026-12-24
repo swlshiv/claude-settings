@@ -1,9 +1,0 @@
-{
-  "at": "2026-12-08T02:05:34.421Z",
-  "choice": "d",
-  "item": "push-skip-four-forms",
-  "label": "D: Use claude-settings' way everywhere: one named job per piece, no split by GitHub",
-  "n": 1035,
-  "note": "the porblem with q_max's way is that it doesnt allow sharding right? also, realistically you keep a test matrix / test map no? ",
-  "optionId": "one-key-per-shard"
-}

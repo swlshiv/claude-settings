@@ -1,9 +1,0 @@
-{
-  "at": "2026-12-06T19:28:04.034Z",
-  "choice": "b",
-  "item": "hats-3b2-cloud-lane-proof",
-  "label": "B: The lane's branch is one of its step's lane branches",
-  "n": 998,
-  "note": "",
-  "optionId": "branch-is-a-step-lane-branch"
-}

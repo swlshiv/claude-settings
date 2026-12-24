@@ -1,9 +1,0 @@
-{
-  "at": "2026-12-06T20:28:48.415Z",
-  "choice": "a",
-  "item": "pr-pointer-comment-closed",
-  "label": "A: Allow one pointer line on each closed superseded PR, naming the replacing PR",
-  "n": 1019,
-  "note": "",
-  "optionId": "pointer-on-superseded-only"
-}
