@@ -4,11 +4,15 @@
     "mac": "gh auth login -h github.com -p https -w",
     "powershell": "gh auth login -h github.com -p https -w"
   },
-  "context": "Goal: nobody who can read your local files can act as your GitHub account shivinate7.\nA failing test printed a live token of that account into local logs and an agent transcript on this Mac. A session counted no token in the public CI log.\nWhy yours: revoking and signing in need your login.\nRevoking may also sign out the same command line tool on your other machines.\nThe same output held a session messaging token. Restarting your sessions should replace it; nobody has checked that.",
+  "context": "Goal: nobody who can read this Mac's files or process list can act as your GitHub account shivinate7.\nDo not start yet. The fix that keeps a new token out of the process list was not live on Dec 24.\nThe fix waits on your answer on the card \"Token fix vs PowerShell\", and then has to be merged and released.\nA session reported that a failing test printed your live token into local logs and an agent's transcript.\nIt also reported that the token shows in the command line of the shells your sessions start.\nThe token stays exposed until you replace it.\nA session reported no token in the public test log.\nWhy yours: revoking and signing in need your login.\nRevoking may also sign out the same tool on your other machines.\nThe test output also held a session messaging token. Restarting your sessions should replace it; nobody has checked that.",
   "earlier": [
     {
       "replied": "2026-12-23T07:34:40-06:00",
       "reply": "New fact (07:34 CST): the token also shows in the command line of every shell the sessions start, because the login hook writes its value there. That hook has to be fixed first; replace the token after the fix is on stable, or the new one shows the same way."
+    },
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. You still need to replace the GitHub token, but not yet: the fix that stops a new one from showing is not merged. The card should say to wait, and your answer on the PowerShell question is what it waits on."
     }
   ],
   "home": "step rotate-gh-token-shivinate7",
@@ -26,8 +30,8 @@
   "port": false,
   "rank": 1,
   "rankWhy": "A live token is in local files.",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. You still need to replace the GitHub token, but not yet: the fix that stops a new one from showing is not merged. The card should say to wait, and your answer on the PowerShell question is what it waits on.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: The card now says to wait, because the fix is still not live and depends on your PowerShell answer.",
   "repo": "swlshiv/claude-settings",
   "short": "Rotate gh token",
   "status": "open",
@@ -36,5 +40,5 @@
     "Paste the command below and finish the sign-in in the browser.",
     "Restart any session you started before this, so it drops the old token."
   ],
-  "title": "Rotate your GitHub command line token"
+  "title": "Wait, then replace your GitHub command line token"
 }

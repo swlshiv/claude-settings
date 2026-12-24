@@ -1,10 +1,14 @@
 {
   "added": "2026-12-11T21:48:31-06:00",
-  "context": "Goal: No static number limit stays in the hooks unless a named exception says why it exists.\nProblem (rule): the hooks still run these rows, which conflicts with your ban on static numbers; about 25 rows in the table of hand-set time limits (the one in the decision on time limits) read none or unknown for their basis.\nBased on (ruling): own-static-numbers-banned-unless-exception (2026-12-11), may be stale: relayed by the Coordinator from about 14:00 CST; it says a number is banned unless a named exception cites why, and it does not say how each existing row is retired or whether the ban covers display-only numbers.\nBased on (notes): the row counts come from the Windows consultant's read, not re-checked.\nDeparts from: main \u2014 runs these rows today; the change is that each row loses its place or gets a named exception.\nWaiting on: nothing stopped; the rows keep running; the Windows session and the fixed-number lane act after your pick.",
+  "context": "Goal: No number limits a run unless an outside service sets it or you approved it.\nProblem (rule): The code still runs numbers with no such reason, against your ban, and you have not said how to retire them.\nBased on (notes): The time-limit record on main marks 16 table rows as having no reason, or none checked; 13 can stop, refuse or hold something, and it leaves this choice to you.\nBased on (ruling): own-static-numbers-banned-unless-exception (2026-12-11), may be stale: it does not say how to retire existing numbers, and you said on Dec 13 that numbers only displayed are not covered.\nBased on (ruling): no arbitrary time limits, only hangs (2026-11-23), may be stale: it gives no order for removing the numbers still in the code.\nDeparts from: main still runs these numbers \u2014 each one gets a stated reason or is removed.\nWaiting on: Nothing is stopped; after your pick, the Coordinator assigns someone to do it.",
   "earlier": [
     {
       "replied": "2026-12-23T02:16:01-06:00",
       "reply": "You already said time caps go, replaced by hang detection. Still open for you: may the few unexplained numbers that stop no run (clean-up ages, a lint estimate) stay as named exceptions?"
+    },
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours to decide: may unexplained numbers that stop no run, like clean-up ages and a lint estimate, stay as named exceptions? The card's title and options still describe the older, wider question about all the time rows."
     }
   ],
   "home": "step fixed-number-limits-census",
@@ -12,28 +16,28 @@
   "n": 1179,
   "options": [
     {
-      "gain": "It fits your ban and each row is decided once.",
-      "how": "You review the rows and either state why each number exists or it is removed.",
+      "gain": "Each row is decided once, in line with your ban.",
+      "how": "You go through the 16 rows and give a reason for each number, or it is removed.",
       "id": "you-give-a",
       "key": "a",
       "label": "You give a basis for each row or it goes",
-      "lose": "You review about 25 rows."
+      "lose": "You review 16 rows, including how long silence must last to count as a hang."
     },
     {
-      "gain": "It costs you no time.",
-      "how": "A row is removed or justified the next time someone edits the file it sits in.",
+      "gain": "You do no review now.",
+      "how": "A number is removed, or gets an approved reason, when someone next edits its file.",
       "id": "each-row-goes",
       "key": "b",
       "label": "Each row goes when its file is next touched",
-      "lose": "Hand-set numbers keep stopping runs for an unknown while."
+      "lose": "These numbers keep stopping or holding work for an unknown time."
     },
     {
-      "gain": "You set the pace.",
-      "how": "Each row becomes its own card the moment it causes a stop.",
+      "gain": "You decide only the ones that cause trouble.",
+      "how": "A row comes to you as its own card when its number stops something.",
       "id": "you-rule-each",
       "key": "c",
       "label": "You rule each row when it comes up",
-      "lose": "Many cards, and the rows stay in force meanwhile."
+      "lose": "You may get many cards, and each number stays in force until you rule."
     }
   ],
   "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
@@ -42,8 +46,8 @@
   "rankWhy": "Nothing is stopped; it decides how the old rows retire.",
   "recommended": "a",
   "ref": "step fixed-number-limits-census (Windows consultant's time-limits questions, mail e9efc6d47ce3 (21:45 CST Dec 11, relayed by triage))",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. Still yours to decide: may unexplained numbers that stop no run, like clean-up ages and a lint estimate, stay as named exceptions? The card's title and options still describe the older, wider question about all the time rows.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: Today's note on the card was wrong to say only numbers that stop nothing are left (main marks 16 rows, and 13 can stop, refuse or hold something), so the full question stays, with the new count and corrected ruling notes.",
   "repo": "swlshiv/claude-settings",
   "short": "Time rows with no basis",
   "shown": [
@@ -64,6 +68,6 @@
     }
   ],
   "status": "open",
-  "title": "What should happen to the hand-set time rows that have no stated basis?",
+  "title": "What should happen to the time limits that have no stated reason?",
   "why": "It settles each row once and matches your ban; the other two leave hand-set numbers running."
 }

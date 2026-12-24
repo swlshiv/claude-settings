@@ -1,6 +1,6 @@
 {
   "added": "2026-12-10T21:50:03-06:00",
-  "context": "Goal: the page host can read and write the mailbox, and the public repo's answers stay readable, with the least access a leaked key could give.\nProblem (risk): the host needs a GitHub App key, and an App's permission applies to every repo it is installed on, so one App that writes the mailbox repo and also reads the public claude-settings repo could write to both if its key leaked.\nBased on (notes): the off-artifacts lane's reading at 21:50 CST Dec 10, from a refuter's security review in its record: GitHub App permissions apply per installation; I have not read the review.\nDeparts from: main \u2014 a session writes the mailbox with your own git login and the artifact Send holds no key; option a adds one App on the mailbox repo only, option b adds that App plus a second read-only App on claude-settings.\nWaiting on: nothing stopped; the build waits on slice 2 and the deploy, and the lane builds nothing on this meanwhile.",
+  "context": "Goal: your page can show each repo's items, and a leaked key can do as little harm as possible.\nProblem (risk): adding a private repo to the one App that writes your mail would also let a leaked key write to that repo, so how private repos get read needs your word.\nBased on (notes): a Dec 22 test showed the one App's key can read a public repo it is not added to; reading a private repo that way is untested.\nBased on (notes): an App's permissions are the same on every repo it is added to.\nBased on (measured): on Dec 24, claude-settings, banchi and mailaudit are public; home and degen, also planned for the page, are private.\nDeparts from: the plan on main, one App added to the mailbox repo only \u2014 option b adds a second, read-only App for private repos.\nWaiting on: nothing today; putting private repos on the page later depends on this; you answer next.",
   "dismissed": "2026-12-20T18:54:46.076Z",
   "earlier": [
     {
@@ -26,6 +26,10 @@
     {
       "replied": "2026-12-24T02:27:51-06:00",
       "reply": "The public-repo half is settled: a Dec 22 test showed the one App's token reads a public repo. Still yours, only for private repos later: a second read-only App, or decide when one first needs the page?"
+    },
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. The public-repo half is settled: one GitHub App is enough there. Only reading private repos is still open, and nothing needs that until the page covers your other repos."
     }
   ],
   "home": "step page-moves-off-artifacts",
@@ -39,20 +43,20 @@
   "n": 1101,
   "options": [
     {
-      "gain": "One key to make, and a leaked key reaches only the mailbox repo.",
-      "how": "One App with Contents read and write, installed on the mailbox repo only. The page reads the public repo through its raw web address with no key.",
+      "gain": "One App and one key; a leaked key can write only to the mailbox repo.",
+      "how": "Keep one App, added to the mailbox repo only; its key also reads your public repos; private repos get decided when one is due on the page.",
       "id": "one-app-mailbox-only",
       "key": "a",
       "label": "One App on the mailbox repo only; the page reads the public repo without a key",
-      "lose": "Public files reach the page a few minutes late, and a private repo could not be read later without a change."
+      "lose": "You will likely be asked again before home or degen can be on the page."
     },
     {
-      "gain": "Public files are read fresh, and the same pattern covers private repos later.",
-      "how": "A second read-only App on claude-settings (and later repos), beside the write App on the mailbox repo.",
+      "gain": "Private repos have a way onto the page, and that second key cannot change them.",
+      "how": "Also make a second App that can only read, and add it to the private repos the page shows.",
       "id": "second-read-only-app",
       "key": "b",
       "label": "A second read-only App for the repos the page reads, beside the write App",
-      "lose": "Two Apps and two keys for you to make and rotate, and a second secret in the Worker."
+      "lose": "Two Apps and two keys for you to make and renew, and more code to build."
     }
   ],
   "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
@@ -61,8 +65,8 @@
   "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (GitHub App scope, from the lane's 21:50 CST message)",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. The public-repo half is settled: one GitHub App is enough there. Only reading private repos is still open, and nothing needs that until the page covers your other repos.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: A Dec 22 test showed the one App already reads public repos, so only private repos are still open; option a's label (\"without a key\") and the card's stored reason (\"a few minutes' delay\") are also out of date and need fixing outside these fields.",
   "repo": "swlshiv/claude-settings",
   "short": "One App or two",
   "shown": [
@@ -78,6 +82,6 @@
     }
   ],
   "status": "open",
-  "title": "One GitHub App on the mailbox only, or a second read-only App as well?",
+  "title": "One GitHub App for now, or also a second, read-only one for private repos?",
   "why": "It is the lane's pick: a few minutes' delay on public files costs nothing that matters, and it keeps you to one key."
 }

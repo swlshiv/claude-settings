@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-24T13:58:46-06:00",
+  "context": "Goal: you never pick on a cost that looks checked when nobody checked it.\nProblem (rule): you picked the first fix and asked for a plan for a stricter one, and that plan narrows a writing rule that lets an unmeasured cost stand, so it needs your yes.\nBased on (notes): today the question check asks only that each option has a gain and a loss, not where the loss came from (hooks/question_form.py:210-217).\nBased on (notes): the writing rule says a cost claim with no measure may stand (output-styles/shiv-stylisms.md:102).\nBased on (notes): on December 6 you said the loss matters much more to cite than the gain, and the plan then posted here would have refused 32 of the 35 open \"Lose\" lines.\nDeparts from: main lets a \"Lose\" line stand with no source \u2014 each one on an open decision would name a file line or a dated measurement, or say \"unmeasured\".\nWaiting on: the stricter check; a session builds your first pick and then this one if you say yes.",
+  "home": "step option-cost-read-from-code",
+  "kind": "decision",
+  "n": 1342,
+  "options": [
+    {
+      "gain": "A cost with no source has to say so before you see it.",
+      "how": "Build your first pick, then require the \"Lose\" line of every open option to name a file line, a dated measurement or the word \"unmeasured\", leave Gain lines unchecked, and stop the writing rule covering \"Lose\" lines.",
+      "id": "check-lose-lines",
+      "key": "a",
+      "label": "Build the stricter Lose-line check too",
+      "lose": "Anyone can write \"unmeasured\" without looking, and existing tests need updating (how many is unmeasured today)."
+    },
+    {
+      "gain": "Nothing more to build or keep, and the writing rule stays as it is.",
+      "how": "Build only your first pick: the line saying what the current setup does must name a file line.",
+      "id": "first-pick-only",
+      "key": "b",
+      "label": "Build only your first pick",
+      "lose": "A cost nobody checked, like the one that misled you, can still reach you."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 29,
+  "rankWhy": "It keeps the place of the card it replaces.",
+  "recommended": "a",
+  "ref": "Your 02:20 and 02:21 CST asks (relayed by the Mac lane); step option-cost-read-from-code (record branch 2031dfc01b); page item 995 (question 114); Plan agent (opus) and refuter plan relayed by the Mac lane 02:27 CST, not read first-hand by triage",
+  "repo": "swlshiv/claude-settings",
+  "short": "Source for each Lose line",
+  "shown": [
+    {
+      "id": "check-lose-lines",
+      "key": "a",
+      "label": "Build the stricter Lose-line check too"
+    },
+    {
+      "id": "first-pick-only",
+      "key": "b",
+      "label": "Build only your first pick"
+    }
+  ],
+  "status": "open",
+  "title": "Should every \"Lose\" line in a question show where its cost came from, or say \"unmeasured\"?",
+  "why": "It is the stricter check you asked to see a plan for."
+}

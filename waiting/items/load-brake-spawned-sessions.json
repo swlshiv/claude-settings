@@ -1,26 +1,32 @@
 {
   "added": "2026-12-23T15:01:00-06:00",
-  "context": "Goal: a full Mac slows down on its own and stays recoverable.\nProblem (rule): spawned sessions keep running commands on a full Mac, and braking them stops running work, so should the brake stop them as it stops agents?\nBased on (notes): the lane reports the app's session files name a parent for 910 of 1,409 sessions.\nBased on (ruling): item 168 a (Nov 4), a lane session is braked as an agent is.\nDeparts from: main \u2014 a full machine stops agents only; yes also refuses spawned sessions, except one holding a standing role.\nWaiting on: nothing stopped; that lane builds it on a yes.",
+  "context": "Goal: a full Mac slows down on its own and stays recoverable.\nProblem (rule): some sessions that other sessions started still run commands on a full Mac, and stopping them widens your rule and can halt their work, so it needs your word.\nBased on (notes): a full Mac already stops the commands and file writes of agents, and of worker sessions that it can confirm are workers; some started sessions cannot be confirmed.\nBased on (notes): the session that raised this reports that the app's files name a starting session for 910 of 1,409 sessions.\nBased on (ruling): item 168 a (Nov 4), a worker session is stopped as an agent is.\nDeparts from: a full Mac stops only agents and confirmed workers \u2014 yes also stops other started sessions, except one with a standing role such as coordinator.\nWaiting on: the build of this change; the session that raised it builds it on a yes.",
+  "earlier": [
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still needs your answer, but the card's wording is wrong. A full Mac already stops agents and some lane sessions; the open question is whether to also stop the other sessions that another session started."
+    }
+  ],
   "home": "step load-brake-stops-spawned-sessions",
   "id": "load-brake-spawned-sessions",
   "kind": "decision",
   "n": 1312,
   "options": [
     {
-      "gain": "Spawned sessions stop adding load on a full Mac.",
-      "how": "On a full Mac, a spawned session's commands and file writes are refused unless it holds a standing role.",
+      "gain": "Those sessions stop adding load on a full Mac.",
+      "how": "On a full Mac, any session that another session started has its commands and file writes refused, unless it has a standing role.",
       "id": "yes",
       "key": "a",
       "label": "Yes",
-      "lose": "Their unfinished work waits uncommitted until the load drops."
+      "lose": "Their unfinished work stays uncommitted until the Mac has room again."
     },
     {
-      "gain": "Spawned sessions never stall mid-task.",
-      "how": "Only agents are stopped, as today.",
+      "gain": "The other started sessions are not newly stopped mid-task.",
+      "how": "Nothing changes: a full Mac still stops agents and confirmed worker sessions only.",
       "id": "no",
       "key": "b",
       "label": "No",
-      "lose": "They can keep filling a full Mac."
+      "lose": "They can keep adding load to a full Mac."
     }
   ],
   "owner": "local_a38a704d-998a-4186-a8eb-cd4dcb0f6f7d",
@@ -28,8 +34,8 @@
   "rank": 104,
   "rankWhy": "Your Mac is overloaded now.",
   "recommended": "a",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. Still needs your answer, but the card's wording is wrong. A full Mac already stops agents and some lane sessions; the open question is whether to also stop the other sessions that another session started.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: The card said a full Mac stops only agents, but it already stops some worker sessions too, so the question now covers only the other started sessions.",
   "repo": "swlshiv/claude-settings",
   "short": "Brake spawned sessions",
   "shown": [
@@ -45,6 +51,6 @@
     }
   ],
   "status": "open",
-  "title": "Should a full Mac stop spawned sessions' commands, as it stops agents'?",
+  "title": "Should a full Mac also stop commands in other sessions that a session started?",
   "why": "A full Mac is slowing every session now."
 }

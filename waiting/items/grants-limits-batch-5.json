@@ -1,26 +1,32 @@
 {
   "added": "2026-12-23T04:54:52-06:00",
-  "context": "Goal: every grant and limit has your say.\nProblem (rule): should these three stay, since each has either no word from you or two that disagree?\nBased on (ruling): ruled:refuters-all-sonnet-for-now (2026-11-06), may be stale: you said Sonnet for all, after picking Opus, and the model table on main still gives the challenger Opus.\nNo session may skip the git hooks, the checks on a commit, merge or push; your typed override lifts it.\nNo session may blank out a pull request description; your typed override lifts it.\nThe agent that challenges a plan or a pick runs on Opus.\nDeparts from: main \u2014 holds the three with no word from you; option a records your yes and closes the Sonnet ruling.\nWaiting on: the grants interview; the grants-list session acts next.",
+  "context": "Goal: every grant and limit has your say.\nProblem (rule): should these two limits stay, since I found no word from you on either?\nBased on (notes): sessions are refused the usual ways of skipping git's automatic checks on a commit, merge or push, unless you type override; a test agent skipped them once, with no harm.\nBased on (notes): sessions are also refused an empty or \"placeholder\" pull request description, unless you type override; one was sent once and restored within a minute.\nBased on (notes): the old third item needs no new answer; on Nov 6 you chose Opus for the agent that challenges a plan, and your later \"Sonnet for all\" was about other checks.\nDeparts from: nothing if you keep both \u2014 a change would loosen or alter a limit that main enforces today.\nWaiting on: the grants interview; the grants-list session acts next.",
+  "earlier": [
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Your Opus choice for the plan challenger already stands; \"Sonnet for all\" was about three other checks. Only the git-hook skip and blank pull request description limits still need your say."
+    }
+  ],
   "home": "step grants-list-rulings-dec21",
   "id": "grants-limits-batch-5",
   "kind": "decision",
   "n": 1296,
   "options": [
     {
-      "gain": "Nothing changes, and your older Sonnet line is closed.",
-      "how": "All three stay as they are, and the plan challenger stays on Opus.",
+      "gain": "Commits stay checked, and pull request descriptions are not wiped by the usual routes.",
+      "how": "Keep both limits as they are.",
       "id": "keep-three",
       "key": "a",
-      "label": "Keep all three",
-      "lose": "You pay for Opus on each challenge."
+      "label": "Keep both",
+      "lose": "When a session has a good reason to do either, you must type override."
     },
     {
-      "gain": "You get your fix for the one you doubt.",
-      "how": "You name the ones to change, and each gets its own change.",
+      "gain": "You can loosen or tighten the one you doubt.",
+      "how": "You name which to change, and each gets its own small change.",
       "id": "change-some",
       "key": "b",
-      "label": "Change some",
-      "lose": "You spend a small rule change on each."
+      "label": "Change one or both",
+      "lose": "Each change takes its own work and review."
     }
   ],
   "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
@@ -28,8 +34,8 @@
   "rank": 112,
   "rankWhy": "It ends the grants interview.",
   "recommended": "a",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. Your Opus choice for the plan challenger already stands; \"Sonnet for all\" was about three other checks. Only the git-hook skip and blank pull request description limits still need your say.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: I dropped the Opus item because you already chose it on Nov 6, so the question now covers two limits and the answer labels should read \"Keep both\" and \"Change one or both\".",
   "repo": "swlshiv/claude-settings",
   "short": "Last three limits",
   "shown": [
@@ -45,6 +51,6 @@
     }
   ],
   "status": "open",
-  "title": "Should these last three limits stay: git hooks, blank PR descriptions, and Opus for the plan challenger?",
+  "title": "Should these two limits stay: no skipping git's checks, and no blank pull request descriptions?",
   "why": "Each has guarded against a real slip or follows your later practice."
 }

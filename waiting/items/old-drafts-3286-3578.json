@@ -1,6 +1,6 @@
 {
   "added": "2026-12-11T15:24:41-06:00",
-  "context": "Goal: keep live work out of the draft cull.\nProblem (goal): neither draft is proven live or dead, so only you can say whether to keep or close drafts 3286 and 3578.\nBased on (notes): the lane's drafts-close-list note and symbol searches, not a full diff replay; I did not read them.\nBased on (ruling): decisions/agent-model-cap (2026-10-26): each agent role runs the model of its table row, and main's design-reviewer row now reads Sonnet, not Opus.\nDeparts from: main \u2014 adds a keep-or-close choice for two drafts; nothing changes on main.\nWaiting on: nothing; the lane does nothing on these two meanwhile.",
+  "context": "Goal: keep live work out of the draft cull.\nProblem (goal): main has most of this old draft's model table but not all of it, so only you can say whether the rest is still wanted.\nBased on (notes): GitHub on Dec 24 shows draft 3286 open, two other open drafts (3316 and 3339) built on its branch, and the other draft on this card (3578) closed unmerged on Dec 21.\nBased on (notes): main already runs the design reviewer on Sonnet, but its builder runs at medium effort on every kind of work, not harder on guard and check changes as this draft does.\nBased on (ruling): decisions/agent-model-cap (2026-10-26): each agent role runs the model of its table row, and main's design-reviewer row now reads Sonnet, not Opus.\nDeparts from: main \u2014 adds your yes or no on closing one old draft pull request.\nWaiting on: nothing is stopped; the lane acts on your pick.",
   "earlier": [
     {
       "replied": "2026-12-11T19:39:00-06:00",
@@ -9,6 +9,10 @@
     {
       "replied": "2026-12-24T02:27:51-06:00",
       "reply": "Half is settled: draft 3578 is closed. Still yours: archive and close draft 3286, or keep it parked?"
+    },
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Only one old draft is left to decide: the model-layout draft (3286), since the other one (3578) was closed on Dec 21. Main already has the model table that draft set out to add, but two other open drafts are built on it."
     }
   ],
   "home": "step pr-backlog-clear",
@@ -22,20 +26,20 @@
   "n": 1118,
   "options": [
     {
-      "gain": "Nothing live is lost.",
-      "how": "Neither is tagged or closed.",
+      "gain": "Nothing is lost, and the two drafts built on it stay as they are.",
+      "how": "Leave the model draft open and parked; the other draft is already closed.",
       "id": "keep-both-open",
       "key": "a",
       "label": "Keep both open and parked",
-      "lose": "Two more old drafts stay open."
+      "lose": "One old draft stays open, with two more stacked on it."
     },
     {
-      "gain": "Two fewer drafts.",
-      "how": "Archive first, then close.",
+      "gain": "One fewer old draft.",
+      "how": "Save a copy of the model draft under an archive name, then close it.",
       "id": "close-both-after",
       "key": "b",
       "label": "Close both after archiving each to archive/<branch>",
-      "lose": "Possible live work is hidden."
+      "lose": "Its unmerged work drops out of sight, and the two drafts built on it may need a new base."
     }
   ],
   "owner": "local_efd14eb2-ce68-4dc3-aab2-3cc8a831d149",
@@ -44,8 +48,8 @@
   "rankWhy": "Nothing is stopped; the lane acts on your pick.",
   "recommended": "a",
   "ref": "step pr-backlog-clear (backlog-health lane, 15:20 CST Dec 11)",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. Only one old draft is left to decide: the model-layout draft (3286), since the other one (3578) was closed on Dec 21. Main already has the model table that draft set out to add, but two other open drafts are built on it.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: The card now asks about the one draft still open, says what main has and lacks, and names the two drafts built on it; the option labels still say \"both\" and need the same fix.",
   "repo": "swlshiv/claude-settings",
   "short": "Old drafts 3286, 3578",
   "shown": [
@@ -61,6 +65,6 @@
     }
   ],
   "status": "open",
-  "title": "Keep or close the two old draft pull requests 3286 and 3578?",
+  "title": "Keep or close the old draft about which model each agent runs?",
   "why": "The lane's lean: nothing live is lost."
 }

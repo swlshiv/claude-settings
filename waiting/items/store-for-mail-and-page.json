@@ -1,6 +1,6 @@
 {
   "added": "2026-12-11T14:26:48-06:00",
-  "context": "Goal: one store for the mailbox and the page that Claude Code, Codex, Antigravity and OpenCode can all use, reached by moving off Claude messaging and artifacts in small steps.\nProblem (goal): the pick fixes which vendor holds both, and the page host (a Worker) is already chosen, so the store should fit behind it; you asked for this wider comparison in place of the earlier git-or-Cloudflare question.\nBased on (notes): the off-artifacts lane read the vendors' docs on Dec 11: a Durable Object's database is strongly consistent with one owner and allows 100,000 writes a day free, against 59 sends a day measured.\nBased on (notes): the same docs: Render's free Postgres expires 30 days after creation and is deleted after a 14-day grace; Neon's free plan suspends after 5 minutes idle.\nDeparts from: main \u2014 the mailbox is git files in the session-mailbox repo and page data sits in the artifact; option a adds a Durable Object behind the Worker, options b and c add a database service.\nWaiting on: nothing stopped; the off-artifacts lane acts on your pick.",
+  "context": "Goal: one store for the mail and the page that Claude Code, Codex, Antigravity and OpenCode can all use, reached by moving off Claude messaging and Claude pages in small steps.\nProblem (goal): all three listed choices add a database, and you have not said whether you want one at all.\nBased on (ruling): your pick that every page change reaches git with no separate copy step (2026-12-11), may be stale: it does not rule a database in or out, and today's page still needs the separate copy step.\nBased on (notes): the plan on main for the move keeps the mail and the new page's data as files in git, and plans no database.\nBased on (notes): the lane read the vendors' pages on Dec 11: Cloudflare's free plan fits today's use, and a paid Render database starts at $6 a month.\nDeparts from: main \u2014 mail and the new page's data are planned as git files; each of a, b and c adds a database on top or in their place.\nWaiting on: nothing is stopped; the lane that moves the page acts on your answer.",
   "earlier": [
     "Good to know. One fact I read myself: mailaudit already runs a Cloudflare Worker with a Durable Object (its Ledger class, wrangler 4.149.0, deployed live on Oct 12 and 13, from docs/decisions/live-verification.md lines 86 to 111 and worker/wrangler.toml), so a Durable Object is not new to you. I asked the off-artifacts lane what the paid Render and Neon plans add for this use, with price and limits from their pricing pages, and whether that changes its pick. I put it here. The item stays open.",
     {
@@ -18,6 +18,10 @@
     {
       "replied": "2026-12-24T02:27:51-06:00",
       "reply": "Partly: git already holds the page writes and the mail, and nothing built needs a database. Still yours: any database on top, or none for now?"
+    },
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. The main question is settled: your later picks keep both the mail and the page in git. All that is left is whether to add a database on top, which nothing planned needs yet, so this card should be closed or rewritten to ask only that."
     }
   ],
   "home": "step page-moves-off-artifacts",
@@ -31,28 +35,36 @@
   "n": 1114,
   "options": [
     {
-      "gain": "No new vendor; take-once and waiting by a live connection come built in; every tool needs only HTTPS and a key; each step stops cleanly and can be undone.",
-      "how": "Step 1: page data only (items and answers) behind the Worker, the mailbox stays git files. Step 2: the Worker gains read, send and take routes that tools may use. Step 3: move the mailbox in only if wanted.",
+      "gain": "No new company; the free plan fits today's use, and each step can be undone.",
+      "how": "A small Cloudflare data store (a Durable Object) behind the new page's server; page data moves first, and mail moves later only if you want.",
       "id": "durable-object-in-steps",
       "key": "a",
       "label": "A Cloudflare Durable Object, in small steps",
-      "lose": "A tool cannot use it without the Worker; one object holds all the data (fit unmeasured, one owner); free-plan limits for storage per object are unknown (the docs say 10 GB and 1 GB)."
+      "lose": "Every tool has to go through the server; one store holds all the data, and whether that fits well is not measured."
     },
     {
-      "gain": "Ordinary SQL that any tool can query.",
-      "how": "Page data and mail live in an ordinary SQL database on Render, with a small service in front.",
+      "gain": "An ordinary database that is easy to search.",
+      "how": "A Render database holds the page data and mail, with a small service in front of it.",
       "id": "render-postgres",
       "key": "b",
       "label": "A Render database (free Postgres)",
-      "lose": "The free database is deleted 30 days after it is made, so a paid plan is needed from day one (price unread); a free web service in front sleeps and takes about a minute to wake; it has no web address of its own for tools, so a service must sit in front."
+      "lose": "The free one is deleted after 30 days and a grace period; keeping it starts at $6 a month, and an always-on service in front is $7 a month more."
     },
     {
-      "gain": "SQL, and it wakes in a few hundred milliseconds after idle.",
-      "how": "Page data and mail live in a Neon Postgres database, reached from the Worker by its web driver.",
+      "gain": "An ordinary database that is easy to search; it wakes quickly after sitting idle.",
+      "how": "A Neon database holds the page data and mail, reached through the new page's server.",
       "id": "neon-postgres",
       "key": "c",
       "label": "A Neon database (Postgres)",
-      "lose": "Readers can only poll, since it suspends after 5 minutes idle; a tool uses the database protocol or a Worker in front; a second vendor and a second key."
+      "lose": "A second company and a second key; it cannot wake a waiting session, so sessions have to keep checking; keeping it always on is about $19 a month, by the lane's estimate."
+    },
+    {
+      "gain": "Nothing new to sign up for, pay or keep.",
+      "how": "Add no database; mail and page data stay as files in git, as the plan already says.",
+      "id": "no-database",
+      "key": "d",
+      "label": "No database for now",
+      "lose": "Page data keeps reaching git by a separate step until another way is built."
     }
   ],
   "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
@@ -61,8 +73,8 @@
   "rankWhy": "Nothing is stopped; it replaces the earlier question you reframed.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (platform comparison from the off-artifacts lane, 14:2x CST Dec 11)",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. The main question is settled: your later picks keep both the mail and the page in git. All that is left is whether to add a database on top, which nothing planned needs yet, so this card should be closed or rewritten to ask only that.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: The card now asks whether to add any database, because the plan keeps mail and page data in git and none of the three choices lets you say no; a \"none for now\" choice needs to be added.",
   "repo": "swlshiv/claude-settings",
   "short": "Store for mail and page",
   "shown": [
@@ -80,9 +92,14 @@
       "id": "neon-postgres",
       "key": "c",
       "label": "A Neon database (Postgres)"
+    },
+    {
+      "id": "no-database",
+      "key": "d",
+      "label": "No database for now"
     }
   ],
   "status": "open",
-  "title": "Which store should hold the mailbox and the page: a Cloudflare Durable Object, a Render database, or a Neon database?",
+  "title": "Should a database be added for the mail and the page, or none for now?",
   "why": "The lane's pick: it adds no vendor, and the Worker already planned for the phone is the web door for every tool, so each small step stays reversible."
 }

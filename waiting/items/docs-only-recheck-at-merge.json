@@ -1,6 +1,6 @@
 {
   "added": "2026-12-11T15:28:37-06:00",
-  "context": "Goal: docs-only changes skip round 1 safely.\nProblem (risk): the pull-request lists and the release-readiness check count a hand-typed docs-only record as reviewed without re-reading the changed files, so you decide whether they should re-check.\nBased on (ruling): own-1065-a-docs-only-own-ruling (2026-12-11 13:27 CST): the exemption stays outside the table.\nBased on (notes): the lane's notes pr4626-docs-only-merge-read; I did not read them.\nDeparts from: main \u2014 trusts the Kind line at merge; the change also re-checks the diff at merge.\nWaiting on: nothing; the lane keeps the PR as built and merges on green.",
+  "context": "Goal: a change that holds code never skips its first review by being marked \"docs only\".\nProblem (risk): the reviewed list and the readiness check run before a batch merge believe a hand-typed \"docs only\" mark without looking at the files, so you decide whether they must look.\nBased on (ruling): own-1065-a-docs-only-own-ruling (2026-12-11 13:27 CST): the exemption stays outside the table.\nBased on (notes): on main, the files are checked when the merge tool writes the mark and before a cloud standing session merges, but not in those two places.\nBased on (notes): a review on Dec 11 found this as a possible gap, and its note records no real case.\nDeparts from: main counts the typed mark in those two places \u2014 option a also checks the changed files there.\nWaiting on: nothing is stopped; you pick.",
   "earlier": [
     {
       "replied": "2026-12-11T19:51:09-06:00",
@@ -13,6 +13,10 @@
     {
       "replied": "2026-12-24T02:27:51-06:00",
       "reply": "The gap is narrower than the title says: only the reviewed list trusts a typed docs-only line without reading the files. Still yours: should that list re-check?"
+    },
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still your call, but the card names the wrong place: cloud standing merges already re-check the files. Only the reviewed list and the release-readiness check still trust a typed docs-only line."
     }
   ],
   "home": "step docs-only-recheck-at-merge-pick",
@@ -26,20 +30,20 @@
   "n": 1136,
   "options": [
     {
-      "gain": "Closes the hand-posted gap.",
-      "how": "One more diff read per docs-only merge.",
+      "gain": "A typed mark on a code change no longer counts as reviewed there.",
+      "how": "The reviewed list and the readiness check look at the changed files before they count a \"docs only\" mark.",
       "id": "re-run-the",
       "key": "a",
       "label": "Re-run the non-docs-file check at the merge gate",
-      "lose": "One more diff read per docs-only merge."
+      "lose": "An extra read of the changed files each time they see a \"docs only\" mark."
     },
     {
       "gain": "No new work.",
-      "how": "No new work.",
+      "how": "Nothing changes.",
       "id": "leave-as-is",
       "key": "b",
       "label": "Leave as is",
-      "lose": "The gap stays, as on main."
+      "lose": "A typed mark on a code change still counts as reviewed in those two places."
     }
   ],
   "owner": "local_636449aa-3ca7-4447-958f-55e0a73a8cad",
@@ -48,8 +52,8 @@
   "rankWhy": "Nothing is stopped; the lane merges on green meanwhile.",
   "recommended": "a",
   "ref": "step docs-only-record-checks-diff (lane uniform-review, PR 4626, round 1 review)",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. Still your call, but the card names the wrong place: cloud standing merges already re-check the files. Only the reviewed list and the release-readiness check still trust a typed docs-only line.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: The card now names the two places that still trust a typed \"docs only\" mark, not the merge step, and drops the outdated line about the change waiting to merge (the option button labels still say \"merge gate\" and need the same fix).",
   "repo": "swlshiv/claude-settings",
   "short": "Docs-only re-check at me",
   "shown": [
@@ -65,6 +69,6 @@
     }
   ],
   "status": "open",
-  "title": "Should the merge gate re-check that a docs-only change holds only docs files?",
+  "title": "Should a \"docs only\" mark be checked against the changed files before it counts as reviewed?",
   "why": "The lane's pick."
 }

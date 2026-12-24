@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-24T13:58:46-06:00",
+  "context": "Goal: know what each compaction costs and whether the check after it earns that cost.\nProblem (money): the check after a compaction was measured at about 137,000 tokens, and neither extra measurement gets built unless you pick it.\nBased on (notes): the lane measured 60 compactions from Dec 4 to 6; the check had a median cost of 137,000 tokens and 3.7 minutes; nobody re-checked these figures, and the settings and check have changed since.\nBased on (notes): main now uses a 675,000 window and compacts at 85 percent, and has no script that lists compactions or counts what the check finds.\nBased on (ruling): you approved on Dec 13 that a background helper rewrites the handoff notes when the reminder fires; it was not found on main.\nDeparts from: main has neither measurement \u2014 adds only what you pick; settings and reminder stay as already decided.\nWaiting on: these two builds only; you pick one, both or neither, then the lane acts.",
+  "home": "step compaction-audit-before-reply",
+  "kind": "decision",
+  "multi": true,
+  "n": 1343,
+  "options": [
+    {
+      "gain": "Figures you can re-run instead of one-off tables.",
+      "how": "A script reads past session records and lists each compaction on request: time, size before and after, age of the handoff notes and cost of the check.",
+      "id": "list-compactions",
+      "key": "a",
+      "label": "A list of compactions on request",
+      "lose": "One script to build and test."
+    },
+    {
+      "gain": "Shows whether to keep, shrink or drop the check.",
+      "how": "One read through past checks counts how many found something the handoff notes lacked.",
+      "id": "count-check-catches",
+      "key": "b",
+      "label": "A count of what the check catches",
+      "lose": "One round of reading work."
+    }
+  ],
+  "owner": "local_8db367c0-e4c0-4315-9ae0-42ce4f33f85b",
+  "rank": 75,
+  "rankWhy": "It keeps the place of the card it replaces.",
+  "recommended": [
+    "a",
+    "b"
+  ],
+  "ref": "step compaction-audit-before-reply (compaction-settings lane, 19:4x CST Dec 11)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Measure compactions",
+  "shown": [
+    {
+      "id": "list-compactions",
+      "key": "a",
+      "label": "A list of compactions on request"
+    },
+    {
+      "id": "count-check-catches",
+      "key": "b",
+      "label": "A count of what the check catches"
+    }
+  ],
+  "status": "open",
+  "title": "Should we build a list of compactions, a count of what the check after them catches, both or neither?",
+  "why": "Both are cheap to run and show what the check costs and what it catches."
+}

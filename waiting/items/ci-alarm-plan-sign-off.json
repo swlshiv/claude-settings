@@ -1,6 +1,6 @@
 {
   "added": "2026-12-11T13:51:49-06:00",
-  "context": "Goal: a red or capped CI run on main reaches the session or the coordinator who can act on it, with nothing new to keep running.\nProblem (goal): you chose that a red run on main wakes the merging session and the coordinator, with a plan to sign off before any build; the messaging lane's plan, revised at 14:14 CST Dec 11 to need no job time cap, has two parts, and part B needs your pick between a new mailing workflow that departs from nothing but needs a secret, and no new wake that departs from your coordinator ruling.\nBased on (ruling): own-1096-c-wake-merger-plan-first (2026-12-11), may be stale: it asks for the merging session and the coordinator, and option b below drops the coordinator for runs with no merge behind them.\nBased on (notes): the messaging lane's plan at 13:51 CST Dec 11, written by a Plan agent and revised by a refuter, read on main at 516c04b1bc; I did not read the code.\nBased on (ruling): ruled:r3 (2026-11-10) and decisions/time-limits-end-hangs-only (date unread), may be stale: it says time limits that feel arbitrary make little sense, and your Dec 11 ruling bans static numbers unless a named exception cites why, which this revised plan now follows.\nDeparts from: main \u2014 a job on main that ends cancelled or timed out is not counted red, and no wake follows a main run that no merge caused; this counts such a job as red whenever it stops, with no cap number read, and adds a wake for such a run.\nWaiting on: draft pull request #4611 stays unready until you sign; the messaging lane builds only after your answer.",
+  "context": "Goal: a failed test run on main reaches someone who can act on it, with nothing new to keep running.\nProblem (goal): a failed daily or manual run has no merge behind it, and today it only opens a GitHub issue that wakes no session, so you need to say whether that is enough.\nBased on (ruling): own-1096-c-wake-merger-plan-first (2026-12-11), may be stale: you picked that the coordinator is woken when no merge caused the run, and an issue that only names the coordinator does not wake it.\nBased on (ruling): ruled:r3 (2026-11-10) and decisions/time-limits-end-hangs-only (date unread), may be stale: they concern time limits, you later ruled to remove all time caps (Dec 13), and this question no longer turns on them.\nBased on (notes): you signed the first half of the plan on Dec 11, its draft was closed unmerged on Dec 17, and main still never counts a cancelled run as failed and has no timed check-in.\nDeparts from: main \u2014 a failed daily or manual run only opens an issue; a mail choice would also send the coordinator a message.\nWaiting on: the second half of the plan, on how the coordinator hears; you answer next.",
   "earlier": [
     "Yes, that matches your new ruling: static number limits are banned unless a named exception cites why, and a time cap is a static number. The plan does not add a cap. It says how a job that already hits its existing cap (60 to 75 minutes today) is read: as red, so a hang that ran out its cap is not missed. I asked the messaging lane to say plainly whether the plan relies on any cap, and how it fits your ruling, and to revise it if not. The item stays open; nothing builds.",
     {
@@ -25,6 +25,10 @@
     {
       "replied": "2026-12-23T02:16:01-06:00",
       "reply": "You signed part A, and a red daily or manual run on main now opens a GitHub issue naming the Coordinator. Still open for you: is that enough, or should it also wake or mail the Coordinator?"
+    },
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still needs you, but only for one point: is the GitHub issue on a red daily or manual run enough, or should the Coordinator also get a wake or mail? You already signed the first half of the plan, and the draft pull request this card says is waiting was closed unmerged."
     }
   ],
   "holds": "Draft pull request #4611 stays unready and unmerged until you sign this plan.",
@@ -39,34 +43,34 @@
   "n": 1109,
   "options": [
     {
-      "gain": "Part A as written, and a red daily, Windows or manual run reaches the coordinator the same hour, as your ruling says.",
-      "how": "Part A: any job on main that ended cancelled or timed out counts as red in the run verdict, unless a newer push replaced the run, so a hung job reads red whenever it stops. When the merge watch's wait ends with the run still going, its line tells the merger to set one check-in at the run's expected end, from the median length of recent main runs, measured each time. No cap number is read, no new process, no secret. Part B: a small workflow mails the coordinator when a run with no merge behind it goes red.",
+      "gain": "The coordinator can hear of a failed run without looking for the issue, as you picked on Dec 11.",
+      "how": "Keep the issue, and also have a small workflow mail the coordinator.",
       "id": "sign-a-and-b-mail",
       "key": "a",
-      "label": "Sign off part A, and for part B add a small workflow that mails the coordinator",
+      "label": "Keep the issue and also mail the coordinator",
       "links": [
         {
           "label": "Repository secrets",
           "url": "https://github.com/swlshiv/claude-settings/settings/secrets/actions"
         }
       ],
-      "lose": "You must add a repo secret that can write only to the mailbox, and the coordinator must wait on a role address."
+      "lose": "You must add a repo secret that can write only to the mailbox; it may also fall under your rule that mailbox work waits."
     },
     {
-      "gain": "Part A as written, with no secret and nothing new to keep up.",
-      "how": "Part A: any job on main that ended cancelled or timed out counts as red in the run verdict, unless a newer push replaced the run, so a hung job reads red whenever it stops. When the merge watch's wait ends with the run still going, its line tells the merger to set one check-in at the run's expected end, from the median length of recent main runs, measured each time. No cap number is read, no new process, no secret. Part B: no new wake; the next merge's watch reads main's red and wakes that merger.",
+      "gain": "Nothing new to build or keep up, and no secret.",
+      "how": "The issue is enough; add no wake and no mail.",
       "id": "sign-a-no-new-wake",
       "key": "b",
-      "label": "Sign off part A, and for part B add no new wake",
-      "lose": "It departs from your coordinator ruling, and a red daily run waits for the next merge, about a day."
+      "label": "The issue is enough",
+      "lose": "No session is woken, which falls short of your Dec 11 pick; a failure can sit until someone reads the issue."
     },
     {
-      "gain": "You see a changed plan before anything is built.",
-      "how": "Draft 4611 stays a draft and the lane rewrites the plan from your note.",
+      "gain": "You can name a different way to reach the coordinator.",
+      "how": "Neither; a lane drafts another way from your note.",
       "id": "revise-plan",
       "key": "c",
-      "label": "Do not sign; the lane revises the plan from your note",
-      "lose": "Nothing moves on the alarm until the next plan."
+      "label": "Neither; redraft from your note",
+      "lose": "Until the new plan, a failure only opens the issue."
     }
   ],
   "owner": "local_7759d757-3e03-459a-b062-6869b6771aec",
@@ -75,8 +79,8 @@
   "rankWhy": "It stops draft pull request 4611, nothing else.",
   "recommended": "a",
   "ref": "step messaging-via-git-goes-to-the-ro (the messaging lane's plan for your pick c, 13:51 CST Dec 11)",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. Still needs you, but only for one point: is the GitHub issue on a red daily or manual run enough, or should the Coordinator also get a wake or mail? You already signed the first half of the plan, and the draft pull request this card says is waiting was closed unmerged.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: You already signed the first half and main now has the issue alarm, so the only open choice is whether the issue is enough, and the old choices that ask you to sign again no longer fit.",
   "repo": "swlshiv/claude-settings",
   "short": "Sign the alarm plan",
   "shown": [
@@ -100,6 +104,6 @@
   "stops": [
     "PR #4611"
   ],
-  "title": "Do you sign the plan for the CI alarm on main, and which way for runs with no merge behind them?",
+  "title": "Is a GitHub issue enough when a daily or manual test run on main fails?",
   "why": "The lane's pick: it is your own ruling that the coordinator hears of a red run no merge caused."
 }

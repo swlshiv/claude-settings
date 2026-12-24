@@ -4,7 +4,7 @@
     "mac": "mkdir -p ~/.claude/state && printf 'Paste the key, then press Return: ' && read -rs K && printf '\\n' && printf '%s\\n' \"$K\" > ~/.claude/state/hook-api-key && chmod 600 ~/.claude/state/hook-api-key && unset K && echo saved",
     "powershell": "$dir = Join-Path $env:USERPROFILE '.claude\\state'; New-Item -ItemType Directory -Force $dir | Out-Null; $s = Read-Host 'Paste the key, then press Enter' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Set-Content -Path (Join-Path $dir 'hook-api-key') -Value $p -Encoding ascii; Write-Host saved"
   },
-  "context": "Goal: hooks call the model with a dedicated, spend-limited API key instead of the old setup token.\nWhy yours: the key is your account's secret and this repo is public, so the lane must never see or write it; the guard refuses writes to the state folder (measured 2026-12-11, the lane's own check of the guard; no check can make it the lane's act).\nWaiting on: nothing stopped; draft PR 4527 merges without it and hook calls stay on the old token until the key exists; the api-key lane reads the two places and acts next.",
+  "context": "Goal: the automatic checks call the model with their own API key, with a spending limit you set.\nWhy yours: the key is your account's secret, so only you should create it and place it; if the Mac is enough, just say so.\nWaiting on: nothing is stopped; the code is merged, you said the Mac side is done, and a key file is on the Mac; I found no record of a key on Windows or in the cloud, where the key route is untested; you decide, then a session closes this card.",
   "dismissed": "2026-12-20T18:54:38.317Z",
   "earlier": [
     {
@@ -14,6 +14,10 @@
     {
       "replied": "2026-12-24T02:27:51-06:00",
       "reply": "The Mac part is done: your new key answered a live check on Dec 17. I found no proof of a key on the Windows PC or in the cloud settings. Is the Mac enough?"
+    },
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours to answer: your Mac key is done and the code is merged. Do you also want a key on the Windows PC and in cloud sessions (cloud is untested), or is the Mac enough?"
     }
   ],
   "home": "step headless-api-key",
@@ -39,8 +43,8 @@
   "rank": 89,
   "rankWhy": "Nothing is stopped; it is a five minute act that only you can do, after the code merges.",
   "ref": "step headless-api-key, ruling own-1071-a-key-first (lane api-key-claude-p, 15:3x CST Dec 11)",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. Still yours to answer: your Mac key is done and the code is merged. Do you also want a key on the Windows PC and in cloud sessions (cloud is untested), or is the Mac enough?",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: The card now asks only about Windows and the cloud, because the code has merged and the Mac side is done; it no longer says the code is still a draft.",
   "repo": "swlshiv/claude-settings",
   "short": "Create the hook API key",
   "status": "open",
@@ -50,5 +54,5 @@
     "On Windows, paste the PowerShell command below for the same file under your user folder.",
     "For cloud sessions, add the key as the environment secret HOOK_API_KEY in your cloud environment settings (not proven yet: nobody has measured that a cloud secret reaches a hook child)."
   ],
-  "title": "Create the hook API key and store it"
+  "title": "Should Windows and cloud sessions get the hook key too?"
 }

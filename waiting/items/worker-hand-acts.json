@@ -1,6 +1,6 @@
 {
   "added": "2026-12-10T21:44:39-06:00",
-  "context": "Why yours: checked 21:50 CST Dec 10 on this Mac: no Cloudflare login (no wrangler folder, no Cloudflare variable set), no wrangler installed, and the gh login cannot act as a GitHub App (it gets 401 on the App call); a key and a login that must stay yours are yours to make. (measured 2026-12-10, ls of the wrangler folders failed, no CLOUDFLARE variable set, gh api /app answered 401)\nThese are your own acts for the Worker deploy, in order. None is needed today: they matter only once you have granted the deploy and slice 2 is merged. The lane will put the exact command for each in this item when it is time. The lane can do none of them: each uses your logins or makes a secret that must stay yours.",
+  "context": "Why yours: these acts use your web logins or make secrets that only you should see. The Cloudflare login is already done (measured 2026-12-24: the saved login on this Mac was renewed today; a check on Dec 11 showed it may publish).\nNothing is needed today. The new page is built but not live, and you have not said to put it live.\nWhen you want it live: 1. Make a GitHub App that can reach only the mailbox repo, and note its two ID numbers. 2. Convert its key file if needed, store it in Cloudflare as a secret, then delete the files. 3. Make a device key on your phone or in your own terminal, and store only its fingerprint in Cloudflare. 4. Put the App's ID numbers and the real page and repo names in the settings file, which now holds no ID numbers and only test or guessed names. 5. Say yes to the deploy and run it. 6. Open the page on your phone and paste the key.\nFor the chat view only: make a second key the same way.",
   "earlier": [
     "Not marked done. The message guard would not let me ask the mailaudit coordinator, so I read the mailaudit repo myself: it uses wrangler 4.149.0 through npx (package.json line 29, the worker:deploy script) and was deployed live on Oct 12 and 13 (docs/decisions/live-verification.md lines 86 to 111), so you are right that wrangler is already in use. The whoami test on the other item already passed. The login act on this task stays on hold until you say what to do with it.",
     {
@@ -14,6 +14,10 @@
     {
       "replied": "2026-12-24T02:27:51-06:00",
       "reply": "Only the Cloudflare login is done. The GitHub App, its key, the device key and the real addresses still need your hand, and only once a deploy is wanted."
+    },
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours, but only when you want the page deployed: the GitHub App and its key, the device key, and the real settings values. The Cloudflare login is already done, so that step should come off the card."
     }
   ],
   "home": "step page-moves-off-artifacts",
@@ -33,18 +37,18 @@
   "rank": 40,
   "rankWhy": "Not needed until the deploy is granted and slice 2 is merged.",
   "ref": "step page-moves-off-artifacts (the deploy's hand acts, from the lane's 21:44 CST report)",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. Still yours, but only when you want the page deployed: the GitHub App and its key, the device key, and the real settings values. The Cloudflare login is already done, so that step should come off the card.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: I removed the Cloudflare login as a to-do and the outdated \"no login, no wrangler\" claim, and added the deploy, phone and chat-view key steps (the card's separate step list still shows the login and should drop it).",
   "repo": "swlshiv/claude-settings",
   "short": "Worker hand acts",
   "status": "open",
   "steps": [
     "Create a GitHub App that can reach only the session-mailbox repository, and note its App id and installation id.",
     "Convert the App's private key to the PKCS#8 form and store it as a Worker secret.",
-    "Log in to Cloudflare from your terminal with wrangler.",
     "Make the device key and store only its sha256 as a Worker secret.",
-    "Put the real allowed addresses, App id and installation id in the Worker's settings file, which holds guesses today."
+    "Put the real allowed addresses, App id and installation id in the Worker's settings file, which holds guesses today.",
+    "Say yes to the deploy when the lane asks."
   ],
-  "title": "Your hand acts before the Worker deploy",
+  "title": "Set up your keys when you want the new page live",
   "why": "The lane cannot use your Cloudflare login or hold your keys."
 }

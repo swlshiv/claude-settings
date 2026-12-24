@@ -1,36 +1,42 @@
 {
   "added": "2026-12-16T22:13:37-06:00",
-  "context": "Goal: every note is tracked in the open, and a note that needs a fix or a date is shown to someone who can act on it.\nProblem (goal): you ruled at 08:42 and 08:55 CST Dec 17 that notes are tracked, not all solved, so who reads and fixes the flagged lists needs your word again.\nBased on (notes): lane backlog-health relayed your typed words at 08:56 CST Dec 17, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\" and \"yeah rewrite em\", and I did not re-run its counts.\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it says a repeat sighting refreshes the date, two sightings make a debt and an expired note is only listed, and your 08:42 CST Dec 17 words say notes are tracked, not all solved.\nBased on (ruling): ruled:r19 (2026-11-10), may be stale: it asks whether Triage reviews and adjusts the debts and notes lists as it does the roadmap, and your 08:42 CST Dec 17 words now say notes are tracked, not all solved.\nDeparts from: main \u2014 the notes expiry runs only when a note is added and the upkeep row only counts expired notes; the options name who reads the lists of path-gone, step-less and undated notes and who fixes or re-dates each.\nWaiting on: nothing stopped; the lane builds only the counts in the two upkeep rows until your pick.\nEvidence: the same message says the 839 notes with no date \"are to be tracked\", so they stay and are not deleted, and the lane reads the useful lists as notes whose named path is gone, notes with no step and undated notes.",
+  "context": "Goal: every note is tracked in the open, and a note that needs a fix or a date reaches someone who can act on it.\nProblem (goal): you approved on Nov 10 that Triage looks after the notes, then said on Dec 17 that notes are for tracking and left this question open, so who fixes flagged notes needs your word.\nBased on (notes): on Dec 17 a lane relayed your typed words, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\", and that undated notes \"are to be tracked\".\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it lets only a new sighting change a note's date and leaves open who deletes an old note, and it was written before your Dec 17 words.\nBased on (ruling): ruled:r19 (2026-11-10), may be stale: you approved that Triage reviews the whole notes list at each batch merge and closes stale lines, which is not built and came before your Dec 17 words.\nDeparts from: main \u2014 main only counts old and undated notes and names nobody to act; each choice names a reader, and the first two let that reader change a note's date without a new sighting.\nWaiting on: nothing is stopped, and the lane that was adding more counts stopped on Dec 17; you act next, when you review this question.",
+  "earlier": [
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours to decide: nothing names who reads and fixes the flagged notes, and you kept this one open for later. Only the line saying a lane is still building the counts is out of date, because that lane stopped on Dec 17."
+    }
+  ],
   "home": "step notes-expiry-has-an-actor",
   "id": "notes-expiry-who-acts",
   "kind": "decision",
   "n": 1181,
   "options": [
     {
-      "gain": "A named session reads the lists, and every delete stays yours to approve.",
-      "how": "Triage reads five notes from the lists at each roadmap build and fixes the path, adds a step or re-dates the note.",
+      "gain": "A named session does the work, and you approve every delete.",
+      "how": "At each roadmap build, Triage reads five flagged notes and fixes the file name, adds a step or gives a new date, and a delete still waits for your yes.",
       "id": "triage-rechecks-five",
       "key": "a",
       "label": "Triage reads 5 flagged notes per roadmap build and fixes or re-dates each; a delete still waits on your grant",
-      "lose": "Five a build is slow against the lists, and each delete is one more thing for you to answer.",
+      "lose": "Five at a time is slow, each delete is one more question for you, and it is less than the whole-list review you approved on Nov 10.",
       "note": "Now means: Triage reads and fixes flagged notes, and a delete is no longer the main act."
     },
     {
-      "gain": "The lists shrink with no ask to you each time, and git keeps every deleted note.",
-      "how": "One lane a week reads the lists, fixes the path or re-dates, and deletes only notes the dead-path reader proves gone.",
+      "gain": "The lists shrink without asking you each time, and git keeps every deleted note.",
+      "how": "Once a week a lane reads the lists and fixes or re-dates notes; under one lasting yes from you, it deletes only notes whose named file is proven gone.",
       "id": "weekly-lane-proven-deletes",
       "key": "b",
       "label": "A weekly lane reads the lists, fixes or re-dates notes, and deletes only notes whose proof is read, under one standing grant",
-      "lose": "You give one standing grant for deletes, and a wrong proof deletes a live note until someone restores it from git.",
+      "lose": "You give a lasting yes to deletes, and a wrong proof removes a live note until someone restores it; it replaces your Nov 10 plan for Triage.",
       "note": "Now means: the lane reads and fixes first; a delete is the small part and keeps its standing grant."
     },
     {
-      "gain": "Notes stay tracked with nothing to grant, and no wrong delete.",
-      "how": "The rows print the counts of path-gone, step-less and undated notes, and a session reads them when it picks up notes work.",
+      "gain": "Notes stay tracked, you grant nothing, and nothing is wrongly deleted.",
+      "how": "The roadmap page's upkeep list counts notes that name a missing file, have no step or have no date; whoever next works on notes reads them.",
       "id": "rows-only",
       "key": "c",
       "label": "Show the lists in the two upkeep rows, read by whoever works on notes; no weekly delete and no standing grant",
-      "lose": "No session is bound to act, so a list can grow unread, which is how the gap began.",
+      "lose": "Nobody has to act, so the lists can grow unread; it replaces your Nov 10 plan for Triage.",
       "note": "Now means: rows only, read by someone, because notes are tracked and not all solved."
     }
   ],
@@ -39,8 +45,8 @@
   "rank": 90,
   "rankWhy": "Nothing is stopped; the lane builds only the row counts until you pick, so it sits low.",
   "recommended": "c",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. Still yours to decide: nothing names who reads and fixes the flagged notes, and you kept this one open for later. Only the line saying a lane is still building the counts is out of date, because that lane stopped on Dec 17.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: The card now says you approved on Nov 10 that Triage looks after notes (it had called that an open question), drops the stopped lane's build, and corrects what happens on main today.",
   "repo": "swlshiv/claude-settings",
   "short": "Who acts on expired notes",
   "shown": [
@@ -61,6 +67,6 @@
     }
   ],
   "status": "open",
-  "title": "Who reads the flagged notes and fixes them: Triage five a build, a weekly lane, or rows only?",
+  "title": "Who should fix flagged notes: Triage, a weekly lane, or whoever is working on notes?",
   "why": "It is the lane's reading of your ruling that notes are tracked, not all solved: the lists are shown and read, and weekly deletes under a standing grant are not needed."
 }

@@ -1,11 +1,15 @@
 {
   "added": "2026-12-11T20:29:25-06:00",
-  "context": "Goal: Four Windows lanes start the work their cards describe.\nProblem (goal): four lane cards (task_bbfeb790, task_8bd69c8d, task_ccf8aa9e, task_3d721975) each wait for your click, and no lane can start one from a mail turn.\nBased on (notes): the Windows session reports all four still waiting at 20:25 CST Dec 11; I did not read the cards.\nDeparts from: main shows the four cards waiting \u2014 you click each one in the Windows app and its lane starts.\nWaiting on: four Windows lanes wait for your clicks; nothing else is stopped.",
+  "context": "Goal: Two changes you already picked get built by their Windows lanes.\nProblem (goal): Only your click in the Windows app starts these lanes, as far as the last Windows report shows.\nBased on (notes): main has neither the early check on a possibly hung helper nor the new closed pull request tags (add \"lost\", drop \"unknown\").\nBased on (notes): of the other two cards, one is obsolete because extra review rounds no longer exist, and the other looks done because main already allows and marks your own fixed numbers.\nBased on (notes): Windows reported all four cards waiting on Dec 11; I have not seen the app since, so they may have changed.\nDeparts from: main has neither change \u2014 each card you click starts the lane that builds one.\nWaiting on: these two changes; you act next, then each lane.",
   "dismissed": "2026-12-24T19:35:55.180Z",
   "earlier": [
     {
       "replied": "2026-12-24T02:27:51-06:00",
       "reply": "One of the four Windows cards is obsolete and one looks covered already. Two still hold work that is not on main. Still yours: click those two or not."
+    },
+    {
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours, but it is about two Windows cards, not four: an earlier check found one obsolete and one apparently covered. I could not see the Windows app to confirm that or name the two."
     }
   ],
   "home": "step triage-windows-direct-line",
@@ -13,28 +17,28 @@
   "n": 1175,
   "options": [
     {
-      "gain": "All four lanes start.",
-      "how": "You open each of the four cards in the Windows app and click it once.",
+      "gain": "Both changes can start.",
+      "how": "You open each of the two unfinished cards in the Windows app and click it once.",
       "id": "i-click-each",
       "key": "a",
       "label": "I click each card",
-      "lose": "Four clicks on the Windows machine."
+      "lose": "Two clicks on the Windows machine."
     },
     {
-      "gain": "You pick the lanes you want running now.",
-      "how": "You tell the diplomat which cards to start and click only those.",
+      "gain": "Only the change you want now starts.",
+      "how": "You tell the diplomat which card to run.",
       "id": "click-only-some",
       "key": "b",
       "label": "Click only some",
-      "lose": "The unclicked lanes stay stopped."
+      "lose": "The other change stays unbuilt."
     },
     {
-      "gain": "No clicks today.",
+      "gain": "No work on the Windows machine for now.",
       "how": "Nothing is clicked.",
       "id": "not-now",
       "key": "c",
       "label": "Not now",
-      "lose": "All four lanes stay stopped."
+      "lose": "Both changes stay unbuilt."
     }
   ],
   "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
@@ -43,8 +47,8 @@
   "rankWhy": "Blocks four lanes but nothing urgent.",
   "recommended": "a",
   "ref": "step triage-windows-direct-line (Windows status mail 040556dd0392, 20:25 CST Dec 11, relayed by the diplomat)",
-  "replied": "2026-12-24T13:47:16-06:00",
-  "reply": "Checked Dec 24. Still yours, but it is about two Windows cards, not four: an earlier check found one obsolete and one apparently covered. I could not see the Windows app to confirm that or name the two.",
+  "replied": "2026-12-24T13:58:46-06:00",
+  "reply": "Rewritten Dec 24: The card now asks about two cards instead of four and says which two they are, because one of the others is obsolete and one looks already done.",
   "repo": "swlshiv/claude-settings",
   "short": "Click four Windows cards",
   "shown": [
@@ -65,6 +69,6 @@
     }
   ],
   "status": "open",
-  "title": "Will you click the four waiting lane cards in the Windows app so their lanes start?",
+  "title": "Will you click the two Windows lane cards that still hold unfinished work?",
   "why": "Four clicks start four lanes; the cost to you is small and each lane is already briefed."
 }
