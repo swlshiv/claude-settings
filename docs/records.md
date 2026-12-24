@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit ca520ef778c7a2481109a03aa677f1f38491e95e
+Built from commit 19d54316264075806e48e2f5249fd46cb73df4ad
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -599,6 +599,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `feedback-guard-skips-app-strip` | The four `owner_text` reads in the feedback guard cut the app blocks first (`_owner_typed`). | [`docs/debts/feedback-guard-skips-app-strip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/feedback-guard-skips-app-strip.md) |
 | `ff-first-lane-not-a-tip` | The old tip reader read merge commits only, so a lane that fast-forwarded onto the base had its tip unread and its branch never cut. | [`docs/debts/ff-first-lane-not-a-tip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ff-first-lane-not-a-tip.md) |
 | `find-xargs-test-write` | A builder can write a test by mistake through a path that a shell command supplies. | [`docs/debts/find-xargs-test-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/find-xargs-test-write.md) |
+| `fix-verifier-after-clean-main` | A session ran a fix check after a clean merge of main. | [`docs/debts/fix-verifier-after-clean-main.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-after-clean-main.md) |
 | `fix-verifier-names-all-important` | `review_state` in `merge/merge_review_read.py` reads each record's rounds, Fix verifier verdict and Fix verifier model. | [`docs/debts/fix-verifier-names-all-important.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-names-all-important.md) |
 | `fix-verifier-needs-prior-record` | `merge --review-record --fix-check` refuses (exit 2) unless HEAD is the Head of the newest earlier review log comment on the pull request. | [`docs/debts/fix-verifier-needs-prior-record.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-needs-prior-record.md) |
 | `fix-verifier-takes-sibling-merge` | `merge <pr> --review-record --fix-check` accepts a fix head whose second parent is a lane commit the base already holds. | [`docs/debts/fix-verifier-takes-sibling-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-takes-sibling-merge.md) |
@@ -754,7 +755,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `page-copy-lags-the-page` | A waiting-page item or answer that a lane or the owner writes lands in the page's database at once. | [`docs/debts/page-copy-lags-the-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/page-copy-lags-the-page.md) |
 | `page-only-copy-of-mockup` | A mockup lives only inside the `designData` block of the waiting page. | [`docs/debts/page-only-copy-of-mockup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/page-only-copy-of-mockup.md) |
 | `page-suite-first-runs-in-queue` | A change to `skills/waiting-page/page.html` gets no run of the whole page suite before the merge queue. | [`docs/debts/page-suite-first-runs-in-queue.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/page-suite-first-runs-in-queue.md) |
-| `pages-stable-pin-vs-audit` | Skill `skills/compliance-check/probes.md` tells a child to add `swlshiv/claude-settings/actions/pages@stable`. | [`docs/debts/pages-stable-pin-vs-audit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pages-stable-pin-vs-audit.md) |
+| `pages-stable-pin-vs-audit` | Skill `skills/compliance-check/probes.md` tells a child to add `swlshiv/claude-settings/actions/pages@stable`, and audit item 8 in `skills/ci-hygiene/SKILL.md` allows that pin. | [`docs/debts/pages-stable-pin-vs-audit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pages-stable-pin-vs-audit.md) |
 | `past-ruling-runs-on-question` | The past-ruling check runs only for a question. | [`docs/debts/past-ruling-runs-on-question.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/past-ruling-runs-on-question.md) |
 | `pick-cite-form-gaps` | The pick-cite guard (rule `pick-cites-ruling`, in `hooks/guard_pick_cite.py`) passes some picks that cite no ruling. | [`docs/debts/pick-cite-form-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pick-cite-form-gaps.md) |
 | `pin-missing-files-no-install` | `merge/install_from_main.sh` treats a pin at main that has only missing tracked files as dirty: it exits 1 and installs nothing. | [`docs/debts/pin-missing-files-no-install.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pin-missing-files-no-install.md) |
