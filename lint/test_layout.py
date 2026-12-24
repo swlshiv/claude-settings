@@ -1502,7 +1502,8 @@ class Registry(Tree):
 
     def test_hosted_link_names_the_page_only_at_the_exact_origin_path_and_address(self):
         """The waiting entry's "hosted-origin" key holds the one hosted origin. A hosted link names the page with https,
-        that origin, path "/" and addr equal to repo/<owner>-<repo>; other query fields and a fragment are ignored."""
+        that origin, path "/" and addr equal to repo/<owner>-<repo>; other query fields and a fragment are ignored.
+        A value that is not https://<host> would never match, so the registry refuses it by its entry."""
         self.origin()
         self.registry([self.page_entry(**{"hosted-origin": self.HOSTED}),
                        self.queue_entry(**{"hosted-origin": "https://queue.made-up.workers.dev"})])
@@ -1527,6 +1528,19 @@ class Registry(Tree):
                 ("the origin of another entry", "https://queue.made-up.workers.dev" + query)):
             with self.subTest(why=why):
                 self.assertFalse(self.names_page(url), "%s was read as the waiting page: %s" % (why, url))
+        for why, value in (
+                ("a trailing slash", self.HOSTED + "/"),
+                ("no scheme", "waiting.made-up.workers.dev"),
+                ("a number", 7),
+                ("an empty string", ""),
+                ("http", "http://waiting.made-up.workers.dev"),
+                ("a path", self.HOSTED + "/state"),
+                ("a query", self.HOSTED + "?addr=" + self.ADDR),
+                ("a fragment", self.HOSTED + "#top"),
+                ("userinfo", "https://user@waiting.made-up.workers.dev")):
+            with self.subTest(origin=why):
+                self.registry([self.page_entry(**{"hosted-origin": value})])
+                self.assertReported("page01", "a hosted-origin with %s" % why)
 
     def test_an_entry_with_no_hosted_origin_judges_as_today(self):
         """Control: with no "hosted-origin" key no hosted link names the page, and claude.ai links read as before."""
