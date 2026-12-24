@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T01:46:08-06:00",
+  "closed": "2026-12-24T12:21:36-06:00",
   "context": "Goal: finish retiring session tags everywhere.\nProblem (rule): may a cloud session put its own dropped pull request back in the merge queue once its fix passes, which your grant does not cover?\nBased on (read): the grant covers local sessions only (.claude/CLAUDE.md:43).\nBased on (notes): two pull requests wait on it, 5595 and 5594.\nDeparts from: main lets only a local session re-queue its own dropped pull request \u2014 a cloud session may too, once its fix passes.\nWaiting on: pull requests 5595 and 5594; the cloud lane re-queues them on your yes.",
   "home": "step session-tags-retired-readers-rest",
   "id": "cloud-requeue-pr-5595",
@@ -29,6 +30,8 @@
   "rank": 1,
   "rankWhy": "A lane or the merge queue waits on it.",
   "recommended": "a",
+  "replied": "2026-12-24T12:21:36-06:00",
+  "reply": "You typed \"cloud requeue should already be allowed i believe\" in the lane's chat at 12:20 CST Dec 24. The lane takes it as yes, rewrites that grant and re-queues both pull requests.",
   "repo": "swlshiv/claude-settings",
   "short": "Re-queue from cloud",
   "shown": [
@@ -43,7 +46,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May a cloud session put its own dropped pull request back in the merge queue?",
   "why": "It gives cloud sessions the same rule your computer already has."
 }
