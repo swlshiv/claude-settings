@@ -25,6 +25,16 @@ Owner, 13:33 CST Dec 24, 2026: "currently the rev, mq, etc update itself often a
 
 The set and the order are the lane's plan, which the sign-off accepted.
 
+Owner, 15:26 CST Dec 24, 2026, typed in the parent session's chat: "also i think we need a hierarchy because sometimes a session is wiating, in review, in mq, has a questino for me, etc," and "(for prefixes)". Ruled, not built yet: the code on a session's title, for the prefix, follows the hierarchy in The codes.
+
+Owner, 15:32 CST Dec 24, 2026, typed in the parent session's chat: "can i get a bz to show it's actively working too? also held vs wait seem a litlte obscure let's call held park instead". Ruled, not built yet: a code `bz` shows a session that is actively working. The code `held` is renamed `park`. The place of `bz` in the hierarchy is not ruled yet.
+
+Owner, 15:32 CST Dec 24, 2026, typed in the parent session's chat: "that order is fine, can the prefix also have a second part which is a cheeky in brackets [c] if its a cloud session after it's prefix (locals get none) and a short repo name so if i have a cloud session in claude settings that has a question for me i'd love to see "`?? [c] cs: <dynamic text here>`" and if a repo isn't yet coded to have a two letter subname it just takes the first letters of its repo (and if there's duplicates say i have a repo degen and depo it'd be de1 and de2 till i address) degen would be dg, banchi bc, home would be ha, mailaudit would be ma". Ruled, not built yet:
+
+- The hierarchy, highest first, is `!!`, `??`, `park`, `rev`, `mq`, `wait`, `fin`. "That order" is the order he was shown, where `held` is now `park`.
+- The prefix has a second part. A cloud session adds `[c]` after the code. A local session gets none. Then comes a short repo name: `?? [c] cs: <text>`, where `cs` is claude-settings.
+- The repo names are `cs` for claude-settings, `dg` for degen, `bc` for banchi, `ha` for home and `ma` for mailaudit. A repo with no name yet takes the first two letters of its name. If two repos get the same letters, they take `1` and `2` after them (his example: degen and depo as `de1` and `de2`) until the owner addresses it.
+
 ## The codes
 
 A title is `<code> - <title>`. A title with no code means the session is working, or has nothing to say. When two codes are true, the one higher in this list shows.
