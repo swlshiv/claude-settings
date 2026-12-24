@@ -65,6 +65,8 @@ Process checks use os.killpg and so run on POSIX only, as the CI step does (ubun
 import ast
 import contextlib
 import fnmatch
+import importlib.machinery
+import importlib.util
 import io
 import json
 import os
@@ -2085,11 +2087,11 @@ CHAIN_LOADS = {"import": "import leaf\n\nVALUE = leaf.V\n",  # entry.py loads le
                "importlib": "import importlib\n\nleaf = importlib.import_module(\"leaf\")\n"}  # or by importlib
 
 
-def chain_repo(entry_text, lane):
-    """A repository whose base holds CHAIN_SUITE, hooks/entry.py (`entry_text`) and hooks/leaf.py. The branch `lane` then
-    writes `lane` (path -> text) and commits, so main...HEAD is the files `lane` names."""
+def chain_repo(entry_text, lane, base=None):
+    """A repository whose base holds CHAIN_SUITE, hooks/entry.py (`entry_text`), hooks/leaf.py and the files of `base`
+    (path -> text). The branch `lane` then writes `lane` (path -> text) and commits, so main...HEAD is the files `lane` names."""
     repo = new_repo()
-    put(repo, {CHAIN_SUITE: CHAIN_OPENS, "hooks/entry.py": entry_text, "hooks/leaf.py": "V = 1\n"})
+    put(repo, {CHAIN_SUITE: CHAIN_OPENS, "hooks/entry.py": entry_text, "hooks/leaf.py": "V = 1\n", **(base or {})})
     commit(repo, "base")
     git(repo, "checkout", "-qb", "lane")
     put(repo, lane)
@@ -2144,6 +2146,108 @@ class LintSuitesChainTests(unittest.TestCase):
         self.assertEqual(self.picked(repo), [],
                          "--lint-suites must pick no suite for a diff that touches no hooks file, though %s is in the repository"
                          % CHAIN_SUITE)
+
+
+def tool_text(body, first="#!/usr/bin/env python3"):
+    """The text of a tool with no extension: its first line, the hooks folder put on sys.path, then `body`."""
+    return ('%s\nimport os\nimport sys\n\nsys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))\n%s'
+            % (first, body))
+
+
+def tool_suite(name):
+    """The text of a suite that runs bin/`name` by its path."""
+    return ('import os\nimport subprocess\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n'
+            'TOOL = os.path.join(HERE, "..", "bin", "%s")\n\n\ndef test_tool():\n    subprocess.run([TOOL], check=True)\n' % name)
+
+
+def load_file(name, path):
+    """The repository file `path` as a module, whatever its extension."""
+    loader = importlib.machinery.SourceFileLoader(name, os.path.join(REPO, path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(module)
+    return module
+
+
+class LintSuitesToolTests(unittest.TestCase):
+    """The queue pick follows a suite into a tool that has no extension and a Python first line, when the suite names the tool by
+    its path: a module the tool imports directly picks that suite. `queue_pick` does this by default, `--lint-suites` only with
+    `--queue`. Each fixture's link runs hooks/zz_leaf.py <- bin/zz-tool <- lint/test_zz_tool.py."""
+
+    LEAF = "hooks/zz_leaf.py"
+    SUITE = "lint/test_zz_tool.py"
+    LINK = {LEAF: "V = 1\n", "bin/zz-tool": tool_text("import zz_leaf\n"), SUITE: tool_suite("zz-tool")}
+
+    def repo(self, extra=None):
+        """The link plus `extra`; the lane changes LEAF alone."""
+        return chain_repo(CHAIN_LOADS["import"], {self.LEAF: "V = 2\n"}, base={**self.LINK, **(extra or {})})
+
+    def queued(self, repo, path=LEAF):
+        return mutate_guard.queue_pick([("M", path)], repo)
+
+    def assertLinked(self, picked):
+        self.assertIn(self.SUITE, picked, "the queue pick for %s lacks %s, which runs bin/zz-tool, and that tool imports it: %r"
+                      % (self.LEAF, self.SUITE, sorted(picked)))
+
+    def test_a_module_that_a_tool_imports_picks_the_suite_that_runs_the_tool_with_the_option_on_only(self):
+        repo = self.repo()
+        self.assertLinked(self.queued(repo))
+        code, out, err = run_cli(["--lint-suites", "main", "--queue"], cwd=repo)
+        self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
+        self.assertIn(self.SUITE, out.splitlines(), "--lint-suites --queue does not pick the suite of the tool")
+        code, out, err = run_cli(["--lint-suites", "main"], cwd=repo)
+        self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
+        self.assertNotIn(self.SUITE, out.splitlines(), "--lint-suites with no --queue must keep the pick it had")
+        self.assertNotIn(self.SUITE, mutate_guard.queue_pick([("M", self.LEAF)], repo, tools=False), "queue_pick with tools=False")
+        tracked = git(repo, "ls-files").split("\n")
+        for given, holds in (({}, False), ({"tools": True}, True)):
+            found = mutate_guard.suites_for_paths([self.LEAF], tracked, union=True, chain=True, root=repo, **given)
+            self.assertEqual(self.SUITE in found, holds, "suites_for_paths with %r gives %r" % (given, sorted(found)))
+
+    def test_a_module_two_imports_behind_a_tool_does_not_pick_its_suite(self):
+        repo = self.repo({self.LEAF: "import zz_deep\n", "hooks/zz_deep.py": "V = 1\n"})
+        self.assertLinked(self.queued(repo))
+        self.assertNotIn(self.SUITE, self.queued(repo, "hooks/zz_deep.py"),
+                         "hooks/zz_deep.py is two imports behind the tool: only what the tool imports itself picks the suite")
+
+    def test_an_import_of_a_module_does_not_enter_a_tool_of_the_same_name(self):
+        importer = "lint/test_zz_importer.py"
+        repo = self.repo({"bin/zzshared": tool_text("import zz_leaf\n"), "lib/zzshared.py": "V = 1\n",
+                          "lint/test_zz_runs_shared.py": tool_suite("zzshared"),
+                          importer: "import zzshared\n\n\ndef test_value():\n    assert zzshared.V\n"})
+        picked = self.queued(repo)
+        self.assertIn("lint/test_zz_runs_shared.py", picked, "the queue pick lacks the suite that runs bin/zzshared by its path")
+        self.assertNotIn(importer, picked, "%s imports the module lib/zzshared.py, never the tool bin/zzshared" % importer)
+
+    def test_the_text_of_a_tool_is_never_read_as_an_import(self):
+        ghosts = ("zz_hash", "zz_slash", "zz_block", "zz_multi", "zz_from", "zz_comment")
+        body = ('import zz_leaf\nA = "# "; B = "#\\nimport zz_hash"\nC = "//\\nimport zz_slash"\nD = "/*\\nimport zz_block */"\n'
+                'E = """\nimport zz_multi\nfrom zz_from import thing\n"""\nF = "don\'t"  # it\'s not: import zz_comment\n'
+                'import zz_after\n')
+        repo = self.repo({"bin/zz-tool": tool_text(body), "hooks/zz_after.py": "V = 1\n",
+                          **{"hooks/%s.py" % name: "V = 1\n" for name in ghosts}})
+        self.assertLinked(self.queued(repo))
+        self.assertIn(self.SUITE, self.queued(repo, "hooks/zz_after.py"), "the import after the strings and comments is not read")
+        for name in ghosts:
+            with self.subTest(name=name):
+                self.assertNotIn(self.SUITE, self.queued(repo, "hooks/%s.py" % name), "%s stands only in a string or a comment" % name)
+
+    def test_a_shell_tool_and_a_tool_that_does_not_parse_link_no_module(self):
+        repo = self.repo({"bin/zz-shell": "#!/bin/sh\nimport zz_leaf\n", "lint/test_zz_shell.py": tool_suite("zz-shell"),
+                          "bin/zz-broken": tool_text("import zz_leaf\ndef (:\n"), "lint/test_zz_broken.py": tool_suite("zz-broken")})
+        picked = self.queued(repo)
+        self.assertLinked(picked)
+        self.assertNotIn("lint/test_zz_shell.py", picked, "bin/zz-shell has a shell first line: it is not read as Python")
+        self.assertNotIn("lint/test_zz_broken.py", picked, "bin/zz-broken does not parse: it links no module")
+
+    def test_the_draft_picker_and_ci_job_keep_their_pick_where_the_queue_follows_a_tool(self):
+        beside = "hooks/test_zz_leaf.py"  # both pickers pick it today, so an empty pick from a failed read cannot pass
+        repo = self.repo({beside: "def test_leaf():\n    pass\n"})
+        self.assertLinked(self.queued(repo))
+        tracked = git(repo, "ls-files").split("\n")
+        touched = load_file("touched_tests_under_test", ".github/scripts/touched-tests.py")
+        self.assertEqual(touched.candidates(self.LEAF, tracked, root=repo), {beside}, "the pick of touched-tests.py changed")
+        picked, why = load_file("ci_job_under_test", "bin/ci-job").select_suites(repo, "main")
+        self.assertEqual((picked, why), ({beside}, None), "the pick of bin/ci-job changed")
 
 
 class GuardGlobSuites(unittest.TestCase):
