@@ -173,7 +173,6 @@ FAKE_REPO = "owner/repo"  # the repository a FakeHost pull request's head and ba
 QUEUE_RULES = [{"type": "merge_queue", "parameters": {"merge_method": "MERGE", "grouping_strategy": "ALLGREEN", "max_entries_to_build": 5,
                 "max_entries_to_merge": 5, "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 0, "check_response_timeout_minutes": 90}}]
 QUEUE_RULE = QUEUE_RULES[0]
-AUTO_MERGE_CALL = "mcp__github__enable_pr_auto_merge"  # the MCP call a cloud confirm under a merge_queue rule prints (no GraphQL there, c53)
 
 LANDED_AT = "2026-12-01T20:20:00Z"  # a pull request's merged_at, as GitHub writes it
 LANDED_END = "to the merge (2026-12-01 14:20 CST)"  # how the pace wall-clock line ends for LANDED_AT
@@ -216,6 +215,7 @@ class FakeHost:
         self.named_checks = []  # (name, state, head) rows of the check runs a head holds, state a gh bucket (pass, fail, pending); check_state reads them
         self.labels, self.label_writes = {}, []  # labels: {PR number: [label names]} pr() reports; label_writes: each ("add", n, names) or ("remove", n, name) a sync made
         self.queue_ahead, self.queue_snapshots, self.queue_stop = [], [], None  # queue_ahead: (number, head) of each entry ahead, in queue order (queue_entries); queue_snapshots: each read of the queue; queue_stop: the reason a read stops with, in place of an answer (an unreadable queue)
+        self.cloud_enqueued, self.cloud_answer = [], (True, "")  # each cloud_enqueue call, and what it answers
         self.queue, self.enqueued, self.on_enqueue = None, [], None  # queue: the base's merge_queue rule a case sets (QUEUE_RULE), None for no queue; enqueued: each (n, sha) enqueue call; on_enqueue: a hook that runs inside the call, with the lock held
         self.lock_probe, self.queue_lock = None, []  # lock_probe: a callable Env sets to read the merge lock on origin (True while it is held); queue_lock: that read at each queue read, in order
         self.dequeued, self.dequeue_lock, self.on_dequeue = [], [], None  # dequeued: each n a take-out call removed from the queue; dequeue_lock: the merge lock's read inside each call; on_dequeue: a hook that runs inside the call, with the lock held
@@ -300,6 +300,10 @@ class FakeHost:
         if self.on_dequeue:
             self.on_dequeue()
         return True, ""
+
+    def cloud_enqueue(self, n, sha):  # the fake of Host.cloud_enqueue (the cloud's REST auto-merge route) -> (ok, why); cloud_answer scripts a refusal
+        self.cloud_enqueued.append((n, sha))
+        return self.cloud_answer
 
     def fast_only(self, sha):  # the fake of Host.fast_only: True when the head's suite jobs were skipped by the fast-PR flag (build D)
         return self.fast_only_on
@@ -632,7 +636,32 @@ class RepoTemplate(unittest.TestCase):
         for when, folder in (("before the write", before), ("after the write", after)):
             self.assertEqual(refs_of(folder), "", f"a push into one copy's origin reached the origin of the copy made {when}")
 
+LOCK_LOSS = (1, "error: cannot lock ref 'refs/remotes/origin/main': is at %s but expected %s" % ("a" * 40, "b" * 40))  # git's text when another fetch moved the ref
+BASE_REFSPEC = "+refs/heads/main:refs/remotes/origin/main"
+
+
 class Env(unittest.TestCase):
+    def script_git(self, wanted, replies):
+        """Each git child whose words after `git -C <root>` satisfy `wanted` takes the next of `replies`: a (rc, text) pair is that child's
+        answer, and a start past the list, or a reply of None, runs for real. Every other child runs for real, and a retry pause is not
+        waited for. The stand-in sits under merge.sh, so a retry inside any git helper is still seen. -> the words of each such start, in order."""
+        real_run = merge._nowindow.run
+        starts = []
+
+        def scripted(args, *rest, **kwargs):
+            words = list(args[3:]) if len(args) > 3 and args[1] == "-C" else []
+            if words and wanted(words):
+                starts.append(words)
+                reply = replies[len(starts) - 1] if len(starts) <= len(replies) else None
+                if reply is not None:
+                    return subprocess.CompletedProcess(args, reply[0], "", reply[1])
+            return real_run(args, *rest, **kwargs)
+
+        for patch in (unittest.mock.patch.object(merge._nowindow, "run", scripted), unittest.mock.patch.object(time, "sleep", lambda seconds: None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return starts
+
     def setUp(self):
         self.new_repos()
         self.addCleanup(lambda: os.environ.pop("MERGE_TEST_HOOK", None))
@@ -1189,6 +1218,31 @@ class Flow(Env):
         out = ff(behind)
         self.assertIn(f"already holds {behind[:9]}", out, "a local main past the commit did not say it already holds it")
         self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "the local main moved back to an older commit")
+
+    def test_a_ref_lock_loss_on_ff_main_s_fetch_is_retried_and_the_local_main_moves(self):
+        sh(self.other, "git", "fetch", "-q", "origin")
+        sh(self.other, "git", "checkout", "-q", "-B", "main", "origin/main")
+        sh(self.other, "git", "merge", "-q", "--no-ff", "-m", "merge #7", "origin/feat")
+        sh(self.other, "git", "push", "-q", "origin", "main")
+        merged = sh(self.other, "git", "rev-parse", "HEAD")
+        self.assertNotEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "scope: origin's main did not move past the local main")
+        fetches = self.script_git(lambda words: words == ["fetch", "-q", "origin"], [LOCK_LOSS])
+        stopped = None
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                merge.ff_main(self.co, "main", merged)
+        except merge.Stop as e:
+            stopped = str(e)
+        self.assertGreaterEqual(len(fetches), 1, "precondition: ff_main's fetch never ran, so the lock loss was not injected")
+        self.assertIsNone(stopped, "one ref lock loss on ff_main's fetch stopped the run instead of a retry")
+        self.assertEqual(sh(self.co, "git", "rev-parse", "refs/heads/main"), merged, "the local main did not move after the retried fetch")
+        self.assertEqual(len(fetches), 2, "ff_main's fetch did not run exactly twice after one lock loss")
+
+    def test_a_push_that_says_cannot_lock_ref_is_not_retried(self):  # the control: only a fetch is safe to run again
+        pushes = self.script_git(lambda words: words[0] == "push", [LOCK_LOSS])
+        code, out = merge.git(self.co, "push", "-q", "origin", "HEAD:refs/heads/only-once")
+        self.assertEqual(len(pushes), 1, "a push that lost a ref lock was run again")
+        self.assertEqual((code, out), LOCK_LOSS, "a push that lost a ref lock did not return git's own answer")
 
     def test_config_without_merge_method_takes_the_default_and_says_so(self):
         put_base_config(self, json.dumps(dict(CONFIG, merge={"deadlineMinutes": 5})))  # the base leaves out method
@@ -8010,7 +8064,8 @@ class QueueEntriesRead(unittest.TestCase):
             {"position": 2, "state": "UNMERGEABLE", "pullRequest": {"number": 6, "headRefOid": "b" * 40}},
             {"position": 3, "state": "QUEUED", "pullRequest": {"number": 8, "headRefOid": "c" * 40}}]}}}}}
         host = merge.Host(["checks"], "main", minute=60, now=lambda: 0, pause=lambda s: None)
-        with unittest.mock.patch.object(host, "gh", lambda args, cwd=None: (0, json.dumps(body))):
+        with unittest.mock.patch.object(host, "gh", lambda args, cwd=None: (0, json.dumps(body))), \
+                unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": ""}):  # the GraphQL read is a computer's
             got = host.queue_entries()
         self.assertEqual(got, [(5, "a" * 40), (8, "c" * 40)], "the UNMERGEABLE entry was not left out of the entries ahead")
 
@@ -10488,6 +10543,7 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertEqual(rc, 1, out)
         self.assertIn("--lane-lint", out, "the refusal does not say to run the lint")
         self.assertIn("wait", out, "the refusal does not say to wait for the run")
+        assert_shared_proof_wording(self, out)
         self.assert_remedy_is_clean(out)
 
     def test_a_pending_run_under_a_merge_queue_names_a_green_run_of_the_live_head_not_the_lint(self):
@@ -10842,6 +10898,19 @@ OTHER_COLLABORATOR = {"login": "someone", "association": "COLLABORATOR"}  # anot
 def lint_body(head, verdict="PASS", n=7):
     """The one literal of a lane-lint comment: the marker, the pull request, the head the lint read, and its verdict."""
     return "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}", f"Result: {verdict}"]) + "\n"
+
+def assert_shared_proof_wording(test, out):
+    """A remedy that names the lane lint says first that a green CI run of the head is the proof, and that with no merge queue, on a computer,
+    the lint is another way (ruling own-cloud-lint-goes-to-ci). It also says that where no CI run can prove the head the lane lint is the proof,
+    in the cloud too: that repo has no other. One home: every refusal case that reads such a remedy asks it."""
+    text = " ".join(out.split()).lower()
+    test.assertIn("green ci run of this head", text, "the remedy does not name a green CI run of this head as the proof: " + out)
+    test.assertIn("no merge queue", text, "the remedy does not say the lint is a way only with no merge queue: " + out)
+    test.assertIn("on a computer", text, "the remedy does not say the lint is a way only on a computer: " + out)
+    only = [s for s in re.split(r"(?<=\.)\s+", text) if re.search(r"where no ci run can prove (the|this) head", s)]
+    test.assertTrue(only, "the remedy does not say what proves a head where no CI run can prove the head: " + out)
+    test.assertTrue(any("lint" in s and "on a computer" not in s for s in only),
+                    "the sentence for a head that no CI run can prove does not name the lane lint, or limits it to a computer: " + out)
 
 def lint_comment(cid, head, verdict="PASS", n=7, by=OWNER):
     """A comment on pull request n as the repo-wide issue comment list gives it: its body and its author."""
