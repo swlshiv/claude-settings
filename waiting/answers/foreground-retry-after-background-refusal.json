@@ -1,9 +1,0 @@
-{
-  "at": "2026-12-12T02:55:27.642Z",
-  "choice": "b",
-  "item": "foreground-retry-after-background-refusal",
-  "label": "B: Let a foreground retry through when the program just refused the same text in the background",
-  "n": 1125,
-  "note": "i wonder if it could be bad briefs ",
-  "optionId": "let-a-foreground"
-}

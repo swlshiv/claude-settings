@@ -1,9 +1,0 @@
-{
-  "at": "2026-12-12T02:47:43.784Z",
-  "choice": "a",
-  "item": "lane-scope-check-on-work-messages",
-  "label": "A: Check any message whose first line names a step or topic",
-  "n": 1158,
-  "note": "send a plan+refute to create a good solution between A and B and then it acts on it permitted by me ",
-  "optionId": "check-any-message"
-}
