@@ -52,7 +52,8 @@ at most one fetch of origin's branches for the batch, and one node and Chromium 
 that is removed.
 A batch that writes a question also costs the search of the repo's ruling records, which starts git, and at most one model
 call (one `claude` process), once however often the push is retried, with its guard.log line. A refusal or a lift adds one.
-It also costs, before the call, one more fetch, the doc reads, the node start and a commit that no ref holds.
+The check before the call adds one fetch and one rev-parse; the push loop pushes the commit that check built, and builds
+again only when the tip moved.
 """
 import argparse
 import json
@@ -349,10 +350,10 @@ def note(rule, why):
     print("note: %s: unknown: %s" % (rule, why), file=sys.stderr)
 
 
-def judge_questions(top, branch, read_tip, writes, started):
+def judge_questions(top, branch, read_tip, writes, started, build):
     """The checks that protect the owner's questions, on a session's item writes. Each calls the judge that the
-    ArtifactData hook calls. `started` is the time.monotonic reading the model call's limit counts from. Raises
-    Refused."""
+    ArtifactData hook calls. `started` is the time.monotonic reading the model call's limit counts from. `build(tip)`
+    makes the batch's commit on `tip`, or raises the refusal. Raises Refused."""
     items = [write for write in writes if write["collection"] == question_form.WAITING_ITEMS]
     if not items:
         return
@@ -381,11 +382,9 @@ def judge_questions(top, branch, read_tip, writes, started):
         note("page-item-design", why)
     check_pictures(list(zip(pictured, read_mockups(top, pictured))))
 
-    def dry_run(tip):
-        batch_commit(top, branch, read_tip, writes, tip)  # no ref holds the commit, and write_store pushes nothing
-
-    # last: a code check, and a refusal the branch tip already shows, come with no model call and spend no grant
-    review_questions(top, pairs, started, lambda: write_store(top, branch, dry_run))
+    # last: a code check, and a refusal the branch tip already shows, come with no model call and spend no grant.
+    # `build(tip) and None`: write_store pushes nothing when its build gives no commit.
+    review_questions(top, pairs, started, lambda: write_store(top, branch, lambda tip: build(tip) and None))
 
 
 def review_questions(top, pairs, started, preflight):
@@ -749,9 +748,16 @@ def main(argv):
         for write in writes:
             judge(write, top)
         check_lease(top)
-        judge_questions(top, args.branch, args.tip, writes, started)
+        built = {}  # {tip: the batch's commit on it}, so the check before the review and the push build it once
+
+        def build(tip):
+            if tip not in built:
+                built[tip] = batch_commit(top, args.branch, args.tip, writes, tip)
+            return built[tip]
+
+        judge_questions(top, args.branch, args.tip, writes, started, build)
         try:
-            new = write_store(top, args.branch, lambda tip: batch_commit(top, args.branch, args.tip, writes, tip))
+            new = write_store(top, args.branch, build)
         except Refused:
             override.give_back()  # the write did not land, so the grant its review spent lifts the next try
             raise
