@@ -669,6 +669,81 @@ class SessionStartAgentCompactTests(SessionStartAgentWorktreeNoticeTests):
                         "an agent's startup printed no checkout line: %r" % lines)
 
 
+class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
+    """A cloud session in the lane merge repo that is not on a `lane/` branch gets one line on how it becomes a lane that merges its own work
+    (owner, 22:48 CST Dec 23, 2026, relayed: "Have part of the cloud sessions purview be mechanizing this"). A session the owner opens starts on another branch."""
+
+    # The 51-worktree case builds 51 worktrees; this class does not repeat it.
+    test_no_notice_at_fifty_and_one_notice_at_fifty_one = None
+    MARK = "how to merge from here:"
+
+    def origin_at(self, name):
+        """A local bare origin whose path ends in `name`, so no case reaches GitHub."""
+        origin = os.path.join(self.root, *name.split("/"))
+        os.makedirs(origin)
+        vcs(origin, "init", "-q", "--bare", "-b", "main", ".")
+        vcs(self.primary, "remote", "add", "origin", origin.replace("\\", "/"))
+
+    def route_lines(self, **run):
+        lines = self.run_hook(**run)
+        self.assertTrue(lines and lines[0].startswith("checkout "), "no checkout line first: %r" % lines)
+        return [line for line in lines if line.startswith(self.MARK)]
+
+    def test_a_cloud_session_off_a_lane_branch_gets_the_route_once(self):
+        self.origin_at("swlshiv/claude-settings.git")
+        found = self.route_lines(remote="true")
+        self.assertEqual(len(found), 1, "expected one route line, found %r" % found)
+        steps = ("on main", "`git switch -c lane/<slug>`", "draft", "reviewer", "`~/.claude/bin/merge <pr> --review-record --head <sha> --round <round number>:reviewer:<model>:<PASS or FAIL> --post`",
+                 "`~/.claude/bin/merge --role lane --step <slug> <pr> --ready`",
+                 "`~/.claude/bin/merge <pr> --confirm --head <sha>`")
+        at = [found[0].find(step) for step in steps]
+        self.assertNotIn(-1, at, "the route misses a step of %r: %r" % (steps, found[0]))
+        self.assertEqual(at, sorted(at), "the steps are out of order: %r" % found[0])
+        self.assertIn("no tag and no parent", found[0], "the route does not say that no tag is needed: %r" % found[0])
+
+    def test_the_route_prints_for_a_detached_checkout_and_any_case_of_the_repo(self):
+        self.origin_at("SwlShiv/Claude-Settings")
+        vcs(self.primary, "checkout", "-q", "--detach")
+        self.assertEqual(len(self.route_lines(remote="true")), 1)
+
+    def test_the_route_prints_for_an_scp_form_origin(self):
+        # A cloud session's git config rewrites this url to https, which would hide the scp form and reach GitHub: the case
+        # reads no config but the repo's own. `core.sshCommand false` then ends the hook's own fetch at once.
+        empty = os.path.join(self.root, "empty.gitconfig")
+        with open(empty, "w", encoding="utf-8"):
+            pass
+        self.pinned_env = {"GIT_CONFIG_COUNT": "0", "GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1"}
+        vcs(self.primary, "config", "core.sshCommand", "false")
+        vcs(self.primary, "remote", "add", "origin", "git@github.com:swlshiv/claude-settings.git")
+        self.assertEqual(len(self.route_lines(remote="true")), 1)
+
+    def test_no_route_for_the_same_name_under_another_owner(self):
+        self.origin_at("someone/claude-settings.git")
+        self.assertEqual(self.route_lines(remote="true"), [])
+
+    def test_no_route_on_a_lane_branch(self):
+        self.origin_at("swlshiv/claude-settings.git")
+        vcs(self.primary, "switch", "-q", "-c", "lane/some-step")
+        self.assertEqual(self.route_lines(remote="true"), [])
+
+    def test_no_route_outside_the_cloud(self):
+        self.origin_at("swlshiv/claude-settings.git")
+        self.assertEqual(self.route_lines(), [])
+        self.assertEqual(self.route_lines(remote_session_id="cse_abc"), [])
+
+    def test_no_route_in_another_repo_or_with_no_origin(self):
+        self.assertEqual(self.route_lines(remote="true"), [])
+        self.origin_at("swlshiv/not-claude-settings.git")
+        self.assertEqual(self.route_lines(remote="true"), [])
+
+    def test_the_hook_names_the_lane_merge_repo_of_the_guard(self):
+        # A shell hook cannot import the constant, so the hook holds a copy (decision copied-lists-fail).
+        import guard_merge
+        with open(HOOK, encoding="utf-8") as handle:
+            found = re.findall(r"^lane_merge_repo='([^']*)'", handle.read(), re.MULTILINE)
+        self.assertEqual(found, [guard_merge.LANE_MERGE_REPO.lower()])
+
+
 class SessionStartMergeRoleTests(unittest.TestCase):
     """The tier line tells a cloud session how to prove its merge role: a lane records it with `merge --role lane`, and a batch
     runner or a coordinator proves it with its hat lease (merge/merge.py MERGE_ROLES; decision session-tiers).
@@ -699,8 +774,8 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     @staticmethod
     def names_a_lane(sentence):
-        """True when the sentence names the lane session: its cs-build:lane tag, or the words `lane session`."""
-        return "cs-build:lane" in sentence or "lane session" in sentence
+        """True when the sentence names the lane session, by the words `lane session`."""
+        return "lane session" in sentence
 
     # the heads a term binds to, the clause breaks and the other verbs that end a binding, and the session kinds (for the helpers below)
     SKIP_VERB = r"\bskip\w*"
@@ -816,7 +891,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     # decision session-tiers: only a lane leaves its merge to another session; a parent_session_id alone is not one
     def test_the_hand_off_sentence_names_the_lane_session(self):
         sentence = self.hand_off_sentence()
-        self.assertTrue(self.names_a_lane(sentence), "the hand-off sentence names no cs-build:lane tag and no lane session: %r" % sentence)
+        self.assertTrue(self.names_a_lane(sentence), "the hand-off sentence names no lane session: %r" % sentence)
 
     # decision session-tiers: only a lane leaves its merge to another session
     def test_the_hand_off_sentence_does_not_say_any_other_session(self):
@@ -860,17 +935,17 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     # decision session-tiers: a hand-off that names no lane session does not scope to the lane (green control)
     def test_the_lane_predicate_rejects_a_hand_off_that_names_no_lane(self):
         self.assertFalse(self.names_a_lane("A session with a parent_session_id leaves the merge to the session that started it."))
-        self.assertTrue(self.names_a_lane("A lane session (tag cs-build:lane) leaves the merge to the session that started it."))
+        self.assertTrue(self.names_a_lane("A lane session leaves the merge to the session that started it."))
 
     # ---- the lane's own merge (ruling own-lanes-merge-claude-settings-prs, 11:12 CST Nov 15, 2026): a lane runs merge --role lane --step
     # for its own step and may merge a ready PR of the claude-settings repo, whichever session opened it (owner, 13:01 CST Dec 17, 2026,
     # "any PR, correct."). It marks only its own draft PR ready once, in the role form (ruling Q2, decision draft-until-reviewed, owner,
     # 12:58 CST Nov 16, 2026).
     @staticmethod
-    def get_session_before_lane_role(sentence):
-        """True when get_session is named before the lane role command in the sentence."""
-        get, role = sentence.find("get_session"), sentence.find("merge --role lane --step")
-        return 0 <= get < role
+    def branch_before_lane_role(sentence):
+        """True when the branch `lane/<slug>` is named before the lane role command in the sentence."""
+        branch, role = sentence.find("`lane/<slug>`"), sentence.find("merge --role lane --step")
+        return 0 <= branch < role
 
     @staticmethod
     def merge_clause(sentence):
@@ -902,9 +977,30 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertEqual(len(found), 1, "expected one sentence naming merge --role lane --step, found %d: %r" % (len(found), found))
         return found[0]
 
-    def test_the_lane_role_sentence_runs_get_session_first(self):
-        self.assertTrue(self.get_session_before_lane_role(self.lane_role_sentence()),
-                        "the lane role sentence does not run get_session before merge --role lane --step")
+    # Ruling own-998-b-lane-branch-proof (13:28 CST Dec 6, 2026): the checkout's branch proves a lane, and no tag does (_lane_branch_proves in guard_merge.py).
+    # A cloud session with no tags read the old text as a bar and said it could not merge (22:34 CST Dec 23, 2026).
+    def test_the_lane_role_sentence_stands_on_the_lane_branch_first(self):
+        self.assertTrue(self.branch_before_lane_role(self.lane_role_sentence()),
+                        "the lane role sentence does not name the branch `lane/<slug>` before merge --role lane --step")
+
+    def test_no_sentence_of_the_role_line_names_a_lane_tag(self):
+        for tag in ("cs-build:lane", "cs-step", "cs-repo"):
+            with self.subTest(tag):
+                self.assertNotIn(tag, hook_role_line(), "the tier line still names the tag %s, which proves nothing" % tag)
+
+    def test_the_role_line_says_that_no_tag_proves_a_role(self):
+        told = [s for s in sentences(hook_role_line()) if "no tag proves a role" in s]
+        self.assertEqual(len(told), 1, "expected one sentence that says no tag proves a role, found %r" % told)
+        self.assertIn("`lane/<slug>`", told[0], "it does not name the branch that proves a lane: %r" % told[0])
+        self.assertIn("in a claude-settings checkout", told[0], "it does not say in which repo the branch proves a lane: %r" % told[0])
+        self.assertIn("hat lease", told[0], "it does not name the lease that proves a standing session: %r" % told[0])
+
+    def test_the_coordinator_check_reads_the_lease(self):
+        told = [s for s in sentences(hook_role_line()) if s.startswith("Before you act as coordinator")]
+        self.assertEqual(len(told), 1, "expected one sentence on the check before a coordinator acts, found %r" % told)
+        self.assertIn("`~/.claude/bin/lease show coordinator`", told[0], "the check reads no lease: %r" % told[0])
+        self.assertIn("UNKNOWN", told[0], "the check does not say what a failed read means: %r" % told[0])
+        self.assertNotIn("list_sessions", told[0], "the check still searches the session list for a tag: %r" % told[0])
 
     def test_the_lane_role_sentence_merges_a_ready_pr_of_the_claude_settings_repo_by_any_session(self):
         clause = self.merge_clause(self.lane_role_sentence())
@@ -923,12 +1019,12 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     # green controls (P2): the helpers pass a sentence built like the lane rule, and reject its wrong forms
     def test_the_lane_helpers_pass_the_rule_and_reject_its_wrong_forms(self):
-        rule = ("A lane runs get_session, then ~/.claude/bin/merge --role lane --step <slug>, and may merge a ready PR in the claude-settings repo, "
+        rule = ("A lane stands on `lane/<slug>`, then runs ~/.claude/bin/merge --role lane --step <slug>, and may merge a ready PR in the claude-settings repo, "
                 "whichever session opened it, with `~/.claude/bin/merge <pr> --confirm --head <sha>`; "
                 "it marks its own draft PR ready once with ~/.claude/bin/merge --role lane --step <slug> <pr> --ready.")
-        self.assertTrue(self.get_session_before_lane_role(rule), "the get_session order is not read")
-        self.assertFalse(self.get_session_before_lane_role("A lane runs ~/.claude/bin/merge --role lane --step <slug>, then get_session."),
-                         "a get_session after the role command is read as first")
+        self.assertTrue(self.branch_before_lane_role(rule), "the branch order is not read")
+        self.assertFalse(self.branch_before_lane_role("A lane runs ~/.claude/bin/merge --role lane --step <slug>, then stands on `lane/<slug>`."),
+                         "a branch after the role command is read as first")
         def holds(sentence):
             return [name for name, words in self.MERGE_PINS if re.search(words, self.merge_clause(sentence))]
 
@@ -973,7 +1069,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     def test_the_idle_lanes_sentence_does_not_name_a_lane(self):
         sentence = self.idle_lanes_sentence()
         self.assertFalse(self.names_a_lane(sentence),
-                         "the idle-lanes sentence names a lane session or the cs-build:lane tag: %r" % sentence)
+                         "the idle-lanes sentence names a lane session: %r" % sentence)
 
     def test_the_idle_lanes_command_is_named_by_its_home_path(self):
         # Bare `merge` is not on a cloud session's PATH, so the sentence gives the shim's full path, as the merge role sentence does.
