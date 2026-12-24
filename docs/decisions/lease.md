@@ -71,7 +71,7 @@ Run each `lease` command in a checkout of the pull request's own repo, or name t
 
 **The lease ends at the merge.** The after-merge steps give it back when the merging session holds it (`give_back_pr_lease`), and each carried lane's lease with it. A give back that fails prints one line and stops nothing. Under a merge queue an enqueue keeps the lease, and the `--confirm` rerun after the queue's merge gives it back. A rerun on an already merged integration pull request runs no after-merge step, and gives the leases back too.
 
-**Cost.** Each `--ready` or `--confirm` starts, for the pull request and for each carried lane, at most one `ls-remote` while no lease exists, and at most four git processes when one does (`merge/test_merge_role.py`). A give back that lands starts six more (measured once, not pinned). A rerun after the queue's merge reads the lease at most once. No file, timer or process is added.
+**Cost.** Each `--ready` or `--confirm` starts, for the pull request and for each carried lane, at most one `ls-remote` while no lease exists, and at most four git processes when one does (`merge/test_merge_role.py`). A give back that lands starts six more for each lease (measured once, not pinned). A rerun after the queue's merge reads each lease at most once. No file, timer or process is added.
 
 **Left out.** No push to the branch is checked (note `pr-lease-no-push-check`), and no draft takes the lease by itself (note `pr-lease-no-draft-claim`). A lease taken after the check is not seen. A session that passed the pull request on after an earlier `--ready` pass on the same head can still mark it ready by hand: `hooks/guard_merge.py` `ready_mark_hit` reads no lease.
 

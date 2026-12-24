@@ -214,7 +214,7 @@ def pr_owner_refusal(root, n, info):
         try:
             name, record, mine = pr_lease(root, m)
         except lease.Unknown as e:
-            unread.append(f"#{m}: the lease lease/pr-{m} could not be read, so whether another session holds it is unknown. Run it again. "
+            unread.append(f"#{m}: UNKNOWN: the lease lease/pr-{m} could not be read, so whether another session holds it is unknown. Run it again. "
                           f"If it stays unread, {lift} {' '.join(str(e).split())}")
             continue
         if _m._lease_reads is not None:
@@ -228,11 +228,11 @@ def pr_owner_refusal(root, n, info):
         held.append(f"#{m}: another session holds lease/{name}. {reach} to merge it or to give the lease back. If that session is gone, {lift}")
     said = " ".join(held + unread + ["Nothing was claimed or pushed."])
     if unread:
-        raise _m.UnknownStop(f"UNKNOWN: {said} (decision lease, a pull request has one holder)")
+        raise _m.UnknownStop(f"{said} (decision lease, a pull request has one holder)")
     return said if held else None
 
 def give_back_pr_lease(root, n, info):
-    """Give back each lease this session holds of merged pull request `n` (`info`) and of the lanes it carries. A run that made no owner check (a pull
+    """Give back each lease this session holds of merged pull request `n` (`info`) and of the lanes it carries. A run that made no holder check (a pull
     request already merged) reads them here. A failure is one printed line and never a stop, because the merge has landed."""
     if _m._lease_reads is None:
         return
