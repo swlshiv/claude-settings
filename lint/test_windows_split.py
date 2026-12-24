@@ -265,7 +265,6 @@ LINUX_SUITES = {
     "python3 hooks/test_sim_boot_record.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_wrappers.py": (None, None),
     "python3 hooks/test_scratchpad_owner.py": (None, None),
-    "python3 hooks/test_checks_never_raise.py": (None, None),
     "python3 hooks/test_session_start.py": (SCOPE_DOC_DECISIONS, None),  # its test class reads the session roles decision record
     "python3 hooks/test_lease.py": (SCOPE_DOC_SKILLS, None),  # its role-line cases read the operating-model template
     "python3 hooks/test_session_setup.py": (NO_MD_SCOPE_CONDITION, None),
@@ -397,9 +396,14 @@ LINUX_PROSE_CMD = "python3 merge/test_merge_prose_judge.py"  # the prose judge c
 LINUX_MAIN_RUN_CMD = "python3 merge/test_merge_main_run.py"  # the main-run cases moved out of test_merge.py; same two shards
 LINUX_REPORT_GUARD_CMD = "python3 lint/test_report_guard.py"
 LINUX_REPORT_GUARD_JOBS = ("checks-4", "checks-12")  # lint jobs, so no `<base>-<n>` family names: SHARD_COUNTS cannot spell them
+# The never-raise suite runs in two hook jobs, one shard each (NEVER_RAISE_SHARD, testing/shards.py cuts each check's inputs).
+LINUX_NEVER_RAISE_CMD = "python3 hooks/test_checks_never_raise.py"
+LINUX_NEVER_RAISE_JOBS = ("checks-hooks-4", "checks-hooks-7")
+NEVER_RAISE_SHARD_VAR = "NEVER_RAISE_SHARD"
 LINUX_SHARDED = {  # cmd: (if, shell, shard jobs, shard variable). A reader passes `if` through doc_suite_scope, as it does a
     # LINUX_SUITES row's. That call imports test_ci_scope, which imports this module, so no module-level code may make it.
     LINUX_REPORT_GUARD_CMD: (SCOPE_DOC_ANY, None, LINUX_REPORT_GUARD_JOBS, "REPORT_GUARD_SHARD"),
+    LINUX_NEVER_RAISE_CMD: (None, None, LINUX_NEVER_RAISE_JOBS, NEVER_RAISE_SHARD_VAR),
     LINUX_MERGE_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
     LINUX_PROSE_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
     LINUX_MAIN_RUN_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
@@ -1488,7 +1492,7 @@ def hardening_problems(text):
         problems.append(f"MERGE_TESTS appears {n} times in checks.yml, in {merge_homes}, want 1 in checks-windows-merge (the slice's env)")
     # A shard value outside a full step's own env (job, workflow or $GITHUB_ENV) would cut that suite's cases in every run.
     # The Linux shard steps (each LINUX_SHARDED command) and the Windows sharded family steps are homes too: each sets its own MERGE_SHARD in its env.
-    for var in (*SHARD_VAR.values(), "REPORT_GUARD_SHARD"):
+    for var in (*SHARD_VAR.values(), "REPORT_GUARD_SHARD", NEVER_RAISE_SHARD_VAR):
         homes = sum(1 for j in all_jobs(text).values() for st in j["steps"]
                     if isinstance(st.get("env"), dict) and var in st["env"]
                     and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS))
@@ -2789,13 +2793,16 @@ class SplitJobs(unittest.TestCase):
         self.assertEqual(sorted(found), sorted(LINUX_HOOK_JOBS), "checks.yml's hook jobs are not LINUX_HOOK_JOBS (lint/workflow_steps.py)")
 
     def test_the_never_raise_suite_shares_its_job_only_with_its_reach_suite(self):
-        # Named failure: the merge queue waits for the sum of the longest hook suite and each suite beside it.
+        # Named failure: the merge queue waits for the sum of a never-raise shard and each suite beside it, or the suite runs in a
+        # third job. The shard values of the two jobs are linux_split_problems' (LINUX_SHARDED).
         from test_ci_scope import suite_paths  # lazy: test_ci_scope imports this module
-        longest, reach = "hooks/test_checks_never_raise.py", "hooks/test_checks_never_raise_reach.py"
+        longest, reach = LINUX_NEVER_RAISE_CMD.split()[-1], "hooks/test_checks_never_raise_reach.py"
+        first, second = LINUX_NEVER_RAISE_JOBS
         held = {name: [p for step in step_blocks(job_block(self.text, name)) for p in suite_paths(step)] for name in job_names(self.text)}
         holders = [name for name, paths in held.items() if longest in paths]
-        self.assertEqual(len(holders), 1, f"scope: {longest} runs in {holders}, want one job")
-        self.assertEqual([p for p in held[holders[0]] if p not in (longest, reach)], [], f"{holders[0]} runs these beside {longest}")
+        self.assertEqual(sorted(holders), sorted(LINUX_NEVER_RAISE_JOBS), f"{longest} runs in {holders}, want one shard in each of its two jobs")
+        self.assertEqual([p for p in held[first] if p not in (longest, reach)], [], f"{first} runs these beside {longest}")
+        self.assertEqual([p for p in held[second] if p != longest], [], f"{second} runs these beside {longest}")
 
     def test_each_macos_suite_runs_once_in_its_split_and_the_guard_slice_in_checks_macos(self):
         self.assertEqual(macos_split_problems(self.text), [])
@@ -2819,7 +2826,7 @@ class SplitJobs(unittest.TestCase):
 
         rows = [(c, written(c, i), s, {}) for c, (i, s) in LINUX_SUITES.items()]
 
-        def doc(rs, extra=()):
+        def doc(rs, extra=(), never_raise=("1/2", "2/2")):
             """The rows cut into one contiguous share per job of LINUX_SPLIT; each (job, row) in `extra` is a copy added to that job."""
             cuts = [len(rs) * k // len(LINUX_SPLIT) for k in range(len(LINUX_SPLIT) + 1)]
             jobs = {job: list(rs[cuts[k]:cuts[k + 1]]) for k, job in enumerate(LINUX_SPLIT)}
@@ -2833,6 +2840,8 @@ class SplitJobs(unittest.TestCase):
             guard_if = doc_suite_scope(guard_if, LINUX_REPORT_GUARD_CMD.split()[-1])
             for k, job in enumerate(guard_jobs, 1):
                 jobs.setdefault(job, []).append((LINUX_REPORT_GUARD_CMD, guard_if, guard_shell, {guard_var: f"{k}/{len(guard_jobs)}"}))
+            for job, value in zip(LINUX_NEVER_RAISE_JOBS, never_raise):
+                jobs[job].append((LINUX_NEVER_RAISE_CMD, None, None, {NEVER_RAISE_SHARD_VAR: value} if value else {}))
             return split_doc({job: ("ubuntu-latest", share) for job, share in jobs.items()})
 
         self.assertEqual(linux_split_problems(doc(rows)), [])
@@ -2844,6 +2853,9 @@ class SplitJobs(unittest.TestCase):
             "a suite's if changed": doc([(c0, "needs.scope.outputs.code == 'false'", s0, {})] + rows[1:]),
             "a suite's shell added": doc([(c0, i0, "bash", {})] + rows[1:]),
             "a suite's env set": doc([(c0, i0, s0, {"BASE_REF": "main"})] + rows[1:]),
+            "a never-raise shard missing": doc(rows, never_raise=("1/2",)),
+            "both never-raise jobs run shard 1": doc(rows, never_raise=("1/2", "1/2")),
+            "a never-raise job runs the whole suite": doc(rows, never_raise=("", "2/2")),
             "a job-level env": doc(rows).replace("    needs: scope\n    steps:", "    needs: scope\n    env:\n      BASE_REF: main\n    steps:", 1),
         }
         for label, text in bad.items():
