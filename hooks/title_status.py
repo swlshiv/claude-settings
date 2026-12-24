@@ -38,7 +38,8 @@ COMES_BACK = ("held", "rev", "mq", "wait")  # the codes that show again once a c
 TOOL = "mcp__ccd_session_mgmt__set_session_title"
 CLOUD_TOOL = "mcp__claude-code-remote__set_session_title"
 _TITLE_LINE = re.compile(rb'"custom-title"|set_session_title')
-_KEEP_ENDING = "Keep an ending such as ` - C1`."
+_WRITE_FRESH = "Write the words fresh from what this session is doing now."
+_KEEP = "Keep an ending such as ` - C1`, and a standing role name such as `claude-settings Triage`."
 _CODE_LIST ="Codes, highest first: %s. No code means working." % ", ".join(CODES)
 
 
@@ -86,21 +87,24 @@ def title_in(record):
     return None
 
 
-def reminder(code, rest="<rest of the title>", when="", otherwise=""):
-    """The line that asks for the title `<code> - <rest>`, or `<rest>` when `code` is "". `when` states a condition
-    the session judges, and `otherwise` what to do when it fails."""
-    title = code + SEP + rest if code else rest
-    return ("Title code: %sset this session's title to `%s` (%s).\n"
-            "%sIf the rest no longer says what this session is doing, rewrite it too. %s %s"
-            % (when, title, _call_hint(), otherwise, _KEEP_ENDING, _CODE_LIST))
+def reminder(code, old=None, when="", otherwise=""):
+    """The line that asks for a title of `code` and new words, or of new words alone when `code` is "". `old` is the
+    title the session shows, named so that its ending and role name are kept, never as the title to set. `when` states
+    a condition the session judges, and `otherwise` what to do when it fails."""
+    form = (code + SEP if code else "") + "<new words>"
+    named = "" if old is None else " The old title was `%s`: do not copy its words." % old
+    return ("Title code: %sset this session's title to `%s`%s (%s).\n"
+            "%s%s%s %s %s"
+            % (when, form, "" if code else ", with no code", _call_hint(), otherwise, _WRITE_FRESH, named, _KEEP,
+               _CODE_LIST))
 
 
 def check_line(title=None):
     """The line that asks a session to check its whole title, code and words, when no code change is known. A cloud
     session that never renamed itself has no title to quote."""
-    reads = "read this session's title (get_session)" if title is None else "this session's title reads `%s`" % title
-    return ("Title check: %s. If it no longer says what this session is doing now, or its code is no longer true, set "
-            "one that does (%s). %s %s" % (reads, _call_hint(), _KEEP_ENDING, _CODE_LIST))
+    old = "read this session's old title (get_session)" if title is None else "the old title reads `%s`" % title
+    return ("Title check: %s. %s If the title then differs, or its code is no longer true, set the new one (%s). %s %s"
+            % (old, _WRITE_FRESH, _call_hint(), _KEEP, _CODE_LIST))
 
 
 def _titles(transcript):
@@ -128,15 +132,20 @@ def _title_without_ask(rest, transcript):
     return rest
 
 
+def _shown(hook, tail_titles):
+    """The title the session shows: the one the hook is given, else the newest of `tail_titles`, else ""."""
+    title = hook.get("session_title")
+    if isinstance(title, str):
+        return title
+    return tail_titles[-1] if tail_titles else ""
+
+
 def cleared_title(hook, tail_titles=()):
     """The title an owner's message leaves, or None when it changes none. `hook` is the UserPromptSubmit payload, and
     `tail_titles` the custom titles of the transcript tail the message hook already read, oldest first: a title with no
     code costs no further read."""
     transcript = hook.get("transcript_path")
-    title = hook.get("session_title")
-    if not isinstance(title, str):
-        title = tail_titles[-1] if tail_titles else ""
-    code, rest = code_of(title)
+    code, rest = code_of(_shown(hook, tail_titles))
     if code not in OWNER_CLEARS:
         return None
     import override  # a check-in or fired task reaches here before its transcript record is written
@@ -149,7 +158,7 @@ def cleared_title(hook, tail_titles=()):
 def message_line(hook, tail_titles=()):
     """The rename line for one owner's message, or None when the title keeps its code or no session list shows it."""
     title = cleared_title(hook, tail_titles) if rename_tool() else None
-    return None if title is None else reminder(*code_of(title))
+    return None if title is None else reminder(code_of(title)[0], _shown(hook, tail_titles))
 
 
 def wrap_up_line(hook):
@@ -169,9 +178,9 @@ def wrap_up_line(hook):
     code, rest = code_of(title)
     if box.get("ask"):
         want = "!!" if box.get("blocked") else "??"
-        return check_line(title) if code == want else reminder(want, rest)
+        return check_line(title) if code == want else reminder(want, title)
     under = _title_without_ask(rest, transcript) if code in OWNER_CLEARS else None
-    return check_line(title) if under is None else reminder(*code_of(under))
+    return check_line(title) if under is None else reminder(code_of(under)[0], title)
 
 
 def pr_opened_line(hook):

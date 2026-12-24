@@ -19,6 +19,8 @@ Owner, same chat: "no emojis they're not windows friednly" (21:49 CST Dec 16), "
 
 Owner, 19:28 and 20:18 CST Dec 23, typed in the same chat: "lanes arent really live retitling themselves", and "not only that the whole titles of lanes as discussed which were to be relabeled to show what sessions are actually doing (so not just prefixes) never seem to be getting relabeled" (quoted whole but for his typed correction of "dont only").
 
+Owner, 13:33 CST Dec 24, 2026: "currently the rev, mq, etc update itself often and well but the actual label of the sesssion never updates".
+
 The set and the order are the lane's plan, which the sign-off accepted.
 
 ## The codes
@@ -35,7 +37,7 @@ A title is `<code> - <title>`. A title with no code means the session is working
 | `wait` | waiting on another session, an agent, a usage limit or a busy machine |
 | `fin` | done, safe to archive |
 
-The words after the code say what the session is doing now, and change when that changes. An ending such as ` - C1` stays (`check_line` in `hooks/title_status.py`). The one home of the codes and the separator is `hooks/title_status.py`.
+The words after the code say what the session is doing now, and change when that changes. Each rename or check line asks for them written fresh. It names an old title only as the old one, never as the title to set (`reminder` and `check_line` in `hooks/title_status.py`). An ending such as ` - C1` and a standing role name stay. The one home of the codes and the separator is `hooks/title_status.py`.
 
 ## When a title changes
 
