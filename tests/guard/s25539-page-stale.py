@@ -223,23 +223,23 @@ def wp_cloud(name, expected, tool=WP_PUBLISH_FILES, **tool_input):
         guard=WP_GUARD, **tool_input)
 
 
-wp_cloud("publish_files of a behind index.html to the waiting page is refused", "deny", slug=WP_SLUG,
+wp_cloud("publish_files of a behind index.html to the page is refused", "deny", slug=WP_SLUG,
          files=wp_files((WP_BEHIND, "index.html")))
-wp_cloud("publish_files that names the waiting page by its link is refused", "deny", slug=PQ_URL,
+wp_cloud("publish_files that names the page by its link is refused", "deny", slug=PQ_URL,
          files=wp_files((WP_BEHIND, "index.html")))
 wp_cloud("publish_files with a behind index.html after another file is refused", "deny", slug=WP_SLUG,
          files=wp_files((WP_WRITER, "old-copy.html"), (WP_BEHIND, "index.html")))
-wp_cloud("publish_files of main's page with empty blocks to the waiting page is refused", "deny", slug=WP_SLUG,
+wp_cloud("publish_files of main's page with empty blocks to the page is refused", "deny", slug=WP_SLUG,
          files=wp_files((WP_CURRENT, "index.html")))
-wp_cloud("publish_version of a behind file to the waiting page is refused", "deny", tool=WP_PUBLISH_VERSION,
+wp_cloud("publish_version of a behind file to the page is refused", "deny", tool=WP_PUBLISH_VERSION,
          slug=WP_SLUG, file_path=WP_BEHIND)
-wp_cloud("publish_version of behind inline content to the waiting page is refused", "deny", tool=WP_PUBLISH_VERSION,
+wp_cloud("publish_version of behind inline content to the page is refused", "deny", tool=WP_PUBLISH_VERSION,
          slug=WP_SLUG, content=wp_template().replace("</style>", "</style>\n<div>x</div>", 1))
 wp_cloud("publish_files of the page a writer's --write builds is allowed", "allow", slug=WP_SLUG,
          files=wp_files((WP_WRITER, "index.html")))
 wp_cloud("publish_version of the inline content a writer's --write builds is allowed", "allow",
          tool=WP_PUBLISH_VERSION, slug=WP_SLUG, content=wp_writer(wp_template()))
-wp_cloud("publish_files of another file of the waiting page, its index.html not published, is allowed", "allow",
+wp_cloud("publish_files of another file of the page, its index.html not published, is allowed", "allow",
          slug=WP_SLUG, files=wp_files((WP_BEHIND, "old-copy.html")))
 wp_cloud("publish_files of a behind page to another artifact is allowed", "allow", slug="wpother",
          files=wp_files((WP_BEHIND, "index.html")))
@@ -283,7 +283,7 @@ def wp_publish_run(file_path, cwd=WP_CHECK, url=PQ_URL, tool="Artifact", tool_in
     return run.stdout.strip()
 
 
-def wp_stamp_case(**call):
+def wp_published_mark_case(**call):
     """An allowed publish of a page with live data writes main's blob sha to <git common dir>/waiting-page-built.
     `call` is wp_publish_run's `tool` and `tool_input`, for a publish by another tool than Artifact."""
     materialize(WP_GUARD)  # builds the one copy this check runs, not every lazy fixture
@@ -303,19 +303,19 @@ def wp_stamp_case(**call):
     return True, "an allowed publish writes main's page blob sha"
 
 
-FIXTURELESS_CHECKS.add(wp_stamp_case)  # builds only the copy it runs, so a family run does not build every fixture
-LOG_CHECKS_EXTRA.append(("page-stale: an allowed publish of a page with live data writes the stamp", wp_stamp_case))
+FIXTURELESS_CHECKS.add(wp_published_mark_case)  # builds only the copy it runs, so a family run does not build every fixture
+LOG_CHECKS_EXTRA.append(("page-stale: an allowed publish of a page with live data writes the stamp", wp_published_mark_case))
 
 
-def wp_cloud_stamp_case():
+def wp_cloud_mark_case():
     """The same stamp after a publish_files of the page: the session-start line reads it in a cloud session too."""
-    return wp_stamp_case(tool=WP_PUBLISH_FILES,
+    return wp_published_mark_case(tool=WP_PUBLISH_FILES,
                          tool_input={"slug": WP_SLUG, "files": wp_files((WP_WRITER, "index.html"))})
 
 
-FIXTURELESS_CHECKS.add(wp_cloud_stamp_case)
+FIXTURELESS_CHECKS.add(wp_cloud_mark_case)
 LOG_CHECKS_EXTRA.append(("page-stale: an allowed publish_files of a page with live data writes the stamp",
-                         wp_cloud_stamp_case))
+                         wp_cloud_mark_case))
 
 
 def page_empty_reason_names_the_page_case():
