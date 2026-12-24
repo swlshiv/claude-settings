@@ -4,8 +4,8 @@ import override as _lb_override  # the offer line's one home (hooks/override.py)
 import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, hooks/guard_load_brake.py)
 # The machine-load brake. On a start call only (Agent, Task, Workflow, mcp__ccd_session__start_session)
 # the guard reads the machine's load once: memory in use as a share of this machine's memory, and disk free on
-# the home drive (the root drive in a cloud session) in GB against the drive's size. CPU is judged on darwin only
-# (owner B1 a, 18:02 CST Dec 3 2026; the darwin scope, 18:03 CST): the 5-minute load average per CPU against the
+# the home drive (the root drive in a cloud session) in GB against the drive's size. CPU is judged where
+# hooks/limits.json has a row (darwin, and "cloud" below). On darwin (owner B1 a, 18:02 CST Dec 3 2026; scope 18:03 CST): the 5-minute load average per CPU against the
 # limit in hooks/limits.json, row load-per-cpu-darwin (4.0, owner 23:48 CST Dec 9 2026). A 200 ms CPU tick sample is still never read
 # (decision machine-load-brake). It counts no claude process and no running
 # lane. A GB here is 2**30 bytes, as df -k and PowerShell 1GB give. The levels:
@@ -817,6 +817,25 @@ def lb_neutral_shell_check():
 
 lb_add("neutral default: a heavy shell command of another family's case runs under the neutral reading, not the host's CPU",
        lb_neutral_shell_check)
+
+
+def lb_neutral_cloud_check():
+    """A heavy shell case that sets CLAUDE_CODE_REMOTE=true is judged by the cloud row, whatever the host: on a host with no
+    row of its own (a Linux CI runner) it still runs under the neutral reading, so a busy runner never refuses it."""
+    import limits
+    rows = [row for row in lb_limit_rows() if row.get("platform") not in (sys.platform, "cloud")]
+    rows.append(lb_cpu_row(3.0, row_id="load-per-cpu-cloud", platform="cloud"))
+    case = {"tool": "Bash", "tool_input": {"command": "pytest -q"}, "env": {"CLAUDE_CODE_REMOTE": "true"}}
+    with mock.patch.object(limits, "rows", lambda path=None: rows), mock.patch.dict(os.environ):
+        os.environ.pop("CLAUDE_CODE_REMOTE", None)
+        if _reads_the_cpu(dict(case, env={})):
+            return False, "scope: a local case on a host with no CPU row is probed, so the cloud case below proves nothing"
+        probed = _reads_the_cpu(case)
+    return probed, "a cloud heavy shell case on a host with no CPU row of its own runs the guard directly, on the live load"
+
+
+lb_add("neutral default: a heavy shell command of a cloud case runs under the neutral reading on any host",
+       lb_neutral_cloud_check)
 
 LB_MEM_BUSY = lb_names("memory", "85.5", "85", "86")
 LB_MEM_FULL = lb_names("memory", "97.2", "97")
@@ -2475,6 +2494,15 @@ lb_add("a lane session that tags its own record after it, memory 97.2%: full, al
 lb_add("a lane session whose record is tagged on another session after it, memory 97.2%: full, refused",
        lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
                          own_env=LB_OWN, transcript=LB_LANE + role_tag_call("t1", session=ROLE_OTHER)))
+# A tag call that names no sessions may have named this one, so the lane record is stale after it.
+lb_add("a lane whose record is followed by a tag call that names no sessions, memory 97.2%: full, allowed, "
+       "the reader runs once",
+       lb_decision_check("Bash", LB_FULL_READING, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN,
+                         transcript=LB_LANE + role_tag_call("t1", ids=False)))
+# A newer own record after the tag call is current again.
+lb_add("a lane whose record is read again after its own tag call, memory 97.2%: full, refused",
+       lb_decision_check("Bash", LB_FULL_READING, "deny", LB_MEM_FULL + LB_LANE_REMEDY, tool_input=LB_LANE_BASH,
+                         own_env=LB_OWN, transcript=LB_LANE + role_tag_call("t1") + role_call("g2", LB_LANE_TAGS)))
 
 # No own record, or a transcript that cannot be read, is no lane: allowed at full, and the reader still runs once.
 lb_add("a lane record for another session only, memory 97.2%: full, allowed, the reader runs once",
@@ -2778,8 +2806,9 @@ lb_add("light, the light factor row missing, 4.5 per CPU, heavy lint: refused at
                      mode=lb_mode("light"), clock=LB_CLOCK, limits_rows=lb_factor_missing_rows()))
 
 # CLOUD CPU (owner, 00:09 CST Dec 23 2026, "cpu brake was intended to be built on cloud"; decision machine-load-brake). The limit is
-# the row load-per-cpu-cloud. hooks/limits.json holds none yet, so each case injects a fixture row of 3.0: under the darwin 4.0, so a
-# brake that reads another platform's row allows the 3.5 the cases refuse. A cloud host reports linux.
+# the row load-per-cpu-cloud. The mechanism cases inject a fixture row of 3.0: under the darwin 4.0, so a brake that reads another
+# platform's row allows the 3.5 they refuse. The shipped-row cases read hooks/limits.json as it is, at the owner's 4.0 (15:50 CST
+# Dec 23 2026, "C then"). A cloud host reports linux.
 LB_CLOUD_LIMIT, LB_CLOUD_FULL_LIMIT = 3.0, 6.0
 LB_NO_QUOTA_LINE = "max 100000\n"   # cgroup v2: no quota
 LB_OPEN_PR = re.compile(r"open pull request", re.I)
@@ -2793,7 +2822,9 @@ def lb_cloud_host(load5, cpus=4, affinity=None, cpu_max=LB_NO_QUOTA_LINE, **chan
 
 LB_CLOUD_OVER = lb_cloud_host(14.0)    # 3.5 per CPU on 4
 LB_CLOUD_UNDER = lb_cloud_host(10.0)   # 2.5 per CPU on 4
-LB_CLOUD_OVER_FULL = lb_cloud_host(28.0)   # 7.0 per CPU on 4: over the fixture Full row
+LB_CLOUD_OVER_FULL = lb_cloud_host(36.0)   # 9.0 per CPU on 4: over the fixture Full row and the Mac's
+LB_CLOUD_AT_SHIPPED = lb_cloud_host(16.0)      # 4.0 per CPU on 4: at the shipped cloud row
+LB_CLOUD_UNDER_SHIPPED = lb_cloud_host(15.6)   # 3.9 per CPU on 4
 
 
 def lb_no_cloud_rows():
@@ -2816,10 +2847,10 @@ def lb_cloud_shell(command, want, fake, rows=lb_cloud_rows, remote="true", agent
     return check
 
 
-def lb_cloud_spawn(want, fake, rows=lb_cloud_rows, remote="true", background=True, names=(), lacks=()):
-    """An Agent start under the real reader on the fake host `fake`."""
+def lb_cloud_spawn(want, fake, rows=lb_cloud_rows, remote="true", background=True, names=(), lacks=(), tool="Agent"):
+    """A start of `tool` under the real reader on the fake host `fake`."""
     def check():
-        return lb_decision_check("Agent", None, want, names=names, lacks=lacks, background=background, fake=fake,
+        return lb_decision_check(tool, None, want, names=names, lacks=lacks, background=background, fake=fake,
                                  remote=remote, limits_rows=rows())()
     return check
 
@@ -2857,13 +2888,23 @@ lb_add("cloud control: Agent, run_in_background left out, 3.5 per CPU: allowed, 
        lb_cloud_spawn("allow", LB_CLOUD_OVER, background=None))
 lb_add("cloud control: Agent, run_in_background true, memory 85.5%, 2.5 per CPU: allowed, memory busy still refuses no cloud start",
        lb_cloud_spawn("allow", lb_cloud_host(10.0, memory=85.5)))
-lb_add("local linux control: 'pytest -q' at 3.5 per CPU with a cloud row: allowed, the cloud row judges no local session",
-       lb_cloud_shell("pytest -q", "allow", lb_cloud_host(14.0), remote=None, loaded=True))
-lb_add("local linux control: Agent, run_in_background true, 3.5 per CPU with a cloud row: allowed",
-       lb_cloud_spawn("allow", LB_CLOUD_OVER, remote=None))
+lb_add("local linux control: 'pytest -q' at 9.0 per CPU with a cloud row: allowed, no CPU row judges a local Linux session",
+       lb_cloud_shell("pytest -q", "allow", LB_CLOUD_OVER_FULL, remote=None, loaded=True))
+lb_add("local linux control: Agent, run_in_background true, 9.0 per CPU with a cloud row: allowed",
+       lb_cloud_spawn("allow", LB_CLOUD_OVER_FULL, remote=None))
 for _command in ("git push origin HEAD:lb-branch", "rm -rf /tmp/lb-scratch"):
-    lb_add("cloud control: a running agent's %r at 7.0 per CPU, over the cloud Busy and Full rows: allowed" % _command,
+    lb_add("cloud control: a running agent's %r at 9.0 per CPU, over the cloud Busy and Full rows: allowed" % _command,
            lb_cloud_shell(_command, "allow", LB_CLOUD_OVER_FULL, agent=LB_AGENT))
+# The shipped row: each start the brake holds, at the owner's number and just under it, with no injected row.
+for _want, _fake, _load, _names in (("deny", LB_CLOUD_AT_SHIPPED, "4.0", (LB_CPU_WORD,)),
+                                    ("allow", LB_CLOUD_UNDER_SHIPPED, "3.9", ())):
+    _say = "refused for the CPU" if _want == "deny" else "allowed"
+    lb_add("shipped cloud row: 'pytest -q' at %s per CPU: %s" % (_load, _say),
+           lb_cloud_shell("pytest -q", _want, _fake, rows=lb_limit_rows, names=_names))
+    lb_add("shipped cloud row: Agent, run_in_background true, at %s per CPU: %s" % (_load, _say),
+           lb_cloud_spawn(_want, _fake, rows=lb_limit_rows, names=_names))
+    lb_add("shipped cloud row: Workflow at %s per CPU: %s" % (_load, _say),
+           lb_cloud_spawn(_want, _fake, rows=lb_limit_rows, names=_names, background=None, tool="Workflow"))
 lb_add("light, memory 90.1% (over the full point), an agent's Write: full, refused, the mode changes no memory point",
        lb_decision_check("Write", lb_reading(memory_pct=90.1), "deny", names=LB_MEM_FULL_OVER, tool_input=LB_WRITE, agent=LB_AGENT,
                          mode=lb_mode("light"), clock=LB_CLOCK))

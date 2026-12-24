@@ -385,10 +385,21 @@
       "imposer": "owner",
       "owner_picked": true,
       "platform": "darwin",
-      "source": "owner, 23:48 CST Dec 9 2026: \"1. 4 and 8 approved\" (4 is the Busy limit, 8 the Full limit); it replaces 5 and 10 (22:05 CST Dec 6 2026); scope, 18:03 CST Dec 3: \"(for this mac specifically btw obviously, ...)\". The rows are keyed by platform and only darwin has one; per-machine settings (23:48 CST Dec 9) are not built",
+      "source": "owner, 23:48 CST Dec 9 2026: \"1. 4 and 8 approved\" (4 is the Busy limit, 8 the Full limit); it replaces 5 and 10 (22:05 CST Dec 6 2026); scope, 18:03 CST Dec 3: \"(for this mac specifically btw obviously, ...)\". The rows are keyed by platform: darwin, and cloud (load-per-cpu-cloud, no Full row); per-machine settings (23:48 CST Dec 9) are not built",
       "date": "2026-12-09",
       "source_kind": "owner-ruling",
-      "note": "The 5-minute load average per CPU at which the one load brake (hooks/guard_load_brake.py load_verdict) reads the CPU as Busy (over). Over is at or above the limit. Windows and Linux have no row, so they judge no CPU. No step-down machinery: the owner decides a different value after it runs a while."
+      "note": "The 5-minute load average per CPU at which the one load brake (hooks/guard_load_brake.py load_verdict) reads the CPU as Busy (over). Over is at or above the limit. Windows and local Linux have no row, so they judge no CPU. No step-down machinery: the owner decides a different value after it runs a while."
+    },
+    {
+      "id": "load-per-cpu-cloud",
+      "value": 4.0,
+      "unit": "load per CPU",
+      "imposer": "owner",
+      "owner_picked": true,
+      "platform": "cloud",
+      "source": "owner, 15:50 CST Dec 23 2026: \"C then\" (page item 1318, option c, 4.0 per CPU, the Mac's own Busy number)",
+      "date": "2026-12-23",
+      "source_kind": "owner-ruling"
     },
     {
       "id": "load-per-cpu-full-darwin",
@@ -397,10 +408,10 @@
       "imposer": "owner",
       "owner_picked": true,
       "platform": "darwin",
-      "source": "owner, 23:48 CST Dec 9 2026: \"1. 4 and 8 approved\" (8 is the Full limit, 4 the Busy limit); it replaces 10 and 5 (22:05 CST Dec 6 2026); scope, 18:03 CST Dec 3: \"(for this mac specifically btw obviously, ...)\". The rows are keyed by platform and only darwin has one; per-machine settings (23:48 CST Dec 9) are not built",
+      "source": "owner, 23:48 CST Dec 9 2026: \"1. 4 and 8 approved\" (8 is the Full limit, 4 the Busy limit); it replaces 10 and 5 (22:05 CST Dec 6 2026); scope, 18:03 CST Dec 3: \"(for this mac specifically btw obviously, ...)\". The rows are keyed by platform: darwin, and cloud (load-per-cpu-cloud, no Full row); per-machine settings (23:48 CST Dec 9) are not built",
       "date": "2026-12-09",
       "source_kind": "owner-ruling",
-      "note": "The 5-minute load average per CPU at which a running agent's or a lane's shell and file-write calls stop (hooks/guard_load_brake.py running_agent_hit, lane_session_hit). At or above the limit. Windows and Linux have no row, so they judge no CPU."
+      "note": "The 5-minute load average per CPU at which a running agent's or a lane's shell and file-write calls stop (hooks/guard_load_brake.py running_agent_hit, lane_session_hit). At or above the limit. Windows, local Linux and cloud have no Full row, so they stop none of these."
     },
     {
       "id": "load-per-cpu-light-factor-darwin",
@@ -409,7 +420,7 @@
       "imposer": "owner",
       "owner_picked": true,
       "platform": "darwin",
-      "source": "owner, 16:08 CST Dec 10 2026 (own-1089-modes-third-less-quarter-more): light mode allows \"a third less\" load than normal, so each CPU limit is multiplied by 2/3. The owner switches the mode by hand (own-1091-battery-by-hand, 16:08 CST Dec 10 2026). Only darwin has a CPU row, so only darwin has a factor",
+      "source": "owner, 16:08 CST Dec 10 2026 (own-1089-modes-third-less-quarter-more): light mode allows \"a third less\" load than normal, so each CPU limit is multiplied by 2/3. The owner switches the mode by hand (own-1091-battery-by-hand, 16:08 CST Dec 10 2026). A cloud session reads no mode, so only darwin has a factor",
       "date": "2026-12-10",
       "source_kind": "owner-ruling",
       "note": "hooks/guard_load_brake.py cpu_limit and cpu_full_limit multiply the platform's Busy and Full rows by this factor while the brake mode is light (the file state/brake-mode.json). A platform with no factor row judges by the normal limit, never as no brake."
@@ -421,7 +432,7 @@
       "imposer": "owner",
       "owner_picked": true,
       "platform": "darwin",
-      "source": "owner, 16:08 CST Dec 10 2026 (own-1089-modes-third-less-quarter-more): turbo mode allows \"a quarter more\" load than normal, so each CPU limit is multiplied by 1.25. The owner switches the mode by hand (own-1091-battery-by-hand, 16:08 CST Dec 10 2026). Only darwin has a CPU row, so only darwin has a factor",
+      "source": "owner, 16:08 CST Dec 10 2026 (own-1089-modes-third-less-quarter-more): turbo mode allows \"a quarter more\" load than normal, so each CPU limit is multiplied by 1.25. The owner switches the mode by hand (own-1091-battery-by-hand, 16:08 CST Dec 10 2026). A cloud session reads no mode, so only darwin has a factor",
       "date": "2026-12-10",
       "source_kind": "owner-ruling",
       "note": "hooks/guard_load_brake.py cpu_limit and cpu_full_limit multiply the platform's Busy and Full rows by this factor while the brake mode is turbo (the file state/brake-mode.json). A platform with no factor row judges by the normal limit, never as no brake."
