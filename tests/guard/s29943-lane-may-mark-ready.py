@@ -126,6 +126,7 @@ def sl_mcp_ready(name, expected, cwd, transcript=SL_TX, env_path=None):
 
 sl_mcp_ready("an untagged record on lane/<step> in claude-settings: an MCP ready mark is refused", "deny", SL_LANE_CS)
 sl_mcp_ready("an untagged record holding its own step lease in claude-settings: an MCP ready mark is refused", "deny", SL_STEP_CS)
+sl_mcp_ready("a checkout on lane/<step> with no transcript at all: an MCP ready mark is refused", "deny", SL_LANE_CS, transcript=None)
 sl_mcp_ready("an untagged record whose step lease read fails in claude-settings: an MCP ready mark is refused", "deny", SL_STEP_BROKEN)
 sl_mcp_ready("an untagged record holding the step lease in another repo: an MCP ready mark is allowed", "allow", SL_STEP_A)
 sl_mcp_ready("an untagged record on lane/<step> in another repo: an MCP ready mark is allowed", "allow", SL_LANE_A)
