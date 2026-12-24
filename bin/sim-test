@@ -238,8 +238,12 @@ drop_boot_lock() {
 
 # Order: stop the child, shut down my simulator, then free the locks, so no run sees the lock free while a simulator of
 # mine is still booted. Later signals are ignored so the cleanup finishes.
+# Only the tool's own process runs it. A forked child keeps these traps until it resets them, so a TERM in that window
+# makes the child exit and run this, while the tool still holds everything. $$ is the tool's pid in the child too; the
+# sh prints the pid of the process that runs this (bash 3.2 has no BASHPID).
 cleanup() {
   trap '' INT TERM HUP QUIT
+  [ "$(exec /bin/sh -c 'echo $PPID')" = "$$" ] || return 0
   if [ -n "$child" ] && kill -0 "$child" 2>/dev/null; then stop_child; fi
   if [ -n "$booted_by_me" ]; then record_boot; xcrun simctl shutdown "$booted_by_me"; fi
   [ -n "$have_lease" ] && "$self_dir/sim-lease" give --pid $$
