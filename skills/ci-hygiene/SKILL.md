@@ -131,8 +131,8 @@ when a session reads a file it matches, so read the repo's rule by hand before y
    fix goes in its own lane, and it joins the next batch.
    A lint red that `bin/ste-changed` passes, while it blames an old `ste-lint` pin, is not a strike
    (decision `action-pins-follow-sessions`). The session moves that pin to `@stable` in a lane of its
-   own, with no question. That lane's reviewer checks only that it changes pin lines, to `@stable`, and the
-   `ref-pin` line of `.github/zizmor.yml` (step 7). The tool's printed remedy still names a SHA of main: a known gap.
+   own, with no question. That lane's reviewer checks only that it changes nothing but pin lines, to `@stable`,
+   and the `ref-pin` line of `.github/zizmor.yml` (step 7). The tool's printed remedy still names a SHA of main: a known gap.
    Put the fix on the lane branch, never on the integration branch. Run CI again, once, and merge the
    rest. A drop restarts CI at once and re-lints no lane that stays: each lane was linted at hand-off and
    once at the join, before the build, and the batch head once, before the merge (decision

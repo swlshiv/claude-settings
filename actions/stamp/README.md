@@ -15,7 +15,7 @@ A repo that adopts this engine meets each item below.
 3. Every pull request runs mode `check`. A record numbered on the branch fails it.
 4. Every push to the default branch runs mode `check` too. A pending record there fails it.
 5. The claim runs before the merge, through the merge tool ("The merge tool contract" below).
-6. The workflow pins this action by commit SHA.
+6. The workflow pins this action at `@stable`.
 
 ## Record shapes
 
@@ -264,7 +264,7 @@ Do each step in your own repo, from your own tree.
    file that teaches the cite syntax.
 6. Retire each step that claims a number on a branch, such as a claim in a merge script.
    Mode `check` refuses each number that a branch writes.
-7. Add the check job to your workflow. Pin the SHA. Run it on every pull request and on every
+7. Add the check job to your workflow. Pin it at `@stable`. Run it on every pull request and on every
    push to the default branch. `--check` on the default branch refuses any pending record.
 
 ## The merge tool contract
