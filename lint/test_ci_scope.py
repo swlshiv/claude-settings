@@ -4546,6 +4546,8 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     DOCS = ["docs/notes/a-note.md"]  # a docs path: no job flag, no code, the doc_other and doc_any flags
     CODE = ["merge/merge.py"]  # a merge path: checks_windows, checks_windows_merge, checks_macos, code, guard, no other suite flag
     RECORDS = ["docs/records.md"]
+    # A suite that imports CODE's module covers it, so the queue pick stays narrow. With no suite, every flag is on.
+    COVERED = {"existing": ["merge/test_merge.py"], "base_texts": {"merge/test_merge.py": "import merge\n"}}
 
     def test_a_docs_only_diff_from_a_proven_base_turns_code_off_and_the_doc_flags_on(self):
         for event in ("push", "merge_group"):
@@ -4558,7 +4560,7 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     def test_a_code_diff_from_a_proven_base_turns_its_mapped_suites_on_and_the_rest_off(self):
         for event in ("push", "merge_group"):
             with self.subTest(event=event):
-                got = run(self.CODE, event=event, proven=True)
+                got = run(self.CODE, event=event, proven=True, **self.COVERED)
                 self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
                                  want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
 
@@ -4598,7 +4600,7 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     def test_a_merge_commit_whose_side_branch_changed_a_code_file_flags_that_files_suites_from_a_proven_base(self):
         # HEAD is a merge commit: the side branch changed merge/merge.py and the head changed docs only. The proven base is the commit
         # the side branch leaves from, so base..HEAD holds the side's code file. Without the side's change the same push is docs-only.
-        got = run(self.RECORDS, merged=self.CODE, base="pre", event="push")
+        got = run(self.RECORDS, merged=self.CODE, base="pre", event="push", **self.COVERED)
         self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
                          want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
         twin = run(self.RECORDS, base="pre", event="push")
