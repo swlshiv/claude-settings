@@ -602,6 +602,7 @@ compares it with its own. With a matrix, the outputs overwrite each other, so na
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
   proof:
     needs: [scope, shard-1]  # list every shard
+    if: ${{ !cancelled() && needs.scope.result == 'success' }}  # a red or skipped shard must not skip this job
     steps:  # after the checkout
       - id: tree
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
