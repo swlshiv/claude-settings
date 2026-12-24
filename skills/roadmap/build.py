@@ -2468,7 +2468,7 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
             continue
         mine = sorted(step_tag_ids(tags))
         if not mine:
-            # The archive guard (hooks/guard_merge.py) refuses a lane with no cs-step tag, so archiving is not the act.
+            # This list knows a lane's steps from its tags only, so it cannot tell that this lane's step has landed.
             out.append("hold (no cs-step tag; lane %s)" % sid)
             continue
         absent = [k for k in mine if k not in steps]

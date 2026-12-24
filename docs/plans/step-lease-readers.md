@@ -18,14 +18,13 @@ Rule for every slice: a new key refuses at least what the tag read refuses, exce
 
 Lands before slice 7: the lease command fetches a hat's tracking ref after its own take, give back or lift (decision `lease`).
 
-Slice 7, the archive guard: `archive_hit` already judges a record with no `tags` field by its work (decision `session-tiers`); its tag read of a tagged record still waits for slice 7. `step_dup_hit` and `brief_hit` read no tags: each takes a target's work from its step lease, else from the start call in this transcript, read as its brief line and `source_url` (`_target_work`).
+Slice 7, the archive guard: `archive_hit` judges every cloud record by its work and reads no tag (decision `session-tiers`). `step_dup_hit` and `brief_hit` read no tags either. Each of the three takes a target's work from its step lease, else from the start call in this transcript, read as its brief line and `source_url` (`_target_work`).
 
 ## Closed and left
 
 Closed: the tag reads of start calls. `is_lane_create_session` reads the brief marker only. `created_sessions` holds (step, repo, Topic) per start, from the brief line and `source_url`. `step_dup_hit`, `brief_hit` and `topic_hit` read no tag. `lane_repo_tag_hit` and rule `lane-repo-tag` are removed. `lane-start-settings` checks that `source_url` is present. The Stop report guard (`lint/report_guard.py`) reads no tag: a session is a lane when its checkout is on a `lane/` branch, and its parent id comes from its own `get_session` record. The load brake (`hooks/guard_load_brake.py`) reads no tag: it brakes agents and starts, and no lane session's own light calls.
 
 Left, still read as tags:
-- `archive_hit`: the tagged record path (`_archive_tags`, `ARCHIVE_TAGS_REASON`), which also reads an older tagged lane record of the same target.
 - `_scan` in `hooks/own_session.py`: a session's own record takes the tags of the create call that started it, when that call names its id. Sessions started before this change keep these tags in their transcripts, so both forms stay read here until this is removed.
 - `target_roster_hit` and `_sessions_seen`: the `cs-repo` tags of list and get rows, and of the sender's own record.
 - `merge --idle-lanes` and `skills/roadmap/build.py`: parked by ruling `own-live-file-park-and-stop-line`.
