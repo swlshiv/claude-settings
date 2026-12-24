@@ -191,11 +191,15 @@ HOSTED = "https://waiting.made-up.workers.dev"  # a made-up hosted origin
 HOSTED_URL = HOSTED + "/?addr=repo/acme-widgets"
 
 
-def hosted_repo(name, hosted=True):
-    """page_repo with a GitHub origin, and the waiting entry's "hosted-origin" key unless `hosted` is False."""
+# values of "hosted-origin" that are not https://<host>
+BAD_ORIGINS = (("slash", HOSTED + "/"), ("upper", "https://Waiting.made-up.workers.dev"), ("port", HOSTED + ":8443"))
+
+
+def hosted_repo(name, hosted=True, origin=HOSTED):
+    """page_repo with a GitHub origin, and the waiting entry's "hosted-origin" key, `origin`, unless `hosted` is False."""
     data = json.loads(twe.registry())
     if hosted:
-        next(a for a in data["artifacts"] if a["role"] == layout.WAITING_ROLE)["hosted-origin"] = HOSTED
+        next(a for a in data["artifacts"] if a["role"] == layout.WAITING_ROLE)["hosted-origin"] = origin
     root = page_repo(name, extras=json.dumps(data))
     twe.git(root, "remote", "add", "origin", "https://github.com/acme/widgets.git")
     return root
@@ -244,7 +248,9 @@ def mixed_stop(label, records):
 def case_h01_write_to_the_hosted_address_is_a_page_write():
     """The match is layout's: a write at the hosted address owes a link, and the hosted link in the reply pays it.
     Controls: with no "hosted-origin" key, or another repo's addr, the write is no page write. The hosted link does not
-    pay a write to the claude.ai link. In a turn with both kinds of write, each needs its own link, in either order."""
+    pay a write to the claude.ai link. In a turn with both kinds of write, each needs its own link, in either order.
+    A "hosted-origin" that is not https://<host> acts as no key: a claude.ai write still blocks, its link still pays
+    it, and a write at the hosted address is no page write."""
     expect_link_block("H01", twe.run_stop("h01", hosted_repo("h01"), page_turn("Done.", url=HOSTED_URL)), named=HOSTED)
     twe.expect_pass("H01 linked", twe.run_stop("h01l", hosted_repo("h01l"),
                                                page_turn("Page: " + HOSTED_URL, url=HOSTED_URL)))
@@ -260,6 +266,14 @@ def case_h01_write_to_the_hosted_address_is_a_page_write():
                       mixed_stop("h01-hc", hosted_then_claude("Page: " + twe.PAGE_URL)), HOSTED_URL)
     twe.expect_pass("H01 claude.ai then hosted, both links", mixed_stop("h01-chb", claude_then_hosted(BOTH_LINKS)))
     twe.expect_pass("H01 hosted then claude.ai, both links", mixed_stop("h01-hcb", hosted_then_claude(BOTH_LINKS)))
+    for label, bad in BAD_ORIGINS:
+        root = hosted_repo("h01-bad-" + label, origin=bad)
+        expect_link_block("H01 malformed origin (%s): a claude.ai write blocks as with no key" % label,
+                          twe.run_stop("h01-b-" + label, root, page_turn("Done.")), LINK + twe.PAGE_ID)
+        twe.expect_pass("H01 malformed origin (%s): the claude.ai link pays" % label,
+                        twe.run_stop("h01-bl-" + label, root, page_turn("Page: " + twe.PAGE_URL)))
+        twe.expect_pass("H01 malformed origin (%s): a hosted write is no page write" % label,
+                        twe.run_stop("h01-bh-" + label, root, page_turn("Done.", url=HOSTED_URL)))
 
 
 def case_p13_store_write_reply_lacks_link_blocks():
@@ -512,16 +526,26 @@ def case_m04_reply_naming_another_accounts_link_blocks():
                                           extra_env=two_link_env()), named=LINK_B)
 
 
-def case_m05_two_writes_name_the_newest_writes_link():
-    """Two writes in one turn: the first goes to acct-a's link, LINK_A, the second to acct-b's, LINK_B, and the last
-    reply names no link. The refusal names the newest write's link, LINK_B, and not the earlier one."""
+def case_m05_two_unanswered_writes_name_both_links_newest_first():
+    """Two writes in one turn: the first goes to acct-a's link, LINK_A, the second to acct-b's, LINK_B. With a reply
+    that names no link, the refusal names both, the newest first. Control: with a reply that names LINK_A, the refusal
+    names LINK_B alone."""
     root = two_link_repo("m05")
-    records = ([twe.owner(twe.at(18, 50))] + twe.page_write(twe.at(19), tid="w1", url=LINK_A)
-               + twe.page_write(twe.at(19, 3), tid="w2", url=LINK_B, doc_id="fb-2")
-               + [twe.say(twe.at(19, 5), "Done.")])
-    obj = expect_link_block("M05", twe.run_stop("m05", root, records, extra_env=two_link_env()), named=LINK_B)
-    reason = obj.get("reason") or ""
-    twe.check("M05: the reason names not the earlier write's link", LINK_A not in reason, reason)
+    two_link_scope("M05", root)
+    writes = (twe.page_write(twe.at(19), tid="w1", url=LINK_A)
+              + twe.page_write(twe.at(19, 3), tid="w2", url=LINK_B, doc_id="fb-2"))
+
+    def reason_of(label, run, reply):
+        records = [twe.owner(twe.at(18, 50))] + writes + [twe.say(twe.at(19, 5), reply)]
+        obj = expect_link_block(label, twe.run_stop(run, root, records, extra_env=two_link_env()), named=LINK_B)
+        return obj.get("reason") or ""
+
+    reason = reason_of("M05", "m05", "Done.")
+    twe.check("M05: the reason names the earlier unanswered link too", LINK_A in reason, reason)
+    twe.check("M05: the reason names the newest write's link first",
+              0 <= reason.find(LINK_B) < reason.find(LINK_A), reason)
+    reason = reason_of("M05 answered", "m05a", "Link: " + LINK_A)
+    twe.check("M05 answered: the reason names not the answered write's link", LINK_A not in reason, reason)
 
 
 def case_m06_reply_in_the_other_url_form_of_the_written_link_passes():
@@ -573,7 +597,7 @@ CASES = (
     case_m02_control_refusal_names_the_session_link_when_it_is_written_to,
     case_m03_reply_naming_the_written_link_passes,
     case_m04_reply_naming_another_accounts_link_blocks,
-    case_m05_two_writes_name_the_newest_writes_link,
+    case_m05_two_unanswered_writes_name_both_links_newest_first,
     case_m06_reply_in_the_other_url_form_of_the_written_link_passes,
 )
 

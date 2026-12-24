@@ -1502,8 +1502,7 @@ class Registry(Tree):
 
     def test_hosted_link_names_the_page_only_at_the_exact_origin_path_and_address(self):
         """The waiting entry's "hosted-origin" key holds the one hosted origin. A hosted link names the page with https,
-        that origin, path "/" and addr equal to repo/<owner>-<repo>; other query fields and a fragment are ignored.
-        A value that is not https://<host> would never match, so the registry refuses it by its entry."""
+        that origin, path "/" and addr equal to repo/<owner>-<repo>; other query fields and a fragment are ignored."""
         self.origin()
         self.registry([self.page_entry(**{"hosted-origin": self.HOSTED}),
                        self.queue_entry(**{"hosted-origin": "https://queue.made-up.workers.dev"})])
@@ -1528,8 +1527,10 @@ class Registry(Tree):
                 ("the origin of another entry", "https://queue.made-up.workers.dev" + query)):
             with self.subTest(why=why):
                 self.assertFalse(self.names_page(url), "%s was read as the waiting page: %s" % (why, url))
-        for why, value in (
-                ("a trailing slash", self.HOSTED + "/"),
+
+    def malformed_origins(self):
+        """[(why, value)]: values of "hosted-origin" that are not https://<host>, lowercase with no port."""
+        return (("a trailing slash", self.HOSTED + "/"),
                 ("no scheme", "waiting.made-up.workers.dev"),
                 ("a number", 7),
                 ("an empty string", ""),
@@ -1537,10 +1538,62 @@ class Registry(Tree):
                 ("a path", self.HOSTED + "/state"),
                 ("a query", self.HOSTED + "?addr=" + self.ADDR),
                 ("a fragment", self.HOSTED + "#top"),
-                ("userinfo", "https://user@waiting.made-up.workers.dev")):
+                ("userinfo", "https://user@waiting.made-up.workers.dev"),
+                ("an uppercase host", "https://Waiting.made-up.workers.dev"),
+                ("a port", self.HOSTED + ":8443"))
+
+    def test_a_malformed_hosted_origin_reads_as_unset(self):
+        """A "hosted-origin" that is not https://<host> acts as no key for every reader a hook uses: the registry reads,
+        no hosted link names the page and the claude.ai link still does."""
+        self.origin()
+        good = self.HOSTED + "/?addr=" + self.ADDR
+        for why, value in self.malformed_origins():
             with self.subTest(origin=why):
                 self.registry([self.page_entry(**{"hosted-origin": value})])
-                self.assertReported("page01", "a hosted-origin with %s" % why)
+                self.assertTrue(self.call(self.layout.is_waiting_page_url, self.tree, self.PAGE,
+                                          what="the registry, with a hosted-origin with %s," % why),
+                                "the claude.ai link no longer names the page, with %s" % why)
+                self.assertFalse(self.names_page(good), "a hosted link counts, with a hosted-origin with %s" % why)
+                self.assertIsNone(self.call(self.layout.hosted_origin, self.tree),
+                                  "hosted_origin is not unset, with a hosted-origin with %s" % why)
+
+    def git_tree(self):
+        """The fixture as a git repository with the origin acme/widgets, which the registry lint needs."""
+        subprocess.run(["git", "init", "-q", self.tree], check=True, capture_output=True, timeout=30)
+        self.origin()
+
+    def registry_lint(self):
+        """(exit code, output) of the lint that validates a repo's registry, lint/check_artifact_cites.py, on the tree."""
+        return run([os.path.join(LINT, "check_artifact_cites.py"), "--root", self.tree], self.tree)
+
+    def test_the_registry_lint_reports_each_malformed_hosted_origin(self):
+        """The lint fails on a malformed "hosted-origin" and names the entry, the key, the bad value and the form."""
+        self.git_tree()
+        for why, value in self.malformed_origins():
+            with self.subTest(origin=why):
+                self.registry([self.page_entry(**{"hosted-origin": value})])
+                code, out = self.registry_lint()
+                self.assertNotEqual(code, 0, "the lint passed a hosted-origin with %s: %s" % (why, out))
+                for part in ("page01", "hosted-origin", "https://<host>"):
+                    self.assertIn(part, out, "the lint report for %s does not hold %r: %s" % (why, part, out))
+                if value == "":
+                    shown = "''|\"\""
+                elif isinstance(value, int):
+                    shown = r"(?<![\w.-])%d(?![\w.-])" % value
+                else:
+                    shown = re.escape(value)
+                self.assertRegex(out, shown, "the lint report for %s does not name the bad value" % why)
+
+    def test_the_registry_lint_passes_a_good_or_absent_hosted_origin(self):
+        """Control: the good value, no key, and null, which counts as unset, are not reported."""
+        self.git_tree()
+        for why, changes in (("the good value", {"hosted-origin": self.HOSTED}), ("no key", {}),
+                             ("null", {"hosted-origin": None})):
+            with self.subTest(origin=why):
+                self.registry([self.page_entry(**changes)])
+                code, out = self.registry_lint()
+                self.assertEqual(code, 0, "the lint failed %s: %s" % (why, out))
+                self.assertNotIn("hosted-origin", out, "the lint reported %s" % why)
 
     def test_an_entry_with_no_hosted_origin_judges_as_today(self):
         """Control: with no "hosted-origin" key no hosted link names the page, and claude.ai links read as before."""
