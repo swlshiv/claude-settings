@@ -110,6 +110,35 @@ def agent_transcript_dir(transcript):
     return os.path.join(root, "subagents")
 
 
+def _entries(folder, onerror):
+    """The names in `folder`, sorted; [] when it is missing. Another listing failure goes to `onerror`."""
+    try:
+        return sorted(os.listdir(folder))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as error:
+        if onerror:
+            onerror(error)
+        return []
+
+
+def workflow_agent_transcripts(transcript, onerror=None):
+    """The transcripts of the agents the session's Workflow calls started:
+    `agent_transcript_dir/workflows/<run id>/agent-<id>.jsonl`. A run's journal.jsonl is not one. Cost: one listing
+    of the workflows folder and one per run, no file read."""
+    runs = os.path.join(agent_transcript_dir(transcript), "workflows")
+    return [os.path.join(runs, run, name) for run in _entries(runs, onerror)
+            for name in _entries(os.path.join(runs, run), onerror)
+            if name.startswith("agent-") and name.endswith(".jsonl")]
+
+
+def agent_transcripts(transcript, onerror=None):
+    """The transcripts of all the session's agents: each `*.jsonl` in agent_transcript_dir, then the Workflow agents'."""
+    folder = agent_transcript_dir(transcript)
+    return ([os.path.join(folder, name) for name in _entries(folder, onerror) if name.endswith(".jsonl")]
+            + workflow_agent_transcripts(transcript, onerror))
+
+
 def agent_transcript_path(transcript, agent_id):
     """The agent's own transcript: `agent-<agent_id>.jsonl` in agent_transcript_dir. The caller passes an agent_id
     already checked against guard.AGENT_ID."""

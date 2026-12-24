@@ -696,20 +696,15 @@ def searches(records):
 
 
 def agent_searches(path):
-    """The searches in the agent transcripts beside the session transcript `path` (own_session.agent_transcript_dir, the
-    one home of that folder). A folder or a file that cannot be read adds nothing. The caller reads it only for a claim
+    """The searches in the agent transcripts beside the session transcript `path` (own_session.agent_transcripts, the
+    one home of where they are). A folder or a file that cannot be read adds nothing. The caller reads it only for a claim
     that the session's own searches leave unbacked."""
     import own_session  # hooks/own_session.py: the one home of the agent transcript folder
     from _transcript import read_transcript
-    folder = own_session.agent_transcript_dir(path)
-    try:
-        names = sorted(n for n in os.listdir(folder) if n.endswith(".jsonl"))
-    except OSError:
-        return []
     found = []
-    for name in names:
+    for agent_path in own_session.agent_transcripts(path):
         try:
-            found += searches(read_transcript(os.path.join(folder, name)))
+            found += searches(read_transcript(agent_path))
         except Exception:
             continue
     return found
