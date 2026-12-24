@@ -11,6 +11,7 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves the
   page (page rules below) and `GET /form` a bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
 - `POST /undo` (undo rules below).
+- `GET /chat` and `GET /threads`: the read-only chat view (chat view rules below). `chat.html` is its page.
 - `GET /state?addr=`, `GET /status?addr=` and `GET /mail?addr=&id=` (read rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
 
@@ -95,6 +96,16 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 - A public store repo needs no App install: an installation token read a public repo its App is not installed on (200, contents API and GraphQL, probe at 14:33 CST Dec 22, 2026). A private store repo without the install is not tested.
 - Cloudflare's docs accept `cache: "no-store"` from compatibility date 2024-11-11 (flag `cache_option_enabled`), and wrangler.toml sets 2026-12-01. Not run under wrangler.
 
+## Chat view rules
+
+The chat view shows the git mailbox as threads by address. It reads all mail and writes nothing. Design: decision `page-moves-off-claude-artifacts`, "Chat view".
+
+- Its key is its own. `GET /threads` takes a key listed in `CHAT_KEY_HASHES` and no other; no other route takes that key. An unset list gets 401. Cite: core.mjs `threadsRoute`; core.test.mjs "GET /threads with the page key gets 401 and makes no upstream call".
+- `GET /chat` serves `chat.html` from `stable` as `GET /` serves the page: no key, no data, a nonce on each script that runs.
+- `GET /threads[?before=<commit>]` reads one page of up to 100 commits of the `mail` branch and lists the sends in it, newest first, open (`mail/`) and taken (`done/`). `older` names the commit for the next page, or is `null`. Cite: core.mjs `readThreads`.
+- A message's time is the commit date of its `mail <id>` or `page send <id>` commit. A file with no such commit is not listed.
+- At most 4 subrequests: the token, the history, the file list and the file texts. A failed or partial read gets 502, never a short list.
+
 ## Environment names
 
 | Name | Kind | Holds |
@@ -104,12 +115,13 @@ Not deployed; the deploy needs the owner's grant. Nothing here has run under wra
 | `STORE_REPOS` | var (a guess, owner sets it; wrangler.toml line 10) | comma-joined `addr=owner/repo@branch`: the repo and branch holding `waiting/view.json` and `waiting/status.json` |
 | `APP_ID`, `INSTALLATION_ID` | var, set by the owner | the GitHub App and its install on the mailbox repo |
 | `APP_PRIVATE_KEY` | secret | the App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
+| `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view only; unset refuses every read |
 | `DEVICE_KEY_HASHES` | secret | comma-joined `label:sha256hex`; the phone sends the key as `Authorization: Bearer <key>` |
 
 A PKCS#1 key (`BEGIN RSA PRIVATE KEY`) is refused with a 500. Convert it first:
 `openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`. Cite: core.test.mjs "a PKCS#1 key gets 500 that names the openssl pkcs8 conversion".
 
-The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES` and `APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml line 5).
+The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES`, `CHAT_KEY_HASHES` and `APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml line 5).
 
 ## Test
 
