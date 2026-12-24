@@ -825,7 +825,7 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         self.assertIn("~/.claude/bin/merge --role", merge_role_sentence(hook_role_line()))
 
     # ruling 992a (22:16 CST Dec 5, 2026): a cloud session takes its hat lease at start, the same command a local one runs. A tag is
-    # no proof. Red on the old tier line, which names the batch-runner flag and the tag as proof.
+    # no proof. Red on the old role line, which names the batch-runner flag and the tag as proof.
     def test_the_session_role_line_names_the_hat_lease_take_command_word_for_word(self):
         self.assertIn("~/.claude/bin/lease take", hook_role_line(), "the tier line does not name the hat lease take command")
 
