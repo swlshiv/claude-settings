@@ -282,40 +282,6 @@ class WhichRoot(ReportCase):
                              "a --root below the repository root gives the root's report, or exit 2 naming it")
 
 
-class WhichProfile(ReportCase):
-    def claude_like(self, name, origin):
-        fixture = Fixture(name, {"src/one.py": [TESTS[0]]}, origin=origin)
-        with open(fixture.select, encoding="utf-8") as handle:
-            fixture.put("hooks/mutate_guard.py", handle.read())
-        fixture.commit([], "add the fixture's select")
-        fixture.squash("src/one.py")
-        return fixture
-
-    def whole_tree(self, done):
-        self.assertEqual(lines(done, "whole-tree"), sorted(mutate_guard.WHOLE_TREE_SUITES), done.stdout)
-
-    def test_the_origin_name_picks_the_claude_settings_profile(self):
-        fixture = self.claude_like("by-origin", "claude-settings")
-        fixture.publish()
-        done = run(fixture.root, "--count", "1")
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertEqual(fixture.asked(), ["src/one.py"], "the profile's own select runs in --root")
-        self.whole_tree(done)
-
-    def test_a_named_profile_wins_over_the_origin_name(self):
-        fixture = self.claude_like("named", "something-else")
-        done = self.report(fixture, 1, "--profile", "claude_settings")
-        self.whole_tree(done)
-
-    def test_another_profile_has_no_whole_tree_list(self):
-        fixture = Fixture("no-list", {"src/one.py": [TESTS[0]]})
-        fixture.squash("src/one.py")
-        done = self.report(fixture, 1)
-        said = lines(done, "whole-tree")
-        self.assertEqual(len(said), 1, done.stdout)
-        self.assertTrue(said[0].startswith("none"), done.stdout)
-
-
 class ProfileParts(unittest.TestCase):
     """`profile_of` leaves out a part that names no product file; every other part needs `tests` and `select`."""
 
@@ -353,6 +319,40 @@ class ProfileParts(unittest.TestCase):
         for name, extra in (("no-product", {}), ("no-product-select", {"select": ["true"]})):
             with self.subTest(part=name):
                 self.assert_file_unread(name, {"parts": {"selftest": dict(extra, code=code, tests=TESTS_PATTERN)}})
+
+
+class WhichProfile(ReportCase):
+    def claude_like(self, name, origin):
+        fixture = Fixture(name, {"src/one.py": [TESTS[0]]}, origin=origin)
+        with open(fixture.select, encoding="utf-8") as handle:
+            fixture.put("hooks/mutate_guard.py", handle.read())
+        fixture.commit([], "add the fixture's select")
+        fixture.squash("src/one.py")
+        return fixture
+
+    def whole_tree(self, done):
+        self.assertEqual(lines(done, "whole-tree"), sorted(mutate_guard.WHOLE_TREE_SUITES), done.stdout)
+
+    def test_the_origin_name_picks_the_claude_settings_profile(self):
+        fixture = self.claude_like("by-origin", "claude-settings")
+        fixture.publish()
+        done = run(fixture.root, "--count", "1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(fixture.asked(), ["src/one.py"], "the profile's own select runs in --root")
+        self.whole_tree(done)
+
+    def test_a_named_profile_wins_over_the_origin_name(self):
+        fixture = self.claude_like("named", "something-else")
+        done = self.report(fixture, 1, "--profile", "claude_settings")
+        self.whole_tree(done)
+
+    def test_another_profile_has_no_whole_tree_list(self):
+        fixture = Fixture("no-list", {"src/one.py": [TESTS[0]]})
+        fixture.squash("src/one.py")
+        done = self.report(fixture, 1)
+        said = lines(done, "whole-tree")
+        self.assertEqual(len(said), 1, done.stdout)
+        self.assertTrue(said[0].startswith("none"), done.stdout)
 
 
 class UnknownIsNotAPass(unittest.TestCase):
