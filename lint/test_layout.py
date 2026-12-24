@@ -416,6 +416,21 @@ class WaitingPage(Tree):
             with self.subTest(value=value):
                 self.assertEqual(self.layout.artifact_id(value), "")
 
+    def test_the_uuid_and_base58_forms_of_one_page_are_the_same_artifact(self):
+        uuid_form = "0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0"  # made up
+        short = "2sGyyzr9LaKa3Y3PGDWxA3"  # the same UUID in base58 (the Bitcoin alphabet), as a literal
+        link = "https://claude.ai/artifact/"
+        self.assertEqual(self.layout.artifact_id(link + uuid_form), self.layout.artifact_id(link + short))
+        self.assertEqual(self.layout.artifact_id(uuid_form), self.layout.artifact_id(short))
+        self.set_page(link + short)
+        self.assertTrue(self.layout.is_waiting_page_url(self.tree, "https://claude.ai/code/artifact/" + uuid_form))
+        # A malformed id equals nothing: a letter outside the alphabet, a value over 128 bits, a UUID cut short.
+        wanted = self.layout.artifact_id(link + short)
+        for bad in (short[:-1] + "0", short[:-1] + "l", "z" * 22, uuid_form[:-1], uuid_form.replace("-", "_")):
+            with self.subTest(bad=bad):
+                self.assertNotEqual(self.layout.artifact_id(link + bad), wanted)
+                self.assertFalse(self.layout.is_waiting_page_url(self.tree, link + bad))
+
     def test_the_page_url_names_its_page(self):
         self.set_page(self.URL)
         self.assertTrue(self.layout.is_waiting_page_url(self.tree, self.URL))

@@ -789,6 +789,39 @@ def export_check_of(fg, label):
     return fn
 
 
+DB_UUID = "0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0"  # a made-up page id, as a db tool's `slug` holds it
+DB_SHORT_URL = "https://claude.ai/artifact/2sGyyzr9LaKa3Y3PGDWxA3"  # DB_UUID in base58, as the registry holds it
+
+
+def db_call(when, verb, tool_input, tid="d1"):
+    """A claude-artifacts db write and its result."""
+    return [call(when, tid, "mcp__claude-artifacts__db_" + verb, tool_input),
+            result(when + 1, tid, json.dumps({"slug": DB_UUID, "results": [{"version": 2}]}))]
+
+
+def short_link_repo(name):
+    """The base fixture with the page registered by its short link."""
+    return roadmap_repo(name, [(at(17), item(FOLDER, 1))], extras=registry(page_url=DB_SHORT_URL))
+
+
+def case_n19_db_write_by_uuid_blocks_a_page_registered_by_its_short_id():
+    ops = {"slug": DB_UUID, "ops": [{"op": "set", "path": "items/fb-1", "data": {"n": 1}}]}
+    expect_block("N19", run_stop("n19", short_link_repo("n19"), [owner(at(18, 50))] + db_call(at(19), "write", ops)),
+                 (SCRIPT,))
+
+
+def case_n20_db_write_files_by_uuid_blocks():
+    """db_write_files carries no data inline: each file names its op and its path. A write of a collection the copy does
+    not export passes."""
+    def files(path):
+        return {"slug": DB_UUID, "files": [{"op": "set", "path": path, "file_path": "/fixture/doc.json"}]}
+    expect_block("N20", run_stop("n20", short_link_repo("n20"),
+                                 [owner(at(18, 50))] + db_call(at(19), "write_files", files("items/fb-1"))), (SCRIPT,))
+    expect_pass("N20 control: a collection that is not exported",
+                run_stop("n20c", short_link_repo("n20c"),
+                         [owner(at(18, 50))] + db_call(at(19), "write_files", files("scratch/x"))))
+
+
 def case_u1_export_check_returns_the_reason():
     """The unit shape: a block reason that names the script, and no note."""
     fn = export_check_of(guard_module(), "U1")
@@ -868,6 +901,8 @@ CASES.extend((
     case_n16_writer_write_by_path_to_receipts_blocks,
     case_n17_writer_write_by_path_to_items_blocks,
     case_n18_writer_receipts_write_then_a_same_export_passes,
+    case_n19_db_write_by_uuid_blocks_a_page_registered_by_its_short_id,
+    case_n20_db_write_files_by_uuid_blocks,
     case_u1_export_check_returns_the_reason,
     case_u2_git_failure_gives_a_note_and_no_reason,
 ))
