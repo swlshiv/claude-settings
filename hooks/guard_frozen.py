@@ -1143,6 +1143,18 @@ def _holds_frozen(path: str, cwd: str) -> bool:
                for target, root in readings)
 
 
+_CLOSERS = frozenset(("done", "fi", "esac"))
+
+
+def _output_may_be_taken(parsed, scans) -> bool:
+    """True when something outside a segment's own pipeline may take what it prints: a group or a compound,
+    whose pipe or redirect stands after it, or an `exec` that redirects the shell. Read over the whole command,
+    since a function or a redirect can carry the output far from the segment."""
+    return (any(_GROUP_MARK.search(_FD_DUP.sub("", plain)) for _unsafe, plain in scans)
+            or any(words[:1] and words[0] in _CLOSERS for words in parsed)
+            or any(_unquoted(word).replace("\\", "") == "exec" for words in parsed for word in words))
+
+
 def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
                      command_position=False, predicate_command=False, script_data=False, protected=False) -> str:
     """Return the path a shell command writes to that `predicate(path, cwd)` accepts, else ''.
@@ -1167,12 +1179,13 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
     kinds = ["" if closed else _kind(words, plain) for words, (_u, plain) in zip(parsed, scans)]
     quiet = all(kind in ("printer", "cd") or not words for kind, words in zip(kinds, parsed))
     inner = []
+    taken = _output_may_be_taken(parsed, scans)
     for number, raw in enumerate(parsed):
         linked = _cp_link_source(raw, holds, cwd)
         if linked:
             return linked
         data = set() if closed else _copy_reads(raw, predicate, cwd)
-        searches = False   # a plain grep that writes no file and feeds only printers: its words are no program names
+        searches = False   # a plain grep whose output goes only to printers: its words are no program names
         found = None if closed or not script_data else _inline_script_at([_unquoted(word) for word in raw])
         if found:
             data.add(found[1])
@@ -1185,7 +1198,7 @@ def _shell_write_hit(cmd: str, cwd: str, predicate, holds=None, follow_cd=False,
             chain = range(number, last + 1)
             runs_nowhere = all(kinds[k] == "printer" for k in chain[1:])
             to_file = any(_writes_a_file(parsed[k]) for k in chain)
-            searches = raw[0] == "grep" and not to_file and all(
+            searches = raw[0] == "grep" and not to_file and not taken and all(
                 kinds[k] == "printer" or parsed[k][:1] in (["head"], ["tail"]) for k in chain[1:])
             if runs_nowhere and (quiet or not to_file):
                 data = data | _data_words(kinds[number], raw, cwd, parsed[:number])
