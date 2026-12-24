@@ -273,8 +273,8 @@
                           A repo with no readyChecks prints `unknown pre-ready: no merge.readyChecks declared` and exits 1.
                           Cost: see fast_checks, run_ready_checks, pre_ready_rows, cross_measure.
   merge <pr> --take-out   take this session's own pull request out of its base's merge queue, under the merge lock. Merges nothing.
-                          On a computer by GraphQL dequeuePullRequest; in a cloud session by a REST DELETE, which also turns off auto-merge on a PR not yet queued (Host.cloud_dequeue).
-                          Refused: a batch integration PR (its freeze block holds its lanes), a base with no queue, a PR that is not queued, and a PR that is being built:
+                          On a computer by GraphQL dequeuePullRequest; in a cloud session by a REST DELETE (Host.cloud_dequeue), which also accepts an armed PR not yet queued; GitHub's answer for that case is unmeasured.
+                          Refused: a batch integration PR (its freeze block holds its lanes), a base with no queue, a PR that is not queued (save that armed one in the cloud), and a PR that is being built:
                           on a computer one among the first max_entries_to_build entries (a rule with no such parameter refuses), in the cloud one with a queue branch (take_out).
   merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the slug of its step, proved by its lane branch. The role file records the lane
                           alone. A standing session's role is the hat lease it holds (ruling 992a):

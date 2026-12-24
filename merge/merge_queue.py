@@ -32,8 +32,10 @@ def queue_hint(root, host, n, info):
 
 def take_out_refusal(info, h, repo_dir=None):
     """-> why this session may not take `info`'s pull request out of the queue (it is not its own), or None. A lane: lane_own_pr_refusal. A session with a merge role or a cloud
-    session id: the body holds its own link (own_session_link). A local session with no cloud id is unjudged, as --confirm and --ready leave it."""
+    session id: the body holds its own link (own_session_link). A cloud session with no readable id cannot be shown to own any pull request, so it is refused. A local session with no cloud id is unjudged, as --confirm and --ready leave it."""
     from override import remote_session_id
+    if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true" and remote_session_id() is None:
+        return "this cloud session's id cannot be read, so it cannot be shown to own this pull request and may not take it out of the queue."
     record = _m.read_merge_record(repo_dir)
     if record and record["role"] == _m.LANE_ROLE:
         return _m.lane_own_pr_refusal(info, h, marking_ready=True, repo_dir=repo_dir)

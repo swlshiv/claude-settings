@@ -1446,6 +1446,7 @@ class Host:
         being an add makes it a waiting entry. A pull request that is armed and not queued is disarmed by the same call. Nothing is sent for any other state.
         True: a read proves it. A waiting entry needs a removal event newer than the read before the call, with nothing armed and no queue branch, after at most two more reads.
         why is "" for that, and the line to print for a pull request that was only armed. False: nothing was taken out, or it merged. All else is an UnknownStop.
+        A merge writes a removal event too, so the pull request is read once more after the events, before either True answer.
         The DELETE is sent once, a rate limit included: its wait is minutes, and the entry can enter the build window in that time.
         Not covered: a queue branch that appears between the read and the DELETE."""
         def unknown(why):
@@ -1487,6 +1488,12 @@ class Host:
             raise unknown(f"the call was refused and the state changed. {answer}")
         if not gone(now):
             raise unknown(f"no read shows that it left. {answer}")
+        try:
+            merged = self.read_pr(n)["state"] == "MERGED"  # now's pull request read is older than its events read
+        except (_m.Stop, ValueError, KeyError, TypeError) as e:
+            raise unknown(f"the read after the call failed: {e}. {answer}") from None
+        if merged:
+            return False, f"it reads MERGED after the call, so the queue merged it. {answer}"
         return True, "" if queued else f"merge: auto-merge of #{n} is off. It was armed and not yet in the merge queue of {self.base}. No pull request was merged."
 
     def to_draft(self, n):
