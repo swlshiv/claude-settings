@@ -508,13 +508,11 @@ Other tools, in `judge` order:
                        reads its own call, so a read that fails open there fails open here. `bin/lane-start` prints
                        a start from the same constants (hooks/shared_names.py) and runs `lane_start_hits` on it
                        before printing. (agent-model-cap, The lane start in one pass)
-  load-brake           deny. On a local session, a lane-start call, an agent's shell or file write, or a lane
-                       session's own shell or file write, when the machine is busy (lane starts only) or full. A
-                       lane session is one whose own newest get_session record carries `cs-build:lane` and no other
-                       `cs-build:` tag; the coordinator and triage are never braked on their own
-                       calls. The transcript is read only at full. A cloud session skips it. An override lifts it, and
-                       the later rules still judge the call. A shell or file write that `never_lifted` names skips it.
-                       (machine-load-brake)
+  load-brake           deny. On a local session, a lane-start call or an agent's shell or file write, when the
+                       machine is busy (lane starts only) or full. Of a main session's own shell and file writes,
+                       full stops only a background lint start. The record's bullet Cloud sessions says what a cloud
+                       session keeps. An override lifts it, and the later rules still judge the call. A shell
+                       or file write that `never_lifted` names skips it. (machine-load-brake)
   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
   brief-checks-answered-claims-match-page
                        deny. A claude-code-remote send_message or create_session, a ccd send_message, or a SendMessage, whose text
@@ -1309,8 +1307,6 @@ while True:
             RUNNING_AGENT_TOOLS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             LOAD_LANE_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             running_agent_hit,
-            LOAD_SESSION_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            lane_session_hit,  # glossary-ok: the pinned name of an existing function
             cpu_shell_hit, queue_required_hit,
             load_full,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SHELL_BAD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -2441,14 +2437,12 @@ def judge(payload) -> None:
     if role_reason:
         refuse(tool, "deny", "agent-role-model", role_reason, role_matched)
 
-    # 9c. The machine-load brake: one read on a start call, and one on an agent's or a lane session's shell or file write.
+    # 9c. The machine-load brake: one read on a start call, and one on an agent's shell or file write.
     # A lift skips only the brake, and every later rule still judges the call. A shell or file-write call that no override
     # lifts (never_lifted) skips the brake too, so its own rule refuses it. A veto that cannot be read keeps the brake.
     load_reason, load_matched = load_hit(tool, tool_input)
     if not load_reason and not lint_start_hit_of(tool, tool_input):   # a lint start was read once by load_hit
         load_reason, load_matched = running_agent_hit(payload, tool)
-    if not load_reason and not lint_start_hit_of(tool, tool_input):
-        load_reason, load_matched = lane_session_hit(payload, tool)
     if not load_reason:   # a heavy shell command at a busy CPU: any caller, foreground or background (cpu_shell_hit)
         load_reason, load_matched = cpu_shell_hit(tool, tool_input)
     brake_lifted = False
