@@ -7,7 +7,7 @@ question-form holds the ruling; rule `style-question-form` holds the text.
     item_hit(op, entry, cwd) -> (rule, matched)   one waiting-page write: set, update or str_replace
 
 ("", "") is a pass. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard_pages.py data_tool_hit calls
-page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway, and the one `git cat-file --batch` of the roadmap steps that rule `item-home-step` starts for an open decision or task added after HOME_CUTOFF.
+page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway, and, for rule `item-home-step`, the two git starts that read the roadmap steps for an open decision or task added after HOME_CUTOFF.
 
     past_rulings(text, repo_root) -> (candidates, unknown)   the decision, debt and step rulings the judge reads
     named_rulings(text, ids)      -> ids named by a `Based on (ruling):` line: the code allow of item 8
@@ -2981,7 +2981,7 @@ CUT_NOTE = "%d more rulings that share words with the question, left out because
 UNVETTED_LINE = re.compile(r"^[ \t>*+-]*Unvetted:[ \t]*\S", re.I | re.M)
 UNREADABLE = "unreadable"
 CLOSED_ITEMS = "closed page items"
-INDEX_CAP, STEP_TOP, STEP_GIT_TIMEOUT, RULED_TOP = 800, 30, 10, 8
+INDEX_CAP, STEP_TOP, RULED_TOP = 800, 30, 8
 # The most characters of the candidate block (candidates_block). It bounds one model call, which must finish inside
 # the question call's limit (call_judge.py call_timeout: the command-hook-timeout row less the judge-margin-question row): the unfiltered block of about 475,000 characters timed out. It is no budget
 # on the records: it cuts the lowest-ranked lines first, and the text the judge reads says how many records it left
@@ -3144,7 +3144,7 @@ def _read_steps(root):
         import ruled_store
     except Exception as exc:
         return {}, "%s: %s" % (UNREADABLE, type(exc).__name__)
-    records, state, bad = ruled_store.step_records(root, STEP_GIT_TIMEOUT)
+    records, state, bad = ruled_store.step_records(root)
     if bad:
         return {}, UNREADABLE + ": bad JSON in " + bad[0]
     return {slug: (rec.get("note"), rec.get("why")) for slug, rec in records.items()}, state

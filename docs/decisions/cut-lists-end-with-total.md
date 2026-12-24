@@ -41,7 +41,7 @@ Risk kind: incident, per `building-guard-needs-mistake-or-grant`: the five of 20
 
 ## CI step
 
-The check runs as its own step in `.github/workflows/checks.yml`, "Cut list check": `python3 lint/check_cut_lists.py`, no argument. Its suite, `lint/test_check_cut_lists.py`, runs as "Cut list check fixture suite".
+The check runs as its own step in `.github/workflows/checks.yml`, "Cut list check": `python3 lint/check_cut_lists.py`, no argument. Its suite, `lint/test_check_cut_lists.py`, runs as "Cut lists fixture suite".
 
 Cost: CI only, one Python process for the check, which reads each Python file on the disk once with `ast` and `tokenize` (unmeasured in time). `hooks/cut_list.py` has no import and no work at import, so each hook that imports it adds one small file read per start (unmeasured); `hooks/test_cut_list.py` and `lint/test_check_cut_lists.py` pin their files.
 
