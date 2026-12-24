@@ -1,6 +1,10 @@
 # section 22669
 FAMILY = "lane-closes-after-records"
 for _label, _check in (
+        ("lane-closes-after-records: own_session_read reads no tags from a record that holds none",
+         own_read_case("archive-no-tags", [None])),
+        ("lane-closes-after-records: own_session_read keeps an older record's tags past a newer one that holds none",
+         own_read_case("archive-lane-then-no-tags", [ARCH_LANE_TAGS])),
         ("lane-closes-after-records: own_session_read reads a bare JSON record, unwrapped",
          own_read_case("archive-lane", [ARCH_LANE_TAGS])),
         ("lane-closes-after-records: own_session_read reads a record in the real wrapper, the nonce on both tags",
