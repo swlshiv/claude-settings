@@ -2,7 +2,7 @@
 
 merge/merge.py loads this file at its end, by path, as a new module for each copy of merge.py (`load_family`), so two copies of merge.py hold two copies of this code. It keeps each name here: `name = _rp.name`.
 Each name that merge.py binds is read here as `_m.<name>` when the code runs, never bound at the top: `_m` is a view of that copy's own globals, set before this file runs. A patch of merge.<name> then reaches this code, and no copy reads another's names.
-A name defined here is called here by its own name, so a test patches it as merge._rp.<name>; merge.py's own callers (confirm, main) read the rebound merge.<name>.
+A name defined here is called here by its own name, so a test patches it as merge._rp.<name>; the callers in other files (confirm, run_main) read the rebound merge.<name>.
 This file never imports merge: under the guard the merge module is named merge_tool, so that import would load a second copy.
 """
 _m = globals()["_m"]  # set by merge.py's load_family before this file runs; read as a global so that a static check sees it bound
@@ -585,7 +585,7 @@ def ready_checks_while_waiting(root, checks, n, info, base, default, host=None, 
     tmp = wt = None
     try:  # the open is inside the try: a conflict with the base is a line to print before the unfinished run's refusal, not a stop that hides it
         tmp, wt = _m.open_worktree(root, info, base) if default else open_merge_worktree(root, info, base)
-        covered = read_covered if default and not _m.head_claim(wt) else {}  # a claim head stops the draft step, so it asks for no covered row
+        covered = read_covered if default and not _m.head_claim(wt) else {}  # a claim head stops the draft step, so no covered row is read
         run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks", named=info["head"], covered=covered)  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
         _m.say(READY_WAITING_PASS_FMT.format(sha=info["head"][:9]))  # the lane's own head
     except _m.Stop as e:

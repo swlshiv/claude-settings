@@ -39,7 +39,7 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
 - The Owner Session Message entry names no session tag, `cs-build:` or `cs-repo:` (shared_names.py).
 - merge/cloud_allow.json holds exactly one `--confirm` merge rule.
 - One "Merge Review Record:" entry quotes `merge <pr> --review-record` in both flag orders, names the
-  `merge` and `~/.claude/bin/merge` tools, and names each record flag read from merge/merge.py's argparse.
+  `merge` and `~/.claude/bin/merge` tools, and names each record flag read from the parser in merge/merge_args.py.
   Its Covers text names the session whose checkout is on one of its step's lane branches (ruling
   own-1052-a-rekey-allow-120-121, not a cs-build tag) and says it prints and posts nothing. Its Never
   covers names each form in MERGE_REVIEW_REFUSED (decision `auto-mode-owner-acts`). A copy with its Never
@@ -49,13 +49,13 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
   request may be another session's, and names the merge with the head flag. It names no own-pull-request
   limit, body-link proof or head-ref proof. Its Never covers, read from its own capitalised sentence past the
   owner's lower-case quote, names each act in LANE_OWN_REFUSED: the draft, a failing or running head, an
-  approval or a review, the reason flags, `--express`, an admin or bypass merge, a force push, and the
+  approval or a review, the reason flag, an admin or bypass merge, a force push, and the
   permission, settings and override changes, and any other act. It names no other-lane limit (decision
   `auto-mode-owner-acts`).
 - The decision records in DECISION_RECORDS hold no sentence saying a lane or the coordinator never
   merges (decisions `standing-merge-grant`, `auto-mode-owner-acts`, `session-tiers`).
 - One "Merge Tool Read Checks:" entry names each limit the read-only flags keep: `--reviewed`,
-  `--review-record` and `--lane-lint` (read from merge/merge.py's argparse), "takes no lock", the PASS and
+  `--review-record` and `--lane-lint` (read from the parser in merge/merge_args.py), "takes no lock", the PASS and
   ref-or-commit comment rules, and both tool names. Its Never covers names each act in READ_CHECKS_REFUSED.
   Its Covers text names no push, read from READ_CHECKS_PUSH.
   No word in READ_CHECKS_DROPPED appears outside that sentence. Outside it, the entry also names `--lane-lint`
@@ -73,7 +73,7 @@ import unittest
 
 HOOKS = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HOOKS)
-MERGE_PY = os.path.join(REPO_ROOT, "merge", "merge.py")
+MERGE_ARGS_PY = os.path.join(REPO_ROOT, "merge", "merge_args.py")
 sys.path.insert(0, HOOKS)
 
 import guard_branch_worktree  # noqa: E402
@@ -149,9 +149,8 @@ RELAYED_SETTINGS_COVERS = (("one settings change", "one settings change"),
                            ("label names the settings file and entry", r"label.*?settings file.*?entry"),
                            ("settings.json", r"settings\.json"), ("exact title or key", r"\bexact\b"),
                            ("one entry per grant", "one entry"))
-# The reason flags that lift a merge check (merge/merge.py); each entry's Never covers names both.
-REASON_FLAGS_REFUSED = (("--base-red-ok", "--base-red-ok"),
-                        ("--undo-check-unknown-ok", "--undo-check-unknown-ok"))
+# The reason flag that lifts a merge check (merge/merge.py); each entry's Never covers names it.
+REASON_FLAGS_REFUSED = (("--base-red-ok", "--base-red-ok"),)
 MERGE_GO_REFUSED = (("a merge ask to any session", "a merge ask to any session"),)
 # The Covers text of the "Merge Review Record:" entry quotes each tool name and each command order, and names each record flag.
 MERGE_TOOL_NAMES = (("merge", "`merge`"), ("~/.claude/bin/merge", r"`~/\.claude/bin/merge`"))
@@ -159,7 +158,7 @@ MERGE_ORDERS = (("merge <pr> --review-record", r"`merge <pr> --review-record`"),
                 ("merge --review-record <pr>", r"`merge --review-record <pr>`"))
 MERGE_REVIEW_ONLY_READS = (("prints", r"\bprints\b"), ("posts nothing", "posts nothing"))
 # The flags the Covers text of the "Merge Review Record:" entry must never name, and its Never covers sentence must (decision `auto-mode-owner-acts`).
-MERGE_REVIEW_NEVER_FLAGS = ("--confirm", "--ready", "--base-red-ok", "--lint-unknown-ok", "--undo-check-unknown-ok")
+MERGE_REVIEW_NEVER_FLAGS = ("--confirm", "--ready", "--base-red-ok", "--lint-unknown-ok")
 # Each act the "Merge Review Record:" Never covers sentence must name: the refused flags, the other merge forms,
 # and a session whose checkout is not on a lane branch (decision `auto-mode-owner-acts`, ruling own-1052-a-rekey-allow-120-121).
 MERGE_REVIEW_REFUSED = tuple((flag, "`%s`" % flag) for flag in MERGE_REVIEW_NEVER_FLAGS) + (
@@ -255,9 +254,9 @@ INSTALLER_SCOPE = (("checkout of the repo", "checkout"), ("origin", "origin"),
 BATCH_RUNNER = r"(?i)batch[ -]runner"
 LANE_OWN = "Lane Own Merge:"
 # Each act the Lane Own Merge Never covers names: the draft, a failing or running head, an approval or a review,
-# the reason flags, `--express`, an admin or bypass merge, a force push, a permission or settings change, an override
+# the reason flag, an admin or bypass merge, a force push, a permission or settings change, an override
 # change, and any other act (decision `auto-mode-owner-acts`). The merge with no head is pinned by its own case.
-LANE_OWN_REFUSED = REASON_FLAGS_REFUSED + (("--express", "--express"), ("a draft", r"\ba draft\b"),
+LANE_OWN_REFUSED = REASON_FLAGS_REFUSED + (("a draft", r"\ba draft\b"),
                                            ("a failing head", "a merge of a failing head"),
                                            ("a running head with no lane-lint PASS",
                                             "a merge of a running head with no lane-lint PASS"),
@@ -322,7 +321,7 @@ def merge_rules():
     """The --confirm merge rules in merge/cloud_allow.json, as written there.
 
     The trailing-flag rule `Bash(~/.claude/bin/merge * --confirm *)` is left out on purpose. Its extra
-    arguments take the reason flags, which the Lane Own Merge entry's Never covers names, so an entry
+    arguments take the reason flag, which the Lane Own Merge entry's Never covers names, so an entry
     quotes only the bare rule's command.
     """
     with open(MERGE_CLOUD_ALLOW, encoding="utf-8") as handle:
@@ -340,9 +339,9 @@ def merge_command():
 
 
 def head_flag():
-    """The option string of merge.py's argparse flag typed head_arg (the sha a relay names), or None when there is not exactly one.
+    """The option string of the merge tool's argparse flag typed head_arg (the sha a relay names), or None when there is not exactly one.
     Read from the parser's own add_argument calls, so a renamed flag moves the derived command with it."""
-    with open(MERGE_PY, encoding="utf-8") as handle:
+    with open(MERGE_ARGS_PY, encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
     flags = [node.args[0].value for node in ast.walk(tree)
              if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "add_argument"
@@ -352,9 +351,9 @@ def head_flag():
 
 
 def review_log_flags():
-    """The option strings of merge.py's argparse flags whose help starts 'with --review-record', sorted.
+    """The option strings of the merge tool's argparse flags whose help starts 'with --review-record', sorted.
     Read from the parser's own add_argument calls, so a renamed or new record flag moves the list with it."""
-    with open(MERGE_PY, encoding="utf-8") as handle:
+    with open(MERGE_ARGS_PY, encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
     flags = []
     for node in ast.walk(tree):
@@ -375,8 +374,8 @@ def flag_list(covers):
 
 
 def merge_flag_names():
-    """Every option string merge/merge.py's argparse adds, as a set. Read from the parser's own add_argument calls."""
-    with open(MERGE_PY, encoding="utf-8") as handle:
+    """Every option string the parser in merge/merge_args.py adds, as a set. Read from the parser's own add_argument calls."""
+    with open(MERGE_ARGS_PY, encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
     return {node.args[0].value for node in ast.walk(tree)
             if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "add_argument" and node.args
@@ -606,7 +605,7 @@ class MergeReviewLogIsAllowed(unittest.TestCase):
 
     def test_record_flags_come_from_argparse(self):
         self.assertTrue(review_log_flags(),
-                        "merge/merge.py's argparse names no flag whose help starts 'with --review-record'")
+                        "the parser in merge/merge_args.py names no flag whose help starts 'with --review-record'")
 
     def test_covers_quotes_both_command_orders(self):
         covers = entry_part(self, MERGE_REVIEW_LOG)
@@ -623,12 +622,12 @@ class MergeReviewLogIsAllowed(unittest.TestCase):
     def test_covers_names_each_record_flag(self):
         covers = entry_part(self, MERGE_REVIEW_LOG)
         flags = review_log_flags()
-        self.assertTrue(flags, "merge/merge.py's argparse names no record flag")
+        self.assertTrue(flags, "the parser in merge/merge_args.py names no record flag")
         listed = flag_list(covers)
         self.assertIsNotNone(listed, "Covers text has no 'only these flags besides it:' list")
         extra = sorted(set(listed) - set(flags))
         missing = sorted(set(flags) - set(listed))
-        self.assertEqual(listed, sorted(flags), "the flag list differs from merge/merge.py: extra %r, missing %r"
+        self.assertEqual(listed, sorted(flags), "the flag list differs from merge/merge_args.py: extra %r, missing %r"
                          % (extra, missing))
         for flag in MERGE_REVIEW_NEVER_FLAGS:
             with self.subTest(flag=flag):
@@ -704,7 +703,7 @@ class MergeToolReadChecksIsAllowed(unittest.TestCase):
         names = merge_flag_names()
         for flag in READ_CHECKS_FLAGS:
             with self.subTest(flag=flag):
-                self.assertIn(flag, names, "merge/merge.py's argparse has no flag %s" % flag)
+                self.assertIn(flag, names, "the parser in merge/merge_args.py has no flag %s" % flag)
                 self.assertRegex(covers, r"(?<![\w-])%s(?![\w-])" % re.escape(flag),
                                  "Covers text does not name the flag %s" % flag)
         for name, pattern in MERGE_TOOL_NAMES:
@@ -715,7 +714,7 @@ class MergeToolReadChecksIsAllowed(unittest.TestCase):
                 self.assertRegex(covers, pattern, "Covers text does not say %r" % name)
         for flag in READ_CHECKS_REFUSED_FLAGS:
             with self.subTest(flag=flag):
-                self.assertIn(flag, names, "merge/merge.py's argparse has no flag %s" % flag)
+                self.assertIn(flag, names, "the parser in merge/merge_args.py has no flag %s" % flag)
         for name, pattern in READ_CHECKS_REFUSED:
             with self.subTest(act=name):
                 self.assertRegex(clause, pattern, "Never covers does not name %r" % name)
@@ -730,7 +729,7 @@ class MergeToolReadChecksIsAllowed(unittest.TestCase):
     def test_names_the_background_verdict_lane_lint_call(self):
         entry = allow_entry(MERGE_TOOL_READ)
         self.assertIsNotNone(entry, "need exactly one '%s' entry in autoMode.allow" % MERGE_TOOL_READ)
-        self.assertIn("--lane-lint", merge_flag_names(), "merge/merge.py's argparse has no flag --lane-lint")
+        self.assertIn("--lane-lint", merge_flag_names(), "the parser in merge/merge_args.py has no flag --lane-lint")
         outside = outside_never_covers(entry)
         for name, pattern in READ_CHECKS_BACKGROUND:
             with self.subTest(term=name):
@@ -1087,7 +1086,7 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
 
     def test_covers_quotes_the_merge_with_the_head_flag(self):
         flag = head_flag()
-        self.assertIsNotNone(flag, "merge/merge.py must add exactly one argparse flag typed head_arg, the head the CI ran on")
+        self.assertIsNotNone(flag, "merge/merge_args.py must add exactly one argparse flag typed head_arg, the head the CI ran on")
         self.assertIn("%s <sha>" % flag, self.lane_own_covers(),
                       "Covers text does not quote the merge with %s <sha>" % flag)
 
@@ -1095,7 +1094,7 @@ class LaneOwnMergeIsAllowed(unittest.TestCase):
         clause = never_covers(self.lane_own_entry(), flags=0)
         flag = head_flag()
         self.assertIsNotNone(clause, "need a capitalised 'Never covers' sentence in the Lane Own Merge entry")
-        self.assertIsNotNone(flag, "merge/merge.py must add exactly one argparse flag typed head_arg, the head the CI ran on")
+        self.assertIsNotNone(flag, "merge/merge_args.py must add exactly one argparse flag typed head_arg, the head the CI ran on")
         self.assertIn("a merge with no `%s`" % flag, clause, "Never covers does not name a merge with no `%s`" % flag)
 
     def test_never_covers_has_no_other_lane_limit(self):

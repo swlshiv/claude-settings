@@ -1,0 +1,1 @@
+- archive-push-red-run-refused: the `red-run` push guard has no exemption for an `archive/` branch (hooks/guard_merge.py `_push_refs`, `_red_run_found`), so a branch with one old test commit whose `Case:` or `Red-run:` line is wrong cannot be archived, and stays local. Met with commit 64340c9 of branch keep-pace-fix, whose content is on main. Seen: 2026-12-23 x1
