@@ -638,6 +638,24 @@ def db_write_input(ops, slug="waitpage", session=SID_A, cwd=PAGE_REPO):
     return json.dumps(payload)
 
 
+def db_write_files_input(docs, slug="waitpage"):
+    """One claude-artifacts db_write_files call: db_write_input's call with each op's `data` moved to a file that
+    `file_path` names. `docs` are {op, path} with `data` (written as JSON), `text` (written as it stands) or neither
+    (no file is made). Returns (stdin text, file paths)."""
+    folder = tempfile.mkdtemp(dir=ROOT)
+    files, paths = [], []
+    for i, doc in enumerate(docs):
+        path = os.path.join(folder, "page-doc-%d.json" % i)
+        if "data" in doc or "text" in doc:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(doc["text"] if "text" in doc else json.dumps(doc["data"]))
+        files.append({"op": doc["op"], "path": doc["path"], "file_path": path})
+        paths.append(path)
+    payload = json.loads(db_write_input([], slug=slug))
+    payload.update(tool_name="mcp__claude-artifacts__db_write_files", tool_input={"slug": slug, "files": files})
+    return json.dumps(payload), paths
+
+
 def model_of(argv):
     return argv[argv.index("--model") + 1] if "--model" in argv else None
 
@@ -1458,6 +1476,67 @@ def case_page_reject_and_accept():
     check("page db_write: a merge op with the item the judge rejects is denied by question-judge, after one model call",
           mrg.code == 0 and (mrg.deny() or {}).get("permissionDecision") == "deny"
           and mrg.reason().startswith("question-judge: ") and len(mrg.calls) == 1, detail(mrg))
+
+
+def run_matched(stdin_text, answer):
+    """run_hook only when settings.json's PreToolUse matcher for call_judge.py matches the call's tool name, as the app
+    does it. None when no matcher does: the app starts no hook, so nothing judges the call."""
+    tool = json.loads(stdin_text)["tool_name"]
+    with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as f:
+        entries = json.load(f)["hooks"]["PreToolUse"]
+    matched = any(re.fullmatch(e["matcher"], tool) for e in entries
+                  if any("call_judge.py" in h.get("command", "") for h in e["hooks"]))
+    return run_hook(stdin_text, answer=answer) if matched else None
+
+
+def case_page_files_write_is_judged_as_db_write():
+    # db_write_files carries each document in a file. It is the same write as db_write, so it gets the same verdict.
+    doc = {"op": "set", "path": "items/p1", "data": good_page_item()}
+    forms = (("db_write", db_write_input([doc])), ("db_write_files", db_write_files_input([doc])[0]))
+    for tool, stdin_text in forms:
+        bad = run_matched(stdin_text, PAGE_FLAG)
+        prompt = bad.calls[0]["prompt"] if bad and bad.calls else ""
+        check("page files: the card the judge rejects, sent by %s, is denied by question-judge" % tool,
+              bad is not None and (bad.deny() or {}).get("permissionDecision") == "deny"
+              and bad.reason().startswith("question-judge: ") and PAGE_MARK in prompt,
+              detail(bad) if bad else "no call_judge.py matcher matches this tool")
+        good = run_matched(stdin_text, ALLOW)
+        check("page files: a card the judge accepts, sent by %s, passes after one model call" % tool,
+              good is not None and good.code == 0 and good.out == "" and "\tdeny\t" not in good.log
+              and len(good.calls) == 1, detail(good) if good else "no call_judge.py matcher matches this tool")
+
+
+def case_page_files_unreadable_file_is_not_passed_silently():
+    for label, extra in (("a file that is not there", {}), ("a file that is not JSON", {"text": "{ not json"}),
+                         ("a file that holds no JSON object", {"text": "[1, 2]"})):
+        stdin_text, paths = db_write_files_input([dict({"op": "set", "path": "items/p1"}, **extra)])
+        r = run_hook(stdin_text, answer=ALLOW)
+        check("page files: %s is denied, and the refusal names the file" % label,
+              r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny"
+              and os.path.basename(paths[0]) in r.reason(), detail(r))
+
+
+    stdin_text, paths = db_write_files_input([{"op": "set", "path": "meta/page", "text": "{ not json"}])
+    r = run_hook(stdin_text, answer=ALLOW)
+    check("page files: an unreadable meta/page file, which the parked-line check reads, is denied and named",
+          (r.deny() or {}).get("permissionDecision") == "deny" and os.path.basename(paths[0]) in r.reason(), detail(r))
+    # Controls: no check reads these files, so the call judge does not refuse them and calls no model.
+    for label, doc in (("a delete of an item", {"op": "delete", "path": "items/p1"}),
+                       ("an unreadable file of another collection", {"op": "set", "path": "answers/p1", "text": "{ not json"}),
+                       ("an unreadable file of another meta document", {"op": "set", "path": "meta/other", "text": "{ not json"}),
+                       ("a readable meta/page file", {"op": "set", "path": "meta/page", "data": {"parked": []}})):
+        r = run_hook(db_write_files_input([doc])[0], answer=ALLOW)
+        check("page files: %s is not refused as unread" % label, r.code == 0 and r.out == "" and not r.calls, detail(r))
+
+
+def case_page_files_inline_data_is_not_judged_in_place_of_the_file():
+    doc = {"op": "set", "path": "items/p1", "data": dict(good_page_item(), n=4321)}
+    payload = json.loads(db_write_files_input([doc])[0])
+    payload["tool_input"]["files"][0]["data"] = dict(good_page_item(), n=8765)
+    r = run_hook(json.dumps(payload), answer=ALLOW)
+    prompt = r.calls[0]["prompt"] if r.calls else ""
+    check("page files: the judge reads the file's document, never the inline data beside it",
+          len(r.calls) == 1 and "4321" in prompt and "8765" not in prompt, detail(r))
 
 
 def case_page_no_model_call():
@@ -2647,9 +2726,10 @@ def case_settings_row():
         return
     entry, hook = rows[0]
     matcher = set((entry.get("matcher") or "").split("|"))
-    check("settings: its matcher is Agent, AskUserQuestion, ArtifactData and the two claude-artifacts db writes",
+    check("settings: its matcher is Agent, AskUserQuestion, ArtifactData and the three claude-artifacts db writes",
           matcher == {"Agent", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
-                      "mcp__claude-artifacts__db_str_replace"}, entry.get("matcher"))
+                      "mcp__claude-artifacts__db_write_files", "mcp__claude-artifacts__db_str_replace"},
+          entry.get("matcher"))
     # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
     # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
     row = limits.limit("command-hook-timeout")
@@ -4067,6 +4147,8 @@ CASES = (
     case_box_route_refuses_a_main_box_with_no_send_to_the_writer, case_box_route_sent_box_reaches_the_model_judge,
     case_box_route_skips_an_agent_box, case_box_route_skips_a_box_with_no_transcript,
     case_page_fixture_passes_the_form, case_page_reject_and_accept,
+    case_page_files_write_is_judged_as_db_write, case_page_files_unreadable_file_is_not_passed_silently,
+    case_page_files_inline_data_is_not_judged_in_place_of_the_file,
     case_page_no_model_call, case_page_batch_one_call, case_page_override,
     case_page_model_failure_fails_open, case_page_str_replace_judged,
     case_page_task_item_judged, case_page_task_exempt_from_decision_items, case_page_steps_judged,
