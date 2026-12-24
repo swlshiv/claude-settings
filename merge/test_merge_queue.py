@@ -425,6 +425,7 @@ class CloudQueueHost(unittest.TestCase):
         self.merge_on_delete, self.fail_after_delete, self.branch_on_delete = False, (), False
         self.add_on_delete, self.delete_lost = False, False  # delete_lost: the DELETE takes effect and its reply is lost
         self.merge_before_events = False  # True: after the DELETE, the queue merges #7 between a read of the pull request and the read of its events
+        self.fail_after_events = False  # True: once #7's events are read after the DELETE, each later read of #7 fails
 
     def gh(self, args, cwd=None, **kw):
         self.sent.append(list(args))
@@ -492,6 +493,8 @@ class CloudQueueHost(unittest.TestCase):
             if self.deleted and self.lag_reads and "/issues/7/" in route:
                 self.lag_reads -= 1
                 events = events[:-self.lag_drop]
+            if self.deleted and self.fail_after_events and "/issues/7/" in route:
+                self.fail_reads = ("pulls/7",)
             return 0, json.dumps([{"id": i, "event": e} for i, n, e in events if "/issues/%d/" % n in route])
         if "rules/branches/main" in route:
             rule = {"type": "merge_queue", "parameters": dict(tm.QUEUE_RULE["parameters"], max_entries_to_build=self.build_window)}
@@ -892,6 +895,9 @@ class CloudQueueHost(unittest.TestCase):
                               ("the pull request read after the call fails", {"fail_after_delete": ("pulls/7",)}),
                               ("the queue branch read after the call fails", {"fail_after_delete": ("matching-refs",)}),
                               ("the event read after the call fails", {"fail_after_delete": ("issues/7/events",)}),
+                              ("the last pull request read fails, after a waiting entry left", {"fail_after_events": True}),
+                              ("the last pull request read fails, after an armed pull request was disarmed",
+                               {"armed": True, "events": [], "event_on_undo": False, "fail_after_events": True}),
                               ("no removal event follows", {"event_on_undo": False}),
                               ("the read ends at a removal older than the call", {"events": [(3, 7, removal), (5, 7, add)], "lag_reads": 99, "lag_drop": 2}),
                               ("the removal shows only after the two more reads", {"lag_reads": 3}),
