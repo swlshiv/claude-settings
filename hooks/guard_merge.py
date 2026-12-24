@@ -4523,7 +4523,7 @@ BRIEF_NO_RECORD_REASON = (
     "transcript started it on a step, so the guard cannot tell which topic it holds. Send the brief to the lane that "
     "holds the step's lease (`lease show step-<step>` names it) or to the session this session started on the step. New "
     "work goes to a new lane: start it with create_session, with `Lane brief: <step>. Topic: <topic>.` in its prompt. "
-    "(decision session-tiers, a lane holds one topic)"
+    "(decision session-tiers, a lane holds one topic)"  # glossary-ok: the message cites decision session-tiers by its slug
 )
 BRIEF_TOPIC_REASON = (
     "this brief names a topic the lane does not hold. A lane holds one topic, and a brief's first line is "  # glossary-ok: the message cites decision session-tiers by its slug
@@ -4534,7 +4534,7 @@ BRIEF_TOPIC_REASON = (
 BRIEF_STEP_REASON = (
     "this brief names a step the lane's start call does not name, and that call names no topic to judge the Topic by. "
     "Work on another step goes to a new lane: start one with create_session. "
-    "(decision session-tiers, a lane holds one topic)"
+    "(decision session-tiers, a lane holds one topic)"  # glossary-ok: the message cites decision session-tiers by its slug
 )
 BRIEF_LEASE_TOPIC_REASON = (
     "this brief names a topic the lane's step lease does not hold. The lane holds one or more live step leases on this checkout's "  # glossary-ok: the message cites decision session-tiers by its slug
