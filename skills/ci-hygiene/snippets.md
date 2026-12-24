@@ -325,17 +325,19 @@ Same-repo action: `uses: $/path` (GitHub changelog 2026-07-30). This repo's `che
 `uses: ./...` call, an action or a workflow. For a reusable workflow call, the replacement is
 unknown; read zizmor's docs for self-repository.
 
-Pins of claude-settings' `ste-lint` and `zizmor` actions follow the session's tools. Check drift with
-the tool that reads the pins. A direct run exits 3 when a pin lags:
+A repo other than claude-settings pins every `swlshiv/claude-settings/actions/<name>` at the literal
+`@stable`. A SHA pin of one is a finding under audit item 8 of `SKILL.md`, unless the repo has a known
+exemption with the owner's grant (decision `compliance-defined`). The repo's `.github/zizmor.yml` allows
+`swlshiv/claude-settings/*: ref-pin`. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor` only (decision `action-pins-follow-sessions`), so it
+reads no `@stable` pin. For a SHA pin that an exemption keeps, check drift with the tool that reads it.
+A direct run exits 3 when that pin lags:
 
 ```sh
 bin/ste-changed origin/main
 ```
 
-Move the pin in a lane of its own (decision `action-pins-follow-sessions`, pins follow the session's
-tools). Ask before moving a zizmor pin: the no-question grant covers ste-lint pins only. Other
-pins keep full-SHA pinning, except the claude-settings actions that audit item 8 of `SKILL.md`
-names, which pin `@stable`. Which bot, if any, bumps them is set per repo.
+A kept SHA pin moves in a lane of its own. Ask before moving a zizmor pin: the no-question grant covers
+ste-lint pins only. Third-party pins keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
 
 This repo's `.github/dependabot.yml` ignores every version update for `github-actions`, so only a
 security fix opens a PR (decision `dependabot-security-only`, Dependabot runs security updates only):
@@ -497,7 +499,7 @@ needed job fails the rollup unless `scope-skips` names it (step 19).
       - name: Decide whether the push can skip
         id: decide
         if: ${{ github.event_name == 'push' }}
-        uses: swlshiv/claude-settings/actions/push-skip@<full-sha>  # <version>
+        uses: swlshiv/claude-settings/actions/push-skip@stable
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
