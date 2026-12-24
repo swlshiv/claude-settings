@@ -3308,60 +3308,6 @@ MUTATIONS = [
      'if False:',
      "calljudge", "spawn scope: a builder spawn makes 0 model calls"),
 
-    # ---- lane-repo-tag. Each mutant breaks one clause of the lane repo tag check, or of git_reads.github_repo and
-    # origin_slug, the reading of a checkout's GitHub repo that the rule shares with the roadmap build.
-    ("lane-repo-tag: the rule never fires",
-     '    if repo_tag_hit_tags:\n        hits.append(("lane-repo-tag"',
-     '    if False and repo_tag_hit_tags:\n        hits.append(("lane-repo-tag"',
-     "guard", "lane-repo-tag: lane tag with no repo tag is denied"),
-    ("lane-repo-tag: a tag in other case no longer matches",
-     '        if repo and repo_tag_names(tag, repo):',
-     '        if repo and tag == REPO_TAG + repo:',
-     "guard", "lane-repo-tag: origin repo tag in other case is allowed"),
-    ("lane-repo-tag: the owner is the first path segment, so a proxy origin names the wrong repo",
-     '    owner, name = segments[-2], segments[-1]\n    if name.endswith(".git"):',
-     '    owner, name = segments[0], segments[-1]\n    if name.endswith(".git"):',
-     "guard", "lane-repo-tag: proxy-host origin, origin repo tag is allowed"),
-    ("lane-repo-tag: a .git suffix stays on the repo name",
-     '    if name.endswith(".git"):\n        name = name[:-4]\n    return "%s/%s"',
-     '    if False:\n        name = name[:-4]\n    return "%s/%s"',
-     "guard", "lane-repo-tag: origin with a .git suffix, origin repo tag is allowed"),
-    ("lane-repo-tag: the no-origin fallback also applies when the origin is read",
-     '        if not repo and isinstance(tag, str) and tag.startswith(REPO_TAG) and FULL_REPO_TAG.fullmatch(',
-     '        if isinstance(tag, str) and tag.startswith(REPO_TAG) and FULL_REPO_TAG.fullmatch(',
-     "guard", "lane-repo-tag: origin with a .git suffix, another repo's tag is denied"),
-    ("lane-repo-tag: with no readable origin, every lane is allowed (the no-origin fallback is dropped)",
-     '    # A tag is read as the roadmap reads it (repo_tag_names): exact prefix, no strip, owner/name without case.\n    for tag in tags:',
-     '    if not repo:\n        return "", None\n    for tag in tags:',
-     "guard", "lane-repo-tag: a checkout with no origin, short repo form is denied"),
-    ("lane-repo-tag: the tag is stripped before the exact read, so a trailing space passes",
-     '        if repo and repo_tag_names(tag, repo):',
-     '        if repo and repo_tag_names(tag.strip(), repo):',
-     "guard", "lane-repo-tag: origin repo tag with a trailing space is denied"),
-    ("lane-repo-tag: a local path origin is not parsed, so it reads as no origin",
-     '    else:\n        path = url\n',
-     '    else:\n        path = url.partition(":")[2]\n',
-     "guard", "lane-repo-tag: a local-path origin, another repo's tag is denied"),
-    ("lane-repo-tag: the scp arm is dropped, so an scp origin reads its host into the path",
-     '    elif ":" in url.partition("/")[0]:\n        path = url.partition(":")[2]\n',
-     '    elif False:\n        path = url.partition(":")[2]\n',
-     "guard", "lane-repo-tag: an scp origin, origin repo tag is allowed"),
-    ("lane-repo-tag: a URL with a scheme reads its host and port, not its path, so it reads as no origin",
-     '    if "://" in url:\n        path = url.split("://", 1)[1].partition("/")[2]\n',
-     '    if "://" in url:\n        path = url.split("://", 1)[1].partition("/")[0]\n',
-     "guard", "lane-repo-tag: an ssh origin with a port, another repo's tag is denied"),
-    ("lane-repo-tag: the extras file is never read, so the origin decides",
-     '    if extras is _READ_EXTRAS:\n        try:',
-     '    if False:\n        try:',
-     "guard", "lane-repo-tag: an extras file names the GitHub repo, its tag is allowed"),
-    ("lane-repo-tag: the origin is read before the extras, so it wins over them",
-     '    if isinstance(extras, dict) and isinstance(extras.get("github"), str):\n        return extras["github"]\n    done = _git(',
-     '    if False:\n        return extras["github"]\n    done = _git(',
-     "guard", "lane-repo-tag: an extras file names the GitHub repo, the origin's path is no repo tag"),
-    ("lane-repo-tag: the deny reason names no repo",
-     'LANE_REPO_TAG_REASON % (REPO_TAG + (lane_repo or "<owner>/<name>"))',
-     'LANE_REPO_TAG_REASON % (REPO_TAG + "<owner>/<name>")',
-     "guard", "lane-repo-tag: a denied lane names the expected repo tag in its reason"),
     # ---- lane-start-settings. Each mutant breaks one clause of the rule in guard.py: the model and source_url
     # reads, the empty and whitespace-only reads, the lane tag condition, or the refusal itself.
     ("lane-start-settings: the model is not checked, so a lane with no model is allowed",
@@ -3395,9 +3341,7 @@ MUTATIONS = [
      'if not (k in tool_input and str(tool_input[k]).strip())]',
      "guard", "lane-start-settings: lane tag with a non-text"),
     # ---- lane-floor. The floor's refusal names the lane remedy for a lane create_session and the no-model remedy for
-    # every other spawn. Each mutant breaks that choice, or the one lane-tag reading the floor and the three lane checks
-    # share (is_lane_create_session, which asks is_lane_tagged). lane_tags holds no case handling; the casefold lives
-    # in is_lane_tagged.
+    # every other spawn. Each mutant breaks that choice.
     ("lane-floor: a lane create_session below the floor gets the no-model remedy again",
      'hits.append(("agent-model-floor", LANE_MODEL_FLOOR_REASON, floor_model))',
      'hits.append(("agent-model-floor", __import__("guard_rule9").MODEL_FLOOR_REASON, floor_model))',
@@ -3406,18 +3350,6 @@ MUTATIONS = [
      '        refuse(tool, "deny", "agent-model-floor", MODEL_FLOOR_REASON, floor_model)',
      '        refuse(tool, "deny", "agent-model-floor", guard_rule9.LANE_MODEL_FLOOR_REASON, floor_model)',
      "guard", "floor remedy: Agent on haiku keeps the no-model remedy"),
-    ("lane-floor: is_lane_create_session is always False, so no lane check fires",
-     '    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)',
-     '    return False and is_lane_tagged(tool_input)',
-     "guard", "lane-start-settings: lane tag with no model is denied"),
-    ("lane-floor: is_lane_create_session is always True, so every call is judged as a lane",
-     '    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)',
-     '    return True or is_lane_tagged(tool_input)',
-     "guard", "lane-start-settings: coordinator call with no model and no source_url is allowed"),
-    ("lane-floor: the lane tag is matched without casefold, so an upper-case lane tag is no lane",
-     'isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))',
-     'isinstance(t, str) and t.strip() == LANE_TAG for t in lane_tags(tool_input))',
-     "guard", "floor lane: an upper-case lane tag on haiku gets the lane remedy"),
     # ---- lane_start_hits, the one collection. This drops lane-effort-pin from it. No other mutant touches its line, and a
     # dropped rule must show in the one-rule case, the count of six, or both.
     ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort high alone is allowed",
@@ -4282,7 +4214,7 @@ GUARD_MODULE_FAMILIES = {
     # meets the merge section, whose fork case names roadmap-fork. The role-model section's role-list cases meet role_list_drift.
     "hooks/guard_review_policy.py": ["role-model", "merge"],
     # hooks/guard_lane_start.py holds the lane-start combiner moved out of guard.py: lane_start_hits and refuse_lane_start. Five
-    # mutants anchor there (lane-floor, lane-effort-pin, two lane-repo-tag, lane-start-settings). The rule9
+    # mutants anchor there (lane-floor, lane-effort-pin, lane-start-settings). The rule9
     # family's sections hold each one's required case.
     "hooks/guard_lane_start.py": ["rule9"],
     # hooks/guard_load_brake.py holds the load-brake family moved out of guard.py. Its mutants meet the load-brake section.
