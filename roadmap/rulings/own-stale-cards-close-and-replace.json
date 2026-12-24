@@ -1,0 +1,10 @@
+{
+ "id": "own-stale-cards-close-and-replace",
+ "at": "2026-12-24T15:11:00-06:00",
+ "title": "A stale card is closed and replaced by a short one",
+ "ruling": "Owner, about 15:11 CST Dec 24, typed in triage's chat: many questions on the waiting page are stale. Where a kernel of a question is left, the page writer closes the old card and writes a new one. The owner should not have to read stale text.",
+ "quote": "in general several questinos seemo be super stale ot hwere if theres a kernel of a question left u close the old question and spawn a new one for me pleae dont have me reading so much stale crap",
+ "source": "handoffs/cloud-triage-from-mac-2026-12-24.md",
+ "status": "open",
+ "supersedes_none": true
+}
