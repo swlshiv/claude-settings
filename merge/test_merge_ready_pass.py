@@ -901,7 +901,7 @@ class DraftReady(tm.DraftReady):
 
     CITE_HEAD = "Retire-run: retire-target -- "
     CITE = CITE_HEAD + "https://github.com/o/r/actions/runs/1"
-    MISPLACED = r"(?i)outside (the|its|that) (body's )?last paragraph|not in (the|its) (body's )?last paragraph|earlier paragraph"
+    MISPLACED = r"(?i)wrong place|outside (the|its|that)\b|earlier paragraph|not in (the|its) (body's )?last paragraph"
 
     def queued_prose_close_ready(self, body):
         """`merge 7 --ready` on a queued claude-settings base, for a draft with `body` that closes a debt whose Retire line is prose.
@@ -939,21 +939,23 @@ class DraftReady(tm.DraftReady):
         self.assertIn(merge.READY_CLOSE_QUEUED_LINE, out, "the close was not left to the merge queue: %s" % out)
         self.assertEqual(read, [], "the ready step read the cited run, which is the merge queue's to judge: %s" % out)
 
-    def test_an_unread_debt_close_says_unknown_in_one_line_and_refuses_no_head_that_closes_none(self):
+    def test_a_queued_ready_of_a_head_that_closes_no_debt_is_not_refused_and_says_unknown_only_for_an_unread_close(self):
         self.ready_checks_on_main()
         self.lane(101)
-        self.host.batch_pulls[101]["draft"] = True
         self.queued_in(merge.SETTINGS_REPO)
         debt = merge.load_debt_retire()
 
         def unread(*_a, **_k):
             raise debt.Unknown("a stand-in git read failed")
-        with unittest.mock.patch.object(debt, "closes", unread), self.ready_check_answers("pass"):
-            rc, out = self.ready_text()
-        self.assertEqual(self.host.readies, [101], "an unread debt close refused a head that closes no debt: %s" % out)
-        self.assertEqual(rc, 0, "exited %s, not 0: %s" % (rc, out))
-        unknown = [line for line in out.splitlines() if re.search(r"(?i)unknown", line) and re.search(r"(?i)debt|retire", line)]
-        self.assertEqual(len(unknown), 1, "the lines that say the debt read is unknown are not one: %r in %s" % (unknown, out))
+        for case, read, lines in (("the read runs", debt.closes, 0), ("the read cannot run", unread, 1)):
+            with self.subTest(case=case), unittest.mock.patch.object(debt, "closes", read), self.ready_check_answers("pass"):
+                self.host.batch_pulls[101]["draft"], self.host.readies = True, []
+                rc, out = self.ready_text()
+                self.assertEqual(self.host.readies, [101], "a head that closes no debt was not marked ready once: %s" % out)
+                self.assertEqual(rc, 0, "exited %s, not 0: %s" % (rc, out))
+                self.assertNotIn("Retire-run", out, "a head that closes no debt was asked for a cite: %s" % out)
+                unknown = [line for line in out.splitlines() if re.search(r"(?i)unknown", line) and re.search(r"(?i)debt|retire", line)]
+                self.assertEqual(len(unknown), lines, "the lines that say the debt read is unknown are not %d: %r in %s" % (lines, unknown, out))
 
     def test_a_lane_draft_the_host_will_not_mark_ready_stays_a_draft_with_its_reason(self):  # re-pointed from the batch's --ready (act 4)
         self.lane(101)
@@ -1026,7 +1028,6 @@ class DraftReady(tm.DraftReady):
         self.assertTrue(ran, "setup: the draft confirm ran no ready check: %s" % out)
         self.assertEqual(handed, [head], "the draft step did not hand the checked head to the host before the ready mark: %s" % out)
         self.assertNotIn("merge queue", out, "a draft that closes no debt printed a merge queue line: %s" % out)
-        self.assertNotIn("Retire-run", out, "a draft that closes no debt was asked for a cite: %s" % out)
         self.assertEqual(self.host.readies, [101], "passing ready checks did not let the draft confirm mark #101 ready once: %s" % out)
         self.assertFalse(self.host.batch_pulls[101]["draft"], "#101 is still a draft after its checks passed: %s" % out)
         self.assertEqual(rc, 0, "a draft confirm with its checks passing exited %s: %s" % (rc, out))
