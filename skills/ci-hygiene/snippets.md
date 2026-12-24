@@ -573,8 +573,9 @@ printf '%s\n' "$mine" | tr '\n' '\0' | xargs -0 python3 -m pytest
 When one file holds most of the cases, a split by file cannot cut it. Node's own `--test-shard` splits files, not the
 cases of one file. Take every n-th case inside the file. For `node:test`, wrap `test` at the top of the file. This
 form takes plain `test(...)` calls only, so `test.skip` fails at once. Import no `it` or `describe` beside it: their cases
-would run in every shard. In CI a missing value fails, so a lost `env:` line cannot run the whole file in each job. claude-settings holds the tested copies: `testing/shards.mjs`
-for `node:test` and `testing/shards.py` for `unittest`.
+would run in every shard. In CI a missing value fails, so a lost `env:` line cannot run the whole file in each job. claude-settings holds tested forms: `testing/shards.mjs`
+for `node:test` and `testing/shards.py` for `unittest`. These two run the whole file on a missing value, and a lint
+of the workflow file checks each job's value instead.
 
 ```js
 import { test as everyCase } from "node:test";
