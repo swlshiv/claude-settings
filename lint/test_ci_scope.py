@@ -220,7 +220,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
         green_sibling=False, green_head=None, contents=None, green_contents=None, facts=None, merged=None, moves=None,
         guard_inputs=REAL_GUARD_INPUTS, scope_files=None, proven=False, modes=(), guard_set=None, rules=PLAIN_RULES, draft=False,
         queue_proven=None, pr_action=None, runs=None, jobs=None, base_texts=None, script=None, selector_limit=None, hang_seconds=None,
-        timeout=None):
+        timeout=None, unread=()):
     """-> {name: 'true'|'false'} the script wrote. `pr_action` is PR_ACTION (a ready run's `ready_for_review`) and sets PR_HEAD to HEAD. `runs`
     is the checks workflow's run list for the reads of draft_proven (a run whose head_sha is `HEAD` gets this case's head), and `jobs` maps a
     run id to {job: conclusion}; the run that asks is GITHUB_RUN_ID 9, and PR is 7. Without `runs` that read fails. `paths` are committed on top of one base commit. `scope_files` (a list of paths), when
@@ -231,7 +231,8 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
     proven base of a push whose merge commit brings that branch in; any other value is BASE_SHA as given. A push gets no BASE_SHA under "auto"
     unless `proven` is set: that is the push base a proven run hands over, and with none a push runs every flag (decision
     push-skip-on-proven-tree). `moves` maps an old path to its new one, or to None for a delete: the old path is in the base, and a
-    move keeps the content, so git sees a rename.
+    move keeps the content, so git sees a rename. `unread` (a list of paths) removes each one's base blob before the script runs,
+    so its base text cannot be read while the names-only diff still lists it.
     `modes` (a list of paths) sets each one's executable bit in the head commit, so a mode-only change keeps the text.
     `guard_inputs` is the text of .github/guard-inputs.txt in the base: the repo's own list by default (none when the repo has
     no list yet), a text in its place, or None for no list at all (the gate's unreadable case).
@@ -304,7 +305,7 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
             os.remove(os.path.join(d, old))
             if new is not None:
                 os.makedirs(os.path.dirname(os.path.join(d, new)), exist_ok=True)
-                open(os.path.join(d, new), "w").write("old\n")
+                open(os.path.join(d, new), "w").write((base_texts or {}).get(old, "old\n"))
         def write(names, texts=contents):
             for p in names:
                 full = os.path.join(d, p)
@@ -404,6 +405,13 @@ def run(paths, event="pull_request", base="auto", existing=(), landed=None, head
                          delta_pr_head=git(d, "diff", "--name-only", "--no-renames", green_sha, head_sha).split(),
                          ancestor=subprocess.run(["git", "merge-base", "--is-ancestor", green_sha, "HEAD"],
                                                  cwd=d).returncode == 0)
+        for p in unread:
+            blob = git(d, "rev-parse", f"{sha}:{p}")
+            loose = os.path.join(d, ".git", "objects", blob[:2], blob[2:])
+            os.chmod(loose, 0o644)  # git writes it read-only, which Windows will not remove
+            os.remove(loose)
+            assert subprocess.run(["git", "show", f"{sha}:{p}"], cwd=d, capture_output=True).returncode != 0, f"scope: {p} still reads"
+            assert p in git(d, "diff", "--name-only", "--no-renames", sha, "HEAD").split(), f"scope: the diff lost {p}"
         r = subprocess.run([BASH, os.path.abspath(script or SCRIPT)], cwd=d, env=env, capture_output=True, text=True, timeout=timeout)
         shutil.rmtree(stub_dir, ignore_errors=True)
         assert r.returncode == 0, r.stdout + r.stderr
@@ -5231,6 +5239,83 @@ class InstallPrFlag(unittest.TestCase):
             with self.subTest(event=event):
                 got = run(["install.sh"], event=event, **kw)
                 self.assertEqual(got.get(INSTALL_PR), "false", f"a {event} that touches install.sh: {INSTALL_PR} is {got.get(INSTALL_PR)!r}")
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class DebtCloseStartsShards(unittest.TestCase):
+    """A change that closes a debt whose Retire names the whole guard suite starts the guard shards, so the Debt retire check takes
+    their proof and does not run the suite itself (decision debt-close-runs-retire). The shards read checks_guard and both records_only
+    outputs."""
+    DEBT = "docs/debts/x.md"
+    OUT = "docs/notes/x.md"
+    WHOLE = "hooks/test_guard.py"
+    OTHER = "hooks/test_config_watch.py"
+    SUITES = [WHOLE, OTHER]  # in the base and unchanged: a Retire span counts only for a tracked file
+
+    @staticmethod
+    def debt(retire, what="A thing.", after=""):
+        return f"# A debt\n\n- **What.** {what}\n- **Retire.** {retire}\n{after}"
+
+    def closing(self, text, event, rename=False, **kw):
+        return run([], event=event, existing=self.SUITES, moves={self.DEBT: self.OUT if rename else None},
+                   base_texts={self.DEBT: text}, **kw)
+
+    def assertShardsRun(self, got, why):
+        want = {"checks_guard": "true", "records_only_skip": "false", split.SHORT_RUN_OUTPUT: "false"}
+        self.assertEqual({k: got.get(k) for k in want}, want, f"{why}: the guard shards do not run")
+
+    def test_a_close_that_names_the_whole_guard_suite_starts_the_shards(self):
+        texts = (("one line", self.debt(f"The case in `{self.WHOLE}` passes.")),
+                 ("a later line of the paragraph", self.debt(f"Add a case that refuses it.\nThe suite `{self.WHOLE}` then passes.")),
+                 ("beside one of its cases", self.debt(f"`{self.WHOLE}::Name` and `./{self.WHOLE}` pass.")))
+        for label, text in texts:
+            for event in ("merge_group", "pull_request"):
+                for rename in (False, True):
+                    with self.subTest(retire=label, event=event, rename=rename):
+                        self.assertShardsRun(self.closing(text, event, rename), "a debt close that names the whole guard suite")
+
+    def test_a_comment_only_push_after_a_green_head_that_closes_the_debt_keeps_the_shards(self):
+        facts = {}
+        got = run([PY_PATH], existing=self.SUITES, moves={self.DEBT: None}, base_texts={self.DEBT: self.debt(f"`{self.WHOLE}` passes.")},
+                  green=[PY_PATH], green_contents={PY_PATH: "# old note\n"}, contents={PY_PATH: "# new note\n"}, facts=facts)
+        self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the comment change alone: {facts}")
+        self.assertIs(facts.get("ancestor"), True, f"scope: GREEN_HEAD is not an earlier head of HEAD: {facts}")
+        self.assertShardsRun(got, "a comment-only push on a change that closes the debt")
+
+    def test_a_close_whose_base_text_cannot_be_read_starts_the_shards(self):
+        text = self.debt(f"`{self.OTHER}` passes.")  # names another suite, so only the failed read can turn the flag on
+        for event in ("merge_group", "pull_request"):
+            with self.subTest(event=event):
+                self.assertShardsRun(self.closing(text, event, unread=[self.DEBT]), "a debt close with an unreadable base text")
+
+    def assertNoShards(self, got, event):
+        self.assertEqual(got.get("checks_guard"), "false", f"the guard shards start for no whole-suite close: {got}")
+        self.assertEqual(got.get("records_only_skip"), "false", f"records_only_skip moved: {got}")
+        short = "true" if event == "pull_request" else "false"
+        self.assertEqual(got.get(split.SHORT_RUN_OUTPUT), short, f"{split.SHORT_RUN_OUTPUT} moved off {short}: {got}")
+
+    # Controls: no whole-suite close, so no shard has a proof to give.
+    def test_a_change_that_closes_no_whole_guard_suite_debt_keeps_the_shards_off(self):
+        whole = f"`{self.WHOLE}` passes."
+        closed = (("another suite", self.debt(f"`{self.OTHER}` passes.")),
+                  ("one case of the guard suite", self.debt(f"`{self.WHOLE}::Name` passes.")),
+                  ("the suite named outside Retire", self.debt("The thing is gone.", what=f"See `{self.WHOLE}`.",
+                                                               after=f"\nThe history is in `{self.WHOLE}`.\n")))
+        for event in ("merge_group", "pull_request"):
+            for label, text in closed:
+                with self.subTest(closed=label, event=event):
+                    self.assertNoShards(self.closing(text, event), event)
+            with self.subTest("an edited debt", event=event):
+                self.assertNoShards(run([self.DEBT], event=event, existing=[*self.SUITES, self.DEBT],
+                                        base_texts={self.DEBT: self.debt(whole)}), event)
+            with self.subTest("an added debt", event=event):
+                self.assertNoShards(run([self.DEBT], event=event, existing=self.SUITES, contents={self.DEBT: self.debt(whole)}), event)
+
+    # Control: the comment-only shortcut still skips the suites when the closed debt names another suite.
+    def test_a_comment_only_push_that_closes_another_suites_debt_still_skips(self):
+        got = run([PY_PATH], existing=self.SUITES, moves={self.DEBT: None}, base_texts={self.DEBT: self.debt(f"`{self.OTHER}` passes.")},
+                  green=[PY_PATH], green_contents={PY_PATH: "# old note\n"}, contents={PY_PATH: "# new note\n"})
+        self.assertEqual((got.get("records_only_skip"), got.get("checks_guard")), ("true", "false"), f"the shortcut moved: {got}")
 
 
 if __name__ == "__main__":
