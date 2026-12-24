@@ -1,0 +1,11 @@
+{
+ "id": "own-one-shared-screen-text-checker",
+ "at": "2026-12-24T16:49:00-06:00",
+ "title": "One shared screen text checker, with per-language branches",
+ "ruling": "Owner, 16:49 CST Dec 24, typed in the compliance session on the Mac (relayed by git mail bd513263f819), card 1338 option c: one shared checker covers front end screen text, web and Swift; specific parts may branch from it. Home: decision plain-prose-lint, on pull request 5737.",
+ "quote": "there needs to be one overall shared checker for general front end text screens/web/otherwise ... atop of that shared helper if there needs to be specific stuff built like branches on a trunk that may make sense like swift and such in certain instances etc",
+ "source": "mail bd513263f819 from the compliance session, a relay",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "strict-ui-text-grade"
+}
