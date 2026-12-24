@@ -66,7 +66,7 @@ def lane_on_another_head(info, repo_dir=None):
 
 def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
     """A lane's confirm or ready mark is refused unless the pull request is in LANE_MERGE_REPO (the repo read from `h`, repo_full_name; a read that fails refuses).
-    A confirm (`marking_ready` False) also needs it ready, because a draft would take the records step, which marks it ready. It reads no head ref, so another session's pull request passes it (owner, 13:01 CST Dec 17, 2026, "any PR, correct."); main() then holds that one to standing_refusal.
+    A confirm (`marking_ready` False) also needs it ready, because a draft would take the draft step, which marks it ready. It reads no head ref, so another session's pull request passes it (owner, 13:01 CST Dec 17, 2026, "any PR, correct."); main() then holds that one to standing_refusal.
     With `marking_ready` (the ready mark, and the take-out) the draft test is skipped, and the pull request must be the lane's own (own_lane_head).
     -> the refusal text without its cite (the raise adds it), or None (not a lane, or nothing refuses). The text names neither flag it refuses."""
     record = read_merge_record(repo_dir)
@@ -107,13 +107,13 @@ def write_merge_role(role, step=None):
         raise _m.Stop(f"cannot write the merge role to {path} {_m.ROLE_CITE}: {e}.")
 
 def standing_draft_refusal(info):
-    """-> why a standing session may not run the records step on `info`'s draft, or "". That step marks the pull request ready, so only the session's own draft passes (own_session_link)."""
+    """-> why a standing session may not run the draft step on `info`'s draft, or "". That step marks the pull request ready, so only the session's own draft passes (own_session_link)."""
     if info["draft"] and not _m.own_session_link(info.get("body")):
         return "this session did not open this pull request, so it may not merge it while it is a draft."
     return ""
 
 def draft_records_refusal(info, h, repo_dir=None):
-    """-> why this cloud session may not run the records step on a draft that a confirm meets after its first read, or None. It is the first read's draft rule,
+    """-> why this cloud session may not run the draft step on a draft that a confirm meets after its first read, or None. It is the first read's draft rule,
     judged on the later read: a lane never may (lane_own_pr_refusal), a standing session only on its own (standing_draft_refusal). A computer may."""
     if _m.os.environ.get("CLAUDE_CODE_REMOTE") != "true":
         return None
@@ -124,7 +124,7 @@ def draft_records_refusal(info, h, repo_dir=None):
 
 def standing_refusal(h, n, info, head, main=None, claims=None):
     """-> why a standing session, or a lane on a pull request not its own (lane_on_another_head), may not merge pull request `n`, or "" when it may (ruling own-tiny-fixes-b). A ready pull request may be any session's
-    (owner, 13:01 CST Dec 17, 2026, "any PR, correct."). A draft must be the session's own (standing_draft_refusal), because its confirm is the records step,
+    (owner, 13:01 CST Dec 17, 2026, "any PR, correct."). A draft must be the session's own (standing_draft_refusal), because its confirm is the draft step,
     which marks it ready. The head's own checks must be green. A pull request past docs needs one passing reviewer record, of any model, on the relayed head `head`,
     read as `merge --reviewed` reads it (live_review_state): a record carries across a clean merge of `main` (the default branch; None reads the host's base) and, with `claims`
     (the stamp config path), a claim commit, never across a conflicted or edited merge (decision pr-review-record).

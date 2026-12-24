@@ -126,7 +126,7 @@ Stop: stall_watch.py --stop
   error (a PostToolUse hook does not run on it), a push to a PR this session marked ready, by gh, MCP or `merge N --ready` (no
   watch starts), a ready call after such a push while the first ready watch (a background `merge N --ready`'s too) has given no verdict (it holds the PR's lock), a `merge N --ready` that failed after its mark or ran in the background, and a ready or create call that
   settings.json starts no watch for (CI_WAKE_READY, CI_WAKE_DRAFT, mcp_watched), a ready call that names its PR by a shell variable
-  (variable_ready), and a page commit that `merge N --ready` pushes. A `merge N --ready` run in the background is read as
+  (variable_ready). A `merge N --ready` run in the background is read as
   not covered even so: ci_wake watches it once the PR reads ready, and the launch result cannot show that it will. A verdict that
   names a commit the transcript shows as another head is ignored; one that names a commit it never shows counts (with another
   opened PR, its green closes nothing), as does one that names a PR or no commit. The Stop prints nothing for a covered wait, and in a desktop session with no Auto-fix on it
@@ -1216,10 +1216,9 @@ CI_SEPARATOR = re.compile("(%s)" % CI_SEGMENT.pattern)  # the same split, the op
 # matchers.
 CI_WAKE_READY = re.compile(r"[gG][hH].{0,16}pr.{0,16}ready|--confirm|--ready")
 CI_WAKE_DRAFT = re.compile(r"git.{0,200} push|[gG][hH].{0,16}pr.{0,16}create")
-# What `merge N --ready` prints (merge/merge_ready_pass.py draft_step): the mark it made or found, the mark it did not make, and the sha of
-# a page commit it pushed (READY_RECORDS_PUSHED_FMT, READY_PAGE_FIRST_FMT), which bin/verdict keeps.
-TOOL_PUSHED_PAGE = re.compile(r"records page (?:pushed|was pushed,) to (\S+) at ([0-9a-f]{7,40})")
-TOOL_CURRENT_PAGE = re.compile(r"records page on (\S+) at ([0-9a-f]{7,40}) is current")
+# What `merge N --ready` prints (merge/merge_ready_pass.py draft_step): the mark it made or found, the mark it did not make, and the
+# PR's head and branch (READY_HEAD_FMT).
+TOOL_READY_HEAD = re.compile(r"the head of #[0-9]+ is ([0-9a-f]{7,40}) on (\S+)\.\r?$", re.M)
 TOOL_MARKED_READY = re.compile(r"#[0-9]+ is ready (?:now|already)")
 TOOL_KEPT_DRAFT = "stays a draft"
 PR_NUMBER = re.compile(r"[0-9]+\Z")
@@ -1772,15 +1771,10 @@ class OpenedPRs:
         its moved ref, a ready call gh's `is marked as "ready for review"` line. That is taken in, and an anchor it gives is
         uncovered: a PostToolUse hook does not run on a failed call, so no watch started."""
         if kind == "markready":  # a success that does not say the PR stays a draft may have marked it
-            pushed = TOOL_PUSHED_PAGE.search(text)
-            if pushed:  # the tool's page push moved the draft's head, and no watch starts for it
-                self.branches[data] = pushed.group(1)
-                self.add_head("pr", data, pushed.group(2))
-                return ("anchor", data, self.opened.get(data, (None, None))[1], True)
-            current = TOOL_CURRENT_PAGE.search(text)
-            if current:  # names the PR's branch and head, which ties a later push to a PR this session did not open
-                self.branches[data] = current.group(1)
-                self.add_head("pr", data, current.group(2))
+            head = TOOL_READY_HEAD.search(text)
+            if head:  # names the PR's head and branch, which ties a later push to a PR this session did not open
+                self.branches[data] = head.group(2)
+                self.add_head("pr", data, head.group(1))
             if TOOL_MARKED_READY.search(text) if is_error else TOOL_KEPT_DRAFT not in text:
                 self.mark(data, False)
                 return ("marked", data)
@@ -2324,8 +2318,7 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
                         act = prs.apply(kind, data, folder, ev[2], ev[3])
                         if act and act[0] == "marked":
                             # No watch starts for a `merge N --ready` that errored. One that runs in the background is uncovered:
-                            # its launch result shows no mark and no page push, and a page commit that leaves the PR a draft
-                            # gets no wake. hooks/ci_wake.py still watches it once the PR reads ready, and takes the PR's lock
+                            # its launch result shows no mark. hooks/ci_wake.py still watches it once the PR reads ready, and takes the PR's lock
                             # then, so it holds the PR as a foreground call does.
                             res = rec.get("toolUseResult")
                             if not ev[3]:  # `merge N --ready` starts the same ready watch, with the same lock
@@ -2436,7 +2429,7 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
                     if head is not None and not sha_ties(ev[2], head):
                         if prs.seen(ev[2]):
                             continue  # an older head, or another branch's: the verdict says nothing of this wait
-                        # A sha never seen may be a newer head (a `git -C` push, the merge tool's page push). With another PR
+                        # A sha never seen may be a newer head (a `git -C` push). With another PR
                         # opened or readied in the transcript it may be that PR's, so it then ends the cover but closes nothing.
                         if any(n != wait[0] for n in set(prs.opened) | asked):
                             if ev[1] not in ("red", "unknown"):

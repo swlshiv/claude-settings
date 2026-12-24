@@ -1240,7 +1240,6 @@ REFUSAL_UNCITED_EXEMPT = {
     "port-question": "refusal-matches-rule",
     "press-link": "refusal-matches-rule",
     "record-writer-scope": "refusal-matches-rule",
-    "records-page": "refusal-matches-rule",
     "rm-after-cd": "refusal-matches-rule",
     "rm-var-unguarded": "refusal-matches-rule",
     "roles-third-round-steps-up": "refusal-matches-rule",
