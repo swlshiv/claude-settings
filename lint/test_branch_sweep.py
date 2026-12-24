@@ -204,6 +204,11 @@ class Fixture:
         if done.returncode:
             raise RuntimeError("lease %s step-%s failed: %s" % (verb, slug, (done.stdout + done.stderr).strip()))
 
+    def shallow(self):
+        """Replace the clone with what a checkout without `fetch-depth: 0` holds: the default branch's tip alone."""
+        tracked_tree.rm_tree(self.clone)
+        self.git(self.root, "clone", "-q", "--depth", "1", "file://" + self.bare, self.clone)
+
     def refs(self):
         """{branch: sha} on origin."""
         out = self.git(self.bare, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/")
@@ -432,6 +437,21 @@ class Sweep(unittest.TestCase):
         for label, files in (("stamp.json", {"stamp": "{not json"}), ("record branch", {"extras": '{"record-branch": "a..b", "kinds": {}}'})):
             with self.subTest(read=label):
                 self.unknown(Fixture(self, **files), {})
+
+    def test_checkout_without_full_history_says_unknown_and_lists_nothing(self):
+        fx = Fixture(self)
+        fx.branch("feature/merged")
+        full = fx.sweep(delete=False)
+        self.assertEqual(full.deletes, ["feature/merged"], "control: a full clone lists it:\n" + full.stdout + full.stderr)
+        fx.shallow()
+        before = fx.refs()
+        done = fx.sweep()
+        said = done.stdout + done.stderr
+        self.assertIn("unknown", said.lower(), "the run does not say unknown:\n" + said)
+        self.assertIn("fetch-depth: 0", said, "the run does not name the fix:\n" + said)
+        self.assertEqual((done.deletes, done.counts), ([], {}), "the run still lists:\n" + said)
+        self.assertEqual(fx.refs(), before, "the run changed origin:\n" + said)
+        self.assertEqual(done.returncode, 0, "the run did not end green:\n" + said)
 
     def test_repo_with_only_the_default_deletes_nothing(self):
         fx = Fixture(self)
