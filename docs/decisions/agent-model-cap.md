@@ -254,7 +254,7 @@ each refused once per rule).
 Kind of risk: likely.
 
 **The step-up.** Guard rule `roles-third-round-steps-up` reads the `Round N of 3` marker in
-the brief. A line that starts with it counts. When the brief's first non-blank line starts with no marker, the
+the brief. A line that starts with it counts, unless it sits between paired ``` fence lines (`opens_fence` in `hooks/shared_names.py`); with an odd number of fence lines no line is skipped. When the brief's first non-blank line starts with no marker, the
 leftmost marker on that line also counts if it is `Round N of 3`, such as "Builder, Round 3 of 3. Lane ...". A
 leftmost `Try N of 3` there adds nothing. The first-line form is case-sensitive. Later lines count only
 when they start with the marker. A line that starts with `Try N of 3` is still scanned (`BRIEF_MARKERS` in `hooks/shared_names.py`), but no check acts on it. No marker changes a builder's model. A round 2 reviewer runs on Sonnet. A round 3 reviewer runs Sonnet; its refusal names Sonnet only, and Opus needs the owner's override (2026-11-01 17:25 CST, item 127, pick a). A try 3 builder runs Sonnet (owner item 893); it needs no step-up. A round 1 brief is not refused for its model; the merge tool's record check covers it.
