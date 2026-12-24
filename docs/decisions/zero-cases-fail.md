@@ -4,7 +4,7 @@
 
 A suite run directly must exit 1 when it runs no case. A suite whose cases all skip still exits 0.
 
-- A hand runner with an empty case list prints `<runner> FAIL: no cases ran, so nothing was checked` and exits 1. In `hooks/test_config_watch.py` `main`, `MUTATE_ONLY` filters the cases before the check, so a value that names no case fails the same way (probe: `MUTATE_ONLY=no_such_case_name_zz python3 hooks/test_config_watch.py` prints `test_config_watch FAIL: no cases ran, so nothing was checked`). `run_cases` in `hooks/case_runner_test.py` does the same.
+- A hand runner with an empty case list prints `<runner> FAIL: no cases ran, so nothing was checked` and exits 1. In `hooks/test_config_watch.py` `main`, `MUTATE_ONLY` filters the cases before the check, so a value that names no case fails the same way (probe: `MUTATE_ONLY=no_such_case_name_zz python3 hooks/test_config_watch.py` prints `test_config_watch FAIL: no cases ran, so nothing was checked`). `run_cases` in `hooks/case_runner_test.py` makes the same check on its case list. There, a `MUTATE_ONLY` value that fits no case runs every case, and the mutation run then finds no line that names the case.
 - A skipped case counts as a case that ran. A run of skips exits 0.
 - A mods test collector exits 1 when its results list is empty. Its helper never skips: each result is a PASS or a FAIL.
 - A `test_*.py` file that defines a TestCase and whose `__main__` block reaches no runner is a problem. `lint/check_suites_have_main.py` reports it.

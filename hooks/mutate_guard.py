@@ -3294,7 +3294,7 @@ MUTATIONS = [
     ("call judge spawn filter: an audit Explore on haiku is not judged",
      '    return not model or "haiku" in model',
      '    return not model',
-     "calljudge", "an audit Explore on haiku makes 1 model call"),
+     "calljudge", "control: an audit Explore on haiku makes 1 model call"),
     ("call judge spawn filter: an Explore with no model field is not judged",
      '    return not model or "haiku" in model',
      '    return "haiku" in model',
@@ -5912,7 +5912,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
 
 
 def run_controls(sources, work: str, entries):
-    """Return {target: function} with one filtered control per target that has a mutation to run here.
+    """Return {target: function} with one control function per target that has a mutation to run here.
 
     A control is `run_suite` on the unmutated layout, built by `lay_out` with an identity mutation and
     filtered to one required case of that target's own mutations (`run_control`). It answers one question:
@@ -5924,9 +5924,12 @@ def run_controls(sources, work: str, entries):
     (`mutate_shared.control_verdict`). `work` is `main`'s folder, after `main` has laid the shared guard family,
     lint and guard reads in it.
 
-    Cost (rule outcomes-mechanize-rules): one filtered suite run and one temp tree per target per run, inside
-    the job cap. A filtered run takes seconds, as a mutant's first stage does. It writes no log and starts no
-    timer, thread or other long-lived process beyond the run's own pool."""
+    Cost (rule outcomes-mechanize-rules): one temp tree per target per run, inside the job cap, and one filtered
+    suite run per target, save the targets of ALONE_TARGETS. Such a target takes one filtered run for each distinct
+    required name among the entries given, one after another in one job slot. `main` gives every chosen entry and
+    `run_mutants` cuts the shard later, so each shard that holds one mutant of the target runs all its names. A
+    filtered run takes seconds, as a mutant's first stage does. It writes no log and starts no timer, thread or
+    other long-lived process beyond the run's own pool."""
     targets = []
     for entry in entries:
         _label, _old, _new, target, _required, only_on = mutation_parts(entry)
@@ -5940,13 +5943,23 @@ def control_name(target: str) -> str:
     return "clean layout of %s" % target
 
 
-def control_case(target: str, entries) -> str:
-    """The required case fragment a target's control runs: the first one among its mutations that run here."""
+# The targets whose suite picks a case by reading its functions (hooks/case_runner_test.py named_cases, or its own
+# names). A case that cannot run alone prints FAIL with its required name, which reads as KILLED, so each of their
+# required names must pass alone on the clean layout.
+ALONE_TARGETS = ("audit", "stall", "calljudge")
+
+
+def control_cases(target: str, entries) -> list:
+    """The required case fragments a target's control runs, each alone: the first one among its mutations that run
+    here, or each distinct one for a target of ALONE_TARGETS."""
+    names = []
     for entry in entries:
         _label, _old, _new, entry_target, required, only_on = mutation_parts(entry)
-        if entry_target == target and required and not mutate_shared.skip_reason(only_on):
-            return required
-    raise ValueError("no mutation of target %s has a required case to run here" % target)
+        if entry_target == target and required and not mutate_shared.skip_reason(only_on) and required not in names:
+            names.append(required)
+    if not names:
+        raise ValueError("no mutation of target %s has a required case to run here" % target)
+    return names if target in ALONE_TARGETS else names[:1]
 
 
 # The mutant folder (decision mutants-one-file-per-rule): each hooks/mutants/<rule-slug>.py adds its rows after the table.
@@ -5957,15 +5970,33 @@ MUTATIONS[:] = mutate_shared.assemble_mutations(MUTATIONS, MUTANT_FOLDER)
 
 
 def run_control(sources, work: str, target: str, entries=None):
-    """Run one filtered case of `target`'s suite on the unmutated layout. Return run_suite's result tuple.
-    `entries` defaults to MUTATIONS."""
+    """Run `target`'s suite on the unmutated layout, once for each name of `control_cases`, each with its own config
+    folder. Return run_suite's result tuple. `entries` defaults to MUTATIONS. For a target of ALONE_TARGETS the
+    result is red when any run is red, or when no case line names the run's required case; its red lines say which."""
     _path, suite, variable, _stem = TARGETS[target]
     name = control_name(target)
-    only = control_case(target, MUTATIONS if entries is None else entries)
+    names = control_cases(target, MUTATIONS if entries is None else entries)
     copy_path = lay_out(sources, work, target, name, "", "")
-    config_dir = os.path.join(work, "cfg_%s" % mutate_shared.safe_name(name))
-    os.makedirs(config_dir, exist_ok=True)
-    return run_suite(suite, variable, copy_path, config_dir, only)
+    config_root = os.path.join(work, "cfg_%s" % mutate_shared.safe_name(name))
+    if target not in ALONE_TARGETS:
+        os.makedirs(config_root, exist_ok=True)
+        return run_suite(suite, variable, copy_path, config_root, names[0])
+    failed, problems, ran, seen = 0, [], [], []
+    for index, only in enumerate(names):
+        config_dir = os.path.join(config_root, str(index))  # its own, so no run leaves state that helps the next
+        os.makedirs(config_dir, exist_ok=True)
+        code, red, lines, errors = run_suite(suite, variable, copy_path, config_dir, only)
+        ran += lines
+        if code == mutate_shared.TIMED_OUT:
+            return code, ["FAIL clean layout: %r alone timed out" % only] + red, ran, errors
+        named = any(only in line for line in lines)
+        if code == 0 and named:
+            continue
+        failed = failed or code or 1
+        problems.append("FAIL clean layout: %r alone %s" % (only, "is red" if named else "is named by no case line"))
+        problems += red
+        seen += errors
+    return failed, problems, ran, seen
 
 
 def run_mutant(sources, work: str, entry):
