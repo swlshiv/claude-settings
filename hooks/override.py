@@ -171,24 +171,28 @@ REPLY_QUOTES = re.compile(r"<!--\s*reply\b[^>]*-->|^[ \t]*>.*$", re.I | re.M)
 PASTED = r"<pasted_content\b[^>]*>.*?</pasted_content>|<pasted_content\b.*"  # an unclosed block runs to the end
 
 
-def _frame_ends(tags):
-    """{tag name: True when the bare `<name>` opens a frame, False when the name needs an attribute (`<event source=...>`, not
-    `<event>`)} for the names in `tags` (NOTICE_TAGS), so the lists in shared_names stay the one home."""
-    names = {}
-    for name, end in (hit for tag in tags for hit in re.findall(r"<([\w-]+)(.)", tag, re.S)):
-        names[name] = names.get(name, False) or end == ">"
-    return names
+def _frame_heads(tags):
+    """{tag name: the pattern of what must follow it for the tag to open a frame} for the names in `tags` (NOTICE_TAGS), so the
+    lists in shared_names stay the one home: any blank or `>` for a name that a list holds bare, else each listed ending
+    (`<event source=...>` needs a blank, so `<event>` is none; `<channel source=` needs that attribute)."""
+    ends = {}
+    for name, end in (hit for tag in tags for hit in re.findall(r"<([\w-]+)([^\w-].*)", tag, re.S)):
+        ends.setdefault(name, set()).add(end)
+    return {name: r"(?=[\s>])" if ">" in found else "(?=%s)" % "|".join(sorted({re.sub(r"^\s", r"\\s", end) for end in found}))
+            for name, found in ends.items()}
 
 
-FRAME_NAMES = _frame_ends(NOTICE_TAGS)
+FRAME_NAMES = _frame_heads(NOTICE_TAGS)
 # Where a block may open: a pasted block's tag, a frame's tag (its group is the name), or a bracket line.
 BLOCK_OPEN = re.compile("|".join(
-    [r"(?P<pasted><pasted_content\b)"]
-    + [r"<(?P<frame>%s)" % ("|".join(re.escape(name) + (r"(?=[\s>])" if bare else r"(?=\s)")
-                                     for name, bare in sorted(FRAME_NAMES.items())) or "(?!)")]
+    [r"(?P<pasted><pasted_content\b)",
+     r"<(?:%s)" % ("|".join("(?P<f%d>%s)%s" % (n, re.escape(name), FRAME_NAMES[name])
+                            for n, name in enumerate(sorted(FRAME_NAMES))) or "(?!)")]
     + [re.escape(tag) for tag in NOTICE_TAGS if not tag.startswith("<")]), re.I)
 BLOCK_CLOSE = re.compile(r"</(%s)\s*>" % ("|".join(re.escape(name) for name in sorted(FRAME_NAMES)) or "(?!)"), re.I)
 PASTED_BLOCK = re.compile(PASTED, re.I | re.S)
+LINE_BREAKS = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"  # where str.splitlines, which _keyword_line reads lines with, ends a line
+ZERO_WIDTH = "\ufeff\u200b\u200c\u200d\u2060"  # characters with no width: read as blanks ahead of a tag
 OPUS_ASK_SOURCES = (None, "user")  # the payload `source` values a plain ask may carry: absent, null or the owner
 ROLE_WORDS = re.compile(r"[A-Za-z][\w\u2019'-]*")
 NEGATIONS = {"not", "no", "never", "except", "without", "dont", "don't", "don\u2019t",
@@ -487,10 +491,12 @@ def _write_opus(session_id, path, at, length, role, said, model, end=None, log=T
 def _strip_blocks(prompt, marker="[pasted text]"):
     """The prompt with each pasted or machine-tag block replaced by `marker`: that text is not the owner's words. A frame's tag
     that opens a line, or follows a frame's closing tag, opens a frame: it runs to the last closing tag of its name, since a
-    body may hold a closing tag of its own, and to the end of the text when there is none. A frame that opens inside another
-    block's cut is cut whole too, except inside a pasted block. A tag inside a sentence is a mention: it hides only what
-    stands before the next closing tag of its name, never into a later frame, and nothing when no closing tag comes first. An
-    unclosed pasted block, and a bracket line, run to the end. Cost: linear in the prompt's length."""
+    body may hold a closing tag of its own, and to the end of the text when there is none. A bracket line that opens a line
+    runs to the end. A frame that opens inside another block's cut is cut whole too. In a pasted block that opens a line, that
+    holds only for a frame that closes after the paste does: a paste may quote an unclosed frame. A tag inside a sentence is a
+    mention: it hides only what stands before the last closing tag of its name ahead of the next frame, and nothing when there
+    is none. An unclosed pasted block runs to the end. Limit: a frame that lost its own closing tag, in a body that holds one,
+    reads as a closed frame and then the owner's words. Cost: linear in the prompt's length."""
     opens = list(BLOCK_OPEN.finditer(prompt))
     if not opens:
         return prompt
@@ -499,34 +505,34 @@ def _strip_blocks(prompt, marker="[pasted text]"):
         closes.setdefault(hit.group(1).lower(), []).append(hit.span())
         close_ends.add(hit.end())
 
-    def leads(hit):
-        """True when the tag opens a line or follows a frame's closing tag, past blanks."""
-        at = hit.start()
-        while at and prompt[at - 1].isspace() and prompt[at - 1] != "\n":
-            at -= 1
-        return at == 0 or prompt[at - 1] == "\n" or at in close_ends
+    def leads(start):
+        """True when the tag at `start` opens a line or follows a frame's closing tag, past blanks."""
+        while start and prompt[start - 1] not in LINE_BREAKS and (prompt[start - 1].isspace() or prompt[start - 1] in ZERO_WIDTH):
+            start -= 1
+        return start == 0 or prompt[start - 1] in LINE_BREAKS or start in close_ends
 
-    blocks, frame_ahead = [], len(prompt)  # (start, end, pasted) of each block, last first; the start of the next frame
+    blocks, frame_ahead = [], len(prompt)  # (start, end, kind, closed) of each block, last first; the start of the next frame
     for hit in reversed(opens):
-        start, name = hit.start(), (hit.group("frame") or "").lower()
-        spans = closes.get(name, [])
+        start, lead = hit.start(), leads(hit.start())
+        spans = closes.get((hit.group(hit.lastgroup) if hit.lastgroup else "").lower(), [])
         if hit.group("pasted"):
-            blocks.append((start, None, True))
-        elif leads(hit):
-            blocks.append((start, spans[-1][1] if spans and spans[-1][0] > start else len(prompt), False))
+            blocks.append((start, None, "paste" if lead else "inline paste", False))
+        elif lead:
+            closed = bool(spans) and spans[-1][0] > start
+            blocks.append((start, spans[-1][1] if closed else len(prompt), "frame", closed))
             frame_ahead = start
         else:
-            at = bisect.bisect_left(spans, (start,))
-            if at < len(spans) and spans[at][0] < frame_ahead:
-                blocks.append((start, spans[at][1], False))
-    out, done, in_paste = [], 0, False
-    for start, end, pasted in reversed(blocks):
+            at = bisect.bisect_left(spans, (frame_ahead,)) - 1
+            if at >= 0 and spans[at][0] > start:
+                blocks.append((start, spans[at][1], "mention", True))
+    out, done, inside = [], 0, None
+    for start, end, kind, closed in reversed(blocks):
         if start < done:
-            if not pasted and not in_paste:
-                done = max(done, end)
+            if kind == "frame" and end > done and (closed or inside != "paste"):
+                done, inside = end, kind
             continue
         out += [prompt[done:start], marker]
-        done, in_paste = PASTED_BLOCK.match(prompt, start).end() if pasted else end, pasted
+        done, inside = end if end is not None else PASTED_BLOCK.match(prompt, start).end(), kind
     return "".join(out) + prompt[done:]
 
 

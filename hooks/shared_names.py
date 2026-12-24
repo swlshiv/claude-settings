@@ -142,14 +142,14 @@ NOTICE_FRAMES = tuple("<" + name + end
 SPAWN_SEED_HEADS = ("Background (from the session that started this one):",
                     "Task (from the session that started this one):")
 # The event frames a cloud session is sent, the one home (decision owner-override). The hook's payload has no `source` for one
-# (measured, Claude Code 2.1.358), so the opening tag is the only mark. A tag that also is a plain word (event, channel) counts
-# only with an attribute. Kept apart from NOTICE_FRAMES: the one-line reply check (lint/report_guard.py ONE_LINE_FRAMES) reads that
+# (measured, Claude Code 2.1.358), so the opening tag is the only mark. A tag that also is a plain word counts only with
+# an attribute: any for event, `source` for channel (an RSS feed holds `<channel version=...>`). Kept apart from NOTICE_FRAMES: the one-line reply check (lint/report_guard.py ONE_LINE_FRAMES) reads that
 # list, and an event may ask for work that a longer reply reports.
 CHILD_SESSION_EVENT_NAME = "child-session-event"
 EVENT_NAME = "event"
 CLOUD_EVENT_HEADS = tuple("<" + name + end
                           for name in (CHILD_SESSION_EVENT_NAME, "github-webhook-activity")
-                          for end in "> \t\n\r") + tuple("<" + name + end for name in (EVENT_NAME, "channel") for end in " \t\n\r")
+                          for end in "> \t\n\r") + tuple("<" + EVENT_NAME + end for end in " \t\n\r") + ("<channel source=",)
 # What is no typed word when it follows an app block: a notice tag, the app's frames, a reminder with attributes and a
 # started session's seed, and a cloud event frame. The inbox skip reads it only behind an app block, so a prompt with no
 # block is saved unless MACHINE_TAGS marks it. The `typed` result of local_time.capture reads it for every prompt.
