@@ -70,6 +70,10 @@ def checkin_tool(name: str) -> Optional[str]:
     return short if short in CI_CHECKIN_TOOLS else None
 
 
+# The calls that set a session's own check-in, each with the input field that holds the text its fire hands back
+# (hooks/override.py session_wrote; hooks/local_time.py capture).
+CHECKIN_TEXT_FIELDS = dict({tool: "prompt" for tool in DESKTOP_CHECKIN_TOOLS}, **{REMOTE_SERVER + "__send_later": "message"})
+
 # The one home of the model families, lowest to highest by the order roles run them (opus and fable sit above sonnet; the
 # guard ranks fable above opus). The guard's role rank, the owner's model word (hooks/override.py), the turn-end model
 # line and the agent self-model scan read this tuple, never a copy of it.
@@ -143,8 +147,9 @@ SPAWN_SEED_HEADS = ("Background (from the session that started this one):",
                     "Task (from the session that started this one):")
 # The event frames a cloud session is sent, the one home (decision owner-override). The hook's payload has no `source` for one
 # (measured, Claude Code 2.1.358), so the opening tag is the only mark. A tag that also is a plain word counts only with
-# an attribute: any for event, `source` for channel (an RSS feed holds `<channel version=...>`). Kept apart from NOTICE_FRAMES: the one-line reply check (lint/report_guard.py ONE_LINE_FRAMES) reads that
-# list, and an event may ask for work that a longer reply reports.
+# an attribute: any for event, `source` for channel (an RSS feed holds `<channel version=...>`). Kept apart from
+# NOTICE_FRAMES: the one-line reply check (lint/report_guard.py ONE_LINE_FRAMES) reads that list, and an event may ask for work
+# that a longer reply reports.
 CHILD_SESSION_EVENT_NAME = "child-session-event"
 EVENT_NAME = "event"
 CLOUD_EVENT_HEADS = tuple("<" + name + end
@@ -234,8 +239,7 @@ LANE_TAG = BUILD_TAG + "lane"
 # A lane that wrote its handoff carries ARCHIVE_READY_TAG plus the handoff's slug; the lanes-to-archive list checks that
 # roadmap/outbox/<slug>-handoff.md is on the record branch before the lane is archived.
 ARCHIVE_READY_TAG = "cs-archive-ready:"
-# The consultant is owner-facing: its questions go to the owner, never to a parent, so it carries no lane duty even
-# when its record names a parent id.
+# The consultant's tag. No hook reads this constant.
 CONSULTANT_TAG = BUILD_TAG + "consultant"
 # A lane start prompt opens with `Grant: <owner words>, <time>`; the guard reads the line by this marker (rules
 # lane-effort-pin and lane-one-topic).

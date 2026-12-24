@@ -34,6 +34,7 @@ import sys
 CODES = ("!!", "??", "held", "rev", "mq", "wait", "fin")  # highest first
 SEP = " - "
 OWNER_CLEARS = ("!!", "??")  # the codes the owner's message ends
+NO_HIGHER = " and no higher code applies"  # the condition of each line that asks for a code a higher one can hide
 COMES_BACK = ("held", "rev", "mq", "wait")  # the codes that show again once a code above them is removed
 TOOL = "mcp__ccd_session_mgmt__set_session_title"
 CLOUD_TOOL = "mcp__claude-code-remote__set_session_title"
@@ -210,7 +211,7 @@ def pr_opened_line(hook):
     out = ci_wake.streams(hook.get("tool_response"))[0]
     if not any(stall_watch.PR_FULL_URL.fullmatch(line.strip()) for line in out.splitlines()):
         return None
-    return reminder("rev", when="at the end of this turn, if this pull request is still in review and no higher code applies, ")
+    return reminder("rev", when="at the end of this turn, if this pull request is still in review%s, " % NO_HIGHER)
 
 
 MODES = {"--wrap-up": wrap_up_line, "--pr-opened": pr_opened_line}

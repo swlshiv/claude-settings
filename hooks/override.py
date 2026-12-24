@@ -138,7 +138,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 try:  # stdlib only: the one home of the machine-text tags, the model list and the config dir
-    from shared_names import (CLOUD_EVENT_HEADS, DESKTOP_CHECKIN_TOOLS, MACHINE_TAGS, MODEL_FAMILIES, NOTICE_FRAMES, PEER_FRAME_TAGS,
+    from shared_names import (CHECKIN_TEXT_FIELDS, CLOUD_EVENT_HEADS, MACHINE_TAGS, MODEL_FAMILIES, NOTICE_FRAMES, PEER_FRAME_TAGS,
                               config_dir, relay_line_re)
     NOTICE_TAGS = MACHINE_TAGS + NOTICE_FRAMES + CLOUD_EVENT_HEADS
 except ImportError:  # a missing or stale helper: the keyword grants still run, the plain ask and a relay grant nothing
@@ -146,7 +146,7 @@ except ImportError:  # a missing or stale helper: the keyword grants still run, 
     PEER_FRAME_TAGS = ()
     relay_line_re = None
     MODEL_FAMILIES = ()
-    DESKTOP_CHECKIN_TOOLS = ()
+    CHECKIN_TEXT_FIELDS = {}
 
     def config_dir():  # a copy by need: an override file must stay readable while the helper lands late
         return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
@@ -714,11 +714,12 @@ def _tail_prompts(transcript):
     return _tail_scan(transcript)[0]
 
 
-def _tail_scan(transcript, titles=None):
+def _tail_scan(transcript, titles=None, checkins=None):
     """(_tail_prompts' list, offset of the last user or assistant record in the same tail, or None). One open and one read
     give both: a caller that must know whether a conversation record follows a prompt's record (hooks/local_time.py
     is_harness_prompt) needs no second read. Attachment, queue-operation and hook records are not conversation records.
-    A `titles` list takes each custom title of the same tail, oldest first (hooks/title_status.py)."""
+    A `titles` list takes each custom title of the same tail, oldest first (hooks/title_status.py). A `checkins` list
+    takes the text of each check-in that the same tail sets (_checkin_texts)."""
     if not isinstance(transcript, str):  # no transcript_path in the payload; an int would open a descriptor
         return [], None
     try:
@@ -740,6 +741,8 @@ def _tail_scan(transcript, titles=None):
                 last = at
             if _text_of(rec) is not None:
                 found.append((at, rec))
+            if checkins is not None:
+                checkins.extend(_checkin_texts(rec))
             if titles is not None:
                 import title_status  # the one home of the records that set a title
                 title = title_status.title_in(rec)
@@ -894,14 +897,33 @@ def _logged(judge, session_id):
     return functools.partial(judge, log_as=(JUDGE_LABEL, session_id)) if takes else judge
 
 
+def _checkin_texts(rec):
+    """The text, whitespace folded, of each check-in that the assistant record `rec` sets (CHECKIN_TEXT_FIELDS)."""
+    message = rec.get("message") if rec.get("type") == "assistant" else None
+    content = message.get("content") if isinstance(message, dict) else None
+    for block in content if isinstance(content, list) else ():
+        if isinstance(block, dict) and block.get("type") == "tool_use":
+            field = CHECKIN_TEXT_FIELDS.get(block.get("name"))
+            given = block.get("input")
+            said = given.get(field) if field and isinstance(given, dict) else None
+            if isinstance(said, str):
+                yield " ".join(said.split())
+
+
+def is_checkin_text(prompt, texts):
+    """True when the prompt, whitespace folded and at least SCHEDULED_MIN long, equals one of `texts` (_checkin_texts)."""
+    text = " ".join(_typed(prompt).split())
+    return len(text) >= SCHEDULED_MIN and text in texts
+
+
 def session_wrote(prompt, transcript):
     """True when the prompt is words a session or the harness wrote, never the owner's typed turn: it grants nothing. The
     prompt's own transcript record is not on disk when the hook runs (measured, Claude Code 2.1.345), and the payload holds
     no source, so the record's isMeta, promptSource and wakeupSource cannot decide. What is on disk is the text the session
-    scheduled: the `prompt` of an earlier CronCreate or ScheduleWakeup call (DESKTOP_CHECKIN_TOOLS), which a fire hands back
-    unchanged. Three tests, the cheap ones first: (1) a `claude -p` run (env UNATTENDED_ENV is 0, outside a cloud lane, whose
+    scheduled: the text of an earlier CronCreate, ScheduleWakeup or send_later call (CHECKIN_TEXT_FIELDS), which a fire
+    hands back unchanged. Three tests, the cheap ones first: (1) a `claude -p` run (env UNATTENDED_ENV is 0, outside a cloud lane, whose
     env is unmeasured); (2) a child session's header or the loop frame (SESSION_TEXT_FRAME); (3) a prompt, whitespace
-    folded, at least SCHEDULED_MIN long, that equals one such `prompt`. Test 3 reads the transcript backward through
+    folded, at least SCHEDULED_MIN long, that equals one such text. Test 3 reads the transcript backward through
     _records_backward, which parses only a line that names one of those tools, and stops at the first match: it reaches a
     check-in set long before (a bound of the last MiB missed 9 of 100 in a count over 250 transcripts). Unknown (no path, an
     unreadable file, no match) is False: the owner's words are not refused for a read that could not run."""
@@ -912,18 +934,10 @@ def session_wrote(prompt, transcript):
     text = " ".join(_typed(prompt).split())
     if SESSION_TEXT_FRAME.match(text):
         return True
-    if len(text) < SCHEDULED_MIN or not DESKTOP_CHECKIN_TOOLS:
+    if len(text) < SCHEDULED_MIN or not CHECKIN_TEXT_FIELDS:
         return False
-    named = re.compile(b"|".join(b'"' + re.escape(t.encode()) + b'"' for t in DESKTOP_CHECKIN_TOOLS))
-    for rec in _records_backward(transcript, only=named):
-        content = (rec.get("message") or {}).get("content") if rec.get("type") == "assistant" else None
-        for block in content if isinstance(content, list) else ():
-            sent = block.get("input") if isinstance(block, dict) and block.get("type") == "tool_use" \
-                and block.get("name") in DESKTOP_CHECKIN_TOOLS else None
-            said = sent.get("prompt") if isinstance(sent, dict) else None
-            if isinstance(said, str) and " ".join(said.split()) == text:
-                return True
-    return False
+    named = re.compile(b"|".join(b'"' + re.escape(t.encode()) + b'"' for t in CHECKIN_TEXT_FIELDS))
+    return any(is_checkin_text(prompt, _checkin_texts(rec)) for rec in _records_backward(transcript, only=named))
 
 
 def _owner_ask(prompt, source, transcript, wanted, strip_quotes=False):
