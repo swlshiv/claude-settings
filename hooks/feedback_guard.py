@@ -2151,7 +2151,8 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
     no hosted origin (layout.hosted_origin), the id of a newer claude.ai write of the turn answers it too. The hosted
     address does not answer it. A write to the hosted
     address is answered by the hosted address (layout.is_waiting_page_url). A store writer run is answered as a write
-    to the registered link, or by the hosted address. The refusal names the link of the newest unanswered write. The
+    to the registered link, or by the hosted address. The refusal names the link of each unanswered write, newest
+    first. The
     last reply is `last_message`, the hook's own
     field, else the last assistant text of the turn. A repo with no waiting page, a session that is not the
     writer and a transcript that cannot be read pass with no note. A write to meta alone owes no link, and a write
@@ -2220,10 +2221,9 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
                 if not any(at.get(writes[n][1], len(turn)) < i and n not in missed for i, missed in replies)]
         if not left:
             return None, None
-        # the refusal names the link of the newest write still unanswered
-        written = writes[left[0]][2]
-        claude = ARTIFACT_URL.match(written)
-        link = LINK_FORM % layout.artifact_id(written) if claude else written
+        # the refusal names the link of each write still unanswered, newest first
+        links = [LINK_FORM % layout.artifact_id(u) if ARTIFACT_URL.match(u) else u for u in (writes[n][2] for n in left)]
+        link = " and ".join(dict.fromkeys(links))
     except layout.LayoutError as e:
         return None, FAIL_OPEN_LINK % (" ".join(str(e).split()) or type(e).__name__)
     return LINK_REASON % link, None

@@ -433,6 +433,23 @@ def _links(found, where):
     return out
 
 
+def _bad_origin(entry):
+    """True when `entry` holds a "hosted-origin" that is neither null nor https://<host>."""
+    origin = entry.get(HOSTED_ORIGIN)
+    return origin is not None and not (isinstance(origin, str) and ORIGIN.fullmatch(origin))
+
+
+def hosted_origin_errors(root):
+    """One line for the waiting entry of `root`'s extras file whose "hosted-origin" is not https://<host>, else [].
+    Every other reader takes such a value as unset, so the registry lint is where a person learns of it.
+    LayoutError as artifacts(root)."""
+    artifacts(root)  # the entries are objects with an id once this passes
+    return ["%s: %s entry %d (id %s) hosted-origin %r is not https://<host> (a lowercase host, no port, path or"
+            " trailing slash)" % (_extras(root), ARTIFACTS, number, item["id"], item[HOSTED_ORIGIN])
+            for number, item in enumerate(_repo_keys(root).get(ARTIFACTS) or [], 1)
+            if item["role"] == WAITING_ROLE and _bad_origin(item)]
+
+
 def _registry(root, found, where):
     """artifacts(root) for the "artifacts" value `found`, read from `where` (a path, or a ref and path in an error)."""
     if found is None:
@@ -457,9 +474,6 @@ def _registry(root, found, where):
         role = item.get("role")
         if not isinstance(role, str) or not ROLE.fullmatch(role):
             raise LayoutError("%s: %s (id %s) role is not a lowercase slug" % (where, label, entry_id))
-        origin = item.get(HOSTED_ORIGIN) if role == WAITING_ROLE else None
-        if origin is not None and not (isinstance(origin, str) and ORIGIN.fullmatch(origin)):
-            raise LayoutError("%s: %s (id %s) hosted-origin is not https://<host>" % (where, label, entry_id))
         links = _links(item.get("links"), "%s: %s (id %s)" % (where, label, entry_id))
         no_export = item.get("export") is False  # the repo holds the page and never exports it: no collections, no path
         if no_export and role == WAITING_ROLE:  # the waiting page is the one entry a session must always export
@@ -486,7 +500,10 @@ def _registry(root, found, where):
             if not isinstance(target, str) or not target.strip("/") or target != target.strip():
                 raise LayoutError("%s: %s (id %s) export is not a path" % (where, label, entry_id))
             target = _safe(target, "%s: %s (id %s) export" % (where, label, entry_id)).strip("/")
-        out.append(dict(item, links=links, collections=list(names), export=target))
+        entry = dict(item, links=links, collections=list(names), export=target)
+        if role == WAITING_ROLE and _bad_origin(item):  # read as unset, so a typo never stops a hook's read
+            del entry[HOSTED_ORIGIN]
+        out.append(entry)
     if sum(1 for e in out if e["role"] == WAITING_ROLE) > 1:
         raise LayoutError("%s: %s holds more than one entry with the role %s" % (where, ARTIFACTS, WAITING_ROLE))
     return out
@@ -561,7 +578,7 @@ def _hosted_origin_in(root, keys, where):
 
 
 def hosted_origin(root):
-    """The "hosted-origin" value of `root`'s waiting page, None when it has none."""
+    """The "hosted-origin" value of `root`'s waiting page, None when it has none or a malformed one."""
     return _from_page_extras(root, _hosted_origin_in, None)
 
 
