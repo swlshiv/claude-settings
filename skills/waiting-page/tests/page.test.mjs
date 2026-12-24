@@ -16967,6 +16967,58 @@ test("hosted writes: a Withdraw of mail already taken sends withdraw mail for th
   assert.deepEqual([u.record.of, u.record.act], [HELD_AT, "withdraw"], "the withdraw mail does not name the taken answer");
 });
 
+test("hosted writes: a Withdraw while another device's undo mail is open names the answer that mail restores", async (t) => {
+  const earlier = held(W1), later = held(W1, "b", "2026-10-27T00:00:00Z");
+  const modes = [
+    ["undo", { [W1.id]: later }, { of: later.at }],
+    ["unwithdraw", {}, { of: null, act: "unwithdraw" }],
+  ];
+  for (const [mode, answers, extra] of modes) {
+    const other = mailFile("m-laptop", { kind: "undo", from: "page/laptop", body: { coll: "answers", id: W1.id, prior: earlier, at: "2026-10-28T00:00:00Z", ...extra } });
+    const store = hostStore({ view: viewOf({ items: [W1], answers }), mail: [other] });
+    const page = await openHost(t, store); if (!page) return;
+    assert.ok(await answerIs(page, W1, "a"), `setup: the open ${mode} mail is not laid over the view`);
+    await emptyByChange(page, W1, "a");
+    await send(page);
+    const [u] = await mailed(store, "undo", 1, `Withdraw over an open ${mode} mail sent no withdraw mail`);
+    assert.deepEqual([u.record.act, u.record.of, u.record.prior], ["withdraw", HELD_AT, earlier], `the withdraw mail does not name the answer the ${mode} mail restores`);
+    assert.deepEqual(unsends(store), [], `the Withdraw took back the other device's ${mode} mail`);
+    await page.close();
+  }
+});
+
+// The writer has stored an open mail's answer and not yet moved the mail to done/.
+const storedAndOpen = () => hostStore({ view: viewOf({ items: [W1], answers: { [W1.id]: held(W1, "b") } }), mail: [pageMail("m-phone", W1, "b", HELD_AT)] });
+
+test("hosted writes: a Withdraw of an open mail whose answer the view already stores sends withdraw mail and leaves that mail", async (t) => {
+  const store = storedAndOpen();
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await answerIs(page, W1, "b"), "setup: the stored answer is not on the page");
+  await emptyByChange(page, W1, "b");
+  await send(page);
+  const [u] = await mailed(store, "undo", 1, "Withdraw of a stored, still open answer sent no withdraw mail");
+  assert.ok(await answerIs(page, W1, null), "the withdrawn answer stayed on the page");
+  assert.deepEqual([u.record.act, u.record.of], ["withdraw", HELD_AT], "the withdraw mail does not name the stored answer");
+  assert.deepEqual(unsends(store), [], "the Withdraw called /undo on a mail the writer has captured");
+});
+
+test("hosted writes: Undo of a Withdraw of a stored, still open answer unwithdraws it and sends no answer again", async (t) => {
+  const store = storedAndOpen();
+  const page = await openHost(t, store); if (!page) return;
+  assert.ok(await answerIs(page, W1, "b"), "setup: the stored answer is not on the page");
+  await emptyByChange(page, W1, "b");
+  await send(page);
+  const [u] = await mailed(store, "undo", 1, "Withdraw of a stored, still open answer sent no withdraw mail");
+  store.take(u.id);
+  await pressUndo(page);
+  await mailed(store, "undo", 2, "Undo of the taken withdraw sent no unwithdraw mail");
+  assert.ok(await answerIs(page, W1, "b"), "the answer is not back on the page");
+  const again = sends(store, "undo")[1].record;
+  assert.deepEqual([again.act, again.prior], ["unwithdraw", held(W1, "b")], "the unwithdraw mail is wrong");
+  assert.deepEqual(sends(store, "answer"), [], "Undo sent the captured answer again");
+  assert.deepEqual(unsends(store), [u.id], "/undo was called on the mail the writer has captured");
+});
+
 test("hosted writes: a Withdraw straight after Send, with no read between, takes back the sent mail and sends nothing more", async (t) => {
   const store = hostStore({ view: viewOf({ items: [W1] }) });
   const page = await openHost(t, store); if (!page) return;
@@ -17052,7 +17104,7 @@ test("hosted writes: an Undo whose reply is lost counts as done once the retry f
   assert.deepEqual(sentKinds(store), ["answer"], "a lost Undo reply sent undo mail");
 });
 
-test("hosted writes: a sent answer, ask and read mark stay while the view is old, over a reload, until something newer shows", async (t) => {
+test("hosted writes: a sent answer, ask and read mark stay until a read that started after /mail said taken, and stay gone over a reload", async (t) => {
   const view = () => viewOf({ items: [W1], asks: { [AP_ASK.id]: AP_ASK } });
   const store = hostStore({ view: view() });
   const page = await openHost(t, store, { timers: true, keepStorage: true, storage: { "waiting.key": HOST_KEY, ...RPL_NEW } }); if (!page) return;
@@ -17065,7 +17117,7 @@ test("hosted writes: a sent answer, ask and read mark stay while the view is old
   await page.fill(ASK.box, ASK_TEXT);
   await page.click(ASK.send);
   const [ask] = await mailed(store, "ask", 1, "Send ask wrote no ask mail");
-  // Capture took the mail, and the view the Worker serves does not hold it yet.
+  // Capture took the mail, and the view never holds it: another device took it all back.
   store.take(a.id, read.id, ask.id);
   const kept = async (when) => {
     assert.ok(await answerIs(page, W1, "a"), `${when} lost the sent answer`);
@@ -17073,12 +17125,17 @@ test("hosted writes: a sent answer, ask and read mark stay while the view is old
   };
   assert.ok(await poll(page), "no poll after the take");
   await kept("a poll of the old view");
-  await page.reload();
-  await page.waitForFunction("state.loaded");
-  await kept("a reload on the old view");
-  store.view = viewOf({ items: [W1], asks: { [AP_ASK.id]: AP_ASK }, answers: { [W1.id]: held(W1, "b", "2999-01-01T00:00:00Z") } });
-  assert.ok(await poll(page), "no poll of the newer answer");
-  assert.ok(await answerIs(page, W1, "b"), "the kept send hid a newer answer");
+  assert.ok(await mailAnswered(page, store, 3), "the page did not ask about its three taken sends");
+  await kept("the read that started before /mail said taken");
+  const dropped = async (when) => {
+    assert.ok(await answerIs(page, W1, null), `${when} still shows the taken answer the view does not hold`);
+    assert.ok(await holds(page, ([ap, id]) => !!askState.map && !askState.map[id] && !!askState.map[ap] && !askState.map[ap].dismissed, [AP_ASK.id, ask.record.id]), `${when} still shows the taken ask or read mark the view does not hold`);
+  };
+  assert.ok(await poll(page), "no second poll after the take");
+  assert.equal(store.seen.at(-1).status, 304, "setup: the second read after the take was not a 304");
+  await dropped("a 304 read");
+  await reload(page);
+  await dropped("a reload");
 });
 
 test("hosted writes: a kept send is let go once the view shows it, shows a newer lastAnswer, or drops the item", async (t) => {
@@ -17113,21 +17170,38 @@ async function reload(page) {
 }
 
 test("hosted writes: a sent answer that another device withdraws does not stay as sent over a reload", async (t) => {
-  const store = hostStore({ view: viewOf({ items: [W1] }) });
-  const phone = await openHost(t, store, { timers: true, keepStorage: true }); if (!phone) return;
-  await takePick(phone, W1); await send(phone);
-  const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
-  const laptop = await openHost(t, store); if (!laptop) return;
-  assert.ok(await answerIs(laptop, W1, "a"), "setup: the other device does not show the sent answer");
-  await emptyByChange(laptop, W1, "a");
-  await send(laptop);
-  assert.ok(await store.until(() => unsends(store).includes(a.id) && !store.mail.length), "setup: the other device did not take the mail back");
-  assert.ok(await answerIs(laptop, W1, null), "setup: the other device did not withdraw the answer");
-  assert.ok(await poll(phone), "no poll after the other device's Withdraw");
-  assert.ok(await answerIs(phone, W1, null), "the first device still shows the withdrawn answer as sent");
-  assert.deepEqual(store.asked.slice(0, 1).map((x) => [x.addr, x.id, x.key, JSON.parse(x.body).state]), [[HOST_ADDR, a.id, "Bearer " + HOST_KEY, "gone"]], "the answer was not dropped on the Worker's gone");
-  await reload(phone);
-  assert.ok(await answerIs(phone, W1, null), "the withdrawn answer came back as sent over a reload");
+  for (const taken of [false, true]) {
+    const when = taken ? "after the writer took it" : "before the writer took it";
+    const store = hostStore({ view: viewOf({ items: [W1] }) });
+    const phone = await openHost(t, store, { timers: true, keepStorage: true }); if (!phone) return;
+    await takePick(phone, W1); await send(phone);
+    const [a] = await mailed(store, "answer", 1, "Send wrote no answer mail");
+    await confirmed(phone, a);
+    if (taken) {
+      store.take(a.id);
+      store.view = viewOf({ items: [W1], answers: { [W1.id]: a.record } });
+    }
+    const laptop = await openHost(t, store); if (!laptop) return;
+    assert.ok(await answerIs(laptop, W1, "a"), `setup: the other device does not show the answer, ${when}`);
+    await emptyByChange(laptop, W1, "a");
+    await send(laptop);
+    if (taken) {
+      // The writer takes the withdraw mail too, before the first device reads any view with the answer.
+      const [u] = await mailed(store, "undo", 1, "setup: the other device sent no withdraw mail");
+      store.take(u.id);
+      store.view = viewOf({ items: [W1] });
+    } else assert.ok(await store.until(() => unsends(store).includes(a.id) && !store.mail.length), "setup: the other device did not take the mail back");
+    assert.ok(await answerIs(laptop, W1, null), `setup: the other device did not withdraw the answer, ${when}`);
+    assert.ok(await poll(phone), "no poll after the other device's Withdraw");
+    assert.ok(await mailAnswered(phone, store, 1), "the first device did not ask about its send");
+    assert.deepEqual(store.asked.map((x) => [x.addr, x.id, x.key, JSON.parse(x.body).state]), [[HOST_ADDR, a.id, "Bearer " + HOST_KEY, taken ? "taken" : "gone"]], `setup: /mail did not reply as expected, ${when}`);
+    if (taken) assert.ok(await poll(phone), "no second poll after the other device's Withdraw");
+    assert.ok(await answerIs(phone, W1, null), `the first device still shows the answer withdrawn ${when}`);
+    await reload(phone);
+    assert.ok(await answerIs(phone, W1, null), `the answer withdrawn ${when} came back as sent over a reload`);
+    await phone.close();
+    await laptop.close();
+  }
 });
 
 test("hosted writes: a send dropped on a wrong gone shows as sent again once its mail is listed open", async (t) => {
@@ -17187,7 +17261,7 @@ test("hosted writes: a reload between the take-back and the Undo reply does not 
   assert.deepEqual(askedIds(store), [a.id], "the page did not ask about the mail its Undo took back");
 });
 
-test("hosted writes: a kept send stays when /mail says taken or open, answers an error, or its reply is lost", async (t) => {
+test("hosted writes: a kept send stays when /mail says open, answers an error, or its reply is lost, and a taken one goes at the next read", async (t) => {
   const modes = [
     ["taken", (s, id) => s.take(id), 200, "taken"],
     ["open", (s, id) => s.unlisted.add(id), 200, "open"],
@@ -17206,17 +17280,18 @@ test("hosted writes: a kept send stays when /mail says taken or open, answers an
     assert.ok(await poll(page), `no poll at ${mode}`);
     assert.ok(await mailAnswered(page, store, 1), `the page did not ask about the send at ${mode}`);
     assert.deepEqual([store.asked[0].id, store.asked[0].status, JSON.parse(store.asked[0].body).state], [a.id, status, state], `setup: /mail did not reply as ${mode}`);
-    assert.ok(await poll(page), `no second poll at ${mode}`);
-    assert.ok(await mailAnswered(page, store), `a /mail request got no reply at ${mode}`);
-    assert.ok(await answerIs(page, W1, "a"), `${mode} dropped the sent answer`);
     if (mode === "taken") {
+      assert.ok(await answerIs(page, W1, "a"), "the read that started before /mail said taken dropped the sent answer");
       assert.ok(await holds(page, () => (localStorage.getItem("waiting.sent.repo/acme-widgets") || "").includes('"captured":true')), "the page did not keep that the send is taken");
-      assert.equal(store.asked.length, 1, "the page asked about a taken send again");
       await reload(page);
+      assert.ok(await answerIs(page, W1, null), "the first read after a reload still shows the taken answer the view does not hold");
       assert.ok(await poll(page), "no poll after the reload");
       assert.ok(await mailAnswered(page, store), "a /mail request got no reply after the reload");
       assert.equal(store.asked.length, 1, "the page asked about a taken send again after a reload");
-      assert.ok(await answerIs(page, W1, "a"), "a reload dropped the taken answer");
+    } else {
+      assert.ok(await poll(page), `no second poll at ${mode}`);
+      assert.ok(await mailAnswered(page, store), `a /mail request got no reply at ${mode}`);
+      assert.ok(await answerIs(page, W1, "a"), `${mode} dropped the sent answer`);
     }
     await page.close();
   }
@@ -17284,6 +17359,30 @@ test("hosted writes: a read that started before the send was confirmed does not 
   assert.ok(await answerIs(page, W1, "a"), "a read older than the send dropped it");
   assert.ok(await poll(page), "no poll after the early read");
   assert.ok(await answerIs(page, W1, null), "a read newer than the send left the gone send as sent");
+
+  // A read in flight when /mail says taken may hold a view from before the take.
+  const other = hostStore({ view: viewOf({ items: [W1] }) });
+  const second = await openHost(t, other, { timers: true }); if (!second) return;
+  await takePick(second, W1); await send(second);
+  const [b] = await mailed(other, "answer", 1, "Send wrote no answer mail");
+  await confirmed(second, b);
+  other.take(b.id);
+  const reply = other.hold("mail");
+  assert.ok(await poll(second), "no poll after the take");
+  await reply.seen;
+  const inFlight = other.hold("state");
+  other.view = viewOf({ items: [W1], lastSend: "2026-10-28T00:00:00Z" });
+  await second.clock.runFor(HOST_POLL_MS + 1000);
+  await inFlight.seen;
+  reply.release();
+  assert.ok(await holds(second, () => (localStorage.getItem("waiting.sent.repo/acme-widgets") || "").includes('"captured":true')), "setup: the page did not note the send as taken");
+  const arrived = second.waitForEvent("requestfinished", { predicate: (r) => r.url().startsWith(ORIGIN + "state") });
+  inFlight.release();
+  await arrived;
+  await second.evaluate(() => fetch("/turn").catch(() => {}));
+  assert.ok(await answerIs(second, W1, "a"), "a read that started before /mail said taken let the send go");
+  assert.ok(await poll(second), "no poll after the read in flight");
+  assert.ok(await answerIs(second, W1, null), "a read that started after /mail said taken kept the send");
 });
 
 test("hosted writes: only a send missing from the open mail and not settled by the view is asked about", async (t) => {
@@ -17307,7 +17406,7 @@ test("hosted writes: only a send missing from the open mail and not settled by t
   assert.ok(await answerIs(page, W2, "a") && await answerIs(page, shown, "a"), "a send that is open or shown was dropped");
 });
 
-test("hosted writes: an undone answer does not come back from an old view, over a reload", async (t) => {
+test("hosted writes: an undone answer stays hidden until a read that started after /mail said the undo is taken", async (t) => {
   const store = hostStore({ view: viewOf({ items: [W1] }) });
   const page = await openHost(t, store, { timers: true, keepStorage: true }); if (!page) return;
   await takePick(page, W1); await send(page);
@@ -17316,16 +17415,16 @@ test("hosted writes: an undone answer does not come back from an old view, over 
   store.view = viewOf({ items: [W1], answers: { [W1.id]: a.record } });
   await pressUndo(page);
   const [u] = await mailed(store, "undo", 1, "Undo of a taken answer sent no undo mail");
-  // Capture took the undo mail too, and the view still holds the answer.
+  // Capture took the undo mail too, and the view holds the answer: another device put it back.
   store.take(u.id);
   assert.ok(await poll(page), "no poll after the take");
   assert.ok(await answerIs(page, W1, null), "a poll of the old view brought the undone answer back");
-  await page.reload();
-  await page.waitForFunction("state.loaded");
-  assert.ok(await answerIs(page, W1, null), "a reload brought the undone answer back");
-  store.view = viewOf({ items: [W1], answers: { [W1.id]: held(W1, "b", "2999-01-01T00:00:00Z") } });
-  assert.ok(await poll(page), "no poll of the newer answer");
-  assert.ok(await answerIs(page, W1, "b"), "the kept Undo hid a newer answer");
+  assert.ok(await mailAnswered(page, store, 1), "the page did not ask about its undo mail");
+  assert.ok(await answerIs(page, W1, null), "the read that started before /mail said taken brought the undone answer back");
+  assert.ok(await poll(page), "no second poll after the take");
+  assert.ok(await answerIs(page, W1, "a"), "the taken Undo still hides the answer the view holds");
+  await reload(page);
+  assert.ok(await answerIs(page, W1, "a"), "a reload hid the answer the view holds");
 });
 
 test("hosted writes: a Withdraw whose withdraw mail is refused keeps the open answer and says Not withdrawn", async (t) => {
