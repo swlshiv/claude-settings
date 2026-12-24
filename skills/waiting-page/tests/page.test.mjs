@@ -2053,10 +2053,25 @@ test("an item that is not a look question never warns about pictures, with or wi
   assert.equal(await page.locator(".dwarn").count(), 0);
 });
 
-test("a long link in the context never widens the page on a phone", async (t) => {
+test("a long link in the context never widens the page on a phone, and a long unbroken word in a card's title or text never does at any width", async (t) => {
   const it = mk("price-history-link", 33, { context: GITHUB_FOLDER, options: LOOK_OPTS, pick: "a" });
   const page = await open(t, { items: [it], viewport: { width: 390, height: 900 } }); if (!page) return;
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the page scrolls sideways");
+  const word = "0123456789abcdef".repeat(6), option = (over) => ({ options: [{ key: "a", label: "Red", how: "h", gain: "g", lose: "l", ...over }, { key: "b", label: "Blue", how: "h", gain: "g", lose: "l" }] });
+  const causes = [];
+  for (const [what, item] of [
+    ["the title", mk("long-title", 71, { title: word })], ["the context", mk("long-context", 72, { context: word })], ["the reason", mk("long-why", 73, { why: word })],
+    ["an option label", mk("long-label", 74, option({ label: word }))], ["an option's how line", mk("long-how", 75, option({ how: word }))], ["an option's gain", mk("long-gain", 76, option({ gain: word }))],
+    ["an option's loss", mk("long-lose", 77, option({ lose: word }))], ["a task step", { ...TASK, id: "long-step", n: 78, steps: [word] }],
+  ]) {
+    for (const width of [390, 1280]) {
+      const long = await open(t, { items: [item], viewport: { width, height: 844 } }); if (!long) return;
+      await need(card(long, item), `the card with ${what} is not drawn`);
+      const over = await long.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (over > 0) causes.push(`${what} at ${width} wide: the page scrolls sideways by ${over} px`);
+    }
+  }
+  assert.deepEqual(causes, [], causes.join("\n"));
 });
 
 test("a page with no designs has no Designs tab", async (t) => {
@@ -16652,7 +16667,7 @@ test("page-list-search: editing the note that matched keeps the card, and a sear
   assert.equal(await note.inputValue(), "never", "the note lost what was typed");
 });
 
-test("page-list-search: a, b or c typed in the box, or in a filter, picks no answer on the card the mouse last crossed", async (t) => {
+test("page-list-search: a, b or c typed in the box, or in a filter, picks no answer on the card the mouse last crossed, and no letter picks on a card that is not drawn", async (t) => {
   const [SLIP, FONT, LAMP, CAFE] = FIND_SET(), page = await open(t, { items: [SLIP, FONT, LAMP, CAFE] }); if (!page) return;
   const picks = () => page.evaluate(() => Object.entries(state.draft).filter(([, d]) => d && d.choice).map(([id]) => id));
   await need(findBoxOf(page), "the overview has no Find box");
@@ -16671,11 +16686,39 @@ test("page-list-search: a, b or c typed in the box, or in a filter, picks no ans
   await card(page, LAMP).hover();
   await page.keyboard.press("a");
   assert.deepEqual(await picks(), [LAMP.id], "control: a letter no longer picks on a hovered card");
+  // The b pressed in the filter chose a repo there, as a select does, so the filter is cleared first.
+  await page.evaluate(() => clearFilters());
+  const picked = (it) => page.evaluate((id) => (state.draft[id] || {}).choice || "", it.id);
+  // The pointer crosses the card and leaves every card, so no later redraw can put another card under it.
+  const cross = async (it) => { await card(page, it).hover(); await page.mouse.move(1, 1); };
+  const press = async (key) => { await page.evaluate(() => document.activeElement.blur()); await page.keyboard.press(key); };
+  await cross(LAMP);
+  await press("b");
+  assert.equal(await picked(LAMP), "b", "control: a letter no longer picks on a visible card that the mouse crossed");
+  const causes = [];
+  await cross(SLIP);
+  await pickFilter(filterOf(page, "Repo"), "beta");
+  assert.equal(await gone(page, SLIP), true, "control: the Repo filter does not hide the card");
+  await press("b");
+  if (await picked(SLIP)) causes.push("b picked on a card that the Repo filter hides");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await cross(FONT);
+  await find(page, "cup");
+  assert.equal(await gone(page, FONT), true, "control: the search does not hide the card");
+  await press("a");
+  if (await picked(FONT)) causes.push("a picked on a card that the search hides");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await cross(CAFE);
+  await page.getByRole("tab", { name: "Status" }).click();
+  assert.equal(await card(page, CAFE).isVisible(), false, "control: the Status tab still shows the card");
+  await press("b");
+  if (await picked(CAFE)) causes.push("b picked on a card while the Status tab is shown");
+  assert.deepEqual(causes, [], causes.join("\n"));
 });
 
 test("page-list-search: words find a sent question that he marked read, and its fold goes back to how he left it", async (t) => {
   const [SLIP, FONT, LAMP, CAFE] = FIND_SET(), filed = { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" };
-  const READ = FQ("read", 30, "Paint the poster board?", { home: "door", added: at(5), dismissed: "2026-10-26T04:00:00Z" }), OTHER = FQ("other", 31, "Oil the gate?", { home: "door", added: at(6), dismissed: "2026-10-26T04:00:00Z" });
+  const READ = FQ("read", 30, "Paint the poster board?", { home: "door", repo: "acme/alpha", added: at(5), dismissed: "2026-10-26T04:00:00Z" }), OTHER = FQ("other", 31, "Oil the gate?", { home: "door", added: at(6), dismissed: "2026-10-26T04:00:00Z" });
   const page = await open(t, { items: [SLIP, FONT, LAMP, CAFE, READ, OTHER], answers: { ...answerOf(READ), ...answerOf(OTHER) }, receipts: { [READ.id]: filed, [OTHER.id]: filed } }); if (!page) return;
   const lines = () => page.evaluate(() => [...document.querySelectorAll("#readItemList > article")].map((e) => e.id));
   assert.deepEqual(await lines(), [], "control: the read questions are drawn before a search");
@@ -16689,6 +16732,17 @@ test("page-list-search: words find a sent question that he marked read, and its 
   await find(page, "#31");
   await findBoxOf(page).press("Enter");
   assert.equal(await page.evaluate(() => (document.activeElement.closest("article") || {}).id), "line-31", "Enter does not go to a read question by its number");
+  // With a filter on, the read question he went to stays after Escape. The read questions are folded first.
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await page.locator("#readItems").click();
+  assert.equal(await page.locator("#readItems").getAttribute("aria-expanded"), "false", "control: the read questions do not fold");
+  await pickFilter(filterOf(page, "Repo"), "alpha");
+  await find(page, "poster");
+  await findBoxOf(page).press("Enter");
+  assert.equal(await page.evaluate(() => (document.activeElement.closest("article") || {}).id), "line-30", "control: Enter does not go to the read question under a filter");
+  await findBoxOf(page).press("Escape");
+  assert.equal(await findBoxOf(page).inputValue(), "", "control: Escape leaves the words");
+  assert.equal(await page.locator("#line-30").isVisible(), true, "the read question he went to folded away on Escape");
 });
 
 test("page-list-search: with every question sent, a search still says what it found, and only the count is announced", async (t) => {
@@ -16696,6 +16750,18 @@ test("page-list-search: with every question sent, a search still says what it fo
   await find(page, "hamster");
   assert.equal(flat(await page.locator("#empty-filter").innerText()), "No question matches hamster. Clear shows every question again.");
   assert.equal(flat(await page.locator("#rail .fcount [role=status]").innerText()), "Showing 0 of 0.", "the announced text is not the count alone");
+  // Then the last question closes, during the search and on a page with no search.
+  const close = async (p) => {
+    await p.evaluate((x) => window.__putItem(x), { ...DONE, status: "closed", closed: "2026-10-27T00:00:00Z" });
+    await p.waitForFunction(() => state.items.length === 0);
+    return flat(await p.locator("#list").innerText());
+  };
+  const plain = await open(t, { items: [DONE], answers: answerOf(DONE) }); if (!plain) return;
+  const want = await close(plain);
+  assert.match(want, /Nothing on this page waits on you\./, "control: with no search the emptied page does not say that nothing waits");
+  const got = await close(page);
+  assert.equal(await findBoxOf(page).isVisible(), false, "control: the Find box still shows with no items");
+  assert.equal(got, want, "with no items left, the searched page still shows its search sentence");
 });
 
 test("page-list-search: a question that the writer rewords during a search is read again, and a curly quote matches a straight one", async (t) => {
@@ -16707,7 +16773,7 @@ test("page-list-search: a question that the writer rewords during a search is re
   assert.deepEqual(await chipIds(page), [LAMP.id], "the reworded question does not come in");
 });
 
-test("page-list-search: at each size and theme the box is 44 px tall with 16 px text, the page has no sideways scroll, and on a wide screen the box stays at the top of the scrolled list", async (t) => {
+test("page-list-search: at each size and theme the box is 44 px tall with 16 px text, the page has no sideways scroll, and on a wide screen the box stays at the top of the scrolled list, and a matched row is 44 px tall on touch", async (t) => {
   const many = Array.from({ length: 40 }, (_, i) => FQ("m" + i, 100 + i, "Question about shelf number " + i + " and the receipt that goes with it?"));
   const page = await open(t, { items: many }); if (!page) return;
   const causes = [];
@@ -16726,6 +16792,16 @@ test("page-list-search: at each size and theme the box is 44 px tall with 16 px 
   const r = await page.evaluate(async () => { const rail = document.getElementById("rail"); rail.scrollTop = 600; await new Promise(requestAnimationFrame); return { down: rail.scrollTop, gap: document.getElementById("findq").closest(".rfind").getBoundingClientRect().top - rail.getBoundingClientRect().top }; });
   if (!(r.down > 100)) causes.push("control: the list did not scroll at 1280x800");
   if (Math.abs(r.gap) > 2) causes.push(`the box is ${r.gap} px from the top of the scrolled list`);
+  // A search gives a matched row an automatic height, so the 44 px floor of a row at rest no longer holds it.
+  for (const width of [961, 1280]) {
+    const items = [FQ("r1", 1, "Map?"), FQ("r2", 2, "Map two?"), FQ("r3", 3, "Map it?", { group: "g-map" }), FQ("r4", 4, "Old map?", { group: "g-map" }), FQ("r5", 5, "Gate?")];
+    const touch = await open(t, { items, hasTouch: true, viewport: { width, height: 900 } }); if (!touch) return;
+    assert.equal(await coarse(touch), true, "the touch page does not match pointer: coarse, so the touch rule is not tested");
+    await find(touch, "map");
+    const rows = await touch.evaluate(() => [...document.querySelectorAll("#rail .nchip.hit")].map((c) => [c.id, c.getBoundingClientRect().height]));
+    assert.equal(rows.length, 4, `the search draws ${rows.length} matched rows, not 4`);
+    for (const [id, h] of rows) if (h < 44) causes.push(`${width} wide: matched row ${id} is ${h.toFixed(1)} px tall on a coarse pointer`);
+  }
   assert.deepEqual(causes, [], causes.join("\n"));
 });
 
