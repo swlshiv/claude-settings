@@ -689,9 +689,10 @@ function htmlReply(html, csp) {
   });
 }
 
-/* GET /frame: the window "Open full size" opens, one fixed page with no data and no key. Its sandbox policy gives it an
-   origin of its own. It takes the mockup from its opener by message, once and only from this site, drops the opener and writes the mockup into
-   itself, so the mockup runs as a top-level page. The write waits one task, so `window.event` holds no opener for it. */
+/* GET /frame: the window "Open full size" opens, one fixed page with no data and no key, on this origin. It takes the mockup from its opener by
+   message, once and only from this site, drops the opener and shows the mockup in a sandboxed frame from a data: URL. A data: document has an
+   origin of its own, which its own inner frames share, so the mockup's scripts can work them and reach nothing else. Never srcdoc or blob: there,
+   as `allow-same-origin` would give either one the origin that holds the device key. */
 const FRAME_PAGE = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -709,17 +710,24 @@ const FRAME_PAGE = `<!doctype html>
     if (e.data.wframe !== "mockup") return;
     removeEventListener("message", take);
     window.opener = null;
-    const html = e.data.html;
-    setTimeout(() => { document.open(); document.write(html); document.close(); });
+    const frame = document.createElement("iframe"), read = new FileReader();
+    frame.title = "Design";
+    frame.sandbox = "allow-scripts allow-same-origin";
+    frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+    // The Blob is only the way to UTF-8 base64: the frame takes the data: URL.
+    read.onload = () => { frame.src = read.result; document.body.replaceChildren(frame); };
+    read.readAsDataURL(new Blob([e.data.html], { type: "text/html;charset=utf-8" }));
   };
   addEventListener("message", take);
   from.postMessage({ wframe: "ready" }, location.origin);
 })();
 </script>
 `;
+// The mockup's data: frame inherits this policy.
 const framePage = () => htmlReply(FRAME_PAGE, [
-  "sandbox allow-scripts",
   "default-src 'none'",
+  "connect-src 'none'",
+  "frame-src data:",
   "script-src 'unsafe-inline'",
   "style-src 'unsafe-inline' https://fonts.googleapis.com",
   "font-src https://fonts.gstatic.com",

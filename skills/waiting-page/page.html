@@ -1992,8 +1992,9 @@ const keptBack = (it) => !!keptOf(it) && !savedOf(it) && !answeredByWait(it);
 // Change on a kept pick: its options are open again, until Send or Keep my pick.
 const keptChange = (it) => (state.changing[it.id] ? keptOf(it) : null);
 // An item he closed with That answers it is drawn nowhere, as a closed one is, before the writer sets it closed (owner, 13:05 CST Dec 13, 2026).
-const closedByAnswer = (it) => { const a = state.answers[it.id]; return !!a && a.act === "close" && !staleAnswer(it, a); };
-const settleItems = () => { state.items = feed.all.filter((i) => i.status !== "closed" && !closedByAnswer(i)); };
+const closedByAnswer = (it, answers) => { const a = answers[it.id]; return !!a && a.act === "close" && !staleAnswer(it, a); };
+const openOf = (items, answers) => items.filter((i) => i.status !== "closed" && !closedByAnswer(i, answers));
+const settleItems = () => { state.items = openOf(feed.all, state.answers); };
 // Waiting on triage: the saved answer asked something back and no reply is newer than it. A filed question stays, since triage still owes the reply.
 // An item that waits on a run or a PR, a routed answer (a busy lane holds it) and a ruling never join.
 const withTriage = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && (a.followup === true || !routedTo(it, a)) && asksBack(it, a) && !repliedSince(it, a); };
@@ -2049,27 +2050,29 @@ function draftReady(it) {
 // Whether a mockup holds an element for the selector, read as a page, never as text.
 // DOMParser's document is inert (no script, handler or load runs) and only a boolean leaves it. Escaped, the mockup would hold no elements.
 const finds = (html, sel) => { try { return !!new DOMParser().parseFromString(html, "text/html").querySelector(sel); } catch (e) { return false; } };
-// The key a design's mockup is held under: its slug. On the hosted page two items may name one slug at different files, so the item is in it too.
-const designKey = (it, slug) => (hostConfig() ? it.id + "/" + slug : slug);
+// The key a design's mockup is held under: its slug. On the hosted page it is the file at its commit, so an old and a new drawing never mix, and "" where
+// the entry lacks either. drawnAs adds whether the mockup is held, so a redraw follows both.
+const designKey = (d) => (!hostConfig() ? d.slug : typeof d.file === "string" && typeof d.commit === "string" ? d.file + "@" + d.commit : "");
+const drawnAs = (d) => designKey(d) + (DESIGN_HTML[designKey(d)] != null ? "+" : "");
 // A mockup marks made-up data with data-sample. Its question's card says so, in one badge.
 const SAMPLES = {};
-const isSample = (slug) => (slug in SAMPLES ? SAMPLES[slug] : (SAMPLES[slug] = DESIGN_HTML[slug] != null && finds(DESIGN_HTML[slug], "[data-sample]")));
+const isSample = (slug) => (slug in SAMPLES ? SAMPLES[slug] : DESIGN_HTML[slug] != null && (SAMPLES[slug] = finds(DESIGN_HTML[slug], "[data-sample]")));
 // An option's picture must show that option's own difference. Two options whose card pictures are one slug, or one mockup, with one focus, show the same thing.
 // A focus that finds nothing in its mockup shows nothing of what is being decided. A missing mockup is warned in the frame, so it is not flagged here.
 function pictureProblem(it) {
   const withPic = (it.options || []).map((o) => ({ o, ds: optionDesigns(it, o) })).filter((x) => x.ds.length);
   for (let i = 0; i < withPic.length; i++) for (let j = i + 1; j < withPic.length; j++) {
-    const a = withPic[i].ds[0], b = withPic[j].ds[0], ha = DESIGN_HTML[designKey(it, a.slug)], hb = DESIGN_HTML[designKey(it, b.slug)];
+    const a = withPic[i].ds[0], b = withPic[j].ds[0], ha = DESIGN_HTML[designKey(a)], hb = DESIGN_HTML[designKey(b)];
     if ((a.focus || "") === (b.focus || "") && stateOf(a) === stateOf(b) && (a.slug === b.slug || (ha != null && ha === hb)))
       return "Options " + letterOf(it, withPic[i].o.key) + " and " + letterOf(it, withPic[j].o.key) + " share one picture, so neither shows its own difference.";
   }
-  const drawsState = (d) => finds(DESIGN_HTML[designKey(it, d.slug)], '[data-state="' + stateOf(d).replace(/["\\]/g, "\\$&") + '"]');
+  const drawsState = (d) => finds(DESIGN_HTML[designKey(d)], '[data-state="' + stateOf(d).replace(/["\\]/g, "\\$&") + '"]');
   for (const { o, ds } of withPic) for (const d of ds) {
-    if (DESIGN_HTML[designKey(it, d.slug)] == null) continue;
-    if (d.focus && !finds(DESIGN_HTML[designKey(it, d.slug)], d.focus)) return "The picture of option " + letterOf(it, o.key) + " shows nothing the focus names.";
+    if (DESIGN_HTML[designKey(d)] == null) continue;
+    if (d.focus && !finds(DESIGN_HTML[designKey(d)], d.focus)) return "The picture of option " + letterOf(it, o.key) + " shows nothing the focus names.";
     if (stateOf(d) && !drawsState(d)) return "The picture of option " + letterOf(it, o.key) + " names a state its mockup does not draw.";
   }
-  for (const d of looseDesigns(it)) if (stateOf(d) && DESIGN_HTML[designKey(it, d.slug)] != null && !drawsState(d)) return "The design " + d.label + " names a state its mockup does not draw.";
+  for (const d of looseDesigns(it)) if (stateOf(d) && DESIGN_HTML[designKey(d)] != null && !drawsState(d)) return "The design " + d.label + " names a state its mockup does not draw.";
   return null;
 }
 // What is wrong with an item, as { text, blocks }, or null. One home for every check.
@@ -2321,7 +2324,7 @@ function optPic(it, o, dif) {
   if (!has && !it.look) return h("span", { class: "opic" });
   if (!has) return h("p", { class: "stake due dwarn", role: "status" }, glyph("due"), h("span", {}, "No picture for this option. Ask the session for one design per option."));
   const open = (e) => { e.preventDefault(); e.stopPropagation(); openViewer(it, o); };
-  const pic = fitFrame(designKey(it, mine[0].slug), o.label, true, mine[0].focus, 1, mine[0].size, mine[0].drawn, null, stateOf(mine[0]), 480, mine[0].device);
+  const pic = fitFrame(designKey(mine[0]), o.label, true, mine[0].focus, 1, mine[0].size, mine[0].drawn, null, stateOf(mine[0]), 480, mine[0].device);
   // A press on the scrollbar is no press on the picture. The click that follows it, wherever a drag ends, opens nothing and picks nothing.
   const onBar = (e) => {
     const r = pic.getBoundingClientRect();
@@ -2532,7 +2535,7 @@ function placementProblem(it) {
 }
 const unknownFields = (it) => (ITEM_FIELDS ? Object.keys(it).filter((k) => !ITEM_FIELDS.includes(k) && !PAGE_ADDED.includes(k)) : []);
 function designPreview(it) {
-  const list = looseDesigns(it), box = h("div", { class: "dprev" }); let i = 0;
+  const list = looseDesigns(it), box = h("div", { class: "dprev", "data-d": hostConfig() ? list.map(drawnAs).join() : null }); let i = 0;
   const draw = () => {
     const d = list[i];
     const bar = h("div", { class: "dbar" }, h("span", {}, d.label));
@@ -2542,7 +2545,7 @@ function designPreview(it) {
         h("button", { class: "btn quiet", type: "button", "aria-label": "Next design", onclick: () => { i = (i + 1) % list.length; draw(); } }, "Next"));
     }
     bar.append(h("span", { class: "sp" }), h("button", { class: "btn quiet", type: "button", "aria-label": stateOf(d) ? "Open the " + stateWords(stateOf(d)) + " state in the viewer" : null, onclick: () => openShown(it, d) }, stateOf(d) ? "Open this state" : "Open full size"));
-    box.replaceChildren(bar, fitFrame(designKey(it, d.slug), designTitle(d), false, "", 1, null, 0, null, stateOf(d)));
+    box.replaceChildren(bar, fitFrame(designKey(d), designTitle(d), false, "", 1, null, 0, null, stateOf(d)));
   };
   draw(); return box;
 }
@@ -2898,15 +2901,6 @@ function soloCard(it) {
       h("p", { id: "told-" + it.id }, p.status),
       h("button", { class: "btn alt", type: "button", id: "undo-" + it.id, onclick: () => undoSend(p) }, "Undo"))));
 }
-const hasSample = (it) => designsOf(it).some((d) => isSample(designKey(it, d.slug)));
-const sampleTag = () => h("span", { class: "samptag" }, "samples/mockup");
-// A mockup's arrival changes the badge of a drawn card in place, so the card is not rebuilt under the owner's typing.
-function markSample(it) {
-  const line = cards[it.id] && cards[it.id].el.querySelector(":scope > .top .hline");
-  if (!line) return;
-  const has = line.querySelector(".samptag"), want = hasSample(it);
-  if (want && !has) line.append(sampleTag()); else if (!want && has) has.remove();
-}
 function buildCard(it) {
   if (soloOf(it)) return soloCard(it);
   if (isRuling(it)) return buildRuling(it);
@@ -2943,7 +2937,7 @@ function buildCard(it) {
   if (showLane && wt) top.append(h("span", { class: "onlane waits" }, "waits on lane " + laneOf(it) + " and ", waitLink(wt)));
   else if (wt) top.append(h("span", { class: "onlane waits" }, waitLink(wt, "waits on ")));
   else if (showLane) top.append(h("span", { class: "onlane" }, "waits on lane " + laneOf(it)));
-  if (!saved && hasSample(it)) top.append(sampleTag());
+  if (!saved && designsOf(it).some((d) => isSample(designKey(d)))) top.append(h("span", { class: "samptag" }, "samples/mockup"));
   if (!saved) top.append(h("span", { class: "hline" }, ...[...top.childNodes].slice(1)));
   card.append(top, h("h3", { class: "title", id: "t-" + it.id }, it.title), ...warnEls(it));
   // The reason the item sits where it does is a fact behind Details. What is missing stays in sight. It blocks nothing, so the box is no alert and
@@ -3012,7 +3006,7 @@ function buildCard(it) {
     h("button", { class: "btn alt", type: "button", id: "keptkeep-" + it.id, onclick: () => keepPick(it) }, it.kind === "task" ? "Keep it done" : "Keep my pick"), ...cardSend(it));
   if (it.kind === "decision") {
     // data-d names each option's pictures, so a pick keeps the frames already drawn (see syncOpts).
-    const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : " rows") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "") + "~" + (d.device || "")).join("+")).join() : null });
+    const opts = h("div", { class: "opts" + (hasPics(it) ? " pics" : " rows") + (it.ranked === true ? " ranked" : "") + (hasOptLinks(it) ? " olinks" : ""), role: multi ? "group" : "radiogroup", "aria-label": "Options for No. " + it.n, "aria-describedby": multi ? "mh-" + it.id : null, "data-d": hasPics(it) ? (it.options || []).map((o) => o.key + ":" + optionDesigns(it, o).map((d) => d.slug + "@" + (d.focus || "") + "#" + (d.state || "") + "~" + (d.device || "") + (hostConfig() ? "=" + drawnAs(d) : "")).join("+")).join() : null });
     (it.options || []).forEach((o) => opts.append(optCard(it, o, d.choice)));
     const rec = recLine(it);
     if (rec) put(rec);
@@ -3132,10 +3126,8 @@ function holdView(ids, back) {
 }
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
-  const d = eff(it) || {}, hosted = hostConfig();
-  // On the hosted page a new commit changes only what the frames draw, so it rebuilds no card. A picture warning that comes or goes does.
-  const shown = hosted && it.designs ? { ...it, designs: it.designs.map(({ file, commit, ...rest }) => rest) } : it;
-  return JSON.stringify([shown, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), hosted ? pictureProblem(it) : null]);
+  const d = eff(it) || {};
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, soloOf(it),state.details[it.id], state.moreReply[it.id], state.allMsgs[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), withTriage(it), state.waitOpen[it.id], state.adding[it.id], state.replying[it.id], hourBucket(), ...(hostConfig() ? [designsOf(it).map(drawnAs)] : [])]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -3160,9 +3152,10 @@ function patch(old, nu) {
   const active = document.activeElement, focusId = active && old.contains(active) ? active.id : "";
   const caret = focusId && hostConfig() && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
   const keeps = [];
-  for (const [sel, sync, same] of [[":scope > .dprev"], [":scope > .opts[data-d]", syncOpts, (a, b) => a.dataset.d === b.dataset.d]]) {
+  const same = (a, b) => a.dataset.d === b.dataset.d;
+  for (const [sel, sync] of [[":scope > .dprev"], [":scope > .opts[data-d]", syncOpts]]) {
     const k = old.querySelector(sel), n = nu.querySelector(sel);
-    if (k && n && (!same || same(k, n))) keeps.push([k, n, sync]);
+    if (k && n && same(k, n)) keeps.push([k, n, sync]);
   }
   // A card its own Send folded holds no height: it folds.
   const wasReceipt = !!old.querySelector(":scope > .receipt"), isReceipt = !!nu.querySelector(":scope > .receipt") && !nu.classList.contains("just");
@@ -5216,54 +5209,17 @@ function withNonce(doc) {
     return out.slice(0, i) + ' nonce="' + NONCE + '"' + kept + rest.slice(to);
   }, doc);
 }
-// Each mockup read, by design key, file and commit. MOCK_NOTE is what a frame says in place of a mockup not held; MOCK_AT is what each key now draws.
-const MOCKS = new Map(), MOCK_NOTE = {}, MOCK_AT = {};
-const MOCK_READS = 4, MOCK_READING = "Reading this design", MOCK_MISSING = "This design is missing from the page.";
+/* The hosted page's mockups go into DESIGN_HTML under designKey. MOCKS holds each one asked for and not held: `read` is its read in flight, or null
+   once it failed, and `first` says it is the first try. */
+const MOCKS = new Map(), MOCK_READS = 4, FIRST_TRY_MS = 5000, MOCK_MISSING = "This design is missing from the page.";
 let mockBusy = 0;
-// One entry per design key: the Worker answers with the item's first design of a slug.
-const openMocks = () => state.items.flatMap((it) => {
-  const seen = new Set();
-  return designsOf(it).filter((d) => typeof d.file === "string" && typeof d.commit === "string" && !seen.has(d.slug) && seen.add(d.slug))
-    .map((d) => { const at = designKey(it, d.slug); return { it, d, at, key: at + " " + d.file + "@" + d.commit }; });
-});
+const mockQueue = [];
+// What a frame says in place of a mockup not held.
+const noteOf = (key) => (MOCKS.has(key) ? "This design was not read" : MOCK_MISSING);
 const noteDoc = (text) => "<p style='font:15px system-ui;padding:20px'>" + text + "</p>";
 /* On the hosted page a "#" link in a srcdoc frame resolves against the hosting page and would load it into the frame. It sets the frame's own
    hash instead, unless the mockup's own handler keeps the click. */
 const LINK_SCRIPT = '<script>addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href^=\'#\'],area[href^=\'#\']");if(!a)return;var own=e.defaultPrevented;e.preventDefault();e.preventDefault=function(){own=true};setTimeout(function(){if(!own)location.hash=a.getAttribute("href").slice(1)},0)},true)<\/script>';
-// What a card frame or a viewer frame holds.
-const frameDoc = (key, state, focus) => MOCK_NOTE[key] ? noteDoc(MOCK_NOTE[key])
-  : withNonce(withState(DESIGN_HTML[key] || noteDoc(MOCK_MISSING), state) + LIGHT_SCRIPT + fitScript(focus) + (hostConfig() ? LINK_SCRIPT : ""));
-// The element at the same place under `root` as `el` has under `from`, for a line whose card was rebuilt.
-function samePlace(el, from, root) {
-  const path = [];
-  for (let e = el; e && e !== from; e = e.parentElement) path.unshift([...e.parentElement.children].indexOf(e));
-  return path.reduce((e, i) => e && e.children[i], root);
-}
-// The line being read: the focused element when it is in view, else the topmost line of text in the list under the header.
-function readLine() {
-  const band = document.querySelector(".hdr").getBoundingClientRect().bottom, list = $("list"), on = document.activeElement;
-  if (on && list.contains(on)) { const r = on.getBoundingClientRect(); if (r.bottom > band && r.top < innerHeight) return on; }
-  const texts = document.createTreeWalker(list, NodeFilter.SHOW_TEXT), range = document.createRange();
-  let line = null, top = innerHeight;
-  for (let n; (n = texts.nextNode()); ) {
-    if (!n.data.trim() || !(n.parentElement.offsetWidth > 1)) continue; // a 1px box holds words for a screen reader only
-    range.selectNodeContents(n);
-    for (const r of range.getClientRects()) if (r.height > 1 && r.top >= band - 0.5 && r.top < top) { line = n.parentElement; top = r.top; }
-  }
-  return line;
-}
-// Keeps the line being read where it is over a redraw that changes heights above it.
-function keepStill(redraw) {
-  const mark = readLine(), card = mark && mark.closest("article.card"), was = mark ? mark.getBoundingClientRect().top : 0;
-  const pics = [...$("list").querySelectorAll(".dfitwrap")].map((w) => [w, w.offsetHeight]);
-  redraw();
-  const now = mark && (mark.isConnected ? mark : (mark.id && $(mark.id)) || (card && $(card.id) && samePlace(mark, card, $(card.id))));
-  const by = now ? now.getBoundingClientRect().top - was : 0;
-  if (Math.abs(by) <= 0.5) return;
-  window.scrollBy({ top: by, behavior: "instant" }); dY += by; // dY: where closing the viewer scrolls back to
-  // A shrink above the line cannot be scrolled away at scroll 0: the pictures that shrank then keep the height they had.
-  if (now.getBoundingClientRect().top - was < -0.5) pics.forEach(([w, high]) => { if (w.offsetHeight < high) w.style.minHeight = high + "px"; });
-}
 /* The full-size windows still to fill: each GET /frame window this page opened, with the design it shows. A window is sent only the mockup's
    HTML with its state, or the words that stand in for it, and is forgotten once it has the mockup. */
 let FULL = [];
@@ -5271,9 +5227,9 @@ function fillFull() {
   FULL = FULL.filter((x) => {
     if (x.win.closed) return false;
     if (!x.ready) return true;
-    const note = MOCK_NOTE[x.key], html = DESIGN_HTML[x.key];
-    x.win.postMessage(!note && html != null ? { wframe: "mockup", html: withState(html, x.state) } : { wframe: "note", note: note || MOCK_MISSING }, "*");
-    return !!note;
+    const html = DESIGN_HTML[x.key];
+    x.win.postMessage(html != null ? { wframe: "mockup", html: withState(html, x.state) } : { wframe: "note", note: noteOf(x.key) }, location.origin);
+    return html == null;
   });
 }
 window.addEventListener("message", (e) => {
@@ -5281,60 +5237,39 @@ window.addEventListener("message", (e) => {
   const x = FULL.find((f) => f.win === e.source);
   if (x) { x.ready = true; fillFull(); }
 });
-// Puts what is held where the page reads it, and redraws if that changed. A live frame takes its new text in place, so no card is moved.
-function drawMocks() {
-  const changed = new Set();
-  openMocks().forEach(({ it, at, key }) => {
-    const m = MOCKS.get(key);
-    if (!m) return;
-    const now = key + " " + m.status;
-    if (MOCK_AT[at] === now) return;
-    MOCK_AT[at] = now; changed.add(it);
-    delete SAMPLES[at];
-    if (m.status === "held") DESIGN_HTML[at] = m.html; else delete DESIGN_HTML[at];
-    MOCK_NOTE[at] = m.status === "held" || m.status === "missing" ? "" : m.status === "failed" ? "This design was not read" : MOCK_READING;
-  });
-  if (!changed.size) return;
-  keepStill(() => {
-    render();
-    changed.forEach(markSample);
-    [document, ...Object.values(cards).map((c) => c.el)].forEach((root) => root.querySelectorAll("iframe.dframe").forEach((f) => f.fill()));
-    FITS.forEach((x) => x.fit());
-  });
-  fillFull();
-}
-async function readMock(m) {
-  m.status = "reading"; mockBusy++;
-  m.began = performance.now(); m.stop = new AbortController();
-  let status = "failed";
+// One read, four at a time. Anything but a 200 in time is a failed read.
+async function readMock(m, item, d, key) {
+  if (mockBusy < MOCK_READS) mockBusy++; else await new Promise((go) => mockQueue.push(go));
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), m.first ? FIRST_TRY_MS : HOST_POLL_MS);
+  let html = null;
   try {
-    const q = new URLSearchParams({ addr: hostConfig().addr, item: m.item, design: m.design, commit: m.commit });
-    const res = await fetch("/design?" + q, { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store", signal: m.stop.signal });
+    const q = new URLSearchParams({ addr: hostConfig().addr, item, design: d.slug, commit: d.commit });
+    const res = await fetch("/design?" + q, { headers: { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") }, cache: "no-store", signal: stop.signal });
     const text = await res.text(); // read on every status: an unread body leaves the request open
-    // `moved`: the Worker's view names another commit, so this one is read again.
-    if (res.status === 200) { m.html = text; status = "held"; } else if (res.status === 404 && !JSON.parse(text).moved) status = "missing";
+    if (res.status === 200) html = text;
   } catch (e) {}
-  m.status = status; mockBusy--;
-  drawMocks(); nextMocks();
+  clearTimeout(timer);
+  const next = mockQueue.shift(); if (next) next(); else mockBusy--;
+  if (html === null) { m.read = null; return; }
+  DESIGN_HTML[key] = html; MOCKS.delete(key);
+  if (state.loaded) { render(); fillFull(); }
 }
-function nextMocks() {
-  for (const m of MOCKS.values()) if (mockBusy < MOCK_READS && m.status === "queued") readMock(m);
-}
-// Runs after each good /state read: it queues each mockup not held at this commit, and each one that failed. A read still open one whole
-// poll after it began is given up, so it frees its place; it is then a failed read.
-function readMocks() {
-  const open = openMocks(), keys = new Set(open.map((o) => o.key));
-  MOCKS.forEach((m, key) => {
-    if (m.status === "reading" && performance.now() - m.began >= HOST_POLL_MS) m.stop.abort();
-    else if (!keys.has(key) && (m.status === "queued" || m.status === "failed")) MOCKS.delete(key);
-  });
-  open.forEach(({ it, d, key }) => {
-    const m = MOCKS.get(key);
-    if (!m) MOCKS.set(key, { item: it.id, design: d.slug, commit: d.commit, status: "queued", html: "" });
-    else if (m.status === "failed") m.status = "queued";
-  });
-  nextMocks();
-  drawMocks();
+// Reads each mockup the items name that is not held, and shares a read in flight. Resolves once the first tries have ended: a retry is not waited for.
+function holdDesigns(items) {
+  const wait = [];
+  for (const it of items) {
+    const seen = new Set(); // GET /design answers with the item's first design of a slug
+    for (const d of Array.isArray(it.designs) ? it.designs : []) {
+      if (!d || seen.has(d.slug)) continue;
+      seen.add(d.slug);
+      const key = designKey(d);
+      if (!key || DESIGN_HTML[key] != null) continue;
+      const was = MOCKS.get(key), m = was && was.read ? was : { first: !was };
+      if (m !== was) { MOCKS.set(key, m); m.read = readMock(m, it.id, d, key); }
+      if (m.first) wait.push(m.read);
+    }
+  }
+  return Promise.all(wait);
 }
 // A mockup is drawn FIT_W wide, as a phone is, and scaled to the width it has. It reports its own height, so none of it is cut.
 const MIN_PIC = 120; // a capped picture is never narrower than this, however tall the mockup
@@ -5362,9 +5297,11 @@ const fitScript = (focus) => '<script>(function(){var F=' + JSON.stringify(focus
 // `head` (the viewer's) runs before each fit, and the same observer watches the viewer title, so a caption shown or hidden is fitted around.
 function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state, maxH, device) {
   const DW = drawn > 0 ? drawn : FIT_W, key = slug + "|" + (focus || "") + (state ? "|" + state : "");
+  // `last` is the key without its commit, so a new drawing starts at the size of the one before. A note in place of a hosted mockup takes no size.
+  const last = key.replace(/@[0-9a-f]{40}\|/, "|"), note = !!hostConfig() && DESIGN_HTML[slug] == null;
   const f = h("iframe", { class: "dframe dfit", title, sandbox: "allow-scripts" });
-  f.fill = () => { const doc = frameDoc(slug, state, focus); if (f.srcdoc !== doc) f.srcdoc = doc; };
-  f.fill();
+  f.srcdoc = note ? noteDoc(noteOf(slug))
+    : withNonce(withState(DESIGN_HTML[slug] || noteDoc(MOCK_MISSING), state) + LIGHT_SCRIPT + fitScript(focus) + (hostConfig() ? LINK_SCRIPT : ""));
   f.style.width = DW + "px";
   // A capped picture draws in a sizer, so a taller one scrolls inside its box. Its wrap is no tab stop of its own; the button round it is.
   const sizer = maxH ? h("div", { class: "dsizer" }, f) : null;
@@ -5374,9 +5311,8 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
   let po;
   const fit = () => {
     if (head) head();
-    // A note stands in for a mockup not held: no size or part of the mockup applies to it.
-    const note = !!MOCK_NOTE[slug], c = note ? null : FIT[key], sz = note ? null : size, ww = maxH ? (wrap.parentElement ? Math.max(wrap.parentElement.clientWidth - 2, 1) : Infinity) : wrap.clientWidth || DW; // a capped picture sizes to its card; before it is placed, to its own cap
-    let box = focus && !note ? (c && c.f) || (sz ? { x: 0, y: 0, w: sz.w, h: sz.h } : null) : null;
+    const c = note ? null : FIT[key] || FIT[last], sz = note ? null : size, ww = maxH ? (wrap.parentElement ? Math.max(wrap.parentElement.clientWidth - 2, 1) : Infinity) : wrap.clientWidth || DW; // a capped picture sizes to its card; before it is placed, to its own cap
+    let box = focus ? (c && c.f) || (sz ? { x: 0, y: 0, w: sz.w, h: sz.h } : null) : null;
     // A two-screen shot on a phone card shows its part only when the part fits one half. Else the card says to open it, and draws the whole shot.
     const crosses = !window.__noSlide && !!c && onPhone() && twoScreen(device) && crossesFold(box, DW);
     const folded = !!maxH && crosses;
@@ -5426,7 +5362,7 @@ function fitFrame(slug, title, inert, focus, maxScale, size, drawn, head, state,
     if (scroll || slide) picEdges(wrap);
   };
   wrap.fitKey = key;
-  FITS.push({ f, key, fit });
+  FITS.push({ f, key, last, fit });
   if (window.ResizeObserver) { const ro = new ResizeObserver(fit); ro.observe(wrap); if (head) ro.observe($("dTitle")); }
   fit(); return wrap;
 }
@@ -5461,9 +5397,8 @@ window.addEventListener("message", (e) => {
   const d = e.data; if (!d || d.dfit !== 1 || typeof d.h !== "number") return;
   FITS = FITS.filter((x) => x.f.isConnected);
   const m = FITS.find((x) => x.f.contentWindow === e.source); if (!m) return;
-  FIT[m.key] = { h: Math.max(40, Math.min(d.h, 20000)), f: d.f && typeof d.f.w === "number" ? d.f : null }; saveFit();
-  const refit = () => FITS.filter((x) => x.key === m.key).forEach((x) => x.fit());
-  if (hostConfig()) keepStill(refit); else refit();
+  FIT[m.key] = FIT[m.last] = { h: Math.max(40, Math.min(d.h, 20000)), f: d.f && typeof d.f.w === "number" ? d.f : null }; saveFit();
+  FITS.filter((x) => x.key === m.key).forEach((x) => x.fit());
 });
 // The sheet's frames are built once and only shown or hidden, so paging never reloads a mockup and closing leaves the list where it was.
 let dList = [], dAt = 0, dFrom = null, dY = 0;
@@ -5475,7 +5410,7 @@ const openStateLabel = (d) => "Open the " + stateWords(stateOf(d)) + " state of 
 let dWhole = false, dWipe = false, wipeAt = 0.5;
 const wideView = window.matchMedia("(min-width: 961px)");
 const stageHead = () => { capFit(); requestAnimationFrame(wipeSize); };
-function stageFrame(d) { const key = designKey(d.it, d.slug), k = key + "|" + stateOf(d) + "|" + (d.part || "") + "|" + d.label + "|" + (d.device || ""); if (!STAGE[k]) { STAGE[k] = fitFrame(key, designTitle(d), false, d.part || "", 2, null, d.drawn, stageHead, stateOf(d), undefined, d.device); $("dStage").append(STAGE[k]); } return STAGE[k]; }
+function stageFrame(d) { const k = drawnAs(d) + "|" + stateOf(d) + "|" + (d.part || "") + "|" + d.label + "|" + (d.device || ""); if (!STAGE[k]) { STAGE[k] = fitFrame(designKey(d), designTitle(d), false, d.part || "", 2, null, d.drawn, stageHead, stateOf(d), undefined, d.device); $("dStage").append(STAGE[k]); } return STAGE[k]; }
 // The design a wipe compares with: the next option's, at the same width where it has one. Only the viewer of one item knows its options.
 function wipeOther(d) {
   const keys = [...new Set(dList.map((x) => x.optKey).filter(Boolean))];
@@ -5549,7 +5484,7 @@ function openViewer(it, o) {
 $("dFull").onclick = () => {
   const d = dList[dAt]; if (!d) return;
   // The hosted page's full size is the Worker's GET /frame, in a sandbox of its own. It asks this page for the mockup.
-  if (hostConfig()) { const win = window.open("/frame", "_blank"); if (win) FULL.push({ win, key: designKey(d.it, d.slug), state: stateOf(d), ready: false }); return; }
+  if (hostConfig()) { const win = window.open("/frame", "_blank"); if (win) FULL.push({ win, key: designKey(d), state: stateOf(d), ready: false }); return; }
   try { window.open(URL.createObjectURL(new Blob([DESIGN_HTML[d.slug] || ""], { type: "text/html" })) + (stateOf(d) ? "#" + stateHash(stateOf(d)) : ""), "_blank", "noopener"); } catch (e) {}
 };
 // A card keeps its click closures while its content is unchanged, but the items are rebuilt as new objects, so match by id, never by object.
@@ -5721,7 +5656,7 @@ function settled(view, { kind, re, body, was }) {
   if (body.act === "unwithdraw") return notNewer(body.prior, stored) || notNewer(body.prior, item && item.lastAnswer);
   return newestTime(stored) !== null && newestTime(stored) > mailTime(body.of);
 }
-function hostDb(addr, goodRead) {
+function hostDb(addr) {
   // One read's snapshots go out in this order, whatever order the page subscribed in: the meta before the answers (keepRouted reads the answers
   // held before this read), the receipts and the items before the answers.
   const ORDER = ["meta", "groups", "receipts", "items", "answers", "asks"];
@@ -5741,6 +5676,8 @@ function hostDb(addr, goodRead) {
   const done = []; // each answer write of this visit, which an Undo takes back
   const askMails = new Map();
   const held = (c, id) => (docs && Object.hasOwn(docs[c], id) ? docs[c][id] : undefined);
+  // The mockups of the items a view draws.
+  const holdOf = (view) => holdDesigns(openOf(Object.entries(view.items).map(([id, v]) => ({ ...v, id })), view.answers));
   // The view's text has sorted keys and a mail body does not, so two records are compared with their keys sorted.
   const canon = (v) => JSON.stringify(v, (k, x) => (isDoc(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
   const snap = (data) => ({ exists: data !== undefined, data: () => (data === undefined ? undefined : structuredClone(data)) });
@@ -5809,16 +5746,18 @@ function hostDb(addr, goodRead) {
       if (etag) headers["if-none-match"] = etag;
       const res = await fetch("/state?addr=" + encodeURIComponent(addr), { headers, cache: "no-store" });
       const text = await res.text(); // read on every status: an unread body leaves the request open
-      if (res.status === 304) { readEnded(n, true); letGo(); derive(); emitAll(); goodRead(); askGone(known); } // a good read with nothing new: an ask that failed is tried again
+      if (res.status === 304) { readEnded(n, true); letGo(); derive(); emitAll(); holdOf(raw.view); askGone(known); } // a good read with nothing new: an ask that failed is tried again
       else if (res.status !== 200) readEnded(n, false);
       if (res.status !== 200) return;
       tag = res.headers.get("etag");
       got = JSON.parse(text);
     } catch (e) { return readEnded(n, false); }
     const view = got && got.view, mail = got && got.mail;
-    if (n < applied) return;
     if (!isDoc(view) || !["items", "answers", "asks", "groups", "receipts", "meta"].every((k) => isDoc(view[k]))) return readEnded(n, false);
     if (!Array.isArray(mail) || !mail.every((m) => isDoc(m) && typeof m.text === "string")) return readEnded(n, false);
+    // A view is drawn with its pictures: the one on screen stays until they are read.
+    await holdOf(view);
+    if (n < applied) return;
     applied = n;
     readEnded(n, true);
     raw = { view, mail };
@@ -5830,7 +5769,6 @@ function hostDb(addr, goodRead) {
     seenWrites = before;
     emitAll();
     etag = writes === before ? tag : null;
-    goodRead();
     askGone(known); // not awaited: what /state gave is drawn already
   };
   const subscribe = (c, id, next) => {
@@ -5991,7 +5929,7 @@ render(); renderAsks();
 (async () => {
   let db = null;
   const host = hostConfig();
-  try { db = host ? hostDb(host.addr, readMocks) : await window.claude?.use?.("db"); } catch (e) { db = null; }
+  try { db = host ? hostDb(host.addr) : await window.claude?.use?.("db"); } catch (e) { db = null; }
   if (!db) { state.db = false; state.loaded = true; render(); renderAsks(); return; }
   state.db = db; renderAskForm();
   try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
