@@ -29,6 +29,7 @@ module path, which a stub run uses.
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,12 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
 
 CHECK_REL = "lint/check_red_run.py"
+PENDING_REL = ".github/scripts/pending-red-runs.py"  # the script the `checks` run proves a ci-pending line with
+# PENDING_RED_RUNS_UNDER_TEST overrides the script's path, as CHECK_RED_RUN_UNDER_TEST does for the check. A stub run points it at
+# lint/red_run_stub_test.py, so each case fails on its own assert. With no override a missing script is an error, never the stub.
+PENDING_SCRIPT = os.path.abspath(os.environ.get("PENDING_RED_RUNS_UNDER_TEST") or os.path.join(HERE, "..", *PENDING_REL.split("/")))
+PENDING_PLACEHOLDER = {PENDING_REL: "# the CI step's script\n"}  # the check reads only that HEAD's tree holds it
+PENDING_STEP = "Pending red run check"  # the checks.yml step that runs the script
 PRODUCT_REL = "src/widgets.py"
 PRODUCT_TEXT = "def widget():\n    return 1\n"
 TEST_TEXT = "def test_widget():\n    assert widget() == 1\n"
@@ -808,12 +815,19 @@ class CiPendingCase(Fixture):
     UNLISTED_FAIL = "names a file that the long-file table does not list"
     TABLE_REL = ".github/scripts/suite-seconds.json"   # the long-file table the check reads at HEAD
 
-    def pending_commit(self, extra=()):
-        """A test commit of one new path whose Red-run line is `ci-pending`. Returns (sha, path)."""
-        self.base()
+    def pending_commit(self, extra=(), base_files=None, words=""):
+        """A test commit of one new path whose Red-run line is `ci-pending`, then `words` after the path, on a base that holds
+        `base_files`. Returns (sha, path)."""
+        self.base(base_files)
         rel = self.new_test_path()
-        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel, extra=extra)
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel + words, extra=extra)
         return sha, rel
+
+    def assertObservedForCi(self, sha, rc, out):
+        """The pending commit sha is left to the `checks` run: exit 0 and an OBSERVE line that names the commit and the CI step."""
+        self.assertEqual(rc, 0, "a pending line that CI proves still fails the check:\n" + out)
+        self.assertTrue(any("OBSERVE" in line and sha[:7] in line and PENDING_STEP in line for line in out.splitlines()),
+                        "no OBSERVE line names %s and the step %r:\n%s" % (sha[:7], PENDING_STEP, out))
 
     def assertClean(self):
         rc, out = self.lint()
@@ -840,6 +854,11 @@ class CiPendingCase(Fixture):
         self.assertEqual(rc, 1, out)
         self.assertIn(self.PENDING_FAIL, out, "a pending commit with no ci line is not named as pending:\n" + out)
         self.assertIn(sha[:7], out, out)
+        # A repo whose HEAD holds the CI script: the `checks` run proves the line, so no `ci` line is wanted.
+        self.setUp()
+        sha, rel = self.pending_commit(base_files=PENDING_PLACEHOLDER)
+        self.assertTrue(self.has_file("HEAD", PENDING_REL), "scope: HEAD holds the script")
+        self.assertObservedForCi(sha, *self.lint())
 
     def test_ci_line_for_another_commit_does_not_resolve_it(self):
         """A later ci line that cites a commit other than the pending one leaves the pending commit unresolved."""
@@ -949,6 +968,34 @@ class CiPendingCase(Fixture):
         rc, out = self.lint()
         self.assertEqual(rc, 1, out)
         self.assertIn(self.UNLISTED_FAIL, out, "a ci-pending line for an unlisted file is judged as a CI-only run:\n" + out)
+        # With the CI script at HEAD any test file is proven by the `checks` run, with or without a case name after it.
+        for words in ("", " WidgetCase.test_widget", " WidgetCase"):
+            with self.subTest(script="at HEAD", words=words):
+                self.setUp()
+                files = dict(PENDING_PLACEHOLDER, **{self.TABLE_REL: '{"files": {"lint/test_other.py": {"s": 90}}}\n'})
+                sha, _rel = self.pending_commit(base_files=files, words=words)
+                self.assertObservedForCi(sha, *self.lint())
+
+    def test_ci_pending_second_word_that_is_no_case_name_is_flagged(self):
+        """With the CI script at HEAD, the words after the file are case names. A flag, a shell character, a comment opener or a
+        lone quote is none, and the line stays a FAIL."""
+        for words in (" -k", " --fast", " a;b", " $(id)", " `id`", " a|b", " Don't", ' "', " # later", " /* x */", " //x"):
+            with self.subTest(words=words):
+                self.setUp()
+                sha, _rel = self.pending_commit(base_files=PENDING_PLACEHOLDER, words=words)
+                rc, out = self.lint()
+                self.assertEqual(rc, 1, "a ci-pending line with %r after its file passed:\n%s" % (words, out))
+                self.assertTrue(any("FAIL" in line and sha[:7] in line for line in out.splitlines()), out)
+
+    def test_reverted_pending_commit_with_a_new_test_commit_in_its_file_is_not_judged(self):
+        """The way out when CI says `not red`: a plain revert, then a new test commit in the same file. The reverted commit is
+        not judged, though the file at head differs from that commit's parent."""
+        rel = self.new_test_path()
+        self.base({rel: TEST_TEXT})
+        sha = self.commit("add an assert", {rel: TEST_TEXT + "    assert widget() == 1\n"}, red="Red-run: ci-pending: " + rel)
+        self.git("revert", "--no-edit", sha)
+        self.commit("add a red assert", {rel: TEST_TEXT + "    assert widget() == 2\n"}, red=GOOD)
+        self.assertClean()
 
     def test_ci_pending_for_a_listed_file_is_resolved_by_a_ci_line(self):
         """Control for the unlisted case: a table that lists the pending file leaves the route as it was, so a later ci line resolves it."""
@@ -957,6 +1004,238 @@ class CiPendingCase(Fixture):
         sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: ci-pending: " + rel)
         self.ci_line("4321", 3, sha[:7])
         self.assertClean()
+
+
+# The fixture test file of the script cases. It marks each run at MARK, an absolute path outside every checkout, so a case
+# reads whether the script ran it.
+MARKED_SUITE = """import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+import widgets
+
+with open(%r, "a") as handle:
+    handle.write("ran\\n")
+
+
+class WidgetCase(unittest.TestCase):
+    def test_widget(self):
+        self.assertEqual(widgets.widget(), 2)
+
+
+class OtherCase(unittest.TestCase):
+    def test_other(self):
+        self.assertEqual(1, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+MARKED_NODE = """import test from 'node:test';
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+
+test('value', () => assert.strictEqual(readFileSync('src/value.txt', 'utf8').trim(), '2'));
+"""
+ALPHA, BETA, CRASH, OFF_LINUX, NODE_SUITE = ("lint/test_alpha.py", "lint/test_beta.py", "lint/test_crash.py", "lint/test_win.py",
+                                             "lint/test_gamma.mjs")
+FIXTURE_CHECKS = """name: fixture checks
+on: pull_request
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: python3 lint/test_alpha.py
+      - run: python3 lint/test_beta.py
+      - run: python3 lint/test_crash.py
+      - run: node --test lint/test_gamma.mjs
+  windows:
+    runs-on: windows-latest
+    steps:
+      - run: python3 lint/test_win.py
+"""
+SCRIPT_HANG_CAP = 600  # a hang guard, far above one script run of a few one-case suites
+
+
+def widget(value):
+    return "def widget():\n    return %d\n" % value
+
+
+class PendingRedRunsCase(Fixture):
+    """Cases for .github/scripts/pending-red-runs.py (decision red-run-trailer-on-test-commits): the `checks` run takes each
+    `Red-run: ci-pending` commit of base..HEAD, runs its file at that commit, and fails unless an assertion goes red. Exit 0:
+    every run red. Exit 1: any other end. Exit 2: the range is unread."""
+
+    def setUp(self):
+        super().setUp()
+        self.marks = tempfile.mkdtemp(dir=RUN_FOLDER, prefix="marks_")
+        self.addCleanup(tracked_tree.rm_tree, self.marks)
+
+    def start(self, files=None, value=1, listed=()):
+        """The base commit: the tools, the script under test, the fixture's checks.yml, the product at `value` and `files`."""
+        tracked_tree.copy_tracked(self.tree, "bin", ".github/scripts")
+        with open(PENDING_SCRIPT, encoding="utf-8", newline="") as handle:
+            script = handle.read()
+        table = '{"files": {%s}}\n' % ", ".join('"%s": {"s": 90}' % rel for rel in listed)
+        base = {PENDING_REL: script, ".github/workflows/checks.yml": FIXTURE_CHECKS, ".github/scripts/suite-seconds.json": table,
+                PRODUCT_REL: widget(value), "src/value.txt": "%d\n" % value}
+        base.update(files or {})
+        for rel, text in base.items():
+            path = os.path.join(self.tree, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(text)
+        self.git("add", "-A")
+        self.base(base)
+
+    def mark(self, rel):
+        return os.path.join(self.marks, os.path.basename(rel) + ".ran")
+
+    def ran(self, rel):
+        return os.path.exists(self.mark(rel))
+
+    def pend(self, rel, words="", text=None, also=None):
+        """A test commit of `rel` (a marked suite unless `text` is given) with its ci-pending line. Returns the sha."""
+        files = {rel: MARKED_SUITE % self.mark(rel) if text is None else text}
+        files.update(also or {})
+        return self.commit("add tests in " + rel, files, red="Red-run: ci-pending: " + rel + words)
+
+    def product(self, value):
+        return self.commit("change the product", {PRODUCT_REL: widget(value), "src/value.txt": "%d\n" % value})
+
+    def prove(self, base=None):
+        done = subprocess.run([sys.executable, os.path.join(*PENDING_REL.split("/")), "--base", base or self.base_sha],
+                              cwd=self.tree, capture_output=True, text=True, encoding="utf-8", errors="replace", env=GIT_ENV,
+                              stdin=subprocess.DEVNULL, timeout=SCRIPT_HANG_CAP)
+        return done.returncode, done.stdout + done.stderr
+
+    def assertProven(self, rel, sha, rc, out):
+        self.assertEqual(rc, 0, "a test that is red at its commit is not taken as proof:\n" + out)
+        self.assertTrue(any(sha[:7] in line and rel in line and "assert" in line for line in out.splitlines()),
+                        "no line names %s, %s and the class assert:\n%s" % (sha[:7], rel, out))
+
+    def assertRefused(self, sha, rc, out, word):
+        self.assertEqual(rc, 1, "want exit 1:\n" + out)
+        self.assertTrue(any(sha[:7] in line and word in line.lower() for line in out.splitlines()),
+                        "no line names %s and says %r:\n%s" % (sha[:7], word, out))
+
+    def test_red_at_the_test_commit_and_green_at_head_is_proof(self):
+        self.start()
+        sha = self.pend(ALPHA)
+        self.product(2)
+        self.assertProven(ALPHA, sha, *self.prove())
+
+    def test_red_at_the_test_commit_with_no_product_commit_yet_is_proof(self):
+        self.start()
+        sha = self.pend(ALPHA, " WidgetCase.test_widget")
+        self.assertProven(ALPHA, sha, *self.prove())
+
+    def test_red_at_the_test_commit_and_still_red_at_head_is_refused(self):
+        """The control run: a test that fails because of the copy or the runner is red everywhere, so it proves nothing."""
+        self.start()
+        sha = self.pend(ALPHA)
+        self.product(3)
+        rc, out = self.prove()
+        self.assertEqual(rc, 1, "a test that is still red after the product commit passed as proof:\n" + out)
+        self.assertIn(sha[:7], out, out)
+
+    def test_green_at_the_test_commit_is_not_red(self):
+        self.start(value=2)
+        sha = self.pend(ALPHA)
+        self.assertRefused(sha, *self.prove(), "not red")
+
+    def test_a_crash_on_import_is_no_red(self):
+        self.start()
+        sha = self.pend(CRASH, text="import no_such_module_here\n")
+        self.assertRefused(sha, *self.prove(), "crash")
+
+    def test_a_named_class_that_is_green_is_refused_though_another_class_is_red(self):
+        self.start()
+        sha = self.pend(ALPHA, " OtherCase")
+        self.assertRefused(sha, *self.prove(), "not red")
+
+    def test_a_file_the_commit_adds_no_test_line_to_is_refused(self):
+        self.start({BETA: MARKED_SUITE % self.mark(BETA)})
+        sha = self.commit("add tests in " + ALPHA, {ALPHA: MARKED_SUITE % self.mark(ALPHA)}, red="Red-run: ci-pending: " + BETA)
+        rc, out = self.prove()
+        self.assertEqual(rc, 1, "a line that names a file the commit did not change passed:\n" + out)
+        self.assertIn(sha[:7], out, out)
+
+    def test_a_file_that_linux_does_not_run_says_to_run_it_locally(self):
+        self.start()
+        sha = self.pend(OFF_LINUX)
+        self.assertRefused(sha, *self.prove(), "local")
+
+    def test_a_reverted_pending_commit_is_not_run(self):
+        self.start()
+        gone = self.pend(BETA)
+        self.git("revert", "--no-edit", gone)
+        live = self.pend(ALPHA)
+        rc, out = self.prove()
+        self.assertTrue(self.ran(ALPHA), "scope: the live pending commit was not run:\n" + out)
+        self.assertFalse(self.ran(BETA), "a reverted pending commit was run:\n" + out)
+        self.assertProven(ALPHA, live, rc, out)
+
+    def test_a_reverted_pending_commit_stays_skipped_past_a_new_test_commit_in_its_file(self):
+        self.start({BETA: "# old\n"}, value=2)
+        gone = self.pend(BETA)
+        self.git("revert", "--no-edit", gone)
+        self.commit("add a red test", {BETA: "# old\n# new\n"}, red=GOOD)
+        self.product(1)
+        live = self.pend(ALPHA)
+        rc, out = self.prove()
+        self.assertTrue(self.ran(ALPHA), "scope: the live pending commit was not run:\n" + out)
+        self.assertFalse(self.ran(BETA), "a reverted pending commit was run:\n" + out)
+        self.assertProven(ALPHA, live, rc, out)
+
+    def test_a_listed_file_that_a_ci_line_resolves_is_not_run(self):
+        """The two-commit route stays for a file Linux cannot run: a resolved line is not run again."""
+        self.start(listed=(BETA, OFF_LINUX))
+        for rel in (BETA, OFF_LINUX):
+            self.ci_line("4321", 3, self.pend(rel)[:7])
+        live = self.pend(ALPHA)
+        rc, out = self.prove()
+        self.assertTrue(self.ran(ALPHA), "scope: the live pending commit was not run:\n" + out)
+        self.assertFalse(self.ran(BETA) or self.ran(OFF_LINUX), "a resolved listed file was run:\n" + out)
+        self.assertProven(ALPHA, live, rc, out)
+
+    def test_an_unlisted_file_with_a_hand_written_ci_line_is_still_run(self):
+        self.start(value=2)
+        sha = self.pend(ALPHA)
+        self.ci_line("4321", 3, sha[:7])
+        rc, out = self.prove()
+        self.assertTrue(self.ran(ALPHA), "a typed ci line cleared an unlisted file:\n" + out)
+        self.assertRefused(sha, rc, out, "not red")
+
+    def test_each_pending_commit_is_reported_though_the_first_is_bad(self):
+        self.start()
+        bad = self.pend(ALPHA, " OtherCase")
+        good = self.pend(BETA)
+        rc, out = self.prove()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(bad[:7], out, "the bad pending commit is not reported:\n" + out)
+        self.assertIn(good[:7], out, "the pending commit after the bad one is not reported:\n" + out)
+
+    def test_control_no_pending_commit_starts_no_test(self):
+        self.start()
+        self.commit("add tests", {ALPHA: MARKED_SUITE % self.mark(ALPHA)}, red=GOOD)
+        rc, out = self.prove()
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(self.ran(ALPHA), "a commit with no pending line was run:\n" + out)
+
+    def test_an_unreadable_range_exits_2(self):
+        self.start()
+        self.pend(ALPHA)
+        rc, out = self.prove(base="0" * 40)
+        self.assertEqual(rc, 2, "an unread range is not reported as unknown:\n" + out)
+
+    def test_a_node_test_file_red_on_an_assertion_is_proof(self):
+        self.assertTrue(shutil.which("node"), "node is not on PATH")
+        self.start()
+        sha = self.pend(NODE_SUITE, text=MARKED_NODE)
+        self.product(2)
+        self.assertProven(NODE_SUITE, sha, *self.prove())
 
 
 class CaseFixCase(Fixture):
@@ -1861,6 +2140,14 @@ class ChangedCheckCase(Fixture):
                 self.assertTrue(self.has_file(check, GIZMO_SUITE), "scope: the check commit's tree holds the suite")
                 self.assertIn(pending_red, self.git("show", "-s", "--format=%B", pending), "scope: the pending line is in the pending commit")
                 self.assertNamesSuite("\n".join(self.changed_fails()), check, "add check_gizmo", GIZMO_SUITE)
+
+    def test_pending_suite_line_counts_when_the_ci_script_is_at_head(self):
+        """With the CI script at HEAD the `checks` run proves a pending line, so the changed-check read counts it with no `ci` line.
+        The control is the first row of the case above, the same range with no script."""
+        check, _pending = self.pending_chain(PENDING_GIZMO, {GIZMO_SUITE: TEST_TEXT}, base_files=PENDING_PLACEHOLDER, ci_failed=None)
+        self.assertTrue(self.has_file(check, PENDING_REL), "scope: the check commit's tree holds the script")
+        fails = self.changed_fails()
+        self.assertEqual(self.fail_lines("\n".join(fails), check), [], "a pending line that CI proves does not count:\n" + "\n".join(fails))
 
 
 class CaseNewCaptureCase(unittest.TestCase):
