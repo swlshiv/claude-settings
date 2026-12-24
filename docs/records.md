@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit dfbce37e46be79d2ef3436fad4e7163a4e0dca40
+Built from commit 383f3f3f4766bb85aeb0b0789518d82c75ec1b06
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
