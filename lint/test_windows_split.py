@@ -1476,11 +1476,13 @@ def hardening_problems(text):
     if n != 1 or merge_homes != ["checks-windows-merge"]:
         problems.append(f"MERGE_TESTS appears {n} times in checks.yml, in {merge_homes}, want 1 in checks-windows-merge (the slice's env)")
     # A shard value outside a full step's own env (job, workflow or $GITHUB_ENV) would cut that suite's cases in every run.
+    # The Debt retire step is a home for the whole suite alone (WHOLE_SUITE_SHARD), which cuts no case.
     # The Linux shard steps (each LINUX_SHARDED command) and the Windows sharded family steps are homes too: each sets its own MERGE_SHARD in its env.
     for var in (*SHARD_VAR.values(), "REPORT_GUARD_SHARD"):
         homes = sum(1 for j in all_jobs(text).values() for st in j["steps"]
                     if isinstance(st.get("env"), dict) and var in st["env"]
-                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS))
+                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS
+                         or (var, st["env"][var]) == WHOLE_SUITE_SHARD and st.get("name") == DEBT_STEP_NAME))
         # The whole name only: REPORT_GUARD_SHARD holds GUARD_SHARD. A comment that names the var is no home.
         mentions = sum(len(re.findall(rf"(?<!\w){var}(?!\w)", strip_comment(line))) for line in text.splitlines())
         if mentions != homes:
@@ -5217,6 +5219,7 @@ EVENT_NAMES = ("pull_request", "push", "schedule")
 # The env name the Debt retire check step sets and lint/check_debt_retire.py reads. test_check_debt_retire.py repeats the literal,
 # since its red copy cannot import this file's names.
 DEBT_PROOF_VAR = "DEBT_RETIRE_SHARD_PROVEN"
+WHOLE_SUITE_SHARD = ("GUARD_SHARD", "1/1")  # the Debt retire step's env: every case, split over one process per CPU
 GUARD_PATH = "hooks/test_guard.py"  # the suite the guard shards run (LINUX_GUARD)
 RETIRE_RUN = re.compile(r"(?:^|\s)lint/check_debt_retire\.py(?:\s|$)", re.M)
 TREE_STEP = "debt_proof_tree"  # the step id whose `equal` output says the shards' tree proves the PR head: one tree, or a queue group that holds the head
@@ -5571,9 +5574,13 @@ class ChecksShardCases(unittest.TestCase):
     def test_g6c_the_debt_step_names_the_whole_suite_as_a_shard_and_sets_no_process_count(self):
         """With no shard proof the step runs the whole guard suite. Named as shard 1/1, it takes one process per CPU; unnamed, it took 102
         minutes in one. Every Retire suite inherits the step's env, and hooks/test_guard.py refuses GUARD_JOBS beside MUTATE_ONLY."""
-        body = run_body(self.debt_step())
-        self.assertRegex(body, r"(?m)^\s*export GUARD_SHARD=1/1\b", "the Debt retire step names no shard, so the guard suite runs in one process")
-        self.assertNotRegex(body, r"\bGUARD_JOBS=", "GUARD_JOBS reaches a Retire suite that starts the guard suite with MUTATE_ONLY, and turns it red")
+        step = self.debt_step()
+        var, whole = WHOLE_SUITE_SHARD
+        self.assertEqual(step_env(step).get(var), whole, "the Debt retire step names no whole-suite shard, so the guard suite runs in one process")
+        self.assertNotIn("GUARD_JOBS", step, "GUARD_JOBS reaches a Retire suite that starts the guard suite with MUTATE_ONLY, and turns it red")
+        cut = self.text.replace("%s: %s\n" % (var, whole), "%s: 1/2\n" % var, 1)
+        self.assertNotEqual(cut, self.text, "the fixture: the step's shard line is not found")
+        self.assertTrue([p for p in hardening_problems(cut) if "GUARD_SHARD appears" in p], "a Debt retire step that runs half the suite is not flagged")
 
     def test_g7_the_proof_names_every_linux_guard_shard_and_one_it_omits_is_refused(self):
         raw = self.proof_raw()

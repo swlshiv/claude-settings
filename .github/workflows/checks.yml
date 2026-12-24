@@ -1835,6 +1835,8 @@ jobs:
           QUEUED_HEAD: ${{ steps.queued_pr.outputs.head }}
           QUEUED_EVENT: ${{ steps.queued_pr.outputs.event }}
           GH_TOKEN: ${{ github.token }}
+          # With no shard proof the guard suite runs here. Named as a shard, it takes one process per CPU; a suite that narrows it keeps one.
+          GUARD_SHARD: 1/1
           # The guard suite's path when all four guard shards succeeded, the scope flag says they ran (a shard whose steps all skip reads success), and every shard's tested tree equals the debt step's tree; else empty, and the check runs it.
           DEBT_RETIRE_SHARD_PROVEN: ${{ needs.checks-guard.result == 'success' && needs.checks-guard-2.result == 'success' && needs.checks-guard-3.result == 'success' && needs.checks-guard-4.result == 'success' && needs.scope.outputs.checks_guard == 'true' && steps.debt_proof_tree.outputs.equal == 'true' && steps.debt_proof_tree.outputs.tree != '' && needs.checks-guard.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-2.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-3.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-4.outputs.tree == steps.debt_proof_tree.outputs.tree && 'hooks/test_guard.py' || '' }}
         # Main's copy of the classifier and what it imports or runs (lint/, hooks/, and bin/verdict, which holds the hang stop for each Retire suite) runs, so a PR cannot rewrite the check that judges its own close.
@@ -1844,7 +1846,6 @@ jobs:
           HEAD_SHA="${HEAD_SHA:-${QUEUED_HEAD-}}"
           [ -z "${QUEUED_EVENT-}" ] || export GITHUB_EVENT_PATH="$QUEUED_EVENT"  # the check reads the PR body from this file
           [ -z "$GITHUB_REPOSITORY" ] || export GH_REPO="$GITHUB_REPOSITORY"  # gh finds the repository from the checkout, and the CLI runs from a scratch folder
-          export GUARD_SHARD=1/1  # with no shard proof the guard suite runs here: named as a shard, it takes one process per CPU, and a suite that narrows it keeps one
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
           git archive "origin/$BASE_REF" $(git ls-tree --name-only "origin/$BASE_REF" lint hooks bin) | tar -x -C "$scratch"
