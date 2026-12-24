@@ -1723,6 +1723,15 @@ def hang_line(path="/_actions/swlshiv/claude-settings/stable/bin/hang-shell", va
 HANG_DEFAULTS = "defaults:\n  run:\n    shell: %s\n" % hang_line()
 # A job step that makes GitHub download claude-settings, so the hang-shell path is there. A light action on every run.
 HANG_DOWNLOAD = "      - uses: swlshiv/claude-settings/actions/push-skip@stable\n"
+SNIPPETS = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene", "snippets.md")
+
+
+def snippet_blocks(heading):
+    """The yaml blocks of skills/ci-hygiene/snippets.md from the `heading` line to the next heading of level 2."""
+    with open(SNIPPETS, encoding="utf-8") as handle:
+        text = handle.read()
+    section = re.split(r"^## ", text.split("\n%s\n" % heading, 1)[1], maxsplit=1, flags=re.M)[0]
+    return re.findall(r"^```yaml\n(.*?)^```$", section, re.M | re.S)
 
 
 class ChildCiSteps:
@@ -1943,7 +1952,8 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
             self.assertIn("`run:` step", lines["draft-skip"], "the lint action, not the install, was read as unknown")
         matrix = "    strategy:\n      matrix:\n        os: [macos-latest]\n"
         for runner, body in (("macOS-latest", ""), ("[self-hosted, macOS, ARM64]", ""), ("\n      - macos-latest", ""),
-                             ("\n      labels: macos-latest", ""), ("${{ matrix.os }}", matrix), ("${{ vars.RUNNER }}", "")):
+                             ("\n      labels: macos-latest", ""), ("${{ matrix.os }}", matrix), ("${{ vars.RUNNER }}", ""),
+                             ("self-hosted\n      macos", ""), ("*mac", "")):
             with self.subTest(case="lint actions on a runner not shown to be off macOS", runner=runner):
                 text = self.job(self.green(), "static", body, run=None, runner=runner, more=self.uses(
                     "actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1]))
@@ -2373,6 +2383,63 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
             with self.subTest(case=case):
                 self.hang(self.extra(text), "pass")
 
+    ACTION = ".github/actions/x/action.yml"
+
+    def local_action(self, action, uses):
+        """The green child, a job that runs the local action `uses`, and `action` as that action's file (None: no file)."""
+        repo = self.extra(self.wf(self.one(HANG_DOWNLOAD + "      - uses: %s\n" % uses)))
+        return repo if action is None else repo.write(self.ACTION, action)
+
+    @staticmethod
+    def composite(shell):
+        return "name: x\nruns:\n  using: composite\n  steps:\n    - run: echo x\n      shell: %s\n" % shell
+
+    def test_a_local_composite_action_runs_its_steps_under_hang_shell(self):
+        path, node = "./.github/actions/x", "name: x\nruns:\n  using: node20\n  main: index.js\n"
+        for case, want, action, uses in (
+                ("a composite step with shell bash", "gap", self.composite("bash"), path),
+                ("a composite step with the hang line", "pass", self.composite(hang_line(shell="bash")), path),
+                ("a local node action", "pass", node, path),
+                ("no action file", "unknown", None, path),
+                ("a flow-style action file", "unknown",
+                 "name: x\nruns: {using: composite, steps: [{run: echo x, shell: bash}]}\n", path),
+                ("a path with an expression", "unknown", self.composite(hang_line(shell="bash")),
+                 "./.github/actions/${{ vars.ACTION }}")):
+            with self.subTest(case=case):
+                self.hang(self.local_action(action, uses), want)
+
+    def published(self):
+        """(the `defaults:` block, the download step) as section "Hang stop in a child repo" of the skill publishes them."""
+        blocks = snippet_blocks("## Hang stop in a child repo")
+        self.assertEqual(len(blocks), 2, "the section no longer holds the line and the download step")
+        return blocks
+
+    def test_the_published_hang_stop_text_passes(self):
+        defaults, download = self.published()
+        value = defaults.split("shell: ", 1)[1].rstrip("\n")
+        double = '"%s"' % value.replace("\\", "\\\\").replace('"', '\\"')
+        for case, shell in (("as published", value), ("in YAML single quotes", "'%s'" % value.replace("'", "''")),
+                            ("in YAML double quotes", double)):
+            with self.subTest(case=case):
+                top = self.swap(defaults, value, shell)
+                self.hang(self.extra(self.wf(self.one(download + self.RUN), top=top)), "pass")
+
+    def test_the_published_child_templates_pass_under_the_published_line(self):
+        defaults = self.published()[0]
+        for case, heading, mark in (
+                ("3a", "## 3a. Run a slow check only on its inputs", "\n  slow-check:\n"),
+                ("5a shards", "## 5a. Skip every job on a draft", "- run: npm ci\n"),
+                ("queue-deferred", "## 5a. Skip every job on a draft", "\n  queue-deferred:\n")):
+            with self.subTest(case=case):
+                found = [block for block in snippet_blocks(heading) if mark in block]
+                self.assertEqual(len(found), 1, "no single template holds %r" % mark)
+                text = found[0]
+                if not re.search(r"^defaults:", text, re.M):
+                    text = self.swap(text, "jobs:\n", defaults + "jobs:\n")
+                out = self.extra(text).run("ci")[1]
+                lines = [line for line in out.splitlines() if line.startswith("  hang-stop: ")]
+                self.assertEqual([line.split(" - ")[0] for line in lines], ["  hang-stop: pass"], out)
+
     def test_a_time_cap_is_a_gap_at_its_line(self):
         uses = "      - uses: actions/checkout@v4\n"
         cont = "      - run: |\n          echo a \\\n            b \\\n            c\n"
@@ -2397,6 +2464,9 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
                 ("an action input", "      - uses: a/b@v1\n        with:\n          timeout-minutes: 5\n")):
             with self.subTest(case=case):
                 self.hang(self.extra(self.wf(self.one(HANG_DOWNLOAD + step + self.RUN))), "pass")
+        with self.subTest(case="a matrix key"):
+            matrix = "    strategy:\n      matrix:\n        timeout-minutes: [5]\n"
+            self.hang(self.extra(self.wf(self.one(more=matrix))), "pass")
 
     def test_a_run_step_outside_hang_shell_is_a_gap(self):
         mention = 'python3 -I -c "print(\'/_actions/swlshiv/claude-settings/stable/bin/hang-shell\')" {0}'
@@ -2410,6 +2480,7 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
                 ("a step shell line at the child's own path", self.wf(self.one(
                     step % hang_line("/bin/hang-shell", var="GITHUB_WORKSPACE", shell="bash")))),
                 ("a step shell line that wraps nothing", self.wf(self.one(step % "bash -e {0}"))),
+                ("a quoted shell key", self.wf(self.one(HANG_DOWNLOAD + '      - "shell": bash\n        run: echo x\n'))),
                 ("a default that only names the wrapper", self.wf(self.one(), top="defaults:\n  run:\n    shell: %s\n" % mention)),
                 ("the default only in a comment",
                  self.wf(self.one(), top="".join("# %s\n" % line for line in HANG_DEFAULTS.splitlines()))),
