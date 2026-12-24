@@ -449,6 +449,10 @@ HS_FREE = lt_lease_clone("stand-free", lease=HAT_STANDING)
 HS_MISSING = lt_lease_clone("stand-missing", missing=True, lease=HAT_STANDING)
 HS_OTHER_REPO = lt_lease_clone("stand-held-in-x", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo="x")  # the lease sits in repo o/x
 SL_STAND_CS = lt_lease_clone("sl-stand-cs", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo=SL_REPO, owner=SL_OWNER)  # a standing session, no step lease
+SL_STAND_LANE_CS = lt_lease_clone("sl-stand-lane-cs", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo=SL_REPO, owner=SL_OWNER,
+                                  branch=SL_LANE_BRANCH)                                                        # that session's hat, on lane/<step>
+SL_STAND_STEP_CS = lt_lease_clone("sl-stand-step-cs", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo=SL_REPO, owner=SL_OWNER,
+                                  branch=SL_LANE_BRANCH, also=((SL_STEP, None),))                               # the same, holding the step lease too
 
 
 def hat_case(name, expected, command, cwd, rule=None, transcript=HAT_NO_RECORD, env=HAT_CLOUD_ENV, session=LT_CLOUD_HOLDER, **kw):
