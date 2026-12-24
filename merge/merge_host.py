@@ -1363,10 +1363,10 @@ class Host:
 
     def cloud_enqueue(self, n, sha):
         """PUT pulls/<n>/ccr/auto_merge from a cloud session, which has no GraphQL, then read the state back. -> (ok, why).
-        True: the pull request reads at the proven head `sha` and in the queue, by a queue branch or by an added event newer than the call. None: armed at `sha` and not seen in the queue, after two more
+        True: the pull request reads at the proven head `sha` and in the queue, by an added event newer than the call or by a queue branch that no removal event casts doubt on. None: armed at `sha` and not seen in the queue, after two more
         reads. False: a read proves that nothing is armed or queued, since the caller then reverts its claim. All else is an UnknownStop.
         The route takes no expected head, so the head is read before the PUT and after it. A head that moved in between is unproven: a DELETE on the route takes the call back. An empty read after it is
-        no proof, since a branch or an event can lag: only a removal event newer than the call is, of a pull request that was not queued before it. What the DELETE does to a queue entry is unmeasured.
+        no proof, since a branch or an event can lag: only a removal event newer than the call is, of a pull request that was not armed or queued before it. What the DELETE does to a queue entry is unmeasured.
         The PUT is sent once, a rate limit included: its wait is minutes, and a repeat could arm a head that moved. The DELETE may repeat.
         Not covered: a push after the last read, to a pull request that is armed and not yet queued. The None text warns of it."""
         route = f"pulls/{n}/ccr/auto_merge"
@@ -1394,15 +1394,18 @@ class Host:
             before = self.cloud_queue_state(n)
         except _m.Stop as e:
             raise unknown(f"the read before the call failed, so nothing was sent: {e}.") from None
-        old, was_queued = before["event"], before["branch"] or added(before)
+        old = before["event"]
+        stood = before["armed"] or before["branch"] or added(before)  # an earlier call may stand: GitHub can queue an armed pull request at any time, and the reads can lag that
         if before["head"] != sha:
             why = f"the head moved from {sha[:9]} to {before['head'][:9]}, which this run did not prove. Nothing was sent."
-            if before["armed"] or was_queued:
+            if stood:
                 raise unknown(f"{why} An earlier call may still stand.")
             return False, why
 
         def queued(s):  # an add from before the call proves no join: the removal that ended it can lag
-            return s["branch"] or (added(s) and s["event"] != old)
+            if s["event"] != old:
+                return added(s)
+            return s["branch"] and (added(s) or not old or not before["branch"])  # a removal is newest and the branch is no newer: its deletion may lag
 
         accepted, lost, answer = write("PUT", once=True)
         now = state(answer)
@@ -1415,7 +1418,7 @@ class Host:
             moved = f"the head moved from {sha[:9]} to {now['head'][:9]} during the call, and this run did not prove the new head."
             undone, _, undo = write("DELETE")
             left = state(f"{answer} {undo}")
-            removed = left["event"] is not None and left["event"] != old and not added(left) and not was_queued  # queued before the call: a late removal of that entry looks the same
+            removed = left["event"] is not None and left["event"] != old and not added(left) and not stood  # queued before the call: a late removal of that entry looks the same
             if undone and removed and not (left["armed"] or left["branch"] or left["merged"]):
                 return False, f"{moved} The call was taken back: it is not armed, and a new event shows it left the queue."
             raise unknown(f"{moved} The call may still stand. {answer} {undo}")
@@ -1428,7 +1431,7 @@ class Host:
         if now["armed"]:
             return None, (f"#{n} is armed at {sha[:9]} and not yet seen in the merge queue. GitHub queues it when its rules are met. Nobody may push to its branch: GitHub would queue the new head, "
                           f"which no check here proved. Nothing was reverted. Once it reads MERGED, run `merge {n} --confirm` again for the after-merge steps.")
-        if accepted or was_queued or added(now):
+        if accepted or stood or now["branch"] or added(now):
             raise unknown(f"nothing is armed, and no read shows that this call queued it. {answer}")
         return False, answer
 

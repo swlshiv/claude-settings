@@ -398,6 +398,8 @@ class CloudQueueHost(unittest.TestCase):
         self.event_on_join, self.event_on_undo = True, False  # event_on_join: a join adds its event; event_on_undo: the DELETE adds a removal
         self.heads = {}  # number -> head of an entry that has an event and no branch
         self.closed = ()  # the numbers whose pull request reads closed
+        self.bases = {}  # number -> base of a pull request that is not on main
+        self.drops = False  # True: a removal event follows the PUT, and the queue branch stays, as when its deletion lags
         self.leaves = False  # True: the queue branch of the pull request is gone once the PUT is sent
         self.merges = False  # True: the queue has merged the pull request by the read-back
         self.fail_after_put, self.build_window = False, tm.QUEUE_RULE["parameters"]["max_entries_to_build"]
@@ -419,6 +421,8 @@ class CloudQueueHost(unittest.TestCase):
                 self.queued[7] = self.head
                 if self.event_on_join:
                     self.events.append((900, 7, "added_to_merge_queue"))
+            if self.drops:
+                self.events.append((902, 7, "removed_from_merge_queue"))
             self.merged = self.merges
             if self.fail_after_put:
                 self.fail_reads = ("pulls/", "matching-refs")
@@ -447,7 +451,7 @@ class CloudQueueHost(unittest.TestCase):
             rule = {"type": "merge_queue", "parameters": dict(tm.QUEUE_RULE["parameters"], max_entries_to_build=self.build_window)}
             return 0, json.dumps([rule])
         number = int(re.search(r"/pulls/(\d+)$", route).group(1))
-        row = tm.REST.pull(number, self.head if number == 7 else self.queued.get(number) or self.heads[number], "feat", "main",
+        row = tm.REST.pull(number, self.head if number == 7 else self.queued.get(number) or self.heads[number], "feat", self.bases.get(number, "main"),
                            state="closed" if number in self.closed else "open")
         row["auto_merge"] = {"merge_method": "merge"} if self.armed and number == 7 else None
         row["merged"] = self.merged and number == 7
@@ -534,7 +538,8 @@ class CloudQueueHost(unittest.TestCase):
         for state, script in (("the newest event is the join", {"joins": True}),
                               ("the only removal is from before the call", {"events": [(4, 7, add), (5, 7, removal)]}),
                               ("the entry was queued before the call, so a late removal of it proves nothing", {"events": [(5, 7, add)], "event_on_undo": True}),
-                              ("a queue branch showed the entry before the call, and its add event lagged", {"queued": {7: self.PROVEN}, "leaves": True, "event_on_undo": True, "late_branch": 0})):
+                              ("a queue branch showed the entry before the call, and its add event lagged", {"queued": {7: self.PROVEN}, "leaves": True, "event_on_undo": True, "late_branch": 0}),
+                              ("it was armed before the call, so GitHub may have queued it since", {"armed": True, "event_on_undo": True})):
             with self.subTest(state):
                 self.setUp()
                 vars(self).update({"moves": True, "late_branch": 99, **script})
@@ -561,6 +566,41 @@ class CloudQueueHost(unittest.TestCase):
         self.assertIs(ok, False, why)
         self.assertIn("UNKNOWN", why, "an entry that was queued before the call is reported as a refusal: %r" % why)
         self.assertEqual(self.failed, [], "its claim was reverted")
+
+    def test_a_refused_call_for_a_pull_request_that_was_armed_before_it_is_unknown(self):
+        # GitHub may queue it between the two reads: auto-merge then reads off, and the branch and the event lag.
+        self.armed, self.arms, self.put = True, False, (1, "HTTP 422: refusal-marker")
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, why)
+        self.assertIn("UNKNOWN", why, "a pull request that was armed before the call is reported as a refusal: %r" % why)
+        self.assertEqual(self.failed, [], "its claim was reverted")
+
+    def test_a_queue_branch_whose_removal_event_is_newest_is_no_success(self):
+        # The deletion of a branch can lag its removal event, so such a branch proves no entry, and no refusal either.
+        old = [(4, 7, "added_to_merge_queue"), (5, 7, "removed_from_merge_queue")]
+        refused = (1, "HTTP 422: refusal-marker")
+        for state, script in (("the branch was there before the call", {"queued": {7: self.PROVEN}, "events": old}),
+                              ("the entry was removed after the call", {"joins": True, "drops": True}),
+                              ("the call was refused and an entry was removed after it", {"joins": True, "drops": True, "put": refused})):
+            with self.subTest(state):
+                self.setUp()
+                vars(self).update({"arms": False, **script})
+                ok, why = self.enqueue()
+                self.assertIs(ok, False, "a queue branch that may be left over reads as an entry")
+                self.assertIn("UNKNOWN", why, "a pull request with a queue branch is reported as a refusal: %r" % why)
+                self.assertEqual(self.failed, [], "its claim was reverted")
+
+    def test_a_new_queue_branch_is_a_success_while_its_added_event_lags(self):
+        self.arms, self.joins, self.event_on_join = False, True, False
+        self.events = [(4, 7, "added_to_merge_queue"), (5, 7, "removed_from_merge_queue")]
+        ok, why = self.enqueue()
+        self.assertIs(ok, True, "a branch that is new since the call is not read as queued: %r" % why)
+
+    def test_an_event_of_a_pull_request_on_another_base_is_no_entry(self):
+        self.heads, self.bases = {8: "f" * 40}, {8: "release"}
+        self.events = [(4, 8, "added_to_merge_queue")]
+        with self.cloud_host() as host, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(host.queue_entries(), [], "a pull request in the queue of another base reads as an entry of main")
 
     def test_a_rate_limit_does_not_resend_the_put(self):
         # The wait of a rate limit is minutes, and the head may move in it.
