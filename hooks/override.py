@@ -695,16 +695,16 @@ def _text_of(rec):
 
 
 def _typed(prompt):
-    """The prompt less the app blocks at its start (lint/_transcript.py strip_app_notes): the desktop app puts a block, or
-    a chain of blocks one newline apart, ahead of the owner's typed words, and those words are the owner's as if no app block
-    were there. A fired task's block stays. A frame after the blocks (NOTICE_FRAMES: <side-sessions-event>, <ci-monitor-event>,
+    """The prompt less the app blocks at its start (lint/_transcript.py typed_after_notes, which strips none when the rest holds a
+    block's closing tag): the desktop app puts a block, or a chain of blocks one newline apart, ahead of the owner's typed
+    words, and those words are the owner's as if no app block were there. A fired task's block stays. A frame after the blocks (NOTICE_FRAMES: <side-sessions-event>, <ci-monitor-event>,
     a peer message) is no typed word: it stays, and the callers' notice checks refuse it.
     The prompt as given when it is no string or the helper cannot load: a plain `override 15m` still grants."""
     if not isinstance(prompt, str):
         return prompt
     try:
-        return _transcript_module().strip_app_notes(prompt, FIRED_TASK)
-    except ImportError:
+        return _transcript_module().typed_after_notes(prompt, FIRED_TASK)
+    except (ImportError, AttributeError):  # a missing or older helper
         return prompt
 
 
