@@ -4376,9 +4376,8 @@ def report_main(argv) -> int:
 # until mailaudit prints FAIL. app.test runs past the suite timeout, so it reads unusable.
 # home: parts js and py. The addon is left out: it has no requirements or lock file, its pins sit inline in its
 # workflow.
-# ios_adblock: parts node and shell. Left out: test_chrome_slice.sh (TAP, covered by the node part),
-# test_build_rules.sh and test_export_lists.sh (zsh), test_merge_chunks.sh (needs macOS Swift). The shell suites
-# print FAIL on red.
+# ios_adblock: parts node and shell, suites that run alone on Linux. Left out: test_chrome_slice.sh (the node part),
+# test_build_rules.sh (reads an earlier build's output), test_merge_chunks.sh (needs a built converter).
 # joyous: no-public-price, redirects, phone-first and tour-pages need dist/ or a browser, so they read unusable.
 # degen: py only. The app/ Playwright specs need a browser, so they are left out. test_ig_spike*.py is red on a
 # clean checkout. The install reads requirements-all.txt (runtime and dev pins, one flat file), so a module that
@@ -4426,6 +4425,9 @@ BANCHI_VENV = [[sys.executable, "-m", "venv", "{deps}/venv"],
 # map-check-selftest.py needs a claude-settings checkout; githooks-selftest.sh needs PIL and zxing-cpp in the
 # system python3, and the action installs into a venv; worktree-provision-selftest.sh was red on a Mac and no
 # banchi CI target runs it.
+
+# ios_adblock's shell suites run zsh scripts, which a Linux runner may lack.
+ZSH_INSTALL = ["sh", "-c", "command -v zsh || { sudo -n apt-get update -qq && sudo -n apt-get install -y -qq zsh; }"]
 
 # The `code` of a part that only lets an edited test file run, and mutates nothing.
 NO_PRODUCT = r"(?!)"
@@ -4501,15 +4503,18 @@ REPLAY_PROFILES = {
     }},
     "ios_adblock": {"parts": {
         "node": {
-            "code": r"^chrome/(build\.mjs|slice\.mjs|src/[^/]+\.js)$", "tests": r"^chrome/test/[^/]+\.test\.mjs$",
+            "code": r"^chrome/(build\.mjs|slice\.mjs|src/[^/]+\.js)$", 
+            "tests": r"^(((chrome|tempo|open-inline)/test|tests)/[^/]+\.test\.mjs|tests/test_strict_sync\.mjs)$",
             "argv": ["node", "--test", "--test-reporter=tap", "{suite}"], "classify": "node_tap",
             "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
             "lockfile": "chrome/package-lock.json", "sparse_skip": [], "select": IOS_ADBLOCK_SELECT,
         },
         "shell": {
             "code": r"^(chrome/check\.mjs|ios/WebExtension/src/(background|content|strictmode)\.js)$",
-            "tests": r"^tests/test_(chrome_check|content_early|strictmode)\.sh$",
-            "argv": ["bash", "{suite}"], "classify": "fail_line", "install": None, "sparse_skip": [],
+            "tests": r"^tests/test_(build_rules_patch|chrome_check|ci_done|content_early|export_lists"
+                     r"|merge_chunks_dedupe|pin_bump|publish_lists|strictmode|tests_for)\.sh$",
+            "argv": ["bash", "{suite}"], "classify": "fail_line", "install": ZSH_INSTALL,
+            "lockfile": "chrome/package-lock.json", "link": None, "sparse_skip": [],
             "select": IOS_ADBLOCK_SELECT,
         },
     }},
