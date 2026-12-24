@@ -366,6 +366,14 @@ class LaneStartHelper(unittest.TestCase):
         self.assertIn("cs-repo:" + OWNER_REPO, fields["tags"])
         self.assertEqual(fields["source_url"], ORIGIN_URL)
 
+    def test_a_repo_flag_that_is_not_owner_name_is_refused_with_no_transcript(self):
+        # With no transcript the guard judges no step, so only the helper can stop a source_url the real call refuses.
+        for repo in ("claude-settings", ORIGIN_URL):
+            with self.subTest(repo=repo):
+                run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", repo)
+                self.assert_refused(run)
+                self.assertIn("owner/name", run.stderr, "the refusal does not name the owner/name form: %s" % run.stderr)
+
     def test_the_repo_flag_wins_over_the_origin(self):
         where = self.checkout()
         run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", "shivinate7/other-repo", cwd=where)
