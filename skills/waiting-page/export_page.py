@@ -16,7 +16,9 @@ first list is older than a write to the page by this session or an agent of it, 
 is older than the last commit on the copy folder and that commit did not use this set. The commit names its set in a
 `Page-set:` line.
 With no --account it prints the label of the listed page's link. With no --page it is `refused`: the docs alone would
-leave the copy's `page/page.html` old. No check reads how old FILE is.
+leave the copy's `page/page.html` old. It is `refused` too unless FILE's sha256 is that of `index.html` in the newest
+successful `read_file` of the listed page in this session's own transcript, one that gives a sha256, and no publish of
+the page by this session or an agent of it came after that read.
 
 The folder form, `--fetched DIR` in place of `--from-session`, is refused when this session's transcript can be read.
 With none (the cloud is unread) it runs and prints that the copy is unproven. --all, --check and --merge keep it.
@@ -163,13 +165,14 @@ branch in its own worktree, and needs no git. It also prints `unknown` when lint
 record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
-calls, one of them a fetch from origin. A --from-session export reads the transcript once from its end and each agent
-transcript once, and adds 3 git starts (and up to 2 `git show` where the checkout has no extras file). An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
+calls, one of them a fetch from origin. A --from-session export reads the transcript twice from its end and each agent
+transcript twice, and adds 3 git starts (and up to 2 `git show` where the checkout has no extras file). An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
 find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
 verdict. --all runs the check and that find per artifact,
 with one fetch for the run, and commits once. No timer.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -1209,13 +1212,17 @@ def session_transcript():
         return ""
 
 
-def session_set(out):
+def session_set(out, page):
     """(session_lists.ListSet, commit note) for a --from-session export into `out`, whose checkout passed the record
-    branch check. Stop when the session's lists are no whole, current set of the registered page."""
+    branch check. Stop when the session's lists are no whole, current set of the registered page, or when the file
+    `page` is not that page as the session last read it."""
     top, where = place_in_checkout(out)
     try:
         import session_lists
         found = session_lists.read_set(top, COLLECTIONS)
+        if hashlib.sha256(read_page(page)[0]).hexdigest() != session_lists.page_read(found.page):
+            raise Stop("refused - --page is not the file of this session's newest read of the page: %s"
+                       % session_lists.READ_AGAIN, REFUSED)
     except ImportError as err:
         raise Stop("unknown - the session's lists cannot be read (%s): run the script from a full checkout of "
                    "claude-settings or an installed ~/.claude" % err, UNKNOWN)
@@ -1475,7 +1482,7 @@ def main(argv):
                 check_record_branch(args.out, first=True)  # before any write
             docs, note = None, None
             if args.from_session:
-                found, note = session_set(args.out)
+                found, note = session_set(args.out, args.page)
                 docs = found.docs
                 if args.account is not None and any(found.accounts) and args.account not in found.accounts:
                     raise Stop("refused - --account %s is not the label of the listed page's link (%s)"

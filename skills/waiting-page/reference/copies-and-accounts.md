@@ -22,9 +22,11 @@ never runs it. There is one path: the record branch's own worktree. Never write 
    The script reads the newest of those lists of each collection from this session's transcript.
    `<label>` is this account's label in the registry's `links`. Without it the export prints the link's label, records
    no sightings and deletes nothing.
-   `<file>` is the page that "Keep the page on main's code" step 1 already read. Its HTML lands in the copy as
+   `<file>` is the file saved by this session's newest `mcp__claude-artifacts__read_file` of `paths` `["index.html"]`
+   ("Keep the page on main's code" step 1). Its HTML lands in the copy as
    `page/page.html`, written only when it changed. A run without `--page` is refused, because git would keep old page
-   code. After a republish, read the page again and export again. The script does not check how old `<file>` is.
+   code. The script refuses a `<file>` whose sha256 is not the one that read gave, and a read older than a publish of
+   the page by this session or an agent of it: read the page again, then export.
    If the page cannot be read, run no export at this wake, and say so in the reply.
    Name a collection that really emptied with `--allow-empty <collection>`. Without it, an emptied
    collection is `unknown`.
