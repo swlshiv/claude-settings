@@ -1156,7 +1156,9 @@ def format_report(rows, gold=None) -> str:
 # "link": the folder the install makes, linked into each checkout beside the lockfile (None for none),
 # "select": argv with {path}, run in a checkout at the pull request's commit, that prints the suites which
 # test one product file (a changed suite is run on the mutants of that file only when its line is listed; a select
-# that fails, or is missing, runs every changed suite and adds a row note). A script the argv names that the commit
+# that fails, or is missing, runs every changed suite and adds a row note). A part whose `code` is
+# mutate_guard.NO_PRODUCT only lets an edited test file run, and readers of `select` leave it out.
+# A script the argv names that the commit
 # lacks is read from the clone's HEAD instead, with its whole folder, so the siblings it loads come along; the row
 # names it. The commit's own copy wins. Only a part with a "/" is a script path: a bare command name resolves on
 # PATH, so a bare root name such as `select.sh` is never served from HEAD; `./select.sh` is, with the whole tree,

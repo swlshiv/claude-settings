@@ -312,6 +312,10 @@ class Host:
         """True when the branch `base` contains the commit `sha` (holds_head_gh, one compare read). A failed read is a Stop."""
         return self.holds_head_gh(sha, base)
 
+    def has_failed_job(self, run_id):
+        """True when a job of the run failed (queue_runs.job_failed). Every page, never the memo. A failed read is a Stop."""
+        return any(map(_m.queue_runs_module().job_failed, self.pages(f"actions/runs/{run_id}/jobs", "jobs", memo=False)))
+
     def cancel_run(self, run_id):
         """Cancel one workflow run. -> (True, "") or (False, why)."""
         c, out = self.api(f"actions/runs/{run_id}/cancel", method="POST")
@@ -1197,7 +1201,7 @@ class Host:
         `sha` is a head the caller already read (the review list has it from the pull request list); with none, the pull request is read.
         A failed read, a network fault included, is "unknown (...)": the caller never reads it as green.
         Under merge.requiredChecks "none" or "first-proof" it reads no check and no run, and is green, unless `needs_proof`: a repo with "none" runs no CI (decision private-repos-no-ci).
-        `needs_proof` (confirm, from needs_head_proof): the one required check is the ROLLUP_JOB rollup, and the read is made whatever the host holds."""
+        `needs_proof` (confirm, the preview's head checks line and the ready pass, from needs_head_proof): the one required check is the ROLLUP_JOB rollup, and the read is made whatever the host holds."""
         if _m.waits_on_no_check(self.required) and not needs_proof:
             return "green"
         try:

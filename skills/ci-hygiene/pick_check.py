@@ -13,6 +13,10 @@ with the `.md` paths left out unless every path is `.md`. The replay judges the 
 run that ran every test is judged the same. Only failures that the run's change caused are stored. `--replay-only`
 replays them and reads no history. `--profile-file` replays none and says so.
 It writes no file. Run it on a checkout that holds origin's default branch. Progress goes to stderr.
+A config path of `CHECKED_BY` that picks no test is `checked-by`, not `no-rule`. For zizmor and code-check, only
+when a step of the checkout's workflows runs the check on a change. A changed path that HEAD does not hold is no
+`no-rule` and no `shared`: `gone` counts them. A profile's lockfile, or
+the package.json beside a package-lock.json, that picks every test is `every-test`, not `shared`.
 Exit 0: a complete report. Exit 1: a select failed, a listed test is missing or a stored run is missed. Exit 2:
 the report or a stored run could not be read, the picker of the stored runs failed, or a stored run is stale. A
 non-zero exit is never a pass. A `missing-test` or `pick-miss` line is a real finding. Any other non-zero exit is
@@ -28,12 +32,16 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True  # the check writes no file
-# The skill folder is a link into the checkout, so the hooks sit beside its real path.
+# The skill folder is a link into the checkout, so the hooks and lint sit beside its real path.
 HOME = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-sys.path.insert(0, os.path.join(HOME, "hooks"))
+sys.path[:0] = [os.path.join(HOME, "hooks"), os.path.join(HOME, "lint")]
 import _nowindow  # noqa: E402
+from all_jobs_passed_rules import job_key, needs_of, steps_part, unwrap, yaml_scalar  # noqa: E402
+from guard_core import basename, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, strip_redirections  # noqa: E402
+from workflow_steps import job_block, job_names, run_body, step_blocks, step_key  # noqa: E402
 import mutate_guard  # noqa: E402  the home of REPLAY_PROFILES and WHOLE_TREE_SUITES
 import mutate_shared  # noqa: E402
+from shared_names import SETTINGS_REPO  # noqa: E402
 
 BATCH_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/batch-")
 OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_TREE_SUITES list
@@ -63,12 +71,34 @@ print(json.dumps({"picks": picks, "always": list(mutate_guard.WHOLE_TREE_SUITES)
 """
 
 
+# Every `kind: ...` line a report prints. lint/compliance_probes.py reads a line of any other kind as unknown.
+LINE_KINDS = ("changes", "skip-any", "no-rule", "shared", "checked-by", "gone", "every-test", "whole-tree",
+              "select-failed", "missing-test", "pick-miss", "stale-case", "note", "replayed")
+WORKFLOW_PATH = r"\.github/workflows/[^/]+\.ya?ml"
+# The config paths that a shared check reads: (path pattern, the check).
+CHECKED_BY = (
+    (WORKFLOW_PATH, "zizmor"),
+    (r"\.github/dependabot\.yml", "zizmor"),
+    (r"\.code-check\.json", "code-check"),
+    (r"\.claude/layout-extras\.json", "layout probe"),
+    (r"\.github/stamp\.json", "ci probe and merge tool"),
+    (r"\.claude/shoot\.json", "design probe and bin/shoot"),
+)
+# The checks of CHECKED_BY that run only where a workflow step runs them: check -> the `uses:` values that do in any
+# repository. In claude-settings itself, `$/actions/<check>` does too.
+STEP_CHECKS = {check: r"^%s/actions/%s@[^@\s]+$" % (re.escape(SETTINGS_REPO), check) for check in ("zizmor", "code-check")}
+STEP_CHECKS["zizmor"] += r"|^zizmorcore/zizmor-action@"  # zizmor's own action
+CHANGE_EVENTS = {"pull_request", "push", "merge_group"}  # a workflow with none of these, and no caller, checks no change
+LOCAL_CALL = r"(?:\./|\$/)(%s)" % WORKFLOW_PATH  # a job's `uses:` of a reusable workflow of its own repository
+
+
 class Unread(Exception):
     """The report could not be read."""
 
 
 def profile_of(args):
-    """(name or None for a file, parts) of the profile this run reads."""
+    """(name or None for a file, parts) of the profile this run reads. A part with no product file (`NO_PRODUCT`) is
+    left out, not given a selector: its tests would grow the total that `shared:` is measured against and hide a finding."""
     name = args.profile
     if not name and not args.profile_file:
         url = mutate_shared._git(args.root, "remote", "get-url", "origin").strip().rstrip("/")
@@ -79,6 +109,7 @@ def profile_of(args):
         args.profile = name
     profile = mutate_guard.load_profile(args)
     parts = list(profile["parts"].values()) if "parts" in profile else [profile]
+    parts = [part for part in parts if not (isinstance(part, dict) and part.get("code") == mutate_guard.NO_PRODUCT)]
     if not parts or not all(isinstance(part, dict) and part.get("tests") and part.get("select") for part in parts):
         raise Unread("the profile needs `tests` and `select` in each part")
     return name, parts
@@ -119,6 +150,111 @@ def select(root, command, path):
     if hung or code != 0:
         return None, "%s: %s" % ("hung" if hung else "exited %d" % code, " ".join(argv))
     return [line.strip() for line in output.splitlines() if line.strip()], None
+
+
+def swallowed(segments, ends, at):
+    """True when a `||` later in the list of segment `at` may turn its failure into success: any fallback other than
+    `false` or a non-zero `exit`."""
+    while ends[at] in ("|", "&&", "||"):
+        after = next((n for n in range(at + 1, len(segments)) if segments[n].strip()), None)
+        if after is None:
+            break
+        words = segment_tokens(strip_redirections(segments[after])) or []
+        if ends[at] == "||" and not (words[:1] == ["false"] or (words[:1] == ["exit"] and words[1:2] not in ([], ["0"]))):
+            return True
+        at = after
+    return False
+
+
+def runs_zizmor(script):
+    """True when a command of the shell text `script` runs zizmor, by name or through `pipx run` or `uvx`, and its
+    failure fails the step. `--version` and `--help` run no audit."""
+    ends = []
+    segments = split_segments(strip_heredoc_bodies(script), ends)
+    for at, segment in enumerate(segments):
+        words = segment_tokens(strip_redirections(segment)) or []
+        start = resolve_command(words)
+        if start is None:
+            continue
+        command, rest = basename(words[start]), words[start + 1:]
+        if command == "pipx" and rest[:1] == ["run"]:
+            command, rest = "uvx", rest[1:]
+        if command == "uvx":
+            command = next((word for word in rest if not word.startswith("-")), "")
+        if (re.split(r"[@=]", command)[0] == "zizmor" and not {"--version", "-V", "--help", "-h"} & set(rest)
+                and not swallowed(segments, ends, at)):
+            return True
+    return False
+
+
+def never_runs(condition):
+    """True when an `if:` value is the literal false."""
+    return unwrap(condition) == "false"
+
+
+def may_fail(value):
+    """True when a `continue-on-error:` value is not shown to be false."""
+    return unwrap(value) not in (None, "false")
+
+
+def running_jobs(text):
+    """The job blocks of a workflow that can run: no literal false `if:`, and no need of such a job unless the job's own
+    `if:` holds a status function that runs it anyway."""
+    blocks = {job: job_block(text, job) for job in job_names(text)}
+    off = {job for job, block in blocks.items() if never_runs(job_key(block, "if"))}
+    while True:
+        more = {job for job, block in blocks.items() if job not in off and off & set(needs_of(block) or [])
+                and not re.search(r"\b(?:always|cancelled|failure)\(\)", job_key(block, "if") or "")}
+        if not more:
+            return [block for job, block in blocks.items() if job not in off]
+        off |= more
+
+
+def is_settings_repo(root):
+    """True when the origin of the checkout at `root` is claude-settings, on any host."""
+    try:
+        url = mutate_shared._git(root, "remote", "get-url", "origin").strip().rstrip("/")
+    except ValueError:  # no origin
+        return False
+    url = url[:-4] if url.endswith(".git") else url
+    return "/".join(re.split(r"[/:\\]", url)[-2:]).lower() == SETTINGS_REPO.lower()
+
+
+def step_checks(root, tracked):
+    """The checks of STEP_CHECKS that a step runs on a change: in a tracked workflow with a CHANGE_EVENTS trigger, or
+    one that such a workflow calls. A workflow that cannot be read runs none."""
+    from compliance_probes import ci_triggers, uncommented  # lazy: it reads this module's LINE_KINDS
+    texts, events = {}, {}
+    for path in tracked:
+        if not re.fullmatch(WORKFLOW_PATH, path):
+            continue
+        try:
+            with open(os.path.join(root, path), encoding="utf-8") as handle:
+                texts[path] = handle.read()
+        except (OSError, UnicodeError):
+            continue
+        events[path] = set(ci_triggers("\n".join(uncommented(texts[path]))) or ())
+    own = is_settings_repo(root)
+    found = set()
+    live = [path for path in texts if events[path] & CHANGE_EVENTS]
+    for path in live:  # grows by the reusable workflows that a live job calls
+        for block in running_jobs(texts[path]):
+            if may_fail(job_key(block, "continue-on-error")):
+                continue
+            call = re.fullmatch(LOCAL_CALL, job_key(block, "uses") or "")
+            if call and "workflow_call" in events.get(call.group(1), ()) and call.group(1) not in live:
+                live.append(call.group(1))
+            for step in step_blocks(steps_part(block)):
+                if never_runs(step_key(step, "if")) or may_fail(step_key(step, "continue-on-error")):
+                    continue
+                uses, run = yaml_scalar(step_key(step, "uses") or ""), run_body(step) or ""
+                found.update(check for check, pattern in STEP_CHECKS.items()
+                             if re.search(pattern, uses) or (own and uses == "$/actions/" + check))
+                if run == step_key(step, "run"):  # a one-line value: drop its quotes and YAML comment
+                    run = yaml_scalar(run)
+                if runs_zizmor(run):
+                    found.add("zizmor")
+    return found
 
 
 def test_reader(root, parts):
@@ -315,6 +451,7 @@ def report(args):
     history = changes(args.root, args.count)
     is_test, every = test_reader(args.root, parts)
     picks, failed, failed_paths, missing = {}, [], set(), set()  # picks: path -> its tests, or None when the path runs every test
+    missed = set()  # the paths that list a missing test
     runs = dict.fromkeys((tuple(part["select"]), path) for change in history for path in change for part in parts)
     pool = ThreadPoolExecutor(min(mutate_shared.job_count(), MOST_SELECTS))
     try:
@@ -330,6 +467,8 @@ def report(args):
                 if broke:
                     failed_paths.add(path)
                 missing |= lost
+                if lost:
+                    missed.add(path)
                 picks[path] = None if tests is None else tests & every
     finally:
         pool.shutdown(cancel_futures=True)  # a failed read or Ctrl-C starts no queued select
@@ -340,9 +479,27 @@ def report(args):
                     and len(set().union(*(picks[path] for path in change))) < len(every))
         out.append("skip-any: %d of %d" % (skips, len(history)))
     picks = dict(sorted(picks.items()))
-    out += ["no-rule: %s" % path for path, chosen in picks.items() if chosen is None and path not in failed_paths]
+    held = set(mutate_shared._git(args.root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0"))
+    runs_checks = step_checks(args.root, mutate_shared._git(args.root, "ls-files", "-z").split("\0"))
+    checked = {}  # path with no pick -> the shared check that reads it
+    for path, chosen in picks.items():
+        if chosen is None and path in held and path not in failed_paths | missed:
+            for pattern, check in CHECKED_BY:
+                if re.fullmatch(pattern, path) and (check not in STEP_CHECKS or check in runs_checks):
+                    checked[path] = check
+    locks = {part["lockfile"] for part in parts if part.get("lockfile")}
+    locks |= {lock[:-len("-lock.json")] + ".json" for lock in locks
+              if lock.rsplit("/", 1)[-1] == "package-lock.json"}
+    whole = [path for path, chosen in picks.items() if path in locks and path in held and chosen == every]
+    out += ["no-rule: %s" % path for path, chosen in picks.items()
+            if chosen is None and path in held and path not in failed_paths and path not in checked]
     out += ["shared: %s %d/%d" % (path, len(chosen), len(every)) for path, chosen in picks.items()
-            if chosen is not None and 2 * len(chosen) > len(every)]
+            if chosen is not None and 2 * len(chosen) > len(every) and path in held and path not in whole]
+    out += ["checked-by: %s %s" % item for item in checked.items()]
+    gone = sum(1 for path in picks if path not in held)
+    if gone:
+        out.append("gone: %d" % gone)
+    out += ["every-test: %s" % path for path in whole]
     if name == OWN_PROFILE:
         out += ["whole-tree: %s" % suite for suite in mutate_guard.WHOLE_TREE_SUITES]
     else:

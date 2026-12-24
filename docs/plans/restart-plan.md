@@ -713,9 +713,9 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
   repos, owner 2026-11-02 14:02 CST: a child contradicts a parent line only where it cites it as a
   known exemption, with the owner's grant). What enforces it: probe group restates catches copied
   record text only; skill compliance-check runs only when asked; claude-settings actions in child CI
-  are pinned and move only when a session notices (decision action-pins-follow-sessions, which names
-  seven pins that drift unseen). That decision's "no bot, no schedule" leaned on the timer ban that
-  3.15 relaxed. Nothing flags a child line that contradicts a parent rule without an exemption.
+  pin `@stable` and follow main with no edit (decision action-pins-follow-sessions). A SHA pin of one
+  needs an exemption with the owner's grant. That decision's "no bot, no schedule" leaned on the timer
+  ban that 3.15 relaxed. Nothing flags a child line that contradicts a parent rule without an exemption.
   Step child-repo-gap ("Check how far each child repo is from claude-settings main") has been todo since
   Oct 29 with no lane; R44 folds into it.
   Owner 14:03 CST: "audits feel more like one-timey than they are mechanical ... i'd allow for example

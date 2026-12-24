@@ -37,7 +37,7 @@ The consultant reads the rulings this way; the owner's words are quoted above.
 
 ## Related
 
-- Decision `action-pins-follow-sessions`: when CI and the session differ, the pin moves.
+- Decision `action-pins-follow-sessions`: child CI runs claude-settings actions at `@stable`, so they follow main with no pin edit.
 - Decision `dependabot-security-only`: automatic bump PRs are for security fixes only.
 
 Kind: process

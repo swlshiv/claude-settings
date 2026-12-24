@@ -1438,11 +1438,75 @@ class BanchiSelftestTests(unittest.TestCase):
         self.assertEqual(row["status"], "OK", api("format_replay_row")(row))
 
 
-# The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous and degen. A row is
+# Banchi's scripts/ self-tests, as the edited-tests action picks and runs them. LEFT_OUT names the ones the action
+# cannot run green on clean source; the profile's comment gives each reason.
+SELFTEST_PY = "scripts/holdings-selftest.py"
+SELFTEST_SH = "scripts/janitor-selftest.sh"
+# Files that look close to a suite and are none: another file loads each, or it is a module.
+NOT_SELFTESTS = ["scripts/docs_audit/selftest.py", "scripts/docs_audit/selftest_records.py", "scripts/status.py",
+                 "scripts/githooks/pre-commit"]
+LEFT_OUT = ["scripts/map-check-selftest.py", "scripts/githooks-selftest.sh", "scripts/worktree-provision-selftest.sh"]
+SELFTEST_BODIES = {  # suite: (green text, red text)
+    SELFTEST_PY: ('print("  ok    a case")\n', 'import sys\nprint("  FAIL  a case")\nsys.exit(1)\n'),
+    SELFTEST_SH: ('echo "  ok    a case"\n', 'echo "  FAIL  a case"\nexit 1\n'),
+}
+
+
+def banchi_picks(paths):
+    """{part name: the suites it picks} for a change that edits `paths`, as the edited-tests action picks them
+    (mutate_shared.edited_suites on each part). A part that picks nothing is left out. No path here is one a
+    suite_filter reads, so no repository is needed."""
+    parts = mutate_guard.REPLAY_PROFILES["banchi"]["parts"]
+    files = {path: "M" for path in paths}
+    found = {name: mutate_shared.edited_suites(None, "HEAD", part, files) for name, part in parts.items()}
+    return {name: suites for name, suites in found.items() if suites}
+
+
+class BanchiScriptSelftestPickTests(unittest.TestCase):
+    """The banchi profile reads each runnable scripts/ self-test as a test file, for actions/touched-tests."""
+
+    def test_an_edited_selftest_is_picked_and_no_other_script(self):
+        others = ["app/tests/unit/a.unit.ts", "harness/tests/t1_a.py"]
+        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, *others, *NOT_SELFTESTS, *LEFT_OUT])
+        self.assertEqual(sorted(suite for suites in picks.values() for suite in suites),
+                         sorted([SELFTEST_PY, SELFTEST_SH, *others]),
+                         "the banchi profile does not pick exactly the edited tests")
+        self.assertEqual((picks["ts"], picks["py"]), (others[:1], others[1:]), "the ts or py pick changed")
+
+    def test_a_selftest_part_mutates_no_product_file(self):
+        picked = banchi_picks([SELFTEST_PY, SELFTEST_SH])
+        self.assertTrue(picked, "no banchi part picks an edited self-test")
+        for name in picked:
+            for path in ("scripts/status.py", "server/send_routes.py", "app/src/a.ts", SELFTEST_PY, SELFTEST_SH):
+                with self.subTest(part=name, path=path):
+                    self.assertFalse(child_is_product(child_profile("banchi", name), name, path),
+                                     "the %s part mutates %s, which mutation-report would score again" % (name, path))
+
+    def test_a_red_selftest_fails_and_a_green_one_passes_through_its_part(self):
+        for suite, (green, red) in SELFTEST_BODIES.items():
+            names = list(banchi_picks([suite]))
+            self.assertEqual(len(names), 1, "%s is picked by %r, not by one part" % (suite, names))
+            part = banchi_part(names[0])
+            # Some banchi self-tests indent their FAIL line, so that red run reads as a crash. No replay reads a class for these parts.
+            for wanted, body in (("pass", green), ("crash", red)):
+                with self.subTest(suite=suite, wanted=wanted):
+                    folder = os.path.join(fresh(), "banchi")
+                    put(folder, {suite: body})
+                    argv = [sys.executable if piece == "{deps}/venv/bin/python" else piece
+                            for piece in mutate_shared.suite_command(part, suite, "{deps}")]
+                    got = mutate_shared.run_suite_file(folder, suite, 60, argv=argv, cwd=folder,
+                                                       classify=mutate_shared.CLASSIFIERS[part["classify"]])[0]
+                    self.assertEqual(got, wanted, "%s read %s" % (suite, got))
+                    code = mutate_shared.run_in_group(argv, folder)[0]  # actions/touched-tests judges by exit code
+                    self.assertEqual(code == 0, wanted == "pass", "%s exited %s" % (suite, code))
+
+
+# The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous, degen and
+# tile_windows. A row is
 # (key, part, sample product file, sample suite, pins). `part` is None for a repository with one profile; home and
 # ios_adblock name each part. The samples are hardcoded paths, since CI has no child clones. `pins` holds the literal
-# classify, argv, install and lockfile of the row, link where the row installs, and, on the home rows, select (home
-# keeps its selector at tools/tests-for.mjs).
+# classify, argv, install and lockfile of the row, link where the row installs, and, on the home rows and
+# tile_windows, select (home keeps its selector at tools/tests-for.mjs, tile_windows at test/tests-for.py).
 CHILD_ROWS = [
     ("mailaudit", None, "src/view-rules.mjs", "test/view-rules.test.mjs", {
         "classify": "fail_line", "argv": ["node", "{suite}"],
@@ -1472,7 +1536,20 @@ CHILD_ROWS = [
                     ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r",
                      "requirements-all.txt"]],
         "lockfile": "requirements-all.txt", "link": None}),
+    ("tile_windows", None, "setup-page.ps1", "test/setup-page.ps1", {
+        "classify": "fail_line",
+        # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+        "argv": ["powershell","-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{suite}"],
+        "install": None, "lockfile": None, "select": ["python3", "test/tests-for.py", "{path}"]}),
 ]
+# tile_windows's test/*.ps1 files: the suites, each run alone, and the helpers that a suite dot-sources or starts,
+# with run.ps1, which runs the others. Several names are prefixes of each other across the two lists.
+TILE_SUITES = ["test/%s.ps1" % name for name in (
+    "bay", "direct-run", "engine-layouts", "fresh-screens", "golden-layouts", "install-swap", "move", "place-dryrun",
+    "redproof", "run-undo", "safe-moves", "serve-empty", "setup-config", "setup-page", "setup-plumbing",
+    "shard-count-cases", "stack-lock", "suite-kill", "teams-call", "triggers")]
+TILE_LEFT_OUT = ["test/%s.ps1" % name for name in (
+    "direct-run-job", "place-step", "preview-proxy", "run", "run-folders", "shard", "shard-count")]
 # Suites left out of ios_adblock: test_chrome_slice.sh is TAP, which the node part covers; test_build_rules.sh and
 # test_export_lists.sh are zsh; test_merge_chunks.sh needs macOS Swift.
 IOS_LEFT_OUT = ["tests/test_chrome_slice.sh", "tests/test_build_rules.sh", "tests/test_export_lists.sh",
@@ -1617,6 +1694,12 @@ class ChildProfileTests(unittest.TestCase):
         tests = child_pattern(child_profile("degen", None), "tests", "degen")
         self.assertIsNone(tests.search("tests/web/test_feed.py"),
                           "degen tests reads tests/web/test_feed.py, a browser suite, as a unittest suite")
+
+    def test_tile_windows_tests_pick_the_suites_and_leave_out_the_helpers(self):
+        tests = child_pattern(child_profile("tile_windows", None), "tests", "tile_windows")
+        paths = TILE_SUITES + TILE_LEFT_OUT + ["setup-page.ps1", "test/golden/case.ps1", "test/preview-driver.js"]
+        self.assertEqual([path for path in paths if tests.search(path)], TILE_SUITES,
+                         "tile_windows tests does not pick exactly the suites")
 
     def test_home_code_skips_its_suites(self):
         for part, suite in (("js", "web/model.test.js"), ("py", "tools/test_switchbot_ble_gaps.py")):

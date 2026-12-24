@@ -61,7 +61,7 @@ Reported, not read from a CI log or a run:
 ## Related
 
 - Decision `ci-pins-newest-interpreter` (CI pins the newest Python that passes its checks).
-- Decision `action-pins-follow-sessions` (a CI action pin follows the session's tools when they differ).
+- Decision `action-pins-follow-sessions` (child CI runs claude-settings actions at `@stable`; third-party action pins keep full SHAs).
 - Debt `gh-version-unpinned` (nothing pins or checks the gh version). This decision takes it over.
 
 Kind: process
