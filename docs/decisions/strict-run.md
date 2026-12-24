@@ -11,13 +11,14 @@ Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hoste
 
 ## Status
 
-Lane 1, the command, and lane 3, the hand readings, are built. A strict run can print pass.
+Lane 1, the command, lane 3, the hand readings, and lane 4, the CI probe unknowns, are built. A strict run can print pass.
 
 Limits of the command:
 
 - A hang in a probe other than `words` and `test-pick` stalls the command.
 - A hung git inside `words` also stalls it: `git` in `lint/check_glossary.py` takes no hang stop.
 - A child's `known exemption` text counts as a miss only where the supersede probe prints it.
+- claude-settings' own jobs still read unknown in the `ci` probe: their scope comes from its own script, and the probe reads only the shared `queue-scope` action.
 
 ## Picks
 
@@ -113,8 +114,8 @@ Each lands alone.
 1. The command. Prints fail or unknown only.
 2. The exception list, with its first granted row.
 3. Hand-read rows and the 19 audit items are input. Strict can print pass from here.
-4. CI probe unknowns: debt `ci-probe-unknown-grades`.
-5. One UI row: debt `scorecard-ui-row-always-partial`.
+4. CI probe unknowns.
+5. One UI row: the grade is open, debt `scorecard-ui-row-always-partial`.
 6. The first private repo: its CI-on commit is judged, then pushed. Whether private repos join the merge queue is open: debt `private-repo-queue-clash`.
 
 ## Open

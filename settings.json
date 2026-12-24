@@ -401,7 +401,7 @@
     ],
     "PermissionRequest": [
       {
-        "matcher": "Bash",
+        "matcher": "^(?!mcp__).*$",
         "hooks": [
           {
             "type": "command",
@@ -693,7 +693,6 @@
   "outputStyle": "shiv-stylisms",
   "autoCompactWindow": 675000,
   "idleCompaction": false,
-  "advisorModel": "opus",
   "fastModePerSessionOptIn": true,
   "autoUpdatesChannel": "latest",
   "tui": "fullscreen",

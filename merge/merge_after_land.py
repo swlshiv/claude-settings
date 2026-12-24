@@ -181,18 +181,13 @@ def after_merge_lock(root, wait=None):
         yield got
 
 def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, lock=None):
-    """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the rule-file and page lines, the local base, afterMerge, the branch cut, and the plans of the
+    """The after-merge steps, under the lock, once the pull request is merged as `commit`: labels, the page line, the local base, afterMerge, the branch cut, and the plans of the
     two judges (their model calls run after the lock's release). The one home of those steps: the PUT path of confirm and confirm_merged (a pull request the merge queue merged) both call it.
     `sha` is the head that merged, `wt` a worktree at it (None when the head cannot be had), `plan_base` the base tip before the merge or None, `names` and `c` the changed-path read
     (`git diff --name-only -z`, exit code). `lock` is the merge lock the PUT path still holds (None for a queue-merged pull request, which takes none): it is extended before the wait for the after-merge lock. -> (exit code, prose judge plan, where-else plan). The merge landed either way, so a failed step is reported and never undoes it."""
     base, branch = info["base"], info["branch"]
-    rule_files = [x for x in names.split("\0") if x.lower() in _m.RULE_FILES or x.lower().startswith(_m.RULE_PREFIX)] if c == 0 else None
     _m.sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
-    if rule_files is None:
-        _m.say(f"merge: #{n} the rule-file check could not run: git diff failed. Read the PR's files yourself.")
-    for x in rule_files or []:
-        _m.say(f"merge: #{n} changes {x}, a rule file every session loads.")
-    if c != 0:  # report-only, like the rule-file line: an unread file list says UNKNOWN, never silence
+    if c != 0:  # report-only: an unread file list says UNKNOWN, never silence
         _m.say(f"merge: #{n} UNKNOWN: the changed paths could not be read, so whether {_m.PAGE_FILE} changed is unknown.")
     elif _m.PAGE_FILE in names.split("\0"):
         _m.say(f'merge: #{n} changes {_m.PAGE_FILE}: each repo\'s page writer republishes its own waiting page. If this session is that writer, republish only this repo\'s page now (skill waiting-page, "Update a repo\'s pages"), and put "republished: <pages>" or a reason in the report.')

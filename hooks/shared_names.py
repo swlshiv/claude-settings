@@ -20,6 +20,10 @@ MERGED_BY_QUEUE_LINE = "merge: #{n} was merged by the queue as {commit}. Running
 # hooks/stall_watch.py reads it in a bin/merge result: an enqueue hands no check-in to the cancel line.
 MERGE_ENQUEUED_LINE = "merge: enqueued, not merged."
 
+# The head of an integration branch. CI reads a batch by the head ref `batch-*`: merge/merge_freeze.py names the branch with it, and
+# hooks/compile_queue.py keeps a test run local on it, since its draft run selects no tests.
+BATCH_PREFIX = "batch-"
+
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
 
@@ -206,7 +210,8 @@ TEMPLATE_DIR = "skills/waiting-page"
 
 # The sentence a merge refusal ends on, for a session that may not merge the pull request itself. It names no role to claim
 # (ruling own-eliminate-batch-runner).
-LEAVE_THE_MERGE = "Leave the merge to the session that started you, or to a local session."
+LEAVE_THE_MERGE = ("Leave the merge to the session that started you, or to a local session. "
+                   "Send that session the pull request number and head commit.")
 
 # The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
 # the guard's rule lane-repo-tag checks them on a lane `create_session`, so both name the same strings.
