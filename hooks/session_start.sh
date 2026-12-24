@@ -43,12 +43,12 @@ session_id=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:spac
 source=$(printf '%s' "$input" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
 
 # tier_line: a cloud session (the CLAUDE_CODE_REMOTE read install.sh makes) or a session with a
-# CLAUDE_CODE_REMOTE_SESSION_ID tells the session how to find its tier (decision session-tiers) and what proves its
+# CLAUDE_CODE_REMOTE_SESSION_ID tells the session how to find its session role (decision session-tiers) and what proves that
 # role: a lane's branch (_lane_branch_proves in guard_merge.py) or a hat lease, never a tag. A local
 # session with a remote session id also reads its own record, so lane_session_hit (decision
 # machine-load-brake) can find its tags. One call runs per run: at the no-git or no-toplevel exit,
 # or right after the checkout line, so a cloud session gets it in any folder. The hook cannot read the
-# tier itself: get_session is an MCP tool only, and a hook never calls the sessions API
+# session role itself: get_session is an MCP tool only, and a hook never calls the sessions API
 # with a token. Cost: at most two env reads, no network, no new process, no timer, no file written.
 tier_line() {
   if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || [ -n "${CLAUDE_CODE_REMOTE_SESSION_ID:-}" ]; then
@@ -67,7 +67,7 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
 fi
 
 # lane_route_line: a cloud session in the one repo whose lanes merge their own work, on no `lane/` branch, learns how to become such a
-# lane (decision session-tiers, "Lane role"). A session the owner opens starts on another branch, and none of the tier line's words tells it the
+# lane (decision session-tiers, "Lane role"). A session the owner opens starts on another branch, and no word of the role line tells it the
 # way. $1: the checkout's top folder. $2: its branch, or `detached`. Printed only inside a git tree, after the self line.
 # lane_merge_repo is a copy of LANE_MERGE_REPO in guard_merge.py, since a shell hook cannot import it: a case in test_session_start.py keeps them equal.
 # Cost per cloud start off a lane branch: one origin read and one `tr`; no network, no file. None for any other start.
