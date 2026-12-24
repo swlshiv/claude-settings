@@ -7,7 +7,7 @@ Question: how does a branch learn that another branch took the same guard test s
 Limit: the ready step reads no other PR's section files as held numbers, so two PRs that are both marked ready before either lands both pass it. The merge tool closes that window at `merge N --confirm`. Both reads sit in `merge/merge.py` and read the header through `lint/_guard_sections.py`.
 
 - `section_clash` runs before the claim, any wait and any push. It reads the base tip's section files and refuses a head that adds a section file whose number the tip holds.
-- `queue_clash` runs at enqueue, under the merge lock, in a local session. It also reads the section files each merge-queue entry ahead adds, and refuses a head that adds a number an entry ahead holds. A rename counts as an add, so a renumbered section file holds its new number. A file an entry renames away or deletes, or only edits, holds no number.
+- `queue_clash` runs at enqueue, under the merge lock. It also reads the section files each merge-queue entry ahead adds, and refuses a head that adds a number an entry ahead holds. A rename counts as an add, so a renumbered section file holds its new number. A file an entry renames away or deletes, or only edits, holds no number.
 - A file the head renames away or deletes holds no number, and a head that only edits a section file adds none.
 - A read that cannot run, or a missing guard runner, refuses as UNKNOWN with nothing claimed, pushed or enqueued (rules `verification-report-unknown-reads` and `git-red-main-reverts`).
 
@@ -17,7 +17,7 @@ What stays open:
 
 - A clash that appears after the check. The lock ends with the enqueue call, and a branch outside the queue is not read. The enqueue check compares the head with the entries ahead only, never with main. A number main takes after `section_clash` ran, in the same confirm run, passes the enqueue. Such a clash shows only as a red run.
 - A header-number edit. A branch that edits an existing section file's `# section <n>` line to a number another PR holds adds no file, so neither merge-tool read sees it, and no queue case covers it. Three checks still catch it. The name-versus-header fault (`lint/_guard_sections.py` `faults`, read by `hooks/test_guard.py` `load_sections`) fires because the file name keeps its old number. `Record slug length` is in the ready checks of `.github/stamp.json`. The merge-group run turns `code` and `guard` on for `tests/guard/*` (`.github/scripts/ci-scope.sh`). The PR's own run can skip them: a line-1 `# section <n>` edit reads as a comment-only change (`lint/comment_only.py`), so after a green head `ci-scope.sh` turns every test flag off and `Record slug length` does not run. The fix is to count a section-folder line-1 header as code in `lint/comment_only.py`. It is not built here.
-- A cloud session. It skips `queue_clash` (debt `cloud-enqueue-no-clash-read`), so the enqueue check does not run there.
+- A cloud session, for an entry past the queue's build window. It reads the entries from their queue branches, and a later entry has none (decision `merge-lock`).
 - A hand renumber after a refusal. The refusal names the free number, and the branch renames its file and header by hand.
 
 - The ready run takes the tree the draft step would push, after it has merged main. A branch whose sibling already landed is red there, and the second branch renumbers before it is marked ready.

@@ -228,8 +228,8 @@ Order: the gaps first, then this view, then the switch to the git mailbox. The o
 ### What it shows
 
 - The git mailbox, as threads by address. Each message is one file, `mail/<address>/<id>.md`, on the `mail` branch of the mailbox repo. Cites: `hooks/mail.py` module docstring (the file layout, `MAILBOX_REPO`) and `REF` (`refs/heads/mail`); decision `session-messages`, Format and path. The repo is private: decision `session-messages`, the Store answer. Current visibility unchecked.
-- Each message shows its sender, receiver, kind, time and body. The header line holds id, from, to, kind, re and try (`hooks/mail.py` `HEADER`). The header has no time field. The source of the time is unchecked.
-- Newest first.
+- Each message shows its sender, receiver, kind, time and body. The header line holds id, from, to, kind, re and try (`hooks/mail.py` `HEADER`). The header has no time field. The time is the commit date of the message's `mail <id>` or `page send <id>` commit (`core.mjs` `readThreads`).
+- Newest first. Open and taken messages both show, each marked. A file with no send commit does not show.
 - Read or unread, only where a receipt exists. Receipts come with `mail status` on the held draft (see Gap status).
 
 ### What he can do
@@ -243,7 +243,7 @@ Order: the gaps first, then this view, then the switch to the git mailbox. The o
 - Ruling own-chat-view-second-key (the chat view's own key), owner, 2026-12-21 21:08 CST: the chat view uses its own second device key, which reads mail and sends to session addresses. The page key keeps its limits. The host stays the same: the Worker that serves the page.
 - Departs from: the device key line in The design says a device key cannot write other mail paths or read the mail of other addresses. The second key does both: it reads all mail in the private mailbox repo and sends to session addresses. The page key keeps the limits that line states.
 - Added harm if the second key leaks: it could read all mail in the private mailbox repo, and write messages to any session address. Its scope gives no write to page paths. The page key is unchanged: it can already post page answers, asks, read marks and undo mail to the allowed page addresses, read their open mail, view and status files, and so forge grants.
-- Unchecked: whether the Worker can check a second key's scope without a code change.
+- The second key is its own secret, `CHAT_KEY_HASHES`, read only by GET `/threads` (`skills/waiting-page/host/core.mjs` `threadsRoute`). Slice (a) gives it no send.
 
 ### Until the switch
 
@@ -261,7 +261,7 @@ Order: the gaps first, then this view, then the switch to the git mailbox. The o
 
 Each slice needs its own build grant and its own deploy grant. This section grants neither.
 
-- Slice (a), read-only view. Build grant: none. Deploy grant: none.
+- Slice (a), read-only view. Build grant: owner, 2026-12-23 16:05 CST, typed in the messaging lane's chat and relayed in the cloud lane's brief: "let's do some testing this way, spawn a cloud session to start card 1293" (card 1293 asked whether the read-only half may be built, built and not deployed). Deploy grant: none.
 - Slice (b), send. Build grant: none. Deploy grant: none.
 - Both come after slice 2 of the page, the store writer (see Slices above for what has landed; the store writer's file is on main, and whether slice 2 is complete is unchecked here).
 

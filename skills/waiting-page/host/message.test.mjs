@@ -11,7 +11,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { buildMessage } from "./message.mjs";
+import * as message from "./message.mjs";
+
+const { buildMessage } = message;
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const HOOKS = resolve(REPO, "hooks");
@@ -122,4 +124,46 @@ test("buildMessage finishes a run of 160000 newlines before text, under a hang g
   const got = JSON.parse(run.stdout);
   assert.equal(got.tail, "end\n", "the text does not end in the body's last line and one newline");
   assert.equal(got.length, buildMessage(...args({ ...base, body: "end" })).length + 160000, "the newline run was not kept whole");
+});
+
+/* parseMessage, the reader of the chat view. It is read off the module namespace, so a missing export fails these cases
+   and not the file. */
+function parse(text) {
+  assert.equal(typeof message.parseMessage, "function", "message.mjs exports no parseMessage");
+  return message.parseMessage(text);
+}
+const noTrim = (s) => String(s).replace(/\n+$/, "");
+const fields = (m) => [m.id, m.from, m.to, m.kind, m.re === null ? "-" : m.re, String(m.attempt)];
+
+for (const [name, row] of Object.entries(ROWS)) {
+  test(`parseMessage reads a mail.build_message text back: ${name}`, () => {
+    const got = parse(pyText(row));
+    assert.notEqual(got, null, "parseMessage gave null");
+    assert.deepEqual(fields(got), [row.mid, row.sender, row.to, row.kind, row.re ?? "-", String(row.attempt)], "header fields");
+    assert.equal(noTrim(got.body), noTrim(row.body), "body is not the text after the header block");
+  });
+}
+
+test("parseMessage removes the trailing Taken-by line, and keeps one quoted mid-body", () => {
+  const body = "Taken-by: quoted\nlast line";
+  const taken = `${pyText({ ...base, body })}Taken-by: pc/host/repo 2031-01-01T00:00:00Z 0a1b2c3d\n`;
+  assert.equal(noTrim(parse(taken)?.body), body, "body");
+});
+
+/* First lines beside the good one. mail.HEADER is the oracle for which match and with what fields. */
+const GOOD_LINE = "Msg a-1 from page/phone to repo/x kind ask re q-1 try 2";
+const HEADER_LINES = [
+  GOOD_LINE, `${GOOD_LINE} trailing words`, `${GOOD_LINE}x`, ` ${GOOD_LINE}`, `> ${GOOD_LINE}`, `not a header\n${GOOD_LINE}`,
+  GOOD_LINE.replace("Msg", "msg"), GOOD_LINE.replace(" from ", "  from "), GOOD_LINE.replace(" from ", "\tfrom "),
+  GOOD_LINE.replace("try 2", "try two"), GOOD_LINE.replace(" try 2", ""), GOOD_LINE.replace(" re q-1", ""),
+  GOOD_LINE.replace("a-1", "a 1"), GOOD_LINE.replace("re q-1", "re -"), "",
+];
+
+test("parseMessage matches exactly the first lines hooks/mail.HEADER matches, with the same fields", () => {
+  for (const line of HEADER_LINES) {
+    const text = `${line}\nReply-to: page/phone\n\nhi\n`;
+    const want = JSON.parse(py(HEADER_PY, text));
+    const got = parse(text);
+    assert.deepEqual(got === null ? null : fields(got), want, `first line ${JSON.stringify(line)}`);
+  }
 });
