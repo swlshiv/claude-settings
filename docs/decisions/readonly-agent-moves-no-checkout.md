@@ -19,14 +19,14 @@ Test (`guard-guards-mistakes-only`): could Claude do this by mistake in normal w
 
 ## False alarms it can raise
 
-- An Explore, Plan or refuter agent told to "check out the head". Intended. The remedy points at `git show <rev>:<path>` and `git diff`, or at a reviewer, who works in its own worktree.
-- A read-only agent whose home record cannot be read (status "unknown") and which switches its own worktree: refused unless the folder is temp, its scratchpad or its red-run folder. A reviewer in its own tool-made worktree (`agent-<agent_id>`) has a record, so it passes.
+- An Explore, Plan or refuter agent told to "check out the head". Intended. The remedy points at `git show <rev>:<path>`, `git diff` and `git log`, which need no switch, and at `bin/red-run` for a reviewer's check on another revision.
+- A read-only agent whose home record cannot be read (status "unknown") and which switches its own worktree: refused unless the folder is temp, its scratchpad or its red-run folder. A design-reviewer in its own tool-made worktree (`agent-<agent_id>`) has a record, so it passes. A reviewer has no worktree of its own: it shares its caller's checkout.
 - A read-only agent in a linked worktree not named `agent-<agent_id>`, such as one made by EnterWorktree, reads as "no-record", so its git writes there are refused. Agent spawns with `isolation: worktree` get the `agent-<agent_id>` name, so normal work does not hit this.
 - A verb-level read of a refused verb, such as `git switch --help` or `git apply --check`, is refused: only stash and clean read their arguments.
 - An unquoted `git checkout` word after another command word (`echo git checkout x`) is read as the verb, as `session-home` reads it. Quoted text is not.
 - A failed `READ_ONLY` load judges builders with no isolation too.
 
-Not hit: a reviewer in its recorded home or red-run folder, a builder in its worktree, the main session, a throwaway repo under the temp folder or the agent's scratchpad, and every git read (`show`, `diff`, `log`, `status`, `blame`, `fetch`, `stash list`, `worktree list`, `-h`).
+Not hit: a read-only agent in its recorded home or red-run folder, a builder in its worktree, the main session, a throwaway repo under the temp folder or the agent's scratchpad, and every git read (`show`, `diff`, `log`, `status`, `blame`, `fetch`, `stash list`, `worktree list`, `-h`).
 
 ## The duplicate, and why
 
