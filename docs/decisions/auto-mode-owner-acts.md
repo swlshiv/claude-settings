@@ -6,6 +6,20 @@ Owner, 2026-10-30 16:24 CDT, relayed by the coordinator session: the auto-mode c
 
 owner, 2026-12-13 00:34 CST: permission texts name the holder of a hat lease (`lease/<hat>`, `hooks/lease.py`) instead of a session tag. The owner applies the `settings.json` change themselves, by running the session's script.
 
+### No prompt in auto mode
+
+Owner, 2026-12-23 19:13 CST, typed in the cloud parity lane's chat: "fwiw my rule is that items should either all be allowed or declined in auto mode, nothign prompting me". Incident: at 19:04 CST a cloud session's line `sed -i ... /dev/stdin < /dev/null` raised Claude Code's own sensitive-file prompt, and the session waited for him.
+
+- `hooks/rm_prompt_answer.py`, the one `PermissionRequest` hook (two entries in `settings.json`: `mcp__.*`, and one for every other tool), declines each request that no other rule of that hook answers when `permission_mode` is `auto`. The reason tells Claude to redo the step in a form that needs no prompt, or to name the act under Input Needed.
+- A question to the owner still shows: the tools of `QUESTION_TOOLS` in that file (session pick, not his words).
+- The settings-write ask of `agent-model-cap` is declined too, since the hook's input does not say why a prompt appears. An agent's MCP call under a timed override is declined as well.
+- Every other mode is as it was. In bypass mode a prompt that Claude Code still raises reaches him.
+- Not used: the setting `permissions.denyInsteadOfPrompting`. It also takes the question box and plan mode away (Claude Code settings reference, read 2026-12-23).
+- Known gap: Claude Code runs no `PermissionRequest` hook for a sandboxed command's network request (hooks reference, read 2026-12-23).
+- Unmeasured: the decline in a live auto-mode session, on a computer or in the cloud.
+
+Cost: one process start per permission prompt, no file written. Check: `hooks/test_rm_prompt_answer.py`, the "auto" cases; `lint/test_settings_matcher.py` class `PermissionRequestMatchers`.
+
 ### The test for a new entry
 
 An act gets an allow entry only if all three hold:
