@@ -574,4 +574,4 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 21. Does a draft push run the test files that the pull request edits (`snippets.md`, "Child's edited-tests job")?
     The `ci` probe's `edited-tests` item reads each tracked workflow. A repo with no test file answers n/a. A repo with no replay profile is unknown. <!-- probe:ci -->
 22. Does a job run each test folder, and build each thing the repo ships (an app scheme, a Docker image)? List them,
-    and name the job for each. One with no job is a no, unless the repo records it as not proven. <!-- hand:ci-coverage -->
+    and name the job for each. One with no job is a no. A record in the repo that calls it unproven makes it a yes. <!-- hand:ci-coverage -->
