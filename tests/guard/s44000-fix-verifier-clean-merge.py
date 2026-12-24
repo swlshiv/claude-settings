@@ -1,7 +1,7 @@
 # section 44000
 FAMILY = "role-model"
 #
-# A fix check after a clean merge of main (decision pr-review-record: "A clean merge of main takes none."; debt
+# A fix verifier after a clean merge of main (decision pr-review-record: "A clean merge of main takes none."; debt
 # fix-verifier-after-clean-main). A reviewer spawn whose first non-blank line starts with FIX_CHECK_MARKER, whose brief
 # names two commits this checkout holds, one an ancestor of the other, is refused when every commit on the first-parent
 # line from the older to the newer is a clean merge of origin's default branch. Every other shape, and every git read
@@ -11,7 +11,7 @@ FAMILY = "role-model"
 # FCM_R is the reviewed head, one commit on the root. Every other commit sits above it, or above FCM_R2, which edits
 # the line M3 edits. The identity and the dates are fixed, so the shas are fixed, and the build refuses any other set.
 
-FCM_RULE = "fix-check-clean-merge"
+FCM_RULE = "fix-verifier-clean-merge"
 FCM_REPO = os.path.join(ROOT, "fixcheck", "repo")
 FCM_SHIM = os.path.join(ROOT, "fixcheck", "shim")  # a git whose merge-tree fails
 FCM_WHEN = "1762000000 +0000"
@@ -108,9 +108,9 @@ def _fcm_brief(*shas, lead="", marker=FIX_VERIFIER):
 
 
 def fcm_case(name, expected, brief, role="reviewer", env_path=None):
-    add("fix-check clean merge: " + name, expected, rule=FCM_RULE if expected == "deny" else None, tool="Agent",
+    add("fix-verifier clean merge: " + name, expected, rule=FCM_RULE if expected == "deny" else None, tool="Agent",
         config=ROLE_REAL_CFG, cwd=FCM_REPO, env_path=env_path,
-        carries=("pr-review-record", "no fix check is owed") if expected == "deny" else (),
+        carries=("pr-review-record", "no fix verifier is owed") if expected == "deny" else (),
         **role_input(role, "sonnet", brief))
 
 
@@ -130,6 +130,6 @@ fcm_case("a builder with the same brief is allowed", "allow", _fcm_brief(FCM_R, 
 fcm_case("a reviewer with the marker on line two only is allowed", "allow",
          _fcm_brief(FCM_R, FCM_CLEAN2, lead="Review the whole diff.\n"))
 if os.name == "nt":
-    skip_case("fix-check clean merge: a merge-tree read that fails is allowed", NO_STAND_IN)
+    skip_case("fix-verifier clean merge: a merge-tree read that fails is allowed", NO_STAND_IN)
 else:
     fcm_case("a merge-tree read that fails is allowed", "allow", _fcm_brief(FCM_R, FCM_CLEAN2), env_path=FCM_SHIM)

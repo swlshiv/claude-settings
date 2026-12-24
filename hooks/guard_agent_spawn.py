@@ -9,9 +9,9 @@ here; guard.py's header lists the earlier ones.
 
 Rule index:
 
-  fix-check-clean-merge  deny. A reviewer spawn whose brief's first non-blank line starts with `Fix check`, whose brief
+  fix-verifier-clean-merge  deny. A reviewer spawn whose brief's first non-blank line starts with `Fix check`, whose brief
                        names two commits this checkout holds, when only clean merges of origin's default branch sit
-                       between them on the first-parent line. No fix check is owed there. A git read that fails allows.
+                       between them on the first-parent line. No fix verifier is owed there. A git read that fails allows.
                        An override lifts it. (pr-review-record)
 """
 # INSTALL_ID = "uninstalled"
@@ -861,15 +861,15 @@ def lift_passed_hit(tool: str, cwd: str) -> str:
     return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else ""
 
 
-# NO FIX CHECK AFTER A CLEAN MERGE OF MAIN (rule fix-check-clean-merge, decision pr-review-record). Cost: a spawn that is
-# no reviewer, has no fix check marker, or names other than two commits starts no git. Else one or two ancestry reads, the
+# NO FIX VERIFIER AFTER A CLEAN MERGE OF MAIN (rule fix-verifier-clean-merge, decision pr-review-record). Cost: a spawn that is
+# no reviewer, has no fix verifier marker, or names other than two commits starts no git. Else one or two ancestry reads, the
 # default-branch reads, one log, and per merge walked one ancestry read and one merge-tree (which writes the merged objects
 # to the object store). A "not an ancestor" answer costs one more shallow probe. Each read stops on a hang, and a read that
 # fails allows.
-FIX_CHECK_SHA = re.compile(r"\b[0-9a-fA-F]{40}\b")
-FIX_CHECK_CLEAN_MERGE_REASON = (
-    "Only clean merges of main sit between %s and %s, so no fix check is owed (decision pr-review-record). The posted "
-    "review record stands: go on to the merge.")
+FIX_VERIFIER_SHA = re.compile(r"\b[0-9a-fA-F]{40}\b")
+FIX_VERIFIER_CLEAN_MERGE_REASON = (
+    "Only clean merges of main sit between %s and %s, so no fix verifier is owed (decision pr-review-record). The posted "
+    "review log stands: go on to the merge.")
 
 
 def only_clean_merges(where: str, old: str, new: str, base: str) -> bool:
@@ -888,14 +888,14 @@ def only_clean_merges(where: str, old: str, new: str, base: str) -> bool:
                and merge_tree(where, first, second) == (tree, []) for tree, first, second in commits)
 
 
-def fix_check_clean_merge_check(tool: str, tool_input, cwd: str):
-    """(reason, matched) for the first reviewer spawn of the call that asks for a fix check across clean merges of main
+def fix_verifier_clean_merge_check(tool: str, tool_input, cwd: str):
+    """(reason, matched) for the first reviewer spawn of the call that asks for a fix verifier across clean merges of main
     alone, else None."""
     for spawn in spawn_inputs(tool, tool_input):
         brief = spawn.get("prompt")
         if role_key(spawn.get("subagent_type")) != "reviewer" or ("fixcheck", None) not in marker_hits(brief):
             continue
-        shas = sorted({sha.lower() for sha in FIX_CHECK_SHA.findall(brief)})
+        shas = sorted({sha.lower() for sha in FIX_VERIFIER_SHA.findall(brief)})
         if len(shas) != 2 or not cwd:
             continue
         old, new = shas
@@ -906,15 +906,15 @@ def fix_check_clean_merge_check(tool: str, tool_input, cwd: str):
             older = git_reads.branch_ancestry(cwd, new, old, hang=hang)[0]
         base = git_reads.resolve_default_base(cwd) if older is True else None
         if base and base.startswith("origin/") and only_clean_merges(cwd, old, new, base):
-            return FIX_CHECK_CLEAN_MERGE_REASON % (old, new), "%s..%s" % (old, new)
+            return FIX_VERIFIER_CLEAN_MERGE_REASON % (old, new), "%s..%s" % (old, new)
     return None
 
 
 def hit(call):
-    """Rule fix-check-clean-merge, run by guard.py's family dispatch. An override lifts it: the owner may mean the check."""
-    unowed = fix_check_clean_merge_check(call.tool, call.tool_input, call.cwd)
+    """Rule fix-verifier-clean-merge, run by guard.py's family dispatch. An override lifts it: the owner may mean the check."""
+    unowed = fix_verifier_clean_merge_check(call.tool, call.tool_input, call.cwd)
     if unowed:
-        guard_core.refuse(call.tool, "deny", "fix-check-clean-merge", unowed[0], unowed[1])
+        guard_core.refuse(call.tool, "deny", "fix-verifier-clean-merge", unowed[0], unowed[1])
 
 
 def opus_spawn_hit(tool: str, tool_input) -> tuple:
