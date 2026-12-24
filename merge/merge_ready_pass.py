@@ -328,13 +328,14 @@ def pre_ready_rows(wt, n, base, checks, pre, body=None, part=None):
         _m.say(*out)
     return rows, (state, lines, log)
 
-def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, and run --confirm again.", pre=None, covered=None, body=None, part=None, named=None):
+def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, and run --confirm again.", pre=None, covered=None, body=None, part=None, named=None, caller=None):
     """The ready checks of the draft step: run the repo's `merge.readyChecks` through ci-job in the tree `wt`, which holds what the step
     would push (the merge of the head with the base, for a PR whose base is not the default branch: open_merge_worktree). One ci-job run per job, and a second for each job that lists a suite check, which runs only when every no-suite check of every job passed (pre_ready_rows).
     Returns on a pass; a FAIL or an unknown raises Stop, and no flag lifts it. `checks` is a non-empty list.
     A listed action step this tool cannot run, and a listed step CI's scope job skips for this diff (step_skip), are skipped, each with one `skip` line and a count on the pass line (READY_PASS_SKIPPED_FMT), when another listed step passes.
     `remedy` is the route the refusal names: the draft step's by default.
     `named`: the sha the verdict lines name in place of the tree's HEAD (the waiting run names the lane's head, never its scratch commit).
+    `caller`: the lane's checkout for a run with no `pre`, where `wt` is a scratch tree: the disk floor's sweep keeps the tree it names.
     `body`: the pull request's body for a run with no `pre` (pre_ready_rows). `part` is pre_ready_rows': "checks" or "debt" prints no pass line, and the caller says the returned line once every part it runs has passed. -> the pass line, which a run with no `part` has said.
     A FAIL is a LintFail, with the step lines and the log; an unknown is a plain Stop.
     `pre` is (root, host, info) for the pre-ready run: it reads the open-PR clash first (pre_ready_rows), then the debt-close lint, and any of them that is not a pass refuses the same way.
@@ -345,7 +346,7 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     There is no wait when no local test run follows: `covered` holds every row, and the call runs no debt-close lint of a head that closes a debt (closes_a_debt): `part` "checks" runs none."""
     short = named[:9] if named else _m.git(wt, "rev-parse", "--short=9", "HEAD")[1]
     if part != "debt":  # the second part is the debt lint alone: the floor and the wait were met by the first
-        _m.refuse_full_disk(pre[0] if pre else wt, "the ready checks", "need room to run")
+        _m.refuse_full_disk(pre[0] if pre else caller or wt, "the ready checks", "need room to run")
         checks, _ = ready_list_at_head(wt, checks)  # the checks part only: the debt part runs no ci-job step, and its line is never said
         covered = {c: v for c, v in (covered or {}).items() if c in checks}
         red = [f"fail {c}: failed in the draft run on GitHub {link}".rstrip() for c, (v, link) in covered.items() if v == "fail"]
@@ -586,7 +587,7 @@ def ready_checks_while_waiting(root, checks, n, info, base, default, host=None, 
     try:  # the open is inside the try: a conflict with the base is a line to print before the unfinished run's refusal, not a stop that hides it
         tmp, wt = _m.open_worktree(root, info, base) if default else open_merge_worktree(root, info, base)
         covered = read_covered if default and not _m.head_claim(wt) else {}  # a claim head stops the draft step, so no covered row is read
-        run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks", named=info["head"], covered=covered)  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
+        run_ready_checks(wt, n, base, checks, remedy=READY_WAITING_REMEDY, body=info.get("body"), part="checks", named=info["head"], covered=covered, caller=root)  # `part` keeps the pass line unsaid; with no `pre` it changes nothing else
         _m.say(READY_WAITING_PASS_FMT.format(sha=info["head"][:9]))  # the lane's own head
     except _m.Stop as e:
         return [str(e)]
