@@ -1050,6 +1050,7 @@ jobs:
       - run: python3 lint/test_beta.py
       - run: python3 lint/test_crash.py
       - run: node --test lint/test_gamma.mjs
+      - run: node --test skills/plain-english-map/tests/typescript-home.test.mjs
   windows:
     runs-on: windows-latest
     steps:
@@ -1166,6 +1167,36 @@ class PendingRedRunsCase(Fixture):
         self.start()
         sha = self.pend(OFF_LINUX)
         self.assertRefused(sha, *self.prove(), "local")
+
+    def test_a_file_that_needs_the_root_npm_install_says_to_run_it_locally(self):
+        """The red-run copy has no node_modules, so a red there says nothing about the new cases."""
+        rel = "skills/plain-english-map/tests/typescript-home.test.mjs"
+        self.start()
+        sha = self.pend(rel, text=MARKED_NODE)
+        rc, out = self.prove()
+        self.assertRefused(sha, rc, out, "local")
+        self.assertRefused(sha, rc, out, "npm")
+
+    def test_a_file_or_class_gone_at_head_is_named_with_a_next_step(self):
+        """A later rename, after a product change, leaves the run at HEAD nothing to run: the line says so and what to do."""
+        self.start({BETA: "# old\n"})
+        moved = self.pend(BETA)
+        renamed = self.pend(ALPHA, " WidgetCase")
+        self.product(2)
+        self.commit("rename the tests", {BETA: None, "lint/test_moved.py": MARKED_SUITE % self.mark(BETA),
+                                         ALPHA: (MARKED_SUITE % self.mark(ALPHA)).replace("class WidgetCase", "class GadgetCase")},
+                    red=GOOD)
+        rc, out = self.prove()
+        self.assertEqual(rc, 1, "want exit 1:\n" + out)
+        for sha, name in ((moved, BETA), (renamed, "WidgetCase")):
+            with self.subTest(gone=name):
+                lines = [line for line in out.splitlines() if line.startswith("pending-red-runs:") and sha[:7] in line]
+                self.assertEqual(len(lines), 1, "scope: want one line for %s:\n%s" % (sha[:7], out))
+                text = lines[0].removeprefix("pending-red-runs:").lower()
+                self.assertIn(name.lower(), text, lines[0])
+                self.assertTrue(any(word in text for word in ("renamed", "gone", "no longer")),
+                                "the line does not say %s may be gone or renamed at HEAD: %s" % (name, lines[0]))
+                self.assertIn("red-run:", text, "the line gives no next step, a `Red-run:` line to write: %s" % lines[0])
 
     def test_a_reverted_pending_commit_is_not_run(self):
         self.start()

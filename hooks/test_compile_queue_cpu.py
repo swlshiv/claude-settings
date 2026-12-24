@@ -735,6 +735,8 @@ sys.exit(compile_queue.main(sys.argv[1:]))
 # The checkout a test-file run stands in. The test files are real names of this repo that the draft run takes when a pull request
 # edits them; their content here only marks that it ran.
 DRAFT_WORKFLOW = os.path.join(".github", "workflows", "lane-touched-tests.yml")
+NODE_PLAIN = "testing/skip-locally-fail-in-ci.test.mjs"  # a node test a Linux job runs, with no install need
+NODE_NEEDS_NPM = "skills/plain-english-map/tests/typescript-home.test.mjs"  # loads typescript from the root npm install
 DRAFT_PY = "hooks/test_lease.py"
 DRAFT_PY_2 = "lint/test_layout.py"
 DRAFT_SH = "hooks/test_cloud_setup.sh"
@@ -895,9 +897,9 @@ class BusyTestFileTest(CompileCpuCase):
         with open(full, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
 
-    def red_run(self, path=DRAFT_PY, ops=(), words=(), sha=None, add=None):
+    def red_run(self, path=DRAFT_PY, ops=(), words=(), sha=None, add=None, interpreter=(sys.executable,)):
         """The red run of `path` at `sha` (HEAD by default): `red-run <sha> --add <add> <ops> -- python <path> <words>`."""
-        return ["red-run", sha or self.git_in("rev-parse", "HEAD"), "--add", add or path, *ops, "--", sys.executable, path, *words]
+        return ["red-run", sha or self.git_in("rev-parse", "HEAD"), "--add", add or path, *ops, "--", *interpreter, path, *words]
 
     def assert_refused_red_run(self, form, cmd, line):
         proc, ran, gh = self.run_in(cmd, BUSY_LOAD)
@@ -917,6 +919,10 @@ class BusyTestFileTest(CompileCpuCase):
             with self.subTest(form=form):
                 line = "Red-run: ci-pending: " + " ".join((path,) + words)
                 self.assert_refused_red_run(form, self.red_run(path, words=words), line)
+        with self.subTest(form="a node test that needs no install"):
+            self.put(NODE_PLAIN, MARK_SRC)
+            self.assert_refused_red_run("a node test", self.red_run(NODE_PLAIN, interpreter=("node", "--test")),
+                                        "Red-run: ci-pending: " + NODE_PLAIN)
 
     def test_a_red_run_at_a_commit_behind_only_on_tests_and_markdown_is_refused(self):
         old = self.git_in("rev-parse", "HEAD")
@@ -929,6 +935,7 @@ class BusyTestFileTest(CompileCpuCase):
     def test_control_a_red_run_that_ci_cannot_prove_still_waits(self):
         macos = "lint/test_red_run.py"
         self.put(macos, MARK_SRC + "# darwin\n")
+        self.put(NODE_NEEDS_NPM, MARK_SRC)
         for form, cmd in (("a mutant", self.red_run(ops=("--replace", "hooks/lease.py", "a", "b"))),
                           ("a link", self.red_run(ops=("--link", "node_modules"))),
                           ("a --cwd", self.red_run(ops=("--cwd", "."))),
@@ -937,7 +944,9 @@ class BusyTestFileTest(CompileCpuCase):
                           ("a second --add of a product file", self.red_run(ops=("--add", "hooks/lease.py"))),
                           ("a flag after the file", self.red_run(words=("-k", "one"))),
                           ("the guard suite", self.red_run(LEFT_OUT_PY)),
-                          ("a macOS subject", self.red_run(macos))):
+                          ("a macOS subject", self.red_run(macos)),
+                          ("a node test that needs the root npm install",
+                           self.red_run(NODE_NEEDS_NPM, interpreter=("node", "--test")))):
             with self.subTest(form=form):
                 self.assert_waits(form, cmd)
 
