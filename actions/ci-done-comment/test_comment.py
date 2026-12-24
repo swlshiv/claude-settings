@@ -189,6 +189,13 @@ def action_step_env(action_text):
     return maps
 
 
+def input_default(action_text, name):
+    """The declared default of input `name` in action.yml, "" when the input or its default is absent."""
+    block = re.search(r"^  %s:\n((?:    [^\n]*\n)+)" % re.escape(name), action_text, re.M)
+    default = block and re.search(r"^    default:[ \t]*([^#\n]*)", block.group(1), re.M)
+    return default.group(1).strip().strip("\"'") if default else ""
+
+
 def render(raw, context):
     """An env value of action.yml with each ${{ }} filled from context. It reads dotted names joined by ||."""
     def one(match):
@@ -203,8 +210,9 @@ def render(raw, context):
 
 
 def act(event="merge_group", job="checks-mutate-guard", base=MERGED_BASE, post_fails=False, read_fails=False,
-        needs=None, extra_env=None, tree=ROOT):
-    """Run the action's Linux step as action.yml wires it, under a fake gh. -> (returncode, output, the gh calls)."""
+        needs=None, extra_env=None, tree=ROOT, early="true"):
+    """Run the action's Linux step as action.yml wires it, under a fake gh. -> (returncode, output, the gh calls).
+    early: what the caller passes as `early-red`; None passes nothing, so the input's declared default applies."""
     folder = os.path.join(run_dir(), "act-%d" % len(os.listdir(run_dir())))
     os.makedirs(os.path.join(folder, "bin"))
     gh = os.path.join(folder, "bin", "gh")
@@ -234,7 +242,9 @@ def act(event="merge_group", job="checks-mutate-guard", base=MERGED_BASE, post_f
         json.dump({"merge_group": {"head_sha": GROUP_HEAD, "base_sha": base, "base_ref": "refs/heads/main"}} if queued
                   else {"pull_request": {"number": 1, "head": {"sha": PR_HEAD}}}, fh)
     with open(os.path.join(action, "action.yml"), encoding="utf-8") as fh:
-        env_map = action_step_env(fh.read())[0]
+        action_text = fh.read()
+    env_map = action_step_env(action_text)[0]
+    context["inputs.early-red"] = input_default(action_text, "early-red") if early is None else early
     # No caller variable the action reads reaches a case.
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "GH_", "CI_DONE_"))
            and k not in env_map and k != "ANNOUNCED"}
@@ -267,6 +277,16 @@ class QueueRed(unittest.TestCase):
         self.assertEqual(len(posts(calls)), 1, "a failing job of the front merge group made %d check-run posts, want 1: rc %d, %r, %r"
                          % (len(posts(calls)), rc, out, calls))
         return rc, out, calls
+
+    def test_a_step_that_does_not_opt_in_posts_nothing_in_the_queue(self):
+        # A child repo's bare `if: failure()` step, an advisory job's included, must never drop a pull request.
+        self.assert_front_posts()   # control: early-red: true
+        for name, value in (("no early-red input", None), ("early-red: false", "false"), ("early-red empty", "")):
+            with self.subTest(name):
+                rc, out, calls = act(early=value)
+                self.assertEqual(posts(calls), [], "%s: a step that did not opt in posted a check run" % name)
+                self.assertEqual(comments(calls), [], "%s: a merge group run posted a pull request comment" % name)
+                self.assertEqual(rc, 0, "%s: the step failed: %s" % (name, out))
 
     def test_a_red_front_group_posts_one_failed_required_check(self):
         for where, base in (("base is an older commit of main", MERGED_BASE), ("base is the tip of main", MAIN_HEAD)):
@@ -367,7 +387,13 @@ def per_job_problems(text):
         job = re.sub(r"^\s*#.*\n", "", job, flags=re.M)
         if not re.search(r"^    permissions:\s*\n(?:      [\w-]+: \w+\s*\n)*      pull-requests:\s*write\s*$", job, re.M):
             out.append(name + " lacks pull-requests: write")
-        step = re.search(r"- name: [^\n]*\n\s+if:\s*(.*)\n\s+uses:\s*\$/actions/ci-done-comment\s*\n\s*with:\s*\n\s*job:\s*(\S+)(?:[ \t]+#[^\n]*)?\s*$", job)
+        opted = bool(re.search(r"^\s+early-red:\s*true\b", live, re.M))
+        if grants and not opted:
+            out.append(name + " holds checks: write and does not pass early-red: true")
+        if opted and not grants:
+            out.append(name + " passes early-red: true without checks: write")
+        step = re.search(r"- name: [^\n]*\n\s+if:\s*(.*)\n\s+uses:\s*\$/actions/ci-done-comment\s*\n\s*with:\s*\n"
+                         r"(?:\s*early-red:[^\n]*\n)?\s*job:\s*(\S+)(?:[ \t]+#[^\n]*)?(?:\n\s*early-red:[^\n]*)?\s*$", job)
         if not step:
             out.append(name + " has no ci-done-comment job step")
             continue
@@ -429,11 +455,15 @@ class JobSteps(unittest.TestCase):
         trial = (good.replace("  a:\n", '  a:\n    name: "Linux: guard mutation test (1 of 8)"\n')
                  .replace("      contents: read\n", "      contents: read\n      checks: write\n")
                  .replace("github.event_name == 'pull_request' }}",
-                          "(github.event_name == 'pull_request' || github.event_name == 'merge_group') }}"))
+                          "(github.event_name == 'pull_request' || github.event_name == 'merge_group') }}")
+                 .replace("          job: a\n", "          job: a\n          early-red: true\n"))
         self.assertEqual(per_job_problems(trial), [], "control: a well-formed trial job is flagged")
         for name, bad in {"trial job without checks: write": trial.replace("      checks: write\n", ""),
                           "trial step not in the queue": trial.replace(" || github.event_name == 'merge_group'", ""),
-                          "trial step runs on cancel": trial.replace("failure() && ", "(failure() || cancelled()) && ")}.items():
+                          "trial step runs on cancel": trial.replace("failure() && ", "(failure() || cancelled()) && "),
+                          "trial step does not opt in": trial.replace("          early-red: true\n", ""),
+                          "trial step opts out": trial.replace("early-red: true", "early-red: false"),
+                          "non-trial step opts in": good.replace("          job: a\n", "          job: a\n          early-red: true\n")}.items():
             with self.subTest(name):
                 self.assertNotEqual(per_job_problems(bad), [], name)
 
