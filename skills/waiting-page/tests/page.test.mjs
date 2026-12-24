@@ -12610,6 +12610,12 @@ test("the Open items find box keeps the rows whose id, title or note holds the t
   await find.fill("kestrel");
   assert.equal(await shown("Alpha step"), true, "the find box drops Alpha step for a word of its note, which stays collapsed");
   assert.equal(await shown("Bravo step"), false, "the find box keeps Bravo step for a word of Alpha step's note");
+  // Words no row holds offer Clear, which empties the box and draws the list again.
+  await find.fill("no such step");
+  assert.equal(await shown("Alpha step"), false, "setup: the words in the find box filtered no row out");
+  await oi.getByRole("button", { name: "Clear", exact: true }).click();
+  assert.equal(await find.inputValue(), "", "Clear left the words in the find box");
+  assert.equal(await shown("Alpha step"), true, "Clear did not draw the list again");
 });
 
 // ---------------------------------------------------------------- the stalled band on the Status tab (lane doing-needs-live-lane)
@@ -17579,4 +17585,43 @@ test("read failed: with the answers unread, a Change of the answer he has just s
   await card(page, DECISION).getByRole("button", { name: "Change" }).click();
   await choose(page, DECISION, "b"); await send(page); await sentDone(page);
   assert.equal((await answers(page))[DECISION.id].choice, "b", "the Send took his own answer for one he had not seen");
+});
+
+// ---------------------------------------------------------------- presses that write or page: Mark read on a line in Sent, and Open items
+test("Mark read and Mark unread on a line in Sent write dismissed on the item with update", async (t) => {
+  const it = mk("zz-sent-line", 911, { added: at(5) });
+  const page = await open(t, { items: [NEW_QUESTION, it], answers: answerOf(it), receipts: { [it.id]: { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } }, keepItems: true }); if (!page) return;
+  const marks = () => page.evaluate((id) => window.__log.filter((l) => l[1] === "items" && l[2] === id).map((l) => [l[0], l[3]]), it.id);
+  await page.getByRole("button", { name: /^Mark read: No\. 911,/ }).click();
+  await page.waitForFunction(() => window.__log.length >= 1);
+  const [[verb, body], ...rest] = await marks();
+  assert.equal(rest.length, 0, "Mark read wrote more than once");
+  assert.equal(verb, "update", "Mark read did not write with update");
+  assert.deepEqual(Object.keys(body), ["dismissed"], "Mark read wrote more than dismissed");
+  assert.match(String(body.dismissed), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/, "Mark read did not write an ISO time");
+  // A reload puts the read line behind its fold, where its press is Mark unread.
+  await page.reload(); await page.waitForFunction("state.items.length > 0");
+  await page.locator("#readItems").click();
+  await page.getByRole("button", { name: /^Mark unread: No\. 911,/ }).click();
+  await page.waitForFunction(() => window.__log.length >= 1);
+  assert.deepEqual(await marks(), [["update", { dismissed: null }]], "Mark unread did not write dismissed null with update");
+});
+
+// 60 steps to do make two pages of Open items, 50 to a page.
+async function openItems(t) {
+  const steps = stepsOf(Array.from({ length: 60 }, (_, i) => [i ? "s" + i : "c1", "v2", i + 1]));
+  const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return null;
+  await openStatus(page);
+  return page;
+}
+const openRows = (page) => page.locator("#svOL li");
+
+test("Open items: Next and Previous turn the page", async (t) => {
+  const page = await openItems(t); if (!page) return;
+  const where = async () => [(await page.locator("#svOL .pager .pc").first().textContent()).match(/Page \d+ of \d+/)?.[0], await openRows(page).count()];
+  assert.deepEqual(await where(), ["Page 1 of 2", 50]);
+  await page.locator('#svOL [data-pg="next"]').first().click();
+  assert.deepEqual(await where(), ["Page 2 of 2", 10], "Next did not turn the page");
+  await page.locator('#svOL [data-pg="prev"]').first().click();
+  assert.deepEqual(await where(), ["Page 1 of 2", 50], "Previous did not turn the page back");
 });
