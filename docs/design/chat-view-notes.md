@@ -67,9 +67,12 @@ In the product, `#a=<address>` opens a thread.
 19. **What each send says.** Sending: the text is locked and the button is "Stop". Sent: the box closes and the line gives
     the time. It gives the place only when the read after the send found the message. A reply's line links to the thread
     it went to. 502, a lost reply and Stop: "The send was not confirmed" or "You stopped the send", and a retry with the
-    same id is safe. 503: busy, not sent. 400, 413 and 500: refused, not sent. The server's words stay in the disclosure.
+    same id is safe. 503: busy, not sent. 400, 413 and 500: refused, not sent, and the text points to the
+    disclosure that holds the server's words.
     Once one try is not confirmed, no later refusal says "not sent" (`d.unsure`). Changed text gets a new id, and the
     words say that it goes as a new message.
+    Focus: a send from the key field moves it to the text. A send that arrives moves it to "Write a message", or to the
+    thread's title, but never out of another open draft.
     Gap: 502 "the id is taken by a different file" has the same status as an unsure one, so a retry of it never ends.
     The builder can give that draft a new id when the error text says so. With 12 random hex digits it is very rare.
 20. **The thread list marks a send that did not end well.** "Not sent" or "Not confirmed", because he can leave the thread
