@@ -1,0 +1,1 @@
+- failed-read-two-reads-overwrite: with the answers and the receipts both unread, Send can overwrite a saved "None of these" whose reply is newer, because its filed receipt is unknown. Undo puts it back. Found by reading the code in round 1 of #5604; not run. Seen: 2026-12-23 x1

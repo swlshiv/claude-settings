@@ -462,17 +462,21 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 `verification-report-unknown-reads`, report a read that cannot run as unknown).
 
 1. Does a job named `all-jobs-passed` exist? Read `.github/workflows/*.yml`. <!-- hand:ci-rollup-job -->
-2. Does that job list every other job in `needs:`, except `ci-done`, with `if:` holding `always()` and
+2. Does that job list every other job in `needs:`, with `if:` holding `always()` and
    the draft guard? Read its job block. A job skipped by design may stay off `needs:` when its own
    job-level `if:` skips it on every `pull_request` event, such as a nightly-only or push-only job. A
-   PR can then never turn it red. Read that job's `if:`. A job off `needs:` that can run on a PR is a no.
+   PR can then never turn it red. Read that job's `if:`. A job off `needs:` that can run on a PR is a no. Three jobs are
+   no finding: `ci-done`; the marker job `queue-deferred`, when its `if:` is the one in `snippets.md`; and the
+   edited-tests job, which has a workflow file of its own and runs on drafts only.
    A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag. <!-- hand:ci-rollup-needs -->
 3. In a repo with no merge queue, does branch protection require no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that
    the repo's own ruling keeps and its CI rule names? Read `gh api repos/<owner>/<repo>/rules/branches/main` and
    `gh api repos/<owner>/<repo>/branches/main/protection`. Read each `required_status_checks`. A 403 is unknown.
    In a repo with a merge queue, the queue ruleset must require `all-jobs-passed` (owner, 2026-12-22 15:06 CST; decision `main-branch-protection`). <!-- hand:ci-required-checks -->
 4. Do the PR triggers include `opened`, `synchronize`, `reopened` and `ready_for_review`? Read each
-   `on: pull_request: types:` line. A repo with a merge queue also names `merge_group` under `on:`. <!-- hand:ci-pr-types -->
+   `on: pull_request: types:` line. A repo with a merge queue also names `merge_group` under `on:`. The
+   edited-tests workflow (`snippets.md`, "Child's edited-tests job") serves drafts only, so it must leave out
+   `ready_for_review`. <!-- hand:ci-pr-types -->
 5. Does every heavy job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`. <!-- hand:ci-heavy-on-draft -->
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a default-branch
    run? Read the block. Compare it with `snippets.md`, section 4. <!-- hand:ci-run-groups -->
@@ -495,7 +499,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 12. Does every job-level `if:` hold only the draft guard, the guard of `ci-done`, the records-only
     condition (alone, as `(draft guard) && it`, or in the guard of `ci-done`), the push-off guard of a
     Windows or mutation job (`github.event_name != 'push'`, alone or with the draft guard and the
-    records-only condition), or the scope flag and event guard of a job that `scope-skips` names?
+    records-only condition), the `draft_proven` guard of a lint job or the `push-skip` guard of `scope`, each in
+    the form `snippets.md` gives, or the scope flag and event guard of a job that `scope-skips` names?
     Run `grep -n "^    if:" .github/workflows/*.yml`.
     Any other scope flag or trigger guard at job level is a finding. It skips a needed job. A job that
     no rollup needs is judged by items 1 and 2 instead, so do not flag it here. <!-- hand:ci-job-ifs -->

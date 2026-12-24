@@ -280,8 +280,9 @@
                           lease/coordinator, lease/triage or lease/consultant makes the standing role, a session that may confirm another session's ready pull request, but no draft of
                           another session (see standing_refusal).
                           The lease is read for the session's holder id (hooks/lease.py holder_id) by hat_lease_record, once per run. In a cloud session `--confirm`
-                          runs only when a role is read for the session (read_merge_role). A lane's confirm needs --head and runs on a ready pull request of the lane
-                          repo, whichever session opened it (lane_own_pr_refusal); on a pull request whose head is not that step's lane branch it also needs what standing_refusal asks. A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch.
+                          runs only when a role is read for the session (read_merge_role). A lane's confirm needs --head and a ready pull request (lane_own_pr_refusal).
+                          In claude-settings it may be any session's; on a pull request whose head is not that step's lane branch it also needs what standing_refusal asks.
+                          In another listed repo of the owner's it must be the lane's own, its head branch the one the checkout is on, in that repo. A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch.
                           A local session has no merge role and reads no lease: it is unjudged.
 
 Git half: the merge lock, the temporary worktree, the claim, the push, the revert, resume, the
@@ -2982,6 +2983,7 @@ LANE_ROLE = _ro.LANE_ROLE
 STANDING_ROLE = _ro.STANDING_ROLE
 MERGE_ROLES = _ro.MERGE_ROLES
 LANE_MERGE_REPO = _ro.LANE_MERGE_REPO
+lane_merge_repos = _ro.lane_merge_repos
 LOCAL_LEASE_REMOTE = _ro.LOCAL_LEASE_REMOTE
 role_path = _ro.role_path
 read_merge_record = _ro.read_merge_record
@@ -2989,6 +2991,7 @@ lane_role_record = _ro.lane_role_record
 read_merge_role = _ro.read_merge_role
 own_lane_head = _ro.own_lane_head
 lane_on_another_head = _ro.lane_on_another_head
+checkout_of = _ro.checkout_of
 lane_own_pr_refusal = _ro.lane_own_pr_refusal
 write_merge_role = _ro.write_merge_role
 standing_draft_refusal = _ro.standing_draft_refusal
