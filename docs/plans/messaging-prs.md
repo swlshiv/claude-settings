@@ -50,8 +50,8 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 | #4996 | 2026-12-19 21:55 CST, not merged | Messaging super PR: send guards, notification markup check and debts (merges ten PRs) | Replaced by #5122, merged 2026-12-20 03:25 CST. Its body says the first commit of #4996 held `Red-run: none` with no `Case:` line, which no later commit could clear. |
 | #4614 | 2026-12-20 12:36 CST, not merged | Refuse a send naming a commit, PR or record that does not exist, on SendMessage and mail send (revives #2913) | Owner's pick on waiting card 1115, option a, 2026-12-20 12:36 CST: drop the made-up-reference check from the messaging revival. Head kept on `archive/msg-refs-resolve`. |
 | #2913 | n/a: verdict only | Guard: message refs judge a PR word apart from its number | Verdict changed from Revive to Drop by the owner's pick on card 1115 (see #4614). |
-| #3270 | 2026-12-23 15:46 CST, not merged | Each Send wakes the page writer, which exports the git copy (stacked on #3212) | Owner's word, 2026-12-23 15:45 CST: "verify and then yes tag/close". Checked: the export-on-Send trigger is not on main, and base #3212 closed unmerged. Head kept on `archive/page-one-store-send-export`. Verdict changed from Revive to Drop. |
-| #3578 | 2026-12-21 14:59 CST, not merged | waiting-page: list asks with no reply at wake (revives #2699) | Closed on the owner's word of 2026-12-21 14:5x CST (per its close note). Its step open-asks-listed-at-wake is done on the record branch; main's stale_pages.py has no --asks. Verdict changed from Revive to Drop. |
+| #3270 | 2026-12-23 15:46 CST, not merged | Each Send wakes the page writer, which exports the git copy (stacked on #3212) | Owner's grant, 2026-12-23 15:45 CST: "verify and then yes tag/close". Checked: the export-on-Send trigger is not on main, and base #3212 closed unmerged. Head kept on `archive/page-one-store-send-export`. Verdict changed from Revive to Drop. |
+| #3578 | 2026-12-21 14:59 CST, not merged | waiting-page: list asks with no reply at wake (revives #2699) | Closed on the owner's grant of 2026-12-21 14:5x CST (per its close note). Its step open-asks-listed-at-wake is done on the record branch; main's stale_pages.py has no --asks. Verdict changed from Revive to Drop. |
 
 ### Old branch ports
 
@@ -70,7 +70,7 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 - The lane's HOLD reading came from the parent lane's relayed ask of 12:08 CST Dec 17.
 - It is rebuilt for main in #5082, the HOLD draft PR (branch `msg-mailbox-core-hold`). #5082 is still an open draft on 2026-12-23 (REST).
 - That branch holds `mail status`, the cloud route and the guard part (row #3211, step `mail-guards-read-send-message`): the feedback and report guards count a `mail send`, read through the send reader that PR 5122 put on main.
-- owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may fetch main and resume from main. Ruling record: `own-messaging-split-mailbox-waits`. Decision `mailbox-core-waits`, which came with PR 5122, holds the owner's words. It is on main now.
+- owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may fetch main and resume from main. Ruling record: `own-messaging-split-mailbox-waits`. Decision `mailbox-core-waits`, which came with PR 5122, holds what the owner ruled. It is on main now.
 
 ## Revive: messaging
 
@@ -288,17 +288,17 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 | #3599 | 2026-11-17 | Set page-writer key to triage 9 | Stale rotation; page-writer is now "none" |
 | #3635 | 2026-11-19 | Red cases for the role-limit guard on send_message | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): test-only cases for a guard never built |
 | #4130 | 2026-12-07 | Ready pass: read the clash first and hold a per-machine lock | Dropped by owner ruling own-1070-a (page item 1070, Dec 7): replaced by commit e00a7877c5 (clash-first half); lock half dropped; tagged replaced and closed |
-| #4442 | 2026-12-06 | List every messaging pull request with a verdict | Closed without merge. This list replaces it. Unchecked. |
-| #4471 | 2026-12-07 | Mail: one message builder, and a host-less page address for the page writer | Unchecked: closed without merge. Same scope as #4603, merged to main. |
-| #4517 | 2026-12-08 | Put the mail check bounds and the local_time hook timeout in the fixed-limits table | Unchecked: closed without merge. Same title as #4541, merged to main. |
-| #4600 | 2026-12-10 | Messaging group 5: notification-markup Stop check and repeated-heading merge (revives #2280, #3218) | Unchecked: closed without merge. Superseded by #4633, merged to the old branch. |
-| #4602 | 2026-12-10 | Waiting page: calmer overview strip, a comment is not a sent answer, two Undos, Copy keeps typed text | Unchecked: closed without merge. Not read against main. |
-| #4613 | 2026-12-11 | A send that forecasts a check's verdict needs its run or a cite, on SendMessage and mail send (revives #1673) | Unchecked: closed without merge. Same title as #4618, merged to the old branch. |
-| #4684 | 2026-12-12 | Plan: lane-message scope check (step route-reads-lane-scopes) | Unchecked: closed without merge. Not read against main. |
-| #4685 | 2026-12-12 | Waiting page: calmer strip, receipt row, quiet chip, a comment is not a sent answer | Unchecked: closed without merge. Not read against main. |
-| #4776 | 2026-12-13 | Waiting page: calmer strip, replies strip, floating Ask, and a comment is not a sent answer | Unchecked: closed without merge. Not read against main. |
-| #5227 | 2026-12-21 | One shared UTF-8 stream helper for every tool, with a check | Unchecked: closed without merge. Same title as #5336, merged to main. |
-| #5592 | 2026-12-24 | Note: chat view page review nits | Unchecked: closed without merge. Not read against main. |
+| #4442 | 2026-12-06 | List every messaging pull request with a verdict | Replaced, not on main: this list is on messaging-pr-list, and #5584 (the draft that adds it to main) is open. |
+| #4471 | 2026-12-07 | Mail: one message builder, and a host-less page address for the page writer | Partly on main. The message builder is on main (hooks/mail.py, build_message). The host-less page address for the page writer is not on main: missing. |
+| #4517 | 2026-12-08 | Put the mail check bounds and the local_time hook timeout in the fixed-limits table | On main: hooks/limits.json has the mail-fetch-seconds and mail-grep-seconds rows (#4541, merged). |
+| #4600 | 2026-12-10 | Messaging group 5: notification-markup Stop check and repeated-heading merge (revives #2280, #3218) | On main: the repeated-heading merge is in hooks/feedback_guard.py (a heading repeated with the same stamp and quote is one message). The notification-markup rule is lint/report_guard.py, rule no-self-written-notification (#5122 carries #4960). |
+| #4602 | 2026-12-10 | Waiting page: calmer overview strip, a comment is not a sent answer, two Undos, Copy keeps typed text | Partly on main. skills/waiting-page/page.html has the Undo and typed-note paths. The rule that a comment is not a sent answer is not on main: missing. Two Undos and Copy keeps typed text: not checked. |
+| #4613 | 2026-12-11 | A send that forecasts a check's verdict needs its run or a cite, on SendMessage and mail send (revives #1673) | On main: hooks/guard_send_verdict.py holds the verdict-claim rule (#4978, carried by #5122). |
+| #4684 | 2026-12-12 | Plan: lane-message scope check (step route-reads-lane-scopes) | Missing: the plan docs/plans/lane-message-scope-check.md and step route-reads-lane-scopes are not on main. |
+| #4685 | 2026-12-12 | Waiting page: calmer strip, receipt row, quiet chip, a comment is not a sent answer | Partly on main. The receipt card is on main (skills/waiting-page/page.html, the Receipt comment). The rule that a comment is not a sent answer is not on main: missing. Quiet chip: not checked. |
+| #4776 | 2026-12-13 | Waiting page: calmer strip, replies strip, floating Ask, and a comment is not a sent answer | Partly on main. The replies strip (#5316) and the floating Ask (page.html, the Ask button floats above the bar) are on main. The rule that a comment is not a sent answer is not on main: missing. |
+| #5227 | 2026-12-21 | One shared UTF-8 stream helper for every tool, with a check | On main: bin/mail imports utf8_streams, the one home (hooks/utf8_streams.py), from #5336. |
+| #5592 | 2026-12-24 | Note: chat view page review nits | Missing: docs/notes/chat-view-page-nits.md is not on main. Its slice, #5579, closed without merge at 2026-12-24 00:09 UTC (REST). |
 
 ## Merged
 
