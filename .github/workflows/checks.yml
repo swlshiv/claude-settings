@@ -4187,6 +4187,7 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard
+          early-red: true
 
   checks-mutate-guard-b:
     name: "Linux: guard mutation test (2 of 8)"
@@ -4251,6 +4252,7 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-b
+          early-red: true
 
   checks-mutate-guard-c:
     name: "Linux: guard mutation test (3 of 8)"
@@ -4315,6 +4317,7 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-c
+          early-red: true
 
   checks-mutate-guard-d:
     name: "Linux: guard mutation test (4 of 8)"
@@ -4374,6 +4377,7 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-d
+          early-red: true
 
   checks-mutate-guard-e:
     name: "Linux: guard mutation test (5 of 8)"
@@ -4433,6 +4437,7 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-e
+          early-red: true
 
   checks-mutate-guard-f:
     name: "Linux: guard mutation test (6 of 8)"
@@ -4492,6 +4497,7 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-f
+          early-red: true
 
   checks-mutate-guard-g:
     name: "Linux: guard mutation test (7 of 8)"
@@ -4551,6 +4557,7 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-g
+          early-red: true
 
   checks-mutate-guard-h:
     name: "Linux: guard mutation test (8 of 8)"
@@ -4610,6 +4617,7 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-h
+          early-red: true
 
   # The mutation report of a batch (decision mutation-report-scores-suites, owner item mutation-ci-job, 2026-11-05). It runs on
   # a pull request whose head ref starts with `batch-` (the scope flag mutation_report, set from the head ref), on workflow_dispatch and in every

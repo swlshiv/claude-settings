@@ -2,11 +2,8 @@ name: CI done comment
 description: >
   Posts one PR comment when a run ends with a failed or cancelled job. A watched PR wakes its
   session on a new comment, and a run with a red job sends no "all checks done" wake. A green run
-  posts nothing. In a merge queue run it posts no comment. There a `job` step of the front entry
-  (the group's base commit is on the base branch already) posts the required check, all-jobs-passed,
-  as failed on the group's head, so the queue drops the pull request while the run goes on. It never
-  posts any other conclusion. This is a trial on eight jobs of claude-settings; that the queue then
-  drops the pull request is not proven yet (decision run-cancel). The run-end caller job MUST set
+  posts nothing. In a merge queue run it posts no comment, and posts nothing at all unless the step
+  sets `early-red: true` (see that input). The run-end caller job MUST set
   `needs: [...]` (every other job) and an `if:` of `!cancelled()` on a pull_request event, with
   `permissions: {pull-requests: write}`. A cancelled run is superseded, so it posts nothing.
 inputs:
@@ -18,11 +15,22 @@ inputs:
     description: >
       Set by a job's own last step (`if: failure()`): names that job in a comment at once, so a
       watching session wakes while other jobs run. On a pull_request that step needs only
-      `permissions: {pull-requests: write}`. A step whose `if:` also admits merge_group needs
-      `checks: write` and `contents: read` for the red check there. Leave empty in the run-end job,
+      `permissions: {pull-requests: write}`. Leave empty in the run-end job,
       which then names only red jobs not already announced for this run attempt.
     required: false
     default: ""
+  early-red:
+    description: >
+      Off unless exactly `true`. With `job` set, in a merge queue run of the front entry (the
+      group's base commit is on the base branch already), the step posts the required check,
+      all-jobs-passed, as failed on the group's head, so the queue drops the pull request while the
+      run goes on. It never posts any other conclusion. It needs a merge queue, an `if:` that admits
+      merge_group, `permissions: {checks: write, contents: read}`, and a job that the required check
+      depends on: on any other job, an advisory one included, it would drop a green pull request.
+      A trial on eight jobs of claude-settings; that the queue then drops the pull request is not
+      proven yet (decision run-cancel).
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -34,6 +42,7 @@ runs:
         NEEDS: ${{ inputs.needs }}
         WORKFLOWS: ${{ github.workspace }}/.github/workflows
         JOB: ${{ inputs.job }}
+        EARLY_RED: ${{ inputs.early-red }}
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
         SHA: ${{ github.event.pull_request.head.sha }}
@@ -52,6 +61,7 @@ runs:
         NEEDS: ${{ inputs.needs }}
         WORKFLOWS: ${{ github.workspace }}/.github/workflows
         JOB: ${{ inputs.job }}
+        EARLY_RED: ${{ inputs.early-red }}
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
         SHA: ${{ github.event.pull_request.head.sha }}

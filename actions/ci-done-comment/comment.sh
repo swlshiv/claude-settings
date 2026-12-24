@@ -24,12 +24,12 @@ fi
 [ -n "$names" ] || names='{}'
 label=''
 [ -z "${JOB:-}" ] || label="$(jq -nr --argjson n "$names" --arg j "$JOB" '$n[$j] // $j' | tr -d '\r')" || label="$JOB"
-# A merge queue run gets no PR comment. A failing job of the front entry (its group's base commit is on the base branch
-# already) posts the required check red on the group's head, so the queue drops the entry while the run goes on. The
+# A merge queue run gets no PR comment. With EARLY_RED exactly `true`, a failing job of the front entry (its group's base
+# commit is on the base branch already) posts the required check red on the group's head, so the queue drops the entry while the run goes on. The
 # conclusion is a fixed word: this route can never post a pass. An entry behind others posts nothing, so it can still be
 # re-run to green. A failed read or post only warns: the job is red already (decision run-cancel, a trial).
 if [ "${EVENT:-}" = merge_group ]; then
-  [ -n "${JOB:-}" ] && [ "${CI_DONE_DRY:-}" != 1 ] || exit 0
+  [ -n "${JOB:-}" ] && [ "${EARLY_RED:-}" = true ] && [ "${CI_DONE_DRY:-}" != 1 ] || exit 0
   status="$(gh api -X GET "repos/${REPO}/compare/${BASE_REF#refs/heads/}...${BASE_SHA}" --jq .status)" \
     || { echo "::warning::the group's base could not be read, so no early check is posted"; exit 0; }
   case "$status" in behind|identical) ;; *) exit 0 ;; esac

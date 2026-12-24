@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cancels CI runs nobody needs, for .github/workflows/cancel-on-close.yml: the runs of a pull request that was closed or
-went back to draft, and the run of a merge queue group whose branch the queue deleted unmerged, less the run of a front
-entry the queue dropped for its own red.
+went back to draft, and the run of a merge queue group whose branch the queue deleted unmerged, less a front entry's run
+with a failed job.
 
 Usage: cancel_closed_pr_runs.py PR_NUMBER OWNER/REPO         (env: GH_TOKEN, read by the gh CLI)
        cancel_closed_pr_runs.py --deleted-queue OWNER/REPO   (env: GH_TOKEN, DELETED_REF, DELETED_REF_TYPE)
@@ -18,8 +18,8 @@ GitHub does not cancel a queue run when the queue replaces its group. The queue 
 merges or is replaced, and that delete event is the signal. With --deleted-queue it cancels the unfinished `checks` queue
 runs of the deleted branch, less each run the base branch already holds (the group merged), the run at the head of a
 live branch of the same name (the group was rebuilt), and each run with a failed job whose group's base commit is on the
-base branch: the queue dropped that front entry for its own red, and it finishes to list every other failure (decision
-run-cancel). It makes every read before the first cancel, so a failed read cancels nothing and exits non-zero. Stdlib
+base branch: it was the front entry, and it finishes to list every other failure (decision run-cancel). However it left
+the queue counts, a drop for its red, a hand dequeue, a new push or a rebuild: keeping it costs runner time only. It makes every read before the first cancel, so a failed read cancels nothing and exits non-zero. Stdlib
 only, hooks/_nowindow.py and merge/queue_runs.py included.
 """
 import datetime
@@ -309,7 +309,7 @@ def cancel_deleted_queue_runs(repo, ref, ref_type):
         live = live_queue_heads(repo).get(branch)
         ids = [run_id for run_id, sha in runs.items()
                if sha and sha != live and not base_holds(repo, named.group(1), sha)]
-        # The front entry the queue dropped for its own red finishes, to list every other failure.
+        # A front entry's run with a failed job finishes, to list every other failure.
         ids = [run_id for run_id in ids
                if not (has_failed_job(repo, run_id) and base_holds(repo, named.group(1), branch.rsplit("-", 1)[1]))]
         failed = cancel_runs(repo, ids)

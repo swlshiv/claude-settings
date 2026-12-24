@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The replaced queue run rule: the merge tool cancels each unfinished `checks` run of the merge queue whose queue branch is gone and whose head is not on its base (GitHub replaced the group, and the run keeps moving), less the run of a front entry the queue dropped for its own red.
+"""The replaced queue run rule: the merge tool cancels each unfinished `checks` run of the merge queue whose queue branch is gone and whose head is not on its base (GitHub replaced the group, and the run keeps moving), less a front entry's run with a failed job.
 
 Callers: merge.py, after a successful enqueue and in a confirm of a pull request the queue merged (decision run-cancel).
 
@@ -7,7 +7,7 @@ This module reads and writes only through the host it is given (merge.Host or a 
 The caller passes `errors` (merge.Stop and the like). Nothing here is a verdict: it returns None, and a failed read or a refused cancel prints one line.
 
 The runs are read FIRST and the live queue branches SECOND, so a group made between the two reads has its branch in the second. THIRD, each run on a gone branch is read against the base its branch names, and every such read is made before any cancel.
-FOURTH, a run that would be cancelled has its jobs read (job_failed). One with a failed job, whose group's base commit (in its branch name) is on the base, is kept: it was the front entry, and it finishes to list every other failure (decision run-cancel).
+FOURTH, a run that would be cancelled has its jobs read (job_failed). One with a failed job, whose group's base commit (in its branch name) is on the base, is kept: it was the front entry, and it finishes to list every other failure (decision run-cancel). However it left the queue counts, a drop for its red, a hand dequeue, a new push or a rebuild: keeping it costs runner time only.
 A merged group has no branch either, but its head is on its base: its run is kept, since it proves the base's tree (decision push-skip-on-proven-tree). A failed read of any of them cancels nothing.
 The host raises on an empty branch list (merge.Host.queue_branches), so a list that names no branch is a failed read here.
 
