@@ -192,7 +192,7 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
   await page.goto(ORIGIN);
   // A hosted page is loaded once its first read has settled; a case then asserts what it drew. A served one is asserted
   // whole by its case: a route that serves no page must fail an assert there, not a wait here.
-  if (host && host.served) return page;
+  if (host && (host.served || host.noWait)) return page;
   if (host) { await page.waitForFunction("state.loaded"); return page; }
   // With no store there are no items to wait for: the page is loaded once its empty state is drawn.
   if (noStore) { await page.waitForFunction("state.loaded"); return page; }
@@ -16695,7 +16695,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
   };
   const readView = async () => {
     if (store.fail === "502") throw new Error("down");
-    return store.fail === "garbled" ? '{"items":' : JSON.stringify(store.view);
+    return store.fail === "garbled" ? '{"items":' : store.fail === "shapeless" ? '{"meta":{}}' : JSON.stringify(store.view);
   };
   const readStatus = async () => {
     if (store.statusFail === "502" || store.status === null) throw new Error("no status file");
@@ -16768,7 +16768,8 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
   };
   return store;
 }
-const openHost = (t, store, opts = {}) => open(t, { host: store, storage: { "waiting.key": HOST_KEY }, ...opts });
+// A held or hung design read holds the first draw, so a case with one is handed the page at once and waits for its own signal.
+const openHost = (t, store, opts = {}) => open(t, { host: store.designHold || store.designHang ? Object.assign(store, { noWait: true }) : store, storage: { "waiting.key": HOST_KEY }, ...opts });
 const drawn = (page, it) => holds(page, (id) => !!document.getElementById("item-" + id), it.id);
 // Moves the page's clock on, past one poll by default, and waits until the page has had that read's reply (or its failure), so a case
 // does not assert on a screen the reply has not reached. The second request is a round trip after the reply landed.
@@ -16812,14 +16813,16 @@ test("hosted page: reads again after 30 s and on focus, with If-None-Match, and 
 
 test("hosted page: a failed read keeps the last good state, and the next good read is drawn", async (t) => {
   const store = hostStore({ view: viewOf({ items: [DECISION], answers: SAVED_A }) });
-  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  const errors = [];
+  const page = await openHost(t, store, { timers: true, errors }); if (!page) return;
   assert.ok(await holds(page, (id) => !!state.answers[id], DECISION.id), "setup: the first read gave no answer");
-  for (const fail of ["502", "offline", "garbled"]) {
+  for (const fail of ["502", "offline", "garbled", "shapeless"]) {
     store.fail = fail;
     assert.ok(await poll(page), `no read 30 s on, at the ${fail} failure`);
     const kept = await page.evaluate((id) => [state.items.map((x) => x.id), !!state.answers[id], state.db !== false], DECISION.id);
     assert.deepEqual(kept, [[DECISION.id], true, true], `a ${fail} read changed what the page holds`);
     assert.equal(await card(page, DECISION).count(), 1, `a ${fail} read took the card off the screen`);
+    assert.deepEqual(errors, [], `a ${fail} read threw outside the read`);
   }
   const later = mk("host-later", 41);
   store.fail = ""; store.view = viewOf({ items: [DECISION, later] });
@@ -17990,7 +17993,7 @@ test("hosted designs: each open item's mockup is read once with the key, and fil
   const it = pictured("hd-read", 1);
   const loose = mk("hd-loose", 2, { designs: [filed("hd-front", "Front")] });
   const shut = pictured("hd-shut", 3);
-  const unfiled = pictured("hd-unfiled", 4, [{ slug: "hd-none", label: "No file" }]);
+  const unfiled = pictured("hd-unfiled", 4, [{ slug: "hd-none", label: "No file" }, { slug: "hd-uncommitted", label: "No commit", file: "docs/design/hd-uncommitted.html" }]);
   const store = hostedWith([it, loose, { ...shut, status: "closed" }, unfiled], {
     "hd-read/hd-read-a": mock("red picture", "<p data-sample>made up</p>"), "hd-read/hd-read-b": mock("blue picture"), "hd-loose/hd-front": mock("front picture"),
   });
@@ -17999,7 +18002,8 @@ test("hosted designs: each open item's mockup is read once with the key, and fil
   assert.ok(await pic(page, it, 1, "blue picture"), "option b's card frame does not show its mockup");
   assert.ok(await says(page, `#item-${loose.id} .dprev iframe`, "front picture"), "the design no option names does not show at the front of its item");
   assert.ok(await holds(page, (id) => !!document.querySelector("#item-" + id + " .samptag"), it.id), "a mockup with data-sample gave its card no samples/mockup badge");
-  assert.equal(await page.locator("#dCount").textContent(), "4", "the Designs tab does not count the open items' designs");
+  for (const [i, what] of [[0, "no file"], [1, "no commit"]]) assert.ok(await pic(page, unfiled, i, "This design is missing from the page."), "an entry with " + what + " does not say the design is missing");
+  assert.equal(await page.locator("#dCount").textContent(), "5", "the Designs tab does not count the open items' designs");
   assert.deepEqual(readsOf(store), ["hd-loose/hd-front", "hd-read/hd-read-a", "hd-read/hd-read-b"], "the page did not read exactly the open items' filed mockups, each once");
   assert.deepEqual([...new Set(store.designSeen.map((s) => [s.method, s.addr, s.key].join(" ")))], ["GET " + HOST_ADDR + " Bearer " + HOST_KEY], "a design read is not a GET for this address with the device key");
   assert.deepEqual([...new Set(store.designSeen.map((s) => s.commit))], [C1], "a design read does not name the commit of its entry");
@@ -18013,20 +18017,32 @@ test("hosted designs: two options whose read mockups are the same warn that they
   assert.ok(warned, "two options with one mockup read from GET /design drew no shared-picture warning");
 });
 
-test("hosted designs: a mockup is read again only when its commit changes, and then shows the new one", async (t) => {
-  const it = pictured("hd-commit", 1, [filed("hd-v", "Red")]);
-  const store = hostedWith([it], { "hd-commit/hd-v": mock("first drawing", "<p data-sample>made up</p>") });
+test("hosted designs: a mockup at a new commit is read once, and its old picture stays until the new one is read", async (t) => {
+  // One design on an option card and one no option names, in the preview under it. Only their commit changes.
+  const at = (commit) => mk("hd-commit", 1, { options: [opt("a", "Red", "hd-v")], designs: [filed("hd-v", "Red", { commit }), filed("hd-w", "Front", { commit })] });
+  const store = hostedWith([at(C1), DECISION], { "hd-commit/hd-v": mock("first drawing", "<p data-sample>made up</p>"), "hd-commit/hd-w": mock("first front") });
   const page = await openHost(t, store, { timers: true }); if (!page) return;
-  assert.ok(await pic(page, it, 0, "first drawing"), "the first drawing does not show");
-  store.view = viewOf({ items: [{ ...it, title: "Retitled" }] });
+  const front = `#item-hd-commit .dprev iframe`;
+  assert.ok(await pic(page, at(C1), 0, "first drawing") && await says(page, front, "first front"), "setup: the first drawings do not show");
   assert.ok(await poll(page), "setup: no second /state read");
-  assert.equal(store.designSeen.length, 1, "a mockup held at the same commit was read again");
-  store.designs["hd-commit/hd-v"] = mock("second drawing");
-  store.view = viewOf({ items: [{ ...it, designs: [filed("hd-v", "Red", { commit: C2 })] }] });
+  assert.equal(store.designSeen.length, 2, "a mockup held at the same commit was read again");
+  store.designHold = true;
+  Object.assign(store.designs, { "hd-commit/hd-v": mock("second drawing"), "hd-commit/hd-w": mock("second front") });
+  store.view = viewOf({ items: [at(C2), DECISION] });
   assert.ok(await poll(page), "setup: no third /state read");
-  assert.ok(await pic(page, it, 0, "second drawing"), "a design at a new commit still shows the old mockup");
-  assert.equal(store.designSeen.length, 2, "the new commit was not read exactly once");
-  assert.ok(await holds(page, (id) => !document.querySelector("#item-" + id + " .samptag"), it.id), "the badge of the old mockup stayed");
+  assert.ok(await store.until(() => store.designSeen.length >= 4), "the new commit was not read");
+  await settle(page);
+  assert.ok(await pic(page, at(C1), 0, "first drawing"), "the card's old picture went before the new one was read");
+  assert.ok(await says(page, front, "first front"), "the preview's old picture went before the new one was read");
+  // A Send does not wait for the mockups being read.
+  await takePick(page, DECISION);
+  await send(page);
+  await mailed(store, "answer", 1, "a Send while a mockup is being read did not post");
+  store.releaseDesigns();
+  assert.ok(await pic(page, at(C2), 0, "second drawing"), "a design at a new commit still shows the old mockup on its card");
+  assert.ok(await says(page, front, "second front"), "a design at a new commit still shows the old mockup in its preview");
+  assert.equal(store.designSeen.length, 4, "the new commit was not read exactly once");
+  assert.ok(await holds(page, () => !document.querySelector("#item-hd-commit .samptag")), "the badge of the old mockup stayed");
 });
 
 test("hosted designs: at most four mockups are read at a time, and none twice while it is being read", async (t) => {
@@ -18035,7 +18051,8 @@ test("hosted designs: at most four mockups are read at a time, and none twice wh
   store.designHold = true;
   const page = await openHost(t, store, { timers: true }); if (!page) return;
   assert.ok(await store.until(() => store.designSeen.length >= 4), "the page did not start four design reads");
-  assert.ok(await focusRead(page), "setup: no second /state read");
+  // Well inside the 5 s a first read is given.
+  assert.ok(await focusRead(page, 1000), "setup: no second /state read");
   assert.equal(store.designSeen.length, 4, "more than four design reads are open, or one being read was asked again");
   store.releaseDesigns(1);
   assert.ok(await store.until(() => store.designSeen.length >= 5), "a finished read did not start the next one");
@@ -18045,14 +18062,32 @@ test("hosted designs: at most four mockups are read at a time, and none twice wh
   assert.equal(store.designPeak, 4, "the page did not keep to four reads at a time");
 });
 
-test("hosted designs: a frame says it is reading, then that the design was not read, and the next good state read asks again", async (t) => {
-  const it = pictured("hd-fail", 1, [filed("hd-f", "Red")]);
-  const store = hostedWith([it], { "hd-fail/hd-f": mock("late picture") });
+test("hosted designs: no card is drawn until its mockups are read, and its first draw has them and its badge", async (t) => {
+  const it = pictured("hd-gate", 1), shut = { ...pictured("hd-gateshut", 2), status: "closed" };
+  const store = hostedWith([it, shut], { "hd-gate/hd-gate-a": mock("red picture", "<p data-sample>made up</p>"), "hd-gate/hd-gate-b": mock("blue picture") });
   store.designHold = true;
+  // A read of the closed item's mockups would never be answered.
+  store.designHang = (n) => n > 2;
   const page = await openHost(t, store, { timers: true }); if (!page) return;
-  assert.ok(await pic(page, it, 0, "Reading this design"), "a mockup being read does not say Reading this design");
-  store.designFail = "502";
+  assert.ok(await store.until(() => store.designSeen.length >= 2), "the page read no design");
+  await settle(page);
+  assert.equal(await page.locator("#list article.card").count(), 0, "a card was drawn before its mockups were read");
+  assert.match(await page.locator("#list").innerText(), /Loading the items waiting on you/, "while the mockups are read the list does not say Loading");
+  await page.evaluate((id) => new MutationObserver(() => {
+    const card = document.getElementById("item-" + id);
+    if (card && !window.firstDraw) window.firstDraw = { pictures: [...card.querySelectorAll(".opic iframe")].map((f) => f.srcdoc), badge: !!card.querySelector(".samptag") };
+  }).observe(document.getElementById("list"), { childList: true, subtree: true }), it.id);
   store.releaseDesigns();
+  assert.ok(await holds(page, () => !!window.firstDraw), "no card was drawn once the mockups were read, so a closed item's read may hold it");
+  const first = await page.evaluate(() => window.firstDraw);
+  assert.deepEqual([first.pictures[0]?.includes("red picture"), first.pictures[1]?.includes("blue picture"), first.badge], [true, true, true], "the card's first draw lacks a picture or its badge");
+});
+
+test("hosted designs: a failed read says the design was not read, and the next good state read asks again", async (t) => {
+  const it = pictured("hd-fail", 1, [filed("hd-f", "Red")]);
+  const store = hostedWith([it], { "hd-fail/hd-f": mock("late picture", "<p data-sample>made up</p>") });
+  store.designFail = "502";
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
   assert.ok(await pic(page, it, 0, "This design was not read"), "a failed read does not say This design was not read");
   await page.clock.runFor(10000);
   await page.evaluate(() => fetch("/turn").catch(() => {}));
@@ -18063,51 +18098,20 @@ test("hosted designs: a frame says it is reading, then that the design was not r
   store.fail = ""; store.designFail = "";
   assert.ok(await poll(page), "setup: no good /state read");
   assert.ok(await pic(page, it, 0, "late picture"), "the next good /state read did not read the mockup again");
+  assert.ok(await holds(page, (id) => !!document.querySelector("#item-" + id + " .samptag"), it.id), "the mockup that came late gave its card no badge");
 });
 
-test("hosted designs: a mockup the route does not have shows as missing, and is not asked again", async (t) => {
-  // The route has no mockup for an entry whose file is not an .html file, and answers 404.
-  const it = pictured("hd-404", 1, [filed("hd-gone", "Red", { file: "docs/design/hd-gone.md" })]);
-  const store = hostedWith([it], {});
+test("hosted designs: a 404 is a failed read, and the mockup is filled at the next good state read", async (t) => {
+  const it = pictured("hd-404", 1, [filed("hd-gone", "Red")]);
+  const store = hostedWith([it], { "hd-404/hd-gone": mock("found picture") });
+  // The Worker's view does not hold the item yet, so its route answers 404.
+  store.workerView = viewOf({ items: [DECISION] });
   const page = await openHost(t, store, { timers: true }); if (!page) return;
-  assert.ok(await store.until(() => store.designSeen.some((s) => s.done)), "the page read no design");
-  assert.ok(await pic(page, it, 0, "This design is missing from the page."), "a 404 does not draw the missing state");
+  assert.ok(await pic(page, it, 0, "This design was not read"), "a 404 does not read as a failed read");
+  store.workerView = null;
   assert.ok(await poll(page), "setup: no second /state read");
-  assert.equal(store.designSeen.length, 1, "a 404 was asked again for the same commit");
-});
-
-test("hosted designs: a mockup that arrives redraws its card without moving the card being read or losing its note", async (t) => {
-  const first = pictured("hd-above", 1, [filed("hd-tall", "Red")]);
-  const rest = [2, 3, 4, 5].map((n) => mk("hd-below" + n, n));
-  const store = hostedWith([first, ...rest], { "hd-above/hd-tall": mock("tall picture", "<div style='height:1500px'></div>") });
-  store.designHold = true;
-  const page = await openHost(t, store, { viewport: { width: 390, height: 844 } }); if (!page) return;
-  const read = rest[1];
-  await page.evaluate((id) => document.getElementById("item-" + id).scrollIntoView({ block: "start" }), read.id);
-  await addNote(page, read, "still typing");
-  const at = () => page.evaluate((id) => document.getElementById("item-" + id).getBoundingClientRect().top, read.id);
-  const before = await at();
-  assert.ok(await store.until(() => store.designSeen.length === 1), "the page read no design");
-  store.releaseDesigns();
-  assert.ok(await pic(page, first, 0, "tall picture"), "the card above did not redraw with its mockup");
-  assert.ok(await holds(page, (id) => parseFloat(document.querySelector("#item-" + id + " .opic iframe").style.height) >= 1500, first.id), "the card above did not take the mockup's height");
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  assert.ok(Math.abs((await at()) - before) <= 2, "the card being read moved from " + before + " to " + (await at()));
-  assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.activeElement.value]), ["n-" + read.id, "still typing"], "the redraw took the focus or the note");
-});
-
-test("hosted designs: a mockup that arrives while the Designs tab is open shows there, on the design being looked at", async (t) => {
-  const it = pictured("hd-tab", 1);
-  const store = hostedWith([it], { "hd-tab/hd-tab-a": mock("red picture"), "hd-tab/hd-tab-b": mock("blue picture") });
-  store.designHold = true;
-  const page = await openHost(t, store); if (!page) return;
-  await page.click("#tabD");
-  await page.click("#dNext");
-  const shown = "#dStage .dfitwrap:not(.off) iframe";
-  assert.ok(await says(page, shown, "Reading this design"), "the Designs tab does not say a mockup is being read");
-  store.releaseDesigns();
-  assert.ok(await says(page, shown, "blue picture"), "the Designs tab did not redraw when the mockup arrived");
-  assert.deepEqual([await page.locator("#dsheet").isVisible(), await page.locator("#dTitle").textContent()], [true, "Blue"], "the redraw closed the tab or turned it to another design");
+  assert.equal(store.seen.at(-1).status, 304, "setup: the second /state read was not a 304");
+  assert.ok(await pic(page, it, 0, "found picture"), "the next good /state read, a 304, did not read the mockup again");
 });
 
 // ---------------------------------------------------------------- hosted mockup scripts, under the policy servePage sends
@@ -18160,6 +18164,8 @@ const PROBE = mock("not run", `<p id=out></p><p data-state="two" id=hash></p><sc
   attempt("parent", () => { if (parent === self) throw 0; return parent.localStorage.getItem("waiting.key"); });
   attempt("top", () => { if (top === self) throw 0; return top.localStorage.getItem("waiting.key"); });
   attempt("opener", () => opener.localStorage.getItem("waiting.key"));
+  attempt("top opener", () => { if (top === self || top.opener === null) throw 0; return "a window"; });
+  attempt("window.open", () => { if (!open("${ORIGIN}")) throw 0; return "a window"; });
   attempt("parent document", () => { if (parent === self) throw 0; return parent.document.title; });
   got.message = "blocked";
   addEventListener("message", (e) => { if (JSON.stringify(e.data).includes("phone-key")) got.message = "read " + JSON.stringify(e.data); });
@@ -18173,7 +18179,7 @@ const PROBE = mock("not run", `<p id=out></p><p data-state="two" id=hash></p><sc
     document.getElementById("out").textContent = JSON.stringify(got);
   });
 </script>`);
-const ALL_BLOCKED = Object.fromEntries(["localStorage", "sessionStorage", "indexedDB", "parent", "top", "opener", "parent document", "message", "state", "design"].map((k) => [k, "blocked"]));
+const ALL_BLOCKED = Object.fromEntries(["localStorage", "sessionStorage", "indexedDB", "parent", "top", "opener", "top opener", "window.open", "parent document", "message", "state", "design"].map((k) => [k, "blocked"]));
 const probed = async (frame) => {
   await frame.locator("#out", { hasText: "state" }).waitFor({ state: "attached", timeout: 3000 }).catch(() => {});
   return JSON.parse((await frame.locator("#out").textContent({ timeout: 1000 }).catch(() => "")) || "null");
@@ -18228,16 +18234,19 @@ async function fullSize(page, it) {
   assert.equal(full.url().split("#")[0], ORIGIN + "frame", "Open full size did not open the Worker's /frame");
   return full;
 }
+// The mockup inside the full-size window.
+const framed = (win) => win.frameLocator("iframe");
 const bodySays = (win, words) => win.getByText(words).first().waitFor({ timeout: 3000 }).then(() => true, () => false);
-// What the window's first script saw: the mockup's own view of where it runs.
-const WHERE = mock("full picture", `<p id=where></p><p data-state="two" id=hash></p><a id=jump href="#low">down</a><div style="height:3000px"></div><p id=low>low</p><script>
-  const seen = ["hash " + location.hash, "top " + (self === top), "opener " + (window.opener === null)];
-  try { history.replaceState(null, "", "#view=2"); seen.push("replaced " + location.hash); } catch (e) { seen.push("replaceState threw " + e.name); }
-  document.getElementById("where").textContent = seen.join(", ");
+// What the mockup's own view of where it runs gives. Its button is in a frame of its own, and the mockup's script works it from outside.
+const WHERE = mock("full picture \u00e9\u2014\u6f22", `<p id=where></p><p data-state="two" id=hash></p><iframe id=inner></iframe><a id=jump href="#low">down</a><div style="height:3000px"></div><p id=low>low</p><script>
+  document.getElementById("where").textContent = ["hash " + location.hash, "opener " + (window.opener === null)].join(", ");
+  const inner = document.getElementById("inner");
+  inner.onload = () => { const b = inner.contentDocument && inner.contentDocument.querySelector("button"); if (b) b.addEventListener("click", () => { b.textContent = "pressed"; }); if (b) b.textContent = "press"; };
+  inner.srcdoc = "<button>inner</button>";
 </script>`);
 
 for (const [width, scheme] of [[390, "dark"], [1280, "light"]]) {
-  test(`hosted designs: Open full size is a top-level /frame window that holds the mockup as itself, at ${width} ${scheme}`, async (t) => {
+  test(`hosted designs: Open full size is a /frame window that runs the mockup and its inner frames, at ${width} ${scheme}`, async (t) => {
     const it = pictured("hd-full", 1, [filed("hd-w", "Where", { state: "two" })]);
     const store = hostedWith([it], { "hd-full/hd-w": WHERE }, { served: true });
     const page = await openHost(t, store, { viewport: { width, height: 844 }, scheme }); if (!page) return;
@@ -18245,12 +18254,15 @@ for (const [width, scheme] of [[390, "dark"], [1280, "light"]]) {
     assert.ok(await pic(page, it, 0, "full picture"), "the mockup did not arrive on its card");
     await answerWindows(page, store);
     const full = await fullSize(page, it);
-    assert.ok(await bodySays(full, "full picture"), "the full-size window does not show the mockup");
-    assert.equal(await full.locator("#where").textContent(), "hash #s=two, top true, opener true, replaced #view=2", "the mockup did not run as a top-level page with its state set and no opener");
-    assert.equal(await full.locator("iframe").count(), 0, "the mockup is nested in a frame of the full-size window");
-    await full.click("#jump");
-    assert.ok(await bodySays(full, "low") && (await full.locator("#where").count()) === 1, "a \"#\" link lost the mockup in the full-size window");
-    assert.ok(await full.evaluate(() => scrollY > 0), "a \"#id\" link did not scroll the full-size window");
+    assert.ok(await bodySays(framed(full), "full picture \u00e9\u2014\u6f22"), "the full-size window does not show the mockup in a frame, as UTF-8");
+    assert.equal(await framed(full).locator("#where").textContent(), "hash #s=two, opener true", "the mockup did not run with its state set and no opener");
+    const button = framed(full).frameLocator("#inner").locator("button");
+    assert.ok(await bodySays(framed(full).frameLocator("#inner"), "press"), "the mockup cannot reach the document of its own inner frame");
+    await button.click();
+    assert.equal(await button.textContent(), "pressed", "a button of the mockup's inner frame does nothing");
+    await framed(full).locator("#jump").click();
+    assert.ok(await bodySays(framed(full), "low") && (await framed(full).locator("#where").count()) === 1, "a \"#\" link lost the mockup in the full-size window");
+    assert.ok(await framed(full).locator("body").evaluate(() => scrollY > 0), "a \"#id\" link did not scroll the mockup");
   });
 }
 
@@ -18262,23 +18274,25 @@ test("hosted designs: from the full-size window a mockup's script reaches nothin
   await armed(page);
   await answerWindows(page, store);
   const full = await fullSize(page, it);
-  assert.ok(await bodySays(full, "the script ran"), "the mockup's script did not run full size");
-  assert.deepEqual(await probed(full), ALL_BLOCKED, "the mockup's script reached the page from full size");
+  assert.ok(await bodySays(framed(full), "the script ran"), "the mockup's script did not run full size");
+  assert.deepEqual(await probed(framed(full)), ALL_BLOCKED, "the mockup's script reached the page from full size");
+  assert.equal(full.url().split("#")[0], ORIGIN + "frame", "the mockup's script sent the full-size window somewhere else");
   await stayed(page, "the full-size window");
   await noCors(store);
 });
 
-test("hosted designs: a full-size window opened before the mockup is read says it is reading, then fills", async (t) => {
+test("hosted designs: a full-size window of a mockup not read says so, then fills at a later read", async (t) => {
   const it = pictured("hd-wait", 1, [filed("hd-l", "Late")]);
   const store = hostedWith([it], { "hd-wait/hd-l": mock("late picture") }, { served: true });
-  store.designHold = true;
-  const page = await openHost(t, store); if (!page) return;
-  assert.ok(await shown(page, it), "the served page draws no item");
+  store.designFail = "502";
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  assert.ok(await pic(page, it, 0, "This design was not read"), "setup: the first read did not fail");
   await answerWindows(page, store);
   const full = await fullSize(page, it);
-  assert.ok(await bodySays(full, "Reading this design"), "the window of a mockup not read yet does not say Reading this design");
-  store.releaseDesigns();
-  assert.ok(await bodySays(full, "late picture"), "the window did not fill when the mockup arrived");
+  assert.ok(await bodySays(full, "This design was not read"), "the window of a mockup not read does not say so");
+  store.designFail = "";
+  assert.ok(await poll(page), "setup: no second /state read");
+  assert.ok(await bodySays(framed(full), "late picture"), "the window did not fill when the mockup arrived");
 });
 
 test("hosted designs: a /frame window with no opener, or that gets no mockup, says so in words", async (t) => {
@@ -18302,13 +18316,16 @@ test("hosted designs: the full-size window takes one mockup from its opener, and
   assert.ok(await shown(page, it), "the served page draws no item");
   assert.ok(await pic(page, it, 0, "first words"), "the mockup did not arrive on its card");
   await answerWindows(page, store);
-  // Each message the window gets, kept where the test can read it after the window has written itself again.
-  const got = [];
-  await page.context().exposeBinding("kept", (_, data) => { got.push(data); });
-  await page.context().addInitScript(() => { if (location.pathname === "/frame") addEventListener("message", (e) => window.kept(e.data), true); });
+  // Each message the window gets, sent back to the page by a listener the served /frame page is given ahead of its own. A test's init
+  // script does not reach every window the page opens, so the listener goes into the page itself.
+  const COPY = '<script>addEventListener("message", (e) => { if (e.source === window.opener) window.opener.postMessage({ copy: e.data }, "*"); }, true);</script>';
+  await page.context().route(ORIGIN + "frame", (r) => store.frame({ request: () => r.request(), fulfill: (reply) => r.fulfill({ ...reply, body: reply.body.replace("<script>", COPY + "<script>") }) }));
+  await page.evaluate(() => { window.got = []; addEventListener("message", (e) => { if (e.data && e.data.copy) window.got.push(e.data.copy); }); });
   await page.evaluate(() => { const open = window.open; window.open = (...a) => (window.fullWindow = open.apply(window, a)); });
   const full = await fullSize(page, it);
-  assert.ok(await bodySays(full, "first words"), "the full-size window does not show the mockup");
+  assert.ok(await bodySays(framed(full), "first words"), "the full-size window does not show the mockup");
+  assert.ok(await holds(page, () => window.got.length > 0), "the window got no message");
+  const got = await page.evaluate(() => window.got);
   assert.equal(got.length, 1, "the page did not send the window one message");
   const sent = JSON.stringify(got[0]);
   assert.ok(sent.includes("first words"), "the message does not hold the mockup's HTML");
@@ -18316,7 +18333,18 @@ test("hosted designs: the full-size window takes one mockup from its opener, and
   const again = JSON.parse(sent.replaceAll("first words", "second words"));
   assert.ok(await page.evaluate((m) => { if (!window.fullWindow) return false; window.fullWindow.postMessage(m, "*"); return true; }, again), "setup: the page holds no window to send to");
   await full.evaluate(() => new Promise((done) => setTimeout(done, 0))); // time-pinned-ok: yields one task so a posted message is handled
-  assert.deepEqual([await full.getByText("first words").count(), await full.getByText("second words").count()], [1, 0], "the window took a second mockup");
+  assert.deepEqual([await framed(full).getByText("first words").count(), await framed(full).getByText("second words").count()], [1, 0], "the window took a second mockup");
+  // An opener of another site sends a mockup to a /frame window it opened.
+  await page.context().route(EVIL + "**", (r) => r.fulfill({ contentType: "text/html", body: "<p>another site" }));
+  const evil = await nextWindow(page, () => page.evaluate((u) => { window.open(u); }, EVIL));
+  assert.ok(evil, "setup: no window of another site opened");
+  await evil.waitForLoadState();
+  const theirs = await nextWindow(page, () => evil.evaluate((u) => { window.theirs = window.open(u); }, ORIGIN + "frame"));
+  assert.ok(theirs, "setup: the other site opened no /frame window");
+  await theirs.waitForLoadState();
+  await evil.evaluate((m) => window.theirs.postMessage(m, "*"), JSON.parse(sent.replaceAll("first words", "evil words")));
+  const took = await Promise.race([theirs.getByText("evil words").first().waitFor({ state: "attached", timeout: 1000 }), framed(theirs).getByText("evil words").first().waitFor({ state: "attached", timeout: 1000 })]).then(() => true, () => false);
+  assert.equal(took, false, "the window took a mockup from another site");
 });
 
 test("hosted designs: the page sends a mockup only to the window it opened, not to a frame that sends the same ready message", async (t) => {
@@ -18328,7 +18356,7 @@ test("hosted designs: the page sends a mockup only to the window it opened, not 
   await answerWindows(page, store);
   await page.evaluate(() => { window.ready = []; addEventListener("message", (e) => { if (![...document.querySelectorAll("iframe")].some((f) => f.contentWindow === e.source)) window.ready.push(e.data); }, true); });
   const full = await fullSize(page, it);
-  assert.ok(await bodySays(full, "ready picture"), "the full-size window does not show the mockup");
+  assert.ok(await bodySays(framed(full), "ready picture"), "the full-size window does not show the mockup");
   const ready = await page.evaluate(() => window.ready);
   assert.ok(ready.length > 0, "the window sent its opener no ready message");
   // A second window is opened and its page is held back, so the page is waiting for a ready message when the frame sends one.
@@ -18349,129 +18377,93 @@ test("hosted designs: the page sends a mockup only to the window it opened, not 
   assert.deepEqual(answered, [], "the page answered a ready message from a mockup's frame");
   release();
   const late = await second;
-  assert.ok(late && await bodySays(late, "ready picture"), "the second window did not fill after a frame had sent the same ready message");
+  assert.ok(late && await bodySays(framed(late), "ready picture"), "the second window did not fill after a frame had sent the same ready message");
 });
 
-// ---------------------------------------------------------------- the hosted page: movement, caret, reads, links and nonces
+// ---------------------------------------------------------------- the hosted page: size, caret, reads, links and nonces
 
 const settle = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 // A second /state read well inside one poll of the first: the page reads again on focus.
-async function focusRead(page) {
+async function focusRead(page, ms = 5000) {
   const had = page.waitForEvent("requestfinished", { predicate: (r) => r.url().startsWith(ORIGIN + "state"), timeout: 3000 }).then(() => true, () => false);
-  await page.clock.runFor(5000);
+  await page.clock.runFor(ms);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const ok = await had;
   await page.evaluate(() => fetch("/turn").catch(() => {}));
   return ok;
 }
 
-// F1. The line being read is the focused box when it is in view, else the first text line under the header. It is found again by selector,
-// as a redraw may rebuild its card.
-const topOf = (page, sel) => page.evaluate((s) => document.querySelector(s).getBoundingClientRect().top, sel);
 const tallMock = (words, height) => mock(words, "<div style='height:" + height + "px'></div>");
 const tallAs = (page, it, height) => holds(page, ([id, h]) => { const f = document.querySelector("#item-" + id + " .opic iframe"); return !!f && parseFloat(f.style.height) >= h && parseFloat(f.style.height) < h + 140; }, [it.id, height]);
-const LONG_OPTION = "A long second option that is read below the picture. ".repeat(40);
-for (const width of [390, 1280]) {
-  for (const [label, line, focus] of [
-    ["a line below a picture that is scrolled past", "below", false],
-    ["a line above the picture, with the card's top scrolled past and the next card in view,", "above", false],
-    ["a box below the picture that has the focus", "box", true],
-    ["the first line at scroll 0, with scroll 0 kept,", "top", false],
-    ["a focused box at scroll 0", "box at 0", true],
-  ]) {
-    test(`hosted designs: a mockup's arrival, and a redraw's, keep ${label} within 1 px, at ${width}`, async (t) => {
-      // One mockup, on option a. For the line below it, option b is long text, so the card runs well past that line.
-      const it = pictured("hd-move", 1, [filed("hd-m", "Red")]);
-      if (line === "below") it.options = [it.options[0], { ...opt("b", "Blue"), how: LONG_OPTION }];
-      const rest = [2, 3, 4, 5, 6, 7].map((n) => mk("hd-fill" + n, n, { kind: "task", options: undefined, pick: undefined }));
-      const store = hostedWith([it, ...rest], { ["docs/design/hd-m.html@" + C1]: tallMock("first drawing", 320), ["docs/design/hd-m.html@" + C2]: tallMock("second drawing", 460) });
-      store.designHold = true;
-      // At scroll 0 the window is tall enough to show the whole card.
-      const page = await openHost(t, store, { viewport: { width, height: line === "box at 0" || line === "above" ? 1600 : 844 }, timers: true }); if (!page) return;
-      const sel = line === "below" ? `label[for="o-${it.id}-b"] .how` : line === "above" || line === "top" ? `#item-${it.id} h3` : "#n-" + it.id;
-      assert.equal(await page.locator(sel).count(), 1, "setup: no element for the line being read");
-      assert.ok(await store.until(() => store.designSeen.length === 1), "the page read no design");
-      // Where the header ends, the picture's box, the line, this card's top and the next card's top.
-      const where = () => page.evaluate(([id, s]) => {
-        const all = [...document.querySelectorAll("#list article.card")], at = all.findIndex((c) => c.id === "item-" + id), box = (e) => e.getBoundingClientRect();
-        return { band: box(document.querySelector(".hdr")).bottom, picture: box(all[at].querySelector(".opic")).bottom, line: box(document.querySelector(s)).top, card: box(all[at]).top, next: all[at + 1] ? box(all[at + 1]).top : null, high: innerHeight, scroll: scrollY };
-      }, [it.id, sel]);
-      const scrollBy = (by) => page.evaluate((y) => window.scrollBy(0, y), by);
-      await settle(page);
-      let at = await where();
-      if (line === "below") await scrollBy(at.line - at.band - 2);
-      else if (line === "above") await scrollBy(at.card - at.band + 6);
-      else if (line === "box") await scrollBy(at.line - at.band - 200);
-      if (focus) await page.evaluate((id) => document.getElementById("n-" + id).focus({ preventScroll: true }), it.id);
-      await settle(page);
-      at = await where();
-      const set = JSON.stringify(at);
-      assert.ok(at.line >= at.band && at.line < at.high, "setup: the line is not on screen: " + set);
-      if (line === "below") assert.ok(at.picture <= at.band && at.next >= at.high, "setup: the picture is not scrolled past, or the next card is on screen: " + set);
-      if (line === "above") assert.ok(at.card < at.band && at.next >= at.band && at.next < at.high, "setup: the card's top is not scrolled past with the next card in view: " + set);
-      if (line === "top" || line === "box at 0") assert.equal(at.scroll, 0, "setup: not at scroll 0");
-      for (const [words, height, commit] of [["first drawing", 320, C1], ["second drawing", 460, C2]]) {
-        const before = await topOf(page, sel);
-        if (commit === C1) store.releaseDesigns();
-        else {
-          store.view = viewOf({ items: [{ ...it, designs: [filed("hd-m", "Red", { commit: C2 })] }, ...rest] });
-          assert.ok(await poll(page), "setup: no second /state read");
-        }
-        assert.ok(await pic(page, it, 0, words), "the " + words + " did not arrive");
-        assert.ok(await tallAs(page, it, height), "setup: the frame did not take the height of the " + words);
-        await settle(page);
-        const after = await topOf(page, sel);
-        assert.ok(Math.abs(after - before) <= 1, "the line being read moved from " + before + " to " + after + " when the " + words + " arrived");
-        if (line === "top") assert.equal(await page.evaluate(() => scrollY), 0, "the page left scroll 0 when the " + words + " arrived");
-      }
-    });
-  }
-}
+
+test("hosted designs: a redraw at a new commit starts at the last size", async (t) => {
+  const it = pictured("hd-size", 1, [filed("hd-z", "Red")]);
+  const store = hostedWith([it], { ["docs/design/hd-z.html@" + C1]: tallMock("first drawing", 1500), ["docs/design/hd-z.html@" + C2]: tallMock("second drawing", 1500) });
+  const page = await openHost(t, store, { timers: true }); if (!page) return;
+  assert.ok(await pic(page, it, 0, "first drawing") && await tallAs(page, it, 1500), "setup: the first drawing did not take its height");
+  await page.evaluate((id) => {
+    window.lowest = Infinity;
+    const look = () => document.querySelectorAll("#item-" + id + " .opic iframe").forEach((f) => { window.lowest = Math.min(window.lowest, parseFloat(f.style.height)); });
+    new MutationObserver(look).observe(document.getElementById("list"), { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] });
+  }, it.id);
+  store.view = viewOf({ items: [{ ...it, designs: [filed("hd-z", "Red", { commit: C2 })] }] });
+  assert.ok(await poll(page), "setup: no second /state read");
+  assert.ok(await pic(page, it, 0, "second drawing") && await tallAs(page, it, 1500), "the second drawing did not arrive");
+  await settle(page);
+  const lowest = await page.evaluate(() => window.lowest);
+  assert.ok(lowest >= 1500, "the redraw started at " + lowest + " px, not at the last size");
+});
 
 // F6.
-test("hosted designs: a mockup's arrival, and a redraw's, keep a note box's text, caret, selection and focus", async (t) => {
-  const it = pictured("hd-caret", 1, [filed("hd-c", "Red")]);
-  const store = hostedWith([it], { ["docs/design/hd-c.html@" + C1]: mock("first drawing"), ["docs/design/hd-c.html@" + C2]: mock("second drawing") });
-  store.designHold = true;
+test("hosted designs: a commit and a state that change together give no false warning, and keep a note box's text, selection and focus", async (t) => {
+  const at = (commit, state) => pictured("hd-caret", 1, [filed("hd-c", "Red", { commit, state })]);
+  const draws = (words, state) => mock(words, `<p data-state="${state}">${state}</p>`);
+  const store = hostedWith([at(C1, "one")], { ["docs/design/hd-c.html@" + C1]: draws("first drawing", "one"), ["docs/design/hd-c.html@" + C2]: draws("second drawing", "two") });
+  const it = at(C1, "one");
   const page = await openHost(t, store, { timers: true }); if (!page) return;
-  assert.ok(await store.until(() => store.designSeen.length === 1), "the page read no design");
+  assert.ok(await pic(page, it, 0, "first drawing"), "setup: the first drawing did not arrive");
   await addNote(page, it, "one two three");
-  await page.evaluate((id) => { const t = document.getElementById("n-" + id); t.focus(); t.setSelectionRange(4, 7); window.typedIn = t; }, it.id);
-  const box = () => page.evaluate((id) => { const t = document.getElementById("n-" + id); return [t.value, t.selectionStart, t.selectionEnd, document.activeElement === t, t === window.typedIn]; }, it.id);
-  const kept = ["one two three", 4, 7, true, true];
-  assert.deepEqual(await box(), kept, "setup: the note box");
-  store.releaseDesigns();
-  assert.ok(await pic(page, it, 0, "first drawing"), "the first drawing did not arrive");
-  await settle(page);
-  assert.deepEqual(await box(), kept, "the arrival changed the note box: value, start, end, focused, same box");
-  store.view = viewOf({ items: [{ ...it, designs: [filed("hd-c", "Red", { commit: C2 })] }] });
+  await page.evaluate((id) => {
+    const t = document.getElementById("n-" + id); t.focus(); t.setSelectionRange(4, 7);
+    window.warned = false;
+    // A warning may be drawn and replaced within one task, so each node added is read, not the list as it ends up.
+    new MutationObserver((records) => { if (records.some((r) => [...r.addedNodes].some((n) => n.textContent.includes("names a state")))) window.warned = true; }).observe(document.getElementById("list"), { subtree: true, childList: true });
+  }, it.id);
+  const box = () => page.evaluate((id) => { const t = document.getElementById("n-" + id); return [t.value, t.selectionStart, t.selectionEnd, document.activeElement === t]; }, it.id);
+  assert.deepEqual(await box(), ["one two three", 4, 7, true], "setup: the note box");
+  store.view = viewOf({ items: [at(C2, "two")] });
   assert.ok(await poll(page), "setup: no second /state read");
   assert.ok(await pic(page, it, 0, "second drawing"), "the second drawing did not arrive");
   await settle(page);
-  assert.deepEqual(await box(), kept, "the redraw changed the note box: value, start, end, focused, same box");
+  assert.equal(await page.evaluate(() => window.warned), false, "a warning showed that the picture names a state its mockup does not draw");
+  assert.deepEqual(await box(), ["one two three", 4, 7, true], "the redraw changed the note box: value, start, end, focused");
 });
 
 // F2.
-test("hosted designs: a read that never answers is aborted and asked again at a good /state read one poll later, and no sooner", async (t) => {
+test("hosted designs: a read held past 5 s draws its card as not read, a retry gets one poll, and a later poll fills it", async (t) => {
   const items = [1, 2, 3].map((n) => pictured("hd-hang" + n, n));
   const store = hostedWith(items, Object.fromEntries(items.flatMap((i) => i.designs.map((d) => [i.id + "/" + d.slug, mock("picture " + d.slug)]))));
-  store.designHang = (n) => n <= 4;
+  // The first four reads are never answered, and neither is the first of their retries.
+  store.designHang = (n) => n <= 4 || n === 7;
   const page = await openHost(t, store, { timers: true }); if (!page) return;
   assert.ok(await store.until(() => store.designSeen.length >= 4), "the page did not start four design reads");
+  await page.clock.runFor(3000);
+  await settle(page);
+  assert.deepEqual([store.designOpen, await page.locator("#list article.card").count()], [4, 0], "a read 3 s old was given up, or a card was drawn before its mockups' 5 s were over");
   // Counted in the page, from here on: the route's own events for an aborted and a new request can reach the test out of order.
   await page.evaluate(() => { const real = window.fetch; let live = 0; window.designPeakAfter = 0; window.fetch = (url, ...rest) => { const reply = real(url, ...rest); if (String(url).startsWith("/design?")) { window.designPeakAfter = Math.max(window.designPeakAfter, ++live); const end = () => { live--; }; reply.then(end, end); } return reply; }; });
-  assert.ok(await focusRead(page), "setup: no /state read on focus");
-  assert.deepEqual([store.designSeen.length, store.designOpen], [4, 4], "a read a few seconds old was given up");
-  store.fail = "502";
-  assert.ok(await poll(page), "setup: no failed /state read");
-  assert.ok(await poll(page), "setup: no second failed /state read");
-  assert.deepEqual([store.designSeen.length, store.designOpen], [4, 4], "a read was given up with no good /state read, so a timer of its own runs");
-  store.fail = "";
-  assert.ok(await poll(page), "setup: no good /state read");
-  assert.ok(await store.until(() => store.designSeen.filter((s) => s.done).length >= 2), "the reads that never answer still hold their slots, so later mockups are not read");
-  assert.ok(await poll(page), "setup: no second good /state read");
-  assert.ok(await store.until(() => store.designSeen.filter((s) => s.done).length >= 6), "a mockup whose read was given up was not read again");
+  await page.clock.runFor(3000);
+  assert.ok(await store.until(() => store.designSeen.filter((s) => s.done).length >= 2), "reads that never answer still hold their slots 6 s on");
+  assert.ok(await pic(page, items[0], 0, "This design was not read"), "a card whose read is past 5 s does not say This design was not read");
+  assert.ok(await pic(page, items[2], 0, "picture " + items[2].designs[0].slug), "a mockup read after the hung ones does not show");
   assert.deepEqual(store.designSeen.slice(0, 4).map((s) => s.aborted), [true, true, true, true], "a read given up was not aborted");
+  assert.ok(await poll(page), "setup: no good /state read");
+  assert.ok(await store.until(() => store.designSeen.filter((s) => s.done).length >= 5), "the next good /state read did not ask again");
+  await page.clock.runFor(10000);
+  assert.equal(store.designSeen[6].aborted, false, "a retry was given up before one poll was over");
+  assert.ok(await poll(page), "setup: no second good /state read");
+  assert.ok(await poll(page), "setup: no third good /state read");
+  assert.equal(store.designSeen[6].aborted, true, "a retry that never answers was not given up");
   for (const i of items) for (const [at, d] of i.designs.entries()) assert.ok(await pic(page, i, at, "picture " + d.slug), d.slug + " does not show");
   assert.ok(await page.evaluate(() => window.designPeakAfter <= 4), "the page did not keep to four reads at a time");
 });

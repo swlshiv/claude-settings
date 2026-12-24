@@ -1569,7 +1569,7 @@ test("GET /design with a commit that the entry does not have gets a 404 of its o
 
 const frameReq = (method = "GET") => req({ key: null, body: null, method, path: "/frame" });
 
-test("GET /frame with no key is one fixed page under a sandbox policy, with no CORS header, cookie or upstream call", async () => {
+test("GET /frame with no key is one fixed page that may frame only a data: document and connect nowhere, with no CORS header, cookie or upstream call", async () => {
   const w = world();
   const res = await run(w, frameReq());
   assert.equal(res.status, 200, "GET /frame: status");
@@ -1578,10 +1578,10 @@ test("GET /frame with no key is one fixed page under a sandbox policy, with no C
   assert.equal(res.headers.get("access-control-allow-origin"), null, "GET /frame: a CORS header");
   assert.equal(res.headers.get("set-cookie"), null, "GET /frame: a cookie");
   const policy = Object.fromEntries((res.headers.get("content-security-policy") || "").split(";").map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map(([name, ...values]) => [name, values.sort().join(" ")]));
-  const { "frame-src": frames = "", ...rest } = policy;
-  assert.deepEqual(rest, {
-    sandbox: "allow-scripts",
+  assert.deepEqual(policy, {
     "default-src": "'none'",
+    "connect-src": "'none'",
+    "frame-src": "data:",
     "script-src": "'unsafe-inline'",
     "style-src": "'unsafe-inline' https://fonts.googleapis.com",
     "font-src": "https://fonts.gstatic.com",
@@ -1590,7 +1590,6 @@ test("GET /frame with no key is one fixed page under a sandbox policy, with no C
     "form-action": "'none'",
     "base-uri": "'none'",
   }, "GET /frame: the policy");
-  assert.ok(frames.split(" ").every((v) => ["", "'self'", "blob:", "data:"].includes(v)), "GET /frame: frame-src " + frames);
   const body = await res.text();
   assert.ok(!body.includes(ADDR), "GET /frame: the page names an address");
   assert.equal(body, await (await run(w, frameReq())).text(), "GET /frame: two loads differ");
