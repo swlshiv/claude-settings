@@ -158,7 +158,7 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
   on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES, QUEUE_SCOPE_USES or
   CI_DRAFT_LIGHT_USES (a shared lint or a setup, only in a job whose `runs-on:` is a non-empty one-line literal, a scalar or a flow
-  list, with no `${{` and no `macos` in any letter case) action or a detect step: a step
+  list, with no `${{`, no `macos` in any letter case and no `xcode-N` label) action or a detect step: a step
   whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, with a
   `run:` script that has no cpu_heavy_hits hit and only known light commands: a CI_LIGHT_COMMANDS word, or `bash` or
   `python3` with a script under .github/scripts/ (trusted, not read), beside the shell words if, then, elif, else, fi,
@@ -963,8 +963,10 @@ XCODEGEN = re.compile(r"(^|/)project\.yml$")
 SWIFT_VERSION = re.compile(r"\bSWIFT_VERSION\s*[:=]\s*\"?([0-9][0-9.]*)")
 TOOLS_VERSION = re.compile(r"^//\s*swift-tools-version:\s*([0-9][0-9.]*)", re.M)
 MODE_5 = re.compile(r"\bswift(LanguageModes|LanguageVersions)\s*:\s*\[[^\]]*\.v(ersion\(\"?)?5|\.swiftLanguageMode\(\s*\.v5\b")
+# A GitHub macOS image label: `macos-<name>`, or a preview image, `xcode-<number>`. names_macos and MACOS_IMAGE read it.
+MACOS_LABEL = r"(?<![\w.-])(macos-[\w.-]+|xcode-\d+(?![\w.-]))"
 # A macOS image on a runs-on line, or in a matrix `os:` or a `labels:` value. A job name is not an image.
-MACOS_IMAGE = re.compile(r"^\s*(?:-\s*)?(?:runs-on|os|labels)\s*:.*?(?<![\w.-])(macos-[\w.-]+)", re.M)
+MACOS_IMAGE = re.compile(r"^\s*(?:-\s*)?(?:runs-on|os|labels)\s*:.*?" + MACOS_LABEL, re.M)
 RUNS_ON = re.compile(r"\bruns-on:")
 PACKAGE_TESTS = re.compile(r"\bswift\s+test\b|\bmake\s+(\S+\s+)*kit-test\b|\bmake\s+(\S+\s+)*native-check\b")
 MAKE_COMPILE = re.compile(r"\bmake\s+(\S+\s+)*(app-build|native-check)\b")
@@ -2393,12 +2395,18 @@ def ci_light_step(step, child_scripts=True):
     return uses.startswith(CI_LIGHT_USES) or uses == QUEUE_SCOPE_USES
 
 
+def names_macos(runs_on):
+    """True when a `runs-on:` value shows a Mac: a MACOS_LABEL image, or `macos` in it."""
+    return "macos" in runs_on or re.search(MACOS_LABEL, runs_on) is not None
+
+
 def ci_runner_off_mac(block):
-    """True when the job's `runs-on:` names no `macos`: a one-line literal, a scalar or a flow list, with no
-    expression and no `macos`. A block list, a map, a block scalar, an alias or a value over several lines shows nothing."""
+    """True when the job's `runs-on:` cannot be a Mac: a one-line literal, a scalar or a flow list, with no expression,
+    no `macos` in any letter case and no names_macos label. A block list, a map, a block scalar, an alias or a value over
+    several lines shows nothing."""
     from all_jobs_passed_rules import job_key
     value = job_key(block, "runs-on") or ""
-    if not re.fullmatch(r"\[[^\[\]]*\]|[^\[{|>&*!].*", value) or "${{" in value or "*" in value or "macos" in value.lower():
+    if not re.fullmatch(r"\[[^\[\]]*\]|[^\[{|>&*!].*", value) or "${{" in value or "*" in value or "macos" in value.lower() or names_macos(value):
         return False
     return not re.search(r"^    runs-on:.*\n(?:[ \t]*(?:#.*)?\n)*     [ \t]*[^ \t\n#]", block, re.M)
 
@@ -2694,7 +2702,7 @@ class CiWorkflow:
                    for answer in [self.step_runs(job, step, "pull_request", True)] if answer is not False]
         if not running:
             return "pass", "no step runs on a draft"
-        macos = "macos" in (job_key(self.block(job), "runs-on") or "")
+        macos = names_macos(job_key(self.block(job), "runs-on") or "")
         read_in_if = re.search(r"^ *(?:- )?(?:if|runs-on):.*needs\.%s\.outputs\." % re.escape(job), self.text, re.M)
         outputs = re.search(r"^    outputs:[ \t]*\n((?:(?:      .*)?\n)+)", self.block(job) + "\n", re.M)
         detects = set(re.findall(r"steps\.([\w-]+)\.outputs\.", outputs.group(1))) if outputs else set()
