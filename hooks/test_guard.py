@@ -1282,7 +1282,6 @@ if os.name != "nt":
 else:
     skip_case(LATE_APPEND_LABEL, NO_SYMLINK)
     LOG_FAMILY[LATE_APPEND_LABEL] = "sections"  # its family is sections, not the last section file's
-    FIXTURELESS_CHECKS.add(SKIP_ROWS[-1][1])  # a SKIP row reads no fixture, so a family run that selects it builds none
 
 # The SKIP rows join last, so a skip_case anywhere above, the simulator one too, prints its row.
 LOG_CHECKS = LOG_CHECKS + tuple(SKIP_ROWS)
@@ -1484,8 +1483,9 @@ def rule_exact_report(case, got, reason):
 
 
 def builds_all(item):
-    """True for a log check, a (label, check) pair, that makes its process build every fixture. A case is a dict."""
-    return not isinstance(item, dict) and item[1] not in FIXTURELESS_CHECKS
+    """True for a log check, a (label, check) pair, that makes its process build every fixture. A case is a dict, and a
+    skip row reads no fixture."""
+    return not isinstance(item, dict) and item not in SKIP_ROWS and item[1] not in FIXTURELESS_CHECKS
 
 
 def own_items(items):

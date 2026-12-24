@@ -2182,15 +2182,20 @@ class GuardShardPartsByDefault(unittest.TestCase):
 
 class FamilyBuildsNoFixture(unittest.TestCase):
     """A run of FAMILY does not build every fixture. A child loads test_guard.py, puts a marker and an exit in place of
-    the full build (materialize_all), and runs it on FAMILY. With an argument it first adds one log check to FAMILY that
-    is not fixtureless, which shows the marker does fire."""
+    the full build (materialize_all), and runs it on FAMILY. With the argument "plant" it first adds one log check to
+    FAMILY that is not fixtureless, which shows the marker does fire. With "skip" it adds one skip row, which reads no
+    fixture, so it builds none."""
 
     DRIVER = ("import sys; sys.path.insert(0, %r); import test_guard\n"
               "def built():\n"
               "    print('FULL FIXTURE BUILD')\n"
               "    sys.exit(3)\n"
               "test_guard.materialize_all = built\n"
-              "if sys.argv[1:]:\n"
+              "if sys.argv[1:] == ['skip']:\n"
+              "    test_guard.skip_case('planted: a skip row', 'no system runs it')\n"
+              "    test_guard.LOG_FAMILY['planted: a skip row'] = test_guard.GUARD_FAMILY\n"
+              "    test_guard.LOG_CHECKS += (test_guard.SKIP_ROWS[-1],)\n"
+              "if sys.argv[1:] == ['plant']:\n"
               "    test_guard.LOG_CHECKS += (('planted: not fixtureless', lambda: (True, '')),)\n"
               "    test_guard.LOG_FAMILY['planted: not fixtureless'] = test_guard.GUARD_FAMILY\n"
               "sys.exit(test_guard.main())\n" % HERE)
@@ -2204,6 +2209,9 @@ class FamilyBuildsNoFixture(unittest.TestCase):
         self.assertNotIn("FULL FIXTURE BUILD", done.stdout, "a run of the %s family builds every fixture: the beat "
                          "suite would pay for it in each child run" % FAMILY)
         self.assertIn(SUMMARY, done.stdout, done.stdout[-800:] + done.stderr[-800:])
+        skip = self.run_driver("skip")
+        self.assertNotIn("FULL FIXTURE BUILD", skip.stdout, "a skip row counts as a check that builds every fixture")
+        self.assertIn("SKIP  planted: a skip row", skip.stdout, skip.stdout[-800:] + skip.stderr[-800:])
 
     def test_control_a_log_check_that_is_not_fixtureless_builds_it(self):
         done = self.run_driver("plant")
