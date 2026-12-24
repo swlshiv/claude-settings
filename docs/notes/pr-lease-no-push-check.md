@@ -1,1 +1,1 @@
-- pr-lease-no-push-check: the merge tool refuses a ready mark and a merge on a pull request another session owns (decision `lease`), but no check stops that other session from pushing to its branch.
+- pr-lease-no-push-check: the merge tool refuses a ready mark and a merge on a pull request another session owns (decision `lease`), but no check stops that other session from pushing to its branch. Seen: 2026-12-24 x1

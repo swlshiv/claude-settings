@@ -221,7 +221,7 @@ def pr_owner_refusal(root, n):
     send = own_session.record_send_id(record.fields) or own_session.record_send_id({"local": holder})
     reach = f"Send {send} a message to ask it" if send else f"Its record holds no id that a message can name, so ask the session with holder id {holder or 'unknown'}"
     return (f"another session owns this pull request: it holds lease/{name}. {reach} to merge it or to give the lease back. "
-            "If that session is gone, ask the owner to lift the lease. Nothing was claimed or pushed. (decision lease)")
+            "If that session is gone, ask the owner to lift the lease. Nothing was claimed or pushed.")
 
 def give_back_pr_lease(root, n):
     """Give back the lease of merged pull request `n` when this session holds it. A run that made no owner check (a pull request the queue merged) reads it

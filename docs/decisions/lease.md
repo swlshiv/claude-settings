@@ -71,7 +71,7 @@ A taker recorded by its `local_` id in `holder:` gives back with `--holder <that
 
 **The lease ends at the merge.** The after-merge steps give it back when the merging session holds it (`give_back_pr_lease`). A give back that fails prints one line and stops nothing. Under a merge queue an enqueue keeps the lease, and the `--confirm` rerun after the queue's merge gives it back. A rerun on an already merged integration pull request runs no after-merge step, so it gives nothing back.
 
-**Cost.** Each `--ready` or `--confirm` starts one `ls-remote` while no lease exists, and three git processes when one does. A give back starts six more. A rerun after the queue's merge reads the lease once, then. No file, timer or process is added.
+**Cost.** Each `--ready` or `--confirm` starts at most one `ls-remote` while no lease exists, and at most four git processes when one does (`merge/test_merge_role.py`). A give back starts at most six more (measured once, not pinned). A rerun after the queue's merge reads the lease at most once, then. No file, timer or process is added.
 
 **Left out.** No push to the branch is checked (note `pr-lease-no-push-check`), and no draft takes the lease by itself (note `pr-lease-no-draft-claim`). A lease taken after the check is not seen.
 
