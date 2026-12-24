@@ -1487,7 +1487,8 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
             names = list(banchi_picks([suite]))
             self.assertEqual(len(names), 1, "%s is picked by %r, not by one part" % (suite, names))
             part = banchi_part(names[0])
-            for wanted, body in (("pass", green), ("assert", red)):
+            # A real self-test indents its FAIL line, so its red run reads as a crash: red, and no evidence of a killed mutant.
+            for wanted, body in (("pass", green), ("crash", red)):
                 with self.subTest(suite=suite, wanted=wanted):
                     folder = os.path.join(fresh(), "banchi")
                     put(folder, {suite: body})
