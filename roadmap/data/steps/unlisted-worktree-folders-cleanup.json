@@ -1,0 +1,12 @@
+{
+ "id": "unlisted-worktree-folders-cleanup",
+ "title": "Remove the worktree folders git no longer lists",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T00:31:59-06:00",
+ "why": "19 folders under .claude/worktrees are not listed by git and hold 1.08 GB (triage count, 00:32 CST Dec 24). The sweep never touches them.",
+ "note": "Waits on the owner's pick on page card 1329. Held by the load-brake lane, which does not touch the folders.",
+ "source": "Message from local_9e33becf-4e29-4348-888a-7b9b0a72b339, 00:31 CST Dec 24."
+}
