@@ -2117,6 +2117,10 @@ CI_MAX_OUTPUTS = 5  # time-pinned-ok: a count of outputs one `if:` reads, no tim
 # The only commands that leave a detect step light, each matched as the exact word, so `./test` is not `test`.
 CI_LIGHT_COMMANDS = frozenset(("git", "echo", "printf", "test", "[", "grep", "sed", "awk", "jq", "cut", "cat",
                                "set", "true", "read"))
+# What can carry a value past the guard: a write (a `>` not to /dev/null or a descriptor, git's `--output`, the step's
+# output or env file, a `::set-` command), `read`, or a `${NAME:=}`. `tee` and `mapfile` are not light commands.
+CI_PASSES_ON = re.compile(r""">(?!>?[ \t]*(?:["']?/dev/null["']?|&[ \t]*(?:\d+|-))(?![^\s;&|)]))"""
+                          r"|--output\b|GITHUB_(?:OUTPUT|ENV)\b|::set-(?:output|env)\b|\bread\b|\$\{\w+(?:\[[^]]*\])?:?=")
 CI_SHELL_WORDS = LOOP_KEYWORDS | {"fi", "done", "!", "}", ")"}  # words that stand before a command and run nothing
 CI_FD_AMP = re.compile(r"(?<=[<>])&(?=[\d-])|&(?=>)")  # the `&` of `2>&1` and `&>`, which backgrounds nothing
 
@@ -2357,9 +2361,8 @@ def ci_guard_test(command, var, events):
 def ci_guarded(script, var, events):
     """True when `script` expands `$var` only where a merge_group run never gets: in the `then` of an `if` on a
     ci_guard_test, or later in its `&&` list. A name set from `var` counts as `var`. False when a command other than
-    such a test is not light (a child's script too: it may read `var` from the environment), or when the script names
-    GITHUB_OUTPUT or GITHUB_ENV, holds a here-document, `printf -v`, `!` or a lone `&`, or sets `var` or an event
-    variable."""
+    such a test is not light (a child's script too: it may read `var` from the environment), or when the script has a
+    CI_PASSES_ON hit, a here-document, `printf -v`, `!` or a lone `&`, or sets `var` or an event variable."""
     names = "|".join(re.escape(name) for name in (var, *events))
     sets = (r"(?<![\w$])(?:%s)\+?=|\$\{(?:%s):?=|\b(?:read|for|unset)\b[^;\n]*(?<![\w$])(?:%s)\b"
             r"""|\bprintf[\s\\]+["']?-v""" % (names, names, names))
@@ -2417,7 +2420,7 @@ def ci_guarded(script, var, events):
             guard = either = False
         elif end == "||":
             guard = False
-    return uses and not re.search(r"GITHUB_(?:OUTPUT|ENV)\b", script)  # a later step would read it empty
+    return uses and not CI_PASSES_ON.search(script)  # a later command or step would read it empty
 
 
 @functools.lru_cache(maxsize=None)
