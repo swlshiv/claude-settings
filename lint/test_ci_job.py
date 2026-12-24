@@ -294,6 +294,25 @@ class Job(CpuWaitRecord, unittest.TestCase):
                 "with open(os.environ['VERDICT_LOG'], 'a', encoding='utf-8') as log:\n" + writes +
                 "os.kill(os.getpid(), signal.SIGKILL)\n")
 
+    def lock_fetch_launch(self, script, *replies):
+        """The `launch` of a run whose `git fetch` starts take `replies` in order (testing/lock_fetch.py), with no retry pause."""
+        folder = tempfile.mkdtemp(prefix="cijob_fetches_", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.fetch_record = os.path.join(folder, "fetches.txt")
+        hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(script))), "hooks")  # the copy the script imports
+        patch = ("import sys\n"
+                 "sys.path[:0] = [%r, %r]\n"
+                 "import lock_fetch\n"
+                 "lock_fetch.install(%r, %r)\n") % (hooks, TESTING_DIR, list(replies), self.fetch_record)
+        return ("-c", launcher(patch))
+
+    def fetch_count(self):
+        """How many `git fetch` starts the run of the last lock_fetch_launch made."""
+        if not os.path.exists(self.fetch_record):
+            return 0
+        with open(self.fetch_record, encoding="utf-8") as f:
+            return len(f.read().splitlines())
+
     def npm_calls(self):
         """What the npm stub recorded, or a note that it recorded nothing."""
         try:
@@ -794,13 +813,92 @@ class Conditions(Job):
         rc, lines, out = self.run_job(step("queue", "true", **{"if": "${{ github.event_name != 'merge_group' }}"}))
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), "a != 'merge_group' step is not read as true locally: " + out)
 
-    def scope_lint(self, script, *steps):
-        """--lint with --base main, on a fixture whose main holds `script` as the repo's scope script and the probe a lint step runs.
-        Each flag a step reads takes the value `script` writes, as CI's scope job gives it."""
-        ScopeLint.write(self, {ScopeLint.SCOPE: script, ScopeLint.PROBE: ScopeLint.PROBE_SRC})
+    def scope_lint(self, script, *steps, files=None, lane=None, env=None, mode=("--lint",), with_base=True):
+        """`mode` with --base main (origin/main with `lane`; no --base when `with_base` is false), on a fixture whose main holds `script` as the repo's scope script (None: no script), the probe a
+        lint step runs and `files`. `lane`: files that a branch off main adds, the diff under test. Each flag a step reads takes
+        the value `script` writes, as CI's scope job gives it."""
+        base = {ScopeLint.PROBE: ScopeLint.PROBE_SRC, **(files or {})}
+        if script is not None:
+            base[ScopeLint.SCOPE] = script
+        ScopeLint.write(self, base)
         self.git("add", "-A")
         self.git("commit", "-qm", "base")
-        return self.run_job(*steps, args=("--lint", "--base", "main"))
+        against = "main"
+        if lane:
+            against = "origin/main"  # the fixture has no remote: bin/ste-changed reads this ref with no fetch
+            self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+            self.git("checkout", "-qb", "lane")
+            ScopeLint.write(self, lane)
+            self.git("add", "--", *lane)
+            self.git("commit", "-qm", "lane")
+        return self.run_job(*steps, args=(*mode, *(("--base", against) if with_base else ())), env=env)
+
+    # The three actions --lint runs itself. Each harness leaves a marker when it starts; ste-lint's is this repo's own
+    # bin/ste-changed, so its evidence is the FAIL it gives the lane's double negative.
+    ACTION_FILES = {"actions/code-check/code_check.py": "open('ran-code-check.txt', 'w').close()\n",
+                    "actions/zizmor/run.sh": "touch ran-zizmor.txt\n"}
+    ACTIONS = ("code-check", "zizmor", "ste-lint")
+    CODE_IF = "${{ needs.scope.outputs.code != 'false' || github.event_name != 'pull_request' }}"  # a child workflow's form
+
+    def action_lint(self, script, cond, actions=ACTIONS, extra=(), **how):
+        """scope_lint over one `uses:` step per action, each gated on `cond`, then the `extra` steps."""
+        steps = [step(a, uses="$/actions/%s" % a, **{"if": cond}) for a in actions]
+        return self.scope_lint(script, *steps, *extra, files=self.ACTION_FILES, lane={"a.md": SteAction.NEGATIVE + "\n"},
+                               env={"PATH": stub_pipx()[0]}, **how)
+
+    def started(self):
+        """The code-check and zizmor harnesses that started."""
+        return [a for a in ("code-check", "zizmor") if os.path.exists(os.path.join(self.root, "ran-%s.txt" % a))]
+
+    def assert_actions_ran(self, result, why):
+        rc, lines, out = result
+        got = {a: by_step(lines).get(a) for a in self.ACTIONS}
+        self.assertEqual((got, self.started(), rc), ({"code-check": "PASS", "zizmor": "PASS", "ste-lint": "FAIL"}, ["code-check", "zizmor"], 1),
+                         "%s: an action step did not run\n%s" % (why, out))
+        with open(self.log, encoding="utf-8") as f:
+            self.assertIn("STE013", f.read(), "%s: the ste-lint FAIL is not the lane's double negative\n%s" % (why, out))
+
+    def test_an_action_step_on_a_false_scope_flag_is_skipped_and_the_run_passes(self):
+        probe = step("probe", "python3 %s probe" % ScopeLint.PROBE)
+        rc, lines, out = self.action_lint('echo "code=false" >> "$GITHUB_OUTPUT"\n', self.CODE_IF, extra=(probe,))
+        got = {a: by_step(lines).get(a) for a in self.ACTIONS}
+        self.assertEqual(got, dict.fromkeys(self.ACTIONS, "skipped"), "--lint did not skip an action step whose flag reads false\n" + out)
+        for a in self.ACTIONS:
+            self.assertIn("CI's scope job skips it for this diff", step_line(lines, a), "the skip does not give CI's scope job as its reason\n" + out)
+        self.assertEqual(self.started(), [], "a skipped action step started its command\n" + out)
+        self.assertEqual((by_step(lines).get("probe"), rc), ("PASS", 0), "the skipped action steps kept the run from passing\n" + out)
+
+    def test_a_run_whose_only_lint_step_is_a_skipped_action_is_unknown(self):
+        rc, lines, out = self.action_lint('echo "code=false" >> "$GITHUB_OUTPUT"\n', self.CODE_IF, actions=("code-check",))
+        self.assertIn("no lint CI step ran", out, "a run whose one lint step CI skips does not say that no lint CI step ran\n" + out)
+        self.assertEqual(rc, 2, "a run whose one lint step CI skips did not exit 2\n" + out)
+
+    def test_an_action_step_on_a_true_scope_flag_runs(self):
+        self.assert_actions_ran(self.action_lint('echo "code=true" >> "$GITHUB_OUTPUT"\n', self.CODE_IF), "flag true")
+
+    def test_an_action_step_on_a_flag_the_scope_script_omits_runs(self):
+        self.assert_actions_ran(self.action_lint('echo "guard=false" >> "$GITHUB_OUTPUT"\n', self.CODE_IF), "flag omitted")
+
+    def test_an_action_step_runs_when_there_is_no_scope_script(self):
+        self.assert_actions_ran(self.action_lint(None, self.CODE_IF), "no scope script")
+
+    def test_an_action_step_on_not_cancelled_runs(self):
+        self.assert_actions_ran(self.action_lint('echo "code=false" >> "$GITHUB_OUTPUT"\n', "${{ !cancelled() }}"), "!cancelled()")
+
+    def test_an_action_step_with_an_if_it_cannot_read_still_runs(self):
+        self.assert_actions_ran(self.action_lint('echo "code=false" >> "$GITHUB_OUTPUT"\n', "${{ hashFiles('a.md') != '' }}"), "unreadable if:")
+
+    def test_a_pull_request_action_step_with_no_base_runs(self):  # only a run with a base reads an action step's if:
+        rc, lines, out = self.action_lint(None, self.PR, actions=("zizmor",), mode=("--step", "zizmor"), with_base=False)  # --lint would default a base
+        self.assertEqual((by_step(lines).get("zizmor"), self.started()), ("PASS", ["zizmor"]),
+                         "with no --base a pull-request action step did not run\n" + out)
+
+    def test_a_named_scoped_action_step_on_a_false_scope_flag_is_skipped(self):  # the route of merge's ready pass
+        rc, lines, out = self.action_lint('echo "code=false" >> "$GITHUB_OUTPUT"\n', self.CODE_IF, actions=("zizmor",),
+                                          mode=("--step", "zizmor", "--scoped"))
+        self.assertEqual(self.started(), [], "--step --scoped started an action step whose flag reads false\n" + out)
+        self.assertIn("CI's scope job skips it for this diff", out, "--step --scoped does not give CI's scope job as the skip's reason\n" + out)
+        self.assertEqual(rc, 2, "--step --scoped did not exit 2 on a skipped action step\n" + out)
 
     def test_an_or_step_runs_when_only_its_first_arm_holds(self):  # !cancelled() holds in a plain run, failure() does not
         rc, lines, out = self.run_job(step("or", "true", **{"if": "${{ !cancelled() || failure() }}"}))
@@ -3078,6 +3176,37 @@ class Shallow(Job):
         rc, lines, out = self.run_job(self.STEPS[0], step("ok", "true"))
         self.assertEqual((rc, self.verdicts(lines)[0]), (2, "unknown"), out)
 
+    def unshallow_under(self, *replies):
+        """One run of the job on a shallow clone whose fetches take `replies`. -> (rc, verdict lines, output)."""
+        self.clone()
+        rc, lines, out = self.run_job(*self.STEPS, launch=self.lock_fetch_launch(CI_JOB, *replies))
+        self.assertGreaterEqual(self.fetch_count(), 1, "precondition: no fetch ran, so no reply was injected\n" + out)
+        return rc, lines, out
+
+    def test_an_unshallow_that_loses_the_ref_lock_once_is_retried_and_passes(self):
+        home = self.root
+        for first, state in (("landed", "complete"), ("lock", "still shallow")):
+            with self.subTest(clone_after_the_lost_lock=state):
+                self.root = os.path.join(home, first)
+                os.makedirs(self.root)
+                rc, lines, out = self.unshallow_under(first, "real")
+                self.assertEqual(self.verdicts(lines), ["fetched", "not run locally", "PASS"],
+                                 "one lost ref lock that left the clone %s failed the unshallow\n%s" % (state, out))
+                self.assertEqual((rc, self.shallow(), self.fetch_count()), (0, "false", 2), "want exit 0, a full clone and 2 fetches\n" + out)
+
+    def test_an_unshallow_that_loses_the_ref_lock_twice_stops_after_one_retry(self):
+        rc, lines, out = self.unshallow_under("landed", "landed")
+        self.assertEqual(self.fetch_count(), 2, "two lost ref locks must give exactly one retry\n" + out)
+        self.assertEqual(self.verdicts(lines)[0], "unknown", "a fetch that never passed does not read unknown\n" + out)
+        self.assertIn("cannot lock ref", lines[0], "the unknown line lost git's lock text\n" + out)
+        self.assertEqual(rc, 2, "the clone is complete, so only the unknown fetch sets the exit code\n" + out)
+
+    def test_an_unshallow_that_fails_for_another_cause_is_not_retried(self):
+        rc, lines, out = self.unshallow_under("other")
+        self.assertEqual(self.fetch_count(), 1, "a failure that is no lost ref lock was retried\n" + out)
+        self.assertIn("the remote hung up", lines[0], "the unknown line lost git's own text\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)[0]), (1, "unknown"), out)
+
     def test_no_full_history_checkout_means_no_fetch(self):
         self.clone()
         rc, lines, out = self.run_job(step("ok", "true"))
@@ -4203,7 +4332,8 @@ class PinnedHarness(Job):
         self.assertIn("actions/zizmor/run.sh", lines[0], "the unknown line does not name the file it could not find\n" + text)
         self.assertNotIn("fixture zizmor", text, "the local copy ran for a pin whose tree has no run.sh\n" + text)
 
-    def test_a_sha_the_clone_lacks_is_fetched_from_its_origin_and_its_harness_runs(self):
+    def origin_only_sha(self):
+        """A commit that only the source clone's origin holds, so --pinned must fetch it. -> its sha."""
         home = tempfile.mkdtemp(prefix="origin-", dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, home, True)
         bare, work = os.path.join(home, "origin.git"), os.path.join(home, "work")
@@ -4218,6 +4348,36 @@ class PinnedHarness(Job):
         git_in(self.source, "remote", "add", "origin", bare)
         held = subprocess.run(["git", "-C", self.source, "cat-file", "-e", sha + "^{commit}"], env=ENV, capture_output=True)
         self.assertNotEqual(held.returncode, 0, "precondition: the clone already holds the sha, so no fetch is tested")
+        return sha
+
+    def pin_under(self, *replies):
+        """One --pinned run at a commit only origin holds, whose fetches take `replies`. -> (rc, verdict lines, output and log)."""
+        sha = self.origin_only_sha()
+        rc, lines, text = self.run_step(self.code_step(sha), *self.LINT, "--pinned",
+                                        launch=self.lock_fetch_launch(self.ci_job, *replies))
+        self.assertGreaterEqual(self.fetch_count(), 1, "precondition: no fetch ran, so no reply was injected\n" + text)
+        return rc, lines, text
+
+    def test_a_pin_fetch_that_loses_the_ref_lock_once_is_retried_and_its_harness_runs(self):
+        rc, lines, text = self.pin_under("lock", "real")
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), "one lost ref lock failed the fetch of the pin\n" + text)
+        self.assertEqual(self.fetch_count(), 2, "want exactly one retry\n" + text)
+        self.assertIn("fixture harness: lenient", text, "the harness run was not the one at the fetched sha\n" + text)
+
+    def test_a_pin_fetch_that_loses_the_ref_lock_twice_stops_after_one_retry(self):
+        rc, lines, text = self.pin_under("lock", "lock")
+        self.assertEqual(self.fetch_count(), 2, "two lost ref locks must give exactly one retry\n" + text)
+        self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), text)
+        self.assertIn("could not be fetched", lines[0], text)
+
+    def test_a_pin_fetch_that_fails_for_another_cause_is_not_retried(self):
+        rc, lines, text = self.pin_under("other")
+        self.assertEqual(self.fetch_count(), 1, "a failure that is no lost ref lock was retried\n" + text)
+        self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), text)
+        self.assertIn("could not be fetched", lines[0], text)
+
+    def test_a_sha_the_clone_lacks_is_fetched_from_its_origin_and_its_harness_runs(self):
+        sha = self.origin_only_sha()
         rc, lines, text = self.run_pinned(sha, "--pinned")
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), "a sha the clone lacks was not fetched from its origin and run\n" + text)
         self.assertIn("fixture harness: lenient", text, "the harness run was not the one at the fetched sha\n" + text)

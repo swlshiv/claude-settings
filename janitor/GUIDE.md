@@ -89,7 +89,7 @@ or a folder inside it. The three mode flags exclude each other.
 
     sweep.py --root PATH --tier1               stale registrations and husks
     sweep.py --root PATH --branches --confirm  branches only
-    sweep.py --root PATH --fast --confirm      worktrees already in main only
+    sweep.py --root PATH --fast --confirm      merged or pushed idle trees only
 
 `--tier1` acts for real and needs no `--confirm`. It prunes stale worktree
 registrations and deletes husks. It removes no worktree, reaps no branch, and
@@ -100,12 +100,14 @@ stops no process. It runs no process tier.
 branch that a worktree checks out stays held. When git gives no worktree
 list, it refuses the repository.
 
-`--fast` removes only a worktree whose HEAD is already in the default branch. It
-needs a remote-tracking default branch, such as `origin/main`, and refuses the
-repository without one. It makes no fetch, no remote read and no branch work, and it
-prunes no registration. It keeps the clean, lock, live-session, 1 hour idle and
-process keeps, and a tree it cannot prove merged stays. It previews without
-`--confirm`.
+`--fast` removes a worktree whose HEAD is already in the default branch. It also
+removes an unlocked, clean agent tree (`agent-*` or `wf_`) that is idle 4 hours
+and whose HEAD is on a remote. It reads the remote once per repository, and only
+when such a tree could go. When that read fails, the tree stays. It needs a
+remote-tracking default branch, such as `origin/main`, and refuses the repository
+without one. It makes no fetch and no branch work, pushes nothing and prunes no
+registration. It keeps the clean, lock, live-session and process keeps, and the
+1 hour idle keep for a merged tree. It previews without `--confirm`.
 
 ## What it refuses
 
@@ -130,9 +132,15 @@ fails, the sweep locks the worktree again with the old reason, and the report
 says whether that worked. The preview lists the worktree as `REAP` and unlocks
 nothing.
 
-The sweep keeps a worktree with a commit that is on no remote branch, and the
-reason is `unpushed`. This holds for every worktree, locked or not. A detached
-HEAD counts. A repository with no remote keeps every worktree. A failed fetch
+A commit that is on no remote branch is `unpushed`. A detached HEAD counts. A
+full sweep with no deadline pushes the commits of an unlocked, idle tree
+under `.claude/worktrees/` to `archive/<branch>` (detached:
+`archive/<folder name>`), then removes the tree and its local branch. A dirty
+tree's dirty state is archived on top of those commits before the removal. The
+agent end pushes its own tree's commits, dirty or not, and keeps the tree. A secret in a commit, a
+failed push, or any other run keeps the tree, and the reason starts `unpushed`.
+The conditions are in decision `when-a-worktree-may-be-removed`, "Unpushed
+commits". A repository with no remote keeps every worktree. A failed fetch
 adds `: fetch failed` to the reason of a tree kept as `unreadable-subject`. A
 SessionEnd run that skipped the fetch inside its 10-minute window adds `: fetch
 throttled` instead, and keeps a branch that only a remote-tracking ref proves

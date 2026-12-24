@@ -1,0 +1,1 @@
+- mjs-imports-first-run-flake: on a change to Markdown files only, the first cheap-lints run failed the step `mjs-imports` and tsc with exit -6, and the second run passed with no edit between. Reported by one agent. The cause is not read; exit -6 is an abort, which a machine short of memory can cause. Seen: 2026-12-24 x1

@@ -186,16 +186,17 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the
                        standing role is the hat lease the session holds, which the merge tool reads, so the flag is
                        refused whatever tag or lease the session has (ruling 992a). The lane role is proved by the
-                       checkout, never by a tag: a cloud session whose call acts in a swlshiv/claude-settings checkout
-                       on the lane branch of its `--step`. Read inside wrappers
+                       checkout, never by a tag: a cloud session whose call acts in a checkout of claude-settings, or
+                       of another listed repo of the owner's, on the lane branch of its `--step`. Read inside wrappers
                        (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a claude-settings lane, or an
                        MCP update_pull_request with draft false from one, except a lane's own:
                        `merge --role lane --step <its step> <pr> --ready`, where the pull request's head is that step's
-                       lane branch (a pull request read that fails refuses). A lane of another repo is not judged. A
-                       session is a lane when its own get_session record carries cs-build:lane and that repo's cs-repo
-                       tag, when the call's folder is a claude-settings checkout on `lane/<x>`,
-                       whose role file's step proves, or when the session holds a live
-                       step lease (a lease read that fails refuses); the same judge covers SendMessage to a bare agent id.
+                       lane branch (a pull request read that fails refuses). That head check runs on every
+                       `--role lane --ready` call. A lane of another repo is not judged otherwise. A
+                       session is a lane when the call's folder is a claude-settings checkout that is on
+                       `lane/<x>`, or whose role file's step proves, or where the session holds a live step
+                       lease (a lease read that fails refuses), never by its record's tags; the same judge
+                       covers SendMessage to a bare agent id.
   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
                        own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
@@ -225,11 +226,17 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        variants) are read too; archive/ branches are skipped. An open pull request covers. A merged
                        one covers only when its head is the tip. A closed unmerged one covers only when the tip is in
                        an open or merged pull request's head. An `archive/<branch>` copy holding the tip covers. No record of the target, a lane with no cs-step or cs-repo
-                       tag, and a read that fails (gh missing too) are refusals. A target with no lane tag passes.
-                       On the desktop tool, a target with no tagged record is judged by its bare desktop record, with no
-                       gh read (guard_merge._desktop_archive_hit): a parentSessionId makes it a lane; a lane with an
-                       OPEN pull request is refused; MERGED or CLOSED passes. With no pull request, a branch is
-                       refused unless it is in the local origin/main, read in the record's worktreePath or cwd.
+                       tag, and a read that fails (gh missing too) are refusals. A target whose tags hold no lane tag passes,
+                       unless a live step lease names it. A record with no tags field is judged by its work, lane or not:
+                       step and repo from the live step lease, else this transcript's start call; no named branch, no known
+                       repo, a named branch (not the default) with an open pull request, one ahead of the default with no
+                       covering pull request or archive copy, one never pushed in a repo the record puts it in, and only the
+                       default branch with no known step are refusals. A desktop record on the cloud tool is a refusal.
+                       On the desktop tool, a target with no tagged record is judged by its bare desktop record
+                       (guard_merge._desktop_archive_hit): a parentSessionId or a live step lease makes it a lane; a lane
+                       with an OPEN pull request is refused; MERGED or CLOSED passes. With no pull request, a branch is
+                       refused unless it is in the local origin/main, read in the record's worktreePath or cwd. A leased
+                       target is also judged by the reads above, on the lease's step and repo.
                        On the desktop tool, session_id self is the calling session, read by override.remote_session_id;
                        a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
@@ -301,11 +308,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        unnamed spawn's id passes (decision agent-name-on-spawn). A missing or non-string `to`, an agent
                        name, @parent and the mcp__claude-code-remote__send_message tool pass. An override lifts it.
   draft-pr             deny. A `gh pr create` without `--draft`. (draft-until-reviewed)
-  gh-write-cloud       deny. In a cloud session, a gh write: `gh pr` create, merge, comment, edit, close, review or
-                       ready; `gh issue` create, comment, edit or close; `gh api` with a write method, or with a field
-                       or input flag and no method. Judged per segment from the command word. A read, `gh api` with an
-                       explicit GET, the merge tool and a `gh api` POST that opens a draft pull request, read whole, with a
-                       body that names the session, pass. A local session skips it. An override lifts it. (gh-write-cloud)
+  gh-write-cloud       deny. In a cloud session, a `gh api` POST that opens a pull request, unless the guard can read it
+                       whole as a draft with a non-blank body that names the session. Judged per segment from the command word.
+                       Every other gh write passes this rule and meets the same rules as on a computer. A local session skips
+                       it. An override lifts it. (gh-write-cloud)
   ready-pr-push        deny. A `git push` to the branch of an open ready pull request while its CI run is running, queued or
                        green, in a repo that uses the merge tool: a push cancels that run. A draft, a branch with no pull
                        request, a run with a red job, another branch, an archive push, a repo with no CI and the merge tool
@@ -324,7 +330,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        A missing or unreadable transcript is not judged. (ready-mcp-mark-guard)
   pr-create-session-link
                        deny. A pull request whose body does not name this session, in any repo and folder: by the MCP create tool, or
-                       by a desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
+                       by a cloud or desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
                        a desktop session's `Session: local_<uuid>` on a line of its own. The reason gives the line to add. A body
                        the guard cannot read holds no line. A body with the line, a session with no id and another tool pass.
                        An override lifts it. (pr-create-session-link)
@@ -1511,7 +1517,7 @@ def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, ag
 
 
 def _gh_write_refusal(tool: str, raw: str, stripped: str, cwd: str) -> None:
-    """Rule gh-write-cloud. The command is judged with each substitution cut out (SUBSTITUTION_PLACE), and each cut text
+    """Rule gh-write-cloud, a new pull request by `gh api`. The command is judged with each substitution cut out (SUBSTITUTION_PLACE), and each cut text
     as a command of its own, in the folder of the segment that holds it and after what runs ahead of it there."""
     found = _substitutions(stripped, powershell=POWERSHELL_CALL[0], numbered=0)[0]
     cuts = [type(stripped)(text) for text, _in_message in found] or [stripped]   # each keeps its shell's reading
@@ -1966,9 +1972,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if refusal:
         refuse(tool, "deny", "env-file", refusal + ". " + ENV_ADVICE, logged)
 
-    # 5b. A gh write in a cloud session (rule gh-write-cloud): the GitHub MCP tools and the merge tool write there.
-    # It runs before steps 6 and 6b so a cloud pr merge or pr create gets the MCP remedy, not one that names the
-    # refused form.
+    # 5b. A pull request opened by `gh api` in a cloud session (rule gh-write-cloud).
     if is_cloud():
         _gh_write_refusal(tool, raw, stripped, cwd)
 
@@ -2002,8 +2006,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if matched:
         refuse(tool, "deny", "merge-confirm-repo", REPO_REASON, matched)
 
-    # 6a1'. A cloud `merge --ready` from a session whose own record is a lane's (rule merge-role-proof): after the repo proof, which names
-    # the repo first. Cost: one substring test per call, and a parse and a transcript read only on a ready flag.
+    # 6a1'. A cloud `merge --ready` from a lane (rule merge-role-proof): after the repo proof, which names
+    # the repo first. Cost: one substring test per call, and a parse and a checkout read only on a ready flag.
     matched = lane_ready_hit(stripped, transcript, cwd)
     if matched:
         refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)

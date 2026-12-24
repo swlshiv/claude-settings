@@ -302,10 +302,12 @@ def build_e7_unrelated():
 lazy_fixture([E7_UNRELATED], build_e7_unrelated)
 
 
-def e7_refuse(name, command, tool="Bash", cwd=E7_CLEAN, rule=RO_RULE, agent_type="Explore", agent_id=RO_AGENT):
+def e7_refuse(name, command, tool="Bash", cwd=E7_CLEAN, rule=RO_RULE, agent_type="Explore", agent_id=RO_AGENT,
+              carries=(), lacks=()):
     """One case: an agent runs `command` in `cwd` (an Explore with no home, unless the caller names a role and an id),
-    and the call is refused under `rule`."""
-    sh(name, command, "deny", rule, tool=tool, cwd=cwd, agent_id=agent_id, agent_type=agent_type)
+    and the call is refused under `rule`. `carries` and `lacks` pin the words of the printed reason (see add)."""
+    sh(name, command, "deny", rule, tool=tool, cwd=cwd, agent_id=agent_id, agent_type=agent_type, carries=carries,
+       lacks=lacks)
 
 
 def e7_allow(name, command, cwd=E7_CLEAN, tool="Bash", agent_type="Explore", agent_id=RO_AGENT):
@@ -316,7 +318,11 @@ def e7_allow(name, command, cwd=E7_CLEAN, tool="Bash", agent_type="Explore", age
 # The verbs that change files or a branch, from an Explore with no home in a clean checkout it does not own.
 e7_refuse("readonly-shell-write: an Explore with no home runs git checkout --detach in a clean checkout, the E7 incident, is refused",
           "git checkout -q --detach")
-e7_refuse("readonly-shell-write: an Explore with no home runs git switch to a branch is refused", "git switch main")
+# Why the words: a reviewer has no worktree of its own to switch in, so the remedy names the reads that need no switch,
+# and sends the work to no agent's own worktree.
+e7_refuse("readonly-shell-write: an Explore with no home runs git switch to a branch is refused", "git switch main",
+          carries=("git show ", ":<path>", "git diff origin/", "...origin/", "red-run "),
+          lacks=("who works in", "its own worktree", "assigns it to a reviewer"))
 e7_refuse("readonly-shell-write: an Explore with no home runs git checkout of a path is refused", "git checkout -- f.txt")
 e7_refuse("readonly-shell-write: an Explore with no home runs git reset is refused", "git reset")
 e7_refuse("readonly-shell-write: an Explore with no home runs git reset with a soft mode and a revision is refused",
@@ -364,6 +370,111 @@ sh("readonly-shell-write: a main session with no agent checks out main, allowed"
    tool="Bash", cwd=E7_CLEAN, agent_id=None, agent_type=None, silent=True)
 e7_allow("readonly-shell-write: an Explore in a repo under the temp folder checks out, allowed",
          "git checkout --detach", cwd=E7_TEMP_REPO)
+
+# A shared checkout is one the agent does not own. `gh pr checkout` switches its branch with no `git` word in the call,
+# and a folder named through a shell variable is unknown, so it is not shown to be the agent's own.
+e7_refuse("readonly-shell-write: shared checkout, an Explore's gh pr checkout is refused", "gh pr checkout 123")
+e7_refuse("readonly-shell-write: shared checkout, a reviewer's gh pr checkout --detach is refused",
+          "gh pr checkout 123 --detach", agent_type="reviewer")
+e7_refuse('readonly-shell-write: shared checkout, git -C "$D" switch is refused', 'git -C "$D" switch main')
+e7_refuse('readonly-shell-write: shared checkout, git -C "$D" checkout is refused', 'git -C "$D" checkout main')
+e7_refuse("readonly-shell-write: shared checkout, a comment opener in a string does not hide a later gh pr checkout",
+          'echo "# note"; gh pr checkout 123')
+e7_refuse("readonly-shell-write: shared checkout, a lone apostrophe in a string does not hide a later gh pr checkout",
+          'echo "don\'t" && gh pr checkout 123')
+# `co` is the alias for `pr checkout` in gh's default config.
+e7_refuse("readonly-shell-write: shared checkout, an Explore's gh co, the default alias of pr checkout, is refused",
+          "gh co 123")
+e7_refuse("readonly-shell-write: shared checkout, a reviewer with no home runs git switch is refused", "git switch main",
+          agent_type="reviewer")
+e7_refuse("readonly-shell-write: shared checkout, git checkout -b is refused", "git checkout -b x")
+
+e7_allow("readonly-shell-write: shared checkout, gh pr view is allowed", "gh pr view 123")
+e7_allow("readonly-shell-write: shared checkout, gh pr diff is allowed", "gh pr diff 123")
+e7_allow("readonly-shell-write: shared checkout, gh pr checks is allowed", "gh pr checks 123")
+e7_allow('readonly-shell-write: shared checkout, git -C "$D" log is allowed', 'git -C "$D" log')
+e7_allow('readonly-shell-write: shared checkout, git -C "$D" show is allowed', 'git -C "$D" show HEAD')
+e7_allow("readonly-shell-write: shared checkout, gh pr checkout as quoted text is allowed", 'echo "gh pr checkout 1"')
+e7_allow("readonly-shell-write: shared checkout, gh pr checkout in a comment is allowed", "# gh pr checkout 1")
+e7_allow("readonly-shell-write: shared checkout, gh pr checkout on a line of a multi-line string is allowed",
+         'echo "one # two\ngh pr checkout 1"')
+e7_allow("readonly-shell-write: shared checkout, a builder's gh pr checkout in its own worktree is allowed",
+         "gh pr checkout 123", cwd=E7_HOME, agent_type="builder", agent_id=E7_HOME_AGENT)
+e7_allow("readonly-shell-write: shared checkout, a reviewer's gh pr checkout in its own worktree is allowed",
+         "gh pr checkout 123", cwd=E7_HOME, agent_type="reviewer", agent_id=E7_HOME_AGENT)
+# Reads that sit near the refused forms: a gh read, a search for the words, and a cd to an unnamed folder before a read.
+e7_allow("readonly-shell-write: shared checkout, gh run view is allowed", "gh run view 1")
+e7_allow("readonly-shell-write: shared checkout, a gh api read of a pull request is allowed", "gh api repos/o/r/pulls/1")
+e7_allow("readonly-shell-write: shared checkout, rg for gh pr checkout is allowed", 'rg "gh pr checkout" .')
+e7_allow('readonly-shell-write: shared checkout, cd "$D" then git log is allowed', 'cd "$D" && git log')
+e7_allow('readonly-shell-write: shared checkout, cd "$D" then ls is allowed', 'cd "$D" && ls')
+e7_allow("readonly-shell-write: shared checkout, a queued red-run is allowed",
+         "compile-queue run -- ~/.claude/bin/red-run origin/main -- python3 lint/x.py")
+
+# The role decides, not the folder: a builder switches the shared checkout under this rule.
+e7_allow("readonly-shell-write: shared checkout, a builder's gh pr checkout in the shared folder is allowed by this rule",
+         "gh pr checkout 123", agent_type="builder")
+e7_refuse('readonly-shell-write: shared checkout, cd "$D" then git switch is refused', 'cd "$D" && git switch main')
+e7_refuse('readonly-shell-write: shared checkout, cd "$D" then gh pr checkout is refused', 'cd "$D" && gh pr checkout 1')
+
+# A throwaway the same call makes under the temp folder, from a cwd outside any repo. The folder does not exist yet.
+RO_NEW = slash(os.path.join(RO_TEMP, "ro-new"))
+RO_URL = "https://example.test/r.git"
+ro_allow("readonly-shell-write: throwaway, mkdir, cd and git init then commit in a new temp folder is allowed",
+         "mkdir -p %s && cd %s && git init -q && git commit --allow-empty -m x" % (RO_NEW, RO_NEW))
+ro_allow("readonly-shell-write: throwaway, git clone into a new temp folder then cd and checkout is allowed",
+         "git clone -q %s %s && cd %s && git checkout abc" % (RO_URL, RO_NEW, RO_NEW))
+ro_allow('readonly-shell-write: throwaway, mkdir, cd "$D" and git init then commit is allowed',
+         'D=%s; mkdir -p "$D" && cd "$D" && git init -q && git commit --allow-empty -m x' % RO_NEW)
+ro_allow('readonly-shell-write: throwaway, git clone into "$D" then cd "$D" and checkout is allowed',
+         'D=%s; git clone -q %s "$D" && cd "$D" && git checkout abc' % (RO_NEW, RO_URL))
+ro_allow("readonly-shell-write: throwaway, git -C a new temp folder checkout is allowed",
+         "git -C %s checkout abc" % RO_NEW)
+ro_allow('readonly-shell-write: throwaway, cd "$D" to an existing temp folder then git commit is allowed',
+         'D=%s; cd "$D" && git commit -m x' % slash(E7_TEMP_REPO))
+ro_allow("readonly-shell-write: throwaway, git clone into a new temp folder then cd and gh pr checkout is allowed",
+         "git clone -q %s %s && cd %s && gh pr checkout 1" % (RO_URL, RO_NEW, RO_NEW))
+
+# A cd into a folder the call does not make may fail. After `;`, a newline or `|| true` the next command then runs in the
+# shared checkout.
+RO_GONE = slash(os.path.join(RO_TEMP, "ro-gone"))     # does not exist, and no call here makes it
+for _label, _command in (
+        ("cd a missing folder; gh pr checkout", "cd %s; gh pr checkout 1"),
+        ("cd a missing folder; bash -c git switch", 'cd %s; bash -c "git switch main"'),
+        ("cd a missing folder, newline, gh pr checkout", "cd %s\ngh pr checkout 1"),
+        ("cd a missing folder, newline, bash -c git switch", 'cd %s\nbash -c "git switch main"')):
+    e7_refuse("readonly-shell-write: shared checkout, %s is refused" % _label, _command % RO_GONE)
+# A plain git verb after such a cd is refused by a rule that runs before the read-only arm, so these name that rule.
+for _rule, _label, _command in (
+        ("conflict-markers", "cd a missing folder || true; git switch", "cd %s || true; git switch main"),
+        ("conflict-markers", "cd a missing folder; git switch", "cd %s; git switch main"),
+        ("conflict-markers", "cd a missing folder; git checkout", "cd %s; git checkout main"),
+        ("shared-tree", "cd a missing folder; git reset --hard", "cd %s; git reset --hard")):
+    e7_refuse("%s: shared checkout, %s is refused" % (_rule, _label), _command % RO_GONE, rule=_rule)
+RO_ELSE = slash(os.path.join(RO_TEMP, "ro-other"))    # missing too, and not the folder the call makes
+e7_refuse("conflict-markers: shared checkout, mkdir of one folder then cd into another missing one; git switch is refused",
+          "mkdir -p %s; cd %s; git switch main" % (RO_NEW, RO_ELSE), rule="conflict-markers")
+e7_refuse("readonly-shell-write: shared checkout, mkdir of one folder then cd into another missing one; gh pr checkout is refused",
+          "mkdir -p %s; cd %s; gh pr checkout 1" % (RO_NEW, RO_ELSE))
+# The call makes the folder, but the cd may still fail, and only `&&` all the way to the switch stops it there.
+for _label, _command in (
+        ("mkdir; cd into it; gh pr checkout", "mkdir -p %s; cd %s; gh pr checkout 1"),
+        ("mkdir && cd into it || true && gh pr checkout", "mkdir -p %s && cd %s || true && gh pr checkout 1"),
+        ("mkdir && cd into it && true; gh pr checkout", "mkdir -p %s && cd %s && true; gh pr checkout 1")):
+    e7_refuse("readonly-shell-write: shared checkout, %s is refused" % _label, _command % (RO_NEW, RO_NEW))
+# Wrapped text after a cd into an unnamed folder is in no named folder, even when the call's cwd is a throwaway the
+# agent may switch. Nested, because the guard reads one level of wrapped text a second time.
+e7_refuse('readonly-shell-write: an Explore in a temp repo runs cd "$D" && a nested bash -c gh pr checkout, refused',
+          "cd \"$D\" && bash -c \"bash -c 'gh pr checkout 1'\"", cwd=E7_TEMP_REPO)
+# A worktree add is not counted as making its folder. The cwd is in no repo, where hand-made-worktree does not speak.
+ro_refuse("readonly-shell-write: git worktree add && cd into it && gh pr checkout is refused",
+          "git worktree add %s && cd %s && gh pr checkout 1" % (RO_NEW, RO_NEW))
+ro_refuse("readonly-shell-write: known false alarm, debt readonly-cd-join-remedy, a commit after `;` in a new temp repo",
+          "mkdir -p %s; cd %s && git init -q; git commit --allow-empty -m x" % (RO_NEW, RO_NEW))
+e7_allow("readonly-shell-write: throwaway, mkdir; then cd into it && git init is allowed",
+         "mkdir -p %s; cd %s && git init -q" % (RO_NEW, RO_NEW))
+e7_allow("readonly-shell-write: throwaway, git clone into a new temp folder then cd and git log is allowed",
+         "git clone -q %s %s && cd %s && git log" % (RO_URL, RO_NEW, RO_NEW))
 
 # A reviewer with a recorded home moves the primary checkout of that home. Rule 0 (other-checkout) reads both forms and
 # refuses them before the readonly arm runs, so the rule named is other-checkout. The cwd is inside the home, so

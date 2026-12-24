@@ -21,10 +21,11 @@ RSM_URL = "https://github.com/y/x/pull/12"      # the same pull request, named b
 RSM_BRANCH = "feat-current"                     # the same pull request, named by its head branch
 
 
-def rsm_shell(name, command, expected, transcript, tool="Bash", carries=(), lacks=()):
+def rsm_shell(name, command, expected, transcript, tool="Bash", carries=(), lacks=(), env=None):
     """One shell call judged in the ready-mark repo, with the transcript the case names. A deny must name RPM_RULE."""
     sh(RSM_PREFIX + name, command, expected, rule=RPM_RULE if expected == "deny" else None, tool=tool, cwd=RPR_REPO,
-       env_path=_rpr_env(GHREADY_CURRENT), config=MERGECFG, transcript=transcript, carries=carries, lacks=lacks)
+       env_path=_rpr_env(GHREADY_CURRENT), config=MERGECFG, transcript=transcript, carries=carries, lacks=lacks,
+       env=env)
 
 
 # Refused: the mark with no ready pass, and with a pass on an older head. The refusal names the ready run and never the mark.
@@ -36,6 +37,12 @@ rsm_shell("a PowerShell gh pr ready 12 with no ready pass is refused", "gh pr re
           tool="PowerShell", carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS)
 # Allowed: the pass on the current head (the control of the refusals above), --undo, the ready run itself.
 rsm_shell("gh pr ready 12 after a ready pass on the current head is allowed", "gh pr ready 12", "allow", RPM_PASS)
+# A cloud session's shell mark is judged by this rule, as a computer's is (owner, 23:12 and 23:22 CST Dec 23, 2026).
+RSM_CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
+rsm_shell("a cloud gh pr ready 12 with no ready pass is refused", "gh pr ready 12", "deny", RPM_NO_PASS,
+          carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, env=RSM_CLOUD)
+rsm_shell("a cloud gh pr ready 12 after a ready pass on the current head is allowed", "gh pr ready 12", "allow", RPM_PASS,
+          env=RSM_CLOUD)
 rsm_shell("gh pr ready 12 --undo with no ready pass is allowed", "gh pr ready 12 --undo", "allow", RPM_NO_PASS)
 rsm_shell("merge 12 --ready itself with no ready pass is allowed", MERGE_SHIM + " 12 --ready", "allow", RPM_NO_PASS)
 # A selector that is not a number: a branch and a URL resolve to #12, so each pair splits on the head alone.

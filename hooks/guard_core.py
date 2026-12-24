@@ -362,7 +362,7 @@ POWERSHELL_ASSIGNMENT = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
 # command word, not the wrapper. `xargs pkill foo` runs pkill, so `xargs` unwraps the same as
 # the rest: the token after it, once its own flags are skipped, is what actually runs.
 COMMAND_WRAPPERS = {"sudo", "env", "command", "nohup", "nice", "time", "doas", "xargs",
-                    "timeout", "verdict", "python", "python3", "exec", "builtin", "!", "&"}
+                    "timeout", "verdict", "verdict.cmd", "python", "python3", "exec", "builtin", "!", "&"}
 # The flags of a wrapper that take the NEXT word as their value: `nice -n 5 git` runs git, not `5`.
 # Long flags are listed too: `sudo --user root git ...` runs git. A `--flag=value` is one token and
 # needs no entry.
@@ -1287,6 +1287,44 @@ def interpreter_bodies(cmd: str):
     return out
 
 
+def drop_data_scripts(cmd: str) -> str:
+    """The command without each body that is only data to its reader: a quoted delimiter, so bash expands nothing in it,
+    fed to python or node, whose script hands no string to a shell (`guard_env.script_spots`). A backtick or `$(` there
+    runs nothing. A body a shell may run stays, and so does a script whose shell spots are any or cannot be told. The
+    spans are the lane walk's alone, which reads `\\EOF`; main's walk finds no header there. A body this cannot read
+    stays: the merge role checks fail closed, and a crash of the guard would let the call through. It does not see a
+    shell that runs a script file the body writes, or one on another line that reads the body's output."""
+    if "<<" not in cmd:
+        return cmd
+    try:
+        return _without_data_scripts(cmd)
+    except Exception:
+        return cmd
+
+
+def _without_data_scripts(cmd: str) -> str:
+    kept_at, spans, owners = [], [], []
+    _, bodies, unclosed = _walk_heredocs(cmd, kept_at=kept_at, spans=spans, own_heads=owners)
+    lines = cmd.split("\n")
+    text = _without_message_values("\n".join(lines[at] for at in kept_at))
+    if unclosed or _FED_SHELL(text):
+        return cmd
+    from guard_env import script_spots   # imported late: guard_env imports this file
+    data = set()
+    for (quote, body, header), span, owner in zip(bodies, spans, owners):
+        header = _without_message_values(header)
+        # The command word of the owner alone: another command on the header line, or an argument, may name
+        # another language. An owner that cannot be told names none, so its body stays.
+        tokens = segment_tokens(owner)
+        at = resolve_command(tokens) if tokens else None
+        lang = script_language(basename(tokens[at])) if at is not None else ""
+        if (quote and lang in ("py", "js") and _feeds_data(header, True) and not _SHELL_FIRST(header)
+                and not _PIPED_SHELL(header) and not _runs_written_file(text, [header], _SHELL_RUNNER)
+                and not script_spots(body, lang, files=False)):
+            data.update(range(*span))
+    return "\n".join(line for at, line in enumerate(lines) if at not in data) if data else cmd
+
+
 # BANDAID (owner rule hold-unsafe-after-round-3: no safety hole that main lacks). This is main's header
 # pattern. At a word such as `'EOF-1'` or `\EOF` it finds no header; at `EOF-1` or `"E"OF` it reads a shorter
 # word and closes the body early at a line `EOF` or `E`. Main so kept body lines in view, and a run path no
@@ -1395,6 +1433,11 @@ def strip_redirections(segment: str) -> str:
 # Group 1 is what follows the operator: empty for a bare operator (`>`, `2>`, `>>`, `>|`, `&>>`, `>&`), whose target is the next word.
 # Tokens come from segment_tokens, which unquotes, so a quoted target (`>"run log.txt"`) is one word with its operator.
 REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>|<<<|<<|>&|<&|>\||>|<|&>>|&>)(.*)$")
+
+
+# The `&` or `|` inside a redirect operator (`2>&1`, `>&2`, `<&3`, `&>log`, `>|log`): it separates no command, so a reader that
+# splits on a lone `&` hides or drops these first. After an escaped `\>` or `\<` the `&` is bash's own separator.
+REDIRECT_JOINT = re.compile(r"(?<![\\&])&(?=>)|(?<=(?<!\\)[<>])&|(?<=(?<!\\)>)\|")
 
 
 def redirect_width(tokens, at: int) -> int:
@@ -1706,7 +1749,7 @@ def _read_cd_variable(known, segment: str, move: str, ran: bool) -> str:
 
 
 def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd_stays=False, made=frozenset(),
-                       uncertain=None):
+                       uncertain=None, by_name: bool = False):
     """The directory the shell is in when `segments[number]` runs, or None when it cannot be told.
 
     Walks the segments ahead of it in order, the way `_run_dir` reads them, but keeps the state a
@@ -1726,13 +1769,16 @@ def dir_before_segment(segments, number: int, shell_cwd: str, ends=(), failed_cd
     ends the shell: every later segment gets None. A `return` does not: outside a function bash reports an error and
     the next command runs. A brace group after the `||` is not read. Off by
     default, so a rule that fails closed on an untrusted `cd` keeps doing so.
+    `by_name` reads a variable assigned earlier even when the `cd` follows an `&&`, and trusts a `cd` into a folder
+    of `made` only when `&&` or `|` alone joins it to `segments[number]`: after `;`, a newline or `||` the segment
+    can run though the `cd` failed.
     `made` holds normalized folders an earlier segment of the same call makes (a mkdir, a clone): a `cd`
     into one is read as one that works, though the folder is missing at check time. Empty by default.
     `uncertain`, a list, gets one bool when the walk reaches `segments[number]`: True when a `cd` ahead of it
     may not have run (after `||`, after an `&&` whose left side may fail, or inside a `then`, `else`, `elif` or
     `do` body, however many lines it spans, up to its `fi` or `done`), so the folder it returns is one of two
     the shell may be in. A `cd` in a pipe is not counted: it moves nothing."""
-    walk = _walk_dirs(segments[:number + 1], shell_cwd, ends, failed_cd_stays, made)
+    walk = _walk_dirs(segments[:number + 1], shell_cwd, ends, failed_cd_stays, made, by_name)
     at = 0
     while True:
         try:
@@ -1769,7 +1815,7 @@ def dirs_before_segments(segments, shell_cwd: str, ends=(), failed_cd_stays=Fals
     return list(walk)
 
 
-def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made):
+def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made, by_name=False):
     """The one walk behind `dir_before_segment` and `dirs_before_segments`. Yields `(folder, may_skip)` as the walk
     reaches each segment, before it reads that segment, and returns the folder the shell ends in."""
     where = shell_cwd if isinstance(shell_cwd, str) and shell_cwd and os.path.isabs(shell_cwd) else None
@@ -1836,7 +1882,7 @@ def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made):
         elif move is not None:
             old = where
             if move is not CD_UNKNOWN and "$" in move:
-                move = _read_cd_variable(known, segment, move, sure)
+                move = _read_cd_variable(known, segment, move, ran if by_name else sure)
             if move is CD_UNKNOWN:
                 where = None
             elif move == "-":
@@ -1845,7 +1891,9 @@ def _walk_dirs(segments, shell_cwd, ends, failed_cd_stays, made):
                 where = None
             else:
                 target = shell_abs(move or "~", where)
-                if target and (os.path.isdir(target) or os.path.normpath(target) in made):
+                if target and (os.path.isdir(target) or (os.path.normpath(target) in made and (not by_name or all(
+                        (ends[i] if i < len(ends) else "") in ("&&", "|")
+                        for i in range(at, len(segments) - 1) if segments[i].strip())))):
                     where = target
                 elif target and failed_cd_stays:
                     skipping = end == "&&"   # the cd failed: the shell stays, and an `&&` chain stops
@@ -2861,20 +2909,89 @@ def ssh_remote_script(tokens) -> str:
 FIND_EXEC_ACTIONS = ("-exec", "-execdir", "-ok", "-okdir")
 
 
+# The `uv` and `uv run` flags that take the next word as their value (`uv run --help`, uv 0.11), so
+# `uv run -w pytest python x.py` skips `pytest`. The global flags that sit before `run` are in this list too.
+UV_VALUE_FLAGS = frozenset((
+    "--allow-insecure-host", "--cache-dir", "--color", "--config-file", "--config-setting",
+    "--config-settings-package", "--default-index", "--directory", "--env-file", "--exclude-newer",
+    "--exclude-newer-package", "--extra", "--extra-index-url", "--find-links", "--fork-strategy",
+    "--group", "--index", "--index-strategy", "--index-url", "--keyring-provider", "--link-mode",
+    "--no-binary-package", "--no-build-isolation-package", "--no-build-package",
+    "--no-editable-package", "--no-extra", "--no-group", "--no-sources-package", "--only-group",
+    "--package", "--prerelease", "--project", "--python", "--python-platform",
+    "--refresh-package", "--reinstall-package", "--resolution", "--upgrade-group",
+    "--upgrade-package", "--with", "--with-editable", "--with-requirements",
+    "-C", "-P", "-f", "-i", "-p", "-w",
+))
+
+
+def uv_run_start(tokens, index: int):
+    """The index of the first word after `uv [flags] run [flags]` at `index`, else None."""
+    if _runner_word(tokens[index]) != "uv":
+        return None
+    run = index + 1
+    while run < len(tokens) and tokens[run].startswith("-"):
+        run += 2 if tokens[run] in UV_VALUE_FLAGS else 1
+    if tokens[run:run + 1] != ["run"]:
+        return None
+    start = run + 1
+    while start < len(tokens) and tokens[start].startswith("-"):
+        start += 2 if tokens[start] in UV_VALUE_FLAGS else 1
+    return start
+
+
+SCRIPT_INTERPRETER = re.compile(r"(?:python[\d.]*w?|py)$")
+# A runner that runs the command after its own `--`: `red-run <commit> ... -- <cmd>` and `compile-queue run [flags] -- <cmd>` (it waits for the CPU, then
+# runs <cmd>). The run is the run of <cmd>, as it is through `verdict` (a COMMAND_WRAPPERS entry, which `resolve_command` already steps past).
+THROUGH_RUNNERS = ("red-run", "compile-queue")
+
+
+def _runner_word(token: str) -> str:
+    """The command word of `token`, with a runner's Windows extension dropped: `red-run.cmd` is `red-run`."""
+    name = basename(token)
+    stem = name.removesuffix(".cmd").removesuffix(".exe")
+    return stem if stem in THROUGH_RUNNERS + ("sim-test", "uv") else name
+
+
+def runner_at(tokens, at: int):
+    """(word, rest) of the runner at `tokens[at]`: its command word and the words after it. A script runner is named
+    through its interpreter: a `THROUGH_RUNNERS` script run by `python`, and `sim-test` run by a shell. A shell's
+    `-c` word is inline code, never a script."""
+    word, rest = _runner_word(tokens[at]), tokens[at + 1:]
+    if SCRIPT_INTERPRETER.match(word.removesuffix(".exe")):
+        scripts = THROUGH_RUNNERS
+    elif word in INLINE_SCRIPT_SHELLS:
+        scripts = ("sim-test",)
+    else:
+        return word, rest
+    index, flags = _wrapper_flags(word, rest, 0)
+    if rest[index:] and "-c" not in dict(flags) and _runner_word(rest[index]) in scripts:
+        return _runner_word(rest[index]), rest[index + 1:]
+    return word, rest
+
+
 def wrapped_commands(tokens, at: int, strict: bool = False):
     """The command texts the runner at `tokens[at]` starts, else []. Read: `docker|podman exec`,
     `kubectl exec ... --`, `find -exec ... ;`, `su -c`, `flock FILE`, `stdbuf`, `ionice`, `unbuffer`,
-    `caffeinate`, `watch`, `red-run`. A text keeps its quoting, so `docker exec c sh -c 'x y'` still reads as
+    `caffeinate`, `watch`, `red-run`, `compile-queue run`, `sim-test --hold`, `uv run`. `red-run` and `compile-queue`
+    are read by `python` too, and by their `.cmd` launcher, and `sim-test` is read through a shell too (`runner_at`). A text keeps its quoting, so `docker exec c sh -c 'x y'` still reads as
     `sh -c`. `watch` joins its words with spaces and hands the line to `sh -c`, so its text is that
     line.
     With `strict`, a `docker|podman exec` that has a flag before the container the tables do not list reads
     as no child: the flag may take a value, and the container is then misplaced."""
-    word, rest = basename(tokens[at]), tokens[at + 1:]
-    if word == "red-run":
-        # `red-run COMMIT [--add P]... [--replace P OLD NEW]... -- CMD` (bin/red-run `parse`): the first `--` ends the
-        # head, so a --replace value is never read as the command. A call with no commit before it runs nothing.
+    word, rest = runner_at(tokens, at)
+    if word in ("red-run", "compile-queue", "sim-test"):
+        # `red-run COMMIT [--add P]... [--replace P OLD NEW]... -- CMD` (bin/red-run `parse`), `compile-queue run
+        # [flags] -- CMD`, `sim-test [flags] --hold [flags] -- CMD`: the first `--` ends the head, so a --replace
+        # value is never read as the command. A head that is not of that shape runs no CMD.
         cut = rest.index("--") if "--" in rest else 0
-        return [shlex.join(rest[cut + 1:])] if cut and not rest[0].startswith("-") and rest[cut + 1:] else []
+        head = rest[:cut]
+        runs = bool(head) and {"red-run": not head[0].startswith("-"), "compile-queue": head[0] == "run",
+                               "sim-test": "--hold" in head}[word]
+        return [shlex.join(rest[cut + 1:])] if runs and rest[cut + 1:] else []
+    if word == "uv":
+        start = uv_run_start(tokens, at)
+        return [shlex.join(tokens[start:])] if start is not None and tokens[start:] else []
     if word == "watch":
         index, _ = _wrapper_flags(word, rest, 0)
         return [" ".join(rest[index:])] if rest[index:] else []
@@ -2912,7 +3029,7 @@ def wrapped_commands(tokens, at: int, strict: bool = False):
 def bare_words(segment: str):
     """(words, bare): one segment's shell words, dequoted, and the indexes of the words that hold
     no quote at all. A rule that reads a danger word at ANY bare position keeps main's breadth, so
-    a runner no reader names (`docker run`, `uv run`) still shows its inner command, and
+    a runner no reader names (`docker run`) still shows its inner command, and
     quoted text (`echo 'tail -f x'`, a commit message) still reads as text. A search command's
     words are patterns and paths, never a command (ENV_PATTERN_COMMANDS): `grep -rn tail -F x`
     has no bare word."""
@@ -2993,7 +3110,7 @@ def nested_shell_texts(command: str) -> list:
     """The script text each segment of `command` hands to a shell or `eval` (`nested_script`: `bash -c`, `pwsh -Command`,
     `eval`, `env -S`, `cmd /c`, `iex`), each read once. `judge_shell` judges every such text as a command of its own, so a
     rule that reads the typed command needs no reader of these wrappers (`inner_commands` stays for a rule that reads one itself).
-    The text of a runner (`red-run`, `docker exec`, `find -exec`) and of `ssh` is left out: it runs another program or host.
+    The text of a runner (`red-run`, `docker exec`, `find -exec`) and of `ssh` is left out: `inner_commands` reads those.
     A text keeps what the shell holds when it runs: the `VAR=value` words before the shell and each earlier `cd`, `pushd`,
     `export` or plain assignment of the call lead it, so a rule that reads the folder or a narrowing env word reads them."""
     found, context = [], []

@@ -136,6 +136,7 @@ REQUIRED = [
     "sh hooks/test_install_windows.sh",
     "node actions/stamp/test_stamp.mjs",
     "bash actions/stamp/test_action.sh",
+    "python actions/touched-tests/test_action.py",
     "python merge/test_launch.py",
     "python merge/test_merge.py",
     "python merge/test_cmd.py",
@@ -266,7 +267,6 @@ LINUX_SUITES = {
     "python3 hooks/test_sim_boot_record.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_wrappers.py": (None, None),
     "python3 hooks/test_scratchpad_owner.py": (None, None),
-    "python3 hooks/test_checks_never_raise.py": (None, None),
     "python3 hooks/test_session_start.py": (SCOPE_DOC_DECISIONS, None),  # its test class reads the session roles decision record
     "python3 hooks/test_lease.py": (SCOPE_DOC_SKILLS, None),  # its role-line cases read the operating-model template
     "python3 hooks/test_session_setup.py": (NO_MD_SCOPE_CONDITION, None),
@@ -304,6 +304,7 @@ LINUX_SUITES = {
     "python3 lint/test_check_hook_dup_names.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_check_record_slugs.py": (None, None),
     "python3 lint/test_check_red_run.py": (None, None),
+    "python3 lint/test_branch_sweep.py": (None, None),
     "python3 lint/test_find_copies.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_find_time_pinned.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_check_mod_versions.py": (None, None),
@@ -399,9 +400,14 @@ LINUX_PROSE_CMD = "python3 merge/test_merge_prose_judge.py"  # the prose judge c
 LINUX_MAIN_RUN_CMD = "python3 merge/test_merge_main_run.py"  # the main-run cases moved out of test_merge.py; same two shards
 LINUX_REPORT_GUARD_CMD = "python3 lint/test_report_guard.py"
 LINUX_REPORT_GUARD_JOBS = ("checks-4", "checks-12")  # lint jobs, so no `<base>-<n>` family names: SHARD_COUNTS cannot spell them
+# The never-raise suite runs in two hook jobs, one shard each (NEVER_RAISE_SHARD, testing/shards.py cuts each check's inputs).
+LINUX_NEVER_RAISE_CMD = "python3 hooks/test_checks_never_raise.py"
+LINUX_NEVER_RAISE_JOBS = ("checks-hooks-4", "checks-hooks-7")
+NEVER_RAISE_SHARD_VAR = "NEVER_RAISE_SHARD"
 LINUX_SHARDED = {  # cmd: (if, shell, shard jobs, shard variable). A reader passes `if` through doc_suite_scope, as it does a
     # LINUX_SUITES row's. That call imports test_ci_scope, which imports this module, so no module-level code may make it.
     LINUX_REPORT_GUARD_CMD: (SCOPE_DOC_ANY, None, LINUX_REPORT_GUARD_JOBS, "REPORT_GUARD_SHARD"),
+    LINUX_NEVER_RAISE_CMD: (None, None, LINUX_NEVER_RAISE_JOBS, NEVER_RAISE_SHARD_VAR),
     LINUX_MERGE_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
     LINUX_PROSE_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
     LINUX_MAIN_RUN_CMD: (LINUX_CODE, None, LINUX_MERGE_JOBS, "MERGE_SHARD"),
@@ -438,6 +444,22 @@ WINDOWS_REST_FLAGS = {"checks-windows-rest": "checks_windows_rest", "checks-wind
                       "checks-windows-rest-7": "checks_windows_rest_2", "checks-windows-rest-8": "checks_windows_rest",
                       "checks-windows-rest-9": "checks_windows_rest"}
 WINDOWS_REST_JOBS = tuple(WINDOWS_REST_FLAGS)
+# The Windows suites that run as shards placed in named jobs, each beside other suites: command -> (shard variable, {job: value}).
+# The one home of that placement: placed_shard_problems holds checks.yml to it exactly.
+PLACED_SHARDS = {
+    "python lint/test_report_guard.py": ("REPORT_GUARD_SHARD", {"checks-windows-rest-5": "1/3", "checks-windows-rest-6": "2/3",
+                                                                "checks-windows-rest-7": "3/3"}),
+    "python hooks/test_session_start.py": ("SESSION_START_SHARD", {"checks-windows-rest-5": "1/2", "checks-windows-rest-6": "2/2"}),
+}
+# The two steps that moved into a rest job whose flag is the other rest name, and keep their own if. checks_windows_rest_2 repeats
+# checks_windows_rest (.github/scripts/ci-scope.sh), so each reads the flag it read before. Every other rest step reads its job's flag.
+MOVED_REST_FLAGS = {("checks-windows-rest-7", "python hooks/test_stall_watch_stop.py"): "checks_windows_rest",
+                    ("checks-windows-rest-7", "python hooks/test_session_setup.py"): "checks_windows_rest"}
+
+
+def rest_flag(job, cmd):
+    """The scope flag the suite step `cmd` of merge or rest job `job` reads."""
+    return MOVED_REST_FLAGS.get((job, cmd), SUITE_FLAG.get(job))
 # The one R61 list of jobs a push starts no runner for (owner page item 880, 11:53 CST Nov 15): the macOS jobs, every Windows job and
 # every mutation job. The daily scheduled run runs them. Each job keeps `github.event_name != 'push'` as its job-level if; a shard's is
 # daily only (SHARD_JOB_IF). Linux fast jobs are every other ubuntu job (the default reading of item 880).
@@ -797,6 +819,22 @@ def values_partition(values):
     return sorted(c for i, n in pairs for c in range(i - 1, cycle, n)) == list(range(cycle))
 
 
+def placed_shard_problems(text, cmds=None):
+    """Each PLACED_SHARDS suite (or each of `cmds`) runs in exactly the jobs of its row, one step each, with that job's shard value,
+    and the row's values together take every case exactly once."""
+    wj = windows_jobs(text)
+    problems = []
+    for cmd in PLACED_SHARDS if cmds is None else cmds:
+        var, want = PLACED_SHARDS[cmd]
+        got = sorted((n, st["env"].get(var, "") if isinstance(st.get("env"), dict) else "")
+                     for n, j in wj.items() for st in j["steps"] if key(st) == cmd)
+        if got != sorted(want.items()):
+            problems.append(f"{cmd!r} runs on windows-latest as (job, {var}) {got}, want {sorted(want.items())}")
+        if not values_partition(want.values()):
+            problems.append(f"{cmd!r}: the {var} values of PLACED_SHARDS do not take each case exactly once")
+    return problems
+
+
 def shard_problems(cmd, homes):
     """A suite in several jobs is one shard family: its base job and `<base>-2`..`<base>-<n>`, each full step with
     SHARD_VAR=<i>/<n>, whose values together take every case exactly once (values_partition). [] when the homes are such a family."""
@@ -830,7 +868,7 @@ def placement_problems(text):
     for cmd in REQUIRED:
         homes = [(n, st) for n, j in wj.items() for st in j["steps"] if key(st) == cmd]
         if len(homes) > 1:
-            problems += shard_problems(cmd, homes)
+            problems += placed_shard_problems(text, [cmd]) if cmd in PLACED_SHARDS else shard_problems(cmd, homes)
         elif len(homes) != 1 or any(isinstance(st.get("env"), dict) and SHARD_VAR.get(n) in st["env"]
                                     for n, st in homes):
             problems.append(f"{cmd!r} runs {len(homes)} times on windows-latest: {[n for n, _ in homes]}"
@@ -1369,7 +1407,7 @@ def full_suite_problems(name, job):
         if (shard_base(name) or name) == GUARD_JOB:
             want = {"code", "windows_guard"}
         else:
-            want = {"code", SUITE_FLAG[name]} if name in SUITE_FLAG else {"code"}
+            want = {"code", rest_flag(name, key(st))} if name in SUITE_FLAG else {"code"}
         if flags - want:
             problems.append(f"{name}: step {label} reads scope flags {sorted(flags - want)}, want only {sorted(want)}: {expr}")
     return problems
@@ -1490,11 +1528,13 @@ def hardening_problems(text):
     if n != 1 or merge_homes != ["checks-windows-merge"]:
         problems.append(f"MERGE_TESTS appears {n} times in checks.yml, in {merge_homes}, want 1 in checks-windows-merge (the slice's env)")
     # A shard value outside a full step's own env (job, workflow or $GITHUB_ENV) would cut that suite's cases in every run.
+    # The Debt retire step is a home for the whole suite alone (WHOLE_SUITE_SHARD), which cuts no case.
     # The Linux shard steps (each LINUX_SHARDED command) and the Windows sharded family steps are homes too: each sets its own MERGE_SHARD in its env.
-    for var in (*SHARD_VAR.values(), "REPORT_GUARD_SHARD"):
+    for var in (*SHARD_VAR.values(), *(v for v, _ in PLACED_SHARDS.values()), NEVER_RAISE_SHARD_VAR):
         homes = sum(1 for j in all_jobs(text).values() for st in j["steps"]
                     if isinstance(st.get("env"), dict) and var in st["env"]
-                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS))
+                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS or key(st) in PLACED_SHARDS
+                         or (var, st["env"][var]) == WHOLE_SUITE_SHARD and st.get("name") == DEBT_STEP_NAME))
         # The whole name only: REPORT_GUARD_SHARD holds GUARD_SHARD. A comment that names the var is no home.
         mentions = sum(len(re.findall(rf"(?<!\w){var}(?!\w)", strip_comment(line))) for line in text.splitlines())
         if mentions != homes:
@@ -2255,6 +2295,27 @@ class WindowsSplit(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertTrue([p for p in hardening_problems(text) if "GUARD_SHARD appears" in p], label)
 
+    def test_each_placed_shard_runs_in_its_named_job(self):
+        self.assertEqual(placed_shard_problems(self.text), [])
+
+    def test_checker_sees_placed_shard_defects(self):
+        def doc(homes):
+            jobs = {}
+            for cmd, job, var, value in homes:
+                jobs.setdefault(job, []).append(f"      - run: {cmd}\n" + (f"        env:\n          {var}: {value}\n" if value else ""))
+            return "jobs:\n" + "".join(f"  {job}:\n    runs-on: windows-latest\n    steps:\n" + "".join(steps)
+                                       for job, steps in jobs.items())
+
+        good = [(cmd, job, var, value) for cmd, (var, values) in PLACED_SHARDS.items() for job, value in values.items()]
+        self.assertEqual(placed_shard_problems(doc(good)), [])
+        cmd, job, var, value = good[1]
+        for label, homes in (("a shard dropped", good[:1] + good[2:]),
+                             ("a value repeated", good[:1] + [(cmd, job, var, good[0][3])] + good[2:]),
+                             ("a value missing", good[:1] + [(cmd, job, var, "")] + good[2:]),
+                             ("a shard in the wrong job", good[:1] + [(cmd, "checks-windows-rest-9", var, value)] + good[2:])):
+            with self.subTest(defect=label):
+                self.assertEqual(len([p for p in placed_shard_problems(doc(homes)) if cmd in p]), 1)
+
     def test_checker_sees_drop_and_duplicate(self):
         # R62: no merge slice step, so a doc has none unless slice_ puts one in job 0 (a defect).
         def doc(*jobs, slice_=False):
@@ -2792,13 +2853,16 @@ class SplitJobs(unittest.TestCase):
         self.assertEqual(sorted(found), sorted(LINUX_HOOK_JOBS), "checks.yml's hook jobs are not LINUX_HOOK_JOBS (lint/workflow_steps.py)")
 
     def test_the_never_raise_suite_shares_its_job_only_with_its_reach_suite(self):
-        # Named failure: the merge queue waits for the sum of the longest hook suite and each suite beside it.
+        # Named failure: the merge queue waits for the sum of a never-raise shard and each suite beside it, or the suite runs in a
+        # third job. The shard values of the two jobs are linux_split_problems' (LINUX_SHARDED).
         from test_ci_scope import suite_paths  # lazy: test_ci_scope imports this module
-        longest, reach = "hooks/test_checks_never_raise.py", "hooks/test_checks_never_raise_reach.py"
+        longest, reach = LINUX_NEVER_RAISE_CMD.split()[-1], "hooks/test_checks_never_raise_reach.py"
+        first, second = LINUX_NEVER_RAISE_JOBS
         held = {name: [p for step in step_blocks(job_block(self.text, name)) for p in suite_paths(step)] for name in job_names(self.text)}
         holders = [name for name, paths in held.items() if longest in paths]
-        self.assertEqual(len(holders), 1, f"scope: {longest} runs in {holders}, want one job")
-        self.assertEqual([p for p in held[holders[0]] if p not in (longest, reach)], [], f"{holders[0]} runs these beside {longest}")
+        self.assertEqual(sorted(holders), sorted(LINUX_NEVER_RAISE_JOBS), f"{longest} runs in {holders}, want one shard in each of its two jobs")
+        self.assertEqual([p for p in held[first] if p not in (longest, reach)], [], f"{first} runs these beside {longest}")
+        self.assertEqual([p for p in held[second] if p != longest], [], f"{second} runs these beside {longest}")
 
     def test_each_macos_suite_runs_once_in_its_split_and_the_guard_slice_in_checks_macos(self):
         self.assertEqual(macos_split_problems(self.text), [])
@@ -2809,8 +2873,10 @@ class SplitJobs(unittest.TestCase):
         self.assertEqual(hardening_problems(self.text), [])
         self.assertEqual(condition_problems(self.text), [], "a run step does not carry the records-only condition the spec gives it")
         self.assertTrue([p for p in hardening_problems(leak) if "GUARD_SHARD appears" in p])
-        report_leak = self.text.replace("    steps:\n", "    env:\n      REPORT_GUARD_SHARD: 1/2\n    steps:\n", 1)
-        self.assertTrue([p for p in hardening_problems(report_leak) if p.startswith("REPORT_GUARD_SHARD appears")])
+        for var in ("REPORT_GUARD_SHARD", "SESSION_START_SHARD"):
+            with self.subTest(var=var):
+                stray = self.text.replace("    steps:\n", f"    env:\n      {var}: 1/2\n    steps:\n", 1)
+                self.assertTrue([p for p in hardening_problems(stray) if p.startswith(f"{var} appears")])
 
     def test_checker_sees_the_linux_split_defects(self):
         def written(cmd, want_if):
@@ -2822,7 +2888,7 @@ class SplitJobs(unittest.TestCase):
 
         rows = [(c, written(c, i), s, {}) for c, (i, s) in LINUX_SUITES.items()]
 
-        def doc(rs, extra=()):
+        def doc(rs, extra=(), never_raise=("1/2", "2/2")):
             """The rows cut into one contiguous share per job of LINUX_SPLIT; each (job, row) in `extra` is a copy added to that job."""
             cuts = [len(rs) * k // len(LINUX_SPLIT) for k in range(len(LINUX_SPLIT) + 1)]
             jobs = {job: list(rs[cuts[k]:cuts[k + 1]]) for k, job in enumerate(LINUX_SPLIT)}
@@ -2836,6 +2902,8 @@ class SplitJobs(unittest.TestCase):
             guard_if = doc_suite_scope(guard_if, LINUX_REPORT_GUARD_CMD.split()[-1])
             for k, job in enumerate(guard_jobs, 1):
                 jobs.setdefault(job, []).append((LINUX_REPORT_GUARD_CMD, guard_if, guard_shell, {guard_var: f"{k}/{len(guard_jobs)}"}))
+            for job, value in zip(LINUX_NEVER_RAISE_JOBS, never_raise):
+                jobs[job].append((LINUX_NEVER_RAISE_CMD, None, None, {NEVER_RAISE_SHARD_VAR: value} if value else {}))
             return split_doc({job: ("ubuntu-latest", share) for job, share in jobs.items()})
 
         self.assertEqual(linux_split_problems(doc(rows)), [])
@@ -2847,6 +2915,9 @@ class SplitJobs(unittest.TestCase):
             "a suite's if changed": doc([(c0, "needs.scope.outputs.code == 'false'", s0, {})] + rows[1:]),
             "a suite's shell added": doc([(c0, i0, "bash", {})] + rows[1:]),
             "a suite's env set": doc([(c0, i0, s0, {"BASE_REF": "main"})] + rows[1:]),
+            "a never-raise shard missing": doc(rows, never_raise=("1/2",)),
+            "both never-raise jobs run shard 1": doc(rows, never_raise=("1/2", "1/2")),
+            "a never-raise job runs the whole suite": doc(rows, never_raise=("", "2/2")),
             "a job-level env": doc(rows).replace("    needs: scope\n    steps:", "    needs: scope\n    env:\n      BASE_REF: main\n    steps:", 1),
         }
         for label, text in bad.items():
@@ -3885,11 +3956,11 @@ class ReadyPullFullSuite(unittest.TestCase):
         for name in self.suite_jobs():
             job = self.jobs[name]
             base = shard_base(name) or name
-            if base == GUARD_JOB:
-                values = {"windows_guard": "true"}
-            else:
-                values = {SUITE_FLAG[name]: "true"} if name in SUITE_FLAG else {}
             for st in job["steps"]:
+                if base == GUARD_JOB:
+                    values = {"windows_guard": "true"}
+                else:
+                    values = {rest_flag(name, key(st)): "true"} if name in SUITE_FLAG else {}
                 if shard_base(name) and name not in QUEUE_SHARDS:
                     want = False  # a daily-only shard is off on a ready pull_request at job level (owner, 21:19 CST Nov 24 2026)
                 elif base in SHARD_CMD and key(st) in (SHARD_CMD[base], *WINDOWS_SHARDED_CMDS):
@@ -5256,9 +5327,10 @@ EVENT_NAMES = ("pull_request", "push", "schedule")
 # The env name the Debt retire check step sets and lint/check_debt_retire.py reads. test_check_debt_retire.py repeats the literal,
 # since its red copy cannot import this file's names.
 DEBT_PROOF_VAR = "DEBT_RETIRE_SHARD_PROVEN"
+WHOLE_SUITE_SHARD = ("GUARD_SHARD", "1/1")  # the Debt retire step's env: every case, split over one process per CPU
 GUARD_PATH = "hooks/test_guard.py"  # the suite the guard shards run (LINUX_GUARD)
 RETIRE_RUN = re.compile(r"(?:^|\s)lint/check_debt_retire\.py(?:\s|$)", re.M)
-TREE_STEP = "debt_proof_tree"  # the step id whose `equal` output says the merge commit and the PR head hold one tree
+TREE_STEP = "debt_proof_tree"  # the step id whose `equal` output says the shards' tree proves the PR head: one tree, or a queue group that holds the head
 SHARD_TREE_OUT = "tree"  # the job output of each Linux guard shard, read from a step of that job; the same name is the step's output
 
 
@@ -5383,15 +5455,15 @@ def tree_repo(folder, merge_of):
     return head
 
 
-def run_step_script(script, folder, head_sha):
-    """The step's script run as its runner runs it (bash -e, in `folder`) with the env the step gives it. Returns (the outputs
-    the script wrote, the process)."""
+def run_step_script(script, folder, head_sha, queued_head=""):
+    """The step's script run as its runner runs it (bash -e, in `folder`) with the env the step gives it. A merge queue run has an
+    empty `head_sha` and names the pull request's head in `queued_head`. Returns (the outputs the script wrote, the process)."""
     from git_bash import find_git_bash  # hooks/git_bash.py, the one home of the Git Bash lookup (on sys.path from line 41)
     bash = find_git_bash()  # a bare "bash" on Windows is the WSL launcher, which cannot see $GITHUB_OUTPUT
     if bash is None:
         raise AssertionError("Git Bash not found: find_git_bash() returned None (hooks/git_bash.py)")
     out = os.path.join(folder, "github-output.txt")
-    env = {**os.environ, "HEAD_SHA": head_sha, "GITHUB_OUTPUT": out, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+    env = {**os.environ, "HEAD_SHA": head_sha, "QUEUED_HEAD": queued_head, "GITHUB_OUTPUT": out, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
     got = subprocess.run([bash, "-e", "-c", script], cwd=folder, capture_output=True, text=True, env=env)
     if not os.path.exists(out):
         return {}, got
@@ -5578,6 +5650,45 @@ class ChecksShardCases(unittest.TestCase):
                     self.assertEqual(equal, "true", "the tree step did not report the equal trees: %s" % got.stderr[-300:])
                 else:
                     self.assertNotEqual(equal, "true", "the tree step reported equal trees for: %s" % label)
+
+    def test_g6b_on_a_queue_run_the_shards_prove_the_group_tree_that_holds_the_pr_head(self):
+        """The queue lands the group's tree, and the shards tested it. Main moves while a pull request waits, so that tree differs from the
+        head's: the compare alone then ran the whole guard suite again, in the job that holds the queue."""
+        steps = debt_job_steps(self.text)
+        ids = [step_key(st, "id") for st in steps]
+        self.assertTrue(TREE_STEP in ids, "checks.yml: no step in checks has id %s (ids present: %s)" % (TREE_STEP, [i for i in ids if i]))
+        tree = steps[ids.index(TREE_STEP)]
+        self.assertIn("QUEUED_HEAD", step_env(tree), "the tree step has no QUEUED_HEAD, so it cannot tell a queue run")
+        folder = tempfile.mkdtemp(prefix="queue-tree-", dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, folder, True)
+        head = tree_repo(folder, "base")  # the group's tree differs from the head's, and the group commit holds the head
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        outside = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit-tree", "HEAD^{tree}", "-m", "other"],
+                                 cwd=folder, capture_output=True, text=True, env=env, check=True).stdout.strip()
+        for label, queued, want_equal in (
+            ("the group commit holds the queued head", head, True),
+            ("the group commit does not hold the queued head", outside, False),
+            ("the queued head cannot be read", "0" * 40, False),
+            ("no queued head was read", "", False),
+        ):
+            with self.subTest(case=label):
+                out = os.path.join(folder, "github-output.txt")
+                if os.path.exists(out):
+                    os.remove(out)
+                outs, got = run_step_script(run_body(tree), folder, "", queued)
+                self.assertEqual(outs.get("equal"), "true" if want_equal else "false", "%s: %s" % (label, got.stderr[-300:]))
+                self.assertEqual(outs.get(SHARD_TREE_OUT), tree_of(folder), "the tree output is not the group's tree")
+
+    def test_g6c_the_debt_step_names_the_whole_suite_as_a_shard_and_sets_no_process_count(self):
+        """With no shard proof the step runs the whole guard suite. Named as shard 1/1, it takes one process per CPU; unnamed, it took 102
+        minutes in one. Every Retire suite inherits the step's env, and hooks/test_guard.py refuses GUARD_JOBS beside MUTATE_ONLY."""
+        step = self.debt_step()
+        var, whole = WHOLE_SUITE_SHARD
+        self.assertEqual(step_env(step).get(var), whole, "the Debt retire step names no whole-suite shard, so the guard suite runs in one process")
+        self.assertNotIn("GUARD_JOBS", step, "GUARD_JOBS reaches a Retire suite that starts the guard suite with MUTATE_ONLY, and turns it red")
+        cut = self.text.replace("%s: %s\n" % (var, whole), "%s: 1/2\n" % var, 1)
+        self.assertNotEqual(cut, self.text, "the fixture: the step's shard line is not found")
+        self.assertTrue([p for p in hardening_problems(cut) if "GUARD_SHARD appears" in p], "a Debt retire step that runs half the suite is not flagged")
 
     def test_g7_the_proof_names_every_linux_guard_shard_and_one_it_omits_is_refused(self):
         raw = self.proof_raw()

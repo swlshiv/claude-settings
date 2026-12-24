@@ -23,7 +23,7 @@ is main's `page.html` with the live `designData` and roadmap blocks kept, never 
    republish, so the copy holds the page as it was.
 4. Before any republish, check the pictures of the open items, against the file about to be published (`<out>`, the `--write` output of
    step 2), never the live page: `python3 ~/.claude/skills/waiting-page/export_page.py --check --fetched <folder> --page <out>`
-   (`<folder>` is the fetch of "Keep a copy in the repo", step 2). It writes nothing. Hold the republish on any exit but 0.
+   (`<folder>` is a fetched folder, as `copies-and-accounts.md`, "A fetched folder", says). It writes nothing. Hold the republish on any exit but 0.
    `held item <n>: ...` (exit 4): fix that item, check again. `checks unknown: ...` (exit 3), or no page file (exit 2):
    a check that cannot read its input fails, never passes (owner ruling, item 276 a): say the line in the reply,
    and republish nothing until a check passes. `checks pass` (exit 0): go on.
@@ -32,6 +32,7 @@ is main's `page.html` with the live `designData` and roadmap blocks kept, never 
    (`--write` calls `splice.carry`). A live page with no roadmap block keeps the template's empty one.
    When you also add a design, do it in
    `<out>` first and republish once ("Add a design").
+   After the republish, read the page again and run step 3 again with that new file, so git holds the page's new code.
 5. `unknown` (this step's verdict; the session-start `freshness unknown` line is a different read, which the writer answers by republishing): republish nothing, and say the line in the reply. The line names the cause: the page
    could not be read, or main's `page.html` could not be read (no claude-settings clone, or no
    `origin/main` in it). Only main proves a page current; the installed copy never does.

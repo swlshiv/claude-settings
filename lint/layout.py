@@ -26,9 +26,10 @@ Cause: each repo moves its own files in its own roll-out (owner, Oct 17). The la
 "legacy", "legacy-repos", `legacy()`, `legacy_repos()`, `unmoved()`, `candidates()` and the branches in `path()`.
 
 Safe to import: it reads files only when a function is called. It needs the standard library and
-hooks/git_reads.py, which `repo_name` imports on first use.
+hooks/git_reads.py, which `repo_name` imports on first use, and hooks/mail.py for a hosted-shaped link.
 """
 import contextlib
+import importlib
 import json
 import ntpath
 import os
@@ -36,6 +37,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import urllib.parse
 import uuid
 
 LAYOUT_FILE = "lint/layout.json"  # relative to the claude-settings root; hooks/guard.py holds the same literal
@@ -159,13 +161,17 @@ GITHUB = re.compile(
     r"(?:^|[/@])github\.com(?::\d+)?[:/]+[^/\s]+/[^/\s]+?(?:\.git)?/*$|/git/[^/\s]+/[^/\s]+?(?:\.git)?/*$")
 
 
-def _git_reads():
-    """hooks/git_reads.py, imported on first use so this module stays safe to import."""
+def _hooks_module(name):
+    """The module `name` of hooks/, imported on first use so this module stays safe to import."""
     hooks = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks")
     if hooks not in sys.path:
         sys.path.append(hooks)
-    import git_reads
-    return git_reads
+    return importlib.import_module(name)
+
+
+def _git_reads():
+    """hooks/git_reads.py (_hooks_module)."""
+    return _hooks_module("git_reads")
 
 
 def _origin_slug(url):
@@ -319,13 +325,31 @@ def _artifact_link(found, where):
     return found
 
 
+# A page's UUID, as a db tool's `slug` holds it. A link holds the same 128 bits in base58 (the Bitcoin alphabet).
+PAGE_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+BASE58_WIDTH = 22  # a link's id is padded to this width with BASE58[0], its zero
+
+
+def _base58_id(uuid_text):
+    """The link form of the page UUID `uuid_text`."""
+    number, digits = int(uuid_text.replace("-", ""), 16), ""
+    while number:
+        number, rest = divmod(number, len(BASE58))
+        digits = BASE58[rest] + digits
+    return digits.rjust(BASE58_WIDTH, BASE58[0])
+
+
 def artifact_id(url):
     """The artifact id of a claude.ai artifact link: its last path segment, with a trailing slash, a query
-    and a fragment ignored. "" when `url` is no string or names no id, as a bare `.../artifact/` does. The one
+    and a fragment ignored. A UUID segment is given in its base58 link form, so both forms of one page are one id.
+    "" when `url` is no string or names no id, as a bare `.../artifact/` does. The one
     home of "same artifact", so the /artifact/ and /code/artifact/ forms of one page compare equal."""
     if not isinstance(url, str):
         return ""
     found = _bare_link(url).rsplit("/", 1)[-1]
+    if PAGE_UUID.fullmatch(found):
+        return _base58_id(found)
     return "" if found == "artifact" else found
 
 
@@ -334,16 +358,49 @@ def _bare_link(url):
     return url.split("#", 1)[0].split("?", 1)[0].rstrip("/")
 
 
+def page_accounts(root):
+    """{artifact id: [account labels]} of each link of the waiting page of `root`, {} when it has no page. One read of
+    the registry, for a caller that compares several ids. LayoutError as for _page_links."""
+    found = {}
+    for link in _page_links(root):
+        found.setdefault(artifact_id(link["url"]), []).append(link["account"])
+    return found
+
+
 def is_waiting_page_url(root, url, any_form=False):
-    """True when `url` is a claude.ai artifact link (ARTIFACT_URL, after _bare_link) that names the waiting page of `root`
-    (same artifact id) in any account's link, false for a repo with no page. A URL on another host or with another path
-    is false, even with the page's id as its last segment. `any_form` drops the link-shape test and compares the id
-    alone, so a bare id or an http link names the page too: a guard that refuses an act on the page needs it, since a
-    form it misses passes the act."""
-    if not isinstance(url, str) or not (any_form or ARTIFACT_URL.fullmatch(_bare_link(url))):
+    """True when `url` names the waiting page of `root`, false for a repo with no page. Two forms name it: a claude.ai
+    artifact link (ARTIFACT_URL, after _bare_link) with the page's artifact id, in any account's link, and the hosted
+    address (_names_hosted_page). Any other URL is false, even with the page's id as its last segment. `any_form` drops
+    the claude.ai link-shape test and compares the id alone, so a bare id or an http link names the page too: a guard
+    that refuses an act on the page needs it, since a form it misses passes the act."""
+    if not isinstance(url, str):
+        return False
+    if _names_hosted_page(root, url):
+        return True
+    if not (any_form or ARTIFACT_URL.fullmatch(_bare_link(url))):
         return False
     wanted = artifact_id(url)
     return bool(wanted) and any(artifact_id(link["url"]) == wanted for link in _page_links(root))
+
+
+def _names_hosted_page(root, url):
+    """True when `url` is https at the exact origin in the waiting entry's "hosted-origin" key, with path "/" and one
+    `addr` of repo/<owner>-<repo>, the page mail address of `root`. Other query fields and the fragment are ignored.
+    With no key, no URL matches. The URL is tested first, so only a hosted-shaped one reads the repo."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        addr = urllib.parse.parse_qs(parts.query).get("addr")
+    except ValueError:
+        return False
+    if parts.scheme != "https" or parts.path != "/" or not addr:
+        return False
+    try:
+        slug = _hooks_module("mail").repo_slug(root)
+    except (OSError, ValueError, ImportError):
+        return False
+    if not slug or addr != ["repo/" + slug]:
+        return False
+    return hosted_origin(root) == "https://" + parts.netloc
 
 
 def names_a_registered_artifact(root, artifact):
@@ -359,6 +416,8 @@ def names_a_registered_artifact(root, artifact):
 
 ARTIFACTS = "artifacts"  # the extras key: the registry, a list of {id, role, links, collections, export}
 WAITING_ROLE = "waiting-page"  # the role of the registry entry that is the repo's waiting page
+HOSTED_ORIGIN = "hosted-origin"  # the waiting entry's optional key: the one origin, as https://<host>, that serves the page
+ORIGIN = re.compile(r"https://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")  # the one form of a "hosted-origin" value
 ARTIFACT_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")  # a slug of 32 characters or fewer, as a record slug is (git-slug-then-claim-number)
 ROLE = re.compile(r"[a-z0-9][a-z0-9-]*")
 COLLECTION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
@@ -399,6 +458,23 @@ def _links(found, where):
         seen.add(account)
         out.append({"account": account, "url": url})
     return out
+
+
+def _bad_origin(entry):
+    """True when `entry` holds a "hosted-origin" that is neither null nor https://<host>."""
+    origin = entry.get(HOSTED_ORIGIN)
+    return origin is not None and not (isinstance(origin, str) and ORIGIN.fullmatch(origin))
+
+
+def hosted_origin_errors(root):
+    """One line for the waiting entry of `root`'s extras file whose "hosted-origin" is not https://<host>, else [].
+    Every other reader takes such a value as unset, so the registry lint is where a person learns of it.
+    LayoutError as artifacts(root)."""
+    artifacts(root)  # the entries are objects with an id once this passes
+    return ["%s: %s entry %d (id %s) hosted-origin %r is not https://<host> (a lowercase host, no port, path or"
+            " trailing slash)" % (_extras(root), ARTIFACTS, number, item["id"], item[HOSTED_ORIGIN])
+            for number, item in enumerate(_repo_keys(root).get(ARTIFACTS) or [], 1)
+            if item["role"] == WAITING_ROLE and _bad_origin(item)]
 
 
 def _registry(root, found, where):
@@ -451,7 +527,10 @@ def _registry(root, found, where):
             if not isinstance(target, str) or not target.strip("/") or target != target.strip():
                 raise LayoutError("%s: %s (id %s) export is not a path" % (where, label, entry_id))
             target = _safe(target, "%s: %s (id %s) export" % (where, label, entry_id)).strip("/")
-        out.append(dict(item, links=links, collections=list(names), export=target))
+        entry = dict(item, links=links, collections=list(names), export=target)
+        if role == WAITING_ROLE and _bad_origin(item):  # read as unset, so a typo never stops a hook's read
+            del entry[HOSTED_ORIGIN]
+        out.append(entry)
     if sum(1 for e in out if e["role"] == WAITING_ROLE) > 1:
         raise LayoutError("%s: %s holds more than one entry with the role %s" % (where, ARTIFACTS, WAITING_ROLE))
     return out
@@ -519,18 +598,35 @@ def _page_in(root, keys, where):
     return [] if found is None else [{"account": "", "url": _artifact_link(found, where)}]
 
 
-def _page_links(root):
-    """The waiting page links of `root`, [] when it has no page. A checkout with no extras file reads them from the
-    default branch's (_default_branch_extras); its own file always wins. A ref's file that does not hold a page is no page."""
+def _hosted_origin_in(root, keys, where):
+    """The "hosted-origin" value of the waiting-page registry entry in the extras dict `keys`, else None."""
+    return next((entry.get(HOSTED_ORIGIN) for entry in _registry(root, keys.get(ARTIFACTS), where)
+                 if entry["role"] == WAITING_ROLE), None)
+
+
+def hosted_origin(root):
+    """The "hosted-origin" value of `root`'s waiting page, None when it has none or a malformed one."""
+    return _from_page_extras(root, _hosted_origin_in, None)
+
+
+def _from_page_extras(root, read, none):
+    """`read(root, keys, where)` over the extras that hold `root`'s waiting page, else `none`. A checkout with no extras
+    file reads the default branch's (_default_branch_extras); its own file always wins. A ref's file that `read` refuses
+    is `none`."""
     if has_extras(root):
-        return _page_in(root, _read(_extras(root), True), _extras(root))
+        return read(root, _read(_extras(root), True), _extras(root))
     held = _default_branch_extras(root)
     if held is None:
-        return []
+        return none
     try:
-        return _page_in(root, *held)
+        return read(root, *held)
     except LayoutError:
-        return []
+        return none
+
+
+def _page_links(root):
+    """The waiting page links of `root`, [] when it has no page (_from_page_extras)."""
+    return _from_page_extras(root, _page_in, [])
 
 
 ACCOUNT_ENV = "CLAUDE_CODE_ACCOUNT_UUID"  # the environment value that names the session's account

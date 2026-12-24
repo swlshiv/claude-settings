@@ -35,12 +35,14 @@ sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import git_reads  # noqa: E402  the one home of the fetch retry on a lost ref lock (hooks/git_reads.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 import test_nowindow  # noqa: E402  the one walker of the repo's Python files (hooks/test_nowindow.py repo_python_files)
 import check_red_run  # noqa: E402  the one reader of a commit range's messages (lint/check_red_run.py commits)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
 import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
+import lock_fetch  # noqa: E402  scripted answers for a fetch child (testing/lock_fetch.py)
 
 # The store helpers. A store is the folder roadmap/rulings on origin/roadmap, one JSON file per ruling. The helpers
 # point refs with git plumbing only (hash-object, update-index on a temp index, write-tree, commit-tree, update-ref),
@@ -1601,6 +1603,30 @@ class ReadStoreAtCommitTests(RepoCase):
                              "scope: the second missing commit did not read as absent")
         self.assertLessEqual(len(fetches), 1, "two missing commits on two pages started %d fetches, want at most 1: %r"
                              % (len(fetches), fetches))
+
+
+class StoreFetchLockLoss(RepoCase):
+    """The store fetch loses a ref lock to another session's fetch: one retry, and no other."""
+
+    def store_fetch(self, repo, replies):
+        """-> (fetches, answer, stderr) of one _fetch_store_ref whose fetches take `replies`, with no retry pause."""
+        fetches, stub = lock_fetch.scripted(replies, ruled_store._nowindow.run)
+        err = io.StringIO()
+        with mock.patch.object(ruled_store, "_fetched", False), mock.patch.object(ruled_store._nowindow, "run", new=stub), \
+                mock.patch.object(git_reads, "FETCH_LOCK_PAUSE", 0), contextlib.redirect_stderr(err):
+            answer = ruled_store._fetch_store_ref(repo)
+        self.assertGreaterEqual(len(fetches), 1, "precondition: no fetch ran, so no reply was injected")
+        return fetches, answer, err.getvalue()
+
+    def test_a_store_fetch_retries_one_lost_ref_lock_and_no_other_failure(self):
+        repo = self.make_repo("lock")
+        for name, replies, ok, tries in (("lock then pass", ("lock", "ok"), True, 2), ("two lost locks", ("lock", "lock"), False, 2),
+                                         ("another failure", ("other",), False, 1)):
+            with self.subTest(name):
+                fetches, answer, said = self.store_fetch(repo, replies)
+                self.assertEqual((answer, len(fetches)), (ok, tries), "%s: (answer, fetches)" % name)
+                if not ok:
+                    self.assertIn(lock_fetch.ANSWERS[replies[-1]][1], said, "%s: git's own text was not written to stderr" % name)
 
 
 class SilentStoreFetch(RepoCase):
