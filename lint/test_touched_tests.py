@@ -42,7 +42,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies tracked folders into a scratch repo; rm_tree removes the run folder
-from workflow_steps import job_re, run_body, step_blocks, step_env  # noqa: E402  the one home of the step parser
+from workflow_steps import _IfParser, job_block, job_re, run_body, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser
 SCRIPT = os.environ.get("TOUCHED_TESTS") or os.path.join(HERE, "..", ".github", "scripts", "touched-tests.py")
 # The reason keys a skipped line carries: a word from each bucket's reason, never a whole sentence.
 HEAVY_KEY = re.compile(r"heavy|shard", re.IGNORECASE)
@@ -55,12 +55,12 @@ OS_KEYS = ("files_windows", "files_macos")
 # The suites a Linux job runs after setup the draft Linux leg does not do, each with the word its skip line must name for that setup.
 LINUX_SETUP_SUITES = {
     "actions/code-check/test_action.py": "pinned tools",
-    "hooks/test_mutate_replay.py": "npm ci",
-    "hooks/test_mutate_js.py": "npm ci",
     "lint/test_zero_case_runs.py": "tsc",
     "lint/test_retired_names.py": "history",
     "lint/test_check_comment_narration.py": "tsc",
 }
+# The suites whose setup the draft Linux leg does itself (`npm ci`), so it lists and runs them.
+LINUX_INSTALL_SUITES = ("hooks/test_mutate_replay.py", "hooks/test_mutate_js.py")
 CI_PATH = ".github/workflows/checks.yml"
 # The checks.yml the derivation cases commit in place of the real one. Each runner names one test: the Windows job
 # test_a, the Linux job test_b, the macOS job test_c. A test named by none of them is in no job.
@@ -1163,6 +1163,48 @@ class Selector(SelectorBase):
                 self.assert_linux_leg_skips(outputs, stdout, suite)
                 self.assertTrue(skipped_on(stdout, suite, re.compile(re.escape(word))),
                                 f"the Linux skip of {suite} does not name its setup ({word!r}): {stdout}")
+
+    def run_job_steps(self):
+        """The steps of the lane workflow's run job, in file order."""
+        with open(os.path.join(REPO_ROOT, ".github", "workflows", "lane-touched-tests.yml"), encoding="utf-8") as f:
+            return step_blocks(job_block(f.read(), "run"))
+
+    def installs_on(self, files_text):
+        """True when a step of the lane workflow's run job that runs `npm ci` starts for a matrix entry whose `files` is
+        `files_text`. Each such step's own if: is read from the workflow file."""
+        steps = [s for s in self.run_job_steps() if "npm ci" in (run_body(s) or "")]
+        self.assertTrue(steps, "no step of the lane workflow's run job runs `npm ci`, so this case probes nothing")
+        conditions = [re.fullmatch(r"\$\{\{(.*)\}\}", (step_key(s, "if") or "").strip()) for s in steps]
+        self.assertTrue(all(conditions), f"an `npm ci` step has no if: expression, so every leg pays for the install: {steps}")
+        return any(_IfParser(c.group(1).strip(), {"matrix.files": files_text}).parse() for c in conditions)
+
+    def linux_pick(self, suite):
+        """Edit `suite` alone. -> (the `files` text of the Linux entry that lists it, or None, and the selector's stdout)."""
+        outputs, stdout = self.run_outputs(with_checks({suite: "old\n"}, linux_checks([suite])), {suite: "new\n"})
+        include = self.json_value(outputs["matrix"], "matrix")["include"]
+        return next((e["files"] for e in include if e["os"] == "ubuntu-latest" and suite in json.loads(e["files"])), None), stdout
+
+    def test_an_edited_mutate_suite_is_listed_on_linux_and_its_leg_installs_its_packages(self):
+        for suite in LINUX_INSTALL_SUITES:
+            with self.subTest(suite=suite):
+                files, stdout = self.linux_pick(suite)
+                self.assertIsNotNone(files, f"the Linux leg does not list the edited {suite}: {stdout}")
+                self.assertNotIn(f"skip {suite} on Linux", stdout, f"the log skips the listed {suite} on Linux")
+                self.assertTrue(self.installs_on(files), f"the Linux leg that lists {suite} runs no `npm ci` step")
+        steps = self.run_job_steps()
+        installs = [i for i, s in enumerate(steps) if "npm ci" in (run_body(s) or "")]
+        runs = [i for i, s in enumerate(steps) if "FILES" in step_env(s)]  # a step that runs tests reads FILES
+        self.assertTrue(runs, "no step of the lane workflow's run job reads FILES, so the order has nothing to probe")
+        self.assertLess(max(installs), min(runs), "an `npm ci` step comes after a step that runs the tests")
+
+    def test_the_lane_leg_installs_packages_only_for_a_pick_that_needs_them(self):  # control: green on the old code
+        map_test = "skills/plain-english-map/tests/a.test.mjs"
+        self.assertTrue(self.installs_on(json.dumps([map_test])), "a map skill pick runs no `npm ci` step")
+        for other in ("lint/test_a.py", "hooks/test_mutate_shared.py", "hooks/test_mutate_ci.py"):
+            with self.subTest(pick=other):
+                files, stdout = self.linux_pick(other)
+                self.assertIsNotNone(files, f"the Linux leg does not list {other}, so this case probes nothing: {stdout}")
+                self.assertFalse(self.installs_on(files), f"a leg that lists only {other} pays for `npm ci`")
 
     def test_a_linux_env_prefix_with_no_interpreter_exits_1_naming_its_line(self):  # control: green on the old code, which exits 1 on any env word
         a = "lint/test_x.mjs"
