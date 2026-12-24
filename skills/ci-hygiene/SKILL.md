@@ -258,7 +258,7 @@ when a session reads a file it matches, so read the repo's rule by hand before y
     jobs you plan to cut. Read the longest job that is left in each run. Stop where the next cut gains little.
     Example: over 8 queue runs of claude-settings (51499989065 to 51517345949), a model of five cuts took the middle of the
     longest jobs from 20.1 to 16.6 min. Then measure: the longest job took 15.9 min in one full run with the cuts
-    (51541447150) and 16.5 min in another (51531221546). A child repo compares only runs that started the same jobs.
+    (51541447150) and 16.5 min in another (51531221546). After each cut, take the step times of a full run again and place the suites by them, because the room moves. Here the Windows wrappers suite fell from 551 s (run 51585886390) to 76 s (run 51608325092), so placement by the old times no longer held. A child repo compares only runs that started the same jobs.
     List when each job ends, not only the longest one. Jobs that end close together are one group.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
     tests the change does not touch instead (step 3). Use the runner's

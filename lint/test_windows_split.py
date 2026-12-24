@@ -444,6 +444,22 @@ WINDOWS_REST_FLAGS = {"checks-windows-rest": "checks_windows_rest", "checks-wind
                       "checks-windows-rest-7": "checks_windows_rest_2", "checks-windows-rest-8": "checks_windows_rest",
                       "checks-windows-rest-9": "checks_windows_rest"}
 WINDOWS_REST_JOBS = tuple(WINDOWS_REST_FLAGS)
+# The Windows suites that run as shards placed in named jobs, each beside other suites: command -> (shard variable, {job: value}).
+# The one home of that placement: placed_shard_problems holds checks.yml to it exactly.
+PLACED_SHARDS = {
+    "python lint/test_report_guard.py": ("REPORT_GUARD_SHARD", {"checks-windows-rest-5": "1/3", "checks-windows-rest-6": "2/3",
+                                                                "checks-windows-rest-7": "3/3"}),
+    "python hooks/test_session_start.py": ("SESSION_START_SHARD", {"checks-windows-rest-5": "1/2", "checks-windows-rest-6": "2/2"}),
+}
+# The two steps that moved into a rest job whose flag is the other rest name, and keep their own if. checks_windows_rest_2 repeats
+# checks_windows_rest (.github/scripts/ci-scope.sh), so each reads the flag it read before. Every other rest step reads its job's flag.
+MOVED_REST_FLAGS = {("checks-windows-rest-7", "python hooks/test_stall_watch_stop.py"): "checks_windows_rest",
+                    ("checks-windows-rest-7", "python hooks/test_session_setup.py"): "checks_windows_rest"}
+
+
+def rest_flag(job, cmd):
+    """The scope flag the suite step `cmd` of merge or rest job `job` reads."""
+    return MOVED_REST_FLAGS.get((job, cmd), SUITE_FLAG.get(job))
 # The one R61 list of jobs a push starts no runner for (owner page item 880, 11:53 CST Nov 15): the macOS jobs, every Windows job and
 # every mutation job. The daily scheduled run runs them. Each job keeps `github.event_name != 'push'` as its job-level if; a shard's is
 # daily only (SHARD_JOB_IF). Linux fast jobs are every other ubuntu job (the default reading of item 880).
@@ -803,6 +819,22 @@ def values_partition(values):
     return sorted(c for i, n in pairs for c in range(i - 1, cycle, n)) == list(range(cycle))
 
 
+def placed_shard_problems(text, cmds=None):
+    """Each PLACED_SHARDS suite (or each of `cmds`) runs in exactly the jobs of its row, one step each, with that job's shard value,
+    and the row's values together take every case exactly once."""
+    wj = windows_jobs(text)
+    problems = []
+    for cmd in PLACED_SHARDS if cmds is None else cmds:
+        var, want = PLACED_SHARDS[cmd]
+        got = sorted((n, st["env"].get(var, "") if isinstance(st.get("env"), dict) else "")
+                     for n, j in wj.items() for st in j["steps"] if key(st) == cmd)
+        if got != sorted(want.items()):
+            problems.append(f"{cmd!r} runs on windows-latest as (job, {var}) {got}, want {sorted(want.items())}")
+        if not values_partition(want.values()):
+            problems.append(f"{cmd!r}: the {var} values of PLACED_SHARDS do not take each case exactly once")
+    return problems
+
+
 def shard_problems(cmd, homes):
     """A suite in several jobs is one shard family: its base job and `<base>-2`..`<base>-<n>`, each full step with
     SHARD_VAR=<i>/<n>, whose values together take every case exactly once (values_partition). [] when the homes are such a family."""
@@ -836,7 +868,7 @@ def placement_problems(text):
     for cmd in REQUIRED:
         homes = [(n, st) for n, j in wj.items() for st in j["steps"] if key(st) == cmd]
         if len(homes) > 1:
-            problems += shard_problems(cmd, homes)
+            problems += placed_shard_problems(text, [cmd]) if cmd in PLACED_SHARDS else shard_problems(cmd, homes)
         elif len(homes) != 1 or any(isinstance(st.get("env"), dict) and SHARD_VAR.get(n) in st["env"]
                                     for n, st in homes):
             problems.append(f"{cmd!r} runs {len(homes)} times on windows-latest: {[n for n, _ in homes]}"
@@ -1375,7 +1407,7 @@ def full_suite_problems(name, job):
         if (shard_base(name) or name) == GUARD_JOB:
             want = {"code", "windows_guard"}
         else:
-            want = {"code", SUITE_FLAG[name]} if name in SUITE_FLAG else {"code"}
+            want = {"code", rest_flag(name, key(st))} if name in SUITE_FLAG else {"code"}
         if flags - want:
             problems.append(f"{name}: step {label} reads scope flags {sorted(flags - want)}, want only {sorted(want)}: {expr}")
     return problems
@@ -1498,10 +1530,10 @@ def hardening_problems(text):
     # A shard value outside a full step's own env (job, workflow or $GITHUB_ENV) would cut that suite's cases in every run.
     # The Debt retire step is a home for the whole suite alone (WHOLE_SUITE_SHARD), which cuts no case.
     # The Linux shard steps (each LINUX_SHARDED command) and the Windows sharded family steps are homes too: each sets its own MERGE_SHARD in its env.
-    for var in (*SHARD_VAR.values(), "REPORT_GUARD_SHARD", NEVER_RAISE_SHARD_VAR):
+    for var in (*SHARD_VAR.values(), *(v for v, _ in PLACED_SHARDS.values()), NEVER_RAISE_SHARD_VAR):
         homes = sum(1 for j in all_jobs(text).values() for st in j["steps"]
                     if isinstance(st.get("env"), dict) and var in st["env"]
-                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS
+                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS or key(st) in PLACED_SHARDS
                          or (var, st["env"][var]) == WHOLE_SUITE_SHARD and st.get("name") == DEBT_STEP_NAME))
         # The whole name only: REPORT_GUARD_SHARD holds GUARD_SHARD. A comment that names the var is no home.
         mentions = sum(len(re.findall(rf"(?<!\w){var}(?!\w)", strip_comment(line))) for line in text.splitlines())
@@ -2263,6 +2295,27 @@ class WindowsSplit(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertTrue([p for p in hardening_problems(text) if "GUARD_SHARD appears" in p], label)
 
+    def test_each_placed_shard_runs_in_its_named_job(self):
+        self.assertEqual(placed_shard_problems(self.text), [])
+
+    def test_checker_sees_placed_shard_defects(self):
+        def doc(homes):
+            jobs = {}
+            for cmd, job, var, value in homes:
+                jobs.setdefault(job, []).append(f"      - run: {cmd}\n" + (f"        env:\n          {var}: {value}\n" if value else ""))
+            return "jobs:\n" + "".join(f"  {job}:\n    runs-on: windows-latest\n    steps:\n" + "".join(steps)
+                                       for job, steps in jobs.items())
+
+        good = [(cmd, job, var, value) for cmd, (var, values) in PLACED_SHARDS.items() for job, value in values.items()]
+        self.assertEqual(placed_shard_problems(doc(good)), [])
+        cmd, job, var, value = good[1]
+        for label, homes in (("a shard dropped", good[:1] + good[2:]),
+                             ("a value repeated", good[:1] + [(cmd, job, var, good[0][3])] + good[2:]),
+                             ("a value missing", good[:1] + [(cmd, job, var, "")] + good[2:]),
+                             ("a shard in the wrong job", good[:1] + [(cmd, "checks-windows-rest-9", var, value)] + good[2:])):
+            with self.subTest(defect=label):
+                self.assertEqual(len([p for p in placed_shard_problems(doc(homes)) if cmd in p]), 1)
+
     def test_checker_sees_drop_and_duplicate(self):
         # R62: no merge slice step, so a doc has none unless slice_ puts one in job 0 (a defect).
         def doc(*jobs, slice_=False):
@@ -2820,8 +2873,10 @@ class SplitJobs(unittest.TestCase):
         self.assertEqual(hardening_problems(self.text), [])
         self.assertEqual(condition_problems(self.text), [], "a run step does not carry the records-only condition the spec gives it")
         self.assertTrue([p for p in hardening_problems(leak) if "GUARD_SHARD appears" in p])
-        report_leak = self.text.replace("    steps:\n", "    env:\n      REPORT_GUARD_SHARD: 1/2\n    steps:\n", 1)
-        self.assertTrue([p for p in hardening_problems(report_leak) if p.startswith("REPORT_GUARD_SHARD appears")])
+        for var in ("REPORT_GUARD_SHARD", "SESSION_START_SHARD"):
+            with self.subTest(var=var):
+                stray = self.text.replace("    steps:\n", f"    env:\n      {var}: 1/2\n    steps:\n", 1)
+                self.assertTrue([p for p in hardening_problems(stray) if p.startswith(f"{var} appears")])
 
     def test_checker_sees_the_linux_split_defects(self):
         def written(cmd, want_if):
@@ -3901,11 +3956,11 @@ class ReadyPullFullSuite(unittest.TestCase):
         for name in self.suite_jobs():
             job = self.jobs[name]
             base = shard_base(name) or name
-            if base == GUARD_JOB:
-                values = {"windows_guard": "true"}
-            else:
-                values = {SUITE_FLAG[name]: "true"} if name in SUITE_FLAG else {}
             for st in job["steps"]:
+                if base == GUARD_JOB:
+                    values = {"windows_guard": "true"}
+                else:
+                    values = {rest_flag(name, key(st)): "true"} if name in SUITE_FLAG else {}
                 if shard_base(name) and name not in QUEUE_SHARDS:
                     want = False  # a daily-only shard is off on a ready pull_request at job level (owner, 21:19 CST Nov 24 2026)
                 elif base in SHARD_CMD and key(st) in (SHARD_CMD[base], *WINDOWS_SHARDED_CMDS):

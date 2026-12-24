@@ -19,7 +19,7 @@
 #     doc_decisions (docs/decisions/), doc_rules (CLAUDE.md, .claude/CLAUDE.md, output-styles/), doc_skills (skills/), doc_agents (agents/*.md),
 #     doc_glossary (GLOSSARY.md, README.md), doc_map (docs/map/), doc_other (the rest of docs/, and mods/<mod>/README.md),
 #     doc_any (every .md path, so a path in no group sets this flag only). A deleted or moved .md path counts through its old name (--no-renames).
-#   checks_windows_rest_2 repeats checks_windows_rest's value (R62). checks-windows-rest-2, -3, -5, -6 and -7 read it in their suite steps; checks-windows-rest, -4, -8 and -9 read checks_windows_rest; the merge jobs read checks_windows_merge. A ready pull request and a merge queue run run a merge or rest suite step only with its flag set; the scheduled and dispatched runs run them all (a push skips every Windows shard).
+#   checks_windows_rest_2 repeats checks_windows_rest's value (R62). checks-windows-rest-2, -3, -5, -6 and -7 read it in their suite steps; checks-windows-rest, -4, -8 and -9 read checks_windows_rest, as do two steps of -7; the merge jobs read checks_windows_merge. A ready pull request and a merge queue run run a merge or rest suite step only with its flag set; the scheduled and dispatched runs run them all (a push skips every Windows shard).
 #   windows_guard (the checks-windows-guard shards): a path that matches a glob of .github/guard-inputs.txt, an added file under a landed dir, or a change to that list, green-head.sh, actions/queue-scope/queue-scope.sh or .gitattributes, or to this script or the workflow outside a narrowed run; read in its own pass over the diff, so a .md input counts, and a path the table names nowhere does not set it.
 # On a run that picks suites (the comment above the `suites=all` line), a picked suite that no step of checks.yml would run on the table's
 # flags also gets the flags that start one such step. A failed or hung picker turns every flag on. A diff whose every path is under docs/
@@ -141,11 +141,14 @@ if [ -n "$files" ]; then
       bin/verdict|bin/verdict.cmd|lint/test_verdict.py) on="$on $R $Z $X code " ;;
       # The fixture copy helpers: suites in every job copy the repo's modules through them.
       testing/tracked_tree.py|testing/tracked_tree.sh|testing/TrackedTree.ps1|testing/SharedRead.ps1) on="$on $ALL " ;;
-      # The shard switch: janitor/test_sweep.py, the merge/ shard suites, lint/test_report_guard.py and hooks/test_guard.py import it.
+      # The shard switch: janitor/test_sweep.py, the merge/ shard suites, lint/test_report_guard.py, hooks/test_guard.py and hooks/test_session_start.py import it.
       testing/shards.py) on="$on $M $R $Z $X code guard sweep " ;;
       # The test-run signing opt-out helper: suites in every job import it.
       lint/_test_git.py|lint/_test_git.sh|lint/_test_git.mjs) on="$on $ALL " ;;
       bin/ci-job) on="$on code " ;;
+      # The forked-child harness that both lint/test_ios_ship.sh and lint/test_sim_test.sh source, so it takes the flags of both suites
+      # (one line: the two arms below set the same ones).
+      lint/_test_forked.sh) on="$on $S code " ;;
       # bin/ios-ship: macOS only. Its suite runs in the shell-macos job under /bin/bash 3.2 and in shell-macos-2 under bash on PATH.
       bin/ios-ship|lint/test_ios_ship.sh) on="$on $S code " ;;
       # bin/sim-test: the script is macOS only, like bin/ios-ship, but its suite fakes every macOS tool. The suite runs in the shell-macos and

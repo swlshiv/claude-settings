@@ -17,10 +17,7 @@ def _build_merge_origins():
 lazy_fixture(list(MERGE_ORIGINS), _build_merge_origins)
 CLOUD_ENV = {**ROLE_ENV, "CLAUDE_CODE_REMOTE": "true"}  # decide() drops CLAUDE_CODE_REMOTE, then applies a case's env
 TX_A = role_path("repo-o-a")             # a lane whose record names cs-repo:o/a
-TX_LANE_CS = role_path("repo-lane-o-a-settings")  # a lane whose record names cs-repo:o/a and cs-repo:swlshiv/claude-settings
 TX_LANE_CS_ONLY = role_path("repo-lane-claude-settings")  # a lane whose record names cs-repo:swlshiv/claude-settings only
-TX_DEGEN = role_path("repo-lane-degen")  # a lane whose record names cs-repo:shivinate7/degen only
-TX_LANE_NONE = role_path("repo-lane-none")  # a lane whose record names no repo
 TX_RUNNER = role_path("repo-runner-claude-settings")
 TX_RUNNER_A = role_path("repo-runner-o-a")  # a batch runner whose record names cs-repo:o/a
 TX_SOLO_A = role_path("repo-solo-o-a")      # a session whose record has no cs-build tag and names cs-repo:o/a
@@ -36,7 +33,6 @@ NO_CHECKOUT = os.path.join(ROOT, "no-such-checkout")
 LEASE_A = lt_lease_clone("bat-a", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo="a")          # origin o/a, lease held
 LEASE_HASH = lt_lease_clone("bat#a", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo="a")       # a path with a hash, lease held
 LEASE_CS = lt_lease_clone("bat-cs", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo="claude-settings")  # origin o/claude-settings, held
-LEASE_DEGEN = lt_lease_clone("bat-degen", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING, repo="degen")  # another repo's origin, held
 
 
 def repo_case(name, expected, command, cwd, transcript, env=CLOUD_ENV):
@@ -105,58 +101,30 @@ repo_case("--ready after a cd into another checkout is denied", "deny", f"cd '{R
 repo_case("--ready with a record that proves no repo is denied", "deny", f"{MERGE_SHIM} 5 --ready", REPO_A, TX_NONE)
 # A standing session marks its own draft ready from a checkout whose lease it holds (ruling 992a). A session with no lease, whatever its record
 # names, is refused, as the plan keeps each --ready from a session with no role as a control.
-# A lane's bare `--ready` names no step, so the lane's record is refused below. The role form that names the lane's step is judged in the
-# lane-may-mark-ready family, where the lane's own head is allowed.
+# A lane is told by its checkout, never by its record's tags. The role form that names the lane's step is judged in the lane-may-mark-ready family.
 repo_case("--ready from this checkout's repo is allowed for a standing session", "allow", f"{MERGE_SHIM} 5 --ready", LEASE_A, TX_RUNNER_A)
 repo_case("--ready with --repo-dir naming this checkout is allowed for a standing session from another directory", "allow",
           f"{MERGE_SHIM} --repo-dir '{LEASE_A}' 5 --ready", REPO_B, TX_RUNNER_A)
 repo_case("--ready from this checkout's repo is refused for a session with no cs-build tag and no lease held", "deny",
           f"{MERGE_SHIM} 5 --ready", REPO_A, TX_SOLO_A)
-# The lane rule judges a lane whose record names claude-settings (ruling own-lanes-merge-claude-settings-prs). These lanes name o/a and
-# claude-settings: cwd is LEASE_A (origin o/a, standing lease held), so the repo proof passes and only the lane's refusal can deny (ruling 992a:
-# the tags prove no repo). The lane has no merge role file (LT_EMPTY).
-for _command in (f"{MERGE_SHIM} 5 --ready", f"{MERGE_SHIM} --repo-dir '{LEASE_A}' 5 --ready", f"cd '{LEASE_A}' && {MERGE_SHIM} 5 --ready"):
-    sh("lane --ready is refused with no merge role file: " + _command, _command, "deny", rule=ROLE_RULE, cwd=LEASE_A, env=CLOUD_ENV,
-       transcript=TX_LANE_CS, config=LT_EMPTY)
-# A lane in claude-settings's own checkout, its record naming claude-settings only, is refused by the lane rule. Its checkout holds the lease.
-sh("lane in claude-settings: --ready is refused by the lane rule", f"{MERGE_SHIM} 5 --ready", "deny", rule=ROLE_RULE, cwd=LEASE_CS,
-   env=CLOUD_ENV, transcript=TX_LANE_CS_ONLY, config=LT_EMPTY)
-# A lane whose record names only another repo is not judged by the lane rule, so its `--ready` from its own checkout is allowed, as on main.
-# The checkout holds the lease, which proves the repo. The working directory decides the repo, as for --confirm.
-for _command, _where in ((f"{MERGE_SHIM} 5 --ready", LEASE_DEGEN), (f"{MERGE_SHIM} --repo-dir '{LEASE_DEGEN}' 5 --ready", REPO_A),
-                         (f"cd '{LEASE_DEGEN}' && {MERGE_SHIM} 5 --ready", REPO_A)):
-    sh("lane of another repo: --ready is allowed: " + _command, _command, "allow", cwd=_where, env=CLOUD_ENV, transcript=TX_DEGEN,
-       config=LT_EMPTY)
-# A lane with no repo tag: the repo proof denies its --ready, as on main. The lane rule does not decide it, so the deny names the repo rule.
-sh("lane with no repo tag: --ready is denied by the repo rule, not the lane rule", f"{MERGE_SHIM} 5 --ready", "deny", rule=REPO_RULE,
-   lacks=ROLE_RULE, cwd=REPO_A, env=CLOUD_ENV, transcript=TX_LANE_NONE, config=LT_EMPTY)
-# A lane's `update_pull_request` with draft false marks a pull request ready. The merge tool's role form is the lane's only way to mark
-# ready, so a lane whose record names claude-settings is refused on that call, on its own pull request and on another. The refusal's
-# rule is not pinned here; the lane `--ready` rows above pin it.
-def lane_mcp_ready(name, expected, transcript, **tool_input):
-    add(name, expected, tool="mcp__github__update_pull_request", cwd=REPO_A, transcript=transcript, env=CLOUD_ENV, config=LT_EMPTY,
+# A record tagged as a lane, on a claude-settings checkout that is no lane's (no lane/ branch, role file or step lease; a standing lease
+# proves the repo), is judged as an untagged one is there.
+sh("lane tags on a claude-settings checkout that is no lane's: --ready is allowed", f"{MERGE_SHIM} 5 --ready", "allow", silent=True,
+   cwd=SL_STAND_CS, env=CLOUD_ENV, transcript=TX_LANE_CS_ONLY, config=LT_EMPTY)
+# `update_pull_request` with draft false marks a pull request ready. Its lane refusal is told by the checkout (lane-may-mark-ready family), so a
+# record tagged as a lane on a claude-settings checkout on main, with no lease, is allowed. A title edit and draft true mark nothing ready,
+# even from a lane's checkout.
+def lane_mcp_ready(name, expected, transcript, cwd, **tool_input):
+    add(name, expected, tool="mcp__github__update_pull_request", cwd=cwd, transcript=transcript, env=CLOUD_ENV, config=LT_EMPTY,
         **tool_input)
 
 
-lane_mcp_ready("lane MCP update with draft false on its own pull request is refused", "deny", TX_LANE_CS, rule="merge-role-proof", owner="o", repo="a", pullNumber=5,
-               draft=False)
-lane_mcp_ready("lane MCP update with draft false on another pull request is refused", "deny", TX_LANE_CS, rule="merge-role-proof", owner="o", repo="a", pullNumber=9,
-               draft=False)
-# A lane whose record names only another repo, or no repo, is not judged by the lane rule: its draft-false update is allowed, as on main.
-# Red on the current guard, which refuses every lane's draft-false update.
-lane_mcp_ready("lane MCP update with draft false from a lane of another repo is allowed", "allow", TX_DEGEN, owner="o", repo="a", pullNumber=5,
-               draft=False)
-lane_mcp_ready("lane MCP update with draft false from a lane with no repo tag is allowed", "allow", TX_LANE_NONE, owner="o", repo="a",
-               pullNumber=5, draft=False)
-# Controls, green on the current guard and kept: a batch runner, or a session with no cs-build tag, may mark ready. A lane may edit a title
-# and may set draft true, a return to draft, since neither marks a pull request ready.
-lane_mcp_ready("MCP update with draft false from a batch runner is allowed", "allow", TX_RUNNER_A, owner="o", repo="a", pullNumber=5,
-               draft=False)
-lane_mcp_ready("MCP update with draft false from a session with no cs-build tag is allowed", "allow", TX_SOLO_A, owner="o", repo="a",
-               pullNumber=5, draft=False)
-lane_mcp_ready("lane MCP update that edits a title and does not touch draft is allowed", "allow", TX_A, owner="o", repo="a", pullNumber=5,
-               title="retitled")
-lane_mcp_ready("lane MCP update with draft true, a return to draft, is allowed", "allow", TX_A, owner="o", repo="a", pullNumber=5, draft=True)
+lane_mcp_ready("MCP update with draft false under lane tags, from a claude-settings checkout on main, is allowed", "allow", TX_LANE_CS_ONLY,
+               SL_MAIN_CS, owner="o", repo="a", pullNumber=5, draft=False)
+lane_mcp_ready("lane MCP update that edits a title and does not touch draft is allowed", "allow", TX_A, SL_LANE_CS, owner="o", repo="a",
+               pullNumber=5, title="retitled")
+lane_mcp_ready("lane MCP update with draft true, a return to draft, is allowed", "allow", TX_A, SL_LANE_CS, owner="o", repo="a",
+               pullNumber=5, draft=True)
 # gh-write-cloud: the merge tool is no gh write, so a cloud merge it runs is allowed. merge-confirm-repo also judges it, so these run in
 # LEASE_A, where the batch-runner lease proves the confirm (ruling 992a): the allow is then gh-write-cloud's own, not a refusal of a missing proof.
 for _command in ("merge 12 --confirm", MERGE_SHIM + " 12 --confirm"):
@@ -287,12 +255,3 @@ def strip_redirections_case():
 
 LOG_CHECKS_EXTRA.append(("merge-confirm-repo: strip_redirections keeps quoted text and cuts only the unquoted redirect",
                          strip_redirections_case))
-
-# The own-tags cases of section 13406: the lane merge repo's cs-repo tag names the org repo only; the old owner's name holds no role.
-for _label, _check in (
-        ("merge-lane-repo: a cs-repo tag naming swlshiv/claude-settings holds the lane merge role", lane_repo_org_tag_case),
-        ("merge-lane-repo: a cs-repo tag naming shivinate7/claude-settings holds no lane merge role", lane_repo_old_tag_refused_case),
-        ("merge-lane-repo: a cs-repo tag naming someoneelse/claude-settings holds no lane merge role",
-         lane_repo_other_owner_case)):
-    FIXTURELESS_CHECKS.add(_check)
-    LOG_CHECKS_EXTRA.append((_label, _check))
