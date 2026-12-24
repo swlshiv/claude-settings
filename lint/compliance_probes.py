@@ -1259,7 +1259,6 @@ def slow_ui_tests(text, specs):
     """Why one uncommented workflow runs UI tests where nobody asked for them, or None. Each job is judged alone."""
     if not runs_ui_tests(text, specs):
         return None
-    text = ci_jobs_text(text)  # bare job keys, and only jobs below `jobs:`
     env = ci_block(text, "env")
     shared = env is not None and runs_ui_tests("\n".join([env[0], *env[1]]), specs)
     names = ci_job_names(text)
