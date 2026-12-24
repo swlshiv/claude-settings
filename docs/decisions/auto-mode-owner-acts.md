@@ -10,13 +10,14 @@ owner, 2026-12-13 00:34 CST: permission texts name the holder of a hat lease (`l
 
 Owner, 2026-12-23 19:13 CST, typed in the cloud parity lane's chat: "fwiw my rule is that items should either all be allowed or declined in auto mode, nothign prompting me". Incident: at 19:04 CST a cloud session's line `sed -i ... /dev/stdin < /dev/null` raised Claude Code's own sensitive-file prompt, and the session waited for him.
 
-- `hooks/rm_prompt_answer.py`, the one `PermissionRequest` hook (two entries in `settings.json`: `mcp__.*`, and one for every other tool), declines each request that no other rule of that hook answers when `permission_mode` is `auto`. The reason tells Claude to redo the step in a form that needs no prompt, or to name the act under Input Needed.
+- `hooks/rm_prompt_answer.py`, the one `PermissionRequest` hook (two entries in `settings.json`: `mcp__.*`, and one for every other tool), refuses each request that no other rule of that hook answers when `permission_mode` is `auto`. The reason tells Claude to redo the step in a form that needs no prompt, or to name the act under Input Needed.
 - A question to the owner still shows: the tools of `QUESTION_TOOLS` in that file (session pick, not his words).
-- The settings-write ask of `agent-model-cap` is declined too, since the hook's input does not say why a prompt appears. An agent's MCP call under a timed override is declined as well.
+- The settings-write ask of `agent-model-cap` is refused too, since the hook's input does not say why a prompt appears. So are an agent's MCP call under a timed override, and a prompt that is the owner's own consent: an MCP tool marked as needing the user, a connector set to ask, a first file transfer. The session names such an act under Input Needed.
 - Every other mode is as it was. In bypass mode a prompt that Claude Code still raises reaches him.
 - Not used: the setting `permissions.denyInsteadOfPrompting`. It also takes the question box and plan mode away (Claude Code settings reference, read 2026-12-23).
-- Known gap: Claude Code runs no `PermissionRequest` hook for a sandboxed command's network request (hooks reference, read 2026-12-23).
-- Unmeasured: the decline in a live auto-mode session, on a computer or in the cloud.
+- Known gaps, where a prompt still shows: a sandboxed command's network request, for which Claude Code runs no `PermissionRequest` hook (hooks reference, read 2026-12-23); and a hook that cannot answer (its script or python is missing, it crashes or it times out).
+- Side effect: after 3 classifier blocks in a row, or 20 in all, auto mode pauses and prompts, and an approved prompt resumes it (permission modes page, read 2026-12-23 by the reviewer). The hook refuses that prompt, so such a session goes on only with calls that need no prompt, until the owner acts. Unmeasured: the `permission_mode` value while auto mode is paused.
+- Unmeasured: the refusal in a live auto-mode session, on a computer or in the cloud; and whether the entry for every other tool, `^(?!mcp__).*$`, can raise the desktop app's start-session card. The owner's test covered `mcp__.*` only (decision `agent-no-remote-tools`).
 
 Cost: one process start per permission prompt, no file written. Check: `hooks/test_rm_prompt_answer.py`, the "auto" cases; `lint/test_settings_matcher.py` class `PermissionRequestMatchers`.
 
