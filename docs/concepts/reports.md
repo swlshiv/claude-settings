@@ -1,6 +1,6 @@
 # Concept: reports
 
-Built from commit 5d5a066d23f61d288dc9cb42b142f8458ef5a415
+Built from commit 5b039657cf0808facbb1b3ef012b415725c7ffaa
 
 Reports covers the report shape, the labels, and the pace numbers. It holds each ruling or record that fixes the shape, labels, lines, times or pace numbers of a session's final report, or the reply form. Each ruling or record that governs those is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -28,9 +28,9 @@ Reports covers the report shape, the labels, and the pace numbers. It holds each
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit d67a7f434dc2bb671c39614aca95228fa8ae9339
+Built from store commit a6ae67add5e34aa0c87280d233efa89111e42719
 
-Built from records commit 5d5a066d23f61d288dc9cb42b142f8458ef5a415
+Built from records commit 5b039657cf0808facbb1b3ef012b415725c7ffaa
 
 - owner, 2026-11-13T22:28:32-06:00: `"A: Sign the six changes; a new lane edits the style file, with a red test first where a check cites a rule (recommended)"` — store own-807-a-stylisms-sign, step stylisms-rules-table
 - owner, 2026-11-13T22:25:52-06:00: `"dont drop that - i always prefer claude to do everything that it can for me , for me, i wanna always be lazy | i disagree on: CHANGE style-press-has-link: move to the waiting-page skill; the guard stays too, i prefer links/images in line where possible"` — store own-800-stylisms-two-keeps, step stylisms-rules-table
