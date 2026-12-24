@@ -1349,6 +1349,7 @@ class DesignCommit(Checked, StoreCase):
         return [write("set", "items/item-0004", item(4, designs=[design(commit, **more)]))]
 
     def test_a_commit_origin_does_not_hold_with_the_file_refuses(self):
+        self.stored("items/item-0004", item(4, designs=[design(None)]))
         self.put(self.clone, "docs/design/item-0004/local.html", DRAWN)
         local = self.commit(self.clone, "never pushed")
         self.refused_rows("design-commit", [
@@ -1358,6 +1359,8 @@ class DesignCommit(Checked, StoreCase):
             ("an unknown id", self.entry("1" * 40)),
             ("held by the checkout alone", self.entry(local, file="docs/design/item-0004/local.html")),
             ("no file at the commit", self.entry(self.drawn, file="docs/design/item-0004/absent.html")),
+            ("options set over a stored entry", [write("update", "items/item-0004",
+                                                       options("Blue", "Red", design="a"))]),
             ("the second entry", [write("update", "items/item-0001",
                                         {"designs": [design(self.drawn), design(None, slug="b")]})]),
         ])
