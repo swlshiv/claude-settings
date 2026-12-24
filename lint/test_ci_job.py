@@ -3105,16 +3105,22 @@ class Shallow(Job):
         return rc, lines, out
 
     def test_an_unshallow_that_loses_the_ref_lock_once_is_retried_and_passes(self):
-        rc, lines, out = self.unshallow_under("lock", "real")
-        self.assertEqual(self.verdicts(lines), ["fetched", "not run locally", "PASS"], "one lost ref lock failed the unshallow\n" + out)
-        self.assertEqual((rc, self.shallow(), self.fetch_count()), (0, "false", 2), "want exit 0, a full clone and 2 fetches\n" + out)
+        home = self.root
+        for first, state in (("landed", "complete"), ("lock", "still shallow")):
+            with self.subTest(clone_after_the_lost_lock=state):
+                self.root = os.path.join(home, first)
+                os.makedirs(self.root)
+                rc, lines, out = self.unshallow_under(first, "real")
+                self.assertEqual(self.verdicts(lines), ["fetched", "not run locally", "PASS"],
+                                 "one lost ref lock that left the clone %s failed the unshallow\n%s" % (state, out))
+                self.assertEqual((rc, self.shallow(), self.fetch_count()), (0, "false", 2), "want exit 0, a full clone and 2 fetches\n" + out)
 
     def test_an_unshallow_that_loses_the_ref_lock_twice_stops_after_one_retry(self):
-        rc, lines, out = self.unshallow_under("lock", "lock")
+        rc, lines, out = self.unshallow_under("landed", "landed")
         self.assertEqual(self.fetch_count(), 2, "two lost ref locks must give exactly one retry\n" + out)
         self.assertEqual(self.verdicts(lines)[0], "unknown", "a fetch that never passed does not read unknown\n" + out)
-        self.assertIn("cannot lock ref", lines[0], "the unknown line lost git's own text\n" + out)
-        self.assertEqual(rc, 1, out)
+        self.assertIn("cannot lock ref", lines[0], "the unknown line lost git's lock text\n" + out)
+        self.assertEqual(rc, 2, "the clone is complete, so only the unknown fetch sets the exit code\n" + out)
 
     def test_an_unshallow_that_fails_for_another_cause_is_not_retried(self):
         rc, lines, out = self.unshallow_under("other")

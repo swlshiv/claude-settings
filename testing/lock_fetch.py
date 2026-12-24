@@ -4,10 +4,12 @@ import subprocess
 
 import git_reads  # hooks/git_reads.py, on the caller's sys.path: the retry's own lock text and pause
 
-# reply -> (exit code, stderr). "ok" answers a pass with no child; "real" runs the child.
+# reply -> (exit code, stderr). "ok" answers a pass with no child; "real" runs the child. "landed" runs the child and, only when it
+# passed, answers a lock loss: real git can complete an --unshallow and still lose a ref, and it prints the lock text above its last line.
 ANSWERS = {"lock": (1, "error: %s 'refs/remotes/origin/main': is at a but expected b\n" % git_reads.FETCH_LOCK_LOSS),
            "other": (128, "fatal: fixture: the remote hung up\n"),
            "ok": (0, "")}
+ANSWERS["landed"] = (1, ANSWERS["lock"][1] + "From fixture\n ! a..b  main -> origin/main  (unable to update local ref)\n")
 
 
 def scripted(replies, real):
@@ -23,6 +25,10 @@ def scripted(replies, real):
         reply = replies[len(fetches) - 1] if len(fetches) <= len(replies) else "ok"
         if reply == "real":
             return real(argv, *args, **kwargs)
+        if reply == "landed":
+            done = real(argv, *args, **kwargs)
+            if done.returncode:  # the child's own failure must reach the code under test, not the scripted lock text
+                return done
         code, err = ANSWERS[reply]
         text = kwargs.get("text") or kwargs.get("encoding")
         return subprocess.CompletedProcess(argv, code, "" if text else b"", err if text else err.encode("utf-8"))
