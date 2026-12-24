@@ -2362,10 +2362,12 @@ def pr_job_steps(text, jobs=None):
 
 def step_kind(st):
     """What a step of a checked job is: 'setup', 'install', 'output', 'marker', 'mutation', 'after-failure', 'off-pr' (its if: cannot be
-    true on a pull request) or 'suite', or None for a quick check, or 'unclear' for a test-file step whose name says neither suite nor
+    true on a pull request) 'suite' or 'wait' (a wait-all step with no run:), or None for a quick check, or 'unclear' for a test-file step whose name says neither suite nor
     check. A setup, install, output, marker, mutation or after-failure step is named by what its uses:, run: and if: do, and checks
     nothing. A step that runs a test file is a suite only when its name ends in suite or suites AND every command it runs is a test
     file (a version print aside); a suite-named step that also runs anything else is a quick check."""
+    if ws.is_wait_step(st):
+        return "wait"
     cmds = commands(st)
     uses = value(st, "uses") or ""
     if uses.startswith(SETUP_USES) or SETUP_LOCAL.search(uses):
@@ -2577,8 +2579,12 @@ class ReadyListRulesOnAMadeUpWorkflow(unittest.TestCase):
 
     def test_a_step_that_only_makes_a_folder_or_echoes_is_no_quick_check(self):
         plumbing = ("jobs:\n  checks:\n    steps:\n      - name: Made-up folder\n        run: mkdir -p \"$DIR\"\n"
-                    "      - name: Made-up marker\n        run: echo \"head is queued\"\n")
+                    "      - name: Made-up marker\n        run: echo \"head is queued\"\n"
+                    "      - name: Wait for every suite\n        wait-all:\n")
         self.assertEqual(ready_problems(plumbing, [], {}, MADE_UP_JOBS), [])
+        # A step only named like the wait step, with a run:, is still a quick check.
+        named = "jobs:\n  checks:\n    steps:\n      - name: Wait for every suite\n        run: python3 lint/check_x.py\n"
+        self.assertEqual(len(ready_problems(named, [], {}, MADE_UP_JOBS)), 1)
 
     def test_a_mutation_test_file_is_no_quick_check(self):
         mutation = "jobs:\n  checks:\n    steps:\n      - name: Made-up mutation check\n        run: python3 hooks/test_mutate_made_up.py\n"
