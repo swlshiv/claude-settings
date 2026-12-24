@@ -4,12 +4,15 @@
     python3 .github/scripts/pending-red-runs.py --base <ref>
 
 For each line that check_red_run.pending_runs keeps, it runs the file at that commit with bin/red-run and wants the class `assert`.
+It then runs the same file and words at the commit's parent, and refuses the line when that run is `assert` too: a test that fails
+without the new cases proves nothing about them, and the copy holds no git data, so a test that reads the repo through git can fail
+there on unchanged code. No other class at the parent refuses, since the commit may add the file or the named class.
 When later commits of the range change a path that is no test and no Markdown, the command must also be green with those commits in: a
 test that fails because of the copy or the runner is red either way, so it proves nothing.
 
 One line per pending line. Exit 0: every run red (or nothing pending). Exit 1: any other result. Exit 2: the range is unread.
-Cost: with nothing pending, the git reads of the range and no test. Else one export and one test run per pending line, and one more
-of each for the run at HEAD. Stdlib and git only."""
+Cost: with nothing pending, the git reads of the range and no test. Else one export and one test run per pending line, one more of
+each for the parent when the line's own run is `assert`, and one more of each for the run at HEAD. Stdlib and git only."""
 import importlib.util
 import os
 import sys
@@ -22,6 +25,12 @@ import check_red_run  # noqa: E402  the one home of which pending lines are left
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
 SELECTOR = os.path.join(ROOT, ".github", "scripts", "touched-tests.py")  # its linux_command says what Linux can run
+
+
+REAL_LINE = "`Red-run: <command> -> <N> failed on <sha>`"
+# Not through red-run on the lane's own computer either: every red-run copy lacks git data.
+BY_HAND = ("make the red run on your own computer, in your own checkout at that commit and not through `red-run`, whose copy has no "
+           "git data. Then revert the commit and commit the tests again with " + REAL_LINE)
 
 
 def load_selector():
@@ -49,7 +58,9 @@ def product_follows(sha, base, is_test_rel):
 
 
 def why_not_red(found):
-    return {"pass": "not red: the run passed", "crash": "crash: the run failed with no failed assertion",
+    return {"pass": "not red: the run passed",
+            "crash": ("crash: the run failed with no failed assertion. Fix the test if it is broken. A test that reads the repo "
+                      "through git can also crash in this copy only: " + BY_HAND),
             "timeout": "not red: the hang stop ended the run"}.get(found, "not red: the run ended as %s" % found)
 
 
@@ -68,13 +79,19 @@ def judge(selector, sha, path, words, paths, base, is_test_rel):
     if found != "assert":
         sys.stdout.write(out)
         return False, why_not_red(found)
+    before, parent_out = red_run(sha + "^", run)
+    if before == "assert":
+        sys.stdout.write(parent_out)
+        return False, ("local: the run is already red at the parent commit, before these tests, so its red proves nothing. If an "
+                       "earlier pending commit's tests cause that red, revert this commit and commit the tests again with the new "
+                       "class or case on the ci-pending line. Else " + BY_HAND)
     if product_follows(sha, base, is_test_rel):
         found, out = red_run("HEAD", run)
         if found != "pass":
             sys.stdout.write(out)
             return False, ("not green at HEAD after the product commits (%s), so its red proves nothing. If the file or a named class "
                            "is renamed or gone at HEAD, put the old name back, or replace the branch with one whose test commit carries "
-                           "`Red-run: <command> -> <N> failed on <sha>` from a run on your own computer" % found)
+                           "%s from a run on your own computer" % (found, REAL_LINE))
     return True, "assert"
 
 
