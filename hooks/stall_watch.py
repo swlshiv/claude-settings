@@ -240,7 +240,7 @@ except ImportError:  # without it a heredoc body may name a log: at worst a stal
         return cmd
 try:
     from guard_core import REDIRECT_JOINT, redirect_width  # the one home of the redirect rule
-except ImportError:  # without it a redirect reads as words: at worst a ready call with one names a wrong PR, or `2>&1` splits it
+except ImportError:  # without it a redirect reads as words: at worst a ready, merge, close or read call takes a redirect word as its PR, or `2>&1` splits it
     REDIRECT_JOINT = re.compile(r"(?!)")
 
     def redirect_width(tokens, at):
@@ -1281,7 +1281,8 @@ def unquoted(command, keep_quoted=False, powershell=False):
     """The command with quoted text, `#` comments and heredoc bodies dropped, so only shell words remain.
     A quote with no closer is a plain character (an apostrophe in a word), so it hides nothing after it.
     keep_quoted keeps a quoted run as part of its word, its spaces and `;&|` turned to `_` so it splits no word and
-    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo.
+    no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo. A `>` or `<`
+    at an edge of the run turns to `_` too: beside a `&` or `|` outside the quotes it would read as a redirect.
     A POSIX backslash-newline is dropped, so a continued line is one call (guard_core split_segments does the same); in
     PowerShell a trailing backslash ends a path, so the newline stays."""
     text = strip_heredoc_bodies(command)
@@ -1293,7 +1294,7 @@ def unquoted(command, keep_quoted=False, powershell=False):
             while j < n and text[j] != c:
                 j += 2 if (c == '"' and text[j] == "\\") else 1
             if j < n:
-                out.append(re.sub(r"[\s;&|]", "_", text[i + 1:j]) if keep_quoted and j > i + 1 else c + c)
+                out.append(re.sub(r"[\s;&|]|^>|[<>]$", "_", text[i + 1:j]) if keep_quoted and j > i + 1 else c + c)
                 i = j + 1
                 continue
         elif c == "\\":
