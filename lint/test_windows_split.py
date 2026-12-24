@@ -1490,11 +1490,13 @@ def hardening_problems(text):
     if n != 1 or merge_homes != ["checks-windows-merge"]:
         problems.append(f"MERGE_TESTS appears {n} times in checks.yml, in {merge_homes}, want 1 in checks-windows-merge (the slice's env)")
     # A shard value outside a full step's own env (job, workflow or $GITHUB_ENV) would cut that suite's cases in every run.
+    # The Debt retire step is a home for the whole suite alone (WHOLE_SUITE_SHARD), which cuts no case.
     # The Linux shard steps (each LINUX_SHARDED command) and the Windows sharded family steps are homes too: each sets its own MERGE_SHARD in its env.
     for var in (*SHARD_VAR.values(), "REPORT_GUARD_SHARD"):
         homes = sum(1 for j in all_jobs(text).values() for st in j["steps"]
                     if isinstance(st.get("env"), dict) and var in st["env"]
-                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS))
+                    and (key(st) in REQUIRED or st.get("run") == MACOS_GUARD or key(st) in LINUX_SHARDED or key(st) in WINDOWS_SHARDED_CMDS
+                         or (var, st["env"][var]) == WHOLE_SUITE_SHARD and st.get("name") == DEBT_STEP_NAME))
         # The whole name only: REPORT_GUARD_SHARD holds GUARD_SHARD. A comment that names the var is no home.
         mentions = sum(len(re.findall(rf"(?<!\w){var}(?!\w)", strip_comment(line))) for line in text.splitlines())
         if mentions != homes:
@@ -5256,9 +5258,10 @@ EVENT_NAMES = ("pull_request", "push", "schedule")
 # The env name the Debt retire check step sets and lint/check_debt_retire.py reads. test_check_debt_retire.py repeats the literal,
 # since its red copy cannot import this file's names.
 DEBT_PROOF_VAR = "DEBT_RETIRE_SHARD_PROVEN"
+WHOLE_SUITE_SHARD = ("GUARD_SHARD", "1/1")  # the Debt retire step's env: every case, split over one process per CPU
 GUARD_PATH = "hooks/test_guard.py"  # the suite the guard shards run (LINUX_GUARD)
 RETIRE_RUN = re.compile(r"(?:^|\s)lint/check_debt_retire\.py(?:\s|$)", re.M)
-TREE_STEP = "debt_proof_tree"  # the step id whose `equal` output says the merge commit and the PR head hold one tree
+TREE_STEP = "debt_proof_tree"  # the step id whose `equal` output says the shards' tree proves the PR head: one tree, or a queue group that holds the head
 SHARD_TREE_OUT = "tree"  # the job output of each Linux guard shard, read from a step of that job; the same name is the step's output
 
 
@@ -5383,15 +5386,15 @@ def tree_repo(folder, merge_of):
     return head
 
 
-def run_step_script(script, folder, head_sha):
-    """The step's script run as its runner runs it (bash -e, in `folder`) with the env the step gives it. Returns (the outputs
-    the script wrote, the process)."""
+def run_step_script(script, folder, head_sha, queued_head=""):
+    """The step's script run as its runner runs it (bash -e, in `folder`) with the env the step gives it. A merge queue run has an
+    empty `head_sha` and names the pull request's head in `queued_head`. Returns (the outputs the script wrote, the process)."""
     from git_bash import find_git_bash  # hooks/git_bash.py, the one home of the Git Bash lookup (on sys.path from line 41)
     bash = find_git_bash()  # a bare "bash" on Windows is the WSL launcher, which cannot see $GITHUB_OUTPUT
     if bash is None:
         raise AssertionError("Git Bash not found: find_git_bash() returned None (hooks/git_bash.py)")
     out = os.path.join(folder, "github-output.txt")
-    env = {**os.environ, "HEAD_SHA": head_sha, "GITHUB_OUTPUT": out, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+    env = {**os.environ, "HEAD_SHA": head_sha, "QUEUED_HEAD": queued_head, "GITHUB_OUTPUT": out, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
     got = subprocess.run([bash, "-e", "-c", script], cwd=folder, capture_output=True, text=True, env=env)
     if not os.path.exists(out):
         return {}, got
@@ -5578,6 +5581,45 @@ class ChecksShardCases(unittest.TestCase):
                     self.assertEqual(equal, "true", "the tree step did not report the equal trees: %s" % got.stderr[-300:])
                 else:
                     self.assertNotEqual(equal, "true", "the tree step reported equal trees for: %s" % label)
+
+    def test_g6b_on_a_queue_run_the_shards_prove_the_group_tree_that_holds_the_pr_head(self):
+        """The queue lands the group's tree, and the shards tested it. Main moves while a pull request waits, so that tree differs from the
+        head's: the compare alone then ran the whole guard suite again, in the job that holds the queue."""
+        steps = debt_job_steps(self.text)
+        ids = [step_key(st, "id") for st in steps]
+        self.assertTrue(TREE_STEP in ids, "checks.yml: no step in checks has id %s (ids present: %s)" % (TREE_STEP, [i for i in ids if i]))
+        tree = steps[ids.index(TREE_STEP)]
+        self.assertIn("QUEUED_HEAD", step_env(tree), "the tree step has no QUEUED_HEAD, so it cannot tell a queue run")
+        folder = tempfile.mkdtemp(prefix="queue-tree-", dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, folder, True)
+        head = tree_repo(folder, "base")  # the group's tree differs from the head's, and the group commit holds the head
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        outside = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit-tree", "HEAD^{tree}", "-m", "other"],
+                                 cwd=folder, capture_output=True, text=True, env=env, check=True).stdout.strip()
+        for label, queued, want_equal in (
+            ("the group commit holds the queued head", head, True),
+            ("the group commit does not hold the queued head", outside, False),
+            ("the queued head cannot be read", "0" * 40, False),
+            ("no queued head was read", "", False),
+        ):
+            with self.subTest(case=label):
+                out = os.path.join(folder, "github-output.txt")
+                if os.path.exists(out):
+                    os.remove(out)
+                outs, got = run_step_script(run_body(tree), folder, "", queued)
+                self.assertEqual(outs.get("equal"), "true" if want_equal else "false", "%s: %s" % (label, got.stderr[-300:]))
+                self.assertEqual(outs.get(SHARD_TREE_OUT), tree_of(folder), "the tree output is not the group's tree")
+
+    def test_g6c_the_debt_step_names_the_whole_suite_as_a_shard_and_sets_no_process_count(self):
+        """With no shard proof the step runs the whole guard suite. Named as shard 1/1, it takes one process per CPU; unnamed, it took 102
+        minutes in one. Every Retire suite inherits the step's env, and hooks/test_guard.py refuses GUARD_JOBS beside MUTATE_ONLY."""
+        step = self.debt_step()
+        var, whole = WHOLE_SUITE_SHARD
+        self.assertEqual(step_env(step).get(var), whole, "the Debt retire step names no whole-suite shard, so the guard suite runs in one process")
+        self.assertNotIn("GUARD_JOBS", step, "GUARD_JOBS reaches a Retire suite that starts the guard suite with MUTATE_ONLY, and turns it red")
+        cut = self.text.replace("%s: %s\n" % (var, whole), "%s: 1/2\n" % var, 1)
+        self.assertNotEqual(cut, self.text, "the fixture: the step's shard line is not found")
+        self.assertTrue([p for p in hardening_problems(cut) if "GUARD_SHARD appears" in p], "a Debt retire step that runs half the suite is not flagged")
 
     def test_g7_the_proof_names_every_linux_guard_shard_and_one_it_omits_is_refused(self):
         raw = self.proof_raw()
