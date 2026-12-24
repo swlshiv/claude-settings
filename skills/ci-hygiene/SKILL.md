@@ -254,7 +254,7 @@ any, bumps them is set per repo.
     own shard flag first (`snippets.md`, section 21). Then read each shard's seconds. When one stays
     long, balance by seconds where the runner can, else split its slowest file. Before the split, name the job that ends last and read its time. Splitting only jobs outside the
     group that ends last saves no wait. After the merge, find the job that ends last again and read
-    its time. Example: the install suite went from three to four shards, and its slowest job fell from
+    its time. Example, from claude-settings: its install suite went from three to four shards, and its slowest job fell from
     a 689 s median (12 queue runs) to 514 s in one run (51384060230). The job that ended last in that
     run was another, which took 2432 s. Say so when no saving shows. A split check proves that each suite runs in exactly one job, for the Windows,
     Linux and macOS splits. The repo's CI rule names its check.
@@ -262,9 +262,9 @@ any, bumps them is set per repo.
     `wait-all` step after the last (`snippets.md`, section 21). This adds no job, so it repeats no setup.
     Try it where paid minutes or job capacity are the limit, or on a job that a split leaves long. Use
     one wait at the end, not groups. GitHub runs at most 10 of them at once in a job and queues the rest.
-    Example, two tries each in run 51418882151: a lint job took 608 and
+    Example, two tries each in claude-settings run 51418882151: a lint job took 608 and
     695 s in a row, 627 and 556 s in groups of four, and 283 and 419 s with one wait. The job
-    never ends before its longest suite, and suites slow each other down. In run 51421267354, one Windows
+    never ends before its longest suite, and suites slow each other down. In claude-settings run 51421267354, one Windows
     suite took 373 and 391 s in a row, and 912 and 974 s side by side. The suites share one runner, so a
     suite that depends on timing or on shared files can go red: two suites went red in both tries of that
     run. So try each job several times before you change it. When a suite goes red beside the others,
