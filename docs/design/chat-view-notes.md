@@ -43,7 +43,8 @@ In the product, `#a=<address>` opens a thread.
 ## Sending
 
 12. **One send box, stuck to the bottom of the open thread.** It is the last part of the thread card, outside `#msgs`, so a
-    render never touches a draft. Gain: the message he answers stays in sight, and on a phone the box is at the thumb.
+    render never touches a draft. A reply's box shows the message he answers, in a quote a few lines high that scrolls by
+    itself and stays at the top of the box, so nothing moves the page under him. Gain: on a phone the box is at the thumb.
     Loss: it covers the lower part of a long thread. Not picked: a box above the newest message, which is out of the
     thumb's reach and takes him away from the message he answers.
 13. **The box is closed until "Write a message".** Gain: reading, the main job, keeps the room. Loss: one more press. On a
@@ -51,8 +52,8 @@ In the product, `#a=<address>` opens a thread.
     the box is taller than the room (checked at 390 by 480).
 14. **The box names its whole target.** "Message to" the thread's address, or "Reply to" the sender. Gain: a reply inside
     another address's thread cannot be mistaken for a message to that thread. Loss: up to five lines for a long address.
-15. **Reply is on each message from a session address, in every thread.** The box then shows the first line of the message
-    it answers, and that message is tinted. While its box is open, its Reply is absent. `repo/` and `chat/` threads
+15. **Reply is on each message from a session address, in every thread.** The box then quotes the message it
+    answers, and that message is tinted. While its box is open, its Reply is absent. `repo/` and `chat/` threads
     have no box of their own, so the count line says to press Reply. That line is there only when a Reply is.
 16. **One draft for each target.** A thread's message and each reply keep their own words and id. So Close, a refresh or a
     change of thread loses nothing, and one draft never goes to another address. The button then says "Continue".
