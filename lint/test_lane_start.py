@@ -273,18 +273,26 @@ class LaneStartHelper(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "the slow git stand-in is a POSIX script")
     def test_the_helpers_git_reads_outlast_a_hooks_silence_window(self):
-        # bin/lane-start is no hook: each git read it makes, the guard's rules included, takes the long hang stop
+        # bin/lane-start is no hook: its own read of the repo, and the guard's read of the checkout for the step lease,
+        # take the long hang stop. The second run needs a transcript, which is what makes the guard read git, and names
+        # another repo than the checkout's, so no lease is read: a lease read keeps the hook's window (hooks/lease.py).
         slow = slow_git.slow(os.path.join(self.work, "slow"))
-        env = helper_env()
-        env.pop("VERDICT_HANG_SECONDS", None)
-        env.update(PATH=slow.bin + os.pathsep + env["PATH"], SLOW_GIT_LOG=slow.log)
         where = self.checkout()
-        run = subprocess.run(slow.python(HELPER, SLUG, TOPIC, GRANT, self.brief("Do the task.\n")),
-                             cwd=where, capture_output=True, text=True, timeout=300, env=env)
-        self.assertEqual(run.returncode, 0, "bin/lane-start exits %d: %s" % (run.returncode, run.stderr))
-        started, stopped = slow_git.reads(slow.log)
-        self.assertGreater(len(started), 1, "scope: the helper's own read and the guard's reads run git: %r" % started)
-        self.assertEqual(stopped, [], "a read outside a hook was stopped on the hook's silence window")
+        free = os.path.join(self.work, "free.jsonl")
+        open(free, "w", encoding="utf-8").close()
+        for who, more in (("the helper's own read", ()),
+                          ("the guard's reads", ("--repo", "other/repo", "--transcript", free))):
+            with self.subTest(who):
+                log = os.path.join(self.work, "slow-%d.log" % len(more))
+                env = helper_env()
+                env.pop("VERDICT_HANG_SECONDS", None)
+                env.update(PATH=slow.bin + os.pathsep + env["PATH"], SLOW_GIT_LOG=log)
+                run = subprocess.run(slow.python(HELPER, SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), *more),
+                                     cwd=where, capture_output=True, text=True, timeout=300, env=env)
+                self.assertEqual(run.returncode, 0, "bin/lane-start exits %d: %s" % (run.returncode, run.stderr))
+                started, stopped = slow_git.reads(log)
+                self.assertTrue(started, "scope: %s runs no git" % who)
+                self.assertEqual(stopped, [], "a read outside a hook was stopped on the hook's silence window")
 
     def test_a_start_prints_one_json_object_with_the_create_session_fields(self):
         fields = self.start("--repo", OWNER_REPO)
