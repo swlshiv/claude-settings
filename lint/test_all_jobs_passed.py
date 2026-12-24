@@ -1587,6 +1587,21 @@ class InstallCheckoutJobs(unittest.TestCase):
                 got = self.starts(flags, draft=draft)
                 self.assertEqual(got, {name: False for name in INSTALL_JOBS}, f"{label} on a queued base starts the install jobs: {got}")
 
+    # Named failure: a ready run on a queued base leaves the view suite to the queue, so a page change that the view builder cannot read
+    # goes red there first and is dropped (PR 5665).
+    def test_the_view_suite_runs_on_a_ready_pull_request_that_changes_the_page_or_its_view_builder_and_not_on_a_draft(self):
+        command = "python3 skills/waiting-page/test_view.py"
+        for path in ("skills/waiting-page/page.html", "skills/waiting-page/view.py"):
+            for draft in (False, True):
+                with self.subTest(path=path, draft=draft):
+                    flags = scope_run([path], rules=QUEUE_RULES, draft=draft)
+                    self.assertEqual(flags.get(PR_FULL), "false", f"scope: a queued pull request does not set {PR_FULL} false: {flags.get(PR_FULL)!r}")
+                    ran = [name for name, job in self.jobs.items() for step in step_blocks(job_block(self.text, name) or "")
+                           if (step_key(step, "run") or "").strip() == command
+                           and eval_with(job["if"], "pull_request", flags, draft=draft)
+                           and eval_with(unwrap(step_key(step, "if")), "pull_request", flags, draft=draft)]
+                    self.assertEqual(len(ran), 0 if draft else 1, f"{'a draft' if draft else 'a ready run'} that changes {path} runs the view suite in: {ran}")
+
     # Control, green on the old rules: on a base with no queue, and on a push, the four jobs start as they always did.
     def test_the_install_checkout_jobs_start_on_a_base_with_no_queue_and_on_a_push(self):
         for label, flags in (("a ready pull request on a base with no queue", scope_run(["README.md"], rules=PLAIN_RULES)),

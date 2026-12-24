@@ -158,17 +158,12 @@ FUZZED_MODULES = (
 SPLIT_LOADER_SUITE = "merge/test_merge_split_loader.py"
 MERGE_FAMILY_FILES = ("merge/merge.py", "merge/merge_*.py", "merge/test_*.py")
 
-# The suite of the waiting page's view builder, which runs the lines of page.html that its PAGE_STARTS names, in node.
-VIEW_SUITE = "skills/waiting-page/test_view.py"
-VIEW_FILES = ("skills/waiting-page/page.html", "skills/waiting-page/view.py")
-
 # The suites that build their cases from product code, each with the product paths (a path or a glob) it is built from. A change
 # that touches or deletes one lists the suite on the Linux leg, edited or not. GUARD_FUZZ_SUITE's command there also names the
 # changed modules after `--modules`, unless the pull request edits the suite itself, which then runs whole.
 REACHED_SUITES = (
     (GUARD_FUZZ_SUITE, GUARD_TRIGGERS + FUZZED_MODULES + (GUARD_MODULES,)),
     (SPLIT_LOADER_SUITE, MERGE_FAMILY_FILES),
-    (VIEW_SUITE, VIEW_FILES),
 )
 
 # The mutation test of the guard, and the folder whose .py files hold more of its mutant rows. A change to either adds the

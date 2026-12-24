@@ -23,7 +23,7 @@ Each child calls the shared actions at `@stable`. Decision `action-pins-follow-s
 | Run | claude-settings | banchi |
 |---|---|---|
 | Draft | lint checks, `all-jobs-passed`, edited tests (`lane-touched-tests.yml`) | `records`, `checks`, `ci-static`, `zizmor`, `revert-guard`, `all-jobs-passed`, `queue-deferred`, `ci-done` |
-| Ready, same head green on a draft | no lint check; install checks when `install_pr` is true | none |
+| Ready, same head green on a draft | no lint check; install checks and the waiting page's view suite when `install_pr` is true | none |
 | Ready, not proven, or a push after ready | lint checks | the five lint checks |
 | Queue run | heavy checks, narrowed to the diff. `mutation-report` runs the known-defect replay only, not the catch share (part M) | every check in full, not narrowed (until part E) |
 | Ready, no queue, or a failed read | everything | everything |
