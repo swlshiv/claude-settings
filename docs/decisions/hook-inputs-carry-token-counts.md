@@ -50,7 +50,7 @@ Method: read the transcript JSONL. Take each `assistant` entry's `message.usage`
 
 - `PreCompact` and `Stop` inputs hold no token count. Those hooks must open `transcript_path`. Only `statusLine` holds counts, and it was seen only in an interactive session.
 - A "messages only" number is not readable from the transcript. Usage sums the whole request.
-- A messages-only number can be derived. Proxy: last assistant usage sum minus the first assistant usage sum, since the first turn is mostly overhead. This is untested against a long session. It also breaks when the first turn is large or the overhead changes mid-session (a tool set change, a memory file edit). Mark it a proxy.
+- A messages-only number can be derived. Proxy: last assistant usage sum minus the smallest assistant usage sum, since the first turn is mostly overhead. The first entry in the file may be older than a compaction, so it is not read as the first turn. This is untested against a long session. It also breaks when the first turn is large or the overhead changes mid-session (a tool set change, a memory file edit). Mark it a proxy.
 
 ## Unknown
 
