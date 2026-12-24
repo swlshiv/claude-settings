@@ -1,0 +1,12 @@
+{
+ "id": "merge-deletes-reused-branch",
+ "title": "A merge deletes a branch another open pull request uses",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T19:02:39-06:00",
+ "why": "An open pull request is closed and its branch lost.",
+ "note": "Debt candidate, real incident Dec 23: merge 5579 --confirm deleted branch claude/elegant-mendel-pkome9, which closed open PR 5592 on the same branch name (the lane reopened it, head 740d7eeb318). Relayed cause, unchecked by triage: cut_branch in merge/merge_after_land.py deletes the merged PR's branch by name, without checking that its tip is still the merged head or that no open PR uses it (a refuter's read of main 7f13f523d91).",
+ "source": "Message from lane local_7759d757-3e03-459a-b062-6869b6771aec to triage, 19:02 CST Dec 23."
+}
