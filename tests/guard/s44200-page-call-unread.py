@@ -81,9 +81,21 @@ pc("a postgres db_upsert with no slug is allowed", "allow", "mcp__postgres__db_u
 pc("publish_files is allowed", "allow", PC_KNOWN + "publish_files", slug=PC_SLUG, files="x")
 pc("an ArtifactComments list is allowed", "allow", "ArtifactComments", action="list", url=PQ_URL)
 # Controls: the nine desktop actions in good form.
-for pc_action in ("get", "list", "query", "profiles", "set", "update", "str_replace", "delete"):
-    pc("the ArtifactData %s in good form is allowed" % pc_action, "allow", "ArtifactData", action=pc_action, url=PQ_URL,
-       collection="answers", doc_id="a-1", data={"note": "x"}, field="note", old_str="x", new_str="y")
+
+
+def pc_desktop(action, **fields):
+    pc("the ArtifactData %s in good form is allowed" % action, "allow", "ArtifactData", action=action, url=PQ_URL,
+       collection="answers", **fields)
+
+
+pc_desktop("get", doc_id="a-1")
+pc_desktop("list")
+pc_desktop("query")
+pc_desktop("profiles")
+pc_desktop("set", doc_id="a-1", data={"note": "x"})
+pc_desktop("update", doc_id="a-1", data={"note": "x"})
+pc_desktop("str_replace", doc_id="a-1", field="note", old_str="x", new_str="y")
+pc_desktop("delete", doc_id="a-1")
 pc("the ArtifactData batch in good form is allowed", "allow", "ArtifactData", action="batch", url=PQ_URL,
    writes=[dict(op="set", collection="answers", doc_id="a-1", data={"note": "x"})])
 # Controls: each write method in good form, and the shapes the rule never refuses.
