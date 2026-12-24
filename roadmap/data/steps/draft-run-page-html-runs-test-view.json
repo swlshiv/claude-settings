@@ -1,11 +1,11 @@
 {
  "id": "draft-run-page-html-runs-test-view",
  "title": "The ready run of a page change runs the view tests",
- "status": "todo",
+ "status": "done",
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-24T15:31:15-06:00",
+ "updatedAt": "2026-12-24T16:27:24-06:00",
  "why": "It happened: PR 5665 split a line the view builder reads by name. Draft and ready runs were green; the merge queue run went red at 13:32 CST Dec 24, dropped it and cancelled five runs behind it.",
  "note": "Ruled 15:27 CST Dec 24: on the ready run, not the draft run (own-page-view-tests-on-ready-run). The off-artifacts lane reworks PR 5745.",
  "source": "mail 91f3ddb3c37c"
