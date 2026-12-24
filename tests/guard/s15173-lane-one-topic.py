@@ -308,4 +308,26 @@ lease_other_step("a brief on another step is allowed when the target's lease on 
                  "colors", LEASE_BRIEF_GIVEN, transcript="lease-old-lane-b")
 
 
+# The start arm. A start's Topic is one slug, ended by `.` or the line's end: a longer Topic is never read as its first
+# piece. Each start passes every other lane rule, so only the Topic's end can refuse it.
+def lane_start_topic(name, brief_line, refuse=False):
+    """A lane start with `brief_line` under its Grant line: refused under lane-one-topic when `refuse`, else allowed."""
+    add("lane-one-topic: " + name, "deny" if refuse else "allow", LANE_ONE_TOPIC if refuse else None,
+        tool=CREATE_SESSION, title="do the task", cwd=PUSHNOREMOTE, model="sonnet", effort="medium",
+        source_url="https://github.com/o/r", transcript=role_path("lane-start-listed"), env_path=LEASE_BRIEF_PATH,
+        prompt="Grant: B is good, 13:19 CST Nov 10\n" + brief_line + "\nDo the task in the brief file.",
+        **({"carries": ("The Topic is one slug",)} if refuse else {}))
+
+
+for label, topic in (("two words", "guard tags"), ("a dotted version", "v1.2"), ("a slashed path", "guard/tags")):
+    lane_start_topic("a start whose Topic is %s is refused, never read as its first piece" % label,
+                     "Lane brief: icon-a. Topic: %s." % topic, refuse=True)
+lane_start_topic("a start whose bold brief line closes right after the Topic, with no period inside it, is allowed",
+                 "**Lane brief: icon-a. Topic: colors**")
+lane_start_topic("a start whose brief line ends at the Topic, with no period, is allowed",
+                 "Lane brief: icon-a. Topic: colors")
+lane_start_topic("a start whose brief line has text after the Topic's period is allowed",
+                 "Lane brief: icon-a. Topic: guard-tags. Then fix the fan.")
+
+
 # =========================================================================== a header stamp matches the clock
