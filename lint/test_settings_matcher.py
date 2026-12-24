@@ -66,7 +66,7 @@ def inner_limits():
     module = call_judge_module()
     with mock.patch("time.monotonic", return_value=0.0):
         found = {tool: row[2] if row[2] is not None else module.call_timeout(tool, 0.0) for tool, row in module.JUDGES.items()}
-    found["past-ruling git read"] = hooks_module("question_form").STEP_GIT_TIMEOUT
+    found["past-ruling git read"] = hooks_module("limits").limit("hook-read-silence-seconds")
     return found
 
 
@@ -354,7 +354,7 @@ class Matcher(unittest.TestCase):
                         "no guard matcher covers ArtifactComments: %r" % matchers)
 
     def test_guard_matcher_covers_trust_card_tools(self):
-        # Rule trust-card-in-build refuses these two calls in a cs-build session, so the first guard.py
+        # Rule trust-card-in-build refuses these two calls in every session, so the first guard.py
         # matcher must fire on both full tool names.
         matcher = guard_matchers()[0]
         for tool in ("mcp__claude-code-remote__confirm_repository_trust",
@@ -884,10 +884,9 @@ class QuestionReviewer(unittest.TestCase):
                     self.assertLess(spent + wait, hook_limit,
                                     "%s waits %r s after %r s spent, so it ends at %r s, not before the hook's %r s"
                                     % (tool, wait, spent, spent + wait, hook_limit))
-        question_form = hooks_module("question_form")
-        self.assertLess(question_form.STEP_GIT_TIMEOUT, hook_limit,
-                        "the past-ruling git read is %r s, not below the hook's %r s"
-                        % (question_form.STEP_GIT_TIMEOUT, hook_limit))
+        silence = hooks_module("limits").limit("hook-read-silence-seconds")
+        self.assertLess(silence, hook_limit,
+                        "a silent past-ruling git read ends after %r s, not below the hook's %r s" % (silence, hook_limit))
 
     def test_the_reviewer_prompt_names_every_rubric_item(self):
         gaps = rubric_gaps(self.question_prompt())

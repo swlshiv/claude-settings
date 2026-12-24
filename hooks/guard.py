@@ -212,9 +212,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        dry run, unless the session's own get_session record (read
                        from the transcript) shows the tag cs-build:triage with no set_session_tags after
                        it. No record, no transcript or no env id is a refusal. An override lifts it.
-  trust-card-in-build  deny. A call to either tool that opens the owner's trust card, unless the session's own
-                       get_session record (read from the transcript) proves no cs-build tag. No record,
-                       no transcript or no env id is a refusal.
+  trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from every session. It reads
+                       no tag, transcript or env id. An override lifts it.
   lane-closes-after-records
                        deny. An archive_session, on the remote tool or the desktop tool, of a lane (newest
                        get_session record of the target, read from the transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
@@ -380,7 +379,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        fetch` of the remote, so a lagging tracking ref cannot hide a merge the remote holds; a
                        failed fetch keeps the refusal and says so. Cost: one `git log` per pushed ref, one
                        `git config` more per pushed ref for a URL or path remote, and on a hit one `git fetch`
-                       (10 s at most). (octopus-push-refused)
+                       (stopped only on silence). (octopus-push-refused)
   drops-lines-trailer  deny. A `git push` whose range (octopus-push's), or a `git commit` made earlier in the same call
                        (only `git add`, `git status`, `git diff`, `git log`, `git show`, `cd`, `mkdir`, `true`, `false` or a plain `VAR=value` may sit
                        between it and the push; any other step, such as a `merge` or an `echo`, clears it), holds a line that starts
@@ -2102,7 +2101,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # 6c3. A push whose range adds a merge of more than two parents (rule octopus-push), or a commit with a Drops-lines line that
     # git does not read as a trailer (rule drops-lines-trailer). Both sit here because one range read serves both.
     # Cost: one `git log` per pushed ref, plus one `git config` for a remote named by a URL or a path, plus one
-    # `git fetch` (10 s at most) only when a range first shows a hit; none for a dry run, a main or master destination, or a
+    # `git fetch` (stopped only on silence) only when a range first shows a hit; none for a dry run, a main or master destination, or a
     # command with no push. The decision silent-undo-check-design holds the rest.
     rule, matched, stale = octopus_push_hit(stripped, cwd, read_verb, raw)
     if rule == "octopus-push":
@@ -2395,12 +2394,12 @@ def judge(payload) -> None:
 
     # 8a. The rules that own an outward claude-code-remote call judge it before agent-no-remote-tools (8b), so an agent's call to
     # one of these tools gets the specific remedy. Each reads only its own tools, so none reorders with the spawn rules below.
-    # A trust-card call from a session whose own record is not proved untagged (rule trust-card-in-build).
-    trust_transcript = payload.get("transcript_path")
-    matched = trust_card_hit(tool, trust_transcript if isinstance(trust_transcript, str) else "")
+    # A trust-card call, from any session (rule trust-card-in-build).
+    matched = trust_card_hit(tool)
     if matched:
         refuse(tool, "deny", "trust-card-in-build", TRUST_REASON, matched)
 
+    trust_transcript = payload.get("transcript_path")  # the transcript path that the rules below read
     # An archive of a lane whose records pull request is still open, or whose record is unread (rule lane-closes-after-records).
     archive_agent = payload.get("agent_id")
     archived = archive_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "",

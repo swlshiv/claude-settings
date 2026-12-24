@@ -74,7 +74,7 @@ WORKFLOW = ".github/workflows/checks.yml"
 JOB = "checks"
 # The old checks job split into the lint family and the two suite jobs. The lint family is read from merge.lintJobs, so a job
 # that moves into it is covered here too.
-SPLIT_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2")
+SPLIT_JOBS = (*LINT_FAMILY, *ws.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2")
 PR_ONLY_IF = "${{ github.event_name == 'pull_request' }}"
 # The same if, narrowed by one lint flag that ci-scope.sh sets (step ci-skip-untouched-steps slice 1).
 PR_ONLY_LINT_IF = re.compile(r"^\$\{\{ github\.event_name == 'pull_request' && needs\.scope\.outputs\.lint_\w+ == 'true' \}\}$")
@@ -82,7 +82,7 @@ STE_LINT = "STE lint"
 DOC = "docs/decisions/x.md"
 # The Linux jobs whose steps a push run reads: the checks job and its split, and the guard and shoot jobs. The mutate-guard jobs and
 # mutation-report stay out: their job-level `if:` skips every push (`github.event_name != 'push'`), so no push run reads a step of theirs.
-LINUX_SUITE_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
+LINUX_SUITE_JOBS = (*LINT_FAMILY, *ws.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
                     "checks-shoot", "checks-waiting-page")
 FALLBACK = "github.event_name != 'pull_request'"
 
@@ -156,7 +156,7 @@ NO_MD = [
     'Hook text helper fixture suite',
     'Cut list helper fixture suite',
     'Red-run refusal reason fixture suite',
-    'Cut list check fixture suite',
+    'Cut lists fixture suite',
     'Outline helper fixture suite',
     'sim-lease fixture suite',
     'Fixture copy helper suite',
@@ -288,7 +288,8 @@ DOC_STEPS = {
     # Any .md: the read is wider than the groups above, or not verified.
     # Its children stand in an empty folder, and it opens docs/decisions/agent-model-cap.md and four files of agents/.
     # Its group stays "any": a narrower one would change what a draft runs.
-    'Stop-hook guard fixture suite': ("any",),
+    'Stop-hook guard fixture suite (shard 1 of 2)': ("any",),
+    'Stop-hook guard fixture suite (shard 2 of 2)': ("any",),
     'Glossary homes and avoided names': ("any",),  # reads every home (decisions, rule anchors, agents, debts) and any .md path
     'Glossary fixture suite': ("any",),
     'STE lint': ("any",),
@@ -464,7 +465,8 @@ MAIN_STEPS = [
     'Directory before a segment suite',
     'Push closing paren suite',
     'Refusal settle fixture suite',
-    'Stop-hook guard fixture suite',
+    'Stop-hook guard fixture suite (shard 1 of 2)',
+    'Stop-hook guard fixture suite (shard 2 of 2)',
     'Stop-hook triage hold suite',
     'Stop-hook refusal log suite',
     'Stop-hook question route suite',
@@ -507,7 +509,7 @@ MAIN_STEPS = [
     'Cut list helper fixture suite',
     'Red-run refusal reason fixture suite',
     'Guard merge-checks summary fixture suite',
-    'Cut list check fixture suite',
+    'Cut lists fixture suite',
     'Outline helper fixture suite',
     'Now-central helper fixture suite',
     'sim-lease fixture suite',

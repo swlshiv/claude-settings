@@ -8,7 +8,7 @@ owner, 2026-12-13 18:49 CST: the merge queue stays. It is no longer a trial.
 - While the queue is on, only a green run of the live head counts. A lane-lint PASS does not count, and neither does a carried proof. The enqueue takes no lane-lint lift (`enqueue_step`, `merge/merge_queue.py`).
 - Based on (ruling): owner, 2026-12-14 00:53 CST. The edit is the root rule text that lets a lane-lint PASS merge only where main has no merge queue (rules `git-integration-branch-merge` and `roles-each-layer-proves-once`). To "Keep the edit (my pick). Gain: queue repos stop being told of a route that does not work. Lose: the rule gets a little longer in every repo." he answered: "correct".
 - A session merges. It never runs `gh pr merge` and never arms auto-merge by hand.
-- The tool still prints an MCP call that arms the queue for a cloud session (`enqueue_step`).
+- A cloud session has no GraphQL, so there the tool enqueues by REST: `PUT pulls/N/ccr/auto_merge`, then a read of the pull request, its queue branch and its queue events (`Host.cloud_enqueue`). It reports the enqueue only at the proven head, with the pull request seen in the queue. A pull request that is armed and not seen there stops the run, and the stop says that nobody may push to its branch. The route is measured on a probe repo only (route `pr-enqueue-gh-api-cloud`).
 - Ruleset `29362865`, named `main-merge-queue-trial`, created 06:56 CST Dec 12, 2026. Its current values are the ruleset's own; the rulings below set them. Required check: `all-jobs-passed`.
 - Runbook and undo: plan `merge-queue-trial-day`.
 
