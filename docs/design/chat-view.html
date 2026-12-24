@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Chat</title>
 <style>
 /* ===== Screen: goes to chat.html ===== */
@@ -30,12 +30,14 @@
   --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; --edge: #74808f; color-scheme: dark }
 
 * { box-sizing: border-box; }
+html { scroll-padding-top: calc(var(--hdr-h, 56px) + var(--space-2)); scroll-padding-bottom: calc(var(--send-h, 0px) + var(--space-4)); }
+html:has(.send:focus-within) { scroll-padding-bottom: 0; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 1rem/1.55 var(--body); }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--hdr); }
-button, input { font: inherit; color: inherit; }
+button, input, textarea { font: inherit; color: inherit; }
 ::selection { background: var(--acc); color: var(--on-acc); }
-input { caret-color: var(--acc); }
+input, textarea { caret-color: var(--acc); }
 h1, h2, p, ul { margin: 0; }
 ul { padding: 0; list-style: none; }
 :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
@@ -128,6 +130,39 @@ h2:focus, #olderText:focus { outline: none; }
 .older .bad { color: var(--bad); font-weight: 600; }
 #older, #noticeAct { min-width: 6.5rem; }
 
+/* The sending half. One box for each open thread, after the message list and stuck to the bottom of the view, so the
+   message being answered stays in sight. It is outside #msgs: a render replaces the rows and must not touch a draft. */
+.acts { display: flex; flex-wrap: wrap; gap: 0 var(--space-5); }
+.msg.answering { background: var(--acc-soft); }
+.send { position: sticky; bottom: 0; z-index: 5; max-height: calc(100vh - var(--hdr-h, 56px) - var(--space-4)); max-height: calc(100dvh - var(--hdr-h, 56px) - var(--space-4)); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3) var(--space-5) 0; border-top: 1px solid var(--edge); border-radius: 0 0 11px 11px; background: var(--surface); }
+.rest { padding-bottom: var(--space-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.rest p { flex: 1 1 14rem; min-width: 0; font-size: .9375rem; line-height: 1.45; overflow-wrap: anywhere; }
+.rest a { display: inline-flex; align-items: center; min-height: 44px; color: var(--acc); font-weight: 600; text-underline-offset: 3px; }
+.box { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.box label { font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.quote { position: sticky; top: calc(-1 * var(--space-3)); z-index: 1; min-height: 3em; max-height: min(5.8em, 15vh); max-height: min(5.8em, 15dvh); overflow-y: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); font-size: .9375rem; line-height: 1.45; color: var(--muted); }
+.box textarea { display: block; width: 100%; min-height: 6.5rem; max-height: 40vh; max-height: 40dvh; padding: var(--space-2) var(--space-3); border: 1.5px solid var(--edge); border-radius: var(--r); background: var(--surface); line-height: 1.5; resize: vertical; field-sizing: content; }
+/* The key field needs the room more than the text he has finished. */
+.box:has(.sendkey:not([hidden])) textarea { min-height: 44px; max-height: 5.5rem; }
+@media (max-height: 560px) { .box:has(.fault:not([hidden])) textarea { min-height: 44px; max-height: 5.5rem; } }
+.box textarea[readonly] { background: var(--chip); color: var(--muted); resize: none; }
+.box [aria-invalid="true"] { border-color: var(--bad); }
+.fault { display: grid; gap: var(--space-1); max-width: 72ch; }
+.fault b { display: block; color: var(--bad); }
+.fault b::before, .n.bad::before { content: "!"; display: inline-grid; place-items: center; width: 1.25em; height: 1.25em; margin-inline-end: var(--space-2); border: 1.5px solid; border-radius: 50%; font: 700 .75rem/1 var(--mono); }
+.row .n.bad { grid-column: 1 / -1; justify-self: start; gap: 0; color: var(--bad); }
+.sendkey { display: grid; gap: var(--space-2); padding-block: var(--space-2); }
+.sendkey input { width: 100%; max-width: 26rem; min-height: 48px; padding: var(--space-2) var(--space-3); border: 1.5px solid var(--edge); border-radius: var(--r); background: var(--surface); font-family: var(--mono); }
+.sendkey .err { color: var(--bad); font-weight: 600; }
+.sendkey .hint { max-width: 72ch; color: var(--muted); font-size: .9375rem; }
+/* The buttons stay in view when the box is taller than the room above a phone's keyboard. */
+.sendacts { position: sticky; bottom: 0; padding-block: var(--space-1) var(--space-3); background: var(--surface); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); }
+.sendacts p { font-size: .875rem; color: var(--muted); }
+#sending { margin-inline-end: auto; }
+#go { min-width: 7.5rem; }
+.keys { display: none; }
+@media (min-width: 961px) and (hover: hover) and (pointer: fine) { .keys { display: block; } }
+
 /* One notice for each state with no list: first read, failed, empty, a stretch with no message. */
 .notice { grid-column: 1 / -1; width: 100%; max-width: 34rem; margin-inline: auto; padding-block: var(--space-8); display: grid; gap: var(--space-4); justify-items: start; }
 .notice h2, .keyform h2 { font-size: 1.375rem; line-height: 1.3; text-wrap: balance; }
@@ -157,12 +192,17 @@ h2:focus, #olderText:focus { outline: none; }
   .skel { grid-column: 1; }
 }
 @media (max-width: 960px) {
-  html { scroll-padding-bottom: 112px; }
+  html { scroll-padding-bottom: calc(var(--bar-h, 96px) + var(--send-h, 0px) + var(--space-4)); }
   body { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
   .main { padding-block-start: var(--space-4); }
   body[data-view="thread"] .threads, body[data-view="list"] .thread { display: none; }
   body[data-view="list"] .back { display: none; }
-  .thead, .msg { padding-inline: var(--space-4); }
+  .thead, .msg, .send { padding-inline: var(--space-4); }
+  .send { bottom: var(--bar-h, 72px); }
+  /* While he writes, the bar gives its room to the box. Close brings it back. */
+  body[data-writing] .bar { display: none; }
+  body[data-writing] .send { bottom: 0; }
+  body[data-writing] .sendacts { padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px)); }
   .bar { position: fixed; inset: auto 0 0; z-index: 6; flex-wrap: wrap; justify-content: space-between; padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) calc(var(--space-2) + env(safe-area-inset-bottom, 0px)) max(var(--space-4), env(safe-area-inset-left, 0px)); background: var(--surface); color: var(--ink); border-top: 1px solid var(--line); }
   .hdr .bar :focus-visible { outline-color: var(--acc); }
   .hdr .bar .btn { border-color: var(--acc); color: var(--acc); }
@@ -181,6 +221,7 @@ h2:focus, #olderText:focus { outline: none; }
 }
 @media (forced-colors: active) {
   .row[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
+  .msg.answering { outline: 2px dashed CanvasText; outline-offset: -3px; }
 }
 /* ===== End of the screen's CSS ===== */
 
@@ -190,6 +231,15 @@ h2:focus, #olderText:focus { outline: none; }
 .lab b { padding: 0 var(--space-2); border: 1.5px dashed var(--edge); border-radius: 6px; }
 .lab select, .lab button { min-height: 44px; padding-inline: var(--space-3); border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
 .lab .ctl { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.lab [aria-pressed="true"] { border-width: 2px; font-weight: 700; }
+.lab .ctls { margin-inline-start: auto; }
+.lab .ctls[open] { flex-basis: 100%; }
+.lab summary { width: fit-content; min-height: 44px; display: flex; align-items: center; margin-inline-start: auto; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.lab .cull { margin-block-start: var(--space-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.newtag { display: none; justify-self: start; align-self: center; width: fit-content; padding: 0 var(--space-2); border: 1.5px dashed var(--edge); border-radius: 6px; background: var(--surface); color: var(--ink); font: 600 .75rem/1.6 var(--body); }
+body[data-labels] .newtag { display: inline-block; }
+body[data-cull~="mark"] .n.bad, body[data-cull~="lit"] .quote, body[data-cull~="keys"] .keys { display: none; }
+body[data-cull~="lit"] .msg.answering { background: none; }
 /* ===== To here ===== */
 </style>
 </head>
@@ -197,8 +247,10 @@ h2:focus, #olderText:focus { outline: none; }
 
 <!-- Mockup only: delete this block -->
 <div class="lab" role="note"><div class="in">
-  <b>Sample</b><span>No figure or message is real.</span><b>New: the whole Chat screen</b>
-  <span class="ctl"><select id="labState" aria-label="State to show"></select><button type="button" id="labTheme">Light or dark</button></span>
+  <b>Sample</b><span>No figure or message is real.</span><b>Today: reading mail</b><b>New: sending</b>
+  <details class="ctls"><summary>Controls</summary>
+  <span class="ctl"><select id="labState" aria-label="State to show"></select><button type="button" id="labNew">Labels</button><button type="button" id="labTheme">Light or dark</button></span>
+  <span class="cull" id="labCull">Leave out:</span></details>
 </div></div>
 <!-- End of the mockup-only block -->
 
@@ -212,7 +264,8 @@ h2:focus, #olderText:focus { outline: none; }
   <details class="keymenu" id="keymenu" hidden>
     <summary>Key</summary>
     <div class="keypanel">
-      <p>This browser keeps your chat key. After you forget it, you must paste it again to read mail.</p>
+      <span class="newtag">New: one press forgets both keys</span>
+      <p id="keysKept"></p>
       <button type="button" class="btn alt" id="forget">Forget key</button>
     </div>
   </details>
@@ -223,7 +276,7 @@ h2:focus, #olderText:focus { outline: none; }
 
   <form class="keyform" id="keyform" hidden>
     <h2>Read your sessions' mail</h2>
-    <p>Chat shows the messages your sessions send each other. It cannot send or change one.</p>
+    <p>Chat shows the messages your sessions send each other. To write to a session you also need the send key. Chat asks for it at your first message.</p>
     <div class="field">
       <label for="key">Chat key</label>
       <input id="key" name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="keyerr keyhint">
@@ -247,6 +300,31 @@ h2:focus, #olderText:focus { outline: none; }
   <section class="thread" id="thread" aria-labelledby="threadName" hidden>
     <header class="thead"><h2 class="addr" id="threadName" tabindex="-1"></h2><p id="threadCount"></p></header>
     <ul id="msgs"></ul>
+    <form class="send" id="send" autocomplete="off" hidden>
+      <div class="rest" id="rest">
+        <button type="button" class="btn alt" id="write">Write a message</button>
+        <p id="sent" role="status"></p>
+        <span class="newtag">New: send box, closed</span>
+      </div>
+      <div class="box" id="box" hidden>
+        <span class="newtag" id="boxTag"></span>
+        <label for="text"><span id="toWord">Message to</span> <span class="addr" id="toAddr"></span></label>
+        <p class="quote" id="quote" tabindex="0"></p>
+        <textarea id="text" name="text" rows="4" aria-describedby="quote" aria-keyshortcuts="Control+Enter Meta+Enter"></textarea>
+        <div class="fault" id="fault" role="alert" hidden><p><b id="faultHead"></b><span id="faultText"></span></p><details class="raw" id="faultRaw"><summary>What the server said</summary><pre id="faultSaid"></pre></details></div>
+        <div class="sendkey" id="sendkeyBox" hidden>
+          <label for="sendkey">Send key</label>
+          <input id="sendkey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="sendkeyerr sendkeyhint">
+          <p class="err" id="sendkeyerr" role="alert" hidden></p>
+          <p class="hint" id="sendkeyhint">The chat key only reads mail, so sending has its own key. This browser keeps it until you forget it.</p>
+        </div>
+        <div class="sendacts">
+          <p id="sending" role="status"></p><p class="keys" id="keys"></p>
+          <button type="button" class="btn alt" id="close">Close</button>
+          <button type="submit" class="btn" id="go">Send</button>
+        </div>
+      </div>
+    </form>
   </section>
 
   <div class="older" id="olderBox" hidden>
@@ -274,6 +352,15 @@ const PAGE = [
   msg("a10000000008", LANTERN, "taken", "2026-12-22T16:20:00Z", "page", "read", "{\"coll\":\"asks\",\"id\":\"ask-7\",\"dismissed\":true,\"at\":\"2026-12-22T16:20:00Z\"}"),
   msg("a10000000009", "repo/acme-harbor", "taken", "2026-12-21T15:05:00Z", "pc/acme-laptop/acme-harbor", "request", "Can the harbor map drop the 2019 layer? It has had no reader since the summer."),
 ];
+/* Mail to and from this view. Its sender is chat/<label of the send key>, so a session's answer lands in a thread with that name. */
+const PHONE = "chat/phone";
+const CHAT_PAGE = [
+  msg("c10000000001", PHONE, "open", "2026-12-23T22:01:00Z", CLOUD, "reply", "Yes. The old CSV route has no caller left in the code. One saved query still names it.\n\nShould I change that query too, or leave it for you?", "c10000000002"),
+  msg("c10000000002", CLOUD, "taken", "2026-12-23T21:55:00Z", PHONE, "request", "Does anything still call the old CSV route?"),
+  ...PAGE,
+];
+const DRAFT = "Please change the saved query too, then remove the CSV route.\n\nTell me here when the nightly import has passed once without it.";
+const UNSURE = "{\"error\":\"send 3f9a1c0b77de may have gone through; send the same id again to find out\"}";
 const OLDER_PAGE = [
   msg("b10000000001", "repo/acme-harbor", "taken", "2026-12-18T18:00:00Z", CLOUD, "inform", "The 2019 layer has one reader left, the print view."),
   msg("b10000000002", "pc/acme-laptop/acme-harbor", "taken", "2026-12-17T14:10:00Z", CLOUD, "request", "Please list the readers of the 2019 layer."),
@@ -281,6 +368,9 @@ const OLDER_PAGE = [
 const CURSOR = "0".repeat(40);
 const loaded = { key: true, phase: "idle", messages: PAGE, older: CURSOR, readAt: NOW };
 const none = { key: true, messages: null, older: null };
+const chat = { ...loaded, messages: CHAT_PAGE };
+/* A write state opens the box on one thread with a draft. re names the message a reply answers. */
+const drafted = (inThread, more, re) => () => { const d = openDraft(inThread, re && CHAT_PAGE.find((m) => m.id === re)); Object.assign(d, { text: DRAFT }, more); };
 const STATES = {
   threads: ["Thread list", loaded],
   thread: ["Thread with a long address and body", loaded, LONG_ADDR],
@@ -297,6 +387,22 @@ const STATES = {
   olderreading: ["Older, reading", { ...loaded, olderPhase: "reading" }],
   olderfailed: ["Older failed", { ...loaded, olderPhase: "failed" }],
   end: ["All mail read", { ...loaded, messages: [...PAGE, ...OLDER_PAGE], older: null }],
+  rest: ["New: session thread, box closed", chat, CLOUD],
+  write: ["New: writing a message", chat, CLOUD, drafted(CLOUD, {})],
+  writelong: ["New: writing to a long address", chat, LONG_ADDR, drafted(LONG_ADDR, {})],
+  chatthread: ["New: answers sent to Chat", chat, PHONE],
+  reply: ["New: replying to a message", chat, PHONE, drafted(PHONE, {}, "c10000000001")],
+  sendkey: ["New: first send asks for the send key", { ...chat, noSendKey: true }, CLOUD, drafted(CLOUD, { phase: "key" })],
+  sendkeyrefused: ["New: send key refused", { ...chat, noSendKey: true }, CLOUD, drafted(CLOUD, { phase: "key", keyFault: "refused" })],
+  sending: ["New: sending", chat, CLOUD, drafted(CLOUD, { phase: "sending" })],
+  sent: ["New: sent", chat, CLOUD, () => { const d = openDraft(CLOUD); d.text = DRAFT; arrived(d); }],
+  sentreply: ["New: reply sent", chat, PHONE, () => { const d = openDraft(PHONE, CHAT_PAGE[0]); d.text = DRAFT; arrived(d); }],
+  failed: ["New: send not confirmed, retry is safe", chat, CLOUD, drafted(CLOUD, { phase: "failed", unsure: true, said: UNSURE })],
+  stopped: ["New: send stopped", chat, CLOUD, drafted(CLOUD, { phase: "stopped", unsure: true })],
+  busy: ["New: mailbox busy", chat, CLOUD, drafted(CLOUD, { phase: "busy", said: "{\"error\":\"mailbox busy, try again\"}" })],
+  rejected: ["New: server refused the message", chat, CLOUD, drafted(CLOUD, { phase: "rejected", said: "{\"error\":\"address not allowed\"}" })],
+  toolong: ["New: message too long", chat, CLOUD, drafted(CLOUD, { phase: "long" })],
+  notsent: ["New: thread list with a message not sent", chat, undefined, drafted(CLOUD, { phase: "failed", unsure: true, said: UNSURE })],
 };
 const params = () => new URLSearchParams(location.hash.slice(1));
 const hashFor = (next) => { const p = params(); for (const [k, v] of Object.entries(next)) v === null ? p.delete(k) : p.set(k, v); return "#" + p; };
@@ -306,6 +412,9 @@ const listHref = () => hashFor({ s: "threads", a: null });
 let pending = 0;
 /* Stands in for fetch(). */
 const pretend = (then) => { clearTimeout(pending); pending = setTimeout(then, 900); };
+/* Stands in for POST /chat/send. In this mockup any key works, and a send always arrives. */
+let posting = 0;
+const pretendSend = (then) => { clearTimeout(posting); posting = setTimeout(then, 1400); };
 /* ===== End of the mockup-only part ===== */
 
 const $ = (id) => document.getElementById(id);
@@ -356,15 +465,21 @@ function threadRow([addr, list]) {
   if (addr === current) a.setAttribute("aria-current", "true");
   a.append(putAddr(make("span", "addr"), addr), stamp(last, true),
     make("span", "prev", last.unreadable ? "Unreadable message" : kindName(last) + ": " + last.body.split("\n")[0]));
-  if (open) { const n = make("span", "n"); n.append(glyph("open"), open + " open"); a.append(n); }
+  if (open && !isChat(addr)) { const n = make("span", "n"); n.append(glyph("open"), open + " open"); a.append(n); }
+  /* A send can fail after he left the thread, so its row says so. */
+  const held = addr === current && document.body.dataset.view === "thread" ? [] : [...drafts.values()].filter((d) => d.in === addr && (d.phase === "key" || FAULTS[d.phase]));
+  if (held.length) a.append(make("span", "n bad", held.some((d) => d.unsure) ? "Not confirmed" : "Not sent"));
   li.append(a);
   return li;
 }
 
 function messageRow(m) {
-  const li = make("li", "msg"), meta = make("div", "meta"), state = make("span", "state " + (m.box === "open" ? "open" : "taken")), words = make("div", "words");
+  const li = make("li", "msg"); li.dataset.key = keyOf(m);
+  const meta = make("div", "meta"), state = make("span", "state " + (m.box === "open" ? "open" : "taken")), words = make("div", "words");
   state.append(glyph(m.box), m.box === "open" ? "Open" : "Taken");
-  meta.append(stamp(m), make("span", "kind", kindName(m)), state);
+  meta.append(stamp(m), make("span", "kind", kindName(m)));
+  /* No session takes mail sent to chat/<label>, so Open or Taken would say nothing there. */
+  if (!isChat(m.addr)) meta.append(state);
   if (m.unreadable) {
     words.append(make("p", "", "The first line of this message is not a message header, so its sender and kind are unknown."), disclosure(keyOf(m), "Show the whole message", m.body));
   } else {
@@ -376,7 +491,16 @@ function messageRow(m) {
     const show = () => { const all = opened.has(key); body.classList.toggle("clamp", !all); more.textContent = all ? "Show less" : "Show more"; more.setAttribute("aria-expanded", String(all)); };
     more.addEventListener("click", () => { opened.has(key) ? opened.delete(key) : opened.add(key); show(); });
     show();
-    words.append(route, body, more);
+    const acts = make("div", "acts"); acts.append(more);
+    const box = boxes.get(current), answering = !!box && box.re === m.id;
+    if (answering) li.classList.add("answering");
+    if (isSession(m.from) && !answering) {
+      const answer = make("button", "morebtn reply", drafts.has(draftKey(current, m)) && drafts.get(draftKey(current, m)).text ? "Continue reply" : "Reply");
+      answer.type = "button"; answer.append(make("span", "vh", " to " + m.from));
+      answer.addEventListener("click", () => { openDraft(current, m); render(); $("text").focus({ preventScroll: true }); });
+      acts.append(answer, make("span", "newtag", "New: Reply"));
+    }
+    words.append(route, body, acts);
   }
   li.append(meta, words);
   return li;
@@ -384,8 +508,8 @@ function messageRow(m) {
 
 /* Show more is there only when the clamp hides something. */
 function fitMore() {
-  for (const more of document.querySelectorAll(".msg .morebtn")) {
-    const body = more.previousElementSibling;
+  for (const more of document.querySelectorAll(".msg .morebtn:not(.reply)")) {
+    const body = more.closest(".words").querySelector(".mbody");
     if (body.classList.contains("clamp")) more.hidden = body.scrollHeight <= body.clientHeight + 1;
   }
 }
@@ -397,7 +521,115 @@ function notice(head, text, act, press, said) {
   $("noticeRaw").hidden = !said; $("noticeSaid").textContent = said || "";
 }
 
+/* ===== The sending half ===== */
+/* The addresses POST /chat/send takes: cloud/<id>, pc/<host>/<repo> and pc/<host>/<repo>/<session id>. */
+const isSession = (addr) => /^(cloud\/[^/]+|pc\/[^/]+\/[^/]+(\/[^/]+)?)$/.test(addr);
+const isChat = (addr) => addr.startsWith("chat/");
+/* One draft for each target: a thread's own message, or the reply to one message. So a reply's words never go to the
+   thread's address, and Close loses nothing. boxes says which draft is open in each thread. */
+const drafts = new Map(), boxes = new Map(), sent = new Map();
+const draftKey = (inThread, m) => inThread + "\n" + (m ? keyOf(m) : "");
+const newId = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("");
+function openDraft(inThread, m) {
+  const key = draftKey(inThread, m);
+  if (!drafts.has(key)) drafts.set(key, { key, in: inThread, to: m ? m.from : inThread, kind: m ? "reply" : "request", re: m ? m.id : null, quote: m ? m.body : "", text: "", id: newId(), phase: "edit" });
+  boxes.set(inThread, drafts.get(key)); sent.delete(inThread);
+  return drafts.get(key);
+}
+/* What each failed send says: the head, the rest, and the button. Once one try is not confirmed, no later refusal may say "was not sent". */
+const MAYBE = "The message may have arrived. It is safe to try again: the same message cannot arrive twice. Changed text goes as a new message.";
+const FAULTS = {
+  blank: () => ["Write a message first.", "", "Send"],
+  failed: () => ["The send was not confirmed.", MAYBE, "Try again"],
+  stopped: () => ["You stopped the send.", MAYBE, "Try again"],
+  busy: (d) => d.unsure ? ["The mailbox is busy.", MAYBE, "Try again"] : ["The mailbox is busy, so the message was not sent.", "Your text is kept. Try again in a moment.", "Try again"],
+  rejected: (d) => d.unsure ? ["The server refused this try.", MAYBE, "Try again"] : ["The server refused the message, so it was not sent.", "Your text is kept. The reason is under \"What the server said\". Fix that, then try again.", "Try again"],
+  long: () => ["The message is over 64 KB, so it was not sent.", "Make it shorter, or send it in parts.", "Send"],
+};
+const KEYFAULTS = { blank: "Paste the send key first.", chatkey: "This is the chat key, which only reads. Paste the send key.", refused: "This send key was refused. Your message is kept. Paste the send key again, all of it." };
+
+function drawSend() {
+  const d = boxes.get(current), done = sent.get(current), writing = !!d, busy = writing && d.phase === "sending";
+  $("send").hidden = !writing && !done && !isSession(current);
+  document.body.toggleAttribute("data-writing", writing && document.body.dataset.view === "thread");
+  $("rest").hidden = writing; $("box").hidden = !writing;
+  $("write").hidden = !isSession(current);
+  const kept = drafts.get(draftKey(current));
+  $("write").textContent = kept && kept.text ? "Continue your message" : "Write a message";
+  $("sent").replaceChildren();
+  if (done) {
+    /* The line names the place only when the read after the send found the message there. */
+    const there = (S.messages || []).some((m) => m.id === done.id), other = done.to !== current;
+    $("sent").append(`Sent at ${clock(done.at)}`);
+    if (other) { $("sent").append(" to ", putAddr(make("span", "addr"), done.to), ". "); if (there) { const a = make("a", "", "Open that thread"); a.href = threadHref(done.to); $("sent").append(a); } }
+    else $("sent").append(there ? ". It is at the top of this thread." : ".");
+  }
+  if (!writing) return;
+  $("boxTag").textContent = d.phase === "key" ? "New: send key ask" : d.re ? "New: send box, as a reply" : "New: send box, open";
+  $("toWord").textContent = d.re ? "Reply to" : "Message to"; putAddr($("toAddr"), d.to);
+  const quote = d.re ? `Their message: ${d.quote}` : "";
+  $("quote").hidden = !d.re;
+  if ($("quote").textContent !== quote) $("quote").textContent = quote;
+  if ($("text").value !== d.text) $("text").value = d.text;
+  $("text").readOnly = busy;
+  $("text").toggleAttribute("aria-invalid", false); if (d.phase === "blank" || d.phase === "long") $("text").setAttribute("aria-invalid", "true");
+  const fault = FAULTS[d.phase] && FAULTS[d.phase](d);
+  $("fault").hidden = !fault;
+  $("faultHead").textContent = fault ? fault[0] : ""; $("faultText").textContent = fault ? fault[1] : "";
+  $("faultRaw").hidden = !fault || !d.said; $("faultSaid").textContent = fault && d.said || "";
+  const asks = d.phase === "key";
+  $("sendkeyBox").hidden = !asks;
+  $("sendkeyerr").hidden = !d.keyFault; $("sendkeyerr").textContent = KEYFAULTS[d.keyFault] || "";
+  $("sendkey").toggleAttribute("aria-invalid", false); if (d.keyFault) $("sendkey").setAttribute("aria-invalid", "true");
+  $("sending").textContent = busy ? "Sending" : "";
+  $("keys").hidden = busy || asks;
+  $("close").hidden = busy;
+  $("go").textContent = busy ? "Stop" : asks ? "Save key and send" : fault ? fault[2] : "Send";
+}
+
+/* In chat.html: POST /chat/send with {to, id, body, kind, re}. 200 calls arrived. 401 forgets the send key and asks again.
+   503 is busy. 400, 413 and 500 are rejected. 502, a lost reply and Stop are not confirmed: the id stays, so a retry is safe. */
+function post(d) {
+  const fromKey = document.activeElement === $("sendkey");
+  Object.assign(d, { phase: "sending", keyFault: undefined, said: undefined });
+  render();
+  /* The key field is gone now. The focus goes to the text, not to Stop, where a held Enter would stop the send. */
+  if (fromKey) $("text").focus({ preventScroll: true });
+  pretendSend(() => { const at = arrived(d); render(); /* An open box is another draft he is writing, so it keeps the focus. */ if (at === current && !boxes.has(at)) ($("write").hidden ? $("threadName") : $("write")).focus({ preventScroll: true }); });
+}
+function arrived(d) {
+  drafts.delete(d.key); if (boxes.get(d.in) === d) boxes.delete(d.in);
+  /* chat.html reads the mail again here. This stand-in puts the message on the screen. */
+  S = { ...S, messages: [msg(d.id, d.to, "open", NOW.toISOString(), PHONE, d.kind, d.text, d.re), ...S.messages] };
+  sent.set(d.in, { at: NOW, to: d.to, id: d.id });
+  return d.in;
+}
+function submit() {
+  const d = boxes.get(current); if (!d) return;
+  if (d.phase === "sending") { clearTimeout(posting); Object.assign(d, { phase: "stopped", unsure: true }); return render(); }
+  if (!d.text.trim()) { d.phase = "blank"; render(); return $("text").focus({ preventScroll: true }); }
+  if (new TextEncoder().encode(d.text).length > 65536) { d.phase = "long"; render(); return $("text").focus({ preventScroll: true }); }
+  if (d.phase === "key") {
+    const key = $("sendkey").value.trim();
+    if (!key) { d.keyFault = "blank"; render(); return $("sendkey").focus({ preventScroll: true }); }
+    S.noSendKey = false; $("sendkey").value = "";
+  } else if (S.noSendKey) { d.phase = "key"; render(); return $("sendkey").focus({ preventScroll: true }); }
+  post(d);
+}
+function closeBox() {
+  const d = boxes.get(current); if (!d) return;
+  boxes.delete(current); if (!d.text) drafts.delete(d.key);
+  render();
+  const from = d.re && [...document.querySelectorAll(".msg")].find((n) => n.dataset.key === current + "/" + d.re);
+  (from ? from.querySelector(".reply") : $("write")).focus({ preventScroll: true });
+}
+/* ===== End of the sending half ===== */
+
 function render() {
+  document.body.removeAttribute("data-writing");
+  $("keysKept").textContent = S.noSendKey ? "This browser keeps your chat key. After you forget it, you must paste it again to read mail."
+    : "This browser keeps your chat key and your send key. After you forget them, you must paste them again to read or send. Messages you did not send are deleted.";
+  $("forget").textContent = S.noSendKey ? "Forget key" : "Forget both keys";
   const reading = S.phase === "reading", list = S.messages || [], has = list.length > 0;
   for (const id of ["notice", "skel", "threads", "thread", "olderBox", "keyform"]) $(id).hidden = true;
   $("bar").hidden = $("keymenu").hidden = !S.key;
@@ -439,7 +671,7 @@ function render() {
   $("threads").hidden = $("thread").hidden = $("olderBox").hidden = false;
   $("rows").replaceChildren(...[...byAddr].map(threadRow));
   putAddr($("threadName"), current);
-  $("threadCount").textContent = `${shown.length} ${shown.length === 1 ? "message" : "messages"}${open ? `, ${open} open` : ""}`;
+  $("threadCount").textContent = `${shown.length} ${shown.length === 1 ? "message" : "messages"}${open && !isChat(current) ? `, ${open} open` : ""}${!isSession(current) && shown.some((m) => isSession(m.from)) ? ". Press Reply on a message to write to its sender." : ""}`;
   $("msgs").replaceChildren(...shown.map(messageRow));
 
   /* What the last Older press added. An older page can hold nothing for the thread on screen, so the answer says so beside the button. */
@@ -450,6 +682,7 @@ function render() {
   text.textContent = S.olderPhase === "reading" ? "Reading older mail" : S.olderPhase === "failed" ? "Older mail could not be read. The mail above is unchanged."
     : added + (S.older ? `Mail to every address, back to ${since}.` : "This is all the mail.");
   $("older").hidden = !S.older; $("older").textContent = S.olderPhase === "reading" ? "Stop" : "Older";
+  drawSend();
   fitMore();
 }
 
@@ -470,12 +703,31 @@ function older() {
 }
 $("refresh").addEventListener("click", refresh);
 $("older").addEventListener("click", older);
-$("forget").addEventListener("click", () => { clearTimeout(pending); $("keymenu").open = false; S = { key: false, typed: "" }; render(); $("key").focus(); });
+$("forget").addEventListener("click", () => { clearTimeout(pending); clearTimeout(posting); for (const held of [drafts, boxes, sent]) held.clear(); $("text").value = $("sendkey").value = ""; $("keymenu").open = false; S = { key: false, typed: "" }; render(); $("key").focus(); });
 $("keyform").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!$("key").value.trim()) { S = { key: false, refused: true }; render(); $("keyerr").textContent = "Paste the chat key first."; $("key").focus(); return; }
-  S = { ...none }; refresh();
+  S = { ...none, noSendKey: true }; refresh();
 });
+$("write").addEventListener("click", () => { openDraft(current); render(); $("text").focus({ preventScroll: true }); });
+$("close").addEventListener("click", closeBox);
+$("send").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+$("text").addEventListener("input", () => {
+  const d = boxes.get(current); if (!d) return;
+  d.text = $("text").value;
+  /* Changed text is a new message, so it gets a new id. The key ask stays open. */
+  Object.assign(d, { id: newId(), unsure: false, said: undefined });
+  if (d.phase !== "edit" && d.phase !== "key") { d.phase = "edit"; drawSend(); }
+});
+/* Enter makes a new line. Control or Command with Enter sends. */
+$("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); if (!$("text").readOnly) submit(); } });
+$("keys").textContent = (/Mac/.test(navigator.platform) ? "Command" : "Ctrl") + " and Enter sends";
+/* As chat.html does now: the measured heights, so the box sits above the bar and focus clears both. */
+const sizes = new ResizeObserver(() => {
+  for (const [name, node] of [["--hdr-h", document.querySelector(".hdr")], ["--bar-h", $("bar")], ["--send-h", $("send")]])
+    node.offsetHeight ? document.documentElement.style.setProperty(name, node.offsetHeight + "px") : document.documentElement.style.removeProperty(name);
+});
+for (const node of [document.querySelector(".hdr"), $("bar"), $("send")]) sizes.observe(node);
 document.addEventListener("click", (e) => { if (!$("keymenu").contains(e.target)) $("keymenu").open = false; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("keymenu").open) { $("keymenu").open = false; $("keymenu").firstElementChild.focus(); } });
 addEventListener("resize", fitMore);
@@ -486,12 +738,18 @@ function route() {
   const p = params(), name = STATES[p.get("s")] ? p.get("s") : "threads", was = current, view = document.body.dataset.view;
   if (name !== lastState) {
     /* Mockup only: a state link sets the whole screen. From a thread row the loaded mail stays. */
-    const [, state, show] = STATES[name];
-    if (!(S && S.messages && S.messages.length && name === "threads")) { clearTimeout(pending); S = { ...state }; }
+    const [, state, show, setup] = STATES[name];
+    if (!(S && S.messages && S.messages.length && name === "threads")) {
+      clearTimeout(pending); clearTimeout(posting); for (const held of [drafts, boxes, sent]) held.clear();
+      S = { ...state }; if (setup) setup();
+    }
     S.show = show; lastState = name;
   }
   if (p.get("t")) document.documentElement.dataset.theme = p.get("t"); else delete document.documentElement.dataset.theme;
   $("labState").value = name;
+  document.body.toggleAttribute("data-labels", p.get("n") !== "0"); $("labNew").setAttribute("aria-pressed", String(p.get("n") !== "0"));
+  const cull = (p.get("x") || "").split("."); document.body.dataset.cull = cull.join(" ");
+  for (const b of document.querySelectorAll("#labCull button")) b.setAttribute("aria-pressed", String(cull.includes(b.dataset.part)));
   render();
   if (S.key && S.messages && S.messages.length && was) {
     if (document.body.dataset.view === "thread" && (was !== current || view === "list")) { $("threadName").focus({ preventScroll: true }); scrollTo(0, 0); }
@@ -506,6 +764,13 @@ addEventListener("resize", sideways);
 /* Mockup only: the state and theme controls. */
 for (const [name, [label]] of Object.entries(STATES)) { const o = make("option", "", label); o.value = name; $("labState").append(o); }
 $("labState").addEventListener("change", () => { S = null; lastState = null; location.hash = hashFor({ s: $("labState").value, a: null }); });
+$("labNew").addEventListener("click", () => { location.hash = hashFor({ n: params().get("n") === "0" ? null : "0" }); });
+/* Each press leaves one optional part out of the design, or puts it back. */
+for (const [part, label] of [["mark", "Send state in the thread list"], ["lit", "Answered message shown again"], ["keys", "Ctrl and Enter hint"]]) {
+  const b = make("button", "", label); b.type = "button"; b.dataset.part = part;
+  b.addEventListener("click", () => { const now = new Set((params().get("x") || "").split(".").filter(Boolean)); now.has(part) ? now.delete(part) : now.add(part); location.hash = hashFor({ x: now.size ? [...now].join(".") : null }); });
+  $("labCull").append(b);
+}
 $("labTheme").addEventListener("click", () => {
   const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   location.hash = hashFor({ t: dark ? "light" : "dark" });

@@ -34,6 +34,9 @@ Capture: `bin/mail take --addr <repo/ address> <id> --store-branch <branch>`, ru
     address is not `repo/` plus mail.repo_slug of the checkout's top, so the mail is not this repo's), store-branch (the
     flag is missing), sender (not from page/), body (not JSON), and the writer's missing, private, lease, push, live-branch.
   Any other kind is taken as without the flag, and writes nothing to the store.
+  A captured answer's note goes to the inbox of the session CLAUDE_CODE_SESSION_ID names, once per message, in the form
+    hooks/local_time.py `--page-note` writes (decision owner-feedback-inbox). A save that cannot run prints a stderr line
+    and never undoes the take. No parked answer, "accepted pick" or empty note is saved, and no ask, read or undo.
 
 With no store_write.py beside this file, the run is a stub that does nothing and exits 0, so each case fails by assertion.
 """
@@ -1243,6 +1246,123 @@ class UndoCapture(MailSide):
             self.mail("opw-other-item", "undo", undo("item-0002", T2, act="withdraw"))
             self.take_undone(self.mail("opw-over", "answer", answer(3, T2, choice="b"), re="item-0003"))
             self.assertEqual(self.doc("answers/item-0003"), held, "an unrelated Withdraw kept the undone answer")
+
+
+def block(text, stamp="2026-11-30 18:00"):
+    """One inbox block of a page note; `stamp` is Central, and the default is WHEN's."""
+    return "### %s CST (UTC-06:00)\n```\n%s\n```\n" % (stamp, text)
+
+
+NOTE = block("Waiting page note, item 3 (item-0003): why this one?")
+NOTED = answer(3, note="why this one?")
+
+
+class NoteSide(MailSide):
+    def feedback_log(self):
+        return os.path.join(self.env["CLAUDE_CONFIG_DIR"], "handoffs", ME + ".inbox.md")
+
+    def inboxes(self):
+        """{file name: text} of every session inbox the take's config folder holds."""
+        folder = os.path.join(self.env["CLAUDE_CONFIG_DIR"], "handoffs")
+        found = {}
+        for name in os.listdir(folder) if os.path.isdir(folder) else []:
+            if name.endswith(".inbox.md"):
+                with open(os.path.join(folder, name), "rb") as handle:
+                    found[name] = handle.read().decode("utf-8")
+        return found
+
+    def assertInbox(self, *blocks):
+        self.assertEqual(self.inboxes(), {ME + ".inbox.md": "".join(blocks)} if blocks else {},
+                         "the inbox of the taking session does not hold exactly these notes")
+
+    def not_saved_lines(self, done):
+        return [line for line in done.stderr.splitlines() if "not saved" in line]
+
+
+class NoteToInbox(NoteSide):
+    def test_a_captured_answer_note_reaches_the_inbox(self):
+        sent = answer(3, note="why this one?", messages=[{"text": "why this one?", "at": WHEN},
+                                                          {"text": "and when?", "at": "2026-12-01T00:05:00Z"}])
+        self.assertCaptured(self.mail("note-1", "answer", sent, re="item-0003"), "answers/item-0003", self.start)
+        self.assertInbox(NOTE, block("Waiting page note, item 3 (item-0003): and when?", "2026-11-30 18:05"))
+
+    def test_a_rerun_after_a_failed_take_saves_the_note_once(self):
+        mid = self.mail("note-once", "answer", NOTED, re="item-0003")
+        hook = self.refuse_pushes(self.mailbox.path)
+        self.assertNotEqual(self.take(mid).returncode, 0, "setup: the take did not fail")
+        self.assertOpen(mid)
+        self.assertInbox(NOTE)  # saved before the mail moves: a take stopped after its push would lose it
+        os.remove(hook)
+        self.assertTaken(self.take(mid), mid)
+        self.assertInbox(NOTE)
+
+    def test_a_rerun_saves_a_note_the_first_run_did_not_save(self):
+        mid = self.mail("note-late", "answer", NOTED, re="item-0003")
+        os.makedirs(self.feedback_log())  # a folder in the inbox's place: the first run cannot save
+        hook = self.refuse_pushes(self.mailbox.path)
+        self.assertNotEqual(self.take(mid).returncode, 0, "setup: the take did not fail")
+        stored = self.tip()
+        self.assertNotEqual(stored, self.start, "setup: the first run did not store the answer")
+        os.remove(hook)
+        os.rmdir(self.feedback_log())
+        self.assertTaken(self.take(mid), mid)
+        self.assertEqual(self.tip(), stored, "the rerun committed again")
+        self.assertInbox(NOTE)
+
+    def test_a_note_save_that_fails_leaves_the_take_done_and_says_so(self):
+        os.makedirs(self.feedback_log())
+        mid = self.mail("note-fail", "answer", NOTED, re="item-0003")
+        done = self.take(mid)
+        self.assertTaken(done, mid)
+        self.assertEqual(self.doc("answers/item-0003"), NOTED, "a failed note save undid the store write")
+        said = self.not_saved_lines(done)
+        self.assertEqual(len(said), 1, "not one stderr line says the note was not saved: %r" % done.stderr)
+        self.assertIn(ME + ".inbox.md", said[0], "the line does not name the failure")
+
+    def test_an_answer_with_nothing_typed_saves_nothing(self):
+        # copy-of: hooks/test_feedback_inbox.py: the parked record page.html answerBody writes; only its keys match, and no non-test file holds them for Python
+        parked = {"parked": True, "id": "line-1", "act": "unpark", "ref": "step", "note": "the entry's text", "at": WHEN}
+        for mid, target, body in (("skip-park", "park.line-1", parked),
+                                  ("skip-pick", "item-0001", answer(1, "2026-12-02T00:00:00Z", note=" accepted pick ")),
+                                  ("skip-blank", "item-0002", answer(2, note="  "))):
+            with self.subTest(mid):
+                self.assertTaken(self.take(self.mail(mid, "answer", body, re=target)), mid)
+                self.assertInbox()
+        # control: the owner's own words on the same path are saved
+        self.assertTaken(self.take(self.mail("skip-not", "answer", NOTED, re="item-0003")), "skip-not")
+        self.assertInbox(NOTE)
+
+    def test_an_ask_read_or_undo_mail_saves_no_note(self):
+        rows = (("ask", "none-ask", {"id": "ask-2", "text": "Can it wait?", "at": WHEN, "note": "an ask"}),
+                ("read", "none-read", {"coll": "asks", "id": "ask-1", "dismissed": None, "at": WHEN, "note": "a read"}),
+                ("undo", "none-undo", dict(undo("item-0001", WHEN), note="an undo")))
+        for kind, mid, body in rows:
+            with self.subTest(kind):
+                self.assertTaken(self.take(self.mail(mid, kind, body)), mid)
+                self.assertInbox()
+        # control: an answer mail after them is saved
+        self.assertTaken(self.take(self.mail("none-answer", "answer", NOTED, re="item-0003")), "none-answer")
+        self.assertInbox(NOTE)
+
+
+class NoteWithNoSessionId(NoteSide):
+    holder = "session_writer"  # the lease names the cloud id, so a take with no CLAUDE_CODE_SESSION_ID is still captured
+
+    def test_a_take_with_no_session_id_saves_no_note_and_says_so(self):
+        self.env["CLAUDE_CODE_REMOTE_SESSION_ID"] = "cse_writer"
+        del self.env["CLAUDE_CODE_SESSION_ID"]
+        mid = self.mail("note-anon", "answer", NOTED, re="item-0003")
+        done = self.take(mid)
+        self.assertTaken(done, mid)
+        self.assertEqual(self.doc("answers/item-0003"), NOTED)
+        self.assertInbox()
+        self.assertEqual(len(self.not_saved_lines(done)), 1,
+                         "not one stderr line says the note was not saved: %r" % done.stderr)
+        # control: the same take with a session id saves to that session's inbox
+        self.env["CLAUDE_CODE_SESSION_ID"] = ME
+        self.assertTaken(self.take(self.mail("note-named", "answer", answer(2, note="and this?"), re="item-0002")),
+                         "note-named")
+        self.assertInbox(block("Waiting page note, item 2 (item-0002): and this?"))
 
 
 class CaptureNoLease(MailSide):

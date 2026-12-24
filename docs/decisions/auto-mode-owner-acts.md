@@ -44,6 +44,7 @@ Each entry keeps `$defaults`, the classifier's built-in exceptions.
 | "Merge Review Record" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Merge Review Record" | this record |
 | "Main Installer" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Main Installer" | this record |
 | "Session Installer" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Session Installer" | this record |
+| "Session Inbox Write" (`settings.json` `autoMode.allow`) | The entry's own text says what it covers. Its rulings are in this record: "Session Inbox Write" | this record |
 | `mcp__claude-code-remote__add_repo` (`settings.json` `permissions.allow`) | Attach a GitHub repo to the session | this record |
 | `mcp__claude-code-remote__archive_session` (`settings.json` `permissions.allow`) | Archive a session in the owner's account | this record |
 | `mcp__claude-code-remote__send_message` (`settings.json` `permissions.allow`) | Any `send_message` call. No bound is checked (see Send message allow rule) | this record |
@@ -279,3 +280,17 @@ The forms are read from `install.sh` (`REPO`, default `REF`, `HOOK_CMD`) and `in
 Departs from: the state before PR 3323 (head `82e38f96ec`, merged as `02400a24bd`), when `settings.json` had no installer entry (checked at `309fa5ed5`). Gap named for the owner: the checkout form `bash install.sh --cloud` is not covered, since the owner named "exactly the reinstall command" and the coordinator ruled it out (coordinator message, 20:20 CST).
 
 Review waiver, relayed by the coordinator (coordinator messages, not the owner): ruling `own-reinstall-no-review`, scope as the coordinator filed it, the one installer entry and its step only. The owner's typed words, quoted by the coordinator, 20:17 CST in runner 10's question box: "all sessions, now, insta merged to main no review needed". That quote is wider than the filed scope. The filing time is unreconciled: the coordinator message that reports triage's filing says 20:28 CST, and the messages that carry it are stamped 20:19 and 20:20 CST. The ruling's own text is not in this repo, and the lane has not read the owner's words.
+
+### Session Inbox Write
+
+Owner, 12:37 CST Dec 24, 2026, typed in the cloud parity lane's chat: "put this command in our auto allow list too of claude-settings repo so that they're not a problem". Incident: at 12:14 CST a cloud session's append to its own feedback inbox, in one call with a read of a hook file, was refused with "Permission to use Bash with command ... has been denied", while the Stop hook asked for those lines at each stop. An earlier session met the same write as a prompt about "a sensitive file", filed as a roadmap step on Dec 22, 2026.
+
+Why the entry is in `autoMode.allow`: a `permissions.allow` rule does not pre-approve a write under `~/.claude`, and in auto mode such a write goes to the classifier (Claude Code docs, permission-modes, "Protected paths", read Dec 24, 2026). The classifier reads `autoMode.allow`.
+
+Why the act is allowed: the inbox is a notes file outside git, no program runs it, and the transcript keeps the same messages.
+
+Unmeasured: which part of that call was refused (an edit of the inbox alone went through at 12:37 CST, before this entry), and whether the entry is enough in a live auto mode session. The docs do not say that such an exception covers a protected path. If a write is still refused, the next route is an answer from the `PermissionRequest` hook (`hooks/rm_prompt_answer.py`).
+
+`hooks/test_auto_mode_allow.py` (`SessionInboxWriteIsAllowed`) checks the one entry, the file, the item form and each refused write.
+
+Departs from: main, whose `settings.json` has no entry for this write.

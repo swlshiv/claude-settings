@@ -1,0 +1,1 @@
+- shorter-mockup-keeps-blank: a mockup redrawn shorter leaves blank space under its picture on the waiting page, after a reload too. `fitFrame` in `skills/waiting-page/page.html` starts at the saved height, and the frame cannot report less. The claude.ai page does the same after a republish. Found in rounds 2 and 3 of #5665 (D3). Seen: 2026-12-24 x1

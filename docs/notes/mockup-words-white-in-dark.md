@@ -1,0 +1,1 @@
+- mockup-words-white-in-dark: on the waiting page in the dark theme, the words for a missing or unread design are black on a white box. `noteDoc` in `skills/waiting-page/page.html` sets no dark colours. The claude.ai page does the same. Found in rounds 2 and 3 of #5665 (D4). Seen: 2026-12-24 x1

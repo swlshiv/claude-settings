@@ -35,6 +35,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import own_session  # noqa: E402  the one reader of a lease record's send id
 
 try:
     import lease  # noqa: E402  the one lease home (hooks/lease.py)
@@ -1418,6 +1419,28 @@ class LeaseCommandTest(LeaseCase):
                       "the refused give back did not name the not-holder outcome")
         given = self.command("give", NAME, "--holder", ALPHA)
         self.assertEqual(given.returncode, 0, "the holder's give back did not exit 0: " + given.stdout + given.stderr)
+        # A desktop session that another session's take recorded by its local_ id gives back with no --holder.
+        other_local = "local_" + OTHER_UUID
+        for name, holder in (("by-local", HOST_LOCAL_ID), ("by-other", other_local)):
+            self.assertEqual(self.command("take", name, "--holder", holder).returncode, 0, "control: the take did not exit 0")
+        self.put_record("lease %s\ntaken: 2026-11-24T00:00:00Z" % NAME)
+        os.environ["CLAUDE_CODE_SESSION_ID"] = CLI_UUID
+        with self.subTest("a caller with no local_ id and a record with no holder line"):
+            run = self.command("give", "back", NAME)
+            self.assertEqual(run.returncode, 1, "an empty id matched an empty holder: " + run.stdout + run.stderr)
+        os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = HOST_LOCAL_ID
+        with self.subTest("another session's local_ id"):
+            run = self.command("give", "back", "by-other")
+            self.assertEqual(run.returncode, 1, "another local_ id gave the lease back: " + run.stdout + run.stderr)
+        with self.subTest("an explicit --holder"):
+            run = self.command("give", "back", "by-local", "--holder", CLI_UUID)
+            self.assertEqual(run.returncode, 1, "an explicit --holder also matched the local_ id: " + run.stdout + run.stderr)
+        with self.subTest("a take on the same lease"):
+            run = self.command("take", "by-local")
+            self.assertEqual(run.returncode, 1, "a take under the other id no longer reads held: " + run.stdout + run.stderr)
+        run = self.command("give", "back", "by-local")
+        self.assertEqual(run.returncode, 0, "the session recorded by its local_ id could not give its lease back: " + run.stdout + run.stderr)
+        self.assertTrue(lease.read(self.repo, "origin", "by-local").released, "the give back did not release the record")
 
     def test_give_back_as_two_words_releases_the_lease_as_give_does(self):
         self.need()
@@ -1450,6 +1473,11 @@ class LeaseCommandTest(LeaseCase):
         self.assertEqual(run.returncode, 0, "show did not exit 0: " + run.stdout + run.stderr)
         self.assertIn(ALPHA, run.stdout + run.stderr, "control: show did not name the holder of the planted record")
         self.assertIn("fix the guard", run.stdout + run.stderr, "show did not print the topic of the lease")
+        self.assertNotIn(", local ", run.stdout, "show named a local id for a record with no local line")
+        self.put_record("lease %s\nholder: %s\nlocal: %s" % (NAME, ALPHA, HOST_LOCAL_ID))
+        sent = own_session.record_send_id(lease.read(self.repo, "origin", NAME).fields)
+        self.assertEqual(sent, HOST_LOCAL_ID, "control: the planted record's send id is not its local line")
+        self.assertIn(", local " + sent, self.command("show", NAME).stdout, "show did not print the local id of the lease")
 
     def test_a_take_by_the_holder_with_a_different_topic_exits_1_and_names_both_topics(self):
         self.need()

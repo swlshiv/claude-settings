@@ -2220,8 +2220,9 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
     that moves its branch ('draft'), unless the open wait has no check-in and is a ready wait or another PR's. A running
     read of its PR turns a draft wait into a read wait, which the watcher covers when it replaced that PR's own draft wait
     (kind 'coveredread') and does not cover otherwise (kind 'read'). A green, cancelled or none verdict closes it; an unknown verdict
-    leaves it open. A verdict that names a commit other than the head the transcript shows for the wait's PR (OpenedPRs.head_of)
-    is ignored. A ready call whose result is an error, a push that moves a PR marked ready, and a ready call after such a push while the first ready watch has given no
+    leaves it open. When the transcript shows a head for the wait's PR (OpenedPRs.head_of), a verdict that names another commit it
+    shows is ignored. One that names a commit it never shows counts as a newer head's; when the transcript names another PR too, only its
+    red or unknown counts. A ready call whose result is an error, a push that moves a PR marked ready, and a ready call after such a push while the first ready watch has given no
     verdict, leave the wait with no watch (wait[5]). A merge or close closes a numbered wait only when it names that PR, or is a gh pr merge
     or close that names no PR at all; it closes a wait whose ready call named no number (bare, a branch or
     a $var) when it names any PR or none. An undo (gh pr ready --undo, or MCP draft true) closes the wait on

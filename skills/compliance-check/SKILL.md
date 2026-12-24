@@ -108,7 +108,8 @@ Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict
 | `runs <id>, <id>` | two or more finished runs of the child's GitHub repo. It needs `GITHUB_TOKEN` |
 | `n/a: <reason>` | the row's marker ends in `n/a` |
 
-The `waiter-loops` reading cites every line that `git grep sleep` finds in the child, the scorecard aside.
+The `waiter-loops` reading cites every line with `sleep` in the child's files that `WAITER_FILES` names
+(`lint/compliance_probes.py`), tests and the scorecard aside.
 A reading is stale, and unknown, when the child changed any file but the scorecard since `child`, or the row's
 text changed since `parent`.
 

@@ -1360,7 +1360,7 @@ class WorktreeDecisionTests(unittest.TestCase):
         finally:
             os.environ["PATH"] = old_path
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        self.assertEqual(decision["reason"], "unreadable-subject: git status could not be read")
 
 
 class StaleCwdRecordTests(unittest.TestCase):
@@ -2158,7 +2158,7 @@ class StaleAgentLockTests(unittest.TestCase):
         finally:
             sweep.fully_pushed = real
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        self.assertEqual(decision["reason"], "unreadable-subject: the pushed check could not be read")
 
     def test_a_repository_with_no_remote_keeps_every_worktree(self):
         root = os.path.join(ROOT, "no-remote-repo")
@@ -10384,7 +10384,7 @@ class StrictWorktreeTests(unittest.TestCase):
         with mock.patch.object(sweep, "worktree_idle_seconds", return_value=None):
             decision = self.decide(self.merged)
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        self.assertEqual(decision["reason"], "unreadable-subject: the idle time could not be read")
         self.assertIsNone(sweep.worktree_idle_seconds(os.path.join(ROOT, "no-such-tree")))
 
     def test_an_unmerged_tree_whose_idle_time_cannot_be_read_is_unreadable_not_unmerged(self):
@@ -10393,7 +10393,8 @@ class StrictWorktreeTests(unittest.TestCase):
         with mock.patch.object(sweep, "worktree_idle_seconds", return_value=None):
             decision = self.decide(self.unmerged)
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject", decision["reason"])
+        self.assertEqual(decision["reason"], "unreadable-subject: the idle time could not be read",
+                         decision["reason"])
 
     def test_a_persons_run_removes_an_unmerged_active_tree_as_before(self):
         self.age(self.unmerged, 60)
@@ -10560,7 +10561,8 @@ class RemoteLivenessTests(unittest.TestCase):
         finally:
             run_vcs(self.root, "remote", "set-url", "origin", self.bare)
         self.assertEqual(decision["action"], "keep", decision)
-        self.assertEqual(decision["reason"], "unreadable-subject", decision["reason"])
+        self.assertEqual(decision["reason"], "unreadable-subject: the pushed check could not be read",
+                         decision["reason"])
         # At SessionEnd the fetch keeps min(10, time left): 10 with no deadline, 4 with 4 s left.
         done = subprocess.CompletedProcess([], 1, "", "")
         for deadline, want in ((None, 10), (1004.0, 4.0)):
@@ -12100,6 +12102,106 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.assertIn("lane-stale", sweep.list_local_branches(self.repo) or [],
                       "the local branch was reaped as pushed. Report: "
                       + self.lines_about(out, "lane-stale"))
+
+    # ---- a kept tree says what could not be read
+
+    def assertReason(self, path, out, reason):
+        lines = [line.rstrip() for line in out.splitlines()
+                 if line.startswith("  worktree") and os.path.basename(path) in line]
+        self.assertEqual(len(lines), 1, "one report line for %s: %r" % (os.path.basename(path), lines))
+        self.assertTrue(lines[0].endswith(" " + reason), "the reason is not %r: %s" % (reason, lines[0]))
+
+    def conflicted(self, name):
+        """A pushed agent tree left in the middle of a merge that conflicts: its index holds an unmerged path."""
+        tree = self.agent(name)
+        require(run_vcs(self.repo, "checkout", "-q", "-b", "rival-" + name).returncode == 0, "no rival branch")
+        self.commit(self.repo, name + ".txt", "rival\n")
+        require(run_vcs(self.repo, "checkout", "-q", "main").returncode == 0, "checkout of main failed")
+        merged = run_vcs(tree, *IDENT, "merge", "-q", "rival-" + name)
+        require(merged.returncode != 0 and run_vcs(tree, "ls-files", "-u").stdout.strip(),
+                "the merge left no unmerged path")
+        return tree
+
+    def test_an_unmerged_path_keeps_the_tree_as_dirty(self):
+        tree = self.conflicted("conflict")
+        for flags in ((), ("--confirm",)):
+            with self.subTest(flags=flags):
+                out = self.run_sweep(5, flags=flags)
+                self.assertKept(tree, out)
+                self.assertReason(tree, out, "dirty: the index holds an unmerged path")
+
+    def test_a_failed_read_keeps_the_tree_and_is_named(self):
+        """Each row fails one git read, for one tree. The tree stays, on the preview and on --confirm, and
+        its report line names that read."""
+        def status(argv):
+            return "status" in argv and "--ignored" not in argv
+
+        rows = (
+            ("status", "pushed", status, "git status could not be read"),
+            ("ignored", "pushed", lambda argv: "--ignored" in argv, "git status --ignored could not be read"),
+            ("idle", "pushed", lambda argv: "--absolute-git-dir" in argv, "the idle time could not be read"),
+            ("pushcheck", "pushed", lambda argv: _git_command(argv) == "ls-remote",
+             "the pushed check could not be read"),
+            ("merged", "pushed", lambda argv: _git_command(argv) == "cherry", "the merged check could not be read"),
+            ("tracking", "pushed", lambda argv: _git_command(argv) == "branch" and "--contains" in argv,
+             "the remote-tracking refs could not be read"),
+            ("dirtyread", "dirty", lambda argv: _git_command(argv) == "ls-files",
+             "the dirty files could not be read"),
+            ("unpushed", "local", lambda argv: _git_command(argv) == "log",
+             "the unpushed commits could not be read"),
+        )
+        for name, state, breaks, what in rows:
+            tree = self.agent(name, "pushed" if state == "dirty" else state)
+            if state == "dirty":
+                write(os.path.join(tree, "scratch.txt"), "new, not added\n")
+            # ls-remote may run in the primary checkout, for every tree at once
+            fail = lambda argv, cwd: breaks(argv) and (name == "pushcheck" or _aimed_at(tree, argv, cwd))
+            for flags in ((), ("--confirm",)):
+                with self.subTest(read=name, flags=flags):
+                    out = self.run_sweep(5, flags=flags, fail=fail, watch=_git_children)
+                    self.assertTrue(any(breaks(call) for call in self.git_calls), "the read never ran")
+                    self.assertKept(tree, out)
+                    self.assertReason(tree, out, "unreadable-subject: " + what)
+
+    def test_a_read_that_fails_only_at_the_archive_is_named(self):
+        """The judge's dirty read succeeds and the same read just before the act fails."""
+        tree = self.agent("late")
+        write(os.path.join(tree, "scratch.txt"), "new, not added\n")
+        seen = []
+
+        def fail(argv, cwd):
+            if _git_command(argv) == "ls-files" and "--others" in argv and _aimed_at(tree, argv, cwd):
+                seen.append(argv)
+                return len(seen) == 2
+            return False
+
+        out = self.run_sweep(5, fail=fail, watch=_git_children)
+        self.assertEqual(len(seen), 2, "the archive step did not read the tree again")
+        self.assertKept(tree, out)
+        self.assertReason(tree, out, "unreadable-subject: the dirty files could not be read")
+
+    def test_a_failed_fetch_is_reported_once_and_is_no_trees_reason(self):
+        """A held lock on a tracking ref fails the run's fetch. The report says so once, with git's words.
+        A conflicted tree and a tree with a failed status read each keep their own reason."""
+        conflict, blind = self.conflicted("fetchconf"), self.agent("fetchblind")
+        bare = run_vcs(self.repo, "remote", "get-url", "origin").stdout.strip()
+        sha = run_vcs(self.repo, "rev-parse", "origin/main").stdout.strip()
+        require(run_vcs(bare, "update-ref", "refs/heads/side", sha).returncode == 0, "no side ref")
+        write(os.path.join(self.repo, ".git", "refs", "remotes", "origin", "side.lock"), "")
+
+        def fail(argv, cwd):
+            return "status" in argv and _aimed_at(blind, argv, cwd)
+
+        for flags in ((), ("--confirm",), ("--confirm", "--attended")):
+            with self.subTest(flags=flags):
+                out = self.run_sweep(5, flags=flags, fail=fail, watch=_git_children)
+                self.assertKept(conflict, out)
+                self.assertKept(blind, out)
+                self.assertReason(conflict, out, "dirty: the index holds an unmerged path")
+                self.assertReason(blind, out, "unreadable-subject: git status could not be read")
+                told = [line for line in out.splitlines() if "git fetch failed:" in line]
+                self.assertEqual(len(told), 1, "the failed fetch is told once for the repository: %r" % told)
+                self.assertIn("cannot lock ref", out, "git's own error is dropped")
 
     def test_k_keeps_a_tree_and_says_why_when_origin_cannot_be_reached(self):
         """Origin's path is gone, so the run's fetch and its ls-remote both fail. The tree is
@@ -13679,7 +13781,7 @@ class FastSweepOneMergedReadTests(unittest.TestCase):
         self.assertIsNone(refused, REFUSED % refused)
         self.assertEqual([c for c in calls if _git_command(c) == "cherry"], [])
         self.assertEqual({_norm_path(d["path"]): d["reason"] for d in results[0]["worktrees"]},
-                         {_norm_path(t): "unreadable-subject" for t in trees})
+                         {_norm_path(t): "unreadable-subject: the merged check could not be read" for t in trees})
         self.assertTrue(all(os.path.isdir(t) for t in trees))
 
     def test_a_primary_checkout_on_unmerged_work_gets_no_decision(self):
@@ -13715,7 +13817,7 @@ class FastSweepUnreadableTests(unittest.TestCase):
     def test_a_merged_read_that_fails_keeps_every_tree(self):
         root = _fast_repo("blind-batch")
         trees = [_add_tree(root, "a"), _add_tree(root, "b")]
-        refused, _results, calls = _run_main(
+        refused, results, calls = _run_main(
             root, ["--fast", "--confirm"], 30,
             fail=lambda argv, cwd: _git_command(argv) in PROOF_COMMANDS)
         self.assertIsNone(refused, REFUSED % refused)
@@ -13725,6 +13827,8 @@ class FastSweepUnreadableTests(unittest.TestCase):
             self.assertEqual(_removals_of(calls, path), [])
             self.assertTrue(os.path.isdir(path), "%s was removed" % os.path.basename(path))
             self.assertTrue(_listed(root, path))
+        self.assertEqual({w["reason"] for w in results[0]["worktrees"]},
+                         {"unreadable-subject: the merged check could not be read"})
 
 
 class FastSweepIdleKeepTests(unittest.TestCase):
