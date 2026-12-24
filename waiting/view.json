@@ -2303,6 +2303,54 @@
       "title": "When should the Stop check act on a queued item with no allowed reason?",
       "why": "It catches the idle coordinator at its second Stop with far fewer false alarms than b, and the roles lane leans the same way; say b if one idle turn is too many."
     },
+    "lane-title-recheck": {
+      "added": "2026-12-23T19:40:18-06:00",
+      "context": "Goal: the session list shows what each lane is doing now.\nProblem (goal): a lane keeps an old title code after its work moves on, so should every turn end make it check the code again?\nBased on (notes): the title lane reports 100 of 104 rename lines shown at the next step box were followed.\nDeparts from: main \u2014 adds one line asking a lane to check its code at each turn end.\nWaiting on: nothing stopped; the title lane builds it on a yes.",
+      "home": "step sessions-retitle-as-work-moves",
+      "id": "lane-title-recheck",
+      "kind": "decision",
+      "n": 1322,
+      "options": [
+        {
+          "gain": "A stale code gets fixed at the next turn end.",
+          "how": "Every turn end asks a lane with a title code to check it again.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "One extra line on turns with a code, and a sleeping lane stays stale."
+        },
+        {
+          "gain": "Nothing added.",
+          "how": "Codes change only when the lane lands work or asks a question, as now.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "Old codes stay until one of those events happens."
+        }
+      ],
+      "owner": "local_7a4d653e-f6ce-4be4-a8b3-a0b9d17544a1",
+      "port": false,
+      "rank": 112,
+      "rankWhy": "A small titling choice; nothing waits on it.",
+      "recommended": "a",
+      "repo": "swlshiv/claude-settings",
+      "short": "Recheck title codes",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should every turn end make a lane check its title code again?",
+      "why": "Lanes mostly follow a printed rename line."
+    },
     "ledger-unknown-rows-rerun": {
       "added": "2026-12-05T23:23:05-06:00",
       "context": "Goal: you can see which pull requests hold lost work, with the gaps named.\nProblem (rule): the ledger tool writes nothing when any read is unknown (merge/merge.py:8579 and :8681). The old item said 89 of 478 rows were unreadable; that population is gone: 88 pull requests are open now (85 draft), and 783 closed since Nov 18 (710 merged).\nBased on (notes): an audit agent's counts from gh pr list at 23:21 CST, not rechecked (the closed count may be capped at 1000). Whether a fresh run still yields unknown rows is unknown; nobody ran it.\nBased on (rule): a read that could not run is reported as unknown, never as clear or broken (CLAUDE.md rule verification-report-unknown-reads).\nDeparts from: main's ledger tool writes nothing when any read is unknown \u2014 option a writes the rows it has and marks the rest unknown.\nWaiting on: nothing is stopped; a builder reruns the ledger and, on a, changes the tool once you pick.\nYour saved answer, Dec 05 23:56 CST: none of these. Your note: \"is this generic or to claude-settings? i'd say using a haiku agent we can start slowly working backwards in sets of 100 prs for claude-settings to start tagging them (windows session would do it not us btw)\" (kept here when triage reopened this item at your word on item 1013; the saved record is in the waiting copy in git).\nGrouped with items 1018 and 1019: one rule for tagging pull requests in every repo.\nYour saved answer, Dec 06 14:28 CST: none of these. Your note: \"is 1019 back?\" Answer: no. Item 1019 is closed: you picked its option A (a pointer line on closed superseded PRs; ruling own-1019-a-pointer-on-superseded). Its other seven questions are now item 1026, and this item still waits for that one. The options here are unchanged.",
@@ -4159,7 +4207,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-24T00:09:57.903Z",
+    "lastSend": "2026-12-12T03:02:13.510Z",
     "page": {
       "checked": "Rebuilt on the outlook2 account 2026-12-20 13:4x CST from main 51626c4efeb (page code) and record branch 99ee9d49490 (data); closed cards the owner marked read are in git only",
       "identity": {

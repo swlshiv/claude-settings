@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-23T19:40:18-06:00",
+  "context": "Goal: the session list shows what each lane is doing now.\nProblem (goal): a lane keeps an old title code after its work moves on, so should every turn end make it check the code again?\nBased on (notes): the title lane reports 100 of 104 rename lines shown at the next step box were followed.\nDeparts from: main \u2014 adds one line asking a lane to check its code at each turn end.\nWaiting on: nothing stopped; the title lane builds it on a yes.",
+  "home": "step sessions-retitle-as-work-moves",
+  "id": "lane-title-recheck",
+  "kind": "decision",
+  "n": 1322,
+  "options": [
+    {
+      "gain": "A stale code gets fixed at the next turn end.",
+      "how": "Every turn end asks a lane with a title code to check it again.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "One extra line on turns with a code, and a sleeping lane stays stale."
+    },
+    {
+      "gain": "Nothing added.",
+      "how": "Codes change only when the lane lands work or asks a question, as now.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "Old codes stay until one of those events happens."
+    }
+  ],
+  "owner": "local_7a4d653e-f6ce-4be4-a8b3-a0b9d17544a1",
+  "port": false,
+  "rank": 112,
+  "rankWhy": "A small titling choice; nothing waits on it.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Recheck title codes",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should every turn end make a lane check its title code again?",
+  "why": "Lanes mostly follow a printed rename line."
+}
