@@ -1,0 +1,12 @@
+{
+ "id": "republish-writes-its-stamp",
+ "title": "A page republish writes its stamp with no hand step",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T14:41:36-06:00",
+ "why": "It happened: triage republished the page at 14:33 CST Dec 24 and did not write roadmap/data/meta/page-built.json, so lanes kept mailing that the page was behind.",
+ "note": "Check to build: a stop-time line when this session published the waiting page and the stamp on the record branch does not match page.html of main. The stamp is one per repo, so it cannot say which of two account pages is current; settle that in the same change.",
+ "source": "mails 522581f981e9 and a5743de56085"
+}
