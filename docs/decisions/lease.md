@@ -45,5 +45,36 @@ Owner rulings, 2026-11-24, 2026-12-05, 2026-12-11 and 2026-12-13 US Central. Sta
 - **(c) Pid and host check cost.** Unmeasured.
 - **(d) Local id off the Mac.** The `local:` line reads `CLAUDE_CODE_HOST_SESSION_ID`. It is measured on the Mac desktop app only (the roster plan, 14:44 CST Dec 11, 2026). Cloud, Windows and terminal are unmeasured.
 
+## A pull request has one owner
+
+Owner, 00:29 CST Dec 24, 2026, to the proposal "make handovers use the claim, and have the merge tool refuse to mark ready or merge when a different session holds it": "i think that makes a lot of sense rather than trusting prose have a plan and refute occur but then yes pass that on to the cloud session". The picks below are the session's, not the owner's words.
+
+The claim is `lease/pr-<N>`, one for each pull request by its number, so a branch with a slash has one too. It is no step lease, so it makes no session a lane. `merge --ready` and `merge --confirm` read it, on a computer and in the cloud, before any lock or write (`merge/merge_role.py` `pr_owner_refusal`). No standing hat and no relayed yes is exempt.
+
+| Lease state | Result |
+|---|---|
+| Absent, given back, or an act lease whose pids are dead | Passes |
+| Held by this session: its holder id or its `local_` id in `holder:`, or its `local_` id in `local:` | Passes |
+| Held live by another session, or the caller has no id | Refuses. The refusal names an id that a message can name, or says there is none |
+| Unreadable | Refuses as UNKNOWN. Run it again |
+
+A pull request the queue already merged is not judged. The owner lifts a dead holder's lease.
+
+**To pass a pull request.** The giver does this in order, and the merge tool refuses it from the take on:
+
+1. Push the last commit.
+2. If it holds `pr-<N>`, give it back: `~/.claude/bin/lease give back pr-<N>`. A live lease of the giver's own makes the next take read `held`.
+3. Take it in the taker's name: `~/.claude/bin/lease take pr-<N> --holder <the taker's id>`, a `session_` or `local_` id.
+4. Send the mail.
+
+A taker recorded by its `local_` id in `holder:` gives back with `--holder <that id>`: with no `--holder`, the give back compares its bare uuid and reads `not-holder`.
+
+**The lease ends at the merge.** The after-merge steps give it back when the merging session holds it (`give_back_pr_lease`). A give back that fails prints one line and stops nothing. Under a merge queue an enqueue keeps the lease, and the `--confirm` rerun after the queue's merge gives it back. A rerun on an already merged integration pull request runs no after-merge step, so it gives nothing back.
+
+**Cost.** Each `--ready` or `--confirm` starts one `ls-remote` while no lease exists, and three git processes when one does. A give back starts six more. A rerun after the queue's merge reads the lease once, then. No file, timer or process is added.
+
+**Left out.** No push to the branch is checked (note `pr-lease-no-push-check`), and no draft takes the lease by itself (note `pr-lease-no-draft-claim`). A lease taken after the check is not seen.
+
+
 Kind: process
 Home: hooks/lease.py

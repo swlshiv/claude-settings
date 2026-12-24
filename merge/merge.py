@@ -283,7 +283,8 @@
                           runs only when a role is read for the session (read_merge_role). A lane's confirm needs --head and a ready pull request (lane_own_pr_refusal).
                           In claude-settings it may be any session's; on a pull request whose head is not that step's lane branch it also needs what standing_refusal asks.
                           In another listed repo of the owner's it must be the lane's own, its head branch the one the checkout is on, in that repo. A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch.
-                          A local session has no merge role and reads no lease: it is unjudged.
+                          A local session has no merge role and reads no hat lease: its role is unjudged.
+                          In every session, `--ready` and `--confirm` also refuse while another session holds lease/pr-<pr>, and a landed merge gives back this session's (pr_owner_refusal, decision lease).
 
 Git half: the merge lock, the temporary worktree, the claim, the push, the revert, resume, the
 local base branch, afterMerge and the branch delete. GitHub half (`Host`): required checks, the wait,
@@ -2234,7 +2235,7 @@ def merge_reason(root, n, base, head, fetched, tree_out=None):
 _lease_reads = None  # one run's cache of lease reads, keyed by the checkout's real path; main() sets it for the length of a run, and a call outside a run reads afresh
 
 def hat_lease_record(repo_dir=None):
-    """The merge record that the hat leases a cloud session holds give it, the one lease reader (ruling 992a): {"role": "standing"} when the lease of a hat in
+    """The merge record that the hat leases a cloud session holds give it, the one reader of a hat lease for a role (ruling 992a): {"role": "standing"} when the lease of a hat in
     lease.STANDING_HATS, on the origin of the checkout at `repo_dir` (-C; None: the process directory's), is live and held by this session. A local session has no
     merge role and is None with no read. The holder is hooks/lease.py holder_id (session_<x> for a cloud id cse_<x>, else CLAUDE_CODE_SESSION_ID; decision lease).
     A failed read, no id and no checkout are None, which means no lease proof.
@@ -2712,6 +2713,10 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 why = lane_own_pr_refusal(info, h, marking_ready=a.ready, repo_dir=a.repo_dir)
                 if why:
                     raise Stop(why + " " + ROLE_CITE)
+            if (a.confirm or a.ready) and not merged_by_queue:  # one owner per pull request, on a computer and in the cloud alike
+                why = pr_owner_refusal(root, a.pr)
+                if why:
+                    raise Stop(why)
         if a.confirm and a.head and not merged_by_queue and not relayed_head_holds(root, info["branch"], a.head, info["head"], info["base"], lambda: heals_stale_page(root, info["base"], a.config)):  # a relayed yes binds to the head at relay time (decision auto-mode-owner-acts): refused before the lock, a claim or any write
             raise Stop(HEAD_MOVED.format(n=a.pr))
         if not (a.reviewed and host):  # a test host brings its own checks, so --reviewed reads no config for it
@@ -2997,6 +3002,9 @@ write_merge_role = _ro.write_merge_role
 standing_draft_refusal = _ro.standing_draft_refusal
 draft_records_refusal = _ro.draft_records_refusal
 standing_refusal = _ro.standing_refusal
+pr_lease = _ro.pr_lease
+pr_owner_refusal = _ro.pr_owner_refusal
+give_back_pr_lease = _ro.give_back_pr_lease
 _ag = load_family("merge_args.py")  # the argument family: the command line's parser and the types of its arguments; each name stays readable as merge.<name>
 RELEASE_LINT_VERDICTS = _ag.RELEASE_LINT_VERDICTS
 iso_time = _ag.iso_time
