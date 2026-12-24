@@ -119,6 +119,62 @@ SUITE_FOR_TARGET = {
 # module that holds the primitive sweep.py calls and never re-implements (see the module docstring
 # above).
 MUTATIONS = [
+    # ---- agent end and the archive push: why nothing went, one push URL, a stopped read ----
+    ('agent end: a dirty own tree gives no reason',
+     "sweep",
+     'return {"notArchived": "unpushed: the tree has uncommitted changes"}\n',
+     'return {}\n',
+     'test_agent_end_dirty_unpushed_tree_says_why_and_pushes_nothing'),
+    ('agent end: a dirty own tree is pushed',
+     "sweep",
+     '    if status:\n        return {"notArchived"',
+     '    if False:\n        return {"notArchived"',
+     'test_agent_end_dirty_unpushed_tree_says_why_and_pushes_nothing'),
+    ('agent end: a failed status read gives no reason',
+     "sweep",
+     'return {"notArchived": "unpushed: git status could not be read"}\n',
+     'return {}\n',
+     'test_agent_end_unreadable_read_says_why_and_pushes_nothing'),
+    ('agent end: a failed live-session read gives no reason',
+     "sweep",
+     'return {"notArchived": "unpushed: the live sessions could not be read"}\n',
+     'return {}\n',
+     'test_agent_end_unreadable_read_says_why_and_pushes_nothing'),
+    ('agent end: a failed merged read gives no reason',
+     "sweep",
+     'return {"notArchived": "unpushed: whether HEAD is merged could not be read"}\n',
+     'return {}\n',
+     'test_agent_end_unreadable_read_says_why_and_pushes_nothing'),
+    ('split push URL: the archive push goes anyway (agent end)',
+     "sweep",
+     '    if pushed_to.stdout.splitlines() != fetched.stdout.splitlines():\n',
+     '    if False:\n',
+     'test_agent_end_split_push_url_pushes_nothing_to_either'),
+    ('split push URL: the archive push goes anyway (unpushed sweep)',
+     "sweep",
+     '    if pushed_to.stdout.splitlines() != fetched.stdout.splitlines():\n',
+     '    if False:\n',
+     'test_split_push_url_keeps_the_unpushed_tree'),
+    ('split push URL: the archive push goes anyway (dirty archive)',
+     "sweep",
+     '    if pushed_to.stdout.splitlines() != fetched.stdout.splitlines():\n',
+     '    if False:\n',
+     'test_split_push_url_keeps_the_dirty_tree'),
+    ('split push URL: only remote.origin.pushurl is checked',
+     "sweep",
+     '    if pushed_to.stdout.splitlines() != fetched.stdout.splitlines():\n',
+     '    if (git_reads._git(path, "config", "remote.origin.pushurl").stdout.strip()\n            or fetched.stdout.strip()) != fetched.stdout.strip():\n',
+     'test_agent_end_split_push_url_pushes_nothing_to_either'),
+    ('split push URL: only remote.origin.pushurl is checked (unpushed sweep)',
+     "sweep",
+     '    if pushed_to.stdout.splitlines() != fetched.stdout.splitlines():\n',
+     '    if (git_reads._git(path, "config", "remote.origin.pushurl").stdout.strip()\n            or fetched.stdout.strip()) != fetched.stdout.strip():\n',
+     'test_split_push_url_keeps_the_unpushed_tree'),
+    ('remote ref: a read stopped on a hang is an answer',
+     "sweep",
+     '    if code != 0 or stopped:\n        return None\n    for line in listed',
+     '    if code != 0:\n        return None\n    for line in listed',
+     'test_remote_ref_of_a_read_stopped_on_a_hang_is_unknown'),
     # ---- the seven refusals (plan, "the refusals") ----
     ("refusal: the protected prefix never keeps a branch",
      "sweep",
@@ -292,6 +348,7 @@ MUTATIONS = [
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
+     '    to_archive = False\n'
      '    pushed = True if fast else fully_pushed(path)\n'
      '    if pushed is None:\n'
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}',
@@ -324,6 +381,7 @@ MUTATIONS = [
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
+     '    to_archive = False\n'
      '    pushed = True if fast else fully_pushed(path)\n'
      '    if False:\n'
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}',
@@ -1671,6 +1729,22 @@ MUTATIONS = [
      "        elif name in parts:\n            return True",
      "        elif name in entry:\n            return True",
      "test_a_node_modules_lookalike_in_a_folder_keeps_its_tree"),
+    # ---- archiving unpushed commits (when-a-worktree-may-be-removed, "Unpushed commits")
+    ("unpushed archive: a host-locked own tree is not pushed at agent end",
+     "sweep",
+     '    if locked is not None and not AGENT_LOCK_RE.match(locked):\n',
+     '    if locked is not None:\n',
+     "test_own_tree_locked_by_its_host_pid_is_kept"),
+    ("unpushed archive: a binary file in a merge commit is not a keep",
+     "sweep",
+     '            return "keep", "a binary file in a merge commit was not scanned"\n',
+     '            continue\n',
+     "test_secret_in_an_added_line_keeps_the_tree"),
+    ("unpushed archive: the push overwrites an archive ref that is someone else's",
+     "sweep",
+     '"--force-with-lease=%s:" % ref',
+     '"--force"',
+     "test_agent_end_never_moves_an_unrelated_archive_ref"),
 ]
 
 

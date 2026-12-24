@@ -1,0 +1,1 @@
+- stale-landed-dirs-cites: Two stale mentions after #4847. Decision builders-cannot-edit-tests, line 88, cites `Get-LandFiles` in install.ps1, but no such function is on main. A comment at lint/test_check_landed_dirs.py, line 146, says install.ps1 lands subfolder files, but install.ps1 has no subfolder landing on main. Source: #4847 body, known limits. Seen: 2026-12-24 x1
