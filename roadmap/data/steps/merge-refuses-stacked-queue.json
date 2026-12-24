@@ -1,0 +1,12 @@
+{
+  "id": "merge-refuses-stacked-queue",
+  "title": "Refuse to queue a pull request that carries another queued one",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T04:25:18-06:00",
+  "why": "The queue drops it with no reason after a long wait.",
+  "note": "Seen three times Dec 24 with green checks and a clean merge: 5640 (carries 5637) at 03:19 and 04:09 CST, 5636 (carries 5635) at 04:22; each waited 45 minutes or more. The cause is inferred; GitHub states none. Wanted: merge N --confirm refuses before it enqueues when N's head holds the head of another queued pull request, and names it.",
+  "source": "Mail e34100b76a7a from the off-artifacts lane, 04:24 CST Dec 24."
+}
