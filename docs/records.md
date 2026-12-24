@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 6a848ebeff63adb10b78e2a976fb097318f4bba1
+Built from commit 25016106e12a8ea9223515fc5f4dcda71d31dff3
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -775,6 +775,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ps-assign-in-braces` | A PowerShell assignment inside braces is not read, so a write to a frozen path `T` through that variable is allowed. | [`docs/debts/ps-assign-in-braces.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-assign-in-braces.md) |
 | `ps-read-with-bash-quotes` | In PowerShell text the resolver pairs double quotes by bash rules: a `\` before `"` or a newline escapes it. | [`docs/debts/ps-read-with-bash-quotes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-read-with-bash-quotes.md) |
 | `ps-typed-var-assign` | `[string]$D = 'T'; Set-Content $D x`, `[string]$D='T'` and `[System.IO.FileInfo]$D = 'T'` set `$D` in PowerShell, but the resolver reads only a bare `$D` word, so the write to the frozen path `T` is allowed. | [`docs/debts/ps-typed-var-assign.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-typed-var-assign.md) |
+| `push-from-archived-clone` | A session worked and pushed from a clone whose origin repo was archived (`swlshiv/q_max`, 2026-12-23). | [`docs/debts/push-from-archived-clone.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/push-from-archived-clone.md) |
 | `push-guard-skips-case-trailer` | A commit that adds test lines with `Red-run: none` and no `Case:` line passes the guard at commit and push, then fails the `Red-run trailer` step of CI. | [`docs/debts/push-guard-skips-case-trailer.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/push-guard-skips-case-trailer.md) |
 | `push-report-before-checks` | A session can report a push as done before its checks finish. | [`docs/debts/push-report-before-checks.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/push-report-before-checks.md) |
 | `push-skip-test-gaps` | Three gaps remain in the push-skip tests, found in pull request 3282 round 1: the `full_run` key in `read_heads` is a stale name for "the run passed"; the test `test_a_full_run_whose_only_skipped_steps_are_mutation_report_steps_skips` no longer proves an exemption, since no skipped step stops the skip; and the batch case beside a narrowed lane case cannot tell the batch path from the lane path. | [`docs/debts/push-skip-test-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/push-skip-test-gaps.md) |
