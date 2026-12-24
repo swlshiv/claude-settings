@@ -1,0 +1,11 @@
+{
+ "id": "own-small-fix-after-round-2-new-pr",
+ "at": "2026-12-24T16:33:00-06:00",
+ "title": "A failed small-fix check after a passed round 2 moves to a new pull request",
+ "ruling": "Owner, 16:33 CST Dec 24, typed in the CI wake lane's chat (relayed by git mail 28875e92818d), card 1334 option b: the merge tool stays, and the records say such a change moves to a new pull request.",
+ "quote": "no",
+ "source": "mail 28875e92818d from the CI wake lane, a relay",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "review-after-round-3-form"
+}
