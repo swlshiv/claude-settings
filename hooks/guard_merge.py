@@ -3969,7 +3969,7 @@ ARCHIVE_LEASE_READ_REASON = (
 
 def _lease_checkout(cwd):
     """(root, repo): the checkout `cwd` and the lower-case `owner/name` of its origin (git_reads.github_repo), the repo whose
-    step leases the checkout's origin holds. (None, None), so the tags decide, when `cwd` is no directory, no checkout (the
+    step leases the checkout's origin holds. (None, None), so no lease decides, when `cwd` is no directory, no checkout (the
     .git files above it answer none, git_reads._common_dir_from_files), or its origin names no GitHub repo (no origin remote,
     or one whose URL gives no owner/name). Raises lease.Unknown when `cwd` is a checkout and git gave no answer about its
     origin: a read that cannot finish is never read as "no origin". Cost: one file read, and at most two git starts (local)."""
