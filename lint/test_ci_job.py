@@ -5925,8 +5925,8 @@ class ScopeLint(Job):
     NODE_SUITE = ("lint/test_scanner_traps.mjs",  # a node suite with no *_UNDER_TEST default, so only a change to its own file reaches it
                   "import { writeFileSync } from 'node:fs';\nwriteFileSync('ran-scanner-traps.txt', '');\n")
     INSTALL_STEP = checks_step("install.sh checkout-detection suite (shard 1 of ", job="checks-install-checkout", prefix=True)  # gated on code
-    STALE_STEP = checks_step("Waiting page staleness fixture suite", job="checks-rest")  # gated on code and records_only_skip
-    PARK_STEP = checks_step("Waiting page park relay prose suite", job="checks-rest")  # gated on code, doc_skills or doc_other
+    STALE_STEP = checks_step("Waiting page staleness fixture suite", job="checks-rest-3")  # gated on code and records_only_skip
+    PARK_STEP = checks_step("Waiting page park relay prose suite", job="checks-rest-3")  # gated on code, doc_skills or doc_other
     NODE_STEP = step("Scanner trap suite", "node lint/test_scanner_traps.mjs",  # the real run line; the gate is this fixture's
                      **{"if": "${{ needs.scope.outputs.code == 'true' }}"})
     PICKED_SUITE = ("skills/waiting-page/test_picked.py",  # opens hooks/bridge.py by a path constant, so the selector picks it for that change
