@@ -205,6 +205,50 @@ wp_publish("a behind file uploaded as an asset is allowed", "allow", WP_BEHIND, 
 wp_publish("a file that cannot be read fails open", "allow", os.path.join(WP_DIR, "missing.html"))
 wp_publish("a behind page is allowed when main cannot be read", "allow", WP_BEHIND, guard=WP_GUARD_NOMAIN)
 
+# A cloud session publishes the page with the claude-artifacts tools, which name it by `slug` (the id or the link).
+# publish_files takes `files`, each a local `path` and the name `as` it is published under; index.html is the page.
+# publish_version takes the page as `file_path` or as inline `content`. A call with no slug makes a new artifact.
+WP_SLUG = PQ_URL.rsplit("/", 1)[1]
+WP_PUBLISH_FILES = "mcp__claude-artifacts__publish_files"
+WP_PUBLISH_VERSION = "mcp__claude-artifacts__publish_version"
+
+
+def wp_files(*pairs):
+    """The `files` input of publish_files: (local path, published name) pairs."""
+    return [{"path": path, "as": name} for path, name in pairs]
+
+
+def wp_cloud(name, expected, tool=WP_PUBLISH_FILES, **tool_input):
+    add("page-stale: " + name, expected, "page-stale" if expected == "deny" else None, tool=tool, cwd=PQ_REPO,
+        guard=WP_GUARD, **tool_input)
+
+
+wp_cloud("publish_files of a behind index.html to the waiting page is refused", "deny", slug=WP_SLUG,
+         files=wp_files((WP_BEHIND, "index.html")))
+wp_cloud("publish_files that names the waiting page by its link is refused", "deny", slug=PQ_URL,
+         files=wp_files((WP_BEHIND, "index.html")))
+wp_cloud("publish_files with a behind index.html after another file is refused", "deny", slug=WP_SLUG,
+         files=wp_files((WP_WRITER, "old-copy.html"), (WP_BEHIND, "index.html")))
+wp_cloud("publish_files of main's page with empty blocks to the waiting page is refused", "deny", slug=WP_SLUG,
+         files=wp_files((WP_CURRENT, "index.html")))
+wp_cloud("publish_version of a behind file to the waiting page is refused", "deny", tool=WP_PUBLISH_VERSION,
+         slug=WP_SLUG, file_path=WP_BEHIND)
+wp_cloud("publish_version of behind inline content to the waiting page is refused", "deny", tool=WP_PUBLISH_VERSION,
+         slug=WP_SLUG, content=wp_template().replace("</style>", "</style>\n<div>x</div>", 1))
+wp_cloud("publish_files of the page a writer's --write builds is allowed", "allow", slug=WP_SLUG,
+         files=wp_files((WP_WRITER, "index.html")))
+wp_cloud("publish_version of the inline content a writer's --write builds is allowed", "allow",
+         tool=WP_PUBLISH_VERSION, slug=WP_SLUG, content=wp_writer(wp_template()))
+wp_cloud("publish_files of another file of the waiting page, its index.html not published, is allowed", "allow",
+         slug=WP_SLUG, files=wp_files((WP_BEHIND, "old-copy.html")))
+wp_cloud("publish_files of a behind page to another artifact is allowed", "allow", slug="wpother",
+         files=wp_files((WP_BEHIND, "index.html")))
+wp_cloud("publish_version of a behind page to another artifact is allowed", "allow", tool=WP_PUBLISH_VERSION,
+         slug="wpother", file_path=WP_BEHIND)
+wp_cloud("publish_files of a behind page as a new artifact, with no slug, is allowed", "allow",
+         files=wp_files((WP_BEHIND, "index.html")))
+
+
 # The same checkout, with question_form.py that will not import: the page check must refuse as guard-crash, not
 # allow (decision install-hooks-whole). The control above, with the intact copy, refuses the behind page.
 WP_BROKEN = os.path.join(ROOT, "wp-broken")
@@ -224,27 +268,29 @@ add("page-stale: a behind page is refused as guard-crash when question_form.py w
     crash=True, file_path=WP_BEHIND, url=PQ_URL)
 
 
-def wp_publish_run(file_path, cwd=WP_CHECK, url=PQ_URL):
-    """One Artifact publish of `file_path` to `url`, judged by the copy of the guard in the controlled checkout.
+def wp_publish_run(file_path, cwd=WP_CHECK, url=PQ_URL, tool="Artifact", tool_input=None):
+    """One publish, judged by the copy of the guard in the controlled checkout: an Artifact publish of `file_path`
+    to `url`, or `tool` with `tool_input`.
     Returns the printed stdout, empty when the guard allowed the call."""
     env = dict(os.environ, CLAUDE_CONFIG_DIR=CFG, CLAUDE_GUARD_ROOT_PID=str(os.getpid()))
     env.pop("CLAUDE_CODE_REMOTE", None)
     env.pop("CLAUDE_CODE_SESSION_ID", None)
     env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
     run = subprocess.run([sys.executable, WP_GUARD],
-                         input=json.dumps({"tool_name": "Artifact", "cwd": cwd,
-                                           "tool_input": {"url": url, "file_path": file_path}}),
+                         input=json.dumps({"tool_name": tool, "cwd": cwd,
+                                           "tool_input": tool_input or {"url": url, "file_path": file_path}}),
                          capture_output=True, text=True, env=env, timeout=120)
     return run.stdout.strip()
 
 
-def wp_stamp_case():
-    """An allowed publish of a page with live data writes main's blob sha to <git common dir>/waiting-page-built."""
+def wp_stamp_case(**call):
+    """An allowed publish of a page with live data writes main's blob sha to <git common dir>/waiting-page-built.
+    `call` is wp_publish_run's `tool` and `tool_input`, for a publish by another tool than Artifact."""
     materialize(WP_GUARD)  # builds the one copy this check runs, not every lazy fixture
     stamp = os.path.join(WP_CHECK, ".git", WP_STAMP)
     if os.path.exists(stamp):
         os.remove(stamp)
-    out = wp_publish_run(WP_WRITER)
+    out = wp_publish_run(WP_WRITER, **call)
     if out:
         return False, "the publish of a page with live data was refused: %r" % out[:100]
     if not os.path.isfile(stamp):
@@ -259,6 +305,17 @@ def wp_stamp_case():
 
 FIXTURELESS_CHECKS.add(wp_stamp_case)  # builds only the copy it runs, so a family run does not build every fixture
 LOG_CHECKS_EXTRA.append(("page-stale: an allowed publish of a page with live data writes the stamp", wp_stamp_case))
+
+
+def wp_cloud_stamp_case():
+    """The same stamp after a publish_files of the page: the session-start line reads it in a cloud session too."""
+    return wp_stamp_case(tool=WP_PUBLISH_FILES,
+                         tool_input={"slug": WP_SLUG, "files": wp_files((WP_WRITER, "index.html"))})
+
+
+FIXTURELESS_CHECKS.add(wp_cloud_stamp_case)
+LOG_CHECKS_EXTRA.append(("page-stale: an allowed publish_files of a page with live data writes the stamp",
+                         wp_cloud_stamp_case))
 
 
 def page_empty_reason_names_the_page_case():
