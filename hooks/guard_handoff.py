@@ -198,7 +198,8 @@ COMPACTION_AUDIT_TRANSCRIPT = " This session's transcript path, which the brief 
 
 def audit_helper_hit(tool: str, tool_input, handoff: str) -> bool:
     """True when the call is the audit helper command the compaction-audit remedy prints: that exact text, or the same
-    words in other quotes or through a symlink to the helper (reread_check.audit_helper_allows). Nothing chained,
+    words in other quotes, through a symlink, or naming another installed copy of the helper
+    (reread_check.audit_helper_allows). Nothing chained,
     piped, substituted or added."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     return tool == "Bash" and isinstance(command, str) and reread_check.audit_helper_allows(command, handoff)

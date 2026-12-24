@@ -1,1 +1,1 @@
-- gh-write-cloud-function-case: gh-write-cloud: a gh write inside a shell function or a `case` branch on one line, such as `f() { gh pr merge 5; }; f`, passes in a cloud session. Read from the code, main did this before PR 5464 too. Seen: 2026-12-23 x1
+- gh-write-cloud-function-case: gh-write-cloud: a `gh api` create inside a shell function or a `case` branch on one line, such as `f() { gh api repos/o/r/pulls -f title=t; }; f`, passes in a cloud session. Seen: 2026-12-23 x1

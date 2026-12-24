@@ -58,6 +58,9 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out for the fixture co
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 import merge_tool_copy  # noqa: E402  the merge tool's source files: merge.py and each merge/merge_*.py (testing/merge_tool_copy.py)
 import merge  # noqa: E402  merge.CI_JOB is the one home of a ci-job run; these cases point it at a fake
+sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: the fetch retry's home (hooks/git_reads.py)
+import git_reads  # noqa: E402  the one home of the fetch retry on a lost ref lock
+import lock_fetch  # noqa: E402  scripted answers for a fetch child (testing/lock_fetch.py)
 from batch_history import (RecordedHost, block_pr, checks_run, folding_history, head_of, integration_pr, lane_pr, member, measures,  # noqa: E402
                            served_history, verdict_of)  # the one home of the batch-verdict fakes (testing/batch_history.py)
 
@@ -895,6 +898,22 @@ class LintMinutes(unittest.TestCase):
         lint = value(blocks["Q"], "lint minutes") or ""
         self.assertTrue(lint.startswith("unknown"),
                         "a lint that cannot finish is unmeasured: its minutes must print unknown, not an elapsed time: %r" % lint)
+
+
+class FetchLockLoss(unittest.TestCase):
+    """combine_train.git's fetch loses a ref lock to another session's fetch: one retry, and no other."""
+
+    def test_a_fetch_retries_one_lost_ref_lock_and_no_other_failure(self):
+        import combine_train  # imported here, as run_tool does
+        for name, replies, code, tries in (("lock then pass", ("lock", "ok"), 0, 2), ("two lost locks", ("lock", "lock"), 1, 2),
+                                           ("another failure", ("other",), 128, 1)):
+            with self.subTest(name):
+                fetches, stub = lock_fetch.scripted(replies, combine_train._nowindow.run)
+                with unittest.mock.patch.object(combine_train._nowindow, "run", stub), \
+                        unittest.mock.patch.object(git_reads, "FETCH_LOCK_PAUSE", 0):
+                    answer = combine_train.git(HERE, "fetch", "-q", "origin")
+                self.assertEqual((answer[0], len(fetches)), (code, tries), "%s: (exit code, fetches)" % name)
+                self.assertEqual(answer[2], lock_fetch.ANSWERS[replies[-1]][1].strip(), "%s: not git's last error text" % name)
 
 
 class MissingGit(unittest.TestCase):

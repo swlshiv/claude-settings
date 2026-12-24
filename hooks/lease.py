@@ -9,7 +9,7 @@ Usage:
   lease run NAME [--holder ID] [--roster TEXT] [--repo-dir D] [--remote R] -- CMD...   (an act's lease: held while CMD runs)
 
 A lease is the ref refs/heads/lease/NAME on the remote. Its record is a commit with an empty tree whose message lines are
-`lease NAME`, `holder:`, `repo:`, `taken:`, `roster:` and `topic:`, and a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID, `local_<uuid>`; the roster prints it as the id a send names; `holder:` stays the bare uuid). A standing lease has no expiry: it ends when the holder gives it back or
+`lease NAME`, `holder:`, `repo:`, `taken:`, `roster:` and `topic:`, and a `local:` line when the holder is the caller's own id and the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID, `local_<uuid>`; the roster prints it as the id a send names; `holder:` stays the bare uuid). A standing lease has no expiry: it ends when the holder gives it back or
 the owner lifts it. An act's lease (`run`, or `take` with a pid) also names `pid:`, `host:` and, once `run` has started its command, `child:`: it ends when its act ends, and reads free once
 both pids are dead on this host. A run killed outright keeps the lease while its command lives. A pid on another host reads UNKNOWN, never free. A released record carries the line `expires: 0`. A give back and a lift push such a record and never
 delete the ref: the cloud git proxy refuses a ref delete and every push outside refs/heads. A ref the owner deleted by hand
@@ -428,7 +428,10 @@ def _taken_message(repo, remote, name, holder, roster, pid=None, child=None, top
     if topic:
         lines.append("topic: " + _line(topic))
     host_id = host_local_id()
-    if host_id:  # the holder line stays the bare uuid; this line is the id a send names
+    own = (holder_id(os.environ), os.environ.get(LOCAL_ENV), host_id and host_id.removeprefix("local_"))
+    # The holder line stays the bare uuid; this line is the id a send names. A take in another session's name gets none,
+    # or the caller would still match the lease it handed over.
+    if host_id and holder.removeprefix("local_") in own:
         lines.append("local: " + host_id)
     if pid is not None:  # an act's lease: it ends with the process that named it
         lines += ["pid: %d" % pid, "host: " + _host()]

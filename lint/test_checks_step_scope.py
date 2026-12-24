@@ -241,10 +241,12 @@ MUST_STAY_UNSCOPED = [
     'Hook stub fixture suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Record slug fixture suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Red-run trailer fixture suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
+    'Branch sweep fixture suite',  # not audited for .md reads, so it stays unscoped (fail safe)
     'Shared names suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Guard probe helper fixture suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Job runner fixture suite (bin/ci-job)',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
-    'Deny checks never raise suite',  # opens hooks/precompact_handoff_prompt.md at run time (audit hook, run-time open)
+    'Deny checks never raise suite (shard 1 of 2)',  # opens hooks/precompact_handoff_prompt.md at run time (audit hook, run-time open)
+    'Deny checks never raise suite (shard 2 of 2)',  # opens hooks/precompact_handoff_prompt.md at run time (audit hook, run-time open)
     'Mutation JS engine fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Mutation replay fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
     'Mutation CI report fixture suite',  # not audited: a multi-line, node or bash run that the in-process audit hook could not watch (fail safe)
@@ -457,7 +459,8 @@ MAIN_STEPS = [
     'Proc env read suite',
     'Simulator boot-record fixture suite',
     'Guard wrappers fixture suite',
-    'Deny checks never raise suite',
+    'Deny checks never raise suite (shard 1 of 2)',
+    'Deny checks never raise suite (shard 2 of 2)',
     'Session start notice suite',
     'Start check suite',
     'Quiet child report suite',
@@ -548,6 +551,7 @@ MAIN_STEPS = [
     'Cost line pin fixture suite',
     'Prompt rule-id fixture suite',
     'Red-run trailer fixture suite',
+    'Branch sweep fixture suite',
     'Plan refuter fixture suite',
     'Copy finder fixture suite',
     'Time-pinned finder fixture suite',

@@ -210,16 +210,20 @@ class QueueConfirmPhases(tm.Env):
         self.leave_no_pending_record()
         head = self.head()
         counter = merge.Host(repo="o/r", pause=lambda s: None)
-        # the real Host's calls of each method: required_names and queue_rule read the base's rules, queue_entries is one GraphQL read, enqueue reads
+        # the real Host's calls of each method: required_names reads the base's rules fresh and keeps the list, queue_rule reads it only when none is
+        # kept (Host.rules_read), queue_entries is one GraphQL read, enqueue reads
         # pulls/{n} for the node id and then sends one GraphQL mutation (Host.queue_write)
         routes = {"required_names": [["repos/o/r/rules/branches/main"]], "queue_rule": [["repos/o/r/rules/branches/main"]],
                   "queue_entries": [["graphql"]], "enqueue": [["repos/o/r/pulls/7"], ["graphql"]]}
+        rules_kept = []
         for name, calls in routes.items():
             real = getattr(self.host, name)
 
-            def counted(*a, _real=real, _calls=calls, **k):
-                for route in _calls:
+            def counted(*a, _name=name, _real=real, _calls=calls, **k):
+                for route in [] if _name == "queue_rule" and rules_kept else _calls:
                     counter.count_call(["api", *route], 1)
+                if _name in ("required_names", "queue_rule"):
+                    rules_kept.append(True)
                 return _real(*a, **k)
             setattr(self.host, name, counted)
         rc, out = self.run_merge_once("7", "--confirm", "--head", head)
@@ -240,9 +244,9 @@ class QueueConfirmPhases(tm.Env):
     def test_the_rules_reads_before_the_main_run_check_are_filed_under_main_run(self):
         rc, out, by, none = self.run_queue_confirm()
         self.assertEqual(rc, 0, out)  # scope first: the run reached the enqueue
-        self.assertEqual(by.get("main-run"), 2,
-                         "the required-names read and the queue-rule read are not both counted under main-run: %r, none %d" % (by, none))
-        self.assertEqual(none, 1, "the early queue_rule read (confirm's `queued = ...`, before any phase) is the one owner call outside a phase; the count is not 1: %r, none %d" % (by, none))
+        self.assertEqual(by.get("main-run"), 1,
+                         "the required-names read is not the one rules read counted under main-run: %r, none %d" % (by, none))
+        self.assertEqual(none, 1, "the first queue_rule read, before any phase, is the one owner call outside a phase (later calls use the kept list); the count is not 1: %r, none %d" % (by, none))
 
     def test_a_queue_run_prints_the_same_phase_lines_in_the_same_order(self):
         rc, out, _by, _none = self.run_queue_confirm()
