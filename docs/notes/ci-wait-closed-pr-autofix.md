@@ -1,0 +1,1 @@
+- ci-wait-closed-pr-autofix: the Stop rule of decision `ci-wait-reads-run-status` asked session 112b0b10 for Auto-fix on PR 4824, which closed on 2026-12-17. The app refuses, because the pull request is not bound. Seen: 2026-12-23 x1

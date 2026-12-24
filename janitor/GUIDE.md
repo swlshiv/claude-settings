@@ -89,7 +89,7 @@ or a folder inside it. The three mode flags exclude each other.
 
     sweep.py --root PATH --tier1               stale registrations and husks
     sweep.py --root PATH --branches --confirm  branches only
-    sweep.py --root PATH --fast --confirm      worktrees already in main only
+    sweep.py --root PATH --fast --confirm      merged or pushed idle trees only
 
 `--tier1` acts for real and needs no `--confirm`. It prunes stale worktree
 registrations and deletes husks. It removes no worktree, reaps no branch, and
@@ -100,12 +100,14 @@ stops no process. It runs no process tier.
 branch that a worktree checks out stays held. When git gives no worktree
 list, it refuses the repository.
 
-`--fast` removes only a worktree whose HEAD is already in the default branch. It
-needs a remote-tracking default branch, such as `origin/main`, and refuses the
-repository without one. It makes no fetch, no remote read and no branch work, and it
-prunes no registration. It keeps the clean, lock, live-session, 1 hour idle and
-process keeps, and a tree it cannot prove merged stays. It previews without
-`--confirm`.
+`--fast` removes a worktree whose HEAD is already in the default branch. It also
+removes an unlocked, clean agent tree (`agent-*` or `wf_`) that is idle 4 hours
+and whose HEAD is on a remote. It reads the remote once per repository, and only
+when such a tree could go. When that read fails, the tree stays. It needs a
+remote-tracking default branch, such as `origin/main`, and refuses the repository
+without one. It makes no fetch and no branch work, pushes nothing and prunes no
+registration. It keeps the clean, lock, live-session and process keeps, and the
+1 hour idle keep for a merged tree. It previews without `--confirm`.
 
 ## What it refuses
 
