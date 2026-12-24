@@ -398,6 +398,7 @@ class CloudQueueHost(unittest.TestCase):
         self.event_on_join, self.event_on_undo = True, False  # event_on_join: a join adds its event; event_on_undo: the DELETE adds a removal
         self.heads = {}  # number -> head of an entry that has an event and no branch
         self.closed = ()  # the numbers whose pull request reads closed
+        self.leaves = False  # True: the queue branch of the pull request is gone once the PUT is sent
         self.merges = False  # True: the queue has merged the pull request by the read-back
         self.fail_after_put, self.build_window = False, tm.QUEUE_RULE["parameters"]["max_entries_to_build"]
         self.disarms = True  # False: the DELETE answers success and auto-merge stays armed
@@ -412,6 +413,8 @@ class CloudQueueHost(unittest.TestCase):
             if self.moves:
                 self.head = self.MOVED
             self.armed = self.arms
+            if self.leaves:
+                self.queued.pop(7, None)
             if self.joins:
                 self.queued[7] = self.head
                 if self.event_on_join:
@@ -530,10 +533,11 @@ class CloudQueueHost(unittest.TestCase):
         add, removal = "added_to_merge_queue", "removed_from_merge_queue"
         for state, script in (("the newest event is the join", {"joins": True}),
                               ("the only removal is from before the call", {"events": [(4, 7, add), (5, 7, removal)]}),
-                              ("the entry was queued before the call, so a late removal of it proves nothing", {"events": [(5, 7, add)], "event_on_undo": True})):
+                              ("the entry was queued before the call, so a late removal of it proves nothing", {"events": [(5, 7, add)], "event_on_undo": True}),
+                              ("a queue branch showed the entry before the call, and its add event lagged", {"queued": {7: self.PROVEN}, "leaves": True, "event_on_undo": True, "late_branch": 0})):
             with self.subTest(state):
                 self.setUp()
-                vars(self).update(script, moves=True, late_branch=99)
+                vars(self).update({"moves": True, "late_branch": 99, **script})
                 ok, why = self.enqueue()
                 self.assertIs(ok, False, why)
                 self.assertIn("UNKNOWN", why, "a pull request that may still be queued is reported as a refusal: %r" % why)
@@ -549,6 +553,14 @@ class CloudQueueHost(unittest.TestCase):
                 self.assertEqual(self.writes(), [], "a write was sent for a head that is not the proven one: %r" % self.sent)
                 self.assertIn("UNKNOWN", why, "a pull request that is armed or queued is reported as a refusal: %r" % why)
                 self.assertEqual(self.failed, [], "its claim was reverted")
+
+    def test_a_refused_call_for_an_entry_that_was_queued_before_it_is_unknown(self):
+        # Its branch showed before the call and is gone after it, with no event read yet: the entry may have moved out of the build window.
+        self.arms, self.leaves, self.queued, self.put = False, True, {7: self.PROVEN}, (1, "HTTP 422: refusal-marker")
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, why)
+        self.assertIn("UNKNOWN", why, "an entry that was queued before the call is reported as a refusal: %r" % why)
+        self.assertEqual(self.failed, [], "its claim was reverted")
 
     def test_a_rate_limit_does_not_resend_the_put(self):
         # The wait of a rate limit is minutes, and the head may move in it.

@@ -1394,10 +1394,10 @@ class Host:
             before = self.cloud_queue_state(n)
         except _m.Stop as e:
             raise unknown(f"the read before the call failed, so nothing was sent: {e}.") from None
-        old = before["event"]
+        old, was_queued = before["event"], before["branch"] or added(before)
         if before["head"] != sha:
             why = f"the head moved from {sha[:9]} to {before['head'][:9]}, which this run did not prove. Nothing was sent."
-            if before["armed"] or before["branch"] or added(before):
+            if before["armed"] or was_queued:
                 raise unknown(f"{why} An earlier call may still stand.")
             return False, why
 
@@ -1415,7 +1415,7 @@ class Host:
             moved = f"the head moved from {sha[:9]} to {now['head'][:9]} during the call, and this run did not prove the new head."
             undone, _, undo = write("DELETE")
             left = state(f"{answer} {undo}")
-            removed = left["event"] is not None and left["event"] != old and not added(left) and not added(before)  # queued before the call: a late removal of that entry looks the same
+            removed = left["event"] is not None and left["event"] != old and not added(left) and not was_queued  # queued before the call: a late removal of that entry looks the same
             if undone and removed and not (left["armed"] or left["branch"] or left["merged"]):
                 return False, f"{moved} The call was taken back: it is not armed, and a new event shows it left the queue."
             raise unknown(f"{moved} The call may still stand. {answer} {undo}")
@@ -1428,7 +1428,7 @@ class Host:
         if now["armed"]:
             return None, (f"#{n} is armed at {sha[:9]} and not yet seen in the merge queue. GitHub queues it when its rules are met. Nobody may push to its branch: GitHub would queue the new head, "
                           f"which no check here proved. Nothing was reverted. Once it reads MERGED, run `merge {n} --confirm` again for the after-merge steps.")
-        if accepted or added(now):
+        if accepted or was_queued or added(now):
             raise unknown(f"nothing is armed, and no read shows that this call queued it. {answer}")
         return False, answer
 
