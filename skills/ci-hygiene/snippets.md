@@ -156,8 +156,8 @@ defaults:
 - A Windows job's line starts `python`, not `python3`.
 - A step or job that names its own shell uses the same line, with `bash`, `pwsh` or `powershell` before `{0}`.
 - No job or step sets `timeout-minutes`.
-- GitHub downloads the repo of every `uses:` of a job before its first step. That this holds for a step that
-  `if: false` skips is unmeasured (decision `hang-stop`). A job with a `run:` step and no
+- GitHub downloads the repo of every `uses:` of a job before its first step, a skipped step's too (measured
+  run: decision `hang-stop`). A job with a `run:` step and no
   claude-settings `uses:` at `@stable` adds this step:
 
 ```yaml
