@@ -58,7 +58,7 @@ Each gripe or gap gets one decision. FITS ROLE TEXT means the sentence goes in t
 
 ## Lane-session finding (not a gripe)
 
-- Lane tags `cs-step` and `cs-topic` exist in code (`hooks/shared_names.py`). A lane read the file. Nobody has checked the tags live.
+- Lane tags `cs-step` and `cs-topic` are read only by the parked roadmap build (`skills/roadmap/build.py`). No start writes them.
 - One probe: a self-archived lane sent no report to its parent (owner's page item 1154, owner pick c, 2026-12-11). One probe is n=1. Pick c's words are not quoted here. The Archive section cites them once they are read.
 - No note yet. A second probe decides whether it is a debt (rule `roles-findings-are-debts-or-notes`).
 - Related: debt `session-tags-not-readable` (gripe 5).
