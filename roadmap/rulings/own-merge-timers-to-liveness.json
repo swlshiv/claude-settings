@@ -1,0 +1,11 @@
+{
+ "id": "own-merge-timers-to-liveness",
+ "at": "2026-12-24T17:51:00-06:00",
+ "title": "Merge tool timers become checks of what is still running",
+ "ruling": "Owner, saved on the waiting page at 17:51 CST Dec 24, card 1376, option A (Yes): a merge lock frees only when its holder is gone, and the pushed-head wait ends on a real event, not a clock.",
+ "quote": "A: Yes",
+ "source": "answers/merge-and-cleanup-timers on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "fixed-number-limits-census"
+}

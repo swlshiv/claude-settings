@@ -1,0 +1,11 @@
+{
+ "id": "own-screen-text-errors-fail",
+ "at": "2026-12-24T17:47:00-06:00",
+ "title": "Screen wording errors fail the strict check",
+ "ruling": "Owner, saved on the waiting page at 17:47 CST Dec 24, card 1364, option A (Yes): an app repo passes the strict check only after the wording errors on its screens are fixed.",
+ "quote": "A: Yes",
+ "source": "answers/screen-text-errors-fail on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "strict-ui-text-grade"
+}

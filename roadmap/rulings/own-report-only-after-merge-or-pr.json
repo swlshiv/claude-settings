@@ -1,0 +1,11 @@
+{
+ "id": "own-report-only-after-merge-or-pr",
+ "at": "2026-12-24T17:47:00-06:00",
+ "title": "The report guard asks only after a merge or a new pull request",
+ "ruling": "Owner, saved on the waiting page at 17:47 CST Dec 24, card 1255, option B: the report guard asks for the full report only after a merge or a new pull request.",
+ "quote": "B: Only after a merge or new PR",
+ "source": "answers/report-after-work-stops on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "report-guard-false-alarms-dec21"
+}

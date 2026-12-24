@@ -1,0 +1,11 @@
+{
+ "id": "own-repos-may-take-test-picker",
+ "at": "2026-12-24T17:47:00-06:00",
+ "title": "Each repo may take the shared test picker",
+ "ruling": "Owner, saved on the waiting page at 17:47 CST Dec 24, card 1372, option A with a note: each repo may take the shared test picker; a repo's own tests get their own map and proper splitting.",
+ "quote": "that do be the whole point is having shared test pickers (but ofc each repo may have repo specific tests but those can also have a map for them and proper splitting etc ",
+ "source": "answers/child-repos-shared-test-pick on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "test-map-design"
+}

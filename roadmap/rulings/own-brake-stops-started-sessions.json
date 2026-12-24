@@ -1,0 +1,11 @@
+{
+ "id": "own-brake-stops-started-sessions",
+ "at": "2026-12-24T17:47:00-06:00",
+ "title": "A full Mac stops sessions other sessions started",
+ "ruling": "Owner, saved on the waiting page at 17:47 CST Dec 24, card 1361, option A (Yes): on a full Mac, a session recorded as started by another cannot run commands or write files, standing roles excepted.",
+ "quote": "A: Yes",
+ "source": "answers/brake-started-sessions on the waiting page",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "load-brake-stops-spawned-sessions"
+}
