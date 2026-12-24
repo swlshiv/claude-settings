@@ -292,6 +292,7 @@ MUTATIONS = [
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
+     '    to_archive = False\n'
      '    pushed = True if fast else fully_pushed(path)\n'
      '    if pushed is None:\n'
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}',
@@ -324,6 +325,7 @@ MUTATIONS = [
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
      '    if live:\n'
      '        return {"path": path, "action": "keep", "reason": "live-session"}\n'
+     '    to_archive = False\n'
      '    pushed = True if fast else fully_pushed(path)\n'
      '    if False:\n'
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}',
@@ -1671,6 +1673,22 @@ MUTATIONS = [
      "        elif name in parts:\n            return True",
      "        elif name in entry:\n            return True",
      "test_a_node_modules_lookalike_in_a_folder_keeps_its_tree"),
+    # ---- archiving unpushed commits (when-a-worktree-may-be-removed, "Unpushed commits")
+    ("unpushed archive: a host-locked own tree is not pushed at agent end",
+     "sweep",
+     '    if locked is not None and not AGENT_LOCK_RE.match(locked):\n',
+     '    if locked is not None:\n',
+     "test_own_tree_locked_by_its_host_pid_is_kept"),
+    ("unpushed archive: a binary file in a merge commit is not a keep",
+     "sweep",
+     '            return "keep", "a binary file in a merge commit was not scanned"\n',
+     '            continue\n',
+     "test_secret_in_an_added_line_keeps_the_tree"),
+    ("unpushed archive: the push overwrites an archive ref that is someone else's",
+     "sweep",
+     '"--force-with-lease=%s:" % ref',
+     '"--force"',
+     "test_agent_end_never_moves_an_unrelated_archive_ref"),
 ]
 
 
