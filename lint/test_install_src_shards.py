@@ -88,7 +88,7 @@ class ShardListsEveryCaseOnce(unittest.TestCase):
 
     def test_shards_list_each_case_exactly_once(self):
         runs = run_names()
-        for k in (1, 2, 3):
+        for k in (1, 2, 3, 4):
             with self.subTest(k=k):
                 listed = []
                 for i in range(1, k + 1):
