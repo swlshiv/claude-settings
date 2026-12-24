@@ -150,6 +150,7 @@
     "private": "private-solo",
     "default": "unknown"
   },
+  "privacy-stance": "Only secrets are private: keep tokens, keys, passwords and certificates out. Names, private repo names, local paths, work tool and work item names, and lessons or examples from private repos are fine in any repo, a public one too: never call them private or hold work back for them (decision public-paths-no-scrub).",
   "cautions": {
     "unknown": {
       "facts": [
@@ -157,18 +158,20 @@
       ],
       "acts": [
         "Read each file before you commit it or publish it.",
-        "Keep tokens, passwords, keys and personal data out of commits, pull requests and artifacts. A local folder path or a machine user name is not personal data here (decision public-paths-no-scrub).",
+        "{privacy-stance}",
+        "Warn the owner before a client's personal data or an email address lands there.",
         "Ask the owner for the repo's visibility and never guess it, then name \"visibility\" in .claude/layout-extras.json to set the level."
       ]
     },
     "public": {
       "facts": [
         "Other people can read this repo's commits, pull requests and artifacts.",
-        "A secret or a personal datum that lands there is out for good."
+        "A secret that lands there is out for good."
       ],
       "acts": [
         "Read each file before you commit it or publish it.",
-        "Keep tokens, passwords, keys and personal data out of commits, pull requests and artifacts. A local folder path or a machine user name is not personal data here (decision public-paths-no-scrub)."
+        "{privacy-stance}",
+        "Warn the owner before a client's personal data or an email address lands there."
       ]
     },
     "private-solo": {
@@ -179,6 +182,7 @@
       "acts": [
         "Change the repo's own data and the owner's own systems directly.",
         "Log in to the owner's own low-stakes devices and services every time, with the credential that a tool path reads for you, and report a login that fails with the tool's error.",
+        "{privacy-stance}",
         "Never print a real secret, never commit one, and never let one leave the machine.",
         "Ask before anything leaves the machine."
       ]
