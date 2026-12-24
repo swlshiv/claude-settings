@@ -255,6 +255,7 @@ MUST_STAY_UNSCOPED = [
     'Hook stub fixture suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Record slug fixture suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Red-run trailer fixture suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
+    'Branch sweep fixture suite',  # not audited for .md reads, so it stays unscoped (fail safe)
     'Shared names suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Guard probe helper fixture suite',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
     'Job runner fixture suite (bin/ci-job)',  # copies hooks/precompact_handoff_prompt.md into its fixture tree (audit hook, run-time open)
@@ -563,6 +564,7 @@ MAIN_STEPS = [
     'Cost line pin fixture suite',
     'Prompt rule-id fixture suite',
     'Red-run trailer fixture suite',
+    'Branch sweep fixture suite',
     'Plan refuter fixture suite',
     'Copy finder fixture suite',
     'Time-pinned finder fixture suite',

@@ -1711,6 +1711,11 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_red_run.py ')) }}
         run: python3 lint/test_check_red_run.py
 
+      - name: Branch sweep fixture suite
+        background: true
+        if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_branch_sweep.py ')) }}
+        run: python3 lint/test_branch_sweep.py
+
       - name: Record slug fixture suite
         background: true
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_check_record_slugs.py ')) }}
@@ -1768,7 +1773,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [scope, checks-guard, checks-guard-2, checks-guard-3, checks-guard-4]
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
-    # The unproven path runs the whole guard suite itself, and checks-guard's unsplit run measured slowest 27.2 min.
+    # The unproven path runs the whole guard suite itself, one process per CPU. In one process it took 102 min (decision debt-close-runs-retire).
     permissions:
       contents: read
       actions: read
@@ -1805,7 +1810,8 @@ jobs:
           jq -r '"head=\(.pull_request.head.sha)"' "$event" >> "$GITHUB_OUTPUT"
           echo "event=$event" >> "$GITHUB_OUTPUT"
 
-      # A shard's success proves the PR head only when the shards checked out the tree this job holds: the merge commit's tree must equal the PR head's.
+      # Says whether the shards' tree proves the PR head. On a pull request run, the merge commit's tree must equal the PR head's.
+      # On a queue run (no HEAD_SHA, only QUEUED_HEAD), the group commit must hold the PR head: the group's tree is the one that lands, and main may have moved since the head.
       # Any read that fails reads as not equal, so the Debt retire check then runs the guard suite itself.
       - name: Compare the merge commit's tree with the PR head's
         id: debt_proof_tree
@@ -1814,15 +1820,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           QUEUED_HEAD: ${{ steps.queued_pr.outputs.head }}
         run: |
-          HEAD_SHA="${HEAD_SHA:-${QUEUED_HEAD-}}"
           merge_tree="$(git rev-parse 'HEAD^{tree}' 2>/dev/null)" || merge_tree=""
-          head_tree="$(git rev-parse "$HEAD_SHA^{tree}" 2>/dev/null)" || head_tree=""
           echo "tree=$merge_tree" >> "$GITHUB_OUTPUT"
-          if [ -n "$merge_tree" ] && [ "$merge_tree" = "$head_tree" ]; then
-            echo "equal=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "equal=false" >> "$GITHUB_OUTPUT"
+          equal=false
+          if [ -n "${HEAD_SHA-}" ]; then
+            head_tree="$(git rev-parse "$HEAD_SHA^{tree}" 2>/dev/null)" || head_tree=""
+            if [ -n "$merge_tree" ] && [ "$merge_tree" = "$head_tree" ]; then equal=true; fi
+          elif [ -n "${QUEUED_HEAD-}" ] && [ -n "$merge_tree" ] && git merge-base --is-ancestor "$QUEUED_HEAD" HEAD 2>/dev/null; then
+            equal=true
           fi
+          echo "equal=$equal" >> "$GITHUB_OUTPUT"
 
       # Not on a draft: the guard shards skip there (pr_full false), so the proof is empty and the check would run the whole guard suite itself. The merge queue run judges the close; with no queue, the ready run does.
       - name: Debt retire check
@@ -1834,6 +1841,8 @@ jobs:
           QUEUED_HEAD: ${{ steps.queued_pr.outputs.head }}
           QUEUED_EVENT: ${{ steps.queued_pr.outputs.event }}
           GH_TOKEN: ${{ github.token }}
+          # With no shard proof the guard suite runs here. Named as a shard, it takes one process per CPU; a suite that narrows it keeps one.
+          GUARD_SHARD: 1/1
           # The guard suite's path when all four guard shards succeeded, the scope flag says they ran (a shard whose steps all skip reads success), and every shard's tested tree equals the debt step's tree; else empty, and the check runs it.
           DEBT_RETIRE_SHARD_PROVEN: ${{ needs.checks-guard.result == 'success' && needs.checks-guard-2.result == 'success' && needs.checks-guard-3.result == 'success' && needs.checks-guard-4.result == 'success' && needs.scope.outputs.checks_guard == 'true' && steps.debt_proof_tree.outputs.equal == 'true' && steps.debt_proof_tree.outputs.tree != '' && needs.checks-guard.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-2.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-3.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-4.outputs.tree == steps.debt_proof_tree.outputs.tree && 'hooks/test_guard.py' || '' }}
         # Main's copy of the classifier and what it imports or runs (lint/, hooks/, and bin/verdict, which holds the hang stop for each Retire suite) runs, so a PR cannot rewrite the check that judges its own close.

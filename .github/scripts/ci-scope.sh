@@ -441,13 +441,14 @@ checks_guard_rule
 # suites: the test suites this run runs, as a space-padded list (" a b "), or `all`. Each suite step of the split jobs reads it in its if:
 # (checks.yml: the term names the step's own suite). A push or a merge queue run with a proven base picks, and so does a draft pull request
 # (DRAFT=true, whose diff is BASE_SHA...HEAD): the selector (hooks/mutate_guard.py --lint-suites, found by this script's own path) lists the
-# suites that test the changed paths, and the list adds WHOLE_TREE_SUITES, the suites that list the repo's own files (tree and folder
+# suites that test the changed paths (on a push or merge queue run with --queue, which also follows a Python tool with no extension), and the list adds WHOLE_TREE_SUITES, the suites that list the repo's own files (tree and folder
 # readers). A push or merge queue run whose every changed path is a record (a .md under docs/decisions/, docs/debts/, docs/notes/ or
 # docs/plans/), none of them a record the last case above names, leaves out of those the suites of RECORD_FREE_SUITES, which no record
 # can turn red (testing/record_free.py). A pick stays in. Every other case is `all`: a code run whose diff holds a path the selector cannot map (the last case above), a ready pull request, a schedule, a dispatch, SCOPE_FILES mode
 # (bin/ci-job makes no picks of its own for this), a run with no readable range, a run whose every flag is on (a path the table does not name, green-head.sh, queue-scope.sh,
 # .gitattributes), a change to this script or the workflow (a narrowed run still adds the flags its picks need), a change to the selector or its imports, and a selector that exits non-zero or is ended by the hang stop
-# (decision hang-stop; no time limit). The wrapper's own python reads both tuples by `ast`, so it runs no code of the selector.
+# (decision hang-stop; no time limit). A push or merge queue run is also `all`, with every flag on, when a changed .py path has no
+# suite (the selector then prints `all`; the guard's section files under tests/guard do not count). The wrapper's own python reads both tuples by `ast`, so it runs no code of the selector.
 suites=all
 code_unmapped=0
 [ "$unmapped" = 0 ] || case "$on" in *" code "*) code_unmapped=1 ;; esac
@@ -498,12 +499,17 @@ try:
                 free = ()
             if not (isinstance(free, tuple) and all(isinstance(s, str) for s in free)):
                 free = ()
-    code, picks, stopped = _nowindow.run_until_hang([sys.executable, selector, "--lint-suites", base],
+    queue = ["--queue"] if event in ("push", "merge_group") else []
+    code, picks, stopped = _nowindow.run_until_hang([sys.executable, selector, "--lint-suites", base] + queue,
                                                     _nowindow.hang_seconds_default(), stdin=subprocess.DEVNULL)
 except Exception:
     sys.exit(3)
 if stopped or code != 0:
     sys.exit(3)
+if picks.split() == ["all"]:
+    sys.stdout.reconfigure(newline=chr(10))
+    print("every"); print(0); print("all")
+    sys.exit(0)
 added = ""
 if deriver and picks.split():
     try:
@@ -529,8 +535,11 @@ print(" " + " ".join(sorted(set(picks.split()) | (set(whole) - left))) + " ")
     else
       added=all
     fi
-    [ -n "$deriver" ] || added=""
-    if [ "$added" = all ]; then
+    [ -n "$deriver" ] || [ "$added" = every ] || added=""
+    if [ "$added" = every ]; then
+      echo "CI scope: no suite covers a changed .py path, so every suite runs"
+      added="$ALL windows_guard"
+    elif [ "$added" = all ]; then
       echo "CI scope: the picks or their flags cannot be read, so every flag is on"
       added="$ALL windows_guard"
     fi
