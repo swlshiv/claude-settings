@@ -467,8 +467,8 @@ def _gh_field_kind(flag: str) -> str:
     return "input" if flag == "--input" else "typed" if flag in ("-F", "--field") else "raw"
 
 
-# The create a cloud session judges is a POST to the pulls route. `GH_PULLS_ROUTE` finds one, also when a part before
-# `/pulls` is unread, and `GH_PULLS_PLAIN` holds the route names the allowed form takes.
+# The create a cloud session judges is a POST to the pulls route. `GH_PULLS_ROUTE` finds one, also when a part after
+# `repos/` is unread, and `GH_PULLS_PLAIN` holds the route names the allowed form takes.
 GH_PULLS_ROUTE = re.compile(r"(?:https?://api\.github\.com)?/?repos/(?:[^/]+/[^/]+|.*[$`\x01].*)/pulls/?(?:[?#].*)?")
 # A route that is one variable names no path, so only the fields of a create tell that it is one. The `\x02` of a
 # substitution's place keeps a substitution out.

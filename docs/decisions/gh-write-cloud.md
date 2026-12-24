@@ -14,7 +14,7 @@ The owner, 2026-12-23 CST, relayed by the step's Mac session:
 What this rule judges, and the bounds, which are the lane's:
 
 - Judged: a `gh api` POST to a pulls route, in a cloud session only. A local session skips the rule.
-- A pulls route is `repos/<owner>/<repo>/pulls`, also with a query, as an `api.github.com` URL, or with a variable or a substitution before `/pulls`. The allowed form takes only the plain route, so each other form is refused.
+- A pulls route is `repos/<owner>/<repo>/pulls`, also with a query, as an `api.github.com` URL, or with a variable or a substitution in the path between `repos/` and `/pulls`. The allowed form takes only the plain route, so each other form is refused. A route whose `repos/` part comes from a variable, such as `"$BASE/pulls"`, passes.
 - The allowed form: `draft` true as a typed field (`-F draft=true`), or `--input` a JSON file whose `draft` is `true`.
 - The body passes the same checks as a pull request opened by the GitHub MCP tool: it is not blank (decision `blank-pr-body-refused`) and it names the session (decision `pr-create-session-link`).
 - A create is judged on the words as the command holds them. The endpoint, the method, the field names, the `draft` value, the body value, the body file path and the `--input` path are written out. A variable or a substitution there is refused, even one the same call sets. `title`, `head` and `base` may hold one, inside double quotes.
