@@ -47,8 +47,9 @@ playwright: a Playwright install that also runs apt (`--with-deps`, `install-dep
   WebKit and Firefox opt in through its `system-deps` input, which this probe does not flag.
   Comments do not count.
 ios: drift from the iOS standard of skills/ios-apps, one item per line: the make targets, the ship
-  path, the project file, the Kit package, Swift 6, the CI runner, the CI checks, slow tests on each
-  pull request, test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
+  path, the project file, the Kit package, Swift 6, the CI runner, the CI checks, slow tests (one gap line
+  per workflow, for each job that runs UI tests and can start on a push, a queue run or a pull request with no
+  label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile or a tracked
   shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
   iOS app is n/a. Comments do not count.
 excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
@@ -217,6 +218,7 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   the row's text changed since the named parent commit. A `ran` command is never run.
   One line per miss or unknown, then one per `n/a` and `ran` reading, then `strict: fail - ...` (exit 1, any miss),
   `strict: unknown - ...` (exit 2) or `strict: pass - ...` (exit 0), with the child and parent commits.
+  The exception list (lint/compliance_exceptions.json, decision `strict-run`) excuses a graded miss. Strict prints each row it used and counts it as no miss and no pass.
   It writes no file and no bytecode past its top imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
 """
 import argparse
@@ -250,6 +252,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
+import children  # noqa: E402  the one reader of docs/children.txt
 from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
@@ -274,6 +277,8 @@ CLAUDE_CODE_DIRS = {"agents", "commands", "hooks", "skills", "output-styles", "w
 TOKEN_FILE = re.compile(r"^(design[-_]?)?tokens\.(json|css|scss|ts|js|swift)$", re.I)
 SCREENSHOT_SCRIPT = re.compile(r"(^|/)[^/]*(screenshot|shoot)[^/]*\.(sh|mjs|js|ts|py)$", re.I)
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|fixtures?|spec)/|(^|/)test_[^/]*$|\.(test|spec)\.[^/]+$", re.I)
+# The files the `waiter-loops` reading covers, tests aside: CI files and tool scripts, where a session or a job waits.
+WAITER_FILES = re.compile(r"^(\.github/workflows/|scripts/|tools/|bin/|Makefile$)|\.sh$")
 GENERATED = re.compile(r"(?<!not )\bgenerated\b|\bdo not edit\b", re.I)
 MAKE_TARGET = re.compile(r"^(screenshot|shoot)[\w-]*\s*:", re.M)
 NUM = r"(\d+|one|two|three|four|five|six)"
@@ -969,6 +974,10 @@ RUNS_ON = re.compile(r"\bruns-on:")
 PACKAGE_TESTS = re.compile(r"\bswift\s+test\b|\bmake\s+(\S+\s+)*kit-test\b|\bmake\s+(\S+\s+)*native-check\b")
 MAKE_COMPILE = re.compile(r"\bmake\s+(\S+\s+)*(app-build|native-check)\b")
 MAKE_UI = re.compile(r"\bmake\s+(\S+\s+)*(ui-test|native-check)\b|\bsim-test\b")
+SLOW_TESTS = "slow tests"  # the item's name, which the exception list names too
+UI_ASKED_EVENTS = ("workflow_dispatch", "schedule")  # a run by hand or at a set time, never one per change
+UI_SPARED_RUNNERS = ("ubuntu-", "windows-")  # a runner with no Xcode runs no command of the workflow-level `env:`
+LABEL_TEST = re.compile(r"contains\(\s*github\.event\.pull_request\.labels\.\*\.name\s*,\s*'[^']*'\s*\)")
 INFO_FLAGS = {"-version", "-showsdks", "-list", "-showBuildSettings", "-help"}  # xcodebuild prints and builds nothing
 TEST_ACTIONS = {"test", "test-without-building"}
 UI_BUNDLE = "bundle.ui-testing"
@@ -1211,6 +1220,64 @@ def runs_ui_tests(text, specs):
         TEST_ACTIONS & set(run) and runs_ui_bundle(run, specs) for run in xcodebuild_runs(text))
 
 
+def ci_job_names(text):
+    """The job ids of an uncommented workflow. None when a job line has a shape that is not read."""
+    found = ci_block(text, "jobs")
+    if found is None or found[0] or not found[1]:
+        return None
+    names = []
+    for line in found[1]:
+        if len(line) - len(line.lstrip()) > 2:
+            continue
+        job = re.fullmatch(r"  ([\w-]+):[ \t]*", line)
+        if not job:
+            return None
+        names.append(job.group(1))
+    return names
+
+
+def ui_starts(text, job, events):
+    """The events that start `job` with nobody asking: a push, a queue run, a pull request with no label, or any other
+    event that is not read. An `if:` that cannot be read starts it."""
+    starts = []
+    for event, types in events.items():
+        if event in UI_ASKED_EVENTS:
+            continue
+        if event == "pull_request":
+            runs = [(kind, draft) for kind in (CI_EVENT_TYPES[:3] if types is None else types) for draft in (False, True)]
+        elif event in ("push", "merge_group"):
+            runs = [("checks_requested" if event == "merge_group" else "", False)]
+        else:
+            starts.append(event)
+            continue
+        if any(CiWorkflow(text, (kind,), True).runs(job, event, draft) is not False for kind, draft in runs):
+            starts.append(event)
+    return starts
+
+
+def slow_ui_tests(text, specs):
+    """Why one uncommented workflow runs UI tests where nobody asked for them, or None. Each job is judged alone."""
+    if not runs_ui_tests(text, specs):
+        return None
+    text = ci_jobs_text(text)  # bare job keys, and only jobs below `jobs:`
+    env = ci_block(text, "env")
+    shared = env is not None and runs_ui_tests("\n".join([env[0], *env[1]]), specs)
+    names = ci_job_names(text)
+    flow = CiWorkflow(text)
+    own = [job for job in names or [] if runs_ui_tests(flow.block(job), specs)]
+    if names is None or not (own or shared):
+        return "runs UI tests in a place that no job can be read from"
+    if shared:
+        from all_jobs_passed_rules import job_key
+        own = [job for job in names
+               if job in own or not (job_key(flow.block(job), "runs-on") or "").startswith(UI_SPARED_RUNNERS)]
+    events = ci_triggers(text)
+    if events is None:
+        return "runs UI tests, and its `on:` has a shape that is not read" if own else None
+    found = ["job %s on %s" % (job, ", ".join(starts)) for job in own for starts in [ui_starts(text, job, events)] if starts]
+    return "runs UI tests with nobody asking: %s" % "; ".join(found) if found else None
+
+
 def ci_exemption(root, files):
     """The CI exemption form of an iOS repo, as (sdk, problem). (None, None): no form. (sdk, None): valid. (None, text): broken.
     `files`: the tracked paths. A form counts only when tracked. A directory or a file that is not UTF-8 JSON is a problem."""
@@ -1314,9 +1381,11 @@ def probe_ios(root):
     else:
         item("ci checks", "pass", "%s on each pull request" % ("package tests and an app compile" if packages else "an app compile"))
     projects = [xcodegen_tests(text[f]) for f in specs]
-    slow = [f for f in flows if runs_ui_tests(text[f], projects)]
-    item("slow tests", "gap" if slow else "pass",
-         "%s runs UI tests; they run once per batch on the Mac, through sim-test" % ", ".join(slow) if slow else "no UI suite in CI")
+    slow = [(f, why) for f in flows for why in [slow_ui_tests(text[f], projects)] if why]
+    for f, why in slow:  # a line per workflow, so an exception can name one
+        item(SLOW_TESTS, "gap", "%s %s" % (f, why))
+    if not slow:
+        item(SLOW_TESTS, "pass", "no UI tests on a push, a queue run or a pull request with no label")
     # Each run of xcodebuild test, split at `&&`, `;` and `|`, needs the flag itself. sim-test adds its own.
     diag = [f for f in files if f == "Makefile" or f.endswith(".sh") or WORKFLOW.search(f)
             if lacks_diagnostics("\n".join(uncommented(
@@ -2309,15 +2378,18 @@ def ci_triggers(text):
     return events
 
 
-def ci_eval(expr, event, draft=False, results=None, known=None, actions=None):
+def ci_eval(expr, event, draft=False, results=None, known=None, actions=None, unlabeled=False):
     """True or False when every possible value of the outputs `expr` reads gives that answer. None when they disagree or
     `expr` cannot be read. `known(ref, queued)` gives the value of an output on a base with or without a merge queue,
     or None for one to guess. `actions`: the `github.event.action` values
-    tried, one true one being enough; by default each that starts a run of `event`."""
+    tried, one true one being enough; by default each that starts a run of `event`. `unlabeled`: the run carries no
+    label, so every named-label test reads false."""
     from all_jobs_passed_rules import eval_value, unwrap  # lazy: it loads the rules of checks.yml
     inner = unwrap(expr)
     if not inner:
         return None
+    if unlabeled:
+        inner = LABEL_TEST.sub("False", inner)
     refs = list(dict.fromkeys(CI_OUTPUT_REF.findall(inner)))
     # Both queue states, each with its own values: the outputs of one run stay together.
     fixed = [[known(ref, queued) if known else None for ref in refs] for queued in (False, True)]
@@ -2577,9 +2649,10 @@ def ci_heavy(step):
 class CiWorkflow:
     """One uncommented workflow and the run state of its jobs."""
 
-    def __init__(self, text, actions=None):
+    def __init__(self, text, actions=None, unlabeled=False):
         self.text = text
         self.actions = actions  # ci_eval's `actions`
+        self.unlabeled = unlabeled  # ci_eval's `unlabeled`, for every `if:` read here
         self.states = {}
         self.reading = set()  # the step outputs being read, so a cycle of `if:`s ends
 
@@ -2633,7 +2706,7 @@ class CiWorkflow:
             results = {name: guess if state is None else "success" if state else "skipped"
                        for name, state in zip(ancestors, states)}
             answers.add(ci_eval(condition_of(expr or "${{ success() }}"), event, draft, results,
-                                self.known(job, event, draft), self.actions))
+                                self.known(job, event, draft), self.actions, self.unlabeled))
         return answers.pop() if len(answers) == 1 else None
 
     def steps(self, job):
@@ -2644,7 +2717,7 @@ class CiWorkflow:
         from all_jobs_passed_rules import step_key
         expr = step_key(step, "if")
         return True if expr is None else ci_eval(expr, event, draft, dict.fromkeys(self.ancestors(job), "success"),
-                                                 self.known(job, event, draft), self.actions)
+                                                 self.known(job, event, draft), self.actions, self.unlabeled)
 
     def known(self, job, event, draft):
         """ci_eval's `known` for an `if:` of `job`: the value of `steps.S.outputs.X` or `needs.J.outputs.O`, or None."""
@@ -3389,6 +3462,64 @@ def main_lines(argv):
 
 
 PASSING = ("in shape", "pass", "n/a", "parent-covered")
+EXCEPTIONS_FILE = "compliance_exceptions.json"  # beside this file
+EXCEPTION_FIELDS = ("row", "grade", "repo", "reason", "grant")  # each a non-empty string; `file` narrows a row
+EXCEPTABLE_ROWS = ("ios: " + SLOW_TESTS,)  # the rows strict can excuse. A new row of the list adds its item here
+
+
+def exception_rows(repo):
+    """(the list's rows that bear on the child `repo`, a miss or unknown row for each fault of the list). Each returned
+    row has a `state`: None, "used", "open: <grade>" for an item that misses with another grade, or "unread"."""
+    path = os.path.join(HERE, EXCEPTIONS_FILE)
+    listing = os.path.join(os.path.dirname(HERE), "docs", "children.txt")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            listed = json.load(handle)
+        names = {name.casefold() for name, _ in children.parse(listing, children.read_lines(listing))}
+    except (OSError, ValueError, children.Refused) as err:
+        return [], [("unknown", "exceptions: unknown - the list cannot be read: %s" % one_line(err))]
+    if not isinstance(listed, list):
+        return [], [("unknown", "exceptions: unknown - the list is not a JSON array")]
+    rows, faults = [], []
+    for number, row in enumerate(listed, 1):
+        lacks = [key for key in EXCEPTION_FIELDS
+                 if not (isinstance(row, dict) and isinstance(row.get(key), str) and row[key].strip())]
+        if lacks:
+            fault = "no %s" % ", ".join(lacks)
+        elif row["row"] not in EXCEPTABLE_ROWS:
+            fault = "unknown row name `%s`" % row["row"]
+        elif row["repo"] != "all" and row["repo"].casefold() not in names:
+            fault = "repo `%s` is not in docs/children.txt" % row["repo"]
+        else:
+            if row["repo"] == "all" or row["repo"].casefold() == (repo or "").casefold():
+                rows.append(dict(row, state=None))
+            continue
+        faults.append(("miss", one_line("exceptions: miss - row %d: %s" % (number, fault))))
+    return rows, faults
+
+
+def excused(exceptions, name, grade, why):
+    """The exception row that excuses the item line, or None. Marks each row of the item `name` with what it met."""
+    for row in exceptions:
+        if row["row"] == name and (not row.get("file") or why.startswith(row["file"] + " ")):
+            if grade == row["grade"]:
+                row["state"] = "used"
+                return row
+            if row["state"] != "used":
+                row["state"] = "open: " + grade
+    return None
+
+
+def stale_exceptions(exceptions):
+    """A miss row for each row of this repo alone that excused nothing: its item now passes, or misses with another grade."""
+    found = []
+    for row in exceptions:
+        if row["repo"] != "all" and row["state"] != "used" and row["state"] != "unread":
+            named = "`%s`%s of %s" % (row["row"], " for " + row["file"] if row.get("file") else "", row["repo"])
+            why = ("%s now passes; drop the row" % named if row["state"] is None else
+                   "%s excuses grade `%s`, and the item reads `%s`" % (named, row["grade"], row["state"][len("open: "):]))
+            found.append(("miss", one_line("exceptions: miss - stale: " + why)))
+    return found
 
 
 def grade_class(group, grade):
@@ -3403,8 +3534,8 @@ def one_line(text):
     return " ".join(str(text).split())
 
 
-def judge(group, text):
-    """The (class, line) rows of what `group` printed."""
+def judge(group, text, exceptions=()):
+    """The (class, line) rows of what `group` printed. A miss that an exception row covers is an `excused` row."""
     verdict, rows, ungraded = None, [], []
     for line in text.splitlines():
         head, item = GROUP_LINE.match(line), ITEM_LINE.match(line)
@@ -3413,20 +3544,31 @@ def judge(group, text):
         elif line.strip().startswith(EXEMPTION_PASSES + ": "):
             rows.append(("exemption", "%s: %s" % (group, one_line(line))))
         elif item:
-            if grade_class(group, item.group(2)):
-                rows.append((grade_class(group, item.group(2)), "%s: %s" % (group, one_line(line))))
+            kind, shown = grade_class(group, item.group(2)), "%s: %s" % (group, one_line(line))
+            row = excused(exceptions, "%s: %s" % (group, item.group(1).strip()), item.group(2), item.group(3)) if kind == "miss" else None
+            if row:
+                rows.append(("excused", one_line("exception used: %s - %s Grant: %s" % (shown, row["reason"], row["grant"]))))
+            elif kind:
+                rows.append((kind, shown))
         elif group == "words" and line.startswith("unread: "):  # a file no read judged
             rows.append(("unknown", "%s: %s" % (group, one_line(line))))
         elif line[:1].isspace() and line.strip():
             ungraded.append("\n  " + one_line(line))
+    if verdict is None or verdict[0] == "unknown":  # an unread group does not show that an item passes
+        for row in exceptions:
+            if row["row"].startswith(group + ": "):
+                row["state"] = row["state"] or "unread"
     if verdict is None:
         return rows + [("unknown", "%s: unknown - the probe printed no verdict" % group)]
     # The group line stands for a score that no item line carries, as an `out` with ungraded findings.
-    if verdict[0] and verdict[0] not in [kind for kind, _ in rows]:
+    kinds = [kind for kind, _ in rows]
+    # A score that only excused items made is no miss of its own.
+    spared = verdict[0] == "miss" and "excused" in kinds and not ungraded
+    if verdict[0] and verdict[0] not in kinds and not spared:
         kind, line = verdict
         # The findings ride in the group's own row, so they show and the group counts once.
         rows.insert(0, (kind, line + "".join(ungraded) if kind == "miss" else line))
-    elif verdict[0] == "miss" and ungraded:
+    elif verdict[0] == "miss" and ungraded and "miss" in kinds:
         # The group line and its findings ride on the first graded miss, so they show and add nothing to the count.
         at = [kind for kind, _ in rows].index("miss")
         rows[at] = ("miss", verdict[1] + "".join(ungraded) + "\n" + rows[at][1])
@@ -3440,14 +3582,16 @@ def captured(run):
     return out.getvalue()
 
 
-def strict_group(group, root):
+def strict_group(group, root, exceptions=()):
     at = os.path.dirname(HERE) if group == "hooks" else root
     try:
-        return judge(group, captured(lambda: GROUPS[group](at)))
+        return judge(group, captured(lambda: GROUPS[group](at)), exceptions)
     except CannotRun as err:
-        return [("unknown", "%s: unknown - %s" % (group, one_line(err)))]
+        why = one_line(err)
     except (Exception, SystemExit) as err:
-        return [("unknown", "%s: unknown - the probe crashed: %s" % (group, one_line(repr(err))))]
+        why = "the probe crashed: %s" % one_line(repr(err))
+    judge(group, "", exceptions)  # no verdict: its items are not shown to pass
+    return [("unknown", "%s: unknown - %s" % (group, why))]
 
 
 def strict_copies(root):
@@ -3584,14 +3728,14 @@ def proof_fault(root, repo, card, files, finding, source):
 
 
 def sleep_hits(root, card):
-    """The (path, line) of each tracked line of the child that holds `sleep`, the scorecard aside."""
+    """The (path, line) of each line that holds `sleep` in a WAITER_FILES file of the child, tests and the scorecard aside."""
     done = git_ok(root, "grep", "-n", "-z", "-I", "--no-color", "-e", "sleep")
     if done is None or done.returncode not in (0, 1):
         raise CannotRun("git grep gave no answer")
     hits = []
     for line in done.stdout.decode("utf-8", "replace").split("\n"):
         parts = line.split("\0", 2)
-        if len(parts) == 3 and parts[0] != card:
+        if len(parts) == 3 and parts[0] != card and WAITER_FILES.search(parts[0]) and not TEST_PATH.search(parts[0]):
             hits.append((parts[0], int(parts[1])))
     return hits
 
@@ -3698,6 +3842,8 @@ def main_strict(argv):
     except Exception as err:
         hand, notes, read_rows = [("unknown", "hand: unknown - %s" % one_line(repr(err)))], [], 0
     rows += hand
+    exceptions, faults = exception_rows(repo)  # read before a probe runs the child's own code
+    rows += faults
     before, bytecode = dict(os.environ), sys.dont_write_bytecode
     try:
         sys.dont_write_bytecode = True  # a probe's late import writes no cache either
@@ -3711,14 +3857,16 @@ def main_strict(argv):
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
         for group in GROUPS:
             if group != "scorecard":  # it reads stdin and writes the child's scorecard file
-                rows += strict_group(group, root)
+                rows += strict_group(group, root, exceptions)
         rows += strict_copies(root)
     finally:
         os.environ.clear()
         os.environ.update(before)
         sys.dont_write_bytecode = bytecode
+    rows += stale_exceptions(exceptions)
     for line in [line for _, line in rows] + notes:
         print(line)
+    rows = [row for row in rows if row[0] != "excused"]
     misses = sum(1 for kind, _ in rows if kind == "miss")
     if misses:
         last, code = "fail - %d miss(es), %d unknown" % (misses, len(rows) - misses), 1
