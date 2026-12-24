@@ -68,6 +68,7 @@ DEAD_PID, REUSED_PID, OLD_PID = 6999, 6998, 6997
 PROCESS_START, REUSED_START = 500.0, 250.0
 FAKE_PID = 4242  # the fake git child's pid: a tree kill names it
 FAILED_GIT = (128, "", "fatal: unable to access 'store': Could not resolve host: store")  # one transient git failure
+HUNG_SECONDS = 720  # about when the hang stop ends a silent git, well past the start read's retry window
 SKILL_REL =os.path.join("skills", "waiting-page", "reference", "routing-and-sessions.md")
 RECORD_REL = os.path.join("docs", "decisions", "session-messages.md")
 
@@ -1020,6 +1021,41 @@ class BaselineRetry(WaitCase):
         self.assertEqual(code, 0, "a baseline that recovered at 120 s made the waiter exit %r, expected 0 (new mail)"
                          % (code,))
         self.assertTrue(text.startswith("mail: new 0a1b2c3d4e70 "), "the wake line is not the new message: %r" % text)
+
+    def assert_one_hung_start_read_is_retried(self, subcommand):
+        """The first `subcommand` call takes HUNG_SECONDS on the injected clock and raises as git() does at a hang
+        stop. Every later call is the real git. Mail sent after that call succeeded on a later try is new to the
+        baseline, and it must wake the waiter."""
+        store, machine = self.fixture()
+        hung, retried, sent = [], [], []
+
+        def send_after_the_retry(fake):
+            if retried and not sent:
+                store.seed(ADDR, "0a1b2c3d4e71", "request", SENDER, "Body marker: after-hang")
+                sent.append(fake.now)
+
+        fake = FakeTime(hook=send_after_the_retry)
+
+        def hung_once(args, env, cache=None, timeout=None, input_text=None):
+            if args and args[0] == subcommand and not hung:
+                hung.append(fake.now)
+                fake.now += HUNG_SECONDS
+                raise mail_mod.MailError("stopped on a hang: no output and no CPU for 600 s in %s" % subcommand)
+            if args and args[0] == subcommand:
+                retried.append(fake.now)
+            return mail_mod.git(args, env, cache, timeout, input_text)
+
+        code, text = run_wait(machine.env, fake, Procs(), run_git=hung_once)
+        self.assertEqual(len(hung), 1, "the start %s never ran, so no hang was tested" % subcommand)
+        self.assertEqual(code, 0, "one hung start %s made the waiter exit %r, expected 0 (retried, then new mail): %r"
+                         % (subcommand, code, text))
+        self.assertTrue(text.startswith("mail: new 0a1b2c3d4e71 "), "the wake line is not the new message: %r" % text)
+
+    def test_one_hung_start_ls_remote_is_retried(self):
+        self.assert_one_hung_start_read_is_retried("ls-remote")
+
+    def test_one_hung_start_fetch_is_retried(self):
+        self.assert_one_hung_start_read_is_retried("fetch")
 
 
 # The blobs the CRLF cases land. The header block and its blank line end in CRLF. The body ends in CRLF, or in LF
