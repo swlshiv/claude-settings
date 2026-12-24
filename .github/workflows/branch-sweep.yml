@@ -30,4 +30,5 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./actions/branch-sweep
+      # The local form on purpose: the sweep comes from the checkout above. `$/` would take it from the run's own commit.
+      - uses: ./actions/branch-sweep # zizmor: ignore[self-repository]

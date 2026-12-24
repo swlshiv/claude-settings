@@ -2,11 +2,11 @@
 
 ## The ruling
 
-The cloud relay refuses a branch delete (R45, how cloud sessions delete branches).
+The cloud relay refuses a branch delete (ruling r45, how cloud sessions delete branches).
 
 - Owner, 2026-11-11 15:19 CST, on option g: "i think my answer is G right". An Actions workflow with GitHub's own token deletes the rest the Oct 30 grant allows.
 - Owner, 2026-11-11 15:31 CST, on option k: "sure k is fine". One shared branch-sweep action in claude-settings, called from each repo's existing CI at each push to main, with that repo's own token.
-- Owner, 2026-12-23 23:12 CST: "if cloud can't delete branches can they at least well label themselves as like "archive" branches? So that it's a clean sweep and/or github job that can clear them all?"
+- Owner, 2026-12-23 23:12 CST, asked that cloud sessions "at least well label themselves as like "archive" branches", so that a sweep or a GitHub job can clear them all.
 - Owner, 2026-12-23 23:22 CST: "ya correct we now do derived / shared helpers etc". The keep list has one home, never a second.
 
 ## The action
@@ -35,10 +35,11 @@ The run ends green on `unknown` and on a refused delete, with a warning. A red r
 
 ## Cost
 
-Per run: one job on each push to `main`, no timer, no file committed, no artifact.
+The sweep runs at most once per push to `main` or manual run, with no timer, no committed file and no artifact.
 
-- Requests: one per 100 open pull requests, one per 100 pushes in the last day, one lease listing and one lease fetch, and one per deleted branch.
-- Process starts: the sweep, two `gh`, five `git` for the reads, and one `git push` per deleted branch. On GitHub each networked `git` also starts `gh` once for the login.
+- Requests: at most one REST read per 100 open pull requests and per 100 pushes in the last day, at most one lease listing and one lease fetch, and at most one push per deleted branch.
+- Process starts: at most one sweep, two `gh`, five `git` for the reads, and one `git push` per deleted branch.
+- On GitHub a networked `git` also starts `gh` for the login.
 
 `lint/test_branch_sweep.py` (`test_many_branches_cost_two_rest_calls`) keeps the `gh` starts from growing with the branches.
 
