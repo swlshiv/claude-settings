@@ -66,9 +66,10 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE", "CLAUDE_CODE_REMOTE", "CLAUDE_COD
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 from app_notice_fixture import app_block, app_prompt, app_owner_content  # noqa: E402  the one app block (testing/app_notice_fixture.py)
-from shared_names import DESKTOP_CHECKIN_TOOLS, RELAY_LINE, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice tag, the relay line and the check-in tools (hooks/shared_names.py)
+from shared_names import DESKTOP_CHECKIN_TOOLS, RELAY_LINE, TASK_NOTIFICATION_TAG, relay_line_re  # noqa: E402  the one home of the notice tag, the relay line and the check-in tools (hooks/shared_names.py)
 MODULE_PATH = os.environ.get("LOCAL_TIME_UNDER_TEST") or os.path.join(HERE, "local_time.py")
 sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))
+import _test_git  # noqa: E402,F401  fixture commits skip signing (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 from case_runner_test import run_cases  # noqa: E402  the one case runner (hooks/case_runner_test.py)
 ROOT = _test_temp.run_folder()
@@ -4064,9 +4065,12 @@ def blocked_prompts():
 #   the sender's desktop record: <HOME>/Library/Application Support/Claude-Work/claude-code-sessions/<a>/<b>/local_<uuid>.json,
 #     with cliSessionId and priorCliSessionIds (HOME is the case's config dir: ov_type and config_dir_env set it);
 #   the sender's chat: <CLAUDE_CONFIG_DIR>/projects/<folder>/<cliSessionId>.jsonl;
-#   the spend-once key store: <CLAUDE_CONFIG_DIR>/state/relay/, one use per matched record;
+#   the key store: <CLAUDE_CONFIG_DIR>/state/relay/, one file per matched record, which holds the step it is bound to;
+#   the step: `relayed_yes` on a step of origin/roadmap in the cwd's repo, open with its PR open (ruling
+#     own-relayed-yes-lasts-until-step-closes);
 #   guard.log decisions: relay-unread (no one readable chat, a cloud session that receives, an unwritable key store),
-#   relay-unmatched (no whole owner record equals the quote), relay-spent (the record was used once).
+#   relay-unmatched (no whole owner record equals the quote), relay-spent (a judge said no to the record),
+#   relay-no-step (no step carries the quote), relay-closed (the step or its PR is closed).
 RELAY_UUID = "3f9c2a1e-7b4d-4e8a-9c21-5d6e7f8a9b01"  # the sender's desktop session: its frame reads from="local_<uuid>"
 RELAY_CLI = "c1d2e3f4-0001-4000-8000-00000000aaa1"  # the sender's current chat file
 RELAY_CLI_OLD = "c1d2e3f4-0000-4000-8000-00000000aaa0"  # the chat before a compaction, named in priorCliSessionIds
@@ -4106,10 +4110,62 @@ def relay_sender(cfg, records, cli=RELAY_CLI, prior=(), project="-relay-sender",
     return path
 
 
-def relay_run(cfg, prompt, remote=None, transcript=None):
-    """The prompt hook of the session that receives, run as a child, with the relayed prompt (ov_type: no judge model, HOME is `cfg`).
-    `transcript` is the transcript path of the session that receives, passed as the payload's transcript_path."""
-    return ov_type(cfg, prompt, remote=remote, transcript=transcript)
+RELAY_STEP = "relayed-step"  # the step the relay cases write the owner's quote on
+RELAY_NO_STEP, RELAY_CLOSED = "relay-no-step", "relay-closed"
+
+
+def relay_step(words, status="doing", **fields):
+    """A roadmap step that carries `words` as a relayed yes (the `relayed_yes` field, skill roadmap "Lane and grants")."""
+    return dict({"status": status, "relayed_yes": [{"words": words, "by": "triage"}]}, **fields)
+
+
+def relay_repo(steps):
+    """A git repo whose origin/roadmap holds `steps` ({slug: record}), the one ref the relay reads; None for `steps` leaves
+    the repo with no record branch."""
+    repo = tempfile.mkdtemp(dir=ROOT)
+
+    def git(*args):
+        subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True,
+                       capture_output=True)
+
+    git("init", "-q")
+    if steps is None:
+        return repo
+    folder = os.path.join(repo, "roadmap", "data", "steps")
+    os.makedirs(folder)
+    for slug, record in steps.items():
+        with open(os.path.join(folder, slug + ".json"), "w", encoding="utf-8") as handle:
+            json.dump(record, handle)
+    git("add", "-A")
+    git("commit", "-q", "--allow-empty", "-m", "steps")
+    git("update-ref", "refs/remotes/origin/roadmap", "HEAD")
+    return repo
+
+
+def relay_opus(prompt, answer=None, cfg=None, steps=None, pr="open", **kwargs):
+    """opus_type for a relayed prompt, from a repo whose record branch holds `steps` (default: one open step that carries the
+    prompt's own quote). `pr` is what GitHub answers for a step's PR: open, merged, closed, or None for a read that fails."""
+    override_module, _ = hooks_modules()
+    if steps is None:
+        hits = [hit for hit in (relay_line_re().fullmatch(line) for line in prompt.splitlines()) if hit]
+        steps = {RELAY_STEP: relay_step(hits[0].group("words"))} if hits else {}
+
+    def answered(repo, number, folder=None):
+        if pr is None or not str(number).isdigit():
+            raise OSError("gh api exited 1")
+        return pr
+
+    extra = dict(kwargs.pop("extra", None) or {}, cwd=relay_repo(steps))
+    if pr == "real":  # the real reader runs, and the case puts its own gh on the path
+        return opus_type(prompt, answer=answer, cfg=cfg, extra=extra, **kwargs)
+    with mock.patch.object(override_module, "_relay_pr_state", answered, create=True):
+        return opus_type(prompt, answer=answer, cfg=cfg, extra=extra, **kwargs)
+
+
+def relay_run(cfg, prompt, remote=None, transcript=None, steps=None, pr="open"):
+    """The prompt hook of the session that receives, with the relayed prompt (no judge answer). `transcript` is the transcript
+    path of the session that receives, passed as the payload's transcript_path. `steps` and `pr`: relay_opus."""
+    return relay_opus(prompt, cfg=cfg, remote=remote, transcript=transcript, steps=steps, pr=pr)
 
 
 def relay_logged(cfg, decision):
@@ -4185,28 +4241,155 @@ def case_relay_quote_in_a_prior_chat_file_grants():
           relay_granted_timed(cfg), "got %r; files %r" % (got, ov_pass_files(cfg)))
 
 
-def case_relay_same_record_is_spent_after_one_use():
-    """one matched record grants once: its second use grants nothing and is logged relay-spent"""
-    cfg = ov_cfg()
-    relay_sender(cfg, [owner_turn("override 15m")])
-    relay_run(cfg, relay_text("override 15m"))
-    check("relay: the first use of a matched record grants the 15 minute override", relay_granted_timed(cfg),
-          "got %r" % (ov_pass(cfg),))
+def relay_twice(cfg, first, second):
+    """Relay `override 15m` with the run arguments `first`, drop the override it wrote, then relay it again with `second`.
+    Returns whether the first use granted."""
+    relay_run(cfg, relay_text("override 15m"), **first)
+    granted = relay_granted_timed(cfg)
     try:
         os.remove(os.path.join(cfg, "state", "override", OV_SESSION + ".json"))
     except FileNotFoundError:
         pass
-    relay_run(cfg, relay_text("override 15m"))
-    check("relay: the second use of the same record grants nothing", ov_pass(cfg) is None,
-          "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
-    check("relay: the second use is logged relay-spent", relay_logged(cfg, RELAY_SPENT), "log %r" % (ov_log(cfg),))
+    relay_run(cfg, relay_text("override 15m"), **second)
+    return granted
+
+
+def case_relay_yes_counts_again_while_its_step_is_open():
+    """one record grants again and again while its step, and the step's PR, are open (ruling
+    own-relayed-yes-lasts-until-step-closes)"""
+    for name, fields in (("a step with no PR", {}), ("a step whose PR is open", {"pr": "12"})):
+        cfg = ov_cfg()
+        relay_sender(cfg, [owner_turn("override 15m")])
+        run = {"steps": {RELAY_STEP: relay_step("override 15m", **fields)}}
+        check("relay: the first use under %s grants" % name, relay_twice(cfg, run, run), "log %r" % (ov_log(cfg),))
+        check("relay: the second use under %s grants too" % name, relay_granted_timed(cfg), "log %r" % (ov_log(cfg),))
+
+
+def case_relay_yes_ends_when_its_step_or_pr_closes():
+    """the same record is refused, relay-closed, once its step is done, dropped or folded, or the step's PR is merged or
+    closed; a PR that cannot be read is relay-unread"""
+    step = {"steps": {RELAY_STEP: relay_step("override 15m", pr="12")}}
+    ends = [("the step is %s" % status, {"steps": {RELAY_STEP: relay_step("override 15m", status, pr="12")}}, RELAY_CLOSED)
+            for status in ("done", "dropped", "folded")]
+    ends += [("the PR is %s" % state, dict(step, pr=state), RELAY_CLOSED) for state in ("merged", "closed")]
+    ends += [("the PR cannot be read", dict(step, pr=None), RELAY_UNREAD),
+             ("the step's PR is no number", {"steps": {RELAY_STEP: relay_step("override 15m", pr="the draft")}}, RELAY_UNREAD),
+             ("the yes is taken off the step", {"steps": {RELAY_STEP: {"status": "doing"}}}, RELAY_NO_STEP)]
+    for name, later, decision in ends:
+        cfg = ov_cfg()
+        relay_sender(cfg, [owner_turn("override 15m")])
+        check("relay: control, the use before %s grants" % name, relay_twice(cfg, step, later), "log %r" % (ov_log(cfg),))
+        check("relay: once %s the same record grants nothing" % name, ov_pass(cfg) is None, "got %r" % (ov_pass(cfg),))
+        check("relay: once %s the refusal is logged %s" % (name, decision), relay_logged(cfg, decision),
+              "log %r" % (ov_log(cfg),))
+
+
+def case_relay_end_word_needs_no_step():
+    """a relayed `override off` ends the receiver's override with no step, a closed step, and more than once: ending a
+    grant is no yes"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m"), owner_turn("override off")])
+    for name, steps in (("no step carries it", {}), ("its step is done", {RELAY_STEP: relay_step("override off", "done")})):
+        relay_run(cfg, relay_text("override 15m"))
+        check("relay: control, the override is live before `override off` when %s" % name, bool(ov_pass_files(cfg)),
+              "log %r" % (ov_log(cfg),))
+        relay_run(cfg, relay_text("override off"), steps=steps)
+        check("relay: a relayed `override off` ends the override when %s" % name, ov_pass(cfg) is None,
+              "got %r; log %r" % (ov_pass(cfg), ov_log(cfg)))
+
+
+def case_relay_end_word_never_grants():
+    """a relayed `opus off` with no hold to end writes none, even when the judge would answer opus: an end word skips the
+    step, so it reaches no judge"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("opus off")])
+    relay_opus(relay_text("opus off"), answer={"ok": True}, cfg=cfg, steps={})
+    check("relay: a relayed `opus off` with no hold writes no hold", opus_override(cfg) is None,
+          "got %r; log %r" % (opus_override(cfg), ov_log(cfg)))
+
+
+def case_relay_end_word_in_another_form_starts_nothing():
+    """an end word across two lines or after a reply marker is no plain end word: it needs a step, so it starts nothing"""
+    for words in ("override\noff", "override <!-- reply 1 --> off"):
+        cfg = ov_cfg()
+        relay_sender(cfg, [owner_turn(words)])
+        relay_run(cfg, relay_text(" ".join(words.split())), steps={})
+        check("relay: the record %r starts no override with no step" % words, not ov_pass_files(cfg),
+              "got %r; log %r" % (ov_pass(cfg), ov_log(cfg)))
+
+
+def case_relay_step_status_and_pr_forms():
+    """a status reads in any case, an unknown status grants nothing, and a PR written `#12` is read"""
+    for name, step, granted, decision in (
+            ("the status is `Done`", relay_step("override 15m", "Done"), False, RELAY_CLOSED),
+            ("the status is no known one", relay_step("override 15m", "parked"), False, RELAY_UNREAD),
+            ("the PR is written `#12`", relay_step("override 15m", pr="#12"), True, None)):
+        cfg = ov_cfg()
+        relay_sender(cfg, [owner_turn("override 15m")])
+        relay_run(cfg, relay_text("override 15m"), steps={RELAY_STEP: step})
+        check("relay: when %s the grant is %s" % (name, "made" if granted else "refused"),
+              bool(ov_pass_files(cfg)) == granted, "log %r" % (ov_log(cfg),))
+        if decision:
+            check("relay: when %s the refusal is logged %s" % (name, decision), relay_logged(cfg, decision),
+                  "log %r" % (ov_log(cfg),))
+
+
+def case_relay_reads_the_pr_from_github():
+    """the real PR read: one `gh api` call by the step's repo and number, and a merged answer refuses"""
+    if os.name == "nt":
+        print("relay: the gh stand-in is a shell script, so the real PR read is not run on Windows")
+        return
+    for answer, granted in (("open", True), ("closed 2026-12-24T01:00:00Z", False)):
+        cfg = ov_cfg()
+        relay_sender(cfg, [owner_turn("override 15m")])
+        shim = os.path.join(cfg, ".claude", "bin", "gh")  # where _nowindow.resolve_program looks first, under HOME
+        os.makedirs(os.path.dirname(shim), exist_ok=True)
+        with open(shim, "w", encoding="utf-8") as handle:
+            handle.write('#!/bin/sh\necho "$2" >> "%s.calls"\necho "%s"\n' % (shim, answer))
+        os.chmod(shim, 0o755)
+        step = relay_step("override 15m", pr="12", repo="owner/name")
+        relay_run(cfg, relay_text("override 15m"), steps={RELAY_STEP: step}, pr="real")
+        check("relay: a PR that reads `%s` %s" % (answer.split()[0], "grants" if granted else "grants nothing"),
+              bool(ov_pass_files(cfg)) == granted, "log %r" % (ov_log(cfg),))
+        with open(shim + ".calls", encoding="utf-8") as handle:
+            calls = handle.read().split()
+        check("relay: the PR is read once, by the step's repo and number", calls == ["repos/owner/name/pulls/12"],
+              "calls %r" % (calls,))
+
+
+def case_relay_first_use_needs_an_open_step():
+    """a record no step carries, a step already closed, or no record branch: the first use grants nothing"""
+    for name, steps, decision in (("no step carries the words", {RELAY_STEP: relay_step("override 45m")}, RELAY_NO_STEP),
+                                  ("the step is done", {RELAY_STEP: relay_step("override 15m", "done")}, RELAY_CLOSED),
+                                  ("there is no record branch", None, RELAY_UNREAD)):
+        cfg = ov_cfg()
+        relay_sender(cfg, [owner_turn("override 15m")])
+        if steps is None:
+            opus_type(relay_text("override 15m"), cfg=cfg, extra={"cwd": relay_repo(None)})
+        else:
+            relay_run(cfg, relay_text("override 15m"), steps=steps)
+        check("relay: when %s nothing is granted" % name, not ov_pass_files(cfg), "files %r" % (ov_pass_files(cfg),))
+        check("relay: when %s the refusal is logged %s" % (name, decision), relay_logged(cfg, decision),
+              "log %r" % (ov_log(cfg),))
+
+
+def case_relay_yes_stays_with_its_first_step():
+    """a record used under one step never counts under another: a closed step's yes is not revived by a later step that
+    carries the same words"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m")])
+    first = {"steps": {"step-a": relay_step("override 15m")}}
+    later = {"steps": {"step-a": relay_step("override 15m", "done"), "step-b": relay_step("override 15m")}}
+    check("relay: control, the use under the first step grants", relay_twice(cfg, first, later), "log %r" % (ov_log(cfg),))
+    check("relay: the record is not revived by a second step", ov_pass(cfg) is None, "got %r" % (ov_pass(cfg),))
+    check("relay: the revival is logged relay-closed", relay_logged(cfg, RELAY_CLOSED), "log %r" % (ov_log(cfg),))
 
 
 def case_relay_opus_builders_judges_the_owners_words():
     """a relayed `use opus for builders` reaches the judge as the owner's words, and writes the builder hold"""
     cfg = ov_cfg()
     relay_sender(cfg, [owner_turn("use opus for builders")])
-    _, calls, _, _ = opus_type(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
+    _, calls, _, _ = relay_opus(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
     check("relay: the judge is asked once", len(calls) == 1, "judge calls %d" % len(calls))
     text = calls[0][0] if len(calls) == 1 else ""
     check("relay: the judge reads the owner's words, never the relay frame or its Grant line",
@@ -4224,7 +4407,7 @@ def case_relay_held_opus_keeps_the_haiku_floor_refused():
     """re-run of the Haiku floor under a relayed held Opus: the hold lifts no Haiku spawn"""
     cfg = ov_cfg()
     relay_sender(cfg, [owner_turn("use opus for builders")])
-    opus_type(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
+    relay_opus(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
     check("relay: the relayed `use opus for builders` writes its hold before the floor is read",
           opus_override(cfg) is not None, "files %r" % (ov_files(cfg),))
     override, _ = hooks_modules()
@@ -4238,7 +4421,7 @@ def case_relay_explorers_hold_keeps_the_builder_row_refused():
     """re-run of the Explore row under a relayed held Opus: the Explore hold lifts no builder spawn"""
     cfg = ov_cfg()
     relay_sender(cfg, [owner_turn("use opus for explorers")])
-    opus_type(relay_text("use opus for explorers"), answer={"ok": True, "model": "opus"}, cfg=cfg)
+    relay_opus(relay_text("use opus for explorers"), answer={"ok": True, "model": "opus"}, cfg=cfg)
     got = hold_json(cfg)
     check("relay: `use opus for explorers` writes an Opus hold for the Explore role",
           got is not None and got.get("role") == "Explore", "hold %r" % (got,))
@@ -4327,24 +4510,16 @@ def case_relay_copies_union_grants_from_either_copy():
               relay_granted_timed(cfg), "got %r; log %r" % (ov_pass(cfg), ov_log(cfg)))
 
 
-def case_relay_copies_union_same_record_spends_once():
-    """the same owner record in two copies is one record: the first relay grants, the second is logged relay-spent"""
+def case_relay_copies_union_same_record_is_one_binding():
+    """the same owner record in two copies is one record: it is bound to its step once"""
     cfg = ov_cfg()
     relay_copies(cfg, [owner_turn("override 15m")], [owner_turn("override 15m"), owner_turn("continue")])
-    relay_run(cfg, relay_text("override 15m"))
-    check("relay: the first use of a record held by two copies grants", relay_granted_timed(cfg),
-          "got %r; log %r" % (ov_pass(cfg), ov_log(cfg)))
-    try:
-        os.remove(os.path.join(cfg, "state", "override", OV_SESSION + ".json"))
-    except FileNotFoundError:
-        pass
-    relay_run(cfg, relay_text("override 15m"))
-    check("relay: the second use of a record held by two copies grants nothing", ov_pass(cfg) is None,
-          "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
-    check("relay: the second use of a record held by two copies is logged relay-spent", relay_logged(cfg, RELAY_SPENT),
+    check("relay: the first use of a record held by two copies grants", relay_twice(cfg, {}, {}),
+          "log %r" % (ov_log(cfg),))
+    check("relay: the second use of a record held by two copies grants", relay_granted_timed(cfg),
           "log %r" % (ov_log(cfg),))
     keys = os.listdir(os.path.join(cfg, RELAY_KEY_DIR)) if os.path.isdir(os.path.join(cfg, RELAY_KEY_DIR)) else []
-    check("relay: a record held by two copies leaves one spend key", len(keys) == 1, "keys %r" % (keys,))
+    check("relay: a record held by two copies leaves one key", len(keys) == 1, "keys %r" % (keys,))
 
 
 def case_relay_copies_union_grants_nothing_without_a_whole_owner_record():
@@ -4479,13 +4654,13 @@ def case_relay_judge_no_keeps_the_record_spent():
     again, and is logged relay-spent"""
     cfg = ov_cfg()
     relay_sender(cfg, [owner_turn("use opus for builders")])
-    _, calls, out, _ = opus_type(relay_text("use opus for builders"), answer={"ok": False}, cfg=cfg)
+    _, calls, out, _ = relay_opus(relay_text("use opus for builders"), answer={"ok": False}, cfg=cfg)
     check("relay: a judge no on a matched record asks the judge once", len(calls) == 1, "judge calls %d" % len(calls))
     check("relay: a judge no on a matched record prints one refusal line to the session that receives", refusal_lines(out) == 1,
           "stdout tail %r" % (out[-300:],))
     check("relay: a judge no on a matched record is logged under the relay rule", relay_refusal_logged(cfg),
           "log %r" % (ov_log(cfg),))
-    _, calls, _, _ = opus_type(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
+    _, calls, _, _ = relay_opus(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
     check("relay: the same record after a judge no grants nothing", opus_override(cfg) is None,
           "got %r" % (opus_override(cfg),))
     check("relay: the same record after a judge no is not asked again", len(calls) == 0, "judge calls %d" % len(calls))
@@ -4500,7 +4675,7 @@ def case_relay_grant_not_on_its_own_line_is_refused_and_logged():
     relay_sender(cfg, [owner_turn("override 15m")])
     line = RELAY_LINE.format(words="override 15m", when="21:35 CST Dec 16", act="rm-guard for /x")
     prompt = '<cross-session-message from="local_%s">\nnoted: %s\n</cross-session-message>' % (RELAY_UUID, line)
-    _, _, out, _ = opus_type(prompt, cfg=cfg)
+    _, _, out, _ = relay_opus(prompt, cfg=cfg)
     check("relay: a Grant line on a line with other words grants nothing", not ov_pass_files(cfg),
           "files %r" % (ov_pass_files(cfg),))
     check("relay: a Grant line on a line with other words is logged under the relay rule", relay_refusal_logged(cfg),
@@ -4552,11 +4727,11 @@ def case_relay_raised_grant_gives_the_record_back():
     relay_sender(cfg, [owner_turn("use opus for builders")])
     override_module.grant_model_ask = raising
     try:
-        opus_type(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
+        relay_opus(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
     finally:
         override_module.grant_model_ask = real
     check("relay: a raised grant is logged relay-unread", relay_logged(cfg, RELAY_UNREAD), "log %r" % (ov_log(cfg),))
-    opus_type(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
+    relay_opus(relay_text("use opus for builders"), answer={"ok": True}, cfg=cfg)
     got = opus_override(cfg)
     check("relay: the same record after a raised grant grants the builder hold", got is not None and got[2] == "builder",
           "got %r; files %r" % (got, ov_files(cfg)))
@@ -4964,10 +5139,10 @@ SCHEDULED_OPUS = "use opus reviewers for the build checks"
 SCHEDULED_TWENTY = "override 2h: stop it"  # exactly twenty characters: the shortest text the match reads
 
 
-def scheduled_call(tool, prompt):
-    """The assistant record of a CronCreate or ScheduleWakeup call that sent `prompt`, as the transcript holds it."""
+def scheduled_call(tool, prompt, field="prompt"):
+    """The assistant record of a check-in call that sent `prompt` in its input's `field`, as the transcript holds it."""
     return transcript_record("assistant", [{"type": "tool_use", "id": "toolu_fixture0001", "name": tool,
-                                            "input": {"prompt": prompt}}])
+                                            "input": {field: prompt}}])
 
 
 class CostTests(unittest.TestCase):
@@ -5168,14 +5343,15 @@ class CostTests(unittest.TestCase):
                         % (control["files"],))
 
     def test_a_scheduled_check_in_prompt_grants_nothing_and_asks_no_judge(self):
-        """A CronCreate or ScheduleWakeup prompt is text a session scheduled. When the fire runs, its own record is not on
+        """A CronCreate or ScheduleWakeup prompt, or a send_later message, is text a session scheduled. When the fire runs, its own record is not on
         disk, only the tool call that sent the prompt. An override or an Opus word in that text grants nothing, short
         transcript or full-size, and asks no judge. The owner's own `override 2h` after the check-in still grants."""
-        for tool in ("CronCreate", "ScheduleWakeup"):
+        for tool, field in (("CronCreate", "prompt"), ("ScheduleWakeup", "prompt"),
+                            ("mcp__claude-code-remote__send_later", "message")):
             for prompt in (SCHEDULED_OVERRIDE, SCHEDULED_OPUS):
                 for shape, filler in (("short", []), ("full-size", [assistant_turn("filler " * 60)] * FULL_SIZE_FILLER)):
                     run = self.fire(prompt, [[{"ok": True, "model": "opus"}, None]],
-                                    earlier=[scheduled_call(tool, prompt)] + filler, own_record=False)
+                                    earlier=[scheduled_call(tool, prompt, field)] + filler, own_record=False)
                     self.assertEqual(run["models"], [], "%s, %s transcript, %r: asks no judge; got %r"
                                      % (tool, shape, prompt, run["models"]))
                     self.assertFalse(grant_written(run), "%s, %s transcript, %r: writes no grant; got %r"
@@ -6105,14 +6281,22 @@ def suite_cases():
         case_relay_quote_grants_a_timed_override,
         case_relay_old_time_still_grants,
         case_relay_quote_in_a_prior_chat_file_grants,
-        case_relay_same_record_is_spent_after_one_use,
+        case_relay_yes_counts_again_while_its_step_is_open,
+        case_relay_yes_ends_when_its_step_or_pr_closes,
+        case_relay_first_use_needs_an_open_step,
+        case_relay_end_word_needs_no_step,
+        case_relay_end_word_never_grants,
+        case_relay_end_word_in_another_form_starts_nothing,
+        case_relay_step_status_and_pr_forms,
+        case_relay_reads_the_pr_from_github,
+        case_relay_yes_stays_with_its_first_step,
         case_relay_opus_builders_judges_the_owners_words,
         case_relay_held_opus_keeps_the_haiku_floor_refused,
         case_relay_forged_or_cut_quote_grants_nothing,
         case_relay_peer_or_system_record_grants_nothing,
         case_relay_unreadable_chat_grants_nothing,
         case_relay_copies_union_grants_from_either_copy,
-        case_relay_copies_union_same_record_spends_once,
+        case_relay_copies_union_same_record_is_one_binding,
         case_relay_copies_union_grants_nothing_without_a_whole_owner_record,
         case_relay_copies_union_unreadable_copy_refuses,
         case_relay_cloud_session_that_receives_grants_nothing,

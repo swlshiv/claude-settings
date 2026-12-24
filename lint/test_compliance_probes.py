@@ -473,6 +473,19 @@ class Ios(unittest.TestCase):
         repo = self.edit(self.gold(), ".github/workflows/ios.yml", "runs-on: macos-26", "runs-on: macos-latest")
         self.red(repo, "ci runner: gap - .github/workflows/ios.yml: macos-latest")
 
+    def test_a_preview_xcode_label_is_a_macos_image_and_not_the_pinned_one(self):
+        # GitHub's preview Mac images are labelled `xcode-N`. The standard pins IOS_RUNNER, so such a label is named as
+        # any other macOS image is.
+        for runner in ("xcode-27", '"xcode-27"', "[self-hosted, xcode-27]"):
+            with self.subTest(runner=runner):
+                repo = self.edit(self.gold(), ".github/workflows/ios.yml", "runs-on: macos-26", "runs-on: " + runner)
+                line = self.line(repo, "ci runner")
+                self.assertEqual(line, "ci runner: gap - .github/workflows/ios.yml: xcode-27 (want macos-26)")
+        for runner in ("my-xcode-tools", "xcode-tools", "ubuntu-latest  # not xcode-27"):
+            with self.subTest(not_macos=runner):
+                line = self.line(self.cannot_build(runner), "ci runner")
+                self.assertTrue(line.startswith("ci runner: gap - no workflow runs on macOS"), line)
+
     # The CI exemption form (skills/ios-apps): one JSON object at tools/ios-ci-exemption.json, with non-empty string `sdk` and
     # `reason`. A valid form waives the app compile only: `ci checks` passes as `exempt: <sdk>` on a tree whose macOS job cannot
     # compile the app. It never waives the macOS runner. A broken form grades both gap, and names the problem. A floating macOS
@@ -1923,7 +1936,8 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
         with self.subTest(case="checkout alone on macOS"):
             text = self.job(self.green(), "static", "", run=None, more=self.uses("actions/checkout@v4"), runner="macos-latest")
             self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
-        for runner in ("ubuntu-latest", "[self-hosted, linux]"):
+        for runner in ("ubuntu-latest", "[self-hosted, linux]", "my-xcode-tools", "[self-hosted, my-xcode-tools]",
+                       "ubuntu-latest  # not xcode-27"):
             with self.subTest(case="lint actions on " + runner):
                 text = self.job(self.green(), "static", "", run=None, runner=runner, more=self.uses(
                     "actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1]))
@@ -1941,7 +1955,11 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
                  self.job(self.green(), "suite", "", run="npm test", more=self.uses(self.LINT_ACTIONS[1])), "suite"),
                 ("setup and a shared lint action on macOS",
                  self.job(self.green(), "static", "", run=None, runner="macos-latest",
-                          more=self.uses("actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1])), "static")):
+                          more=self.uses("actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1])), "static"),
+                *(("setup and a shared lint action on " + runner,
+                   self.job(self.green(), "static", "", run=None, runner=runner,
+                            more=self.uses("actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1])), "static")
+                  for runner in ("xcode-27", "'xcode-27'", "[self-hosted, xcode-27]"))):
             with self.subTest(case=case):
                 lines = self.judge(self.repo(text), 1, "out", draft_skip="gap")
                 self.assertIn(name, lines["draft-skip"])
@@ -4992,7 +5010,7 @@ class XcodebuildRuns(unittest.TestCase):
 ALIGNED_ROUND = "hold-unsafe-after-round-3"  # the record slug a citing unit names in a code span
 ALIGNED_HOME = "roles-review-cap-three"  # the anchor that record's Home line names
 ALIGNED_RECORD = "docs/decisions/%s.md" % ALIGNED_ROUND
-ALIGNED_SKILL_FILES = ["skills/ci-hygiene/SKILL.md", "skills/ci-hygiene/snippets.md"]
+ALIGNED_SKILL_FILES = ["skills/ci-hygiene/%s.md" % name for name in ("SKILL", "snippets", "merge", "platforms")]
 ALIGNED_DASH = "—"  # the em dash of the `Rules checked:` form
 ALIGNED_LINE38 = "- Owner ruling: a passing round ends review."
 ALIGNED_LINE38_NEW = "- Owner ruling: a passing round ends review, and so does a passing fix check after it."
@@ -5181,7 +5199,7 @@ class AlignedLocations(AlignedSteps, unittest.TestCase):
                 self.assert_refused(repo, where, ALIGNED_ROUND)
 
     def test_a_skill_with_a_changed_citing_sentence_or_no_cite_passes(self):  # green control
-        cited, uncited = ALIGNED_SKILL_FILES
+        cited, uncited = ALIGNED_SKILL_FILES[:2]
         other = "- Review rounds: this file names no record."
         base = {cited: unit_file(ALIGNED_CITE)[0], uncited: unit_file(other)[0],
                 ALIGNED_RECORD: aligned_record(ALIGNED_LINE38)}

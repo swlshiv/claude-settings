@@ -1442,10 +1442,12 @@ class BanchiSelftestTests(unittest.TestCase):
 # cannot run green on clean source; the profile's comment gives each reason.
 SELFTEST_PY = "scripts/holdings-selftest.py"
 SELFTEST_SH = "scripts/janitor-selftest.sh"
+# Needs PIL and zxing-cpp in the runner's python3, which banchi's draft job installs there.
+SELFTEST_GITHOOKS = "scripts/githooks-selftest.sh"
 # Files that look close to a suite and are none: another file loads each, or it is a module.
 NOT_SELFTESTS = ["scripts/docs_audit/selftest.py", "scripts/docs_audit/selftest_records.py", "scripts/status.py",
                  "scripts/githooks/pre-commit"]
-LEFT_OUT = ["scripts/map-check-selftest.py", "scripts/githooks-selftest.sh", "scripts/worktree-provision-selftest.sh"]
+LEFT_OUT = ["scripts/map-check-selftest.py", "scripts/worktree-provision-selftest.sh"]
 SELFTEST_BODIES = {  # suite: (green text, red text)
     SELFTEST_PY: ('print("  ok    a case")\n', 'import sys\nprint("  FAIL  a case")\nsys.exit(1)\n'),
     SELFTEST_SH: ('echo "  ok    a case"\n', 'echo "  FAIL  a case"\nexit 1\n'),
@@ -1467,9 +1469,9 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
 
     def test_an_edited_selftest_is_picked_and_no_other_script(self):
         others = ["app/tests/unit/a.unit.ts", "harness/tests/t1_a.py"]
-        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, *others, *NOT_SELFTESTS, *LEFT_OUT])
+        picks = banchi_picks([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others, *NOT_SELFTESTS, *LEFT_OUT])
         self.assertEqual(sorted(suite for suites in picks.values() for suite in suites),
-                         sorted([SELFTEST_PY, SELFTEST_SH, *others]),
+                         sorted([SELFTEST_PY, SELFTEST_SH, SELFTEST_GITHOOKS, *others]),
                          "the banchi profile does not pick exactly the edited tests")
         self.assertEqual((picks["ts"], picks["py"]), (others[:1], others[1:]), "the ts or py pick changed")
 
@@ -1507,6 +1509,24 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
 # ios_adblock name each part. The samples are hardcoded paths, since CI has no child clones. `pins` holds the literal
 # classify, argv, install and lockfile of the row, link where the row installs, and, on the home rows and
 # tile_windows, select (home keeps its selector at tools/tests-for.mjs, tile_windows at test/tests-for.py).
+# home's add-on part installs inside its argv, not by `install`: a home head with no requirements file must still run
+# the other parts, and a missing lockfile stops every part of a touched-tests run.
+# copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+HOME_ADDON_PINS = {
+    "classify": "fail_line", "install": None, "lockfile": None, "select": ["node", "tools/tests-for.mjs", "{path}"],
+    "argv": ["sh", "-c", """set -e
+req=addon/homeapp-push/tests/requirements.txt
+py=python3
+if [ -f "$req" ]; then
+  if [ ! -f .replay-venv/DONE ]; then
+    python3 -m venv .replay-venv
+    .replay-venv/bin/pip install --quiet --disable-pip-version-check -r "$req"
+    : > .replay-venv/DONE
+  fi
+  py=.replay-venv/bin/python
+fi
+exec "$py" "$0"
+""", "{suite}"]}
 CHILD_ROWS = [
     ("mailaudit", None, "src/view-rules.mjs", "test/view-rules.test.mjs", {
         "classify": "fail_line", "argv": ["node", "{suite}"],
@@ -1518,6 +1538,8 @@ CHILD_ROWS = [
     ("home", "py", "tools/switchbot-ble-gaps.py", "tools/test_switchbot_ble_gaps.py", {
         "classify": "fail_line", "argv": ["python3", "{suite}"], "install": None, "lockfile": None,
         "select": ["node", "tools/tests-for.mjs", "{path}"]}),
+    ("home", "addon", "addon/homeapp-push/app/push.py", "addon/homeapp-push/tests/test_push.py", HOME_ADDON_PINS),
+    ("home", "addon", "addon/homeapp-push/app/main.py", "addon/adlist-publish/tests/test_run_sh.py", HOME_ADDON_PINS),
     ("ios_adblock", "node", "chrome/slice.mjs", "chrome/test/slice.test.mjs", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
@@ -1713,11 +1735,44 @@ class ChildProfileTests(unittest.TestCase):
                          "tile_windows tests does not pick exactly the suites")
 
     def test_home_code_skips_its_suites(self):
-        for part, suite in (("js", "web/model.test.js"), ("py", "tools/test_switchbot_ble_gaps.py")):
+        for part, suite in (("js", "web/model.test.js"), ("py", "tools/test_switchbot_ble_gaps.py"),
+                            ("addon", "addon/homeapp-push/tests/picture_fixtures.py")):
             label = child_label("home", part)
             with self.subTest(profile=label):
                 self.assertFalse(child_is_product(child_profile("home", part), label, suite),
                                  "%s code reads the suite %s as product" % (label, suite))
+
+    @unittest.skipIf(os.name == "nt", "the add-on command is POSIX sh; home's suites run on Linux")
+    def test_home_addon_command_runs_a_suite_with_and_without_the_requirements_file(self):
+        profile = child_profile("home", "addon")
+        suite = "addon/homeapp-push/tests/test_probe.py"
+        for has_file, want in ((False, "venv=False"), (True, "venv=True")):
+            with self.subTest(requirements_file=has_file), tempfile.TemporaryDirectory() as root:
+                os.makedirs(os.path.join(root, os.path.dirname(suite)))
+                with open(os.path.join(root, suite), "w", encoding="utf-8") as handle:
+                    handle.write("import os, sys\nprint('venv=%s' % (os.path.basename(sys.prefix) == '.replay-venv'))\n")
+                if has_file:  # empty, so pip installs nothing and needs no network
+                    open(os.path.join(root, os.path.dirname(suite), "requirements.txt"), "w").close()
+                code, output, _ = mutate_shared.run_in_group(mutate_shared.suite_command(profile, suite, None), root)
+                self.assertEqual((code, output.strip()), (0, want), "the add-on command did not run the suite")
+
+    def test_home_addon_code_takes_only_files_the_mutant_maker_reads(self):
+        profile = child_profile("home", "addon")
+        paths = ["addon/%s/%s" % (folder, name) for folder in ("homeapp-push", "adlist-publish")
+                 for name in ("run.sh", "app/main.py", "app/run.sh", "Dockerfile", "config.yaml")]
+        code = [path for path in paths if child_is_product(profile, "home addon", path)]
+        self.assertTrue(code, "home addon code takes none of the sample paths")
+        for path in code:
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as root:
+                if path.endswith(".py"):
+                    continue  # ast_mutants reads it; any other file goes to the JS engine, as in replay_pr
+                scratch = os.path.join(root, os.path.basename(path))
+                with open(scratch, "w", encoding="utf-8") as handle:
+                    handle.write("x=1\n")
+                try:
+                    mutate_shared.js_mutants(scratch)
+                except ValueError as error:
+                    self.fail("home addon code takes %s, which the mutant maker cannot read: %s" % (path, error))
 
     def test_ios_adblock_tests_name_the_suites_that_run_alone(self):
         for part in ("node", "shell"):
