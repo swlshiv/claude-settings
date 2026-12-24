@@ -8,7 +8,7 @@ Usage:
 run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back on every exit the process can catch, and exits with
        CMD's code (128+N when CMD dies of signal N; the run ends 128+N too when it takes INT, TERM or HUP: CMD gets TERM, then KILL
        after a grace, and the slot goes back). Exit 1: no slot within the wait; stderr names each holder's pid and slot. Exit 2: refused
-       (a push the store refused, a full disk, a whole test file on a busy CPU, a bad argument). Exit 28: the disk stop ended CMD (see Disk). Exit 124: the hang stop (Hang). A run that waits prints one stderr line
+       (a push the store refused, a full disk, a whole test file or a red run on a busy CPU, a bad argument). Exit 28: the disk stop ended CMD (see Disk). Exit 124: the hang stop (Hang). A run that waits prints one stderr line
        starting `waiting:`, with the brake's offer to push to CI.
 waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait, then one line per work type:
        its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds). A run logged
@@ -66,8 +66,9 @@ CPU wait: before it asks for a slot, a queued run waits while the load brake jud
 this queue's word is `wait`; its limit is the Busy row load-per-cpu-darwin of hooks/limits.json, not the Full row load-per-cpu-full-darwin; decision machine-load-brake),
 re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait. A cloud run takes no slot and waits by the row of platform `cloud`. CI runs never wait. Past a caller's cap: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
 Busy test file: a queued run of one whole test file that the draft pull request's run takes is refused (exit 2, kind=ci, no slot) while
-the CPU is over: commit, push, read the draft run (decision machine-load-brake, caller `queued-test`; `busy_test_refusal`). Every other
-run waits as above. The owner's `override load-brake` runs it here, with no CPU wait.
+the CPU is over: commit, push, read the draft run (decision machine-load-brake, caller `queued-test`; `busy_test_refusal`). So is a
+`red-run` that adds test files and runs one, where the `checks` run can make that red run (`ci_proves_red`): commit with
+`Red-run: ci-pending:` and push. Every other run waits as above. The owner's `override load-brake` runs it here, with no CPU wait.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
@@ -1424,9 +1425,8 @@ DRAFT_SELECTOR = (".github", "scripts", "touched-tests.py")  # its lists say wha
 TEST_FILE_INTERPRETERS = ("sh", "bash", "node")  # and python, by guard_core.PYTHON_WORDS
 
 
-def whole_test_file(cmd):
-    """The one file CMD hands an interpreter and nothing else (`python3 FILE`, `bash FILE`, `node [--test] FILE`), after an optional
-    `verdict` or `env VAR=value`, else None: a class name, a flag, `-c` text, `red-run` and every other program are not this."""
+def unwrapped(cmd):
+    """CMD's words after any leading `verdict` or `env VAR=value` wrapper."""
     import guard_core
     words = list(cmd)
     while words:
@@ -1439,13 +1439,59 @@ def whole_test_file(cmd):
                 words = words[1:]
         else:
             break
+    return words
+
+
+def script_args(words):
+    """What follows the interpreter in WORDS (`python3 ...`, `bash ...`, `node [--test] ...`), else None."""
+    import guard_core
     if not words:
         return None
     program = re.sub(r"\.exe$", "", guard_core.basename(words[0]))
     if program not in TEST_FILE_INTERPRETERS and not re.fullmatch(guard_core.PYTHON_WORDS, program):
         return None
-    args = words[2:] if program == "node" and words[1:2] == ["--test"] else words[1:]
-    return args[0] if len(args) == 1 and not args[0].startswith("-") else None
+    return words[2:] if program == "node" and words[1:2] == ["--test"] else words[1:]
+
+
+def whole_test_file(cmd):
+    """The one file CMD hands an interpreter and nothing else (`python3 FILE`, `bash FILE`, `node [--test] FILE`), after the
+    wrappers of `unwrapped`, else None: a class name, a flag, `-c` text, `red-run` and every other program are not this."""
+    args = script_args(unwrapped(cmd))
+    return args[0] if args and len(args) == 1 and not args[0].startswith("-") else None
+
+
+def red_run_parser():
+    """The `parse` of bin/red-run beside this queue, compiled here so no bytecode is written beside it."""
+    import types
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "bin", "red-run")
+    module = types.ModuleType("red_run_of_queue")
+    module.__file__ = path
+    with open(path, "rb") as handle:
+        exec(compile(handle.read(), path, "exec", dont_inherit=True), module.__dict__)
+    return module.parse
+
+
+def red_run_parts(cmd, root):
+    """(commit, file, case words) when CMD is a red run that only adds test files of this checkout to a commit and runs one of
+    them by an interpreter, with case names at most; else None. The file is a path from `root`, the checkout's root and the cwd."""
+    import guard_core
+    words = unwrapped(cmd)
+    if not words or guard_core.basename(words[0]) != "red-run":
+        return None
+    commit, ops, inner = red_run_parser()(words[1:])
+    args = script_args(inner)
+    if not args or args[0].startswith("-") or any(op[0] != "add" for op in ops):
+        return None
+    from guard_paths import is_test_rel  # the one home of what a test path is
+    sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))
+    from check_red_run import case_words_fit  # the one home of what may follow the file on a pending line
+
+    def from_root(path):
+        return os.path.relpath(os.path.realpath(path), os.path.realpath(root)).replace(os.sep, "/")
+    path, added = from_root(args[0]), [from_root(op[1]) for op in ops]
+    if path not in added or not all(map(is_test_rel, added)) or not case_words_fit(path, args[1:]):
+        return None
+    return commit, path, args[1:]
 
 
 def load_selector(root):
@@ -1464,14 +1510,42 @@ def load_selector(root):
     return module
 
 
+def on_integration_branch(root):
+    """True on a `batch-` branch, whose draft run selects no tests (lane-touched-tests.yml). A detached HEAD names no branch."""
+    from shared_names import BATCH_PREFIX
+    branch = _nowindow.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=root, capture_output=True, encoding="utf-8",
+                           errors="replace", hang=_nowindow.hang_seconds_default()).stdout.strip()
+    return branch.startswith(BATCH_PREFIX)
+
+
+def ci_proves_red(root, commit, path):
+    """True when the `checks` run can make the red run of `path` at `commit` in this run's place (.github/scripts/pending-red-runs.py):
+    the script is here, Linux runs the file, it is no macOS subject, and HEAD differs from `commit` by test paths and Markdown
+    alone. CI runs the test on the lane's product code, so an older commit could be red here and green there."""
+    from guard_paths import is_test_rel
+    if not os.path.isfile(os.path.join(root, ".github", "scripts", "pending-red-runs.py")) or on_integration_branch(root):
+        return False
+    selector = load_selector(root)
+    if selector.linux_command(path)[0] is None or selector.reason(path, selector.MACOS_SUBJECT):
+        return False
+    with open(os.path.join(root, path), encoding="utf-8", errors="replace") as handle:
+        if selector.MACOS_WORDS.search(handle.read()):
+            return False
+    sha = _nowindow.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", commit + "^{commit}"], cwd=root, capture_output=True,
+                        encoding="utf-8", errors="replace", hang=_nowindow.hang_seconds_default()).stdout.strip()
+    if not sha:
+        return False
+    since = _nowindow.run(["git", "diff", "--name-only", "--no-renames", "-z", sha, "HEAD"], cwd=root, capture_output=True,
+                          encoding="utf-8", errors="replace", hang=_nowindow.hang_seconds_default())
+    return since.returncode == 0 and all(is_test_rel(changed) or changed.lower().endswith(".md")
+                                         for changed in since.stdout.split("\0") if changed)
+
+
 def draft_run_takes(root, path):
     """True when the draft run of this lane's pull request would run the whole file at `path` (from the checkout's root): the lane
     edits it against origin/main, and the selector's lists leave at least one OS's job that runs it. False on a `batch-` branch, whose
     draft run selects no tests (lane-touched-tests.yml); a detached HEAD names no branch and is judged as a lane."""
-    from shared_names import BATCH_PREFIX
-    branch = _nowindow.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=root, capture_output=True, encoding="utf-8",
-                           errors="replace", hang=_nowindow.hang_seconds_default()).stdout.strip()
-    if branch.startswith(BATCH_PREFIX):
+    if on_integration_branch(root):
         return False
     edited = _nowindow.run(["git", "diff", "--quiet", "--merge-base", "origin/main", "--", path], cwd=root, capture_output=True,
                            hang=_nowindow.hang_seconds_default()).returncode == 1
@@ -1482,26 +1556,29 @@ def draft_run_takes(root, path):
     if not selector.is_test(path) or selector.reason(path, selector.NEEDS_SETUP) or (heavy and path not in selector.PLAIN_HEAVY):
         return False
     for word, runs in selector.os_runs().items():
-        command, env = selector.command_for(path, runs, env_ok=word == "linux")
-        if command is None:
-            continue
-        if word == "linux" and (env or selector.reason(path, selector.LINUX_NEEDS_SETUP)):
-            continue
-        if word == "macos" and (heavy or selector.shared_on_macos(path)):
+        if word == "linux":
+            if selector.linux_command(path)[0] is None:
+                continue
+        elif selector.command_for(path, runs)[0] is None or word == "macos" and (heavy or selector.shared_on_macos(path)):
             continue
         return True
     return False
 
 
 def busy_test_refusal(cmd):
-    """The refusal line when CMD is one whole test-file run that the draft run takes and the CPU is over the brake's limit, else
-    None. Cheapest gate first; no network and no `gh`."""
+    """The refusal line when the CPU is over the brake's limit and CMD is one whole test-file run that the draft run takes, or a red
+    run that the `checks` run can make (`ci_proves_red`); else None. Cheapest gate first; no network and no `gh`."""
     try:
-        name = whole_test_file(cmd)
-        if name is None:
-            return None
+        name, red = whole_test_file(cmd), None
         root = os.getcwd()  # a run from any other folder of the checkout waits: the selector's reads are from its root
-        if not os.path.isfile(os.path.join(root, *DRAFT_WORKFLOW)) or not os.path.isfile(name):
+        if name is None:
+            red = red_run_parts(cmd, root)
+            if red is None:
+                return None
+            name = red[1]
+        elif not os.path.isfile(os.path.join(root, *DRAFT_WORKFLOW)):
+            return None
+        if not os.path.isfile(name):
             return None
         path = os.path.relpath(os.path.realpath(name), os.path.realpath(root)).replace(os.sep, "/")
         if path.startswith("../"):
@@ -1510,15 +1587,22 @@ def busy_test_refusal(cmd):
         read, platform = cpu_stand_ins()
         per_cpu = (read or guard_load_brake._cpu_reader(platform))()
         verdict = guard_load_brake.judge_cpu(per_cpu, "queued-test", platform)
-        if verdict["action"] != "ci" or not draft_run_takes(root, path):
+        if verdict["action"] != "ci" or not (ci_proves_red(root, red[0], path) if red else draft_run_takes(root, path)):
             return None
-        return ("refused: the CPU is over the load brake's limit (%s%s), so %s does not run here: commit, push%s, and read the run "
-                "on GitHub (the draft run on a draft, `checks` on a ready pull request). A red-run or a build still waits its turn here. %s" % (
-                    guard_load_brake._cpu_text(per_cpu, platform), guard_load_brake.mode_note(verdict["mode"]), path,
-                    guard_load_brake.push_note(), guard_load_brake.override_offer()))
+        over = "refused: the CPU is over the load brake's limit (%s%s), so " % (
+            guard_load_brake._cpu_text(per_cpu, platform), guard_load_brake.mode_note(verdict["mode"]))
+        if red:
+            return over + ("this red run of `%s` does not run here. Commit the test with no product change, with the line "
+                           "`Red-run: ci-pending: %s`, and push%s. The pull request's `checks` run runs it at that commit and fails "
+                           "unless it is red (step \"Pending red run check\"). Write no second commit. A mutant (`--replace`) or a "
+                           "build still waits its turn here. %s" % (path, " ".join([path, *red[2]]), guard_load_brake.push_note(),
+                                                                  guard_load_brake.override_offer()))
+        return over + ("%s does not run here: commit, push%s, and read the run on GitHub (the draft run on a draft, `checks` on a "
+                       "ready pull request). A mutant or a build still waits its turn here. %s" % (
+                           path, guard_load_brake.push_note(), guard_load_brake.override_offer()))
     except Stopped:
         raise
-    except (Exception, SystemExit):  # the selector exits on a checks.yml or a git read it cannot use
+    except (Exception, SystemExit):  # the selector exits on a checks.yml or a git read it cannot use; red-run's parse on a bad call
         return None
 
 
