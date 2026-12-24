@@ -3369,12 +3369,13 @@ jobs:
   # The fixtureless family of the guard suite: each member runs fresh, in its own process, with only its
   # named fixtures built. It is opt-in, so no shard runs it.
   checks-fixtureless:
-    name: "Linux: guard fixtureless family"
+    name: "Linux: guard fixtureless family (1 of 2)"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     #
-    # The family's members run over FRESH_WORKERS children (tests/guard/s39498-fixtureless-fresh.py). The protected-path and
+    # The family runs in two shards (FIXTURELESS_SHARD): 1/2 here, 2/2 in checks-shoot. A shard's members run over
+    # FRESH_WORKERS children (tests/guard/s39498-fixtureless-fresh.py). The protected-path and
     # zsh suites run here too: they take the same checks_guard flag.
     permissions:
       contents: read
@@ -3404,6 +3405,7 @@ jobs:
           NODE_PATH: ${{ github.workspace }}/.github/shoot/node_modules
           GUARD_CHROMIUM: "1"
           GUARD_FAMILY: fixtureless
+          FIXTURELESS_SHARD: 1/2
         run: python3 hooks/test_guard.py
 
       - name: Protected-path suite
@@ -3426,29 +3428,30 @@ jobs:
   # installs the copy that .github/shoot/package-lock.json pins, through actions/playwright-setup.
   # bin/shoot itself never installs either.
   checks-shoot:
-    name: "Linux: shoot and roadmap page suites"
+    name: "Linux: shoot, roadmap page and guard fixtureless (2 of 2) suites"
     runs-on: ubuntu-latest
     needs: scope
     if: ${{ needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     # The newest 29 completed push runs on main, latest attempt of each (run 42522167511 to run 43206612905):
     # 29 green, slowest 7.9 min (run 42700538152, before the waiting page suite moved out); 3.1 min or less since run 42826151332.
-    # The browser install is the only network step.
+    # All of them predate the guard fixtureless shard, the last suite here. The browser install is the only network step.
     permissions:
       contents: read
       pull-requests: write
     steps:
+      # The setup steps wait on either flag: the family shard below runs on checks_guard, the other suites on shoot.
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
-        if: ${{ needs.scope.outputs.shoot == 'true' }}
+        if: ${{ needs.scope.outputs.shoot == 'true' || needs.scope.outputs.checks_guard == 'true' }}
         with:
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
-        if: ${{ needs.scope.outputs.shoot == 'true' }}
+        if: ${{ needs.scope.outputs.shoot == 'true' || needs.scope.outputs.checks_guard == 'true' }}
         with:
           python-version: "3.15"
 
       - name: Install the pinned Playwright and Chromium, no apt step
-        if: ${{ needs.scope.outputs.shoot == 'true' }}
+        if: ${{ needs.scope.outputs.shoot == 'true' || needs.scope.outputs.checks_guard == 'true' }}
         uses: $/actions/playwright-setup
         with:
           package-dir: .github/shoot
@@ -3471,6 +3474,17 @@ jobs:
         run: |
           NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/roadmap/tests/page.test.mjs
 
+      # The second shard of the guard's fixtureless family (the first runs in checks-fixtureless). It sits here because this job
+      # already installs Playwright, which a member that renders a page needs.
+      - name: Guard fixtureless family suite
+        if: ${{ needs.scope.outputs.checks_guard == 'true' }}
+        env:
+          NODE_PATH: ${{ github.workspace }}/.github/shoot/node_modules
+          GUARD_CHROMIUM: "1"
+          GUARD_FAMILY: fixtureless
+          FIXTURELESS_SHARD: 2/2
+        run: python3 hooks/test_guard.py
+
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
@@ -3478,7 +3492,7 @@ jobs:
         with:
           job: checks-shoot
 
-  # The waiting page suite, split from checks-shoot after it ran 9.5 min there. Same install and same scope conditions as checks-shoot.
+  # The waiting page suite, split from checks-shoot after it ran 9.5 min there. Same install as checks-shoot. Every step waits on the shoot flag alone.
   checks-waiting-page:
     name: "Linux: waiting page suite (1 of 2)"
     runs-on: ubuntu-latest
