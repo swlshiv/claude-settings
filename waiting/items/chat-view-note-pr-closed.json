@@ -1,9 +1,11 @@
 {
   "added": "2026-12-23T18:31:24-06:00",
+  "closed": "2026-12-23T19:02:39-06:00",
   "context": "Goal: the chat view's review note and doc fixes reach main.\nProblem (goal): a draft pull request with those fixes was closed under your GitHub login at 18:15 and the lane cannot tell who did it, so may a new one carry them?\nBased on (notes): the messaging lane reports GitHub shows the close and the branch delete under your login.\nDeparts from: main \u2014 adds a note on the chat view page and fixes its doc lines.\nWaiting on: the fixes; the messaging lane opens a new draft on a yes.",
   "home": "step page-moves-off-artifacts",
   "id": "chat-view-note-pr-closed",
   "kind": "decision",
+  "lane": "local_7759d757-3e03-459a-b062-6869b6771aec",
   "n": 1321,
   "options": [
     {
@@ -28,6 +30,8 @@
   "rank": 120,
   "rankWhy": "A small doc fix; nothing else waits on it.",
   "recommended": "a",
+  "replied": "2026-12-23T19:02:39-06:00",
+  "reply": "Withdrawn: you did not close it. A merge run deleted the shared branch, which closed it; the lane reopened it.",
   "repo": "swlshiv/claude-settings",
   "short": "Closed note PR",
   "shown": [
@@ -42,7 +46,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Did you close the chat view's note pull request, and may its fixes come back?",
   "why": "The close may not have been yours."
 }
