@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""The replaced queue run rule: the merge tool cancels each unfinished `checks` run of the merge queue whose queue branch is gone and whose head is not on its base (GitHub replaced the group, and the run keeps moving).
+"""The replaced queue run rule: the merge tool cancels each unfinished `checks` run of the merge queue whose queue branch is gone and whose head is not on its base (GitHub replaced the group, and the run keeps moving), less the run of a front entry the queue dropped for its own red.
 
 Callers: merge.py, after a successful enqueue and in a confirm of a pull request the queue merged (decision run-cancel).
 
-This module reads and writes only through the host it is given (merge.Host or a fake): unfinished_runs, queue_branches, on_base, cancel_run. It imports nothing from merge.py, which loads it.
+This module reads and writes only through the host it is given (merge.Host or a fake): unfinished_runs, queue_branches, on_base, has_failed_job, cancel_run. It imports nothing from merge.py, which loads it.
 The caller passes `errors` (merge.Stop and the like). Nothing here is a verdict: it returns None, and a failed read or a refused cancel prints one line.
 
 The runs are read FIRST and the live queue branches SECOND, so a group made between the two reads has its branch in the second. THIRD, each run on a gone branch is read against the base its branch names, and every such read is made before any cancel.
-A merged group has no branch either, but its head is on its base: its run is kept, since it proves the base's tree (decision push-skip-on-proven-tree). A failed read of any of the three cancels nothing.
+FOURTH, a run that would be cancelled has its jobs read (job_failed). One with a failed job, whose group's base commit (in its branch name) is on the base, is kept: it was the front entry, and it finishes to list every other failure (decision run-cancel).
+A merged group has no branch either, but its head is on its base: its run is kept, since it proves the base's tree (decision push-skip-on-proven-tree). A failed read of any of them cancels nothing.
 The host raises on an empty branch list (merge.Host.queue_branches), so a list that names no branch is a failed read here.
 
 A cloud session makes no call. No file is written, no timer, no process is kept. The cost in calls is decision run-cancel's.
@@ -33,6 +34,13 @@ def queue_pr(run):
     return (match.group(1), int(match.group(2))) if match else None
 
 
+def job_failed(job):
+    """True when a job of the jobs read failed, or a step of a job still running did: the early red check is a step of the failing job, so the queue can drop the entry before that job has a conclusion. .github/scripts/cancel_closed_pr_runs.py imports it."""
+    if job.get("conclusion") is None:
+        return any(step.get("conclusion") == "failure" for step in job.get("steps") or [])
+    return job["conclusion"] == "failure"
+
+
 def cancel_replaced(host, say, errors):
     """Cancel each replaced run, one printed line each."""
     if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
@@ -50,8 +58,14 @@ def cancel_replaced(host, say, errors):
             if run["headBranch"] in live:
                 continue
             reading = f"whether run {run['databaseId']} of #{n} is on {base}"
-            if not host.on_base(base, run["headSha"]):
-                replaced.append((run, n))
+            if host.on_base(base, run["headSha"]):
+                continue
+            reading = f"the failed jobs of run {run['databaseId']} of #{n}"
+            if host.has_failed_job(run["databaseId"]):
+                reading = f"whether run {run['databaseId']} of #{n} was the front entry"
+                if host.on_base(base, run["headBranch"].rsplit("-", 1)[1]):
+                    continue
+            replaced.append((run, n))
     except errors as e:
         say(f"merge: unknown: {reading} could not be read, so no run is cancelled: {' '.join(str(e).split())}")
         return

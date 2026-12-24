@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cancels CI runs nobody needs, for .github/workflows/cancel-on-close.yml: the runs of a pull request that was closed or
-went back to draft, and the run of a merge queue group whose branch the queue deleted unmerged.
+went back to draft, and the run of a merge queue group whose branch the queue deleted unmerged, less the run of a front
+entry the queue dropped for its own red.
 
 Usage: cancel_closed_pr_runs.py PR_NUMBER OWNER/REPO         (env: GH_TOKEN, read by the gh CLI)
        cancel_closed_pr_runs.py --deleted-queue OWNER/REPO   (env: GH_TOKEN, DELETED_REF, DELETED_REF_TYPE)
@@ -15,9 +16,11 @@ fails cancels nothing, and an unreadable input exits non-zero so the run shows r
 
 GitHub does not cancel a queue run when the queue replaces its group. The queue deletes a group's branch when the group
 merges or is replaced, and that delete event is the signal. With --deleted-queue it cancels the unfinished `checks` queue
-runs of the deleted branch, less each run the base branch already holds (the group merged) and the run at the head of a
-live branch of the same name (the group was rebuilt). It makes every read before the first cancel, so a failed read cancels
-nothing and exits non-zero. Stdlib only, hooks/_nowindow.py included.
+runs of the deleted branch, less each run the base branch already holds (the group merged), the run at the head of a
+live branch of the same name (the group was rebuilt), and each run with a failed job whose group's base commit is on the
+base branch: the queue dropped that front entry for its own red, and it finishes to list every other failure (decision
+run-cancel). It makes every read before the first cancel, so a failed read cancels nothing and exits non-zero. Stdlib
+only, hooks/_nowindow.py and merge/queue_runs.py included.
 """
 import datetime
 import json
@@ -26,7 +29,11 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "hooks"))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "merge"))
+from queue_runs import job_failed  # noqa: E402  the one home of what a failed job is (merge/queue_runs.py)
+
+sys.path.insert(0, os.path.join(ROOT, "hooks"))
 try:
     from _nowindow import resolve_program  # the one home of finding a program (hooks/_nowindow.py; the workflow checks out the whole repo)
 except ImportError:  # the cancel still runs without the helper, and gh then starts by its bare name
@@ -263,6 +270,12 @@ def base_holds(repo, base, sha):
     return status in ("behind", "identical")
 
 
+def has_failed_job(repo, run_id):
+    """True when a job of the run failed (queue_runs.job_failed), across every page of the jobs read."""
+    return any(map(job_failed, _json_lines(["-X", "GET", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs",
+                                            "-f", "per_page=100", "--jq", ".jobs[]"])))
+
+
 def cancel_runs(repo, ids):
     """Asks GitHub to cancel each run and returns how many could not be."""
     failed = 0
@@ -296,6 +309,9 @@ def cancel_deleted_queue_runs(repo, ref, ref_type):
         live = live_queue_heads(repo).get(branch)
         ids = [run_id for run_id, sha in runs.items()
                if sha and sha != live and not base_holds(repo, named.group(1), sha)]
+        # The front entry the queue dropped for its own red finishes, to list every other failure.
+        ids = [run_id for run_id in ids
+               if not (has_failed_job(repo, run_id) and base_holds(repo, named.group(1), branch.rsplit("-", 1)[1]))]
         failed = cancel_runs(repo, ids)
     except ReadError as e:
         print(f"nothing cancelled: unknown: {e}", file=sys.stderr)

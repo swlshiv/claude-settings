@@ -4128,8 +4128,11 @@ jobs:
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
     # One shard holds an eighth of the list: 249 s of fixed start plus 5.8 s a mutant, about 17 min a shard (projected).
+    # checks: write, on these eight shards only: in the merge queue a failing one posts the required check red (decision
+    # run-cancel, a trial).
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -4180,7 +4183,7 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard
@@ -4193,6 +4196,7 @@ jobs:
     # Shard 2/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -4243,7 +4247,7 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-b
@@ -4256,6 +4260,7 @@ jobs:
     # Shard 3/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -4306,7 +4311,7 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-c
@@ -4319,6 +4324,7 @@ jobs:
     # Shard 4/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -4364,7 +4370,7 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-d
@@ -4377,6 +4383,7 @@ jobs:
     # Shard 5/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -4422,7 +4429,7 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-e
@@ -4435,6 +4442,7 @@ jobs:
     # Shard 6/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -4480,7 +4488,7 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-f
@@ -4493,6 +4501,7 @@ jobs:
     # Shard 7/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -4538,7 +4547,7 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-g
@@ -4551,6 +4560,7 @@ jobs:
     # Shard 8/8 of the guard mutation test; see checks-mutate-guard; unmeasured until the first PR run.
     permissions:
       contents: read
+      checks: write
       pull-requests: write
     steps:
       # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
@@ -4596,7 +4606,7 @@ jobs:
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
+        if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         uses: $/actions/ci-done-comment
         with:
           job: checks-mutate-guard-h

@@ -2,8 +2,12 @@ name: CI done comment
 description: >
   Posts one PR comment when a run ends with a failed or cancelled job. A watched PR wakes its
   session on a new comment, and a run with a red job sends no "all checks done" wake. A green run
-  posts nothing. The run-end caller job MUST set `needs: [...]` (every other job) and
-  an `if:` of `!cancelled()` on a pull_request event, with
+  posts nothing. In a merge queue run it posts no comment. There a `job` step of the front entry
+  (the group's base commit is on the base branch already) posts the required check, all-jobs-passed,
+  as failed on the group's head, so the queue drops the pull request while the run goes on. It never
+  posts any other conclusion. This is a trial on eight jobs of claude-settings; that the queue then
+  drops the pull request is not proven yet (decision run-cancel). The run-end caller job MUST set
+  `needs: [...]` (every other job) and an `if:` of `!cancelled()` on a pull_request event, with
   `permissions: {pull-requests: write}`. A cancelled run is superseded, so it posts nothing.
 inputs:
   needs:
@@ -13,9 +17,10 @@ inputs:
   job:
     description: >
       Set by a job's own last step (`if: failure()`): names that job in a comment at once, so a
-      watching session wakes while other jobs run. That step needs only
-      `permissions: {pull-requests: write}`. Leave empty in the run-end job, which then names only
-      red jobs not already announced for this run attempt.
+      watching session wakes while other jobs run. On a pull_request that step needs only
+      `permissions: {pull-requests: write}`. A step whose `if:` also admits merge_group needs
+      `checks: write` and `contents: read` for the red check there. Leave empty in the run-end job,
+      which then names only red jobs not already announced for this run attempt.
     required: false
     default: ""
 runs:
@@ -32,6 +37,10 @@ runs:
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
         SHA: ${{ github.event.pull_request.head.sha }}
+        EVENT: ${{ github.event_name }}
+        GROUP_SHA: ${{ github.sha }}
+        BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        BASE_REF: ${{ github.event.merge_group.base_ref }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
       run: bash "${{ github.action_path }}/comment.sh"
     # A Windows runner starts the hang shell with `python`, the launcher its jobs use, not the `python3` of the Microsoft Store alias.
@@ -46,5 +55,9 @@ runs:
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
         SHA: ${{ github.event.pull_request.head.sha }}
+        EVENT: ${{ github.event_name }}
+        GROUP_SHA: ${{ github.sha }}
+        BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        BASE_REF: ${{ github.event.merge_group.base_ref }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
       run: bash "${{ github.action_path }}/comment.sh"
