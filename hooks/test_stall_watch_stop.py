@@ -7864,5 +7864,106 @@ def CI253_state_read_names_the_repo_of_the_asked_pr_not_the_stops_folder():
     return problems
 
 
+def slow_gh(body):
+    """(folder for path_first, call log) of a stand-in gh whose body runs after it logs its own call. Posix only, as sh is."""
+    if os.name != "posix" or not shutil.which("sh"):
+        raise Skip("needs sh for the gh stub, which this host lacks")
+    bindir = new_dir()
+    log = os.path.join(bindir, "calls.log")
+    stub_tool(bindir, "gh", body, log)
+    return bindir, log
+
+
+@case
+def CI262_state_read_that_answers_after_two_seconds_still_counts():
+    """CI262 state-read. the PR state read stops only on a hang (decision hang-stop), never on a total time: a gh that is
+    alive and answers closed after 3 s ends the Auto-fix ask, and the Stop prints nothing. The delay is real, since the
+    limit under test is wall time on a real child, and 3 s is above the old 2 s bound and far below the silence window.
+    Control: a gh that answers open keeps the ask"""
+    wait = desktop_wait(*cron_set(RET_A)[0])
+    bindir, log = slow_gh("echo 'open '")
+    problems, out = ci_run(wait, path_first=bindir)
+    problems += ["control, gh answers open: " + p for p in watched_out_problems(out, CI_PR)]
+    problems += expect(stub_calls(log) == ["gh"], f"control: the gh stand-in ran {stub_calls(log)!r}, want one call")
+    bindir, log = slow_gh("sleep 3\necho 'closed '")
+    run_problems, out = ci_run(wait, path_first=bindir)
+    problems += run_problems
+    problems += expect(stub_calls(log) == ["gh"], f"the gh stand-in ran {stub_calls(log)!r}, want one call")
+    return problems + expect(out.strip() == "", f"gh answered closed after 3 s and the Stop still printed: {out[:200]!r}")
+
+
+@case
+def CI263_state_read_of_a_hung_gh_ends_and_keeps_the_ask():
+    """CI263 state-read. a gh that prints nothing and burns no CPU past the silence window (cut to 1 s) is stopped: the
+    state is unknown, never closed, so the ask stays"""
+    bindir, log = slow_gh('sleep 15 && echo finished >> "$0.end"')
+    start = time.monotonic()
+    rc, out, err = run_stop(transcript(desktop_wait(*cron_set(RET_A)[0])), path_first=bindir, remote=True, window=1)
+    elapsed = time.monotonic() - start
+    problems = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
+    problems += expect(stub_calls(log) == ["gh"], f"the gh stand-in ran {stub_calls(log)!r}, want one call")
+    problems += expect(not os.path.exists(os.path.join(bindir, "gh.end")), "the hung gh ran to its end: nothing stopped it")
+    problems += watched_out_problems(out, CI_PR)
+    return problems + stop_under_hook_timeout(elapsed)
+
+
+def unchecked_waits():
+    """(label, records, remote) of each numbered wait with no check-in that blocks: a cloud ready wait, and a local ready
+    wait whose watcher cover a CI red line ended."""
+    return (("cloud ready wait", [ready()], True), ("local wait after a red line", [ready(), prompt(RED)], False))
+
+
+@case
+def CI264_wait_with_no_checkin_on_a_pr_merged_or_closed_prints_no_block():
+    """CI264 state-read. debt stall-uncovered-wait-merged-pr: a PR merged or closed outside its own call ends a wait that
+    has no check-in too, on one read. A Stop that reads two PRs (a parked wait with a check-in, and the open draft wait
+    with none) reads each once"""
+    problems = []
+    for (label, records, remote), state in itertools.product(unchecked_waits(), ("merged", "closed")):
+        reads = []
+        out = stop_in_process(transcript(records), patch={"pr_state": state_reader(state, reads)}, remote=remote)[1]
+        problems += expect(out.strip() == "", f"{label}, PR {state}: the Stop printed, want nothing: {out[:200]!r}")
+        problems += expect(reads == [CI_PR], f"{label}, PR {state}: the Stop read {reads!r}, want one read of PR {CI_PR}")
+    create = opened("gh", number=CI_CREATED_PR, head="feat-made", check_in=False)
+    records = [prompt("merge when green"), ready()] + cron_set(RET_A)[0] + [prompt("open the next one")] + create
+    out, reads = stop_reading(records, "merged")
+    problems += expect('"decision"' not in out, f"two PRs, both merged: a block printed: {out[:200]!r}")
+    return problems + expect(sorted(reads) == sorted([CI_PR, CI_CREATED_PR]),
+                             f"two PRs: the Stop read {reads!r}, want one read of each of {CI_PR} and {CI_CREATED_PR}")
+
+
+@case
+def CI265_wait_with_no_checkin_on_an_open_or_unreadable_pr_blocks():
+    """CI265 state-read. Control for CI264: the same waits block when the PR reads open, and when the read fails, with at
+    most one read"""
+    problems = []
+    failures = (("gh missing", OSError("no gh")), ("timeout", subprocess.TimeoutExpired("gh", 2)),
+                ("unreadable answer", ValueError("gh api answered neither open nor closed")))
+    for label, records, remote in unchecked_waits():
+        for state, error in (("open", None),) + failures:
+            reads = []
+
+            def read(repo, number, *rest, error=error, reads=reads):
+                reads.append(str(number))
+                if error is not None:
+                    raise error
+                return "open"
+
+            out = stop_in_process(transcript(records), patch={"pr_state": read}, remote=remote)[1]
+            problems += ["%s, %s: " % (label, state) + p for p in block_problems(out)]
+            problems += expect(len(reads) <= 1, f"{label}, {state}: the Stop read {reads!r}, want at most one read")
+    return problems
+
+
+@case
+def CI266_wait_that_names_no_pr_number_blocks_and_reads_nothing():
+    """CI266 state-read. a bare `gh pr ready` with no create in the transcript names no PR number: the Stop still blocks,
+    and starts no gh read"""
+    bindir, log = slow_gh("echo 'closed '")
+    problems, out = ci_run([ready(command="gh pr ready")], path_first=bindir)
+    problems += block_problems(out, pr=None)
+    return problems + expect(stub_calls(log) == [], f"a wait with no PR number ran gh {stub_calls(log)!r}, want no call")
+
+
 if __name__ == "__main__":
     sys.exit(run_cases(CASES))
