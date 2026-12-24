@@ -3964,7 +3964,7 @@ function jump(id) { const el = $(id); if (el) el.scrollIntoView({ behavior: "smo
 // The wide rail chip shows `short` when it is a text of 24 characters or fewer, else the title (cut with an ellipsis by the chip).
 const shortOf = (it) => typeof it.short === "string" && it.short.trim() && it.short.trim().length <= 24 ? it.short.trim() : it.title;
 function renderRail() {
-  if (holdingForMeta()) { $("rail").hidden = true; return; }
+  if (holdingForMeta()) { $("rail").hidden = true; $("rail").replaceChildren(); return; }
   const rail = $("rail"), by = sorted(), active = document.activeElement, focusId = active && (railTop.contains(active) || railBody.contains(active)) ? active.id : "";
   // The parts and the Find box go in once. After that only the two parts are filled again.
   if (railTop.parentNode !== rail) rail.replaceChildren(railTop, findEl, railBody, scrollCue());
