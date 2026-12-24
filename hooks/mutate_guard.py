@@ -4472,7 +4472,7 @@ if not passed:
     print(result.detail)
     sys.exit(1)
 """
-# banchi's per-file selector (scripts/tests-for.py), named by both parts. A commit that lacks the script has no
+# banchi's per-file selector (scripts/tests-for.py), named by the ts and py parts. A commit that lacks the script has no
 # copy in its checkout, so a replay reads the clone's HEAD copy (`_select_suites`, hooks/mutate_shared.py).
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["node", "tools/tests-for.mjs", "{path}"]
@@ -4481,12 +4481,15 @@ IOS_ADBLOCK_SELECT = ["node", "scripts/tests-for.mjs", "{path}"]
 BANCHI_VENV = [[sys.executable, "-m", "venv", "{deps}/venv"],
                ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"]]
 # banchi's parts selftest_py and selftest_sh let actions/touched-tests run an edited scripts/*-selftest.{py,sh}.
-# Their `code` matches nothing, so no replay and no mutation-report mutates a file for them. The other parts keep
+# Their `code` is NO_PRODUCT, so no replay and no mutation-report mutates a file for them. The other parts keep
 # their product files. Modules such as scripts/docs_audit/ are no suite: they import by package and do not run
 # alone, so an edit to one is not run by this pick. Left out, since each is red in the action on a clean source:
 # map-check-selftest.py needs a claude-settings checkout; githooks-selftest.sh needs PIL and zxing-cpp in the
 # system python3, and the action installs into a venv; worktree-provision-selftest.sh was red on a Mac and no
 # banchi CI target runs it.
+
+# The `code` of a part that only lets an edited test file run, and mutates nothing.
+NO_PRODUCT = r"(?!)"
 REPLAY_PROFILES = {
     # claude_settings: the CI report (`--changed`) reads this repository by it. A suite is a `test_*.py` file anywhere;
     # `--tests-for` (below) names the suites of a file. No install: the suites use the standard library.
@@ -4527,12 +4530,12 @@ REPLAY_PROFILES = {
             "select": BANCHI_SELECT,
         },
         "selftest_py": {
-            "code": r"(?!)", "tests": r"^scripts/(?!map-check-selftest\.)[^/]*-selftest\.py$",
+            "code": NO_PRODUCT, "tests": r"^scripts/(?!map-check-selftest\.)[^/]*-selftest\.py$",
             "argv": ["{deps}/venv/bin/python", "{suite}"], "classify": "fail_line", "install": BANCHI_VENV,
             "lockfile": "requirements.txt", "link": None, "sparse_skip": ["demo-assets", "vendor"],
         },
         "selftest_sh": {
-            "code": r"(?!)", "tests": r"^scripts/(?!(githooks|worktree-provision)-selftest\.)[^/]*-selftest\.sh$",
+            "code": NO_PRODUCT, "tests": r"^scripts/(?!(githooks|worktree-provision)-selftest\.)[^/]*-selftest\.sh$",
             "argv": ["bash", "{suite}"], "classify": "fail_line", "install": None,
             "sparse_skip": ["demo-assets", "vendor"],
         },
