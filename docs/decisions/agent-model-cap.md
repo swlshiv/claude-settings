@@ -195,8 +195,9 @@ a tag that disagrees with the brief; a second step or repo tag (`hooks/own_sessi
 to a session the sender created, whatever its repo (`hooks/guard_merge.py` `target_roster_hit`).
 
 The guard refuses: a `Lane brief:` line that is not the first line after the Grant line, quoted or fenced lines
-too (`BRIEF_PLACE_REASON`); a brief line that names no step or no Topic, whatever the tags say
-(`BRIEF_START_TOPIC_REASON`). Both come from `brief_hit` in `hooks/guard_merge.py`.
+too (`BRIEF_PLACE_REASON`); a brief line that names no step or no Topic, or a Topic that is not one slug
+(letters, digits, `-`, `_`) then `.` or the line's end, whatever the tags say (`BRIEF_START_TOPIC_REASON`). Both
+come from `brief_hit` in `hooks/guard_merge.py`.
 
 A session whose start had no `Lane brief:` line shows the guard no work, whatever tags the start carried
 (`_target_work` in `hooks/guard_merge.py`). With no live step lease:

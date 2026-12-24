@@ -4549,7 +4549,8 @@ BRIEF_LEASE_READ_REASON = (
 )
 BRIEF_START_TOPIC_REASON = (
     "this start's brief line names no step and Topic, so no reader knows what the lane holds. Make the first line after "  # glossary-ok: session-tiers is the decision's file name
-    "the Grant line `Lane brief: <step>. Topic: <topic>.` (decision session-tiers, a lane holds one topic)"
+    "the Grant line `Lane brief: <step>. Topic: <topic>.` The Topic is one slug (letters, digits, `-`, `_`), then `.` or "
+    "the line's end. (decision session-tiers, a lane holds one topic)"
 )
 BRIEF_PLACE_REASON = (
     "this start's prompt holds a `Lane brief:` line that is not the first line after the Grant line, so no reader "  # glossary-ok: session-tiers is the decision's file name
@@ -4626,7 +4627,7 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
         return "lane brief under an empty or placeholder Grant line", BRIEF_GRANT_REASON
     if tool != BRIEF_TOOL:
         found = _BRIEF_LINE.match(first)
-        if found and found.group("topic"):
+        if found and found.group("topic") and re.match(r"[*_`]*(?:\.(?![A-Za-z0-9_-])|$)", first[found.end("topic"):]):
             return None
         return "lane start whose brief line names no step and Topic", BRIEF_START_TOPIC_REASON
     target = tool_input.get("session_id")
