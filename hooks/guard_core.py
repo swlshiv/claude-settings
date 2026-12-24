@@ -1291,9 +1291,17 @@ def drop_data_scripts(cmd: str) -> str:
     """The command without each body that is only data to its reader: a quoted delimiter, so bash expands nothing in it,
     fed to python or node, whose script hands no string to a shell (`guard_env.script_spots`). A backtick or `$(` there
     runs nothing. A body a shell may run stays, and so does a script whose shell spots are any or cannot be told. The
-    spans are the lane walk's alone, which reads `\\EOF`; main's walk finds no header there."""
+    spans are the lane walk's alone, which reads `\\EOF`; main's walk finds no header there. A body this cannot read
+    stays: the merge role checks fail closed, and a crash of the guard would let the call through."""
     if "<<" not in cmd:
         return cmd
+    try:
+        return _without_data_scripts(cmd)
+    except Exception:
+        return cmd
+
+
+def _without_data_scripts(cmd: str) -> str:
     (kept_at, _, spans), bodies, unclosed = _heredoc_walks(cmd)
     lines = cmd.split("\n")
     text = _without_message_values("\n".join(lines[at] for at in kept_at))

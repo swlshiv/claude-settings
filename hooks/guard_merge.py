@@ -2825,7 +2825,7 @@ def _nested_segments_in(text: str, cwd: str, depth: int = 0):
     is _nested_segments."""
     try:
         from guard_env import _substitutions  # the one cut of `$(...)`, backtick and process substitutions outside single quotes
-        found, deep = _substitutions(text)
+        found, deep = _substitutions(drop_data_scripts(text))
         texts = [part for part, _in_message in found]
     except Exception:
         texts, deep = [text], True   # an unreadable cut is read whole and judged as a refusal where it holds the flag
@@ -2891,7 +2891,7 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     MERGE_NEST_DEPTH that holds a role flag is refused."""
     if "--role" not in stripped:   # the cheap filter: every spelling of the flag holds this text, so no other call is cut or read
         return ""
-    for segment, too_deep, where in _nested_segments_in(drop_data_scripts(stripped), cwd):
+    for segment, too_deep, where in _nested_segments_in(stripped, cwd):
         if too_deep:
             if "--role" in segment:
                 return "merge role in a deep wrapper"
@@ -3069,7 +3069,7 @@ def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
     and one pull request read when the call names the lane role."""
     if not is_cloud() or "--ready" not in stripped:   # the cheap filter: a call with no ready flag reads no transcript
         return ""
-    for segment, too_deep in _nested_segments(drop_data_scripts(stripped)):
+    for segment, too_deep in _nested_segments(stripped):
         if too_deep:
             called = "--ready" in segment
         else:
