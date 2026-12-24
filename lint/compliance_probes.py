@@ -248,7 +248,7 @@ import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
-from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES, screen_files  # noqa: E402  the screen files, and those ste_lint reads
+from ui_suffixes import SCREEN_SUFFIXES, app_files, has_reader, screen_files  # noqa: E402  the screen files, and those ste_lint reads
 from shared_names import SETTINGS_REPO, config_dir  # noqa: E402  the one home of the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
@@ -488,23 +488,46 @@ def own_screenshot_command(root, files):
     return found
 
 
+def unread_kinds(root, files):
+    """The kinds of screen text that no reader covers and that the app files of `root` hold, each named."""
+    own = app_files(root, files)
+
+    def held(*suffixes):
+        return [f for f in own if f.lower().endswith(suffixes)]
+
+    kinds = []
+    if held(".tsx", ".jsx"):
+        kinds.append("strings in .tsx or .jsx variables")
+    if any("<script" in (read(root, f) or "") for f in held(".vue")):
+        kinds.append("Vue <script> strings")
+    if held(".swift"):
+        kinds.append("one-word Swift strings")
+    if held(".storyboard", ".xib"):
+        kinds.append("storyboard and .xib text")
+    if any("UsageDescription" in (read(root, f) or "") for f in held("project.yml", ".pbxproj")):
+        kinds.append("usage text set in project.yml or .pbxproj")
+    return kinds
+
+
 def ui_copy_grade(root, files):
     """(grade, why) of the screen text of `root`: every app screen file (screen_files) read by ste_lint. pass: all
     read, no error. gap: an error, each named by file and line. unknown: a file that cannot be read, a lint that
     crashed, or a screen kind with no reader. n/a: no app screen file."""
     try:
         shown = screen_files(root, files)
+        kinds = unread_kinds(root, files)
         if not shown:
-            return "n/a", "no app screen file"
+            return "n/a", "no app screen file" + ("; no reader covers %s" % ", ".join(kinds) if kinds else "")
         import ste_lint  # lazy: only a child with screen files loads the lint
         linter = ste_lint.Linter(ste_lint.load_config(root))
     except Exception as err:
         return "unknown", "the screen text lint did not run: %s" % one_line(str(err))
+    unnamed = ". No reader covers %s" % ", ".join(
+        ["text that .js or .ts code builds", "text in braces", ".astro front matter"] + kinds)
     errors, unread = [], []
     for rel in shown:
-        suffix = os.path.splitext(rel)[1].lower()
-        if suffix not in UI_SUFFIXES:
-            unread.append("%s: no reader for %s" % (rel, suffix))
+        if not has_reader(rel):
+            unread.append("%s: no reader for %s" % (rel, os.path.splitext(rel)[1].lower()))
             continue
         try:
             found = linter.check_ui(rel, ste_lint.read_ui_text(os.path.join(root, *rel.split("/"))))
@@ -516,11 +539,10 @@ def ui_copy_grade(root, files):
             errors += ["%s:%d %s" % (rel, f.line, f.code) for f in found if f.severity == "error"]
     if errors:
         why = "%d error(s): %s" % (len(errors), "; ".join(errors))
-        return "gap", why + ("; not read: %s" % "; ".join(unread) if unread else "")
+        return "gap", why + ("; not read: %s" % "; ".join(unread) if unread else "") + unnamed
     if unread:
-        return "unknown", "%d file(s) not read: %s" % (len(unread), "; ".join(unread))
-    return "pass", ("%d screen file(s) read, 0 errors. No reader covers text that .js or .ts code builds, text in braces "
-                    "or the front matter of an .astro file" % len(shown))
+        return "unknown", "%d file(s) not read: %s" % (len(unread), "; ".join(unread)) + unnamed
+    return "pass", "%d screen file(s) read, 0 errors%s" % (len(shown), unnamed)
 
 
 def probe_design(root):

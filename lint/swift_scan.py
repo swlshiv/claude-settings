@@ -2,18 +2,21 @@
 
 lint/check_comment_narration.py reads the comments, and lint/ste_lint.py reads the strings as screen text.
 Standard library only, so it needs no Swift toolchain. A `//` or `/*` inside a string is text, and a quote
-inside a comment opens no string. A regex literal is not read: a quote inside one opens a string that ends
-with its line.
+inside a comment opens no string. A regex literal is skipped, so a quote or `/*` inside one is neither.
 """
 import re
 
 PLACEHOLDER = None  # the piece that stands for one `\(...)` interpolation
 
-# The dotted name a `(` belongs to, such as `print` or `Self.logger.error`.
-_CALLEE = re.compile(r"((?:[A-Za-z_]\w*[?!]?\s*\.\s*)*[A-Za-z_]\w*)\s*$")
+# The dotted name a `(` belongs to, such as `print`, `Self.logger.error` or `Logger().error`.
+_CALLEE = re.compile(r"((?:[A-Za-z_]\w*(?:\([^()\n]*\))?[?!]?\s*\.\s*)*[A-Za-z_]\w*)\s*$")
 # The argument label right before a string: `systemImage: "..."`.
 _LABEL = re.compile(r"([A-Za-z_]\w*)\s*:\s*$")
 _ESCAPES = {"n": " ", "t": " ", "r": " ", "0": " "}
+# A bare regex literal: one line, with no space or tab inside either slash.
+_REGEX = re.compile(r"/(?![ \t/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+(?<![ \t])/")
+# A `/` can open a regex literal only where an operand can stand: after these, or at the start of a line.
+_BEFORE_REGEX = re.compile(r"(?:^|[(,=:\[{};!&|?+\-*~^%<>]|\b(?:return|in|case|where|try|await|throw|else))[ \t]*$", re.M)
 _UNICODE = re.compile(r"u\{([0-9a-fA-F]{1,8})\}")
 
 
@@ -101,6 +104,8 @@ def _code_end(src, i, comments, strings, calls, in_interpolation):
             end = block_end(src, i)
             comments.append((i, end))
             i = end
+        elif src[i] == "/" and _BEFORE_REGEX.search(src, src.rfind("\n", 0, i) + 1, i) and _REGEX.match(src, i):
+            i = _REGEX.match(src, i).end()
         elif src[i] in '"#':
             k = i
             while k < len(src) and src[k] == "#":
@@ -111,6 +116,10 @@ def _code_end(src, i, comments, strings, calls, in_interpolation):
                 literal = Literal(calls + tuple(stack), label.group(1) if label else None)
                 strings.append(literal)
                 i = _string_end(src, k + (3 if triple else 1), k - i, triple, comments, strings, literal)
+            elif k > i and src.startswith("/", k):  # an extended regex literal, `#/.../#`, which may span lines
+                close = "/" + "#" * (k - i)
+                end = src.find(close, k + 1)
+                i = k + 1 if end < 0 else end + len(close)
             else:
                 i = k + 1  # a `#if` or `#warning` directive, not a raw string
         elif src[i] == "(":
