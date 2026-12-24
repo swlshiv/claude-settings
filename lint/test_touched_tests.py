@@ -1135,11 +1135,15 @@ class Selector(SelectorBase):
                 self.assertTrue(skipped_on(stdout, suite, re.compile(re.escape(word))),
                                 f"the Linux skip of {suite} does not name its setup ({word!r}): {stdout}")
 
+    def run_job_steps(self):
+        """The steps of the lane workflow's run job, in file order."""
+        with open(os.path.join(REPO_ROOT, ".github", "workflows", "lane-touched-tests.yml"), encoding="utf-8") as f:
+            return step_blocks(job_block(f.read(), "run"))
+
     def installs_on(self, files_text):
         """True when a step of the lane workflow's run job that runs `npm ci` starts for a matrix entry whose `files` is
         `files_text`. Each such step's own if: is read from the workflow file."""
-        with open(os.path.join(REPO_ROOT, ".github", "workflows", "lane-touched-tests.yml"), encoding="utf-8") as f:
-            steps = [s for s in step_blocks(job_block(f.read(), "run")) if "npm ci" in (run_body(s) or "")]
+        steps = [s for s in self.run_job_steps() if "npm ci" in (run_body(s) or "")]
         self.assertTrue(steps, "no step of the lane workflow's run job runs `npm ci`, so this case probes nothing")
         conditions = [re.fullmatch(r"\$\{\{(.*)\}\}", (step_key(s, "if") or "").strip()) for s in steps]
         self.assertTrue(all(conditions), f"an `npm ci` step has no if: expression, so every leg pays for the install: {steps}")
@@ -1158,6 +1162,11 @@ class Selector(SelectorBase):
                 self.assertIsNotNone(files, f"the Linux leg does not list the edited {suite}: {stdout}")
                 self.assertNotIn(f"skip {suite} on Linux", stdout, f"the log skips the listed {suite} on Linux")
                 self.assertTrue(self.installs_on(files), f"the Linux leg that lists {suite} runs no `npm ci` step")
+        steps = self.run_job_steps()
+        installs = [i for i, s in enumerate(steps) if "npm ci" in (run_body(s) or "")]
+        runs = [i for i, s in enumerate(steps) if "FILES" in step_env(s)]  # a step that runs tests reads FILES
+        self.assertTrue(runs, "no step of the lane workflow's run job reads FILES, so the order has nothing to probe")
+        self.assertLess(max(installs), min(runs), "an `npm ci` step comes after a step that runs the tests")
 
     def test_the_lane_leg_installs_packages_only_for_a_pick_that_needs_them(self):  # control: green on the old code
         map_test = "skills/plain-english-map/tests/a.test.mjs"
