@@ -81,6 +81,7 @@ and that has earlier owner prompts, it names the roles those prompts name. It fa
 stderr line, because the rule is "scope from context, fall back to every role" (decision owner-override).
 Cost: one more model call (the local_time row's model and effort, OPUS_SCOPE_TIMEOUT s) for such an ask, none for any other.
 """
+import collections
 import json
 import os
 import re
@@ -676,14 +677,29 @@ UNVETTED_REMEDY = (
     "The owner then reads it marked as unchecked.")
 
 
-def unvetted(payload, tool, args, rule, why, units, verdict=None):
+# What a review answers. `rule` is "" on an allow and `context` is then the allow's own context; on a refusal `rule` names it,
+# `reason` is its text before refuse()'s cite and `context` its hint. `verdict` is the model's own answer, or None.
+Review = collections.namedtuple("Review", "rule reason context verdict")
+
+
+def passed(context="", verdict=None):
+    return Review("", "", context, verdict)
+
+
+def failed_open(exc):
+    """The one stderr line of a call that could not be judged."""
+    print("call judge failed open: %s" % " ".join(("%s: %s" % (type(exc).__name__, exc)).split()),
+          file=sys.stderr)
+
+
+def unvetted(rule, why, units, verdict=None):
     """The check could not run. Refuse with the Unvetted remedy, unless every question's own text carries the
     `Unvetted:` line (a session cannot write it ahead of time to skip a check that can run). A model answer that was
     no usable verdict passes its `verdict`, so the line carries that call's durations."""
     import question_form
     if all(question_form.has_unvetted(marker) for marker, _ in units):
-        return 0
-    return refuse(payload, tool, args, rule, UNVETTED_REMEDY % why, verdict)
+        return passed()
+    return Review(rule, UNVETTED_REMEDY % why, "", verdict)
 
 
 FORM_ITEM_REASON = re.compile(r"\W*(?:item\s*)?[1-7]\b", re.I)
@@ -734,6 +750,95 @@ def past_ruling_context(payload, units):
     return (question_form.candidates_block(candidates, unknown, [words for _, words in units]),
             question_form.candidate_ids(question_form.shown_candidates(candidates, unknown)),
             question_form.unreadable_sources(unknown), candidates)
+
+
+def _review(payload, tool, shown, units, started, replies=(), ruled="", reask=False, widening=False, page_named=False):
+    """The one model review of a judged call, a Review: the past rulings of `units`, the prompt, the one model call and the
+    reading of its answer. It prints nothing on stdout, never calls refuse() and never exits."""
+    try:
+        prompt, row, timeout, rule, fallback = JUDGES[tool]
+        if units:
+            import question_form
+        tail, ids, candidates = "", [], []
+        if units:
+            tail, ids, unreadable, candidates = past_ruling_context(payload, units)
+            if unreadable:
+                return unvetted(rule, "; ".join(unreadable), units)
+        full = prompt % shown if shown else ""
+        if page_named:
+            full += PAGE_ITEM_CLAUSE
+        if reask:
+            full += "\n" + NONE_DIRECTION_RULE  # after `%`, so the rule's text never meets the formatter
+        if widening:
+            full += "\n" + widening_rule() + "\n" + YES_NO_CLAUSE
+        full += tail  # the past rulings stay right after the judge items' reply line
+        if replies:
+            check = REPLY_PROMPT % (ruled, json.dumps(replies, ensure_ascii=False))
+            if shown:
+                full += "\n" + REPLY_WITH_QUESTION + check
+            else:
+                full, row, rule = check + REPLY_ANSWER, SPAWN_ROW, REPLY_RULE
+                fallback = "the reply is not in proportion to the owner's comment."
+        if timeout is None:
+            timeout = call_timeout(tool, started)  # read last: the reads above count against the time left
+        try:
+            verdict, error = judge_call(row, full, timeout, (tool, payload.get("session_id")))
+        except Exception as exc:  # the model call's own modules did not load (a lost limits.py is one cause)
+            if not units:
+                raise
+            verdict, error = None, "the judge could not run (%s: %s)" % (type(exc).__name__, exc)  # a question is never passed unjudged
+    except Exception as exc:
+        failed_open(exc)
+        return passed()
+    if error and units:  # a question is never judged silently: no verdict means Unvetted
+        return unvetted(rule, " ".join(str(error).split()), units)
+    if error:
+        print("call judge failed open: %s" % " ".join(str(error).split()), file=sys.stderr)
+        return passed()
+    # `widening` is true only for judged page writes with options, so a box never gets the hint. The hint rides an
+    # allow and the refusal of the model's own answer, once per call.
+    marked = bool(widening and verdict.get("yes_no") is True)
+    hint = YES_NO_HINT if marked else ""
+    if verdict.get("ok") is False:
+        reason = verdict.get("reason")
+        reason = reason if isinstance(reason, str) and reason.strip() else fallback
+        if replies and verdict.get("reply") is True:  # a marked reply miss in a call that also judged a question
+            return Review(REPLY_RULE, reason, "", verdict)
+        cite = question_form.ruling_cite(reason, ids) if units else ""
+        if cite == "bogus":  # the answer cites a record the model was not shown: no usable verdict
+            return unvetted(rule, "the review cited a record that was not in the list", units, verdict)
+        # A form refusal (item 1 to 7) keeps its rule and its text, whatever ids it names.
+        past = bool(cite) and not form_refusal(verdict, reason)
+        if past:
+            # A listed ruling named in a unit's own Based on (ruling) line passes that unit by code, whatever the judge
+            # answered. The text holds none of the judge's words; its labels only narrow which units are refused.
+            texts = [words for _, words in units]
+            reason = question_form.past_ruling_text(reason, ids, candidates, texts, verdict.get("questions"),
+                                                    "\n".join(texts))
+            if not reason:
+                return passed(hint, verdict)
+        if units and not past and past_ruling_item(verdict, reason):
+            reason = question_form.NO_RULING_NAMED_TEXT  # an item-8 answer that names no listed ruling: none of its words go in
+        return Review(question_form.PAST_RULING_RULE if past else rule, reason,
+                      YES_NO_REFUSAL_HINT if marked else "", verdict)
+    return passed(hint, verdict)
+
+
+def review_page_writes(payload, judged, replies, ruled, started):
+    """The review of a page's item and reply writes, a Review, for this hook and the page's store writer. `judged` is what
+    question_form.judged_item_writes gives, `replies` the reply entries with the owner's words already in them, `ruled` the
+    reply rule's text, `started` the time.monotonic reading the call's limit counts from. It prints nothing on stdout,
+    never calls refuse() and never exits."""
+    try:
+        import question_form
+        shown = json.dumps(judged, ensure_ascii=False) if judged else ""
+        units = question_form.page_units(judged)
+        reask = any(is_reask(w) for w in judged)
+        widening = any(sets_options(w) for w in judged)
+    except Exception as exc:
+        failed_open(exc)
+        return passed()
+    return _review(payload, DATA_TOOL, shown, units, started, replies, ruled, reask, widening)
 
 
 def _artifact_data(tool, args):
@@ -794,11 +899,8 @@ def main():
         page_named = tool == "Agent" and names_page(args)
         if tool == "Agent" and not (page_named or spawn_judged(args)):
             return 0
-        prompt, row, timeout, rule, fallback = JUDGES[tool]
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
-        reask = widening = False
-        shown = ruled = ""  # `ruled` is the reply rule's text, set only when `replies` are judged
-        replies = []
+        shown = ""
         if tool == "AskUserQuestion":
             import question_form
             code_rule, matched = question_form.chat_hit(args)
@@ -843,75 +945,18 @@ def main():
             replies += asked
             if not (judged or replies):  # guard.py refuses a hit; no write carries a question or a reply to judge
                 return 0
-            shown = json.dumps(judged, ensure_ascii=False) if judged else ""
-            units = question_form.page_units(judged)
-            reask = any(is_reask(w) for w in judged)
-            widening = any(sets_options(w) for w in judged)
         else:
             shown = json.dumps(args, ensure_ascii=False)
-        tail, ids, candidates = "", [], []
-        if units:
-            tail, ids, unreadable, candidates = past_ruling_context(payload, units)
-            if unreadable:
-                return unvetted(payload, tool, args, rule, "; ".join(unreadable), units)
-        full = prompt % shown if shown else ""
-        if page_named:
-            full += PAGE_ITEM_CLAUSE
-        if reask:
-            full += "\n" + NONE_DIRECTION_RULE  # after `%`, so the rule's text never meets the formatter
-        if widening:
-            full += "\n" + widening_rule() + "\n" + YES_NO_CLAUSE
-        full += tail  # the past rulings stay right after the judge items' reply line
-        if replies:
-            check = REPLY_PROMPT % (ruled, json.dumps(replies, ensure_ascii=False))
-            if shown:
-                full += "\n" + REPLY_WITH_QUESTION + check
-            else:
-                full, row, rule = check + REPLY_ANSWER, SPAWN_ROW, REPLY_RULE
-                fallback = "the reply is not in proportion to the owner's comment."
-        if timeout is None:
-            timeout = call_timeout(tool, started)  # read last: the reads above count against the time left
-        try:
-            verdict, error = judge_call(row, full, timeout, (tool, payload.get("session_id")))
-        except Exception as exc:  # the model call's own modules did not load (a lost limits.py is one cause)
-            if not units:
-                raise
-            verdict, error = None, "the judge could not run (%s: %s)" % (type(exc).__name__, exc)  # a question is never passed unjudged
     except Exception as exc:
-        print("call judge failed open: %s" % " ".join(("%s: %s" % (type(exc).__name__, exc)).split()),
-              file=sys.stderr)
+        failed_open(exc)
         return 0
-    if error and units:  # a question is never judged silently: no verdict means Unvetted
-        return unvetted(payload, tool, args, rule, " ".join(str(error).split()), units)
-    if error:
-        print("call judge failed open: %s" % " ".join(str(error).split()), file=sys.stderr)
-        return 0
-    # `widening` is true only for judged page writes with options, so a box never gets the hint. The hint rides an
-    # allow and the refusal of the model's own answer, once per call.
-    marked = bool(widening and verdict.get("yes_no") is True)
-    hint = YES_NO_HINT if marked else ""
-    if verdict.get("ok") is False:
-        reason = verdict.get("reason")
-        reason = reason if isinstance(reason, str) and reason.strip() else fallback
-        if replies and verdict.get("reply") is True:  # a marked reply miss in a call that also judged a question
-            return refuse(payload, tool, args, REPLY_RULE, reason, verdict)
-        cite = question_form.ruling_cite(reason, ids) if units else ""
-        if cite == "bogus":  # the answer cites a record the model was not shown: no usable verdict
-            return unvetted(payload, tool, args, rule, "the review cited a record that was not in the list", units, verdict)
-        # A form refusal (item 1 to 7) keeps its rule and its text, whatever ids it names.
-        past = bool(cite) and not form_refusal(verdict, reason)
-        if past:
-            # A listed ruling named in a unit's own Based on (ruling) line passes that unit by code, whatever the judge
-            # answered. The text holds none of the judge's words; its labels only narrow which units are refused.
-            texts = [words for _, words in units]
-            reason = question_form.past_ruling_text(reason, ids, candidates, texts, verdict.get("questions"),
-                                                    "\n".join(texts))
-            if not reason:
-                return allow(hint)
-        if units and not past and past_ruling_item(verdict, reason):
-            reason = question_form.NO_RULING_NAMED_TEXT  # an item-8 answer that names no listed ruling: none of its words go in
-        return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason, verdict, YES_NO_REFUSAL_HINT if marked else "")
-    return allow(hint)
+    if tool == DATA_TOOL:
+        got = review_page_writes(payload, judged, replies, ruled, started)
+    else:
+        got = _review(payload, tool, shown, units, started, page_named=page_named)
+    if got.rule:
+        return refuse(payload, tool, args, got.rule, got.reason, got.verdict, got.context)
+    return allow(got.context)
 
 
 if __name__ == "__main__":
