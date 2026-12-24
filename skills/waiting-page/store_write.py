@@ -13,22 +13,34 @@ deletes an ask, and an update or str_replace of one names only ASK_SESSION_FIELD
 `bin/mail take --store-branch` calls capture() for a page mail of kind answer, ask, read or undo (the rules: decision
 page-moves-off-claude-artifacts, "Capture"). It and uncapture() are the only paths that write `answers/` or an ask, or
 delete an ask; no flag here reaches either.
+
+The command line also runs the checks that protect the owner's questions, on its item writes (judge_questions): once
+per batch, after the lease check and before the push loop, never on a captured mail. A design entry that a write of
+`designs` or `options` leaves on an item names `file` and `commit`, a full id that an origin ref holds with the file in it.
+The picture check reads each mockup at that commit. An unreadable transcript, and a picture check that cannot run,
+allow the write and print a note.
+
 It adds the codes store-branch, sender, address and body, and its commit message holds a `Mail: <id>` line.
 When the mail is in neither mail/ nor done/ (the page took it back), the take calls uncapture(), which takes that record
 back out of the store by the undo rules.
 
 The commit's parent is the branch tip. It holds each doc at waiting/<collection>/<id>.json and waiting/view.json as
-view.py reads that commit. No working tree, index, HEAD or local branch moves; one remote-tracking ref is fetched.
+view.py reads that commit. No working tree, index, HEAD or local branch moves; only remote-tracking refs are fetched.
 A refusal exits 1, prints `refused: <code>` and leaves the branch. Codes: live-branch, shape, answers, dismissed, ask, private,
 lease, tip, changed, missing, match, view, collision, push, and the rule name of hooks/question_form.py for a write its
 item_hit or park_id_hit refuses; `unknown` for a fetch that failed. The record branch and the default branch are
-refused under live-branch, with no flag to lift it.
+refused under live-branch, with no flag to lift it. The question checks add: message-time-matches-clock (an item's
+`added` ahead of the clock), mockup-home, option-labels-match-chat, design-commit and page-item-design.
 
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
 the view. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
 most. A capture adds one git log over the branch for the mail id; one whose answer, ask or withdraw the store already says
 pushes an empty commit. An uncapture, run only by a take of a mail that is not there, is one fetch and one git log, and,
 when a capture is found, a second git log, the doc reads, one git process per open mail and one push. No timer, no process left running, no file left behind.
+An item write reads one transcript when it sets options. One that sets designs or options also reads those items at
+--tip (and fetches the branch when the checkout lacks --tip); each pictured item then costs two git processes per design,
+at most one fetch of origin's branches for the batch, and one node and Chromium start, from a temporary copy of page.html
+that is removed.
 """
 import argparse
 import json
@@ -48,8 +60,11 @@ import layout  # noqa: E402  the one home of the record branch's name
 import lease  # noqa: E402
 import mail  # noqa: E402  commit_tree: a commit from a temp index, no working tree
 import override  # noqa: E402
+import page_check  # noqa: E402  the one home of the picture check
 import question_form  # noqa: E402  the item and parked-line rules
+import splice  # noqa: E402  the one home of the page's designData span
 import stale_pages  # noqa: E402  parse_utc, the store's time read
+import swlshiv_precompaction  # noqa: E402  find_transcript
 import view  # noqa: E402  the one home of the view's bytes
 
 WAITING_DIR = "waiting"
@@ -59,6 +74,8 @@ DOC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # one path part; `park.<id>`
 ANSWERS = "answers"  # the owner's words: a session may only delete one, to close it
 ASK_SESSION_FIELDS = ("owner", "read", "reply", "answered", "home", "filed")  # an ask's other fields are the page's
 PUSHES = 3
+PICTURE_FIELDS = {"designs", "options"}  # a write that names one may change what a picture shows
+FULL_ID = re.compile(r"[0-9a-f]{40}")
 PAGE_SENDER = "page/"  # the Worker's `from` mark; only its mail is captured
 MARKED = (question_form.WAITING_ITEMS, question_form.WAITING_ASKS)  # the collections a read mark names
 MAIL_LINE = "Mail: "  # the commit message line that says which mail a capture wrote
@@ -189,9 +206,9 @@ def blobs(top, commit, paths):
     return {row.partition("\t")[2]: row.split()[2] for row in listing.split("\0") if row}
 
 
-def read_docs(top, commit):
-    """{collection: {doc id: data}} of the store at `commit`, the shape view.py reads."""
-    held = blobs(top, commit, [WAITING_DIR + "/" + name for name in export_page.COLLECTIONS])
+def read_docs(top, commit, paths=None):
+    """{collection: {doc id: data}} of the store at `commit`, the shape view.py reads; only the docs at `paths` when given."""
+    held = blobs(top, commit, paths or [WAITING_DIR + "/" + name for name in export_page.COLLECTIONS])
     wanted = [(path, sha) for path, sha in sorted(held.items()) if path.endswith(".json")]
     docs = {name: {} for name in export_page.COLLECTIONS}
     if not wanted:
@@ -275,12 +292,19 @@ def commit(top, tip, docs, writes, trailer=None):
         raise Refused("push", "the commit was not made: %s" % err)
 
 
+def fetch_branch(top, branch):
+    """Fetch the store branch. -> its remote-tracking ref."""
+    tracking = "refs/remotes/origin/" + branch
+    must(top, "unknown", ["fetch", "--quiet", "--no-tags", "origin", "+refs/heads/%s:%s" % (branch, tracking)])
+    return tracking
+
+
 def write_store(top, branch, build):
     """Push the commit build(tip) makes, built again on the new tip when another writer got there first. -> the pushed sha,
     or None when build makes no commit."""
-    ref, tracking = "refs/heads/" + branch, "refs/remotes/origin/" + branch
+    ref = "refs/heads/" + branch
     for _ in range(PUSHES):
-        must(top, "unknown", ["fetch", "--quiet", "--no-tags", "origin", "+%s:%s" % (ref, tracking)])
+        tracking = fetch_branch(top, branch)
         tip = must(top, "unknown", ["rev-parse", "--verify", tracking + "^{commit}"]).strip()
         new = build(tip)
         if new is None:
@@ -305,6 +329,122 @@ def batch_commit(top, branch, read_tip, writes, tip):
     if changed:
         raise Refused("changed", "changed since %s: %s" % (read_tip, ", ".join(changed)))
     return commit(top, tip, read_docs(top, tip), writes)
+
+
+def note(rule, why):
+    """Say that a check did not run; the write goes on."""
+    print("note: %s: unknown: %s" % (rule, why), file=sys.stderr)
+
+
+def judge_questions(top, branch, read_tip, writes):
+    """The checks that protect the owner's questions, on a session's item writes. Each calls the judge that the
+    ArtifactData hook calls. Raises Refused."""
+    items = [write for write in writes if write["collection"] == question_form.WAITING_ITEMS]
+    if not items:
+        return
+    import guard_merge  # imported here, so a capture and a write of no item do not load the guard
+    import guard_pages
+    hit = guard_merge.written_time_hit(guard_merge.DATA_TOOL, {"action": "batch", "writes": items}, top)
+    if hit:
+        raise Refused("message-time-matches-clock", hit[1])
+    pairs = [(write["op"], write) for write in items]
+    try:
+        unhomed = question_form.design_file_problems(pairs, top)
+    except Exception as err:  # a layout that cannot be read is not judged
+        note("mockup-home", "%s: %s" % (type(err).__name__, err))
+        unhomed = []
+    if unhomed:
+        doc_id, slug, problem = unhomed[0]
+        raise Refused("mockup-home", "item %s, design %s: %s%s" % (doc_id, slug, problem, guard_pages.MOCKUP_HOME_FIX))
+    transcript = swlshiv_precompaction.find_transcript(os.environ.get(lease.LOCAL_ENV) or "")
+    rule, matched = question_form.page_label_hit(pairs, transcript, top)
+    if rule == question_form.LABELS_UNKNOWN:
+        note(question_form.LABELS_RULE, matched)
+    elif rule:
+        raise Refused(rule, "%s\n%s" % (matched, question_form.PAGE_REASONS[rule]))
+    pictured, why = page_check.pictured_items(merged_items(top, branch, read_tip, items))
+    if why:
+        note("page-item-design", why)
+    check_pictures(list(zip(pictured, read_mockups(top, pictured))))
+
+
+def merged_items(top, branch, read_tip, writes):
+    """{doc id: item as the batch leaves it} of each item whose designs or options `writes` set. The docs are read at
+    `read_tip`: batch_commit refuses a batch whose docs changed since."""
+    ids = sorted({write["doc_id"] for write in writes
+                  if write["op"] in ("set", "update") and not PICTURE_FIELDS.isdisjoint(write["data"])})
+    if not ids:
+        return {}
+    if run_git(top, ["cat-file", "-e", read_tip + "^{commit}"])[0] != 0:
+        fetch_branch(top, branch)
+    docs = read_docs(top, read_tip, [doc_path({"collection": question_form.WAITING_ITEMS, "doc_id": i}) for i in ids])
+    found = {}
+    for doc_id in ids:
+        try:
+            apply(docs, [write for write in writes if write["doc_id"] == doc_id])
+        except Refused:  # batch_commit refuses the same write, under its own code
+            continue
+        if doc_id in docs[question_form.WAITING_ITEMS]:
+            found[doc_id] = docs[question_form.WAITING_ITEMS][doc_id]
+    return found
+
+
+def mockup_at(top, commit, path):
+    """The mockup's text at `commit`, or None when no origin ref holds the commit or the commit does not hold `path`."""
+    code, out, _ = run_git(top, ["for-each-ref", "--count=1", "--contains=" + commit, "refs/remotes/origin"])
+    if code != 0 or not out.strip():
+        return None
+    code, out, _ = run_git(top, ["cat-file", "blob", "%s:%s" % (commit, path)])
+    return out if code == 0 else None
+
+
+def read_mockups(top, items):
+    """[{design slug: mockup text}], one per item, each read at the commit its entry names. Origin is fetched once, on
+    the first miss."""
+    fetched, found = False, []
+    for item in items:
+        mockups, designs = {}, item.get("designs")
+        for number, entry in enumerate(designs if isinstance(designs, list) else []):
+            entry = entry if isinstance(entry, dict) else {}
+            commit, path, text = entry.get("commit"), entry.get("file"), None
+            if isinstance(commit, str) and FULL_ID.fullmatch(commit) and isinstance(path, str):
+                text = mockup_at(top, commit, path)
+                if text is None and not fetched:
+                    must(top, "unknown", ["fetch", "--quiet", "--no-tags", "origin",
+                                          "+refs/heads/*:refs/remotes/origin/*"])
+                    fetched, text = True, mockup_at(top, commit, path)
+            if text is None:
+                raise Refused("design-commit", "item %s, design %d: `commit` must be a full 40-hex id that an origin "
+                              "ref holds, with the design's `file` in it. Commit and push the mockup, then name that "
+                              "commit." % (item["id"], number + 1))
+            if isinstance(entry.get("slug"), str):
+                mockups[entry["slug"]] = text
+        found.append(mockups)
+    return found
+
+
+def check_pictures(pictured):
+    """Run the page's picture check once per (item, mockups), on a copy of page.html whose designData holds them."""
+    for item, mockups in pictured:
+        try:
+            with open(os.path.join(HERE, "page.html"), encoding="utf-8", newline="") as handle:
+                page = handle.read()
+            start, end = splice.design_span(page, "page.html")
+            data = json.dumps(mockups).replace("<", "\\u003c")  # a mockup's own </script> must not end the block
+            with tempfile.TemporaryDirectory() as scratch:
+                copy = os.path.join(scratch, "page.html")
+                with open(copy, "w", encoding="utf-8", newline="") as handle:
+                    handle.write('%s<script type="application/json" id="designData">%s</script>%s'
+                                 % (page[:start], data, page[end:]))
+                code, text = page_check.run_check_designs(copy, item)
+        except (Exception, SystemExit) as err:  # design_span exits on a page with no one block
+            code, text = 3, "%s: %s" % (type(err).__name__, err)
+        if code == 1:
+            raise Refused("page-item-design", "item %s: %s (decision page-item-design)" % (item["id"], text))
+        if code != 0:
+            note("page-item-design", "item %s: %s" % (item["id"], text))
+        if code == page_check.CHECK_HUNG:
+            return
 
 
 def newest_at(answer):
@@ -546,6 +686,7 @@ def main(argv):
         for write in writes:
             judge(write, top)
         check_lease(top)
+        judge_questions(top, args.branch, args.tip, writes)
         new = write_store(top, args.branch, lambda tip: batch_commit(top, args.branch, args.tip, writes, tip))
     except Refused as refused:
         print("refused: %s\n%s" % (refused.code, refused.detail))

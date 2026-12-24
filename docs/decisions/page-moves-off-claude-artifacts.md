@@ -53,12 +53,8 @@ The lucidity lane keeps item placement, parked lines and filters. The interface 
 - A session write never names `dismissed` on an item or an ask, and never writes `answers/`. It may delete an answer, to close it. Capture is the exception ("Capture").
 - The page creates an ask, and no session write does (capture writes the page's own). The writer refuses (`ask`) every `set` or `delete` on `asks/`, and every `update` or `str_replace` that names a field other than `owner`, `read`, `reply`, `answered`, `home` or `filed` (`ASK_SESSION_FIELDS` and `judge` in `store_write.py`; cases `test_no_session_replaces_an_ask` and `test_no_session_deletes_an_ask`). `dismissed` is refused first, under its own code. The six are the fields a session writes in skill waiting-page, `reference/routing-and-sessions.md`, "Route an ask".
 - The record branch and the default branch are refused in code. The cutover removes the record branch check only.
-- Runs on a store write: the lease check (in place of rule `page-writer-only`), `item_hit` and `park_id_hit` of `hooks/question_form.py`, and the private-data scan of `export_page.py`.
+- Runs on a store write: the lease check (in place of rule `page-writer-only`), `item_hit` and `park_id_hit` of `hooks/question_form.py`, and the private-data scan of `export_page.py`. On a session's item writes it also runs `option-labels-match-chat`, `mockup-home`, `page-item-design` and the future-time limit on an item's `added` (part of `message-time-matches-clock`), each by the judge the hook calls, and `design-commit`: a design entry names `file` and `commit`, and origin holds both (`judge_questions` in `store_write.py`). None runs on captured mail.
 - Does NOT run on a store write, and is due before cutover. Each is a hook on the ArtifactData call:
-  - `option-labels-match-chat` (`hooks/guard_pages.py`);
-  - `mockup-home` (`hooks/guard_pages.py`);
-  - `page-item-design` (`hooks/guard_pages.py`);
-  - the future-time limit on an item's `added`, part of `message-time-matches-clock` (`hooks/guard.py`);
   - the model reviews of item questions and ask replies (`hooks/call_judge.py`);
   - the page-write detection of `hooks/feedback_guard.py` at Stop, which reads ArtifactData calls only.
 
