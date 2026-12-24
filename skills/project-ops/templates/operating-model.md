@@ -32,7 +32,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   A coordinator's work in another repo is compliance only, by handoff or by its own lane PR in that repo
   (claude-settings decision `session-tiers`, the session roles decision, bullet "A coordinator in another repo"). Before it acts,
   it checks whether that repo has an active coordinator: `~/.claude/bin/lease show coordinator --repo-dir <a checkout of that repo>`
-  names the holder. If one is active, it coordinates with it.
+  names the holder, and `get_session` on it shows whether it still runs. If one is active, it coordinates with it.
   If none is active, it proceeds. It does not wait for a reply.
 - **Triage.** A standing session. It writes the roadmap. Only triage writes a new step, merges two steps, changes the work order, or closes a step. It never marks the repo rolled out.
   At each wake it reads the outbox, `roadmap/outbox/` ("Messages between sessions" below), and files by "Filing" below.

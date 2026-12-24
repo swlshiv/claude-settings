@@ -90,7 +90,7 @@ def main(argv):
         return 2
     wrong = misread_input(fields, slug, topic)
     if wrong:
-        print("lane-start: the Lane brief line does not read the %s back: use only letters, digits, `_` and `-`" % wrong,
+        print("lane-start: the Lane brief line does not read the %s back: use only letters, digits, `_` and `-`, and start no slug with `_`" % wrong,
               file=sys.stderr)
         return 2
     print(json.dumps(fields))
