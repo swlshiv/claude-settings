@@ -7237,6 +7237,53 @@ When an agent ends (SubagentStop), janitor/agent_end_reap.py KEEPS the ending ag
         self.fire("plain", clean)  # control: the same hook does archive a tree with no secret
         self.assertEqual(self.archive_refs(self.primary), ["lane-plain"], self.reason_for(clean))
 
+    def test_agent_end_resumed_agent_moves_its_one_archive_ref_forward(self):
+        own = self.add("grow")
+        for turn in (1, 2, 3):
+            write(os.path.join(own, "turn-%d.txt" % turn), "work\n")
+            run_vcs(own, "add", "-A")
+            require(run_vcs(own, *IDENT, "commit", "-q", "-m", "turn %d" % turn).returncode == 0, "commit failed")
+            self.fire("grow", own)
+            self.assertEqual(self.archive_refs(self.primary), ["lane-grow"],
+                             "end %d did not leave one archive ref. %s" % (turn, self.reason_for(own)))
+            self.assertEqual(self.archive_sha(self.primary, "lane-grow"), self.head(own),
+                             "end %d: archive/lane-grow is not HEAD. %s" % (turn, self.reason_for(own)))
+
+    def test_agent_end_never_moves_an_unrelated_archive_ref(self):
+        own = self.add("taken")
+        self.unpushed(own)
+        made = run_vcs(self.primary, *IDENT, "commit-tree", "main^{tree}", "-p", "main", "-m", "other")
+        require(made.returncode == 0, "commit-tree failed: " + made.stderr)
+        other = made.stdout.strip()
+        taken = run_vcs(self.primary, "push", "-q", "origin", other + ":refs/heads/archive/lane-taken")
+        require(taken.returncode == 0, "could not take archive/lane-taken: " + taken.stderr)
+        self.fire("taken", own)
+        self.assertEqual(self.archive_sha(self.primary, "lane-taken"), other, "the taken ref moved")
+        self.assertEqual(self.archive_sha(self.primary, "lane-taken-1"), self.head(own),
+                         "the own tree did not land at -1. " + self.reason_for(own))
+
+    def test_agent_end_archives_beside_a_session_record_whose_folder_is_gone(self):
+        own = self.add("gonerec")
+        self.unpushed(own)
+        gone = os.path.join(self.root, "deleted-session-folder")
+        write(os.path.join(self.cfg, "sessions", "gone.json"),
+              json.dumps({"pid": os.getpid(), "startedAt": this_process_start_ms(), "cwd": gone}))
+        require(not os.path.exists(gone), "the record's folder exists")
+        self.fire("gonerec", own)
+        self.assertEqual(self.archive_sha(self.primary, "lane-gonerec"), self.head(own),
+                         "a record of a deleted folder stopped the push. " + self.reason_for(own))
+
+    def test_agent_end_failed_remote_read_says_why_nothing_was_pushed(self):
+        own = self.add("noread")
+        self.unpushed(own)
+        missing = os.path.join(self.root, "no-such-origin.git")
+        require(run_vcs(self.primary, "remote", "set-url", "origin", missing).returncode == 0, "set-url failed")
+        require(run_vcs(own, "ls-remote", "--heads", "origin").returncode != 0, "the remote read did not fail")
+        self.fire("noread", own)
+        self.assert_own_left(own)
+        self.assertTrue(self.row_for_tree(own).get("notArchived"),
+                        "the own row does not say why nothing was pushed: %r" % self.row_for_tree(own))
+
     def test_agent_stop_keeps_its_own_clean_pushed_worktree(self):
         # The hook keeps the own tree at agent end. Stop and WorktreeRemove name no worktree to end.
         self.assertIsNone(self.reap.target_worktree({"hook_event_name": "Stop", "cwd": self.primary}))
@@ -7276,9 +7323,12 @@ When an agent ends (SubagentStop), janitor/agent_end_reap.py KEEPS the ending ag
         # A host lock must not lift the keep of the own tree. Nothing is asserted about the host
         # lock itself: whether the hook leaves it is an open question.
         own = self.add("hostlock")
+        self.unpushed(own)
         self.lock(own, self.host_lock("hostlock"))
         self.assertTrue(guard.worktree_locked(self.primary, own), "the fixture lock did not take")
         self.fire_under_host("hostlock", own)
+        self.assertEqual(self.archive_sha(self.primary, "lane-hostlock"), self.head(own),
+                         "a host-locked own tree was not archived. " + self.reason_for(own))
         self.assert_own_left(own)
 
     def test_own_tree_locked_by_a_dead_pid_in_the_measured_form_is_kept(self):
@@ -10866,13 +10916,18 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.commit(path, "gone.txt", line)
         os.remove(os.path.join(path, "gone.txt"))
         self.commit(path, "after.txt")
-        merging = tree("merge")
+        merging, binary_merge = tree("merge"), tree("merge-binary")  # both cut before main moves
         self.commit(self.repo, "main-moved.txt")
         require(run_vcs(self.repo, "push", "-q", "origin", "main").returncode == 0, "push of main failed")
         merged = run_vcs(merging, *IDENT, "merge", "-q", "--no-ff", "--no-commit", "main")
         require(merged.returncode == 0, "merge failed: " + merged.stderr)
         self.commit(merging, "resolved.txt", line)  # in neither parent: only the merge's own diff holds it
         require(run_vcs(merging, "rev-parse", "-q", "--verify", "HEAD^2").returncode == 0, "not a merge commit")
+        merged = run_vcs(binary_merge, *IDENT, "merge", "-q", "--no-ff", "--no-commit", "main")
+        require(merged.returncode == 0, "merge failed: " + merged.stderr)
+        self.commit(binary_merge, "resolved.bin", "\x00\x01" + line)
+        require(run_vcs(binary_merge, "rev-parse", "-q", "--verify", "HEAD^2").returncode == 0,
+                "not a merge commit")
         control = self.unpushed_control()
         out = self.run_sweep(5)
         for label, path in trees.items():
@@ -10904,15 +10959,67 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         self.assertNotEqual(self.head(tree), first, "the hook made no commit")
         self.assertKept(tree, out)
 
+    def test_token_as_a_file_name_keeps_the_tree(self):
+        tree = self.agent("tn", "local")
+        self.commit(tree, self.TOKEN + ".txt", message="add a file")  # the token is in the name only
+        control = self.unpushed_control()
+        out = self.run_sweep(5)
+        self.assertKept(tree, out)
+        self.assertOnlyControlArchived(control, out)
+
+    def test_archive_push_sends_no_annotated_tag(self):
+        require(run_vcs(self.repo, "config", "push.followTags", "true").returncode == 0, "config failed")
+        tree = self.agent("tag", "local")
+        sha = self.head(tree)
+        tagged = run_vcs(tree, *IDENT, "tag", "-a", "v-local", "-m", "local only")
+        require(tagged.returncode == 0, "annotated tag failed: " + tagged.stderr)
+        out = self.run_sweep(5)
+        self.assertArchived(tree, sha, out)
+        self.assertEqual(run_vcs(self.bare(self.repo), "tag", "--list").stdout.split(), [],
+                         "the archive push sent a tag")
+
+    def test_branch_moved_after_the_archive_is_not_deleted(self):
+        tree = self.agent("mv", "local")
+        sha = self.head(tree)
+        made = run_vcs(self.repo, *IDENT, "commit-tree", sha + "^{tree}", "-p", sha, "-m", "moved")
+        require(made.returncode == 0, "commit-tree failed: " + made.stderr)
+        later, real = made.stdout.strip(), sweep.remove_worktree
+
+        def remove_then_move(root, path, decision):
+            real(root, path, decision)
+            if _norm_path(path) == _norm_path(tree):  # the tree is gone and its branch not yet deleted
+                require(run_vcs(root, "update-ref", "refs/heads/wt-mv", later).returncode == 0, "move failed")
+
+        with mock.patch.object(sweep, "remove_worktree", remove_then_move):
+            out = self.run_sweep(5)
+        self.assertEqual(self.archive_sha(self.repo, "wt-mv"), sha, "not archived. Report: "
+                         + self.lines_about(out, "agent-mv"))
+        self.assertFalse(os.path.isdir(tree), "the tree was kept, so the branch delete was never reached")
+        self.assertEqual(run_vcs(self.repo, "rev-parse", "-q", "--verify", "refs/heads/wt-mv").stdout.strip(),
+                         later, "the branch moved after the archive and was deleted")
+
     def test_taken_archive_name_gets_a_suffix(self):
+        """Taken by a commit HEAD does not contain: someone else's work."""
         tree = self.agent("t", "local")
         sha = self.head(tree)
-        taken = run_vcs(self.repo, "push", "-q", "origin", "main:refs/heads/archive/wt-t")
+        made = run_vcs(self.repo, *IDENT, "commit-tree", "main^{tree}", "-p", "main", "-m", "other")
+        require(made.returncode == 0, "commit-tree failed: " + made.stderr)
+        other = made.stdout.strip()
+        taken = run_vcs(self.repo, "push", "-q", "origin", other + ":refs/heads/archive/wt-t")
         require(taken.returncode == 0, "could not take archive/wt-t: " + taken.stderr)
-        main = self.head(self.repo)
         out = self.run_sweep(5)
         self.assertArchived(tree, sha, out, "wt-t-1")
-        self.assertEqual(self.archive_sha(self.repo, "wt-t"), main, "the taken ref moved")
+        self.assertEqual(self.archive_sha(self.repo, "wt-t"), other, "the taken ref moved")
+
+    def test_older_archive_of_the_same_work_is_moved_forward(self):
+        tree = self.agent("ff", "local")
+        pushed = run_vcs(tree, "push", "-q", "origin", "HEAD:refs/heads/archive/wt-ff")
+        require(pushed.returncode == 0, "push of the older archive failed: " + pushed.stderr)
+        self.commit(tree, "later.txt")
+        sha = self.head(tree)
+        out = self.run_sweep(5)
+        self.assertArchived(tree, sha, out)
+        self.assertEqual(self.archive_refs(self.repo), ["wt-ff"], "a second ref was made for the same work")
 
     def test_dirty_unpushed_tree_keeps_and_pushes_nothing(self):
         tree = self.agent("dirty", "local")
@@ -14893,6 +15000,29 @@ class DirtyTreeArchiveTests(_BareOriginReads, unittest.TestCase):
         self.assertEqual(self.archived(repo, "wt-c20", "new.txt"), "uncommitted\n")
         self.assertEqual(self.archive_parent(repo, "wt-c20"), tip)
         self.assertEqual(self.archive_refs(repo), ["wt-c20"], "a secret-named file reached origin")
+
+    def test_detached_dirty_tree_scans_its_unpushed_merge_before_the_push(self):
+        """An unpushed merge commit holds no patch of its own to `git cherry`, so the tree reads as merged and
+        reaches the dirty archive, whose push carries HEAD."""
+        repo = self.repo("c31")
+        clean, secret = self.tree(repo, "c31"), self.tree(repo, "c31-secret")
+        write(os.path.join(repo, "main-moved.txt"), "moved\n")
+        run_vcs(repo, "add", "-A")
+        require(run_vcs(repo, *IDENT, "commit", "-q", "-m", "moved").returncode == 0, "commit failed")
+        require(run_vcs(repo, "push", "-q", "origin", "main").returncode == 0, "push of main failed")
+        for path, text in ((clean, "resolved\n"), (secret, "token = ghp_" + "Ab3" * 12 + "\n")):
+            require(run_vcs(path, "checkout", "-q", "--detach").returncode == 0, "detach failed")
+            merged = run_vcs(path, *IDENT, "merge", "-q", "--no-ff", "--no-commit", "main")
+            require(merged.returncode == 0, "merge failed: " + merged.stderr)
+            write(os.path.join(path, "resolved.txt"), text)
+            run_vcs(path, "add", "-A")
+            require(run_vcs(path, *IDENT, "commit", "-q", "-m", "merge").returncode == 0, "commit failed")
+            require(run_vcs(path, "rev-parse", "-q", "--verify", "HEAD^2").returncode == 0, "not a merge commit")
+            self.dirty(path)
+        out = self.sweep([repo])
+        self.assertEqual(self.archive_refs(repo), ["wt-c31"], "a token in an unpushed merge reached origin, or "
+                         "the control was not archived. Report: " + out)
+        self.assertTrue(os.path.isdir(secret), "the tree with the token was removed")
 
     def test_21a_staged_blob_survives_when_the_worktree_is_back_at_head(self):
         repo = self.repo("c21a")
