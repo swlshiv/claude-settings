@@ -92,6 +92,9 @@ A spawner is a session that starts its own agents. Each session role is a set of
   (ruling R46). When its step is done, it also gives its step lease back (the give-back line in its brief, decision
   `lease`). The owner never reads a lane: it sends each owner act and question to its parent with the
   exact line. It ends with no step still doing under its id. It marks each part that is ruled but not built "ruled, not built".
+  To pass a pull request to another session, it pushes its last commit, gives back `pr-<N>` if it holds it, takes
+  `lease take pr-<N> --holder <the taker's id>`, then sends the mail (decision `lease`). It runs `lease` in a checkout of the
+  pull request's own repo, or names it with `--repo-dir`.
   It reports up to the coordinator. Work that needs a local machine is a lane whose brief
   names the machine. It may drive a Remote Control session on the owner's machine.
 - **Arbiter.** A standing session and a decider only. It ranks below the owner in its repo. It makes rulings

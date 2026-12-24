@@ -209,6 +209,7 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
         else:
             _m.say(f"merge: the merge landed. Another after-merge run on this clone held the local {base} and afterMerge for {wait} s, so this run did neither. {finish_after_merge(root, base, m.get('afterMerge', []))}")
             ok = False
+    _m.give_back_pr_lease(root, n, info)  # before the branch cut, which may remove the worktree this run acts in
     if m.get("deleteBranch"):  # the pull request's own branch only: a branch its head merged is another lane's, and stays
         cut_branch(root, branch, sha)
     judge = _m.prose_judge_plan(wt, sha, plan_base, names if c == 0 else None, n)  # report-only: the merge has landed, whatever it says; the model calls wait for the lock's release. Last, so an interrupt in the tree read leaves the ff, afterMerge and the cuts done. `wt` is detached, so no cut removes it
