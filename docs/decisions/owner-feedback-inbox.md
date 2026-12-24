@@ -28,6 +28,9 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   one key `<url>|<doc_id>|<at>` per saved note, and a repeat read saves nothing. Cost: one process
   start per `ArtifactData` call (unmeasured). Files are written only when a read of `answers` returns a new note:
   the inbox and the key file. A failed save tells the session to jot the note by hand.
+  A page answer that arrives as mail is saved by `bin/mail take --store-branch`, through the same function
+  (`save_page_notes`): the same skips and block, in the inbox of the session that runs the take. Its key holds the
+  mail's address in place of the url. A failed save, or no session id, prints one stderr line.
   A prompt that is only a bash-input echo (`<bash-input>`, `<bash-stdout>` and `<bash-stderr>` records,
   the trace a `!` command leaves) is not saved: it holds no word of the owner's own (owner, pick 983 a,
   saved 19:16 CST Nov 18). The pick covers bash-input turns only. A paste-only prompt is saved. A tag
