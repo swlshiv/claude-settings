@@ -2135,7 +2135,9 @@ class ChildCi(unittest.TestCase):
     def test_a_diff_base_the_script_guards_passes(self):
         for case, script in (
                 ("only on a pull request", 'if [ "$EVENT" = pull_request ]; then git diff "$BASE" HEAD; fi'),
-                ("only when set", 'if [ -n "$BASE" ]; then\n  git diff "$BASE" HEAD\nfi')):
+                ("only when set", 'if [ -n "$BASE" ]; then\n  git diff "$BASE" HEAD\nfi'),
+                ("a guarded diff whose output is thrown away",
+                 'if [ -n "$BASE" ]; then git diff --name-only "$BASE" > /dev/null 2>&1; fi')):
             with self.subTest(case=case):
                 self.judge(self.shell_base(script), 0, "in shape", queue_ready="pass")
         with self.subTest(case="the heavy test in its own step, which the queue always runs"):
@@ -2148,8 +2150,9 @@ class ChildCi(unittest.TestCase):
             self.judge(self.repo(self.step(self.green(), run)), 0, "in shape", queue_ready="pass")
 
     def test_a_guard_that_does_not_cover_the_base_is_no_pass(self):
-        for case, script, *later_if in (
-                ("guards another variable",'if [ -n "$OTHER" ]; then git diff "$BASE" HEAD; fi'),
+        gated = "      - if: %s\n        run: npm test\n"
+        for case, script, *later in (
+                ("guards another variable", 'if [ -n "$OTHER" ]; then git diff "$BASE" HEAD; fi'),
                 ("used before the guard", 'git diff "$BASE" HEAD\nif [ -n "$BASE" ]; then echo ok; fi'),
                 ("used after the guard", 'if [ -n "$BASE" ]; then echo ok; fi\ngit diff "$BASE" HEAD'),
                 ("used in the else", 'if [ -n "$BASE" ]; then echo ok; else git diff "$BASE" HEAD; fi'),
@@ -2170,16 +2173,22 @@ class ChildCi(unittest.TestCase):
                  '[ -n "$BASE" ] && printf -v RANGE %s "$BASE"\ngit diff --name-only $RANGE'),
                 ("a step output made from the base, which gates the test",
                  'if [ -n "$BASE" ]; then echo "files=$(git diff --name-only $BASE)" >> $GITHUB_OUTPUT; fi',
-                 "steps.d.outputs.files != ''"),
+                 gated % "steps.d.outputs.files != ''"),
                 ("a quoted step output made from the base, which gates the test",
                  'if [ -n "$BASE" ]; then echo "files=$(git diff --name-only $BASE)" >> "$GITHUB_OUTPUT"; fi',
-                 "steps.d.outputs.files != ''"),
+                 gated % "steps.d.outputs.files != ''"),
                 ("a job variable made from the base, which gates the test",
                  'if [ -n "$BASE" ]; then echo "files=$(git diff --name-only $BASE)" >> $GITHUB_ENV; fi',
-                 "env.files != ''")):
+                 gated % "env.files != ''"),
+                ("a file made from the base, which gates the test",
+                 'if [ -n "$BASE" ]; then git diff --name-only "$BASE" > files.txt; fi',
+                 "      - run: if [ -s files.txt ]; then npm test; fi\n"),
+                ("a variable read makes from the base, read outside the guard",
+                 '[ -n "$BASE" ] && read -r RANGE <<< "$BASE"\ngit diff --name-only $RANGE'),
+                ("a variable a default expansion makes from the base, read outside the guard",
+                 '[ -n "$BASE" ] && : "${RANGE:=$BASE}"\ngit diff --name-only $RANGE')):
             with self.subTest(case=case):
-                more = "".join("      - if: %s\n        run: npm test\n" % cond for cond in later_if)
-                code, out = self.shell_base(script, more, step_id="d").run("ci")
+                code, out = self.shell_base(script, "".join(later), step_id="d").run("ci")
                 self.assertIn("  queue-ready: ", out)
                 self.assertIn("queue-ready: unknown", out, "an empty base read as guarded")
                 self.assertIn(code, (1, 2), out)
