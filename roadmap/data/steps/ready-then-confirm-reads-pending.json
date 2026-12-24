@@ -1,0 +1,12 @@
+{
+  "id": "ready-then-confirm-reads-pending",
+  "title": "Say after merge --ready that confirm waits for the fresh run",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T02:50:07-06:00",
+  "why": "A confirm right after ready is refused while the new run is pending.",
+  "note": "merge N --ready starts a fresh check run; merge N --confirm right after is refused 'a check is pending: workflow checks' (banchi pull request 1302, 02:46 CST Dec 24). Wanted: the last line of --ready says to confirm after that run, or --confirm waits.",
+  "source": "Message from the banchi design pass session (local_f59ea19b), 02:49 CST Dec 24."
+}

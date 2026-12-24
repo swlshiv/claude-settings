@@ -1,0 +1,12 @@
+{
+  "id": "cd-moves-session-folder",
+  "title": "Refuse a main session command whose cd ends outside its checkout",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T02:50:07-06:00",
+  "why": "The desktop app moves the session folder with it, and isolated helpers then cannot start.",
+  "note": "Four times in one session (14:42 CST Dec 23; 01:38 and 02:46 CST Dec 24; once before): 'cd <scratchpad>; ...' moved the session folder and an isolated helper failed with 'not in a git repository'. Triage saw its own folder move the same way on Dec 24. Wanted: a guard that refuses it with the remedy 'use absolute paths or git -C'; a cd inside a subshell passes.",
+  "source": "Message from the banchi design pass session (local_f59ea19b), 02:49 CST Dec 24."
+}
