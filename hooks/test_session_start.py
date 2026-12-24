@@ -693,7 +693,7 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         self.origin_at("swlshiv/claude-settings.git")
         found = self.route_lines(remote="true")
         self.assertEqual(len(found), 1, "expected one route line, found %r" % found)
-        steps = ("on main", "`git switch -c lane/<slug>`", "draft", "reviewer", "`~/.claude/bin/merge <pr> --review-record --head <sha> --round 1:reviewer:<model>:<PASS or FAIL> --post`",
+        steps = ("on main", "`git switch -c lane/<slug>`", "draft", "reviewer", "`~/.claude/bin/merge <pr> --review-record --head <sha> --round <round number>:reviewer:<model>:<PASS or FAIL> --post`",
                  "`~/.claude/bin/merge --role lane --step <slug> <pr> --ready`",
                  "`~/.claude/bin/merge <pr> --confirm --head <sha>`")
         at = [found[0].find(step) for step in steps]
@@ -707,7 +707,12 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         self.assertEqual(len(self.route_lines(remote="true")), 1)
 
     def test_the_route_prints_for_an_scp_form_origin(self):
-        # `core.sshCommand false` ends the hook's own fetch at once, so the case reaches no host.
+        # A cloud session's git config rewrites this url to https, which would hide the scp form and reach GitHub: the case
+        # reads no config but the repo's own. `core.sshCommand false` then ends the hook's own fetch at once.
+        empty = os.path.join(self.root, "empty.gitconfig")
+        with open(empty, "w", encoding="utf-8"):
+            pass
+        self.pinned_env = {"GIT_CONFIG_COUNT": "0", "GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1"}
         vcs(self.primary, "config", "core.sshCommand", "false")
         vcs(self.primary, "remote", "add", "origin", "git@github.com:swlshiv/claude-settings.git")
         self.assertEqual(len(self.route_lines(remote="true")), 1)
