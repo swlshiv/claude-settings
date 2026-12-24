@@ -1,0 +1,12 @@
+{
+ "id": "ready-reads-retire-cite",
+ "title": "The ready check refuses a debt close whose Retire line is unreadable",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T01:23:00-06:00",
+ "why": "At 00:57 CST Dec 24 PR 5625's Retire-run line stood where lint/check_debt_retire.py does not read it; merge --ready and --confirm passed, the queue run went red after about 15 minutes and the PR lost its place (cloud lane report, unchecked).",
+ "note": "Fix: when the head closes a debt whose Retire line is prose, merge --ready reads the cite with cites of that lint and refuses when missing, naming the line and where it goes. Home: the retire part of merge/merge_ready_pass.py near line 539. The cloud lane (session_01CTP6d5NntYVq8bmFdo6BZ5) takes it after its open work.",
+ "source": "Mail 52c3a6e8bf6c, 01:22 CST Dec 24."
+}
