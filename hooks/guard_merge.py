@@ -3203,12 +3203,6 @@ def _own_session_read(transcript: str, own_id: str, created: bool = False):
     return own_session.own_session_read(transcript, own_id, created)[:2]
 
 
-def _own_get_session_tags(transcript: str, session_id: str):
-    """The tags of the newest get_session result in this session's own transcript whose ccr.id is
-    session_id (the session's own id, or a target's id for lane-closes-after-records), else None."""
-    return _own_session_read(transcript, session_id)[0]
-
-
 def _nested_segments(text: str, depth: int = 0):
     """Yield (segment, too_deep) for each non-blank segment of `text`, then for each script a segment hands on (inner_commands, the one reader of
     `bash -c`, `$(...)` and the other wrappers), down to MERGE_NEST_DEPTH, and for each command substitution of `text`. A script nested deeper, or text whose
@@ -3244,11 +3238,6 @@ def _nested_segments_in(text: str, cwd: str, depth: int = 0):
                     yield script, True, ""
                 else:
                     yield from _nested_segments_in(script, None if cwd is None else where, depth + 1)
-
-
-def _tags_name_lane_merge_repo(tags) -> bool:
-    """True when a cs-repo tag of the own record names LANE_MERGE_REPO: the only repo whose lanes hold the lane merge role. Own tags only, no REST read."""
-    return any(repo_tag_names(tag, LANE_MERGE_REPO) for tag in tags)
 
 
 def _lane_branch_of(root):
@@ -3451,7 +3440,7 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
 
 
 LANE_READY_REASON = (
-    "merge-role-proof: this session's own record is a claude-settings lane's. A lane marks only its own pull request ready, once, "
+    "merge-role-proof: this session is a claude-settings lane. A lane marks only its own pull request ready, once, "
     "through the merge tool: the tool's role flag with its own step, then the pull request number and the ready flag, on a pull request whose head is that step's branch. "
     "A lane makes no other ready mark. " + LEAVE_THE_MERGE + " "
     "(decision session-tiers, a session's role decides which merge acts it may run)"  # glossary-ok: session-tiers is the decision's file name
@@ -3459,14 +3448,13 @@ LANE_READY_REASON = (
 
 
 def lane_ready_hit(stripped: str, transcript: str, folder: str = "") -> str:
-    """Return a label when a cloud session that is a claude-settings lane (_own_record_is_lane: the tags of its own newest get_session record, or the checkout `folder`
-    shows it) runs the merge tool's ready mark, else ''. A call is let through only when it names the lane role and a --step, and the pull
-    request it names has a head that is one of lane_head_refs of that step (_lane_ready_own_pr). A lane of another repo or with no cs-repo tag, a session with another or no cs-build tag, and a
-    session with no readable record are not judged here: the repo proof
-    (repo_proof_hit) still judges each. A script a wrapper hands on is read as a top-level call is (_nested_segments); one nested deeper
-    than MERGE_NEST_DEPTH that holds the flag counts as a call. Cost: one parse per merge-tool segment, one transcript read when a ready flag is found,
+    """Return a label when a cloud session that is a claude-settings lane (_own_record_is_lane: the checkout `folder` shows it)
+    runs the merge tool's ready mark, else ''. A call is let through only when it names the lane role and a --step, and the pull
+    request it names has a head that is one of lane_head_refs of that step (_lane_ready_own_pr). A session whose checkout shows no lane is not judged
+    here: the repo proof (repo_proof_hit) still judges it. `transcript` is kept for the caller's signature and is not read. A script a wrapper hands on is read as a top-level call is (_nested_segments); one nested deeper
+    than MERGE_NEST_DEPTH that holds the flag counts as a call. Cost: one parse per merge-tool segment, the checkout read when a ready flag is found,
     and one pull request read when the call names the lane role."""
-    if not is_cloud() or "--ready" not in stripped:   # the cheap filter: a call with no ready flag reads no transcript
+    if not is_cloud() or "--ready" not in stripped:   # the cheap filter: a call with no ready flag reads no checkout
         return ""
     for segment, too_deep in _nested_segments(stripped):
         if too_deep:
@@ -3517,7 +3505,7 @@ def _own_step_lease_held(root) -> bool:
 
 
 def _checkout_is_lane(folder: str, read_lease: bool = True) -> bool:
-    """True when the checkout at `folder` shows this session is a claude-settings lane, whatever its record's tags say: its origin is LANE_MERGE_REPO and one of three holds.
+    """True when the checkout at `folder` shows this session is a claude-settings lane: its origin is LANE_MERGE_REPO and one of three holds.
     The branch is `lane/<x>`; or the lane role file's step proves by
     _lane_branch_proves (the step is the file's, never the branch name's); or the session holds a step lease (_own_step_lease_held), read last and only when `read_lease`.
     No folder, no checkout (no `.git` above it), no GitHub origin and another repo are False; a checkout whose origin git cannot name is True (_lease_checkout). Cost: one origin read (none when the layout extras name the repo) and one `symbolic-ref`; the merge tool loads only when the lane role file exists; a lease read adds one `ls-remote`. A lease read that fails is True."""
@@ -3541,21 +3529,16 @@ def _checkout_is_lane(folder: str, read_lease: bool = True) -> bool:
 
 
 def _own_record_is_lane(transcript: str, folder: str = "", read_lease: bool = True) -> bool:
-    """True when this session is a claude-settings lane: its own newest get_session record in `transcript` carries cs-build:lane and a cs-repo tag naming LANE_MERGE_REPO, or the
-    call's checkout `folder` shows it (_checkout_is_lane: a `lane/` branch, the role file's step, or a step lease the session holds). The tags stay; the checkout reads sit
-    beside them, so a record with no tag no longer lets a lane through. No id is False: the callers refuse only a session that proves it is a lane, and the repo proof
-    judges the rest. A tag read that fails falls to the checkout reads; a checkout read that fails refuses (_own_step_lease_held). `read_lease` False skips the lease read,
-    for a caller that reads it last (agent_send_hit). Cost: the tag read as before, and, when the tags prove nothing and `folder` is given, _checkout_is_lane."""
+    """True when this cloud session is a claude-settings lane, told by the call's checkout `folder` alone (_checkout_is_lane: a `lane/` branch, the role file's step, or a
+    step lease the session holds), never by its record's tags. No cloud session id or no folder is False: the callers refuse only a session that proves it is a lane,
+    and the repo proof judges the rest. A checkout read that fails refuses. `read_lease` False skips the lease read. `transcript` is kept for the
+    callers' signature and is not read. Cost: none with no id or folder, else _checkout_is_lane."""
     try:
         from override import remote_session_id
-        own_id = remote_session_id()
-        tags = _own_get_session_tags(transcript, own_id) if own_id and transcript else None
+        if not remote_session_id():
+            return False
     except Exception:
         return False
-    if not own_id:
-        return False
-    if tags is not None and LANE_TAG in tags and _tags_name_lane_merge_repo(tags):
-        return True
     return bool(folder) and _checkout_is_lane(folder, read_lease)
 
 
@@ -3597,7 +3580,7 @@ def agent_send_hit(payload, tool: str, tool_input, transcript: str, folder: str 
     spawn with no name or a blank one (the SendMessage tool text prescribes the raw id for it, so no name can address it),
     the older of two spawns that took one name (the newer holds the name, so the raw id is the only route), a send from
     an agent, and a session that is not a lane or whose transcript cannot be read. A spawn with no name is not refused at
-    launch: the PreToolUse payload may strip `name`, unmeasured. Cost: a send with no remote id reads no transcript; any other SendMessage reads one; the lane judge (_own_record_is_lane) runs only
+    launch: the PreToolUse payload may strip `name`, unmeasured. Cost: a send with no remote id reads no transcript; any other SendMessage reads it once, for the spawns; the lane judge (_own_record_is_lane) runs only
     for a send to a named spawn."""
     if tool != "SendMessage" or not isinstance(tool_input, dict) or (payload or {}).get("agent_id"):
         return None
@@ -3607,7 +3590,7 @@ def agent_send_hit(payload, tool: str, tool_input, transcript: str, folder: str 
     target = _AGENT_REF.sub("", target)
     if not target:
         return None
-    # No remote id is no lane (_own_record_is_lane), so such a send reads no transcript. Then the spawn kind is read, so a send to anything but a named spawn pays no git start; the judge (tags, then checkout, then lease) runs only for a named one.
+    # No remote id is no lane (_own_record_is_lane), so such a send reads no transcript. Then the spawn kind is read, so a send to anything but a named spawn pays no git start; the judge (checkout, then lease) runs only for a named one.
     try:
         from override import remote_session_id
         if not remote_session_id():
@@ -3622,9 +3605,9 @@ def agent_send_hit(payload, tool: str, tool_input, transcript: str, folder: str 
 
 
 def lane_mcp_ready_hit(tool: str, tool_input, transcript: str, folder: str = "") -> str:
-    """Return a label when a cloud session whose own record is a claude-settings lane's (_own_record_is_lane) marks a pull request ready through the MCP update tool (draft false), else ''.
+    """Return a label when a cloud session that is a claude-settings lane (_own_record_is_lane) marks a pull request ready through the MCP update tool (draft false), else ''.
     Only a draft of exactly False counts: a title edit, no draft field and draft true mark nothing ready. The refusal is LANE_READY_REASON, as for
-    lane_ready_hit. Cost: none for another tool; one transcript read for a draft-false update."""
+    lane_ready_hit. `transcript` is kept for the caller's signature and is not read. Cost: none for another tool; the checkout read for a draft-false update."""
     if tool != READY_PAGE_MCP_TOOL or not is_cloud() or not isinstance(tool_input, dict) or tool_input.get("draft") is not False:
         return ""
     return "update_pull_request draft false from a lane" if _own_record_is_lane(transcript, folder) else ""
@@ -4056,21 +4039,6 @@ def record_reason(matched: str) -> str:
     if matched.startswith(RECORD_FOLDER_MATCH):
         return RECORD_FOLDER_REASON.format(names=matched[len(RECORD_FOLDER_MATCH):])
     return RECORD_REASON
-
-
-def _own_proved_tags(transcript: str):
-    """The tags of the own newest get_session record when no set_session_tags call follows it, else None.
-    Fails closed: no cloud id (a local session), no transcript or any read error is None."""
-    try:
-        from override import remote_session_id
-        own_id = remote_session_id()
-        if own_id and transcript:
-            tags, tagged_after = _own_session_read(transcript, own_id)
-            if tags is not None and not tagged_after:
-                return tags
-    except Exception:
-        pass
-    return None
 
 
 LEASE_REMOTE = "origin"  # the remote a hat lease lives on, as `lease take` names it by default (hooks/lease.py)

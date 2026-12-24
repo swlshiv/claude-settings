@@ -16,7 +16,7 @@ Rule `sendmessage-session-id` (the rule that judges a SendMessage's `to`) denies
 
 The send half, under rule `sendmessage-session-id` (the rule that judges a SendMessage's `to`). Decision `sendmessage-session-id-refused` holds the `session_` half of that rule. `agent_send_hit` in `hooks/guard_merge.py` is called from `judge` in `hooks/guard.py`, after the `session_` test.
 
-- Judged only in a session that proves it is a lane. Its own newest get_session record tags `cs-build:lane` with the claude-settings repo tag (`_own_record_is_lane`). A call with an `agent_id` passes, so an agent's own send is never judged.
+- Judged only in a session that proves it is a lane. Its checkout shows a claude-settings lane (`_own_record_is_lane`), never its record's tags. A call with an `agent_id` passes, so an agent's own send is never judged.
 - Judged only when a built-in `SendMessage`'s `to` is the bare agent id of a spawn in the lane's transcript, after one trailing ` [ref]` is stripped.
   - Denied when that spawn had a non-blank `name`. The reason says to send to the name given at spawn. It names neither the agent id nor the name (rule `git-remedy-never-names-target`: a refusal's remedy never names its target).
   - Passed when that spawn had no name, or a name of spaces only. The `SendMessage` tool text prescribes the raw agent id for an agent with no name, so no name can reach it.
@@ -38,9 +38,9 @@ The send half, under rule `sendmessage-session-id` (the rule that judges a SendM
 
 ## Cost
 
-- Per call: no process, no network, no file written. A built-in `SendMessage` with a non-empty `to` reads the session transcript for the lane check, and again for the spawns when that check passes. A session with no cloud session id reads nothing, because the lane check fails first.
+- Per call: no file written. A built-in `SendMessage` with a non-empty `to` reads the session transcript for the spawns. A session with no cloud session id reads nothing. Only a `to` that is a named spawn's id runs the lane check, which starts git and may read the step lease over the network (`hooks/guard_merge.py` `_checkout_is_lane`).
 - Scan result: bare-id sends to a still-named spawn are rare; unmeasured. The scan is not kept in the repo and has no checked reader, so this record publishes no count.
-- Unmeasured for cloud lanes whose transcripts are not local. The lane proof reads the session's own id from the environment, and local transcripts do not hold it. No local transcript proved a cloud lane.
+- Unmeasured for cloud lanes whose transcripts are not local. The scan judged a lane by the record's tags, which the guard no longer reads.
 - Method: a read-only scan, not kept in the repo. It calls the guard's `spawn_kinds`, `_own_record_is_lane` and `_AGENT_REF`.
 
 ## Limits
