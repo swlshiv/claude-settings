@@ -1190,6 +1190,12 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertEqual(self.true_set(run(["hooks/compile_queue.py"], existing=["hooks/compile_queue.py"])),
                          {"checks_windows_rest", "checks_macos", "code", "guard", "shell_macos", "shoot"})
 
+    # testing/shards.py picks which cases of a sharded suite run. janitor/test_sweep.py, the merge/ shard suites and lint/test_report_guard.py
+    # import it. Named failure: an edit that drops cases sets `code` alone, so no Windows, macOS or sweep job that shards by it runs.
+    def test_a_shard_switch_edit_turns_on_every_job_that_shards_by_it(self):
+        self.assertFlags(run(["testing/shards.py"], existing=["testing/shards.py"]),
+                         want_true=["code", "sweep", "checks_windows_sweep", "checks_windows_merge", "checks_windows_rest", "checks_macos"])
+
     # bin/shoot's suite installs a browser, so its own paths and the browser installers turn `shoot` on. An edit sets
     # `code` and `shoot` and no other flag in true_set (checks_guard is outside ALL; the cases below pin it).
     # An unrelated code change leaves `shoot` off.

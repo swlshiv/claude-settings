@@ -287,15 +287,16 @@ any, bumps them is set per repo.
     test that counts a shard variable matches its whole name: `GUARD_SHARD` is part of
     `REPORT_GUARD_SHARD`. A runner's shard flag, or every n-th file of the tree, needs no such guard.
     A bad or missing shard value fails. A filter, case name or hand-written shard that selects no case must exit
-    non-zero (decision `zero-cases-fail`: a run of zero cases is a failure).
-    Prove a move too. Read the workflow before and after with a YAML parser, and compare every step with its
-    `if:`, `shell:`, `env:` and `run:`. Only the steps you meant to change may differ. A text diff of a large move hides a lost step.
-    Then search the repo for each job id and step name that moved: tests, scripts and the path map of the scope
-    job. A new helper file that a suite imports needs a row in that map, or an edit to it starts no suite. A check
-    that pins a step to its job can turn an older open branch red. Merge main into that branch. A runner's own shard flag
+    non-zero (decision `zero-cases-fail`: a run of zero cases is a failure). A runner's own shard flag
     is not in that list: it can pass an empty shard, and the other shards run its cases. A repo where a
     split dropped a case records that in its CI rule. A CI step's `if:` names only its own scope flag, or a non-PR
     event (step 19).
+    Prove a move too. Read the workflow before and after with a YAML parser, and compare every step with its
+    `if:`, `shell:`, `env:` and `run:`. Only the steps you meant to change may differ. A text diff of a large move hides a lost step.
+    Then search the repo for each job id and step name that moved: tests, scripts and the path map of the scope
+    job. A new helper file that a suite imports needs a row in that map, or an edit to it starts no suite.
+    A tool that copies part of the repo to run a suite there, such as a mutation test, must copy the helper too. A check
+    that pins a step to its job can turn an older open branch red. Merge main into that branch.
 17. **Slice tests on a slow platform.** On PRs, run a platform-specific test slice. Run the full suite
     in the daily run. A repo may name a platform as slice-only, or keep its slow jobs off push runs. A
     job kept off an event that way carries the guard in a job-level `if:`, because a step-level skip

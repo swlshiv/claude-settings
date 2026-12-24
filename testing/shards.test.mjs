@@ -1,4 +1,4 @@
-// Red proof: node --test testing/
+// Run: node --test testing/shards.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shardCases } from "./shards.mjs";

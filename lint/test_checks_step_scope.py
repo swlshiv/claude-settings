@@ -83,7 +83,7 @@ DOC = "docs/decisions/x.md"
 # The Linux jobs whose steps a push run reads: the checks job and its split, and the guard and shoot jobs. The mutate-guard jobs and
 # mutation-report stay out: their job-level `if:` skips every push (`github.event_name != 'push'`), so no push run reads a step of theirs.
 LINUX_SUITE_JOBS = (*LINT_FAMILY, *ws.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-rest-3", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
-                    "checks-shoot", "checks-waiting-page", "checks-waiting-page-2")
+                    "checks-shoot", "checks-waiting-page", "checks-page-2")
 FALLBACK = "github.event_name != 'pull_request'"
 
 # The audit's NO-MD steps: each reads no .md file at run time, so each takes the scope condition.

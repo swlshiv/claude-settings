@@ -70,7 +70,7 @@ LINT_FAMILY = lint_family(MERGE_CONFIG)  # the checks.yml jobs of the lint famil
 # per shard, each full step carrying its shard value (`<VAR>: <i>/<n>`, i = 1..n). Adding a shard means bumping its count here and
 # adding the job: ShardFamilies fails until checks.yml holds both.
 SHARD_COUNTS = {"checks-windows-merge": 10, "checks-windows-guard": 8, "checks-guard": 4, "checks-install-checkout": 4, "shell-macos": 2,
-                "checks-merge-git": 2, "checks-windows-sweep": 2, "checks-waiting-page": 2}
+                "checks-merge-git": 2, "checks-windows-sweep": 2}
 
 # The 28 jobs of checks.yml that held timeout-minutes 75. The 75-minute job cap is removed from each (decision ci-job-caps).
 CAP_75_JOBS = (
@@ -750,9 +750,9 @@ EXPORT_CMD = 'NODE_PATH="$PWD/.github/shoot/node_modules" python3 skills/waiting
 # The shoot job's Linux steps take the flag alone, with no event fallback.
 EXPORT_IF = "needs.scope.outputs.shoot == 'true'"
 # The waiting page suite has its own job, so SHOOT_JOB keeps its cap (decision ci-job-caps). ROADMAP_CMD stays in SHOOT_JOB.
-WAITING_PAGE_CMD = 'NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/waiting-page/tests/page.test.mjs skills/waiting-page/tests/test_check_designs.mjs'
-WAITING_PAGE_JOBS = family("checks-waiting-page")
-WAITING_PAGE_JOB = WAITING_PAGE_JOBS[0]
+PAGE_SUITE_CMD = 'NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/waiting-page/tests/page.test.mjs skills/waiting-page/tests/test_check_designs.mjs'
+PAGE_SUITE_JOB = "checks-waiting-page"
+PAGE_SUITE_JOBS = (PAGE_SUITE_JOB, "checks-page-2")  # the first id is older than the glossary name, so no `<base>-<n>` family names them
 # page.test.mjs runs in both jobs, each with its share of the cases (PAGE_SHARD, testing/shards.mjs). The small files run in the first alone.
 PAGE_SHARD_CMD = 'NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/waiting-page/tests/page.test.mjs'
 PAGE_SHARD_VAR = "PAGE_SHARD"
@@ -763,7 +763,7 @@ FIXTURELESS_JOB = "checks-fixtureless"
 FLAG_OF = {GUARD_JOB: "guard", MUTATE_JOB: "guard", SHOOT_JOB: "shoot", "checks-macos-b": "checks_macos", "checks-macos-sweep": "checks_macos",
            "shell-macos-2": "shell_macos",
            **{name: "checks_guard" for name in LINUX_GUARD_JOBS[1:]}, FIXTURELESS_JOB: "checks_guard"}
-FLAG_OF.update({name: "shoot" for name in WAITING_PAGE_JOBS})
+FLAG_OF.update({name: "shoot" for name in PAGE_SUITE_JOBS})
 # Each other Windows sweep job reads the flag that checks-windows-sweep reads.
 FLAG_OF.update({name: "checks_windows_sweep" for name in (*WINDOWS_SWEEP_SHARDS[1:], WINDOWS_SWEEP_MUTATION_JOB)})
 FLAG_OF.update({name: "guard" for name in MUTATE_JOBS})
@@ -1629,14 +1629,14 @@ def export_suite_problems(text):
 
 
 def waiting_page_problems(text):
-    """The waiting page suite runs in WAITING_PAGE_JOBS on Linux and in no other job: the first runs WAITING_PAGE_CMD, each other one
+    """The page suite runs in PAGE_SUITE_JOBS on Linux and in no other job: the first runs PAGE_SUITE_CMD, each other one
     PAGE_SHARD_CMD, and their PAGE_SHARD values together take each case once. The roadmap suite runs in SHOOT_JOB alone. Every step of a
-    waiting page job carries the scope condition alone (step_rest), so no step can add a condition that skips it and read green. The
+    page suite job carries the scope condition alone (step_rest), so no step can add a condition that skips it and read green. The
     condition's form is scope_problems'. Named failure: a suite in the wrong job, in two, or in none; a shard value that drops or repeats
     a case; a step that adds to or lacks the scope condition."""
     jobs = all_jobs(text)
     problems, values = [], []
-    for cmd, want in ((WAITING_PAGE_CMD, [WAITING_PAGE_JOB]), (PAGE_SHARD_CMD, list(WAITING_PAGE_JOBS[1:])), (ROADMAP_CMD, [SHOOT_JOB])):
+    for cmd, want in ((PAGE_SUITE_CMD, [PAGE_SUITE_JOB]), (PAGE_SHARD_CMD, list(PAGE_SUITE_JOBS[1:])), (ROADMAP_CMD, [SHOOT_JOB])):
         homes = split_homes(text, list(jobs), cmd)
         if [job for job, _ in homes] != want:
             problems.append(f"{cmd!r} runs in {[job for job, _ in homes]}, want exactly {want}")
@@ -1644,7 +1644,7 @@ def waiting_page_problems(text):
             values += [step_env(st).get(PAGE_SHARD_VAR, "") for _, st in homes]
     if not values_partition(values):
         problems.append(f"{PAGE_SHARD_VAR} values are {values}, want each case in exactly one: a case would run twice or never")
-    for name in (name for name in WAITING_PAGE_JOBS if name in jobs):
+    for name in (name for name in PAGE_SUITE_JOBS if name in jobs):
         job = jobs[name]
         if not (job["os"] or "").startswith("ubuntu"):
             problems.append(f"{name} runs on {job['os']}, want ubuntu-latest")
@@ -1816,7 +1816,7 @@ def shoot_doc(lint_run="ruff", install_if=SHOOT_IF, suite_if=SHOOT_IF, suite_run
               runs_on="ubuntu-latest", extra="", shoot_extra="", roadmap_run=None, waiting_run=None, waiting_runs_on="ubuntu-latest",
               waiting_checkout_if=SHOOT_IF, waiting_install_if=SHOOT_IF, waiting_suite_if=SHOOT_IF, waiting_shards=("1/2", "2/2")):
     """A workflow for the shoot and waiting page checkers: the lint job `checks`; SHOOT_JOB with its install and suite, then
-    roadmap_run and shoot_extra when set; WAITING_PAGE_JOBS, each with its checkout, install and suite, when waiting_run (the first job's
+    roadmap_run and shoot_extra when set; PAGE_SUITE_JOBS, each with its checkout, install and suite, when waiting_run (the first job's
     run line) is set, with the PAGE_SHARD values waiting_shards (an empty value writes no env, a short tuple writes fewer jobs). `extra`
     adds steps to the lint job. An `if` of None leaves that step's `if:` out."""
     def if_line(expr):
@@ -1833,7 +1833,7 @@ def shoot_doc(lint_run="ruff", install_if=SHOOT_IF, suite_if=SHOOT_IF, suite_run
             + f"      - name: Install the pinned Playwright and Chromium\n{if_line(waiting_install_if)}        uses: {PLAYWRIGHT_USES}\n"
             + f"      - name: waiting page suite\n{if_line(waiting_suite_if)}"
             + (f"        env:\n          {PAGE_SHARD_VAR}: {value}\n" if value else "") + f"        run: {run}\n"
-            for name, run, value in zip(WAITING_PAGE_JOBS, runs, waiting_shards))
+            for name, run, value in zip(PAGE_SUITE_JOBS, runs, waiting_shards))
     return ("jobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
             f"      - name: lint\n        run: {lint_run}\n" + extra
             + f"  {SHOOT_JOB}:\n    runs-on: {runs_on}\n    needs: scope\n    steps:\n"
@@ -1961,34 +1961,34 @@ class WindowsSplit(unittest.TestCase):
         self.assertEqual(waiting_page_problems(self.text), [])
 
     def test_the_waiting_page_checker_sees_its_defects(self):
-        good = shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD)
+        good = shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD)
         self.assertEqual(waiting_page_problems(good), [])
-        bad = {"waiting suite back in checks-shoot": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD,
-                                                              shoot_extra=f"      - name: w\n        run: {WAITING_PAGE_CMD}\n"),
-               "waiting suite in checks": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD,
-                                                    extra=f"      - name: w\n        run: {WAITING_PAGE_CMD}\n"),
+        bad = {"waiting suite back in checks-shoot": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD,
+                                                              shoot_extra=f"      - name: w\n        run: {PAGE_SUITE_CMD}\n"),
+               "waiting suite in checks": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD,
+                                                    extra=f"      - name: w\n        run: {PAGE_SUITE_CMD}\n"),
                "waiting suite dropped": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run="true"),
                "waiting job missing": shoot_doc(roadmap_run=ROADMAP_CMD),
-               "waiting job on windows": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD,
+               "waiting job on windows": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD,
                                                    waiting_runs_on="windows-latest"),
-               "roadmap suite dropped": shoot_doc(waiting_run=WAITING_PAGE_CMD),
+               "roadmap suite dropped": shoot_doc(waiting_run=PAGE_SUITE_CMD),
                # Named failure: the shard values leave cases that no job runs, or that two jobs run.
-               "second page shard missing": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD, waiting_shards=("1/2",)),
-               "both page shards take one half": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD, waiting_shards=("1/2", "1/2")),
-               "a page shard has no value": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD, waiting_shards=("1/2", "")),
-               "the page shards leave a third out": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD, waiting_shards=("1/3", "2/3")),
+               "second page shard missing": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD, waiting_shards=("1/2",)),
+               "both page shards take one half": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD, waiting_shards=("1/2", "1/2")),
+               "a page shard has no value": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD, waiting_shards=("1/2", "")),
+               "the page shards leave a third out": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD, waiting_shards=("1/3", "2/3")),
                # Named failure: a step's if adds to the scope condition, so the step can skip the waiting page suite and read green.
-               "waiting suite step adds its own condition": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD,
+               "waiting suite step adds its own condition": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD,
                                                                      waiting_suite_if=f"${{{{ ({SHOOT_SCOPE}) && false }}}}"),
-               "waiting suite step appends && false": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD,
+               "waiting suite step appends && false": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD,
                                                                waiting_suite_if=f"${{{{ {SHOOT_SCOPE} && false }}}}"),
-               "waiting suite step lacks the scope condition": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD,
+               "waiting suite step lacks the scope condition": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD,
                                                                         waiting_suite_if=None),
-               "waiting install step adds its own condition": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD,
+               "waiting install step adds its own condition": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD,
                                                                        waiting_install_if=f"${{{{ ({SHOOT_SCOPE}) && false }}}}"),
-               "waiting install step lacks the scope condition": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD,
+               "waiting install step lacks the scope condition": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD,
                                                                           waiting_install_if=None),
-               "waiting checkout step adds its own condition": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=WAITING_PAGE_CMD,
+               "waiting checkout step adds its own condition": shoot_doc(roadmap_run=ROADMAP_CMD, waiting_run=PAGE_SUITE_CMD,
                                                                         waiting_checkout_if=f"${{{{ ({SHOOT_SCOPE}) && false }}}}")}
         for label, text in bad.items():
             with self.subTest(defect=label):
