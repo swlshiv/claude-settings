@@ -492,12 +492,13 @@ def _strip_blocks(prompt, marker="[pasted text]"):
     its own extent, and blocks that overlap are cut as one.
     A frame: its tag opens a line or follows a frame's closing tag. It runs to the last closing tag of its name, since a body
     may hold a closing tag of its own, and to the end of the text when there is none. So does a bracket line that opens a line.
-    A paste runs to its next closing tag, and to the end when there is none. A paste may quote an unclosed frame, so one that
-    opens inside a paste (a paste tag with attributes that opens a line) adds nothing to the cut.
+    A paste runs to its next closing tag, and to the end when there is none. A block may quote an unclosed tag of
+    another, which adds nothing to the cut where it surely stands inside: ahead of the first closing tag of a closed frame, or
+    in a paste (a paste tag with attributes that opens a line).
     A tag inside a sentence, a bare paste tag too, is a mention: it runs to the last closing tag of its name ahead of the next
     frame or paste, and hides nothing when there is none.
-    Limits: a frame that lost its own closing tag, in a body that holds one, reads as a closed frame and then the owner's
-    words. So does a frame that opens inside a line. Cost: linear in the prompt's length."""
+    Limits: a frame that lost its own closing tag, with one in its body or in a later frame's, reads as a closed frame and then
+    the owner's words. So does a frame that opens inside a line. Cost: linear in the prompt's length."""
     opens = list(BLOCK_OPEN.finditer(prompt))
     if not opens:
         return prompt
@@ -513,30 +514,34 @@ def _strip_blocks(prompt, marker="[pasted text]"):
             start -= 1
         return start == 0 or prompt[start - 1] in LINE_BREAKS or start in close_ends
 
-    blocks, ahead = [], len(prompt)  # (start, end, quotes, closed) of each block, last first; the start of the next frame or paste
+    # (start, end, sure, closed) of each block, last first: up to `sure` a tag surely stands inside the block. `ahead` is the
+    # start of the next frame or paste.
+    blocks, ahead = [], len(prompt)
     for hit in reversed(opens):
         start, lead = hit.start(), leads(hit.start())
         attributes = prompt[hit.end():hit.end() + 1].isspace()
         spans = pastes if hit.group("pasted") else closes.get((hit.group(hit.lastgroup) if hit.lastgroup else "").lower(), [])
         if hit.group("pasted") and (lead or attributes):
             at = bisect.bisect_left(spans, (start,))
-            blocks.append((start, spans[at][1] if at < len(spans) else len(prompt), lead and attributes, True))
+            closed = at < len(spans)
+            end = spans[at][1] if closed else len(prompt)
+            blocks.append((start, end, end if lead and attributes else 0, closed))
             ahead = start
         elif lead:
             closed = bool(spans) and spans[-1][0] > start
-            blocks.append((start, spans[-1][1] if closed else len(prompt), False, closed))
+            blocks.append((start, spans[-1][1] if closed else len(prompt),
+                           spans[bisect.bisect_left(spans, (start,))][0] if closed else 0, closed))
             ahead = start
         else:
             at = bisect.bisect_left(spans, (ahead,)) - 1
             if at >= 0 and spans[at][0] > start:
-                blocks.append((start, spans[at][1], False, True))
-    out, done, quoted_to = [], 0, 0  # the end of the cut so far, and of the last paste that may quote a frame
-    for start, end, quotes, closed in reversed(blocks):
-        if start < quoted_to and not closed:
+                blocks.append((start, spans[at][1], 0, True))
+    out, done, inside_to = [], 0, 0  # the end of the cut so far, and how far a tag surely stands inside its first block
+    for start, end, sure, closed in reversed(blocks):
+        if start < inside_to and not closed:
             continue
-        if quotes and start >= done:  # a paste tag inside another block's cut is that block's text, not a paste
-            quoted_to = end
         if start >= done:
+            inside_to = sure
             out += [prompt[done:start], marker]
         done = max(done, end)
     return "".join(out) + prompt[done:]
