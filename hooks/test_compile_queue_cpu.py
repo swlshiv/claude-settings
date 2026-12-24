@@ -742,6 +742,7 @@ UNEDITED_PY = "lint/test_verdict.py"  # the lane does not edit it, so the draft 
 LEFT_OUT_PY = "hooks/test_guard.py"  # HEAVY in .github/scripts/touched-tests.py: the draft run never runs it whole
 LEFT_OUT_SH = "lint/test_sim_test.sh"  # NEEDS_SETUP there, and `"draft": false` in .github/scripts/suite-seconds.json
 MARK_SH = ': > "$STUB_MARKER"\n'
+PENDING_SCRIPT = os.path.join(".github", "scripts", "pending-red-runs.py")  # without it no red run goes to CI
 # A `git` that marks a call made in the checkout (CHECKOUT) and passes every call to the real git (argv[1] of the format). The
 # queue's slot store starts git too, in its own bare folder, so those calls leave no mark.
 GIT_STUB_SRC = """import os, sys
@@ -751,13 +752,20 @@ os.execv(%r, ['git'] + sys.argv[1:])
 """
 
 
-def lane_checkout(folder, workflow=True):
+def lane_checkout(folder, workflow=True, script=True):
     """A lane's git checkout under `folder`: this repo's .github (the draft workflow left out with workflow=False), and a lane
     branch ahead of origin/main that edits each test file above, so the draft run of its pull request would pick them."""
     repo = os.path.join(folder, "lane")
     shutil.copytree(os.path.join(ROOT, ".github"), os.path.join(repo, ".github"))
     if not workflow:
         os.remove(os.path.join(repo, DRAFT_WORKFLOW))
+    pending = os.path.join(repo, PENDING_SCRIPT)
+    if not script:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(pending)
+    elif not os.path.exists(pending):
+        with open(pending, "w", encoding="utf-8") as handle:
+            handle.write("# the CI step's script\n")
     files = {name: MARK_SH if name.endswith(".sh") else MARK_SRC
              for name in (DRAFT_PY, DRAFT_PY_2, DRAFT_SH, LEFT_OUT_PY, LEFT_OUT_SH)}
 
@@ -874,6 +882,84 @@ class BusyTestFileTest(CompileCpuCase):
         for form, cmd in forms.items():
             with self.subTest(form=form):
                 self.assert_waits(form, cmd)
+
+    def git_in(self, *args):
+        done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                               "-c", "core.hooksPath=" + os.devnull, "-C", self.repo, *args], check=True, capture_output=True,
+                              encoding="utf-8", timeout=HANG_S)
+        return done.stdout.strip()
+
+    def put(self, path, text):
+        full = os.path.join(self.repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+
+    def red_run(self, path=DRAFT_PY, ops=(), words=(), sha=None, add=None):
+        """The red run of `path` at `sha` (HEAD by default): `red-run <sha> --add <add> <ops> -- python <path> <words>`."""
+        return ["red-run", sha or self.git_in("rev-parse", "HEAD"), "--add", add or path, *ops, "--", sys.executable, path, *words]
+
+    def assert_refused_red_run(self, form, cmd, line):
+        proc, ran, gh = self.run_in(cmd, BUSY_LOAD)
+        self.assertEqual(proc.returncode, 2, "%s: exit %s, want the refusal's 2: %s" % (form, proc.returncode, proc.stderr.strip()))
+        self.assertFalse(ran, "%s: the refused command ran" % form)
+        self.assertFalse(gh, "%s: the refusal called gh" % form)
+        self.assertIn(line, proc.stderr, "%s: the refusal does not give the trailer line" % form)
+        self.assertNotIn("waiting:", proc.stderr, "%s: the queue waited before it refused" % form)
+        fields = self.last_run(form)
+        self.assertEqual((fields.get("kind"), fields.get("slot")), ("ci", "-"), "%s: not logged as sent to CI: %s" % (form, fields))
+
+    def test_a_red_run_of_one_test_file_is_refused_and_says_ci_pending(self):
+        untracked = "lint/test_red_run.py"  # named by a Linux job of checks.yml; the fixture's commit does not hold it
+        self.put(untracked, MARK_SRC)
+        for form, path, words in (("the whole file", DRAFT_PY, ()), ("one named case", DRAFT_PY, ("SomeClass.test_one",)),
+                                  ("an untracked file", untracked, ())):
+            with self.subTest(form=form):
+                line = "Red-run: ci-pending: " + " ".join((path,) + words)
+                self.assert_refused_red_run(form, self.red_run(path, words=words), line)
+
+    def test_a_red_run_at_a_commit_behind_only_on_tests_and_markdown_is_refused(self):
+        old = self.git_in("rev-parse", "HEAD")
+        self.put(DRAFT_PY_2, MARK_SRC + "# later\n")
+        self.put("docs/notes/later.md", "- later: a note\n")
+        self.git_in("add", "-A")
+        self.git_in("commit", "-q", "-m", "a test and a note")
+        self.assert_refused_red_run("tests and Markdown since", self.red_run(sha=old), "Red-run: ci-pending: " + DRAFT_PY)
+
+    def test_control_a_red_run_that_ci_cannot_prove_still_waits(self):
+        macos = "lint/test_red_run.py"
+        self.put(macos, MARK_SRC + "# darwin\n")
+        for form, cmd in (("a mutant", self.red_run(ops=("--replace", "hooks/lease.py", "a", "b"))),
+                          ("a link", self.red_run(ops=("--link", "node_modules"))),
+                          ("a --cwd", self.red_run(ops=("--cwd", "."))),
+                          ("an unknown commit", self.red_run(sha="abc1234")),
+                          ("the file is not added", self.red_run(add=DRAFT_PY_2)),
+                          ("a second --add of a product file", self.red_run(ops=("--add", "hooks/lease.py"))),
+                          ("a flag after the file", self.red_run(words=("-k", "one"))),
+                          ("the guard suite", self.red_run(LEFT_OUT_PY)),
+                          ("a macOS subject", self.red_run(macos))):
+            with self.subTest(form=form):
+                self.assert_waits(form, cmd)
+
+    def test_control_a_red_run_at_a_commit_whose_product_differs_from_head_still_waits(self):
+        old = self.git_in("rev-parse", "HEAD")
+        self.put("hooks/widget.py", "WIDGET = 1\n")
+        self.git_in("add", "-A")
+        self.git_in("commit", "-q", "-m", "product")
+        self.assert_waits("product since", self.red_run(sha=old))
+
+    def test_control_a_red_run_in_a_checkout_with_no_ci_script_still_waits(self):
+        self.repo = lane_checkout(tempfile.mkdtemp(prefix="bare-", dir=self.config), script=False)
+        self.assert_waits("no pending-red-runs.py", self.red_run(), repo=self.repo)
+
+    def test_control_a_red_run_on_an_integration_branch_still_waits(self):
+        self.switch("-b", "batch-probe")
+        self.assert_waits("a batch- branch", self.red_run())
+
+    def test_control_a_red_run_under_the_limit_runs(self):
+        proc, ran, _ = self.run_in(self.red_run(), QUIET_LOAD)
+        self.assertTrue(ran, "the red run did not run: %s" % proc.stderr.strip())
+        self.assert_exit(proc, 0)
 
     def test_control_a_checkout_with_no_draft_workflow_still_waits(self):
         repo = lane_checkout(tempfile.mkdtemp(prefix="bare-", dir=self.config), workflow=False)
@@ -1562,6 +1648,38 @@ class BusyTestFileLiftTest(CpuWaitHarness):
             second = queue.main(cmd)
         self.assertEqual(second, 0, "exit %s after the owner's override load-brake: %s" % (second, said.getvalue().strip()))
         self.assertTrue(os.path.exists(marker), "the owner's override load-brake did not run the test file here")
+
+    @unittest.skipIf(os.name == "nt", "a shebang stub does not start by its path on Windows")
+    def test_the_owners_load_brake_grant_runs_a_refused_red_run_here(self):
+        import override
+        if sys.platform != "darwin":
+            self.skipTest("the refusal is on the granted path; Linux takes the skip path")
+        marker = os.path.join(self.config, "ran")
+        stub = os.path.join(self.config, "red-run")  # the queue reads the program's name; the stub only marks
+        with open(stub, "w", encoding="utf-8") as handle:
+            handle.write("#!%s\n%s" % (sys.executable, MARK_SRC))
+        os.chmod(stub, 0o755)
+        os.environ.update(COMPILE_QUEUE_LOAD_PER_CPU=BUSY_LOAD, COMPILE_QUEUE_WAIT_S="0.5", COMPILE_QUEUE_CPUS="4",
+                          COMPILE_SLOTS="3", STUB_MARKER=marker)
+        repo = lane_checkout(self.config)
+        sha = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], check=True, capture_output=True, encoding="utf-8",
+                             timeout=HANG_S).stdout.strip()
+        queue = load_queue_module()
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(repo)
+        cmd = ["run", "--", stub, sha, "--add", DRAFT_PY, "--", sys.executable, DRAFT_PY]
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            first = queue.main(cmd)
+        self.assertEqual(first, 2, "exit %s with no grant, want the refusal's 2: %s" % (first, said.getvalue().strip()))
+        self.assertFalse(os.path.exists(marker), "the refused red run ran")
+        override.grant(SESSION, "override load-brake", SYNTH_AT, defer=False)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            second = queue.main(cmd)
+        self.assertEqual(second, 0, "exit %s after the owner's override load-brake: %s" % (second, said.getvalue().strip()))
+        self.assertTrue(os.path.exists(marker), "the owner's override load-brake did not run the red run here")
 
 
 class DiskRefusalTest(unittest.TestCase):
