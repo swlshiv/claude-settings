@@ -1366,7 +1366,7 @@ class Host:
         True: the pull request reads at the proven head `sha` and in the queue, by a queue branch or by an added event newer than the call. None: armed at `sha` and not seen in the queue, after two more
         reads. False: a read proves that nothing is armed or queued, since the caller then reverts its claim. All else is an UnknownStop.
         The route takes no expected head, so the head is read before the PUT and after it. A head that moved in between is unproven: a DELETE on the route takes the call back. An empty read after it is
-        no proof, since a branch or an event can lag: only a removal event newer than the call is. What the DELETE does to a queue entry is unmeasured.
+        no proof, since a branch or an event can lag: only a removal event newer than the call is, of a pull request that was not queued before it. What the DELETE does to a queue entry is unmeasured.
         The PUT is sent once, a rate limit included: its wait is minutes, and a repeat could arm a head that moved. The DELETE may repeat.
         Not covered: a push after the last read, to a pull request that is armed and not yet queued. The None text warns of it."""
         route = f"pulls/{n}/ccr/auto_merge"
@@ -1387,15 +1387,19 @@ class Host:
             except _m.Stop as e:
                 raise unknown(f"the read after the call failed: {e}. {answer}") from None
 
-        try:
-            before, old = self.read_pr(n)["head"], self.last_queue_event(n)
-        except (_m.Stop, ValueError, KeyError, TypeError) as e:
-            raise unknown(f"the read before the call failed, so nothing was sent: {e}.") from None
-        if before != sha:
-            return False, f"the head moved from {sha[:9]} to {before[:9]}, which this run did not prove. Nothing was sent."
-
         def added(s):  # its newest queue event is an add
             return bool(s["event"] and s["event"][1])
+
+        try:
+            before = self.cloud_queue_state(n)
+        except _m.Stop as e:
+            raise unknown(f"the read before the call failed, so nothing was sent: {e}.") from None
+        old = before["event"]
+        if before["head"] != sha:
+            why = f"the head moved from {sha[:9]} to {before['head'][:9]}, which this run did not prove. Nothing was sent."
+            if before["armed"] or before["branch"] or added(before):
+                raise unknown(f"{why} An earlier call may still stand.")
+            return False, why
 
         def queued(s):  # an add from before the call proves no join: the removal that ended it can lag
             return s["branch"] or (added(s) and s["event"] != old)
@@ -1411,7 +1415,7 @@ class Host:
             moved = f"the head moved from {sha[:9]} to {now['head'][:9]} during the call, and this run did not prove the new head."
             undone, _, undo = write("DELETE")
             left = state(f"{answer} {undo}")
-            removed = left["event"] is not None and left["event"] != old and not added(left)
+            removed = left["event"] is not None and left["event"] != old and not added(left) and not added(before)  # queued before the call: a late removal of that entry looks the same
             if undone and removed and not (left["armed"] or left["branch"] or left["merged"]):
                 return False, f"{moved} The call was taken back: it is not armed, and a new event shows it left the queue."
             raise unknown(f"{moved} The call may still stand. {answer} {undo}")
@@ -1423,7 +1427,7 @@ class Host:
             return True, ""
         if now["armed"]:
             return None, (f"#{n} is armed at {sha[:9]} and not yet seen in the merge queue. GitHub queues it when its rules are met. Nobody may push to its branch: GitHub would queue the new head, "
-                          "which no check here proved. Nothing was reverted.")
+                          f"which no check here proved. Nothing was reverted. Once it reads MERGED, run `merge {n} --confirm` again for the after-merge steps.")
         if accepted or added(now):
             raise unknown(f"nothing is armed, and no read shows that this call queued it. {answer}")
         return False, answer

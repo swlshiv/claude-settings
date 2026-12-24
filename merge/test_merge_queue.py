@@ -460,9 +460,10 @@ class CloudQueueHost(unittest.TestCase):
     def enqueue(self):
         """The cloud enqueue of #7 at PROVEN, through enqueue_step over the real Host. -> (ok, text): ok is True only when the run printed
         QUEUED_LINE, and text is all it printed, with the reason of a refusal or a stop."""
-        out = io.StringIO()
+        out, self.failed = io.StringIO(), []  # failed: each reason given to `fail`, which reverts the run's claim
 
         def fail(why):
+            self.failed.append(why)
             raise merge.Stop(why)
 
         with self.cloud_host() as host, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
@@ -483,8 +484,9 @@ class CloudQueueHost(unittest.TestCase):
         self.assertEqual(self.writes(), [("PUT", self.ROUTE)], "the queue was not joined by one PUT on the route: %r" % self.sent)
         self.assertIs(ok, False, "an armed pull request that no read shows in the queue is reported with QUEUED_LINE")
         self.assertNotIn("enqueued", why, "the armed text says enqueued: %r" % why)
-        for part in ("armed", "not yet seen in the merge queue", "obody may push"):
+        for part in ("armed", "not yet seen in the merge queue", "obody may push", "--confirm"):
             self.assertIn(part, why, "the armed text does not say %r: %r" % (part, why))
+        self.assertEqual(self.failed, [], "an armed pull request went to fail, which reverts its claim by a push to the armed branch")
         reads = [a for a in self.sent if any("matching-refs" in x for x in a)]
         self.assertGreater(len(reads), 1, "the queue was not read once more before the armed answer")
 
@@ -522,6 +524,31 @@ class CloudQueueHost(unittest.TestCase):
         ok, why = self.enqueue()
         self.assertIs(ok, False, why)
         self.assertNotIn("UNKNOWN", why, "a removal that a new event proves is reported as unknown: %r" % why)
+
+    def test_a_moved_head_whose_events_prove_no_removal_is_unknown_and_reverts_nothing(self):
+        # The branch never shows in these cases, as when it lags or the entry is past the build window.
+        add, removal = "added_to_merge_queue", "removed_from_merge_queue"
+        for state, script in (("the newest event is the join", {"joins": True}),
+                              ("the only removal is from before the call", {"events": [(4, 7, add), (5, 7, removal)]}),
+                              ("the entry was queued before the call, so a late removal of it proves nothing", {"events": [(5, 7, add)], "event_on_undo": True})):
+            with self.subTest(state):
+                self.setUp()
+                vars(self).update(script, moves=True, late_branch=99)
+                ok, why = self.enqueue()
+                self.assertIs(ok, False, why)
+                self.assertIn("UNKNOWN", why, "a pull request that may still be queued is reported as a refusal: %r" % why)
+                self.assertEqual(self.failed, [], "the claim of a pull request that may still be queued was reverted")
+
+    def test_a_head_that_moved_before_the_call_is_unknown_when_something_is_armed_or_queued(self):
+        for state, script in (("armed", {"armed": True}), ("a queue branch", {"queued": {7: self.MOVED}}), ("an added event", {"events": [(5, 7, "added_to_merge_queue")]})):
+            with self.subTest(state):
+                self.setUp()
+                vars(self).update(script, head=self.MOVED)
+                ok, why = self.enqueue()
+                self.assertIs(ok, False, why)
+                self.assertEqual(self.writes(), [], "a write was sent for a head that is not the proven one: %r" % self.sent)
+                self.assertIn("UNKNOWN", why, "a pull request that is armed or queued is reported as a refusal: %r" % why)
+                self.assertEqual(self.failed, [], "its claim was reverted")
 
     def test_a_rate_limit_does_not_resend_the_put(self):
         # The wait of a rate limit is minutes, and the head may move in it.
