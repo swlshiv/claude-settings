@@ -1,0 +1,12 @@
+{
+ "id": "unchecked-claim-refused-at-stop",
+ "title": "A Stop check refuses an unmeasured count or state",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T18:09:46-06:00",
+ "why": "He is asked to act on a claim nobody checked.",
+ "note": "Mistake, 14:20 CST Dec 23: the lane asked to archive '70 unmerged worktrees whose session is no longer live' without measuring which sessions were live; he asked how it assessed it. Wanted: a Stop check refuses a question or report line that states a count or state as fact when the session ran no read for it since its last compaction, unless the line says unchecked.",
+ "source": "Message from lane local_9e33becf-4e29-4348-888a-7b9b0a72b339 to triage, 18:09 CST Dec 23."
+}

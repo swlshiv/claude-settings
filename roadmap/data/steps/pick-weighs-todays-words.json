@@ -1,0 +1,12 @@
+{
+ "id": "pick-weighs-todays-words",
+ "title": "A pick on an old ruling yields to what he said today",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "later",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T18:09:46-06:00",
+ "why": "An old ruling decides over his words from the same day.",
+ "note": "Mistake, about 15:05 CST Dec 23: the lane settled two picks from a November ruling and did not weigh what he said that day. His words, 15:10 CST (relayed): 'both sound like you decided on enforcing stale rulings rather than reviewing our discussion today and gauging our discussion with more importance than rules from november'. Wanted: when a past ruling decides a pick and he spoke on the topic in the same session, the pick goes to him as a question naming the ruling as possibly stale.",
+ "source": "Message from lane local_9e33becf-4e29-4348-888a-7b9b0a72b339 to triage, 18:09 CST Dec 23."
+}
