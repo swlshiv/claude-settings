@@ -4844,7 +4844,8 @@ class Session:
 
     def path(self, agent=None):
         if agent:
-            return os.path.join(self.folder, self.sid, "subagents", "agent-%s.jsonl" % agent)
+            inside, name = os.path.split(agent)  # a workflow's agent is "workflows/<run>/<id>", one folder level down
+            return os.path.join(self.folder, self.sid, "subagents", inside, "agent-%s.jsonl" % name)
         return os.path.join(self.folder, self.sid + ".jsonl")
 
     def append(self, record, agent=None):
@@ -5140,7 +5141,9 @@ class FromSession(RecordBranch):
             ("db_str_replace of an answer", write("str_replace", "answers/i-1"), ("refused - ", "older")),
             ("db_delete of a receipt", write("delete", "receipts/i-1"), ("refused - ", "older")),
             ("a write by an agent of this session", write("write", "items/i-9", agent="a1"), ("refused - ", "older")),
-            ("a write between the first list and the last", between, ("refused - ", "older")))
+            ("a write between the first list and the last", between, ("refused - ", "older")),
+            ("a write by an agent of a workflow", write("write", "items/i-9", agent="workflows/wf_1/a2"),
+             ("refused - ", "older")))
         with self.subTest("a write after the export of the same set"):
             clone, session = self.clone("again"), self.session("again")
             session.whole(page_docs())
