@@ -71,10 +71,13 @@ Hub to fold.
 ## Checking an app's screens
 
 `bin/screen-check`, run in the repo on a Mac, takes a picture of each screen at every size and theme: the iPhone 18
-Pro, and the iPhone Duo closed, half open and open, each light and dark. A repo names its build, app and screens in
+Pro, and the iPhone Duo closed, half open and open, each light and dark. A run takes minutes: run it as
+`~/.claude/bin/screen-check`, in the background. A repo names its build, app and screens in
 `.claude/screens-ios.json`; the header of `bin/screen-check` gives the form. `--list` prints the pictures and starts
-nothing. The script fails on a missing picture and on two screens that look the same. It judges nothing else: open each
-picture and give a verdict per screen. No repo keeps a screen-check script of its own (decision shared-screen-check,
+nothing. The script fails on a missing or one-colour picture, on a picture with the app not running or byte-identical to
+the home screen, on two screens whose pictures are byte-identical, and on a simulator it cannot put back. It judges
+nothing else: open each picture and give a verdict per screen. No repo keeps a screen-check script of its own (decision
+shared-screen-check,
 one shared screen check).
 
 ## Sharing the Mac
