@@ -71,7 +71,7 @@ def main(argv):
         "prompt": "\n".join([grant, lane_brief_line(slug, topic), lane_switch_line(slug),
                              lane_lease_line(step_lease_name(slug), topic)] + ([body] if body else [])),
     }
-    if not lane_source_repo(fields):  # the real call refuses a source_url that names no repo
+    if lane_source_repo(fields).lower() != repo.lower():  # the real call refuses a source_url that names no repo
         print("lane-start: %s names no repo: pass --repo owner/name" % repo, file=sys.stderr)
         return 2
     hits = guard.lane_start_hits(CREATE_SESSION_TOOL, fields, os.getcwd(), transcript or "",
