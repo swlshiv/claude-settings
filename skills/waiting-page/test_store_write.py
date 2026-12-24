@@ -1099,13 +1099,27 @@ class UndoCapture(MailSide):
             self.take_undone(self.mail("rer-w1", "undo", undo("item-0002", T2, act="withdraw")), rerun=True,
                              between=answer_and_withdraw)
             self.assertIsNone(self.doc("answers/item-0002"), "the rerun restored the answer before the one withdrawn last")
-        # a Withdraw already taken back stays so: after a later Withdraw, another rerun of it writes nothing
+        # a later Withdraw that was itself taken back does not count: the failed first one still comes back
+        with self.subTest("a-later-withdraw-taken-back"):
+            first = answer(2, T1, choice="a")
+            self.give("rer-b1", first, "item-0002")
+
+            def take_back_w2_then_a2():
+                w2 = self.mail("rer-bw2", "undo", undo("item-0002", T2, act="withdraw"))
+                self.take_undone(self.mail("rer-b2", "answer", answer(2, T2, choice="b"), re="item-0002"), rerun=True,
+                                 between=lambda: self.take_undone(w2, rerun=True))
+                self.assertIsNone(self.doc("answers/item-0002"), "setup: the second answer was not taken back")
+
+            self.take_undone(self.mail("rer-bw1", "undo", undo("item-0002", T1, act="withdraw")), rerun=True,
+                             between=take_back_w2_then_a2)
+            self.assertEqual(self.doc("answers/item-0002"), first, "a taken-back later Withdraw held the answer deleted")
+        # a Withdraw already taken back stays so: after a session deletes the answer, another rerun of it writes nothing
         with self.subTest("already-taken-back"):
-            body = undo("item-0003", T3, act="withdraw")
-            mid = self.mail("rer-undone", "undo", body)
+            mid = self.mail("rer-undone", "undo", undo("item-0003", T3, act="withdraw"))
             self.take_undone(mid, rerun=True)
             self.assertEqual(self.doc("answers/item-0003"), newer, "setup: the Withdraw was not taken back")
-            self.give("rer-undone-again", body, "-", kind="undo")
+            at = self.tip()
+            self.assertWrote(self.store([write("delete", "answers/item-0003")], tip=at), parent=at)
             at = self.tip()
             self.assertNotEqual(self.take(mid).returncode, 0, "a third take of an undone mail exited 0")
             self.assertEqual(self.tip(), at, "a second rerun of a taken-back Withdraw wrote to the store")
