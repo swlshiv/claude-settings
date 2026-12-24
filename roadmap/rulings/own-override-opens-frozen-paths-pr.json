@@ -1,0 +1,11 @@
+{
+ "id": "own-override-opens-frozen-paths-pr",
+ "at": "2026-12-24T17:14:00-06:00",
+ "title": "The session may open the pull request that lets a typed override unlock the frozen ~/.claude paths",
+ "ruling": "Owner, 17:14 CST Dec 24, typed in the override session's chat (relayed), card 1373 option a: yes, open the draft pull request. Home: decision owner-override, section \"The frozen paths an override opens\", on branch claude/practical-ride-1cgz54. The relayed words name that session and its pull request only.",
+ "quote": "yes ull be granted for any pr here",
+ "source": "message from that session, 17:32 CST, a relay",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "typed-override-lifts-hard-limits"
+}
