@@ -2347,6 +2347,44 @@ lb_add("a lane's 'pytest -q', 3.9 per CPU: under Busy, still refused as a requir
                           lacks=(LB_CPU_WORD,), loaded=True))
 
 
+# CRITICAL PRESSURE HOLDS HEAVY WORK AND STOPS NOBODY (owner, 16:46 CST Dec 24 2026, the ruling quoted at "a running agent goes
+# on" above). A running lane or agent goes on. A background lint start passes and waits inside. An agent's `ci-job <job>` run and
+# installer, which wait for nothing, are refused one by one with no order to stop. The other Full readings stop an agent as before.
+LB_CRITICAL = lb_reading(memory_critical=True)   # pressure critical, memory 40%, a free disk and an unread CPU
+LB_STOP = (re.compile(r"Stop this agent"),)
+
+
+def lb_agent_heavy_check(command, names=(), main_allowed=True):
+    """An agent's `command` at critical pressure alone is refused by load-brake, names the pressure and each of `names`, and gives no
+    order to stop. With `main_allowed`, the orchestrator's same call passes, as before. The read count is not judged: the agent's
+    Full check and the heavy-command check may each read."""
+    tool_input = {"command": command}
+    agent = lb_decision_check("Bash", LB_CRITICAL, "deny", (LB_LOAD_RULE, LB_PRESSURE[0]) + names, tool_input=tool_input,
+                              agent=LB_AGENT, lacks=LB_STOP, reads=None)
+    main = lb_decision_check("Bash", LB_CRITICAL, "allow", tool_input=tool_input, reads=None)
+
+    def check():
+        ok, note = agent()
+        if not ok or not main_allowed:
+            return ok, note
+        ok, note = main()
+        return ok, note if ok else "the orchestrator's own call: " + note
+    return check
+
+
+lb_add("a lane's shell at critical pressure only: allowed, a running lane goes on",
+       lb_decision_check("Bash", LB_CRITICAL, "allow", tool_input=LB_LANE_BASH, own_env=LB_OWN, transcript=LB_LANE))
+lb_add("an agent's shell at 97.2% and critical pressure: stopped for the percent, and the text names no pressure",
+       lb_decision_check("Bash", lb_reading(memory_pct=97.2, memory_critical=True), "deny", lb_names("memory", "97.2"),
+                         tool_input={"command": "ls"}, agent=LB_AGENT, lacks=LB_PRESSURE))
+lb_add("bin/ci-job --lint, background, critical pressure only: allowed, it waits inside, one read",
+       lb_decision_check("Bash", LB_CRITICAL, "allow", tool_input=LB_CI_LINT_BG, reads=1))
+lb_add("an agent's 'bin/ci-job checks' at critical pressure, CPU idle: refused, names the pressure; the orchestrator's passes",
+       lb_agent_heavy_check("bin/ci-job checks"))
+lb_add("an agent's 'npm ci' at critical pressure: refused, names compile-queue run, no order to stop",
+       lb_agent_heavy_check("npm ci", names=(LB_COMPILE_QUEUE,), main_allowed=False))
+
+
 def lb_lane_direct_check(tool, tool_input, reading, names):
     """lane_session_hit, called direct on the lane's own call under `reading`: its pair is a refusal that names each
     of `names`, and the reader ran once."""

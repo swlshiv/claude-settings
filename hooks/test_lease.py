@@ -1671,7 +1671,7 @@ CLOCK_NOTE_BODY = ("_note_inner_sleep = _time.sleep\n"
 # SCRIPTED_STORE_BODY runs one acquire() on a store whose takes are scripted: a take of a slot named by LOSE_N loses, and a live rival
 # (this child's own pid) holds that cell after it, as a take another run won does. Each read, take, sleep and give back is logged in
 # order. The call prints the events, then the grant or the timeout, as one JSON line. The prelude sets SLOTS, LOSE_N and WAIT_S first.
-SCRIPTED_STORE_BODY = r'''import json
+SCRIPTED_CELLS_BODY = r'''import json
 import os
 _events = []
 _inner_sleep = _time.sleep
@@ -1707,7 +1707,9 @@ class _Store:
         _events.append(["give", name])
         self.cells[name] = None
 
-
+'''
+# The acquire() run on that scripted store, after SCRIPTED_CELLS_BODY's _Store, HOST, _me and _rival.
+SCRIPTED_STORE_BODY = SCRIPTED_CELLS_BODY + r'''
 names = [q.cell_name(HOST, str(n)) for n in range(1, SLOTS + 1)]
 names += [q.cell_name(HOST, "w%d" % k) for k in range(1, q.WAITER_CELLS + 1)]
 out = {}
@@ -2243,6 +2245,92 @@ class CompileLostTakeTest(CompileCase):
                          "after its lost take the run did not file its ticket first: next events %s" % after[:2])
         self.assertEqual(after[1:2], [["sleep", module.GitStore.poll_s]],
                          "after its ticket the run did not wait one poll before reading again: next events %s" % after[1:3])
+
+
+# QUEUED_MEMORY_BODY runs q.queued() on the scripted store with critical memory pressure as `_critical` says, after CLOCK_BODY and
+# SCRIPTED_CELLS_BODY (LOSE_N empty). HELD_UNTIL: the one slot reads held by the rival before that fake second. TICKET: the rival
+# also holds an earlier waiter ticket. LIFTED: queued()'s own flag, a run the owner's grant lifted. The owner's grant is spent by
+# the first ask and gone after it, as a one-time grant is. It prints the exit code, the fake second and the asks.
+QUEUED_MEMORY_BODY = r'''import argparse, sys
+import guard_load_brake
+guard_load_brake.read_load_per_cpu = lambda: 0.5
+guard_load_brake._read_memory_critical = lambda: CRITICAL
+_asks = []
+def _grant_once():
+    _asks.append(_clock[0])
+    return len(_asks) == 1
+guard_load_brake._owner_lift = _grant_once
+host = q.host_hash()
+slot = q.cell_name(host, "1")
+ticket = q.cell_name(host, "w1")
+
+
+class _Held(_Store):
+    def read(self, host):
+        if HELD_UNTIL:
+            self.cells[slot] = dict(_rival) if _clock[0] < HELD_UNTIL else None
+        return _Store.read(self, host)
+
+
+store = _Held([slot] + [q.cell_name(host, "w%d" % k) for k in range(1, q.WAITER_CELLS + 1)])
+if TICKET:
+    store.cells[ticket] = dict(_rival)
+q.default_store = lambda: store
+code = q.queued(argparse.Namespace(repo_dir=None, remote=None, work="compile"), CMD, WAIT_S, lifted=LIFTED)
+print(json.dumps({"code": code, "clock": _clock[0], "asks": len(_asks)}))
+'''
+
+
+class CompileMemoryTest(CompileCase):
+    """The slot line holds at critical memory pressure (owner, 16:46 CST Dec 24 2026, "approved"; decision machine-load-brake).
+    Each case runs in a child on the synthetic clock and a scripted store, with the pressure read patched, so no case reads this
+    Mac's memory or load."""
+
+    def queued_at_pressure(self, critical=True, held_until=0, ticket=False, lifted=False, wait_s=30):
+        """One queued() run on one slot. -> (the child's result, whether its command ran)."""
+        self.need_queue()
+        head = ("SLOTS = 1\nLOSE_N = []\nWAIT_S = %r\nCRITICAL = %r\nHELD_UNTIL = %r\nTICKET = %r\nLIFTED = %r\nCMD = %r\n"
+                % (float(wait_s), critical, held_until, ticket, lifted, self.touch_cmd("Q")))
+        proc = self.child(CLOCK_BODY + head + SCRIPTED_CELLS_BODY + QUEUED_MEMORY_BODY, "",
+                          COMPILE_QUEUE_LOAD_PER_CPU="", COMPILE_QUEUE_MEMORY_CRITICAL="", COMPILE_QUEUE_PLATFORM="darwin",
+                          **self.queue_env())
+        self.assertTrue(proc.stdout.strip(), "the queued run printed no result: %s" % proc.stderr.strip()[-600:])
+        return json.loads(proc.stdout.strip().splitlines()[-1]), os.path.exists(self.mark("Q"))
+
+    def test_the_first_run_in_line_takes_no_free_slot_while_pressure_is_critical_keeps_its_ticket_then_takes_it(self):
+        module = self.queue_module()
+        slot = module.cell_name("host-fixture", "1")
+        ticket = module.cell_name("host-fixture", "w1")
+        self.need_queue()
+        body = CLOCK_BODY + ("SLOTS = 1\nLOSE_N = []\nWAIT_S = 600.0\nimport guard_load_brake\n"
+                             "guard_load_brake._read_memory_critical = lambda: _clock[0] < 30\n") + SCRIPTED_STORE_BODY
+        proc = self.child(body, "", COMPILE_QUEUE_MEMORY_CRITICAL="", COMPILE_QUEUE_LOAD_PER_CPU="")
+        self.assertTrue(proc.stdout.strip(), "the scripted acquire printed no result: %s" % proc.stderr.strip()[-600:])
+        result = json.loads(proc.stdout.strip().splitlines()[-1])
+        events = result["events"]
+        self.assertEqual(result.get("grant"), [slot, "taken"], "the run did not get the slot once the pressure cleared: %s" % result)
+        before = events[:events.index(["take", slot, True])]
+        slept = sum(event[1] for event in before if event[0] == "sleep")
+        self.assertGreaterEqual(slept, 30, "the run took the free slot after %s fake seconds, while the pressure was critical until "
+                                "30: %s" % (slept, events))
+        self.assertIn(["take", ticket, True], before, "the held run filed no ticket, so it keeps no place in line: %s" % events)
+        self.assertNotIn(["give", ticket], before, "the held run gave its ticket back while it waited: %s" % events)
+
+    def test_a_run_lifted_in_the_first_wait_still_takes_its_slot_more_than_ten_minutes_later(self):
+        result, ran = self.queued_at_pressure(held_until=700, wait_s=1200)
+        self.assertGreaterEqual(result["asks"], 1, "the run spent no grant in the first wait, so it did not hold at critical "
+                                "pressure there: %s" % result)
+        self.assertEqual((result["code"], ran), (0, True), "a run the owner's grant lifted did not run once its slot freed at fake "
+                         "second 700, after the one-time grant had ended: %s" % result)
+
+    def test_a_lifted_run_passes_an_earlier_run_that_memory_holds_when_a_slot_is_free(self):
+        result, ran = self.queued_at_pressure(ticket=True, lifted=True)
+        self.assertEqual((result["code"], ran), (0, True), "a lifted run stayed behind a run that critical memory holds, with a "
+                         "free slot: %s" % result)
+
+    def test_control_a_lifted_run_keeps_its_place_in_line_when_pressure_is_not_critical(self):
+        result, ran = self.queued_at_pressure(critical=False, ticket=True, lifted=True)
+        self.assertEqual((result["code"], ran), (1, False), "a lifted run passed an earlier waiter that nothing holds: %s" % result)
 
 
 class CompileTakeoverTest(CompileCase):
