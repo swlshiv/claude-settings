@@ -1283,9 +1283,12 @@ def unquoted(command, keep_quoted=False, powershell=False):
     no segment: a URL in quotes stays one word, and `echo "gh pr checks 5"` is still one word after echo. A `>` or `<`
     at an edge of the run turns to `_` too: beside a `&` or `|` outside the quotes it would read as a redirect.
     A POSIX backslash-newline is dropped, so a continued line is one call (guard_core split_segments does the same); in
-    PowerShell a trailing backslash ends a path, so the newline stays."""
+    PowerShell a trailing backslash ends a path, so the newline stays.
+    A space goes before an unquoted `<` or `>` glued to a word, as bash ends the word there (`--ready>log` is `--ready`,
+    then `>log`). An all-digit word stays glued: it is the redirect's file descriptor."""
     text = strip_heredoc_bodies(command)
     out, i, n = [], 0, len(text)
+    word = ""  # the word `out` ends in: "" none, "digits" bare digits only (a file descriptor before a redirect), "text"
     while i < n:
         c = text[i]
         if c in "'\"":
@@ -1294,17 +1297,24 @@ def unquoted(command, keep_quoted=False, powershell=False):
                 j += 2 if (c == '"' and text[j] == "\\") else 1
             if j < n:
                 out.append(re.sub(r"[\s;&|]|^>|[<>]$", "_", text[i + 1:j]) if keep_quoted and j > i + 1 else c + c)
-                i = j + 1
+                i, word = j + 1, "text"
                 continue
         elif c == "\\":
             if powershell or text[i + 1:i + 2] != "\n":
                 out.append(text[i:i + 2])
+                word = "text"
             i += 2
             continue
         elif c == "#" and (not out or out[-1][-1] in " \t\n;&|("):
             while i < n and text[i] != "\n":
                 i += 1
             continue
+        if c in "<>" and word == "text" and not (powershell and out[-1] == "`"):  # `` `> `` is PowerShell's escape
+            out.append(" ")
+        if c in " \t\r\n;&|()<>":
+            word = ""
+        else:
+            word = "digits" if c.isdigit() and word != "text" else "text"
         out.append(c)
         i += 1
     return "".join(out)
