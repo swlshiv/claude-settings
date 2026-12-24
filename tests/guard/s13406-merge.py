@@ -112,89 +112,53 @@ add("draft-pr: MCP create with draft true is allowed", "allow",
 
 
 # =========================================================================== 5a2. gh writes in a cloud session
-# The `gh-write-cloud` rule. A cloud session is one where is_cloud() holds: CLAUDE_CODE_REMOTE is exactly
-# "true". There the Bash guard refuses a gh write made outside the merge tool: gh pr create|merge|comment|edit|close|review|ready,
-# gh issue create|comment|edit|close, and gh api with a write method (-X or --method POST, PATCH, PUT or DELETE,
-# any case, also --method=POST and -XPOST), or with -f, -F, --field, --raw-field or --input and no GET method.
-# One write is allowed (owner, 00:51 CST Dec 23, 2026, page item 1283): `gh api repos/<o>/<r>/pulls` as a POST that opens a
-# draft (decision gh-write-cloud, the rows after the reads). A refused create names that form. Another write names the MCP
-# tools and a session on the owner's computer.
-# A read stays allowed: gh pr view|list|diff|checks|status, gh issue view|list, a plain gh api route (with --jq
-# or -q), gh api with an explicit GET, gh auth, and the merge tool's `merge <pr> --confirm`.
-# Each refused write has a twin outside a cloud session, which must allow. The twin is the green control, and
-# it pins the cloud scope.
+# The `gh-write-cloud` rule. A cloud session is one where is_cloud() holds: CLAUDE_CODE_REMOTE is exactly "true".
+# Owner, 23:12 and 23:22 CST Dec 23, 2026: a cloud session writes with gh as a computer does. So this rule refuses only
+# one thing there: a new pull request made with `gh api` (POST repos/<o>/<r>/pulls) that is no whole draft (decision
+# gh-write-cloud, the rows after the reads). What a computer is also held to is refused in the cloud by the same rules:
+# merge-checks, draft-pr, pr-body-empty-edit-guard, ready-mcp-mark-guard (section 43726) and pr-create-session-link
+# (section 43725). The old refusals of every other write are re-pointed here to allows.
 GH_WRITE_RULE = "gh-write-cloud"
 GH_WRITE_CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
-GH_WRITE_REMEDY = ("mcp__github__", "owner's computer")   # a GitHub MCP tool, else a session on the owner's computer
 GH_CREATE_REMEDY = ("gh api repos/", "/pulls", "-F draft=true")   # the allowed form, with its exact flags
-GH_MERGE_FIXTURE = {"env_path": GHMAIN + os.pathsep + PY_PATH, "config": MERGECFG}   # a green head, as the merge rows use
 
 
-def gh_verb(command):
-    """The words a refusal must not print: the first three words of the command, such as `gh pr comment`."""
-    return " ".join(command.split()[:3])
+def gh_write_allowed(name, command):
+    """One write that passes in a cloud session, as it does on a computer."""
+    sh("gh-write-cloud: %s is allowed in a cloud session" % name, command, "allow", cwd=NOGIT, env=GH_WRITE_CLOUD)
 
 
-def gh_write_refused(name, command, lacks_verb="", remedy=GH_WRITE_REMEDY, **fixture):
-    """One gh write refused in a cloud session, and the same write allowed outside one. `lacks_verb` is the
-    verb the refusal must not print; it defaults to the command's first three words."""
-    sh("gh-write-cloud: %s is refused in a cloud session" % name, command, "deny", GH_WRITE_RULE,
-       cwd=NOGIT, env=GH_WRITE_CLOUD, carries=remedy, lacks=(lacks_verb or gh_verb(command),),
-       **fixture)
-    sh("gh-write-cloud: %s is allowed outside a cloud session" % name, command, "allow", cwd=NOGIT, **fixture)
-
-
-GH_WRITES = (
-    ("pr create", "gh pr create --draft --title x --body y"),
+for _name, _command in (
+    ("pr create with --draft", "gh pr create --draft --title x --body y"),
     ("pr comment", "gh pr comment 12 --body hi"),
     ("pr edit", "gh pr edit 12 --title x"),
     ("pr close", "gh pr close 12"),
     ("pr review", "gh pr review 12 --approve"),
-    ("pr ready", "gh pr ready 12"),
     ("issue create", "gh issue create --title x --body y"),
     ("issue comment", "gh issue comment 3 --body hi"),
     ("issue edit", "gh issue edit 3 --title x"),
     ("issue close", "gh issue close 3"),
-    ("api -X POST", "gh api -X POST repos/x/y/issues -f title=x"),
-    ("api -X post, no field", "gh api -X post repos/x/y/issues"),
-    ("api --method=POST, no field", "gh api --method=POST repos/x/y/issues"),
-    ("api -XPOST", "gh api -XPOST repos/x/y/issues"),
-    ("api -X patch", "gh api -X patch repos/x/y/pulls/1 -f state=closed"),
-    ("api -X PUT", "gh api -X PUT repos/x/y/pulls/1/merge"),
-    ("api -X DELETE", "gh api -X DELETE repos/x/y/issues/comments/1"),
-    ("api with -f and no method", "gh api repos/x/y/issues -f title=x"),
-    ("api with -F and no method", "gh api repos/x/y/issues -F title=x"),
-    ("api with --field and no method", "gh api repos/x/y/issues --field title=x"),
-    ("api with --raw-field and no method", "gh api repos/x/y/issues --raw-field body=x"),
-    ("api with --input and no method", "gh api repos/x/y/issues --input body.json"),
-)
-for _name, _command in GH_WRITES:
-    gh_write_refused(_name, _command, remedy=GH_CREATE_REMEDY if _name == "pr create" else GH_WRITE_REMEDY)
-gh_write_refused("pr merge", "gh pr merge 12 --squash", **GH_MERGE_FIXTURE)
-
-# A repo flag after the group word (`gh pr -R o/r comment 5`) is valid gh, and the verb comes after it. Each
-# write above is repeated with the flag in each of gh's four forms, after `pr` or `issue`. The name of each row
-# carries "after the group word", so MUTATE_ONLY="after the group word" selects these rows alone.
-GH_REPO_FLAGS = ("-R o/r", "--repo o/r", "--repo=o/r", "-Ro/r")
-GH_GROUP_WRITES = [(name, command, {}) for name, command in GH_WRITES if command.split()[1] in ("pr", "issue")]
-GH_GROUP_WRITES.append(("pr merge", "gh pr merge 12 --squash", GH_MERGE_FIXTURE))
-for _flag in GH_REPO_FLAGS:
-    for _name, _command, _fixture in GH_GROUP_WRITES:
-        _words = _command.split()
-        _flagged = " ".join(_words[:2] + _flag.split() + _words[2:])
-        gh_write_refused("%s, %s after the group word" % (_name, _flag), _flagged,
-                         lacks_verb=" ".join(_words[:3]),
-                         remedy=GH_CREATE_REMEDY if _name == "pr create" else GH_WRITE_REMEDY, **_fixture)
-# A repo value that reads as a verb is a value. The verb after it is the one judged, in both directions: a read
-# verb never hides a write, and a write-looking value never makes a read a write. The reads are the controls.
-sh("gh-write-cloud: a repo value named like a read verb does not hide a comment after the group word",
-   "gh pr -R list comment 5 --body hi", "deny", GH_WRITE_RULE, cwd=NOGIT, env=GH_WRITE_CLOUD,
-   carries=GH_WRITE_REMEDY, lacks=("gh pr comment",))
+    ("an issue write by api POST", "gh api -X POST repos/x/y/issues -f title=x"),
+    ("an api PATCH that edits a description", "gh api -X PATCH repos/x/y/pulls/1 -f body=x"),
+    ("a merge route by api PUT", "gh api -X PUT repos/x/y/pulls/1/merge"),
+    ("an api DELETE", "gh api -X DELETE repos/x/y/issues/comments/1"),
+    ("a job rerun by api POST", "gh api -X POST repos/x/y/actions/jobs/1/rerun"),
+    ("the ccr ready route", "gh api -X POST repos/x/y/pulls/1/ccr/ready_for_review"),
+    ("the ccr auto-merge route", "gh api -X PUT repos/x/y/pulls/1/ccr/auto_merge"),
+    ("graphql", "gh api graphql -f query='mutation { closeIssue }'"),
+    ("api with a field and no method", "gh api repos/x/y/issues -f title=x"),
+    ("api --input on an issues route", "gh api repos/x/y/issues --input body.json"),
+    ("a pr edit in a bash -c wrapper", "bash -c 'gh pr edit 12 -t x'"),
+    ("an api write in a command substitution", "echo $(gh api -X POST repos/x/y/issues)"),
+):
+    gh_write_allowed(_name, _command)
+# A repo flag after the group word hides no read behind a verb-like value.
 for _command in ("gh pr -R o/r view 5", "gh pr -R o/r list", "gh issue --repo o/r list", "gh pr -R comment list"):
     sh("gh-write-cloud: a read after the group word, %s, is allowed in a cloud session" % _command.split(" ", 2)[2],
        _command, "allow", cwd=NOGIT, env=GH_WRITE_CLOUD)
-# The local verdicts outside a cloud session: a merge with a pending head is judged by merge-checks, and a
-# create without --draft is refused by draft-pr, with the flag after the group word. Each has a green twin.
+
+# The local verdicts: a merge with a pending head is judged by merge-checks, and a create without --draft is refused by
+# draft-pr, with the flag after the group word. Each has a green twin.
 sh("merge-checks: pr merge, -R o/r after the group word, is judged, and a pending head denies",
    "gh pr -R o/r merge 12", "deny", "merge-checks", carries="pending", cwd=NOGIT,
    env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
@@ -213,46 +177,21 @@ sh("draft-pr: pr create, -R o/r after the group word, without --draft is refused
 sh("draft-pr: pr create, -R o/r after the group word, with --draft is allowed",
    "gh pr -R o/r create --draft --title x", "allow", cwd=NOGIT)
 
-# A write that another rule also refuses gets the gh-write-cloud verdict in a cloud session. Its remedy
-# names an MCP tool, never the refused form. Each refusal has a twin outside a cloud session.
-sh("gh-write-cloud: a pull request opened without --draft is refused in a cloud session",
-   "gh pr create --title x --body y", "deny", GH_WRITE_RULE, cwd=NOGIT, env=GH_WRITE_CLOUD,
-   carries=GH_CREATE_REMEDY, lacks=("gh pr create",))
-sh("gh-write-cloud: a merge with a pending head is refused in a cloud session, not by merge-checks",
-   "gh pr merge 12", "deny", GH_WRITE_RULE, cwd=NOGIT, env=GH_WRITE_CLOUD, carries=GH_WRITE_REMEDY,
-   lacks=("pending",), env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
-sh("gh-write-cloud: a merge with a pending head is judged by merge-checks outside a cloud session",
-   "gh pr merge 12", "deny", "merge-checks", cwd=NOGIT, carries="pending",
+# The rules a computer is held to judge the same command in a cloud session.
+sh("draft-pr: a pr create without --draft is refused in a cloud session",
+   "gh pr create --title x --body y", "deny", "draft-pr", cwd=NOGIT, env=GH_WRITE_CLOUD,
+   carries=DRAFT_REMEDY, lacks=DRAFT_LACKS)
+sh("merge-checks: a pr merge with a pending head is refused in a cloud session",
+   "gh pr merge 12", "deny", "merge-checks", cwd=NOGIT, env=GH_WRITE_CLOUD, carries="pending",
    env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
-sh("gh-write-cloud: a // and a /* inside a quoted body still refuse a pr comment in a cloud session",
-   'gh pr comment 12 --body "see // and /* here"', "deny", GH_WRITE_RULE, cwd=NOGIT, env=GH_WRITE_CLOUD,
-   carries=GH_WRITE_REMEDY, lacks=("gh pr comment",))
-sh("gh-write-cloud: a // and a /* inside a quoted body are allowed outside a cloud session",
-   'gh pr comment 12 --body "see // and /* here"', "allow", cwd=NOGIT)
-sh("gh-write-cloud: gh api with -X GET then --method POST is refused in a cloud session, the last method wins",
-   "gh api -X GET repos/o/r/issues --method POST", "deny", GH_WRITE_RULE, cwd=NOGIT, env=GH_WRITE_CLOUD,
-   carries=GH_WRITE_REMEDY, lacks=("gh api",))
-sh("gh-write-cloud: gh api with -X GET then --method POST is allowed outside a cloud session",
-   "gh api -X GET repos/o/r/issues --method POST", "allow", cwd=NOGIT)
-sh("gh-write-cloud: gh api --input with no method is refused in a cloud session",
-   "gh api repos/o/r/issues --input -", "deny", GH_WRITE_RULE, cwd=NOGIT, env=GH_WRITE_CLOUD,
-   carries=GH_WRITE_REMEDY, lacks=("gh api",))
-sh("gh-write-cloud: gh api --input with no method is allowed outside a cloud session",
-   "gh api repos/o/r/issues --input -", "allow", cwd=NOGIT)
-
-# Forms a naive reader misses. A `#` or a lone quote inside a quoted body is text, not a comment, and a write
-# is still a write after a root repo flag, a wrapper, a command substitution, a chain, or a comment tail.
-for _name, _command, _lacks in (
-    ("a # inside a quoted body", 'gh pr comment 12 --body "fix #12"', "gh pr comment"),
-    ("a lone quote inside a quoted body", "gh issue comment 3 --body \"Don't merge\"", "gh issue comment"),
-    ("a comment tail after the write", "gh pr comment 12 --body x  # note", "gh pr comment"),
-    ("the -R root repo flag", "gh -R o/r pr comment 12 -b x", "pr comment"),
-    ("a bash -c wrapper", "bash -c 'gh pr edit 12 -t x'", "gh pr edit"),
-    ("a command substitution", "echo $(gh api -X POST repos/x/y/issues)", "gh api -X"),
-    ("a write chained after a read", "gh pr view 12 && gh pr comment 12 --body hi", "gh pr comment"),
+sh("merge-checks: a pr merge on a green head is allowed in a cloud session",
+   "gh pr merge 12", "allow", cwd=NOGIT, env=GH_WRITE_CLOUD, env_path=GHMAIN + os.pathsep + PY_PATH, config=MERGECFG)
+for _name, _command in (
+    ("create with a blank body", "gh pr create --draft --title x --body ''"),
+    ("edit to a blank body", "gh pr edit 12 --body ''"),
 ):
-    sh("gh-write-cloud: %s is refused in a cloud session" % _name, _command, "deny", GH_WRITE_RULE,
-       cwd=NOGIT, env=GH_WRITE_CLOUD, carries=GH_WRITE_REMEDY, lacks=(_lacks,))
+    sh("pr-body-empty: %s is refused in a cloud session" % _name, _command, "deny", PR_BODY_RULE, cwd=NOGIT,
+       env=GH_WRITE_CLOUD)
 
 # Reads and the merge tool stay allowed in a cloud session.
 for _command in (
@@ -360,8 +299,10 @@ def gh_create_refused(name, command, more=()):
        cwd=NOGIT, env=GH_DRAFT_ENV, carries=GH_CREATE_REMEDY + more)
 
 
+# This title is written out whole: the rule table cites it.
+sh("gh-write-cloud: a create with no draft field is refused in a cloud session", GH_DRAFT_PULLS + GH_DRAFT_FIELD,
+   "deny", GH_WRITE_RULE, cwd=NOGIT, env=GH_DRAFT_ENV, carries=GH_CREATE_REMEDY)
 for _name, _command in (
-    ("with no draft field", GH_DRAFT_PULLS + GH_DRAFT_FIELD),
     ("with draft=false", GH_DRAFT_PULLS + " -F draft=false" + GH_DRAFT_FIELD),
     ("with draft as a string, -f draft=true", GH_DRAFT_PULLS + " -f draft=true" + GH_DRAFT_FIELD),
     ("with a second draft field that turns it off", GH_DRAFT_OK + " -F draft=false"),
@@ -389,7 +330,6 @@ for _name, _command in (
     ("with an input file with no body", "gh api repos/o/r/pulls --input " + gh_file("nobody.json")),
     ("with an input file whose body has no session link", "gh api repos/o/r/pulls --input " + gh_file("nolink.json")),
     ("with --input and a field", "gh api repos/o/r/pulls --input %s -F draft=true" % gh_file("ok.json")),
-    ("made by gh pr with --draft", "gh pr create --draft --title t --body '%s'" % GH_DRAFT_BODY),
 ):
     gh_create_refused(_name, _command)
 # The refusal of a create names the line the body needs.
@@ -453,23 +393,26 @@ for _name, _command in (
     sh("gh-write-cloud: a draft create %s is allowed in a cloud session" % _name, _command, "allow", cwd=NOGIT,
        env=GH_DRAFT_ENV)
 
-# Every other write stays refused, although each carries the fields of an allowed create. The two chains hold an allowed create
-# and a refused write: the refused write decides.
+# A write that is no create passes, although it carries the fields of an allowed create, and so does a write beside an
+# allowed create.
 for _name, _command in (
     ("PATCH on pulls", GH_DRAFT_OK + " -X PATCH"),
-    ("PUT on pulls", GH_DRAFT_OK + " -X PUT"),
-    ("DELETE on pulls", GH_DRAFT_OK + " -X DELETE"),
-    ("a POST to pulls/<n>", GH_DRAFT_OK.replace("/pulls ", "/pulls/1 ")),
-    ("a POST to pulls/<n>/merge", GH_DRAFT_OK.replace("/pulls ", "/pulls/1/merge ")),
     ("a POST to pulls/<n>/comments", GH_DRAFT_OK.replace("/pulls ", "/pulls/1/comments ")),
-    ("a POST to issues", GH_DRAFT_OK.replace("/pulls ", "/issues ")),
-    ("graphql", GH_DRAFT_OK.replace("repos/o/r/pulls", "graphql")),
-    ("an unread part: a substitution in head that holds a gh write", GH_DRAFT_OK.replace("head=h", 'head="$(gh pr merge 5)"')),
-    ("an allowed create chained with a refused write", GH_DRAFT_OK + " && gh api -X DELETE repos/o/r/issues/comments/1"),
-    ("a sh -c of an allowed create and a refused write", "sh -c \"%s; gh pr comment 12 --body hi\"" % GH_DRAFT_OK),
+    ("a create whose head is a substitution that holds a gh write",
+     GH_DRAFT_OK.replace("head=h", 'head="$(gh pr comment 5 --body hi)"')),
+    ("an allowed create chained with a write", GH_DRAFT_OK + " && gh api -X DELETE repos/o/r/issues/comments/1"),
+    ("a sh -c of an allowed create and a write", "sh -c \"%s; gh pr comment 12 --body hi\"" % GH_DRAFT_OK),
 ):
-    sh("gh-write-cloud: %s is refused in a cloud session" % _name, _command, "deny", GH_WRITE_RULE, cwd=NOGIT,
-       env=GH_DRAFT_ENV, carries=GH_WRITE_REMEDY)
+    sh("gh-write-cloud: %s is allowed in a cloud session" % _name, _command, "allow", cwd=NOGIT, env=GH_DRAFT_ENV)
+
+# A create with no draft stays refused beside a write that passes: the refusal is the create's, not the write's.
+GH_NO_DRAFT = GH_DRAFT_PULLS + GH_DRAFT_FIELD
+for _name, _command in (
+    ("after a comment in one chain", "gh pr comment 12 --body hi && " + GH_NO_DRAFT),
+    ("after a comment in one sh -c", "sh -c \"gh pr comment 12 --body hi; %s\"" % GH_NO_DRAFT),
+    ("after a comment in one substitution", 'echo "$(gh pr comment 12 --body hi; %s)"' % GH_NO_DRAFT),
+):
+    gh_create_refused("with no draft field, " + _name, _command)
 
 # A local session keeps gh: a call that a cloud session refuses on the pulls route is allowed there.
 for _name, _command in (
@@ -478,24 +421,25 @@ for _name, _command in (
 ):
     sh("gh-write-cloud: %s is allowed outside a cloud session" % _name, _command, "allow", cwd=NOGIT)
 
-# False alarms: text that names a write is not a write. Each must allow in a cloud session.
+# False alarms: text that names a create with no draft is not a create. Each must allow in a cloud session.
+GH_NAMED = "gh api repos/o/r/pulls -f title=t"
 for _name, _command in (
-    ("a python heredoc that names a merge as text", "python3 - <<'PY'\nmsg = 'run gh pr merge 12 by hand'\nprint(msg)\nPY"),
-    ("a bash heredoc body with a comment line", "cat > notes.txt <<'EOF'\ngh pr comment 12 --body hi\nEOF"),
-    ("a python -c print of a merge", "python3 -c 'print(\"gh pr merge 12\")'"),
-    ("an echo of a create", 'echo "gh pr create"'),
-    ("a git commit message that names a close", 'git commit -m "gh issue close"'),
-    ("a gh api read with --jq", "gh api repos/x/y/pulls/1 --jq .body"),
-    ("a read with a comment tail that names a comment", "gh pr view 12  # then gh pr comment"),
-    ("a node template literal across lines", "node -e 'const s = `\ngh pr merge 12\n`; console.log(s)'"),
+    ("a python heredoc that names a create as text",
+     "python3 - <<'PY'\nmsg = 'run %s by hand'\nprint(msg)\nPY" % GH_NAMED),
+    ("a bash heredoc body that holds a create", "cat > notes.txt <<'EOF'\n%s\nEOF" % GH_NAMED),
+    ("a python -c print of a create", "python3 -c 'print(\"%s\")'" % GH_NAMED),
+    ("an echo of a create", 'echo "%s"' % GH_NAMED),
+    ("a git commit message that names a create", 'git commit -m "%s"' % GH_NAMED),
+    ("a comment tail that names a create", "gh pr view 12  # then " + GH_NAMED),
+    ("a node template literal across lines", "node -e 'const s = `\n%s\n`; console.log(s)'" % GH_NAMED),
 ):
     sh("gh-write-cloud: %s is allowed in a cloud session" % _name, _command, "allow", cwd=NOGIT,
        env=GH_WRITE_CLOUD)
 
-# Only the exact value "true" is a cloud session, so another value judges the write as a local one.
+# Only the exact value "true" is a cloud session, so another value judges the create as a local one.
 for _value in ("TRUE", "1"):
-    sh("gh-write-cloud: CLAUDE_CODE_REMOTE=%s is not a cloud session, so pr comment is allowed" % _value,
-       "gh pr comment 12 --body hi", "allow", cwd=NOGIT, env={"CLAUDE_CODE_REMOTE": _value})
+    sh("gh-write-cloud: CLAUDE_CODE_REMOTE=%s is not a cloud session, so a create with no draft is allowed" % _value,
+       "gh api repos/o/r/pulls -f title=t", "allow", cwd=NOGIT, env={"CLAUDE_CODE_REMOTE": _value})
 
 
 # =========================================================================== 5b. the merge guard

@@ -112,8 +112,8 @@ pcsl_create("pr-create-session-link: a local create under a cloud id needs the c
             expected="deny", rule=PCSL_RULE, carries=PCSL_OWN, lacks=PCSL_TARGET_LACKS + (PCSL_HOST_ID,))
 
 
-# A `gh pr create` in a desktop session is judged by the same line. A cloud session's gh create is already refused (gh-write-cloud), so
-# these cases run with no cloud id. The body is read from -b, --body, -F, --body-file and a heredoc. A body the guard cannot read
+# A `gh pr create` in a desktop session is judged by the same line, and so is one in a cloud session (the rows after the local
+# ones). The body is read from -b, --body, -F, --body-file and a heredoc. A body the guard cannot read
 # (--fill, --web, --template, a stdin pipe) counts as no line, even when the line is in the command, the pipe or the template file.
 PCSL_BASH_LACKS = PCSL_TARGET_LACKS + ("https://claude.ai/code/local_", "--fill", "--web", "--template", "--body", "--body-file", "--draft")
 PCSL_BODY_DIR = os.path.join(ROOT, "pcsl_body").replace("\\", "/")  # body files the Bash cases name by absolute path; a lazy fixture, one home; forward slashes, because the guard splits the command as a POSIX shell, which drops a Windows path's backslashes
@@ -160,6 +160,13 @@ sh("pr-create-session-link: a local gh pr create with its line in a --body-file 
    PCSL_BASH + "--body-file " + PCSL_BODY_DIR + "/body.md", "allow", cwd=STAMPREPO, env=PCSL_HOST_ENV)
 sh("pr-create-session-link: a gh pr create from a session with no id at all is allowed", PCSL_BASH + "-b 'Summary of the change.'",
    "allow", cwd=STAMPREPO, env=PCSL_LOCAL)
+# A cloud session's `gh pr create` names the session by its cloud line, as its MCP create does (owner, 23:12 and 23:22 CST
+# Dec 23, 2026: a cloud session writes with gh as a computer does).
+PCSL_CLOUD = dict(PCSL_ENV, CLAUDE_CODE_REMOTE="true")
+sh("pr-create-session-link: a cloud gh pr create with this session's line is allowed", PCSL_BASH + "-b '" + PCSL_OWN + "'",
+   "allow", cwd=STAMPREPO, env=PCSL_CLOUD)
+sh("pr-create-session-link: a cloud gh pr create whose body holds no line is refused", PCSL_BASH + "-b 'Summary of the change.'",
+   "deny", rule=PCSL_RULE, cwd=STAMPREPO, env=PCSL_CLOUD, carries=PCSL_OWN, lacks=PCSL_BASH_LACKS)
 
 
 def pcsl_override_check():
