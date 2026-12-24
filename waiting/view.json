@@ -42,15 +42,6 @@
       "n": 1101,
       "note": "status?"
     },
-    "hang-reads-hung-or-red": {
-      "at": "2026-12-12T03:02:13.510Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "hang-reads-hung-or-red",
-      "label": "comment",
-      "n": 1049,
-      "note": "if i answered a and b where is C through g?G?????"
-    },
     "keep-going-refuse-unstarted": {
       "at": "2026-12-11T23:22:27.518Z",
       "choice": "none",
@@ -103,13 +94,13 @@
       ]
     },
     "read-b-one-id-reader": {
-      "at": "2026-12-24T07:27:34.577Z",
+      "at": "2026-12-24T19:42:15.753Z",
       "choice": "none",
       "commentOnly": true,
       "item": "read-b-one-id-reader",
       "label": "comment",
       "n": 1129,
-      "note": "is this resolved"
+      "note": "im convinced we already merged and /or there's prior work on shared reader do bin prior work to check"
     },
     "relay-guard-lane-start": {
       "at": "2026-12-11T23:05:39.343Z",
@@ -1108,6 +1099,7 @@
     "click-four-windows-lane-cards": {
       "added": "2026-12-11T20:29:25-06:00",
       "context": "Goal: Four Windows lanes start the work their cards describe.\nProblem (goal): four lane cards (task_bbfeb790, task_8bd69c8d, task_ccf8aa9e, task_3d721975) each wait for your click, and no lane can start one from a mail turn.\nBased on (notes): the Windows session reports all four still waiting at 20:25 CST Dec 11; I did not read the cards.\nDeparts from: main shows the four cards waiting \u2014 you click each one in the Windows app and its lane starts.\nWaiting on: four Windows lanes wait for your clicks; nothing else is stopped.",
+      "dismissed": "2026-12-24T19:35:55.180Z",
       "home": "step triage-windows-direct-line",
       "kind": "decision",
       "n": 1175,
@@ -1267,6 +1259,7 @@
     "compaction-follow-ups-pick-any": {
       "added": "2026-12-11T19:49:57-06:00",
       "context": "Goal: act on the compaction measurements so each compaction costs what it earns.\nProblem (goal): the lane measured 60 session compactions and nothing is built yet, so it needs to know which follow-ups you want; you asked for proposals and said the analysis was not on the page.\nBased on (notes): the compaction-settings lane's own measurements, relayed at 19:4x CST Dec 11, built from agent-made tables and not re-checked by it: all 60 compactions (Dec 4 to 6) fell at 487,000 tokens or more; the audit that follows costs a median of 137,000 tokens and 3.7 minutes; the Stop reminder is a median of 3,452 tokens; the handoff is a median of 26 minutes old at compaction.\nDeparts from: main \u2014 adds, for each option you tick, an on-demand reader of compactions and a measure of what the audit finds; the window stays at 550000 tokens with the 92 percent override.\nWaiting on: nothing stopped; the lane builds nothing until you tick.",
+      "dismissed": "2026-12-24T19:36:06.585Z",
       "home": "step compaction-audit-before-reply",
       "kind": "decision",
       "multi": true,
@@ -1841,72 +1834,17 @@
       "title": "One GitHub App on the mailbox only, or a second read-only App as well?",
       "why": "It is the lane's pick: a few minutes' delay on public files costs nothing that matters, and it keeps you to one key."
     },
-    "grant-send-test-run-ended": {
-      "added": "2026-12-24T08:37:54-06:00",
-      "context": "Goal: a busy Mac sends queued test runs to CI by itself, with no words a session must remember.\nProblem (rule): your grant to send a waiting test run to CI still tells a session to wait on the Mac for a red run, the queue now sends that run to CI itself, and the grant is your typed text.\nBased on (read): the grant says it ends when the compile queue does this by itself, and keeps a red run on the Mac (.claude/CLAUDE.md:45).\nBased on (read): the queue now prints that a red run does not run here and to push it (hooks/compile_queue.py:1595).\nDeparts from: the grant bullet in .claude/CLAUDE.md on main \u2014 the bullet goes, and the load brake record says what the queue does now.\nBased on (ruling): ruled:own-queued-test-run-goes-to-ci-by-hand (2026-12-23), may be stale: it is this grant, given until the queue does it by itself.\nAlso yours to say: an edited Mac-only test file now goes to GitHub's macOS runner when the Mac is busy; your 11:49 ruling of Dec 23 kept it on the Mac.\nWaiting on: nothing stopped; a draft PR for option a is being built; it can be changed or closed on your pick.",
-      "home": "step compile-queue-wait-says-push",
-      "id": "grant-send-test-run-ended",
-      "kind": "decision",
-      "n": 1337,
-      "options": [
-        {
-          "gain": "The rule has one home, the words the queue prints.",
-          "how": "The session removes the grant and the matching line in the load brake record, whose line above already says what the queue does.",
-          "id": "remove",
-          "key": "a",
-          "label": "Remove the grant",
-          "lose": "Your grant\u2019s wording leaves the file, and only git history keeps it."
-        },
-        {
-          "gain": "Sessions still read those three cases at session start.",
-          "how": "The bullet stays and names only what stays on the Mac: a mutant, a build, a Mac-only test.",
-          "id": "trim",
-          "key": "b",
-          "label": "Trim it",
-          "lose": "A second home for the rule can go stale again."
-        },
-        {
-          "gain": "Your typed text is not edited.",
-          "how": "Nothing is edited.",
-          "id": "keep",
-          "key": "c",
-          "label": "Leave it",
-          "lose": "A session may wait on the Mac for a red run that the queue refuses."
-        }
-      ],
-      "owner": "local_9e33becf-4e29-4348-888a-7b9b0a72b339",
-      "port": false,
-      "rank": 12,
-      "rankWhy": "A rule text and the code disagree.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Ended test-run grant",
-      "shown": [
-        {
-          "id": "remove",
-          "key": "a",
-          "label": "Remove the grant"
-        },
-        {
-          "id": "trim",
-          "key": "b",
-          "label": "Trim it"
-        },
-        {
-          "id": "keep",
-          "key": "c",
-          "label": "Leave it"
-        }
-      ],
-      "status": "open",
-      "title": "Remove your grant to send a waiting test run to CI, now that the queue does it?",
-      "why": "The grant names its own end, and the queue prints the remedy when it is needed."
-    },
     "grants-git-limits-open": {
       "added": "2026-12-24T13:04:11-06:00",
       "context": "Goal: every grant and limit is one you have said yes to.\nProblem (rule): should these two stay, since neither has had your say?\nBased on (assumed): an audit sorted them against main, and a second check found no words of yours that decide either.\nNo session runs destructive git.\nA session stops only its own servers and processes, unless your typed override covers the stop.\nLeft out: the three computer-session grants, the stable branch ruleset, the pull request labels and the override and model grants, which you have already ruled on. The old drafts and the hard fences were settled before.\nDeparts from: the two on main \u2014 option b changes or drops the ones you name.\nWaiting on: the grants interview; the grants-list session acts next.",
       "home": "step grants-list-rulings-dec21",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T19:42:15.753Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "these sound like they have more nuance behind them and yet got simplified when written and prob dont match more deeper set stuf fin our code?"
+      },
       "n": 1340,
       "options": [
         {
@@ -1931,6 +1869,8 @@
       "rank": 104,
       "rankWhy": "The grants interview is asking it now.",
       "recommended": "a",
+      "replied": "2026-12-24T19:44:57Z",
+      "reply": "You're right, the code has more in it. Throwing away unsaved work is refused in the shared folder and most hand-made folders. It is allowed in an agent's own folder, the scratch folder, for named files in a side folder, when nothing would be lost or the guard cannot tell, and after your typed override. A session stops only processes it can show it started, never by name; override lifts that, except for the stop-everything numbers. Pick a keeps both as they work today.",
       "repo": "swlshiv/claude-settings",
       "short": "Two git limits",
       "shown": [
@@ -2002,6 +1942,12 @@
       "context": "Goal: every limit on merging that sessions work under is one you have said yes to.\nProblem (rule): should these four stay, since you have not fully ruled on any of them?\nBased on (ruling): decisions/pr-review-record (2026-11-01 04:26), may be stale: it sets what a review record holds and rules on none of these four.\nBased on (ruling): decisions/merge-practices (2026-11-06 12:58), may be stale: it kept the testing rules as their own chapter and rules on none of these four.\nBased on (ruling): decisions/guards-never-ask (2026-11-23 10:49), may be stale: it says a guard refuses instead of asking you, and it does not ask whether these limits stay.\nC20: where main has a merge queue, a local check pass alone cannot merge. You said this is fine for now but needs another look.\nC21: no automatic permission entry covers a merge that skips checks. The gh merge allow line you kept does match an admin merge in a casual repo without the merge tool, where red or unfinished checks are still refused.\nC22: no bare gh merge command in a repo that has the merge tool.\nC23: no ready mark without a passing ready check.\nLeft out: merging alone or combined and posting a review record, which you have already ruled on. Main changing only by pull request, docs-only changes skipping review and the warning line were settled before.\nDeparts from: main holds the four without your full say \u2014 option b changes or drops the ones you name.\nWaiting on: nothing stopped; the grants-list session acts next.",
       "home": "step grants-list-rulings-dec21",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T19:42:15.753Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "c20 i thought isn't a restriction of ours but moreso just matter of fact of a marge queue, c21 sounds semi right, i do tell repos that i casually vibe code in to skip all checks time to time\nc23 isn't this again same as my answer to c20"
+      },
       "n": 1339,
       "options": [
         {
@@ -2026,6 +1972,8 @@
       "rank": 92,
       "rankWhy": "Your grants interview waits on it.",
       "recommended": "a",
+      "replied": "2026-12-24T19:44:57Z",
+      "reply": "On the merge queue you are mostly right: it is how GitHub's queue works, though we chose which check it waits for. The ready mark is different: that refusal is our own, only in repos with the merge tool. In a casual repo, telling a session in plain words to skip all checks changes nothing today; a red or running check is still refused until you type override. Say if plain words should count there.",
       "repo": "swlshiv/claude-settings",
       "short": "Four merge limits",
       "shown": [
@@ -2090,134 +2038,6 @@
       "status": "open",
       "title": "Should these three limits on testing and agents stay as they are?",
       "why": "They match how you have worked so far."
-    },
-    "hang-reads-hung-or-red": {
-      "added": "2026-12-06T18:48:17-06:00",
-      "context": "Goal: one rule for what a hung run reads as, so the roles lane can write its decision on time limits and hangs.\nProblem (rule): three records disagree. R3 part 2 (your ruling, 14:09 CST Nov 10, form confirmed 14:10 CST) says a hang stop reads hung and is never red. Your ruling 557a says a second hang turns the check that rolls up every CI job red. the hang-stop decision says the tests that cover the changed files stay red on a hang. Only you can say which stands.\nBased on (ruling): ruled:r3 (2026-11-10), may be stale: your newer Nov 12 ruling 557a says a second hang turns the roll-up check red, which narrows it.\nBased on (notes): Windows' roles lane read of those three records (its 18:46 CST Dec 6 read); I have not read them. Until you answer, job caps stay as nets until a hang stop covers the job.\nDeparts from: main \u2014 the three records above disagree; each option makes one of them the rule.\nWaiting on: nothing stopped; the roles lane writes the decision after your answer.\nTwo questions you asked at 20:40 CST, answered from a fresh agent read of main at the stable pin (not re-read by me): does a hung run pass under A, and under B would the red say it was a hang? Under A a hung run does not pass. It reads 'hung', which is neither a pass nor a fail: it is retried once, then reported, and by A's own wording it never refuses a merge. So yes, inconclusive. That is looser than main today: a hung CI job already reads red and the merge refuses, and the merge tool's own lint run reads a hang as unknown, which also refuses the merge. Under B the red would not say why. On the pull request the check reads 'failed' and the red-job comment says 'CI job X failed'; the word HANG appears only inside that job's log. The 'labelled hung' part of B exists only as ruling text, and no code writes it. So B is easy to read only if the build adds the label to the check line and to the pull-request comment. Today a found hang is recorded in three places only: the job log, the merge tool's lint output, and one hand-kept note, so nothing yet makes the hang get addressed.",
-      "earlier": [
-        {
-          "replied": "2026-12-10T23:03:16Z",
-          "reply": "Asked the Windows consultant whether it or any lane already built hang handling beyond the rerun command (resuming a timed-out run, the saved verdicts of the mutation checks, your Nov 23 plan), and what exists. Your pick between a, b and c waits for that and for your thinking. Nothing is blocked."
-        },
-        {
-          "replied": "2026-12-07T20:46:52-06:00",
-          "reply": "Answer from the Windows consultant (it searched its transcripts, the records and the ledger; I have not re-read its sources). You were right that it exists. Resuming a timed-out run is built for lane lint (it keeps finished steps and reruns the one that timed out) and for the mutation checks (their verdict is saved, so a rerun skips the finished part). CI itself reruns whole failed jobs, and the command for that is only printed as advice, never run automatically. You asked for this on Nov 23, parked it, and released it that evening; on Nov 25 you wrote that the detailed plans just need executing. No record has the full loop of bounce back, find the hang, fix it, resume in place. Your second question: no, a hang is not supposed to break main. On a pull request a job cut at its time cap reads red and refuses the merge. The gap is on main itself: a job cut at its cap there is skipped, neither red nor unknown, so a hang on main's own run does not turn main red. GitHub requires no status check on main; the merge tool does the stopping. Still open for your pick between a and b."
-        },
-        {
-          "answer": {
-            "at": "2026-12-10T22:16:39.860Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "would stable go red then though? also, the command is only printed as advice, is it ever followed? why only as advice?"
-          },
-          "replied": "2026-12-10T22:19:23Z",
-          "reply": "Would stable go red: stable moves only on green (rule git-red-main-reverts). Under option a a hang is never red, so a hang alone would not hold stable back; under b a second hang turns the check red and holds it. I have not read the stable mover, so I do not know whether it counts a job cut at its cap as green. The command: it is advice to a session, not run by itself. A red main's first act is that rerun, by your ruling own-1015-a-rerun-first (13:30 CST Dec 6), then the session waits for the run and reads it again. So it is followed when a session reads the line. I found no record that says why it is not automatic. Your pick between a, b and c is still open."
-        },
-        {
-          "answer": {
-            "at": "2026-12-10T22:57:39.473Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "this needs more thought into it, and also ask windows if it already worked on this or no"
-          },
-          "replied": "2026-12-10T17:16:03-06:00",
-          "reply": "Answer from the Windows consultant (17:20 CST), read by an agent from main and the record, not re-checked line by line: Windows has built part of this. Built: resuming a timed-out run (lane lint skips jobs that already passed at the same head; a rerun reuses saved step passes; mutation checks save each judged verdict, locally and in CI); a hang stop that ends a step only when it is silent and the CPU is idle, with a Windows version; and the merge tool's lane-lint time bound is removed. Not built: the decision on time limits still has questions A to G open (computed job caps, the 40-minute stop, the audit hold cap); a first hang still reads unknown or failed, not hung; caps are fixed numbers, none computed from green runs; three steps have no builder (a capped job hides red, hang stop first, lint step hang). No record holds your full loop (bounce back, find the hang, fix it, resume in place). The open fact that decides a or b: whether a main run cut at its cap counts as success for the stable mover; unknown. Your pick stays open."
-        },
-        {
-          "answer": {
-            "at": "2026-12-11T19:28:18.064Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "bring those questions to the page then???"
-          },
-          "replied": "2026-12-11T19:31:19Z",
-          "reply": "Yes, I will bring them. The open questions are the ones I listed as not built: the decision on time limits still has questions A to G open (computed job caps, the 40-minute stop, the audit hold cap), and one fact that decides a or b, whether a main run cut at its cap counts as success for the stable mover. I asked Windows to send each in question form, so I can put them on the page one at a time. The item stays open."
-        },
-        "Where they are: the seven time-limits questions come from the Windows consultant's list A to G. A, job caps, you answered as b on the closed item for job caps. B to G are not on the page yet, and I should have put them up; they were waiting on my own plan to ask one at a time. I am writing B now as a new item and will put the rest up one after another. The open fact on this item, whether a main run cut at its job cap counts as success for the stable branch mover, is with the Windows consultant to measure from past runs.",
-        {
-          "answer": {
-            "at": "2026-12-11T23:22:27.518Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "where are questions A-G that you're saying i've not answered? or u need this question card answered first?"
-          },
-          "replied": "2026-12-11T15:13:08-06:00",
-          "reply": "The fact you asked about, from the Windows consultant: no. A job cut at its cap ends cancelled and the whole run ends cancelled (main run on Nov 6: a Windows job ran 15.2 minutes against a 15 minute cap; a pull request run on Nov 9 did the same at 25 minutes). The alarm's judge counts cancelled as quiet, not red, and the stable mover needs success, so a cap-cut main run is quiet to the alarm and ignored by stable: a cap hides a hang from both. Caveat: in the newest 300 main runs no cap-cut job was found, so this rests on two older runs. It bears on dropping caps: it only helps if the hang stop catches the case. The time-limits questions: B is on the page as a new item; C to G follow. This item stays open."
-        },
-        {
-          "replied": "2026-12-11T17:31:49-06:00",
-          "reply": "The questions A to G are the seven time-limits questions the Windows consultant listed. A (job caps) is item 1105, which you answered. B is item 1116, which you just answered (b). C to G are not on the page yet: I write them one at a time so each answer can shape the next. This card (1049) is not one of them, and I do not see that they wait on it. It stays open for your pick of a, b or c, which the roles lane needs to write its hang decision. Nothing is wrong on your side."
-        },
-        {
-          "replied": "2026-12-11T21:03:36-06:00",
-          "reply": "C to G are not on the page yet, and you are right to ask. The Windows session writes them; I asked it to send all five now so I put them up together, not one at a time."
-        }
-      ],
-      "home": "step time-limits-end-hangs-only",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-12T03:02:13.510Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "if i answered a and b where is C through g?G?????"
-      },
-      "n": 1049,
-      "options": [
-        {
-          "gain": "One rule that matches your Nov 10 rule, which you confirmed at 14:10 CST.",
-          "how": "Your Nov 10 rule stands: a hang stop reads hung and is never red. The hang-stop record and your Nov 12 pick are rewritten to agree.",
-          "id": "hung-never-red",
-          "key": "a",
-          "label": "A hang reads hung and is never red, never a merge refusal (your Nov 10 rule stands)",
-          "lose": "A repeated hang no longer turns the merge check red, so it could be missed."
-        },
-        {
-          "gain": "A job that hangs twice cannot merge unseen.",
-          "how": "A first hang reads hung and is retried once; a second turns the merge check red. Your Nov 10 rule is narrowed to the first hang.",
-          "id": "second-hang-red",
-          "key": "b",
-          "label": "A second hang turns the merge check red (your Nov 12 pick stands)",
-          "lose": "It narrows your Nov 10 rule, and a hang can block a merge."
-        },
-        {
-          "gain": "The most-used check is never silently skipped.",
-          "how": "Only the tests that cover the changed files stay red on a hang; other jobs read hung. Your Nov 10 rule is narrowed to the other jobs.",
-          "id": "touched-tests-stays-red",
-          "key": "c",
-          "label": "Withdrawn at your word: touched-tests stays red on a hang",
-          "lose": "Two different rules for hangs.",
-          "note": "Withdrawn at your word, 20:22 CST Dec 7 ('C is for sure not the right option'). It is not a pick."
-        }
-      ],
-      "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-      "rank": 27,
-      "rankWhy": "A rule record is written after your answer.",
-      "recommended": "a",
-      "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "Job time caps are gone, and you asked for more thought on this one. Still open for you: when the same job hangs a second time, should that block the merge or only be reported?",
-      "repo": "swlshiv/claude-settings",
-      "short": "Hang: hung or red?",
-      "shown": [
-        {
-          "id": "hung-never-red",
-          "key": "a",
-          "label": "A hang reads hung and is never red, never a merge refusal (your Nov 10 rule stands)"
-        },
-        {
-          "id": "second-hang-red",
-          "key": "b",
-          "label": "A second hang turns the merge check red (your Nov 12 pick stands)"
-        },
-        {
-          "id": "touched-tests-stays-red",
-          "key": "c",
-          "label": "Withdrawn at your word: touched-tests stays red on a hang"
-        }
-      ],
-      "status": "open",
-      "title": "When a run hangs, does it read hung and never red, or does a second hang turn the merge check red?",
-      "why": "It is the ruling you confirmed in your own words and the others can be rewritten to match it; say b or c if a repeated hang must be able to block a merge."
     },
     "keep-going-refuse-unstarted": {
       "added": "2026-12-06T18:31:45-06:00",
@@ -3657,6 +3477,12 @@
       "home": "step strict-ui-text-grade",
       "id": "strict-ui-text-grade",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-24T19:42:15.753Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "why is swift screen text unchecked if we go forward with this? we realistically do need some osrt of shared front end screen checker conceptually "
+      },
       "n": 1338,
       "options": [
         {
@@ -3689,6 +3515,8 @@
       "rank": 8,
       "rankWhy": "Child repo CI waits on the strict pass.",
       "recommended": "c",
+      "replied": "2026-12-24T19:44:57Z",
+      "reply": "Swift screen text is unchecked because our text checker can only read words out of web files; it has no Swift reader. A shared screen checker would add one to the same tool and run it in every app repo. Nothing on the plan covered it, so I added a step for it. This card still asks how the strict check grades screens until that exists.",
       "repo": "swlshiv/claude-settings",
       "short": "Screen text in strict",
       "shown": [
@@ -4201,7 +4029,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-24T07:27:34.577Z",
+    "lastSend": "2026-12-24T19:42:15.753Z",
     "page": {
       "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
       "identity": {
@@ -4233,9 +4061,11 @@
       "filed": "2026-12-11T17:31:49-06:00",
       "read": "2026-12-11T19:35:29Z"
     },
-    "hang-reads-hung-or-red": {
-      "filed": "2026-12-11T21:49:54-06:00",
-      "read": "2026-12-11T21:08:04Z"
+    "grants-git-limits-open": {
+      "read": "2026-12-24T19:44:57Z"
+    },
+    "grants-merge-limits-open": {
+      "read": "2026-12-24T19:44:57Z"
     },
     "keep-going-refuse-unstarted": {
       "filed": "2026-12-11T17:31:49-06:00",
@@ -4270,6 +4100,9 @@
     "store-for-mail-and-page": {
       "filed": "2026-12-11T21:03:36-06:00",
       "read": "2026-12-11T21:08:04Z"
+    },
+    "strict-ui-text-grade": {
+      "read": "2026-12-24T19:44:57Z"
     },
     "unsent-notice-alarm": {
       "filed": "2026-12-11T17:31:49-06:00"

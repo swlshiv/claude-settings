@@ -4,6 +4,12 @@
   "home": "step strict-ui-text-grade",
   "id": "strict-ui-text-grade",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T19:42:15.753Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "why is swift screen text unchecked if we go forward with this? we realistically do need some osrt of shared front end screen checker conceptually "
+  },
   "n": 1338,
   "options": [
     {
@@ -36,6 +42,8 @@
   "rank": 8,
   "rankWhy": "Child repo CI waits on the strict pass.",
   "recommended": "c",
+  "replied": "2026-12-24T19:44:57Z",
+  "reply": "Swift screen text is unchecked because our text checker can only read words out of web files; it has no Swift reader. A shared screen checker would add one to the same tool and run it in every app repo. Nothing on the plan covered it, so I added a step for it. This card still asks how the strict check grades screens until that exists.",
   "repo": "swlshiv/claude-settings",
   "short": "Screen text in strict",
   "shown": [
