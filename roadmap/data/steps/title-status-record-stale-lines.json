@@ -1,0 +1,12 @@
+{
+ "id": "title-status-record-stale-lines",
+ "title": "The session title record has stale and unbacked lines",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T23:50:27-06:00",
+ "why": "After PR 5609 (whole-title recheck) merged as 4007ac495, the merge tool's prose judge flagged docs/decisions/session-title-status.md (cloud lane report, lines unread by triage).",
+ "note": "Line 53 stale: with a !! or ?? title and no question, the code prints a rename that drops the code, not a whole-title check. Lines 20, 22 and 50 unbacked.",
+ "source": "Mail 14175fb0fdcc from cloud/session_01CTP6d6nCLpHsVKRQv5d9ti, 23:50 CST Dec 23."
+}
