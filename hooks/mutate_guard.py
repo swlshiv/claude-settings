@@ -4358,9 +4358,9 @@ BANCHI_VENV = [[sys.executable, "-m", "venv", "{deps}/venv"],
 # Their `code` is NO_PRODUCT, so no replay and no mutation-report mutates a file for them. The other parts keep
 # their product files. Modules such as scripts/docs_audit/ are no suite: they import by package and do not run
 # alone, so an edit to one is not run by this pick. Left out, since each is red in the action on a clean source:
-# map-check-selftest.py needs a claude-settings checkout; githooks-selftest.sh needs PIL and zxing-cpp in the
-# system python3, and the action installs into a venv; worktree-provision-selftest.sh was red on a Mac and no
-# banchi CI target runs it.
+# map-check-selftest.py needs a claude-settings checkout; worktree-provision-selftest.sh was red on a Mac and no
+# banchi CI target runs it. githooks-selftest.sh is picked, and needs PIL and zxing-cpp in the runner's own
+# python3: banchi's lane-touched-tests.yml installs requirements.txt there before the action.
 
 # ios_adblock's shell suites run zsh scripts, which a Linux runner may lack.
 ZSH_INSTALL = ["sh", "-c", "command -v zsh || { sudo -n apt-get update -qq && sudo -n apt-get install -y -qq zsh; }"]
@@ -4412,7 +4412,7 @@ REPLAY_PROFILES = {
             "lockfile": "requirements.txt", "link": None, "sparse_skip": ["demo-assets", "vendor"],
         },
         "selftest_sh": {
-            "code": NO_PRODUCT, "tests": r"^scripts/(?!(githooks|worktree-provision)-selftest\.)[^/]*-selftest\.sh$",
+            "code": NO_PRODUCT, "tests": r"^scripts/(?!worktree-provision-selftest\.)[^/]*-selftest\.sh$",
             "argv": ["bash", "{suite}"], "classify": "fail_line", "install": None,
             "sparse_skip": ["demo-assets", "vendor"],
         },

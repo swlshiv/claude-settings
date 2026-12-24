@@ -16,6 +16,7 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 - record: install-sh-stays-off-windows
 - record: post-merge-hook-is-a-fallback
 - record: mods-install-via-marketplace
+- record: cloud-mods-before-launch
 - record: tool-pins
 - record: action-pins-follow-sessions
 - record: ci-pins-newest-interpreter
