@@ -1,1 +1,0 @@
-- stale-install-git-no-bound: `git_run` in hooks/stale_install.py, on pull request 5537's branch, sets no bound when `_nowindow` is the plain `subprocess` stand-in. Its `stop` dict stays empty, so a hung git call waits forever. Main gave the same call `GIT_TIMEOUT` (10 s). Only a failed import of hooks/_nowindow.py reaches this path. Seen: 2026-12-23 x1
