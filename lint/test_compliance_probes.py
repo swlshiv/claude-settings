@@ -1886,6 +1886,11 @@ class ChildCi(unittest.TestCase):
         with self.subTest(case="checkout alone on macOS"):
             text = self.job(self.green(), "static", "", run=None, more=self.uses("actions/checkout@v4"), runner="macos-latest")
             self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
+        for runner in ("ubuntu-latest", "[self-hosted, linux]"):
+            with self.subTest(case="lint actions on " + runner):
+                text = self.job(self.green(), "static", "", run=None, runner=runner, more=self.uses(
+                    "actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1]))
+                self.judge(self.repo(text), 0, "in shape", draft_skip="pass")
 
     def test_a_needed_job_that_runs_on_a_draft_is_a_gap(self):
         for case, text, name in (
@@ -1914,6 +1919,14 @@ class ChildCi(unittest.TestCase):
             text = self.job(self.green(), "style", "", run="npm ci", more=self.uses(self.LINT_ACTIONS[1]))
             lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown", queue_ready="pass")
             self.assertIn("`run:` step", lines["draft-skip"], "the lint action, not the install, was read as unknown")
+        matrix = "    strategy:\n      matrix:\n        os: [macos-latest]\n"
+        for runner, body in (("macOS-latest", ""), ("[self-hosted, macOS, ARM64]", ""), ("\n      - macos-latest", ""),
+                             ("\n      labels: macos-latest", ""), ("${{ matrix.os }}", matrix), ("${{ vars.RUNNER }}", "")):
+            with self.subTest(case="lint actions on a runner not shown to be off macOS", runner=runner):
+                text = self.job(self.green(), "static", body, run=None, runner=runner, more=self.uses(
+                    "actions/checkout@v4", self.SETUP_ACTIONS[0], self.LINT_ACTIONS[1]))
+                lines = self.judge(self.repo(text), 2, "unknown", draft_skip="unknown")
+                self.assertIn("static", lines["draft-skip"])
 
     def test_an_if_on_an_output_whose_values_disagree_is_unknown(self):
         out = "needs.s.outputs.full"
