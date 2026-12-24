@@ -23,7 +23,7 @@ import local_time  # noqa: E402  hooks/local_time.py
 import mail  # noqa: E402  hooks/mail.py
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 
-TRIES = 6  # the first push and at most 5 retries, each only after a non-fast-forward
+TRIES = 6  # the first push and at most 5 retries, each only after another writer moved the ref
 WAIT_CEILING = 7000  # the most --max-seconds a wait may ask for, in seconds
 CAPTURE_KINDS = ("answer", "ask", "read", "undo")  # the page's mail, each in host/core.mjs SEND_KINDS; page.html sends none yet
 

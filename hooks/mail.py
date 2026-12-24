@@ -43,6 +43,8 @@ SAFE = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
 HELD_PLATFORMS = ()
 HOLD_OFF = "MAILBOX_HOLD_OFF"
 NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says "[remote rejected]" and is not retried
+REF_RACE = "cannot lock ref"  # another writer moved the ref between git's read and its update, in the store or the cache
+FETCH_TRIES = 3
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
 WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
 BODY_LIMIT = 160  # characters of a message's first body line that the wake line shows
@@ -186,8 +188,16 @@ def remote_tip(env, run=None, *, bound):
 
 
 def fetch(env, timeout=TRANSFER_BOUND, run=None):
+    """Fetch the mail ref into the cache. Every session of a machine shares that cache, so a lost ref lock is retried."""
     ensure_cache(cache_path(env))
-    must(["fetch", "--quiet", "--no-tags", env["MAILBOX_REPO"], "+%s:%s" % (REF, REF)], env, cache_path(env), timeout, run=run)
+    args = ["fetch", "--quiet", "--no-tags", env["MAILBOX_REPO"], "+%s:%s" % (REF, REF)]
+    for attempt in range(1, FETCH_TRIES + 1):
+        try:
+            must(args, env, cache_path(env), timeout, run=run)
+            return
+        except MailError as error:
+            if attempt == FETCH_TRIES or REF_RACE not in str(error):
+                raise
 
 
 def sync(env, remote_bound):
@@ -240,11 +250,12 @@ def verify_tree(env, cache, tree, adds, removes):
 
 
 def push(env, commit):
-    """True when the push landed, False on a non-fast-forward (the caller syncs and rebuilds). Any other refusal raises."""
+    """True when the push landed, False when another writer moved the ref first: a non-fast-forward or a lost ref lock (the
+    caller syncs and rebuilds). Any other refusal raises."""
     code, _, err = git(["push", "--quiet", env["MAILBOX_REPO"], "%s:%s" % (commit, REF)], env, cache_path(env))
     if not code:
         return True
-    if NOT_FF in err and "[remote rejected]" not in err:
+    if REF_RACE in err or (NOT_FF in err and "[remote rejected]" not in err):
         return False
     raise MailError(reason(err))
 
