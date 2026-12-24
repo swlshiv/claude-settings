@@ -4339,10 +4339,11 @@ ARCHIVE_NO_REPO_REASON = (
     "archive them in the next message. If the record still names none, only the owner can lift this. " + ARCHIVE_CITE
 )
 ARCHIVE_NEVER_PUSHED_REASON = (
-    "a branch the target's record names was never pushed, as far as its repos show: it is not there, and no merged or "
-    "closed pull request has it as head, so the guard cannot tell whether its work is stranded. Push that branch, then "
-    "open a pull request for it or push an archive copy of it, then retry. A session that never pushed stays refused, "
-    "and only the owner can lift this. " + ARCHIVE_CITE
+    "a branch the target's record names was never pushed to a repo that the record puts it in: it is not there, and no "
+    "merged or closed pull request of that repo has it as head, so the guard cannot tell whether its work is stranded. "
+    "Push it to that repo, or to each known repo when the record names no repo for it. If it then holds commits that the "
+    "default branch lacks, also push an archive copy of it or get its pull request merged. Then retry. A branch that "
+    "nobody can push stays refused, and only the owner can lift this. " + ARCHIVE_CITE
 )
 ARCHIVE_DEFAULT_ONLY_REASON = (
     "the target's record names only the default branch and no step of the target is known, so the guard cannot tell what "
@@ -4352,6 +4353,10 @@ ARCHIVE_DEFAULT_ONLY_REASON = (
 ARCHIVE_BRANCH_OPEN_REASON = (
     "a pull request on a branch that the target's record names is still open, so closing the session now can strand that "
     "work. Wait until that pull request merges or is closed as replaced, then retry. " + ARCHIVE_CITE
+)
+ARCHIVE_DESKTOP_RECORD_REASON = (
+    "the target's record is a desktop record, which the cloud archive tool cannot judge. Archive it with the desktop "
+    "archive tool (" + ARCHIVE_DESKTOP_TOOL + "), then retry. " + ARCHIVE_CITE
 )
 # A template: {remedy} is archive_read_remedy's wording.
 ARCHIVE_READ_REASON = (
@@ -4576,7 +4581,8 @@ def _covered(module, host, branch: str, tip, rows, pool) -> bool:
 
 
 def _named_branches(ccr):
-    """The non-null values of the record's external_metadata.current_branches. A record with no branch field, an empty
+    """[(repo, branch)] for the non-null values of the record's external_metadata.current_branches: `repo` is the key when
+    it names owner/repo, else "" (the record ties the branch to no repo). A record with no branch field, an empty
     list or map, or only null values names none. A branch field that is not a map, and a value that is neither null nor a
     string, are shapes the read does not know, so they raise."""
     meta = ccr.get("external_metadata")
@@ -4587,7 +4593,7 @@ def _named_branches(ccr):
         raise RuntimeError("current_branches is not a map")
     if any(b is not None and not isinstance(b, str) for b in named.values()):
         raise RuntimeError("a current_branches value is not a string")
-    return [b for b in named.values() if b]
+    return [(k if _REPO_NAME.fullmatch(k) else "", b) for k, b in named.items() if b]
 
 
 def _stranded_branch(module, ccrs, tag_repos, slugs, open_rows, found=None, defaults=None) -> bool:
@@ -4598,11 +4604,11 @@ def _stranded_branch(module, ccrs, tag_repos, slugs, open_rows, found=None, defa
     means the branch is not in that repo, so it is skipped in that repo. Any other failed read raises, and
     archive_hit refuses on it, naming the repo whose read failed (_ArchiveReadFailed). `open_rows` is each repo's open pull request list, already read. Every pull
     request read of a repo is judged together, so a replacement on another branch of the lane is in hand.
-    With a `found` set, it gets each non-default branch that a compare showed to be in a repo (an archive/ branch is
-    compared then too), and `defaults` gets each repo's default branch (_unproven_branch)."""
+    With a `found` set, it gets (repo, branch) for each non-default branch that a compare showed to be in that repo (an
+    archive/ branch is compared then too), and `defaults` gets each repo's default branch (_unproven_branch)."""
     branches, repos = [], list(tag_repos)
     for ccr in ccrs:
-        branches += _named_branches(ccr)
+        branches += [b for _, b in _named_branches(ccr)]
         repos += [r for r in _branch_repos(ccr, tag_repos) if r not in repos]
     branches = list(dict.fromkeys(branches))
     defaults = {} if defaults is None else defaults
@@ -4622,7 +4628,7 @@ def _stranded_branch(module, ccrs, tag_repos, slugs, open_rows, found=None, defa
                     return False
                 status = _compare_status(module, host, defaults[repo], branch, missing_ok=True)
                 if status is not None and found is not None:
-                    found.add(branch)
+                    found.add((repo, branch))
                 return not copy and status in _AHEAD
 
             for branch in branches:
@@ -4654,25 +4660,25 @@ def _stranded_branch(module, ccrs, tag_repos, slugs, open_rows, found=None, defa
 
 def _unproven_branch(module, named, repos, slugs, found, defaults):
     """(matched, reason) when the branches that records with no tags name are no evidence that their work is held, else
-    None. No evidence is not cover: a branch that no repo holds (`found`) passes only when a merged or closed pull request
-    has it as head, so one deleted after its merge passes. Records that name only default branches pass only when a step
-    of the target is known (`slugs`), whose pull requests are judged. A failed read raises _ArchiveReadFailed. Cost: one
-    pulls read per branch and repo, only for a branch that no repo holds."""
-    mains = [b for b in named if b in defaults.values()]
-    if not slugs and len(mains) == len(named):
+    None. `named` is _named_branches' pairs. A branch is judged in the repo its key names, or in each of `repos` when the
+    key names none, on evidence from that repo only. No evidence is not cover: a branch that the repo does not hold
+    (`found`) and that is not its default branch passes only when a merged or closed pull request of that repo has it as
+    head, so one deleted after its merge passes. Records that name only default branches pass only when a step of the
+    target is known (`slugs`), whose pull requests are judged. A failed read raises _ArchiveReadFailed. Cost: one pulls
+    read per repo and branch pair whose repo does not hold the branch."""
+    placed = list(dict.fromkeys((repo, branch) for key, branch in named for repo in ([key] if key else repos)))
+    if not slugs and all(branch == defaults.get(repo) for repo, branch in placed):
         return "archive of a record that names only the default branch", ARCHIVE_DEFAULT_ONLY_REASON
-    for branch in named:
-        if branch in found or branch in mains:
+    for repo, branch in placed:
+        if branch == defaults.get(repo) or (repo, branch) in found:
             continue
-        for repo in repos:
-            try:
-                head = repo.split("/")[0] + ":" + branch
-                rows = module.Host(repo=repo).pages("pulls", fields={"state": "all", "head": head})
-                if any(row["state"] == "closed" for row in rows):
-                    break
-            except (Exception, SystemExit) as exc:
-                raise _ArchiveReadFailed(repo, _read_status(module, exc)) from exc
-        else:
+        try:
+            head = repo.split("/")[0] + ":" + branch
+            rows = module.Host(repo=repo).pages("pulls", fields={"state": "all", "head": head})
+            held = any(row["state"] == "closed" for row in rows)
+        except (Exception, SystemExit) as exc:
+            raise _ArchiveReadFailed(repo, _read_status(module, exc)) from exc
+        if not held:
             return "archive of a record with a branch that was never pushed", ARCHIVE_NEVER_PUSHED_REASON
     return None
 
@@ -4808,7 +4814,8 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
     (_lease_work): then it is a lane on that lease's step and repo, beside any tags. A lane in either record is a lane.
     A record with no tags field is judged by its work, a lane or not: its step and repo (_target_work), and each branch
     it names. It is refused when it names no branch, when no repo is known (_branch_repos too), when a named branch
-    has an open pull request, and when its branches are no evidence that the work is held (_unproven_branch). The tags
+    other than the repo's default has an open pull request, and when its branches are no evidence that the work is held,
+    each in its own repo (_unproven_branch). The tags
     of an older lane record of the same target still count beside it.
     Either way the target is refused while any open pull request of its repo has a head ref in lane_head_refs of a step
     of its, except an open draft whose head commit is already in its base (compare: behind or identical), and while a
@@ -4816,6 +4823,7 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
     default branch with no covering pull request (_stranded_branch). Fails closed: any error in the reads is a refusal,
     because the guard-wide crash path fails open. A failed open-list read (the list and the draft compares), a failed
     branch read and a failed lease read each refuse with their own reason. No total time: each gh read stops only on a hang, and the first that fails ends them all.
+    A desktop record on the cloud tool is refused: only the desktop tool's checks can judge it.
     On the desktop tool, desktop records with no tagged record are judged by _desktop_archive_hit; when a live step
     lease names the target, it is a lane there too, and the reads above run on the lease's step and repo."""
     if tool not in ARCHIVE_TOOLS:
@@ -4840,6 +4848,8 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
     if not records:
         return "archive with no record of the target", ARCHIVE_NO_RECORD_REASON
     tags = _archive_tags(records)
+    if tags is None and tool == ARCHIVE_TOOL and any("sessionId" in c for c in records):
+        return "cloud archive of a desktop record", ARCHIVE_DESKTOP_RECORD_REASON
     desk = [c for c in records if "sessionId" in c] if tags is None and tool == ARCHIVE_DESKTOP_TOOL else []
     bare = [c for c in records if "sessionId" not in c and not isinstance(c.get("tags"), list)]  # cloud records with no tags
     # Only a record with no tags takes a start call; a live step lease names any target a lane.
@@ -4876,7 +4886,7 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
             for record in records:
                 repos = _branch_repos(record, repos)
             for record in bare:
-                named += [b for b in _named_branches(record) if b not in named]
+                named += [pair for pair in _named_branches(record) if pair not in named]
             reading_branches = False
             if not repos or not all(_REPO_NAME.fullmatch(r) for r in repos):
                 if not named:
@@ -4892,7 +4902,9 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str 
             for row in rows:
                 ref = str(row["head"]["ref"])
                 slug = next((s for s in slugs if ref in lane_head_refs(s)), None)
-                if not slug and ref not in named:
+                # A default-branch head is a fork's or a promotion's pull request, not work on a named branch.
+                if not slug and (not any(ref == b and key in ("", repo) for key, b in named)
+                                 or ref == ((row.get("base") or {}).get("repo") or {}).get("default_branch")):
                     continue
                 if row.get("draft") is True and _head_landed(module, repo, row):
                     continue
