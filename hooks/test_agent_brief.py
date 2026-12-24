@@ -1259,6 +1259,63 @@ add("staged-diff step: agent_brief's READ_ONLY set names exactly the agents whos
     "custom", fn=read_only_set_check)
 
 
+# The agent files that keep `isolation: worktree`: each writes files, or, for design-reviewer, renders a served branch.
+ISOLATED = ("builder", "design-reviewer", "designer", "record-writer", "test-author")
+
+
+def isolation_check():
+    """A read-only agent shares its caller's checkout, so its file has no isolation key (design-reviewer is the one
+    exception). Each ISOLATED file keeps `isolation: worktree`."""
+    if READ_ONLY_PROBLEM:
+        return READ_ONLY_PROBLEM
+    found = {}
+    for keys in guard.role_agent_keys(REPO_ROOT):
+        name = keys.get("name", "").split("#", 1)[0].strip().strip("'\"").lower()
+        found[name] = keys.get("isolation")
+    missing = [name for name in ISOLATED + ("reviewer",) if name not in found]
+    if missing:
+        return "agents/ has no file named %s" % ", ".join(missing)
+    for name in ISOLATED:
+        if found[name] != "worktree":
+            return "%s lost isolation: worktree, its value is %r" % (name, found[name])
+    shared = [name for name in sorted(found)
+              if name in READ_ONLY and name not in ISOLATED and found[name] is not None]
+    if shared:
+        return "a read-only agent file has an isolation key: %s" % ", ".join(shared)
+    return None
+
+
+add("isolation: no read-only agent file but design-reviewer has an isolation key, and the writers keep theirs",
+    "custom", fn=isolation_check)
+
+
+def reviewer_read_routes_check():
+    """agents/reviewer.md has no worktree and no branch checkout of its own, and names the reads that need neither."""
+    try:
+        with open(os.path.join(AGENTS_DIR, "reviewer.md"), encoding="utf-8") as handle:
+            text = " ".join(handle.read().split()).lower()
+    except OSError as exc:
+        return "agents/reviewer.md cannot be read: %s" % exc
+    for stale in ("check out the branch", "switch your own worktree", "your own worktree", "your worktree"):
+        if stale in text:
+            return "reviewer.md still holds %r" % stale
+    for route, shape in (("git show <ref>:<path>", r"git show <[^>]+>:<path>"),
+                         ("git diff origin/a...origin/b", r"git diff origin/[^ `]+\.\.\.origin/"),
+                         ("red-run <ref> -- <command>", r"red-run <[^>]+> -- ")):
+        if not re.search(shape, text):
+            return "reviewer.md does not name the read route %r" % route
+    if not re.search(r"one `?(~/\.claude/bin/)?red-run`? call per batch", text):
+        return "reviewer.md does not say one red-run call per batch of checks"
+    add_sentences = [s for s in re.split(r"(?<=[.!?]) ", text) if "--add" in s]
+    if not any(re.search(r"\b(not|never|no)\b", s) for s in add_sentences):
+        return "reviewer.md does not say that red-run --add is not for a reviewer"
+    return None
+
+
+add("isolation: reviewer.md checks out no branch and names the reads that need no switch", "custom",
+    fn=reviewer_read_routes_check)
+
+
 def refuter_name_check():
     """guard_core names the refuter role in REFUTER_ROLE, a non-empty string. Every refuter case here reads that
     name from guard_core, so a guard_core without it fails this case and says so."""
