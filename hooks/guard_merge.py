@@ -4356,7 +4356,7 @@ ARCHIVE_BRANCH_OPEN_REASON = (
 )
 ARCHIVE_DESKTOP_RECORD_REASON = (
     "the target's record is a desktop record, which the cloud archive tool cannot judge. Archive it with the desktop "
-    "archive tool (" + ARCHIVE_DESKTOP_TOOL + "), then retry. " + ARCHIVE_CITE
+    "archive tool (" + ARCHIVE_DESKTOP_TOOL + "). " + ARCHIVE_CITE
 )
 # A template: {remedy} is archive_read_remedy's wording.
 ARCHIVE_READ_REASON = (
