@@ -1360,14 +1360,14 @@ def lookup_prefix(prefix):
 REDIRECT_WORD = re.compile(r"\d*[<>][<>|-]*")
 
 
-def flag_free(words, extra_flags=()):
-    """The words with each flag and the value it takes dropped, and each redirect with its target. A flag in --name=value
-    form is one word."""
+def flag_free(words, extra_flags=(), redirects=False):
+    """The words with each flag and the value it takes dropped, and each redirect with its target unless
+    redirects is true. A flag in --name=value form is one word."""
     skip = False
     for w in words:
         if skip:
             skip = False
-        elif REDIRECT_WORD.match(w):
+        elif not redirects and REDIRECT_WORD.match(w):
             skip = bool(REDIRECT_WORD.fullmatch(w))  # a bare operator takes the next word as its target
         elif w.startswith("-"):
             skip = w in CI_VALUE_FLAGS or w in extra_flags
@@ -1486,7 +1486,8 @@ def git_sub(words):
 
 def variable_ready(command, powershell=False):
     """'gh' for each `gh pr ready` and 'merge' for each `merge --ready` that names its PR by a shell variable or
-    substitution: hooks/ci_wake.py starts no watch for one. keep_quoted keeps "$n" a word, and a quoted number a number."""
+    substitution: hooks/ci_wake.py starts no watch for one. keep_quoted keeps "$n" a word, and a quoted number a number. A
+    variable as a redirect's target counts: ci_wake reads the redirect word as the PR's name, so it starts no watch either."""
     for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
         start = resolve_command(shell_words)
         if start is None:
@@ -1499,7 +1500,7 @@ def variable_ready(command, powershell=False):
             how, args = "merge", words[1:]
         else:
             continue
-        if not PR_NUMBER.match(pr_ref(args)) and any("$" in w or "`" in w for w in flag_free(args)):
+        if not PR_NUMBER.match(pr_ref(args)) and any("$" in w or "`" in w for w in flag_free(args, redirects=True)):
             yield how
 
 
