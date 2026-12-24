@@ -871,7 +871,7 @@ FIX_VERIFIER_REVIEWED = re.compile(
     r"\b(?:passed(?:[ \t]+(?:on|head))?|pass[ \t]+on|reviewed[ \t]+head)[ \t:`]*([0-9a-f]{7,40})\b", re.IGNORECASE)
 FIX_VERIFIER_OWED = re.compile(r"^[ \t]*Owed because:[ \t]*\S", re.MULTILINE)
 FIX_VERIFIER_CLEAN_MERGE_REASON = (
-    "From %s to the live head %s, every commit the brief does not name is a clean merge of main, so no fix verifier is "
+    "Only clean merges of main sit between %s and the live head %s, so no fix verifier is "
     "owed (decision pr-review-record). If the first of these two passed review, go on to the merge. If it is a fix that "  # glossary-ok: the record's slug
     "nobody verified, or the newest review log is a FAIL that main's merge fixes, add a brief line "
     "`Owed because: <reason>`.")
@@ -907,8 +907,8 @@ def reviewed_under_clean_merges(where: str, brief: str, tokens: list):
             targets.remove(commit)
             if labelled or not targets:
                 return commit, live
-        elif not (len(parents) == 2 and git_reads.branch_ancestry(where, base, parents[1], hang=hang)[0] is True
-                  and merge_tree(where, *parents) == (tree, [])):
+        if not (len(parents) == 2 and git_reads.branch_ancestry(where, base, parents[1], hang=hang)[0] is True
+                and merge_tree(where, *parents) == (tree, [])):
             return None
     return None
 
