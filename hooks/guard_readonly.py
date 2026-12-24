@@ -10,9 +10,10 @@ through `guard`. The rule index, in check order:
                        where no scratchpad path is exempt. A `>` in quotes, a comment or a heredoc body is text.
                        The reason gives the scratchpad remedy. An override lifts it. (guard-guards-mistakes-only)
                        The same rule also refuses, from `shell_hit`, a git verb of SESSION_HOME_GIT_VERBS that
-                       changes files or a branch, run by such an agent in a folder that is not its own recorded
-                       home, its own red-run folder, the temp folder or its own session's scratchpad. The stash
-                       reads and the git reads pass. (decision readonly-agent-moves-no-checkout)
+                       changes files or a branch, or `gh pr checkout`, run by such an agent in a folder that is not
+                       its own recorded home, its own red-run folder, the temp folder or its own session's
+                       scratchpad, or in a folder the call does not name (a variable). The stash reads and the git
+                       reads pass. (decision readonly-agent-moves-no-checkout)
 """
 import os
 import re
@@ -242,9 +243,11 @@ READONLY_SHELL_WRITE_REASON = (
 # does not own: a git verb that changes files or a branch (SESSION_HOME_GIT_VERBS, the one list, read from
 # guard_checkout and never copied) is refused when it runs in a folder that is none of the agent's own recorded home,
 # its own red-run folder, a repo under the temp folder, or its own session's scratchpad. The stash reads
-# (STASH_READ_ACTIONS) pass, and so does every git read. The families this reads load after this one, so they are
-# imported when the call runs (as guard_merge does). Cost: text work inside the guard call; one git read (the primary
-# checkout) only when a git write verb of a read-only agent is found outside the temp folder and its scratchpad.
+# (STASH_READ_ACTIONS) pass, and so does every git read. `gh pr checkout` switches a branch too, so it is judged the
+# same way. A folder named by a variable or a substitution is not shown to be the agent's own, so it is refused. The
+# families this reads load after this one, so they are imported when the call runs (as guard_merge does). Cost: text
+# work inside the guard call; one git read (the primary checkout) only when such a write of a read-only agent is found
+# outside the temp folder and its scratchpad.
 def _read_only_agent(payload) -> bool:
     """True when the call is an agent's and its type is a read-only role (READ_ONLY in agent_brief.py), the plugin
     prefix dropped. With no read-only list (the import failed) every agent is judged: fail closed. A duplicate of
@@ -284,35 +287,50 @@ def _foreign_checkout_test(payload, cwd: str, session: str):
 
 
 def _git_move_hit(command: str, where: str, foreign, depth: int = 0) -> str:
-    """The git verb in COMMAND, or in a shell, `eval` or `ssh` text it hands on, that changes files or a branch and
-    runs in a folder `foreign` accepts, else ''."""
+    """The git or gh command in COMMAND, or in a shell, `eval` or `ssh` text it hands on, that changes files or a
+    branch and runs in a folder `foreign` accepts or one the text does not name, else ''."""
     if depth > READONLY_WRITE_DEPTH:
         return ""
     from guard_checkout import session_home_git_hit
+    from guard_merge import dir_the_call_names, gh_switches_branch
     command = strip_heredoc_bodies(command, shells_only=True, per_body=True)
-    verb = session_home_git_hit(command, where, foreign)
+    verb = session_home_git_hit(command, where, foreign, by_name=True)
     if verb:
-        return verb
+        return "git " + verb
+    # No named folder is foreign, so a hit here is a verb in a folder the text does not name.
+    verb = session_home_git_hit(command, where, lambda _folder, _at: False, unknown_hits=True)
+    if verb:
+        return "git " + verb + READONLY_UNKNOWN_FOLDER
     ends = []
     segments = split_segments(command, ends)
     for number, segment in enumerate(segments):
-        tokens = segment_tokens(strip_redirections(segment))
+        bare = strip_redirections(segment)
+        if gh_switches_branch(bare):
+            folder = dir_the_call_names(segments, number, where, ends)
+            if not folder:
+                return "gh pr checkout" + READONLY_UNKNOWN_FOLDER
+            if foreign(folder, folder):
+                return "gh pr checkout"
+        tokens = segment_tokens(bare)
         wrapped = inner_commands(tokens) if tokens else []
         if not wrapped:
             continue
-        here = dir_before_segment(segments, number, where, ends) or where
+        here = dir_the_call_names(segments, number, where, ends) or ""   # "": a git move there is in no named folder
         for text in wrapped:
-            verb = _git_move_hit(text, here, foreign, depth + 1)
-            if verb:
-                return verb
+            hit = _git_move_hit(text, here, foreign, depth + 1)
+            if hit:
+                return hit
     return ""
 
 
 def shell_hit(call) -> None:
-    """Refuse (rule readonly-shell-write) a read-only agent's git verb that moves a checkout it does not own, here
-    or in a substitution. A call with no `agent_id`, and an agent of another role, are never judged."""
+    """Refuse (rule readonly-shell-write) a read-only agent's git verb or `gh pr checkout` that moves a checkout it
+    does not own, here or in a substitution. A call with no `agent_id`, and an agent of another role, are never
+    judged."""
     raw = getattr(call, "raw", None) or ""
-    if "git" not in raw.lower() or not _read_only_agent(call.payload):
+    lowered = raw.lower()
+    # A cheap first test only: the parsed tokens decide.
+    if ("git" not in lowered and "gh" not in lowered) or not _read_only_agent(call.payload):
         return
     from guard_checkout import drive_form_cwd
     from guard_env import substitution_commands
@@ -320,18 +338,22 @@ def shell_hit(call) -> None:
     foreign = _foreign_checkout_test(call.payload, call.cwd, call.session_id)
     # `$(( ))` arithmetic runs no command, so its text is left out.
     for text in [raw, *substitution_commands(raw, call.stripped, arithmetic=False)]:
-        verb = _git_move_hit(text, where, foreign)
-        if verb:
-            guard_core.refuse(call.tool, "deny", "readonly-shell-write", READONLY_GIT_REASON, "git " + verb)
+        hit = _git_move_hit(text, where, foreign)
+        if hit:
+            guard_core.refuse(call.tool, "deny", "readonly-shell-write", READONLY_GIT_REASON, hit)
+
+
+READONLY_UNKNOWN_FOLDER = " in a folder the call does not name"
 
 
 READONLY_GIT_REASON = (
     "Rule (readonly-shell-write): a read-only agent moves no checkout it does not own, and this shell call runs a git "
-    "verb that changes the files or the branch of one, in a folder that is not your own worktree, your own red-run "
-    "folder, the temp folder or your session's scratchpad. A switch under another session's test run changes the "
-    "code that run reads. "
+    "verb or `gh pr checkout`, which changes the files or the branch of one, in a folder that is not your own "
+    "worktree, your own red-run folder, the temp folder or your session's scratchpad, or in a folder named by a "
+    "variable or a substitution. A switch under another session's test run changes the code that run reads. "
     "Remedy: no switch is needed. Read a file with `git show <rev>:<path>`, a change with "
-    "`git diff origin/<base>...origin/<head>`, and history with `git log`. A reviewer runs a check on another revision "
+    "`git diff origin/<base>...origin/<head>`, and history with `git log`. Read a pull request with `gh pr view` or "
+    "`gh pr diff`. In a folder of your own, name it literally, not by a variable. A reviewer runs a check on another revision "
     "with `~/.claude/bin/red-run <rev> -- <command>`; any other agent puts the need in its report. "
     "(decision readonly-agent-moves-no-checkout, a read-only agent moves no other session's checkout)"
 )

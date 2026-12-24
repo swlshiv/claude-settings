@@ -56,9 +56,10 @@ when a session reads a file it matches, so read the repo's rule by hand before y
    the draft-run rule above assumes that it does. That assumption is unmeasured.
 5. **Give no job or step a time cap.** No job or step in `.github/workflows` or `actions/` sets `timeout-minutes`
    (owner, 2026-12-13 23:30 CST: remove all time caps and give every CI step the same hang detection;
-   decision `hang-stop`). Each workflow sets `defaults.run.shell` to `bin/hang-shell`. It stops a
+   decision `hang-stop`). Each workflow sets `defaults.run.shell` to a line that runs `bin/hang-shell`. A child repo
+   takes that line from `snippets.md`, "Hang stop in a child repo". The hang shell stops a
    step that has no output and no CPU, or only repeated lines, for 600 s, and the run reads red. A composite action's run step
-   gets the same stop. A third-party `uses:` step gets none. A repo without `bin/hang-shell` gets a
+   gets the same stop. A third-party `uses:` step gets none. A step whose line finds no `bin/hang-shell` gets a
    `::warning::` and no stop. A silent loop that keeps starting short processes is not stopped. It runs
    to GitHub's 360-minute job limit, which `merge.deadlineMinutes` in `.github/stamp.json` matches.
    Decision `ci-job-caps` holds what each cap was. The merge tool's `warn` mode and `job_caps` read a
@@ -247,7 +248,8 @@ when a session reads a file it matches, so read the repo's rule by hand before y
     (2) Move a step off the longest job to a job with room. A move adds no setup.
     (3) Add shards. Each shard repeats the checkout and the setup. Shards past the account's
     concurrent-job limit queue, so count both first.
-    Before you add shards, read one log of the job. Compare its fixed start with its case time. Two halves
+    Before you add shards, look for one setup that many processes repeat, and build it once.
+    Then read one log of the job. Compare its fixed start with its case time. Two halves
     each pay the whole start, so a cut pays only where the cases are most of the time. Then count the
     cases that a shard would select. A suite that is one case gives an empty second shard. Example, claude-settings run
     51517345949: a Windows guard job had 25 s of start in 1222 s, so it halves well. A 1067 s suite beside it was
@@ -255,8 +257,8 @@ when a session reads a file it matches, so read the repo's rule by hand before y
     Before you build, work out what each cut is worth. Take the job times of several runs of one kind. Scale the
     jobs you plan to cut. Read the longest job that is left in each run. Stop where the next cut gains little.
     Example: over 8 queue runs of claude-settings (51499989065 to 51517345949), a model of five cuts took the middle of the
-    longest jobs from 20.1 to 16.6 min. Then measure: three runs with the cuts took 15.9, 16.5 and 16.8 min
-    (51541447150, 51531221546 and 51541448698).
+    longest jobs from 20.1 to 16.6 min. Then measure: the longest job took 15.9 min in one full run with the cuts
+    (51541447150) and 16.5 min in another (51531221546). A child repo compares only runs that started the same jobs.
     List when each job ends, not only the longest one. Jobs that end close together are one group.
     Cut the whole group in one change, or none. When the group is too large to cut, stop, and skip the
     tests the change does not touch instead (step 3). Use the runner's
@@ -278,9 +280,17 @@ when a session reads a file it matches, so read the repo's rule by hand before y
     suite that depends on timing or on shared files can go red: two suites went red in both tries of that
     run. So try each job several times before you change it. When a suite goes red beside the others,
     run that suite on its own: as a normal step before the first background step, or after the wait.
+    When the same case turns two unrelated queue runs red, it is flaky: each red rebuilds every entry behind it, so find
+    its cause at once. One cause to look for: a test starts a program in the background, then polls its output file.
+    The file still holds the previous case's text until the program opens it. Empty the file before the start (claude-settings PR 5680).
     actionlint 1.7.12 refuses both keys, so a repo that runs it waits for a version that takes them.
     claude-settings runs most of its lint jobs and its merge and install suites this way. The merge and install job took 1044 to 1201 s in a row
-    (3 queue runs) and 397 to 530 s side by side (5 queue runs), on Dec 23, 2026.
+    (3 queue runs, 51499989065 to 51501024971) and 397 to 530 s side by side (5 queue runs, 51504573747 to 51517345949), on Dec 23, 2026.
+    A job that takes its proof from other jobs of the same run compares the tree those jobs tested with its own.
+    In a merge queue run it never asks that the merged tree equal the pull request's. It asks that the merged
+    commit hold the pull request's head. That holds only where the queue merges by merge commit. A queue that squashes
+    or rebases makes new commits, so there the job does its own run. A shard whose steps all skip still reads success,
+    so the proof also reads the flag that says the shards ran.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
@@ -349,6 +359,9 @@ when a session reads a file it matches, so read the repo's rule by hand before y
     | `shared: <path> n/m` | the path picks more than half of the tests | Split the shared file, so each test loads only the part it uses. A file every test reads stays: record it |
     | `skip-any: K of N`, K low | few changes skip any test | Fix the `no-rule` and `shared` lines, the usual causes |
     | `whole-tree: <suite>` | the suite runs on every change | Move each check that reads named files to a suite those files pick. Record the rest |
+    | `checked-by: <path> <check>` | a shared check reads this config, and `select` printed no test for it | Nothing |
+    | `gone: <count>` | changed paths that HEAD does not hold, with no `no-rule` or `shared` line | Nothing |
+    | `every-test: <path>` | the profile's lockfile, or the `package.json` beside a `package-lock.json`, picks every test | Nothing |
     | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
     | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |
     | `pick-miss: <run>: <test>` | today's pick of a stored red run's changes leaves out a test that failed it | Fix `select`, or the queue's pick, until the stored run replays clean |
@@ -358,14 +371,17 @@ when a session reads a file it matches, so read the repo's rule by hand before y
     | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |
     | any other `ERROR` | the report could not be read | Unknown. Fix what the line names |
 
-    Only a printed test clears `no-rule`. The check has no "needs no test" answer. Find the cause:
+    `no-rule` clears by a printed test, or as `checked-by` or `gone`. `CHECKED_BY` in `pick_check.py` lists the
+    configs of `checked-by`. A `zizmor` or `code-check` config needs a workflow step that runs the check on a
+    change. For any other `no-rule` line, find the cause:
 
     - A test reads the path and `select` cannot see it. Teach `select` that link.
     - A test runs a script with no file extension, and that script imports the path. `select` must read
       such a script as code, by its first line. When a changed code file has no test, a queue run that picks
       by changed file runs every test. A test that only globs or lists the
       file's folder is not its test.
-    - Every test reads it, such as a config file. Print every test. The line then shows as `shared`.
+    - Every test reads it, such as a config file. Print every test. The line then shows as `shared`, or as
+      `every-test` for the lockfile and the `package.json` beside a `package-lock.json`.
     - No test covers it. A test-author extends or writes one, or you record the gap.
     - Never print an unrelated test to clear the line.
 
@@ -462,24 +478,27 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 `verification-report-unknown-reads`, report a read that cannot run as unknown).
 
 1. Does a job named `all-jobs-passed` exist? Read `.github/workflows/*.yml`. <!-- hand:ci-rollup-job -->
-2. Does that job list every other job in `needs:`, except `ci-done`, with `if:` holding `always()` and
+2. Does that job list every other job in `needs:`, with `if:` holding `always()` and
    the draft guard? Read its job block. A job skipped by design may stay off `needs:` when its own
    job-level `if:` skips it on every `pull_request` event, such as a nightly-only or push-only job. A
-   PR can then never turn it red. Read that job's `if:`. A job off `needs:` that can run on a PR is a no.
+   PR can then never turn it red. Read that job's `if:`. A job off `needs:` that can run on a PR is a no. Three jobs are
+   no finding: `ci-done`; the marker job `queue-deferred`, when its `if:` is the one in `snippets.md`; and the
+   edited-tests job, which has a workflow file of its own and runs on drafts only.
    A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag. <!-- hand:ci-rollup-needs -->
 3. In a repo with no merge queue, does branch protection require no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that
    the repo's own ruling keeps and its CI rule names? Read `gh api repos/<owner>/<repo>/rules/branches/main` and
    `gh api repos/<owner>/<repo>/branches/main/protection`. Read each `required_status_checks`. A 403 is unknown.
    In a repo with a merge queue, the queue ruleset must require `all-jobs-passed` (owner, 2026-12-22 15:06 CST; decision `main-branch-protection`). <!-- hand:ci-required-checks -->
 4. Do the PR triggers include `opened`, `synchronize`, `reopened` and `ready_for_review`? Read each
-   `on: pull_request: types:` line. A repo with a merge queue also names `merge_group` under `on:`. <!-- hand:ci-pr-types -->
+   `on: pull_request: types:` line. A repo with a merge queue also names `merge_group` under `on:`. The
+   edited-tests workflow (`snippets.md`, "Child's edited-tests job") serves drafts only, so it must leave out
+   `ready_for_review`. <!-- hand:ci-pr-types -->
 5. Does every heavy job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`. <!-- hand:ci-heavy-on-draft -->
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a default-branch
    run? Read the block. Compare it with `snippets.md`, section 4. <!-- hand:ci-run-groups -->
-7. Does no job or step set `timeout-minutes`, and does each workflow set `defaults.run.shell` to
-   `bin/hang-shell` (decision `hang-stop`)? Run `grep -n -E "^[[:space:]]*timeout-minutes:"
-   .github/workflows/*.yml actions/*/action.yml`: any hit is a finding. Run `grep -L "bin/hang-shell"
-   .github/workflows/*.yml`: each file it lists is a finding. <!-- hand:ci-hang-shell -->
+7. Does no job or step set `timeout-minutes`, and does each `run:` step run under a hang-shell line
+   (decision `hang-stop`)? The `ci` probe's `hang-stop` item reads each tracked workflow and each local action
+   that a job uses. Item 20 holds what it does not read. <!-- probe:ci -->
 8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and every
    `swlshiv/claude-settings/actions/<name>`, which pins the literal `@stable`? A SHA pin of a claude-settings
    action is a finding, unless the repo has a known exemption with the owner's grant (decision `compliance-defined`).
@@ -495,7 +514,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 12. Does every job-level `if:` hold only the draft guard, the guard of `ci-done`, the records-only
     condition (alone, as `(draft guard) && it`, or in the guard of `ci-done`), the push-off guard of a
     Windows or mutation job (`github.event_name != 'push'`, alone or with the draft guard and the
-    records-only condition), or the scope flag and event guard of a job that `scope-skips` names?
+    records-only condition), the `draft_proven` guard of a lint job or the `push-skip` guard of `scope`, each in
+    the form `snippets.md` gives, or the scope flag and event guard of a job that `scope-skips` names?
     Run `grep -n "^    if:" .github/workflows/*.yml`.
     Any other scope flag or trigger guard at job level is a finding. It skips a needed job. A job that
     no rollup needs is judged by items 1 and 2 instead, so do not flag it here. <!-- hand:ci-job-ifs -->
@@ -522,3 +542,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     from the repo's past runs first, also when its CI is off now. A job that plainly does little needs
     no clock. If a job's commands changed since those runs, say what the change adds. A longest job
     with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->
+20. Does each of these keep item 7: a remote reusable workflow that a job calls, and a tracked action that no
+    job uses? Read its jobs or steps. n/a with neither. A third-party action has no hang stop, and that is no
+    finding (decision `hang-stop`). <!-- hand:ci-hang-unread n/a -->
+21. Does a draft push run the test files that the pull request edits (`snippets.md`, "Child's edited-tests job")?
+    The `ci` probe's `edited-tests` item reads each tracked workflow. A repo with no test file answers n/a. A repo with no replay profile is unknown. <!-- probe:ci -->

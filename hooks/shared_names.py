@@ -213,11 +213,10 @@ TEMPLATE_DIR = "skills/waiting-page"
 LEAVE_THE_MERGE = ("Leave the merge to the session that started you, or to a local session. "
                    "Send that session the pull request number and head commit.")
 
-# The tags a session carries. The roadmap build reads them from live sessions.
+# The tags a session once carried. Nothing writes them now; the readers left are in plan step-lease-readers, Left.
 REPO_TAG = "cs-repo:"
 STEP_TAG = "cs-step:"
-# A topic lane carries TOPIC_TAG; a standing session (coordinator, triage) carries BUILD_TAG plus its role word; a lane
-# session carries LANE_TAG.
+# TOPIC_TAG held a lane's topic, BUILD_TAG plus a role word a standing session's role, and LANE_TAG marked a lane.
 TOPIC_TAG = "cs-topic:"
 BUILD_TAG = "cs-build:"
 LANE_TAG = BUILD_TAG + "lane"
@@ -318,11 +317,6 @@ def lane_title(slug: str, topic: str) -> str:
     return "%s: %s" % (slug, topic)
 
 
-def lane_start_tags(slug: str, topic: str, repo: str) -> list[str]:
-    """The tags of a lane start: the lane tag, then its topic, step and repo tags."""
-    return [LANE_TAG, TOPIC_TAG + topic, STEP_TAG + slug, REPO_TAG + repo]
-
-
 def lane_brief_line(slug: str, topic: str) -> str:
     """The line that follows the Grant line in a lane's prompt."""
     return "%s %s. Topic: %s." % (LANE_BRIEF_MARKER, slug, topic)
@@ -377,6 +371,10 @@ COMMENTS_TOOL = "ArtifactComments"
 # The claude-artifacts page db tools' name prefix; the verb is the tool name's tail, never an input action. The one home: lint/_transcript.py
 # maps these calls, and hooks/guard.py and hooks/call_judge.py gate the import of that mapping on it. A guard copy with no lint/ still reads it here.
 CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"
+
+# The head of the line skills/waiting-page/store_write.py prints for each write it pushed: the writer and its one reader,
+# lint/_transcript.py store_writes, share it.
+STORE_WRITE_PREFIX = "store_write: "
 
 # The folder under the config dir that holds per-hook state files.
 STATE_DIR_NAME = "state"

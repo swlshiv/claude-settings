@@ -47,6 +47,7 @@ import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from 
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
+from test_check_artifact_cites import malformed_origins  # noqa: E402  the one list of bad "hosted-origin" values
 RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per test run; its sweep is proved in test_find_copies.py)
 LONG = "a" * 33 + ".md"  # a slug over 32 characters
 EXTRAS = ".claude/layout-extras.json"
@@ -1506,6 +1507,66 @@ class Registry(Tree):
         self.registry([self.page_entry(), self.queue_entry()])
         self.assertFalse(self.call(self.layout.is_waiting_page_url, self.tree, self.QUEUE),
                          "a link of the queue entry was read as the waiting page")
+
+    HOSTED = "https://waiting.made-up.workers.dev"  # a made-up hosted origin
+    ADDR = "repo/acme-widgets"  # the page address of the repo whose origin is acme/widgets
+
+    def origin(self):
+        self.put(".git/config", '[remote "origin"]\n\turl = https://github.com/acme/widgets.git\n')
+
+    def names_page(self, url):
+        return self.call(self.layout.is_waiting_page_url, self.tree, url)
+
+    def test_hosted_link_names_the_page_only_at_the_exact_origin_path_and_address(self):
+        """The waiting entry's "hosted-origin" key holds the one hosted origin. A hosted link names the page with https,
+        that origin, path "/" and addr equal to repo/<owner>-<repo>; other query fields and a fragment are ignored."""
+        self.origin()
+        self.registry([self.page_entry(**{"hosted-origin": self.HOSTED}),
+                       self.queue_entry(**{"hosted-origin": "https://queue.made-up.workers.dev"})])
+        good = self.HOSTED + "/?addr=" + self.ADDR
+        for url in (good, self.HOSTED + "/?addr=repo%2Facme-widgets",
+                    self.HOSTED + "/?tab=2&addr=" + self.ADDR + "&x=1#frag"):
+            with self.subTest(url=url):
+                self.assertTrue(self.names_page(url), "the hosted address of the page does not name it: %s" % url)
+        self.assertTrue(self.names_page(self.PAGE), "an entry with a hosted origin lost its claude.ai link")
+        query = "/?addr=" + self.ADDR
+        for why, url in (
+                ("http", good.replace("https://", "http://")),
+                ("another workers.dev name", "https://other.made-up.workers.dev" + query),
+                ("an origin that only starts with the origin", self.HOSTED + ".evil.test" + query),
+                ("the origin as userinfo", self.HOSTED + "@evil.test" + query),
+                ("another port", self.HOSTED + ":8443" + query),
+                ("another path", self.HOSTED + "/state" + query),
+                ("no addr", self.HOSTED + "/"),
+                ("another repo's addr", self.HOSTED + "/?addr=repo/acme-gadgets"),
+                ("an addr that only starts with the address", good + "2"),
+                ("the address in the fragment", self.HOSTED + "/#addr=" + self.ADDR),
+                ("the origin of another entry", "https://queue.made-up.workers.dev" + query)):
+            with self.subTest(why=why):
+                self.assertFalse(self.names_page(url), "%s was read as the waiting page: %s" % (why, url))
+
+    def test_a_malformed_hosted_origin_reads_as_unset(self):
+        """A "hosted-origin" that is not https://<host> acts as no key for every reader a hook uses: the registry reads,
+        no hosted link names the page and the claude.ai link still does."""
+        self.origin()
+        good = self.HOSTED + "/?addr=" + self.ADDR
+        for why, value in malformed_origins(self.HOSTED, self.ADDR):
+            with self.subTest(origin=why):
+                self.registry([self.page_entry(**{"hosted-origin": value})])
+                self.assertTrue(self.call(self.layout.is_waiting_page_url, self.tree, self.PAGE,
+                                          what="the registry, with a hosted-origin with %s," % why),
+                                "the claude.ai link no longer names the page, with %s" % why)
+                self.assertFalse(self.names_page(good), "a hosted link counts, with a hosted-origin with %s" % why)
+                self.assertIsNone(self.call(self.layout.hosted_origin, self.tree),
+                                  "hosted_origin is not unset, with a hosted-origin with %s" % why)
+
+    def test_an_entry_with_no_hosted_origin_judges_as_today(self):
+        """Control: with no "hosted-origin" key no hosted link names the page, and claude.ai links read as before."""
+        self.origin()
+        self.registry([self.page_entry()])
+        self.assertTrue(self.names_page(self.PAGE))
+        self.assertFalse(self.names_page(self.HOSTED + "/?addr=" + self.ADDR),
+                         "a hosted link was accepted by pattern, with no hosted origin on the entry")
 
     def test_set_page_adds_the_named_accounts_link_and_keeps_the_others(self):
         self.registry([self.page_entry()])

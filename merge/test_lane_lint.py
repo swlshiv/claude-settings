@@ -52,7 +52,7 @@ UNKNOWN = [("PASS", "record slugs"), ("unknown", "shellcheck")]
 HANG_TEXT = "HANG hang-probe rc=124 no output or CPU for 600s, stopped (601.2s) log=verdict.log"  # the line bin/verdict prints for its hang stop; the numbers are a stub's
 # The drift line bin/ste-changed prints under the pin note's variable: PIN_NOTE_MARKER, then this text.
 PIN_NOTE_DRIFT = ("CI pins ste-lint at abc1234 (2026-10-01, .github/workflows/checks.yml:5), older than this copy's lint. "
-                  "A line can pass here and fail CI. Move the pin to claude-settings main, in a lane of its own.")
+                  "A line can pass here and fail CI. Pin the action at @stable, in a lane of its own.")
 
 STUB = '''import json, os, subprocess, sys, time
 LOG, STEPS, RC, STEP_LOG, SLEEP, PARENT = __LOG__, __STEPS__, __RC__, __STEP_LOG__, __SLEEP__, os.getppid()
@@ -3197,6 +3197,49 @@ class LaneLintDiskFloor(LaneFixture):
         self.assertIsNone(result["refused"], "scope first: the safe sweep refused: " + err.getvalue())
         self.assertFalse(os.path.exists(plain), "scope first: the sweep kept the clean merged idle tree that no lock holds: " + err.getvalue())
         self.assertTrue(os.path.isdir(locked), "the sweep reaped the tree that the caller's own agent lock holds: " + err.getvalue())
+
+    def test_the_safe_sweep_reads_the_push_state_once_however_many_agent_trees(self):
+        """This in-process sweep has no run cache, so only the sweep itself can hold its one `ls-remote` for the repository."""
+        trees = [os.path.join(self.co, ".claude", "worktrees", "agent-push%d" % i) for i in range(3)]
+        for tree in trees:
+            tm.sh(self.co, "git", "worktree", "add", "-q", "--detach", tree, "origin/feat")
+        err = io.StringIO()
+        with self.real_sweep(), contextlib.redirect_stderr(err), \
+                unittest.mock.patch.object(sweep, "worktree_idle_seconds", return_value=2.0 * sweep.AGENT_IDLE_SECONDS), \
+                unittest.mock.patch.object(sweep.git_reads, "ls_remote_heads", wraps=sweep.git_reads.ls_remote_heads) as listed:
+            result = merge.run_safe_sweep(self.co)
+        self.assertIsNotNone(result, "scope first: the safe sweep did not run: " + err.getvalue())
+        self.assertEqual([t for t in trees if os.path.exists(t)], [], "the sweep kept a pushed idle agent tree: " + err.getvalue())
+        self.assertEqual(listed.call_count, 1, "remote reads for 3 agent trees: %r" % (listed.call_args_list,))
+
+    def test_the_safe_sweep_from_a_linked_worktree_frees_the_primary_checkouts_agent_tree_and_keeps_its_own(self):
+        """A merge runs from a lane's linked worktree, so `root` is that tree. The agent trees lie under the primary checkout, and the caller's
+        own tree stays, though it is an agent tree, pushed and idle."""
+        own, other = (os.path.join(self.co, ".claude", "worktrees", name) for name in ("agent-caller", "agent-x"))
+        for tree in (own, other):
+            tm.sh(self.co, "git", "worktree", "add", "-q", "--detach", tree, "origin/feat")
+        err = io.StringIO()
+        with self.real_sweep(), contextlib.redirect_stderr(err), \
+                unittest.mock.patch.object(sweep, "worktree_idle_seconds", return_value=1.25 * sweep.AGENT_IDLE_SECONDS):
+            result = merge.run_safe_sweep(own)
+        self.assertIsNotNone(result, "scope first: the safe sweep did not run: " + err.getvalue())
+        self.assertTrue(os.path.isdir(own), "the sweep removed the tree it was run from: " + err.getvalue())
+        self.assertFalse(os.path.exists(other), "the sweep run from a linked worktree kept the primary checkout's pushed idle agent tree: "
+                         + err.getvalue())
+
+    def test_the_ready_passs_safe_sweep_keeps_the_agent_tree_it_was_called_from(self):
+        """The ready pass sweeps from its scratch tree and names the lane's checkout as `caller`. No process stands in that tree here, so only
+        `caller` keeps it. Another agent tree goes in the same sweep: the control."""
+        own, other = (os.path.join(self.co, ".claude", "worktrees", name) for name in ("agent-caller", "agent-x"))
+        for tree in (own, other):
+            tm.sh(self.co, "git", "worktree", "add", "-q", "--detach", tree, "origin/feat")
+        info = {"head": tm.sh(self.co, "git", "rev-parse", "origin/feat")}
+        with self.real_sweep(), self.disk_reading(free_gib=REFUSE_GIB), \
+                unittest.mock.patch.object(sweep, "worktree_idle_seconds", return_value=1.25 * sweep.AGENT_IDLE_SECONDS), \
+                unittest.mock.patch.object(merge, "open_worktree", lambda root, info, base: merge.add_worktree(root, info["head"])):
+            lines = merge.ready_checks_while_waiting(own, ["any"], 7, info, "main", True)
+        self.assertFalse(os.path.exists(other), "scope first: the ready pass's sweep freed no agent tree: %r" % (lines,))
+        self.assertTrue(os.path.isdir(own), "the ready pass's sweep removed the tree it was called from: %r" % (lines,))
 
     # The cases below load merge.py as a fresh process does: from a copy of the repo's tree, after the case sets the config dir. A fix may
     # read CLAUDE_CONFIG_DIR at import or at the refusal, and both cases still hold. launch.py runs merge.py from a temp tree it deletes at the end.

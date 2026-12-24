@@ -10,7 +10,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
 - **Coordinator.** One per repo. When the owner asks it for a standing build, it picks coordinator from that request and says the pick in one line before it starts. It starts other sessions. Any session that loads the start-lane mod may also start one (decision `start-lane-mod`). It starts
   triage before any lane. It holds lane state
   and writes each lane brief. It starts each lane in roadmap order, with `~/.claude/bin/lane-start`, which prints
-  the start's fields (the helper holds the model, effort, title and tags). Its whole brief is the first prompt, and it opens with the Grant line. It talks with the owner. Before a fix lane for a red CI case, it runs
+  the start's fields (the helper holds the model, effort and title). Its whole brief is the first prompt, and it opens with the Grant line. It talks with the owner. Before a fix lane for a red CI case, it runs
   `~/.claude/bin/merge --touches --run <run id>` and reads each open PR named (decision `session-tiers`, "Who starts which session"). On a local session, the load
   brake, not a number, decides how many lanes run at once. It compacts in place, does not rotate and has no successor. It rotates a standing session only when that session goes stale or breaks ("Rotation of standing sessions" below).
   It archives each finished session it started at its next wake, once it has read the report (ruling R46), and each pull-request lane it started once its PR has merged or closed (decision `session-tiers`, Archive). It sends each lane that triage flags one line: reply if you are stuck and nobody picked it up (ruling R56 point 3).
@@ -18,10 +18,9 @@ A spawner is a session that starts its own agents. Each session role is a set of
   A note from triage that asks for one send is done in the wake that brings it; the reply carries the result, with no ack first.
   At each landing, add `[closed]` to that work's `[task]` and `[standing]` lines, and to its `[ruling]` line once the ruling's record is on main; a `[note]` needs a tracked home first.
   The arbiter is a separate role that holds a repo's ruling and grant voice (decision `session-tiers`, Arbiter).
-  It tags itself and each session it starts `cs-repo:<owner>/<name>` and `cs-build:<tier>`
-  (`coordinator`, `triage`, `arbiter` or `lane`), so another coordinator can find it. A tag is a label for finding a session, not proof of a role: a standing session (coordinator, triage or consultant) proves its role with the lease of its hat, taken with `lease take <hat>` at start and after each resume, local or cloud (ruling 992a).
-  The consultant is not a tier: the owner starts it, and no coordinator sets its tag `cs-build:consultant`. The Stop report guard reads no tag, this one included.
-  A lane also gets `cs-topic:<topic slug>`, its one topic, and a `cs-step:<step id>` for each step it takes, so triage can see each step is live.
+  No session sets a tag (decision `session-tiers`, No session tags). A standing session (coordinator, triage or consultant) proves its role, and is found, by the lease of its hat, taken with `lease take <hat>` at start and after each resume, local or cloud (ruling 992a).
+  The consultant is not a tier: the owner starts it.
+  A lane takes the lease `step-<step id>` with its one topic, and one more lease for each step it adds, so triage can see each step is live.
   It plans, briefs, verifies and reports, and builds only as rule `roles-orchestrator-never-builds` allows. It builds what the owner asks of it, with no line cap, and lands it on main. Of the work, it keeps only lane state, the briefs and the talk with the owner. It hands the rest to agents (on their rows, with the ceiling of decision `agent-model-cap`):
   - Any read over a few files, such as a red-run read or each `merge --touches` read of an open PR: one agent per read.
   - Any log or page scan: one agent per scan.
@@ -32,9 +31,8 @@ A spawner is a session that starts its own agents. Each session role is a set of
   It starts an arbiter only on the owner's grant. It does not start a consultant; the owner does. It may talk to another coordinator to share a scarce machine, such as an iPhone simulator under load. It writes lane briefs as "Briefs" below says.
   A coordinator's work in another repo is compliance only, by handoff or by its own lane PR in that repo
   (claude-settings decision `session-tiers`, the session roles decision, bullet "A coordinator in another repo"). Before it acts,
-  it checks whether that repo has an active coordinator: a live session tagged both
-  `cs-repo:<other owner>/<other name>` and `cs-build:coordinator`. It reads every page of
-  `list_sessions` and filters the tags itself. If one is active, it coordinates with it.
+  it checks whether that repo has an active coordinator: `~/.claude/bin/lease show coordinator --repo-dir <a checkout of that repo>`
+  names the holder. `get_session` on the lease's `local` id, or on the holder when the lease shows no `local` id, tells whether it still runs; a read that fails is unknown, never "none". If one is active, it coordinates with it.
   If none is active, it proceeds. It does not wait for a reply.
 - **Triage.** A standing session. It writes the roadmap. Only triage writes a new step, merges two steps, changes the work order, or closes a step. It never marks the repo rolled out.
   At each wake it reads the outbox, `roadmap/outbox/` ("Messages between sessions" below), and files by "Filing" below.
@@ -72,7 +70,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   `stale-draft-joint-pass`).
   It flags to the coordinator each lane whose step another step waits on, or that is on the express list (R55).
   It flags it only when the lane has sent no report or message since the last read (rulings R54 and R56 points 1 and 2). It writes each Opus grant on the step.
-  Look rule. A question about how something looks gets `look: true` on its page item. Triage does not write the item until each option has a `designs` entry (slug, label, file under `docs/design/page-item-<n>/`; `state`, `focus` and `drawn`, the drawn width, are optional), or the asker says in one line why an option has none; an option that combines others (a mix) may have none. Triage asks the asking session for the missing design files in the same turn. It never writes a no-picture card for an option, other than a mix, that has neither a design nor that one-line reason.
+  Look rule. A question about how something looks gets `look: true` on its page item. Triage does not write the item until each option has a `designs` entry (slug, label, file under `docs/design/page-item-<n>/`, and the pushed `commit` that holds it; `state`, `focus` and `drawn`, the drawn width, are optional), or the asker says in one line why an option has none; an option that combines others (a mix) may have none. Triage asks the asking session for the missing design files in the same turn. It never writes a no-picture card for an option, other than a mix, that has neither a design nor that one-line reason.
   Of the work, Triage keeps only the strategic work, and judgment stays with Triage: reading what the owner meant, rulings, routing, the question text, messages to lanes, the steps and the step closes. It hands the rest, the mundane process work, to agents (on their rows, with the ceiling of decision `agent-model-cap`), and it builds only as rule `roles-orchestrator-never-builds` allows:
   - Any read over a few files, such as the whole-roadmap review or the reads for an outbox item: one agent per read.
   - Any log or page scan: one agent per scan.
@@ -88,7 +86,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   a cloud lane reads its PR's CI run instead, where CI can prove the head),
   posts the review record, then merges its own PR (decision `session-tiers`, merge path). Where the merge tool refuses its confirm, a local
   session or the repo's coordinator, triage or consultant merges it. It ends with the
-  four-point check, commits its handoff to `roadmap/outbox/<slug>-handoff.md` and tags itself archive-ready
+  four-point check, commits its handoff to `roadmap/outbox/<slug>-handoff.md`, whose first line names its own session id, and says `archive-ready` in its last report
   (ruling R46). When its step is done, it also gives its step lease back (the give-back line in its brief, decision
   `lease`). The owner never reads a lane: it sends each owner act and question to its parent with the
   exact line. It ends with no step still doing under its id. It marks each part that is ruled but not built "ruled, not built".
@@ -101,7 +99,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   It compacts in place. Each ruling it makes goes to the page writer, which
   adds a closed item with an Overturn choice (decision `session-tiers`, Arbiter).
 - **Consultant.** A session the owner starts on demand, in claude-settings. The consultant is not a tier: the owner starts
-  it, and no coordinator sets its tag `cs-build:consultant`. The Stop report guard reads no tag, this one included. It talks with the owner, to help the owner decide the topic its brief names, and runs read-only audits. It sends an item-by-item loop to one read-only Explore for the whole list (claude-settings decision `session-tiers`, Delegation duties). It keeps one plan file, rewritten in place. It sends
+  it. It talks with the owner, to help the owner decide the topic its brief names, and runs read-only audits. It sends an item-by-item loop to one read-only Explore for the whole list (claude-settings decision `session-tiers`, Delegation duties). It keeps one plan file, rewritten in place. It sends
   each ruling to triage. A finding about another repo goes to that repo's triage. It builds what the owner asks of it and
   merges pull requests under the standing merge role, any ready one and a draft only its own. Its rulings count with the owner's authority, but they are not owner rulings: each is marked `consultant, <ISO date> <time> CST: <plain statement>`, never `owner` (decision `session-tiers`, Consultant). It ends when its plan lands. The name
   "advisor" is not used, since the built-in advisor had it (decision `session-tiers`, Consultant).

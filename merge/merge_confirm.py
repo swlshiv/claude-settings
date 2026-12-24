@@ -39,7 +39,7 @@ def preview(root, cfg, cfgrel, n, host, lock, info=None):
     refused = verdict == "unknown" or _m.red_beside(root, host, base, verdict)  # the cases red_base refuses; the rest of a red base merges
     _m.say(f"merge: PREVIEW for #{n} ({info['branch']} at {info['head'][:9]}). Nothing was pressed.",
         "  lock:   " + (_m.holder_text(base, held, lock.now()) if held and held[1] > lock.now() else "free"),
-        f"  head checks: {host.head_state(n)}",
+        f"  head checks: {host.head_state(n, **_m.proof_kw(_m.needs_head_proof(m.get('requiredChecks'))))}",  # with the keyword confirm passes: under "first-proof" a call with no needs_proof answers green and reads nothing
         f"  {base} run: {verdict}" + ("" if verdict == "green" else f": {detail}. --confirm refuses it unless --base-red-ok \"<reason>\" is given." if refused
                                      else f": {detail}. {_m.red_line(host)}. --confirm merges onto the red {base} (ruling Q5 v)."),
         "  base:   " + (current or f"holds {base}'s tip"),

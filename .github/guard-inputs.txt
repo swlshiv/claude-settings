@@ -32,6 +32,7 @@ actions/ste-lint/test_action.py
 skills/roadmap/tests/page.test.mjs
 .github/scripts/suite-seconds.json
 .github/scripts/touched-tests.py
+.github/scripts/pending-red-runs.py
 .github/workflows/lane-touched-tests.yml
 .github/stamp.json
 .ste-lint-exclude
