@@ -1252,6 +1252,30 @@ def case_nudge_reads_messages_not_total():
         c.cleanup()
 
 
+def case_nudge_transcript_that_starts_before_a_compaction():
+    """A transcript can start with an entry from just before a compaction (session 04abb682, 2026-12-23: 555,949
+    tokens first, 119,846 after). That entry is no first turn: read as one, it left messages at 0, and no
+    checkpoint fired again."""
+    Case.nudge_path = lambda self: os.path.join(
+        self.cfg, "state", "handoff", "%s.nudge.json" % self.session_id)
+    c = Case("nmoved")
+    try:
+        set_limit(c, 675000)
+        old, first = usage_line(555949), usage_line(119846)
+        p = nudge(c, 0, overhead=None, lines=[old, first])
+        check("old first entry: the first turn after the compaction is silent (messages 0)",
+              p.returncode == 0 and not p.stdout.strip() and stored_bucket(c) == -1,
+              "out=%r bucket=%r" % (p.stdout, stored_bucket(c)))
+        p = nudge(c, 0, overhead=None, lines=[old, first, usage_line(319845)])
+        check("old first entry: messages 199,999 is silent",
+              p.returncode == 0 and not p.stdout.strip(), "out=%r" % p.stdout)
+        p = nudge(c, 0, overhead=None, lines=[old, first, usage_line(319846)])
+        check("old first entry: messages 200,000 blocks at the first checkpoint",
+              is_block(c, p) and stored_bucket(c) == 0, "out=%r bucket=%r" % (p.stdout, stored_bucket(c)))
+    finally:
+        c.cleanup()
+
+
 def case_nudge_close_checkpoint_dropped_and_bogus_first_entry():
     Case.nudge_path = lambda self: os.path.join(
         self.cfg, "state", "handoff", "%s.nudge.json" % self.session_id)
@@ -5817,6 +5841,7 @@ def main() -> int:
     case_nudge_failures_are_silent()
     case_nudge_limit_checkpoints()
     case_nudge_reads_messages_not_total()
+    case_nudge_transcript_that_starts_before_a_compaction()
     case_nudge_close_checkpoint_dropped_and_bogus_first_entry()
     case_nudge_ignores_bogus_last_entries()
     case_nudge_settings()

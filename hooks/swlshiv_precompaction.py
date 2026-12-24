@@ -40,7 +40,7 @@ the desktop app has none.
 
   Stop --nudge (stdin: session_id, transcript_path, stop_hook_active) -- reads the last
   main-chain, non-synthetic assistant entry's usage, if above 0 (input + cache_creation +
-  cache_read tokens) as the context size. Overhead = the first such entry's size. Messages
+  cache_read tokens) as the context size. Overhead = the smallest such entry's size. Messages
   = size - overhead, at least 0 (a proxy: record hook-inputs-carry-token-counts). Bucket =
   index of the highest checkpoint that messages reached, -1 below the first, and -1 when
   messages is 0 (checkpoints(compact_threshold(limit) - overhead): 200k, +150k while below
@@ -1858,13 +1858,14 @@ def _checkpoint_facts(payload, state):
             n = sum(u.get(k) or 0 for k in (
                 "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
             if n > 0:
-                if overhead is None:
-                    overhead = n
+                # The smallest entry, not the first: a transcript can start with an entry from just before a
+                # compaction, which is nearly as large as the threshold.
+                overhead = n if overhead is None else min(overhead, n)
                 size = n
                 model = msg.get("model") or model
     if size is None:
         return None
-    # Proxy (record hook-inputs-carry-token-counts): the first turn is mostly overhead.
+    # Proxy (record hook-inputs-carry-token-counts): the first turn, the smallest entry, is mostly overhead.
     messages = max(size - overhead, 0)
     if messages == 0:
         bucket = -1  # nothing to hand off, even when the room left is zero or negative
