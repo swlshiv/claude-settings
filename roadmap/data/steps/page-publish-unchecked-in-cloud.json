@@ -1,0 +1,12 @@
+{
+ "id": "page-publish-unchecked-in-cloud",
+ "title": "The stale-page check does not see a cloud page publish",
+ "status": "todo",
+ "phase": "now",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T16:17:51-06:00",
+ "why": "A cloud session publishes the page with mcp__claude-artifacts__publish_files or publish_version. settings.json names neither, and the guard code does not read them, so an old page could be published unchecked.",
+ "note": "Found by triage Dec 24 (grep on origin/main settings.json and hooks/guard*.py). The 16:16 republish was checked by hand against main and is current. Lane page-file-write-checked covers only db_write_files.",
+ "source": "triage, Dec 24"
+}
