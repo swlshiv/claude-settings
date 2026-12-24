@@ -1557,7 +1557,7 @@ def draft_run_takes(root, path):
         return False
     for word, runs in selector.os_runs().items():
         if word == "linux":
-            if selector.linux_command(path)[0] is None:
+            if selector.linux_command(path, root_npm=True)[0] is None:
                 continue
         elif selector.command_for(path, runs)[0] is None or word == "macos" and (heavy or selector.shared_on_macos(path)):
             continue

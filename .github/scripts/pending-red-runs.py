@@ -72,7 +72,9 @@ def judge(selector, sha, path, words, paths, base, is_test_rel):
         found, out = red_run("HEAD", run)
         if found != "pass":
             sys.stdout.write(out)
-            return False, "not green at HEAD after the product commits (%s), so its red proves nothing" % found
+            return False, ("not green at HEAD after the product commits (%s), so its red proves nothing. If the file or a named class "
+                           "is renamed or gone at HEAD, put the old name back, or replace the branch with one whose test commit carries "
+                           "`Red-run: <command> -> <N> failed on <sha>` from a run on your own computer" % found)
     return True, "assert"
 
 
