@@ -99,6 +99,10 @@ DEFAULT_PROTECTED_PREFIXES = ("backup/",)
 TOMBSTONE_REF_PREFIX = "refs/janitor/reaped/"
 TOMBSTONE_TTL_DAYS = 365  # time-pinned-ok: the owner's ruled restore window for a reaped branch (decision the-janitor-is-one-machine-wide-sweep); no outside system sets it
 TOMBSTONE_TTL_MS = TOMBSTONE_TTL_DAYS * 24 * 60 * 60 * 1000
+# The per-OS process reads the dead ref lock check shares (hooks/git_reads.py).
+_process_cwd_linux = git_reads._process_cwd_linux
+_process_cwd_windows = git_reads._process_cwd_windows
+_toolhelp_process_entries = git_reads._toolhelp_process_entries
 
 
 # ------------------------------------------------------------------ discovery
@@ -1314,126 +1318,13 @@ def process_cwd(pid: int):
 
 
 def _process_cwd_macos(pid: int):
-    """`lsof -a -p PID -d cwd -Fn`: one `n<path>` line for the cwd file descriptor alone (`-d
-    cwd`), `-a` ANDs that with `-p PID`. Exit code 1 with empty output means lsof found no such
-    fd (pid gone, or this read is not allowed to see it) -- unreadable, not a path.
+    """`git_reads._process_cwd_lsof`, the per-pid read.
     In a preview the one cwd table answers it (the first cwd line of PID, as lsof would print)."""
     if _RUN is not None:
         table = _all_cwds_macos()
         if table is not None:
             return _memo("cwd-by-pid", lambda: _first_cwd_by_pid(table)).get(pid)
-    try:
-        answer = _nowindow.run(
-            ["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
-            capture_output=True, text=True, timeout=10,
-        )
-    except Exception:
-        return None
-    if answer.returncode not in (0, 1):
-        return None
-    for line in answer.stdout.splitlines():
-        if line.startswith("n"):
-            return line[1:]
-    return None
-
-
-def _process_cwd_linux(pid: int):
-    """`/proc/PID/cwd` is a symlink to the process's cwd. A cwd whose directory has since been
-    unlinked reads back with a literal ` (deleted)` suffix, stripped here so the path still
-    matches the worktree it names: the process is still THERE, the directory entry is just
-    gone."""
-    try:
-        raw = os.readlink("/proc/%d/cwd" % pid)
-    except Exception:
-        return None
-    suffix = " (deleted)"
-    if raw.endswith(suffix):
-        raw = raw[: -len(suffix)]
-    return raw or None
-
-
-def _process_cwd_windows(pid: int):
-    """ponytail: the PEB offsets below are UNDOCUMENTED and 64-bit-process-only
-    (github.com/giampaolo/psutil/issues/51, github.com/raskrebs/sonar/pull/57). Any failure at
-    any step answers `None`, never a guess. Upgrade path: `psutil.Process(pid).cwd()` the day
-    this repository allows a third-party dependency; this function exists because the sweep is
-    stdlib+ctypes only.
-
-    `OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ)` -> `NtQueryInformationProcess`
-    for the PEB address -> `ReadProcessMemory` of `PEB.ProcessParameters` (offset 0x20 on
-    64-bit) -> `ReadProcessMemory` of that struct's `CurrentDirectory.DosPath`, a
-    `UNICODE_STRING` (offset 0x38), whose `Buffer` is read once more for the actual text."""
-    import ctypes
-
-    PROCESS_QUERY_INFORMATION = 0x0400
-    PROCESS_VM_READ = 0x0010
-    kernel32 = ctypes.windll.kernel32
-    ntdll = ctypes.windll.ntdll
-
-    # Type every handle and pointer explicitly: ctypes assumes a 32-bit `c_int` for any argument
-    # or return value it is not told the type of, which truncates (going IN) or raises
-    # `OverflowError` (coming OUT) on a 64-bit PEB address or heap pointer.
-    kernel32.OpenProcess.restype = ctypes.c_void_p
-    kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
-    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
-    ntdll.NtQueryInformationProcess.argtypes = [
-        ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p,
-    ]
-    kernel32.ReadProcessMemory.restype = ctypes.c_int
-    kernel32.ReadProcessMemory.argtypes = [
-        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
-        ctypes.POINTER(ctypes.c_size_t),
-    ]
-    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-
-    handle = kernel32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
-    if not handle:
-        return None
-    try:
-        class ProcessBasicInformation(ctypes.Structure):
-            _fields_ = [("Reserved1", ctypes.c_void_p), ("PebBaseAddress", ctypes.c_void_p),
-                        ("Reserved2", ctypes.c_void_p * 2), ("UniqueProcessId", ctypes.c_void_p),
-                        ("Reserved3", ctypes.c_void_p)]
-
-        pbi = ProcessBasicInformation()
-        status = ntdll.NtQueryInformationProcess(
-            handle, 0, ctypes.byref(pbi), ctypes.sizeof(pbi), None
-        )
-        if status != 0 or not pbi.PebBaseAddress:
-            return None
-
-        params_addr = ctypes.c_void_p()
-        ok = kernel32.ReadProcessMemory(
-            handle, ctypes.c_void_p(pbi.PebBaseAddress + 0x20), ctypes.byref(params_addr),
-            ctypes.sizeof(params_addr), None,
-        )
-        if not ok or not params_addr.value:
-            return None
-
-        class UnicodeString(ctypes.Structure):
-            _fields_ = [("Length", ctypes.c_ushort), ("MaximumLength", ctypes.c_ushort),
-                        ("Buffer", ctypes.c_void_p)]
-
-        current_directory = UnicodeString()
-        ok = kernel32.ReadProcessMemory(
-            handle, ctypes.c_void_p(params_addr.value + 0x38), ctypes.byref(current_directory),
-            ctypes.sizeof(current_directory), None,
-        )
-        if not ok or not current_directory.Buffer or current_directory.Length <= 0:
-            return None
-
-        text_buf = ctypes.create_unicode_buffer(current_directory.Length // 2)
-        ok = kernel32.ReadProcessMemory(
-            handle, ctypes.c_void_p(current_directory.Buffer), text_buf,
-            current_directory.Length, None,
-        )
-        if not ok:
-            return None
-        return text_buf.value or None
-    except Exception:
-        return None
-    finally:
-        kernel32.CloseHandle(handle)
+    return git_reads._process_cwd_lsof(pid)
 
 
 def process_command(pid: int):
@@ -1653,45 +1544,6 @@ def _parent_pid_windows(pid: int):
         if entry_pid == pid:
             return entry_ppid
     return None
-
-
-def _toolhelp_process_entries():
-    """Every (pid, ppid) pair on this machine right now, via one `CreateToolhelp32Snapshot`.
-    Empty (never `None`) when the snapshot itself could not be taken -- callers that need to
-    distinguish "empty" from "unreadable" wrap this, this generator itself just stops."""
-    import ctypes
-
-    class ProcessEntry32(ctypes.Structure):
-        _fields_ = [
-            ("dwSize", ctypes.c_ulong), ("cntUsage", ctypes.c_ulong),
-            ("th32ProcessID", ctypes.c_ulong), ("th32DefaultHeapID", ctypes.c_void_p),
-            ("th32ModuleID", ctypes.c_ulong), ("cntThreads", ctypes.c_ulong),
-            ("th32ParentProcessID", ctypes.c_ulong), ("pcPriClassBase", ctypes.c_long),
-            ("dwFlags", ctypes.c_ulong), ("szExeFile", ctypes.c_char * 260),
-        ]
-
-    TH32CS_SNAPPROCESS = 0x00000002
-    kernel32 = ctypes.windll.kernel32
-    kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
-    kernel32.CreateToolhelp32Snapshot.argtypes = [ctypes.c_ulong, ctypes.c_ulong]
-    kernel32.Process32First.argtypes = [ctypes.c_void_p, ctypes.POINTER(ProcessEntry32)]
-    kernel32.Process32Next.argtypes = [ctypes.c_void_p, ctypes.POINTER(ProcessEntry32)]
-    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-    snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
-    invalid_handle = (1 << (8 * ctypes.sizeof(ctypes.c_void_p))) - 1  # INVALID_HANDLE_VALUE
-    if not snapshot or snapshot == invalid_handle:
-        return
-    try:
-        entry = ProcessEntry32()
-        entry.dwSize = ctypes.sizeof(ProcessEntry32)
-        if not kernel32.Process32First(snapshot, ctypes.byref(entry)):
-            return
-        while True:
-            yield entry.th32ProcessID, entry.th32ParentProcessID
-            if not kernel32.Process32Next(snapshot, ctypes.byref(entry)):
-                return
-    finally:
-        kernel32.CloseHandle(snapshot)
 
 
 def list_all_pids():
@@ -4630,26 +4482,33 @@ def _fetch_prune(root: str, why=None) -> bool:
     is now: its current default branch, and no tracking ref for a head deleted there. It moves
     only remote-tracking refs, so a preview runs it too. True when it succeeded. A failed fetch
     does not stop the run: the reads that follow keep each tree they cannot settle. It stops on a
-    hang. In the SessionEnd run the limit is 10 s, or the time left to the run's deadline when that is less.
+    hang. In the SessionEnd run each fetch's limit is 10 s, or the time left to the run's deadline when that is less.
+    A lost ref lock is retried, and a dead one cleared (git_reads.retry_lock_loss); no fetch starts with no time left.
     A failed fetch appends one line to the list WHY, git's own error when git gave one."""
     if _fetch_throttled(root):
         return True  # fetched within the window: the remote-tracking refs are fresh enough
-    left = 10 if _DEADLINE is None else min(10, _DEADLINE - _now())
     why = [] if why is None else why
-    if left <= 0:
-        why.append("no time was left before the deadline")
-        return False
-    done = git_reads._git(  # prompts off: an unattended run never waits on a login window
-        root, "fetch", "--prune", "--no-tags",
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}, **_session_end_bound(left))
-    if done is None:
-        why.append("git gave no answer")
-        return False
-    if done.returncode == 0:
+
+    def time_left():
+        return 10 if _DEADLINE is None else min(10, _DEADLINE - _now())
+
+    def once():
+        left = time_left()
+        if left <= 0:
+            return 1, "no time was left before the deadline"
+        done = git_reads._git(  # prompts off: an unattended run never waits on a login window
+            root, "fetch", "--prune", "--no-tags",
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}, **_session_end_bound(left))
+        if done is None:
+            return 1, "git gave no answer"
+        return done.returncode, done.stderr
+
+    code, said = git_reads.retry_lock_loss(("fetch",), once, root, time_left)
+    if code == 0:
         _record_fetch(root)
     else:
-        why.append(" ".join(done.stderr.split()) or "exit %d" % done.returncode)
-    return done.returncode == 0
+        why.append(" ".join(said.split()) or "exit %d" % code)
+    return code == 0
 
 
 def sweep_repo(root: str, confirm: bool, restore_log_path: str, mode: str = "full",

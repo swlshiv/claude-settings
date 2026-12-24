@@ -19,7 +19,7 @@ def git(co, *a):
     def once():
         r = _nowindow.run(["git", "-C", co, *a], capture_output=True, text=True, encoding="utf-8", errors="replace")
         return r.returncode, (r.stdout + r.stderr).strip()
-    return git_reads.retry_lock_loss(a, once)
+    return git_reads.retry_lock_loss(a, once, co)
 
 def rmtree_retry(path):  # own copy: bin/merge is a standalone shim and can't import this
     def handler(func, p, exc):
