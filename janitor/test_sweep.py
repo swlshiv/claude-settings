@@ -7406,24 +7406,26 @@ When an agent ends (SubagentStop), janitor/agent_end_reap.py KEEPS the ending ag
         self.assertEqual(self.archive_sha(self.primary, "lane-blind"), self.head(own), self.reason_for(own))
 
     def test_agent_end_split_push_url_pushes_nothing_to_either(self):
-        own = self.add("split")
-        self.unpushed(own)
         other, url = self.push_elsewhere(self.primary)
         fetch = self.bare(self.primary)
         arms = (("pushurl", ("remote.origin.pushurl", url)),
                 ("pushInsteadOf", ("url.%s.pushInsteadOf" % url, fetch)))
         for arm, (key, value) in arms:
+            own = self.add(arm)  # a tree per arm: a push by one arm cannot make the next one look pushed
+            self.unpushed(own)
             with self.subTest(arm=arm):
                 self.git_config(self.primary, key, value)
                 pushed_to = run_vcs(own, "remote", "get-url", "--push", "origin").stdout.strip()
                 require(pushed_to == url, "%s did not move the push URL: %r" % (arm, pushed_to))
-                self.fire("split", own)
+                self.fire(arm, own)
                 self.git_config(self.primary, "--unset", key)
+                self.assertIsNone(self.archive_sha(other, "lane-" + arm), "a commit was pushed to the push URL")
                 self.assert_not_archived(own, "push URL")
-                self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
-        self.git_config(self.primary, "remote.origin.pushurl", fetch)  # allowed: the same URL, written out
-        self.fire("split", own)
-        self.assertEqual(self.archive_sha(self.primary, "lane-split"), self.head(own), self.reason_for(own))
+        own = self.add("sameurl")  # allowed: the same URL, written out
+        self.unpushed(own)
+        self.git_config(self.primary, "remote.origin.pushurl", fetch)
+        self.fire("sameurl", own)
+        self.assertEqual(self.archive_sha(self.primary, "lane-sameurl"), self.head(own), self.reason_for(own))
 
     def test_agent_stop_keeps_its_own_clean_pushed_worktree(self):
         # The hook keeps the own tree at agent end. Stop and WorktreeRemove name no worktree to end.
@@ -11213,13 +11215,20 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         tree = self.agent("u", "local")
         sha = self.head(tree)
         other, url = self.push_elsewhere(self.repo)
-        self.git_config(self.repo, "remote.origin.pushurl", url)
-        out = self.run_sweep(5)
-        self.assertKept(tree, out)
-        self.assertIn("push URL", self.lines_about(out, "agent-u"))
-        self.assertEqual(self.archive_refs(self.repo), [], "a commit was pushed to the fetch URL")
-        self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
-        self.git_config(self.repo, "--unset", "remote.origin.pushurl")
+        fetch = run_vcs(self.repo, "config", "remote.origin.url").stdout.strip()  # raw: pushInsteadOf reads it
+        arms = (("pushurl", ("remote.origin.pushurl", url)),
+                ("pushInsteadOf", ("url.%s.pushInsteadOf" % url, fetch)))
+        for arm, (key, value) in arms:
+            with self.subTest(arm=arm):
+                self.git_config(self.repo, key, value)
+                pushed_to = run_vcs(tree, "remote", "get-url", "--push", "origin").stdout.strip()
+                require(pushed_to == url, "%s did not move the push URL: %r" % (arm, pushed_to))
+                out = self.run_sweep(5)
+                self.git_config(self.repo, "--unset", key)
+                self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
+                self.assertKept(tree, out)
+                self.assertIn("push URL", self.lines_about(out, "agent-u"))
+                self.assertEqual(self.archive_refs(self.repo), [], "a commit was pushed to the fetch URL")
         out = self.run_sweep(5)  # control: one URL, and the same tree is archived
         self.assertArchived(tree, sha, out)
 
@@ -15162,8 +15171,8 @@ class DirtyTreeArchiveTests(_BareOriginReads, unittest.TestCase):
         self.git_config(repo, "remote.origin.pushurl", url)
         out = self.sweep([repo])
         self.expect_kept(keep, repo, "lane-purl", "split push URL")
-        self.assertIn("push URL", self.row(out, keep) or "")
         self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
+        self.assertIn("push URL", self.row(out, keep) or "")
         self.git_config(repo, "--unset", "remote.origin.pushurl")
         self.sweep([repo])  # control: one URL, and the same tree is archived
         self.expect_archived(keep, repo, "lane-purl", "control: one URL")
