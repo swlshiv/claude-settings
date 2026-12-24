@@ -153,15 +153,17 @@ def _lazy_named_unbuilt(check):
     return [] if calls else sorted(named)
 
 
-def _windows_skip_labels():
-    """The labels section 42840 records as skip rows on Windows: the section runs here with os.name read as "nt"."""
+def _windows_labels():
+    """(the labels section 42840 records as skip rows on Windows, those it still registers as log checks there): the
+    section runs here with os.name read as "nt"."""
     import types
     taken = []
     path = os.path.join(SECTION_DIR, "s42840-simulator.py")
-    scope = dict(globals(), os=types.SimpleNamespace(name="nt"), skip_case=lambda label, reason: taken.append(label))
+    scope = dict(globals(), os=types.SimpleNamespace(name="nt"), skip_case=lambda label, reason: taken.append(label),
+                 LOG_CHECKS=(), LOG_FAMILY={})
     with open(path, encoding="utf-8") as handle:
         exec(compile(handle.read(), path, "exec"), scope)
-    return set(taken)
+    return set(taken), {label for label, _check in scope["LOG_CHECKS"]}
 
 
 def named_fixtureless_case():
@@ -170,14 +172,18 @@ def named_fixtureless_case():
     unknown = [label for label in NAMED_FIXTURELESS if label not in logs and label not in skipped]
     if unknown:
         return False, "%d listed label(s) name no log check and no skip row, such as %r" % (len(unknown), unknown[0])
-    windows = _windows_skip_labels()
-    unskipped = [label for label in NAMED_FIXTURELESS if LOG_FAMILY.get(label) == "simulator" and label not in windows]
+    # Only what section 42840 registers on this system can need a skip row from it. A label of another section runs
+    # everywhere or gets its row there.
+    rows, run = _windows_labels()
+    posix = set(SECTION_LOGS["s42840-simulator.py"])
+    unskipped = [label for label in NAMED_FIXTURELESS if label in posix and label not in rows | run]
     if unskipped:
         return False, "%d listed simulator label(s) get no skip row on Windows, such as %r" % (len(unskipped), unskipped[0])
-    lazy = [label for label in NAMED_FIXTURELESS if label in logs and logs[label] not in FIXTURELESS_CHECKS]
+    ran = [label for label in NAMED_FIXTURELESS if label not in skipped]  # a skip row builds nothing, so it owes no more
+    lazy = [label for label in ran if logs[label] not in FIXTURELESS_CHECKS]
     if lazy:
         return False, "%d listed check(s) still build every fixture, such as %r" % (len(lazy), lazy[0])
-    unbuilt = [(label, _lazy_named_unbuilt(logs[label])) for label in NAMED_FIXTURELESS if label in logs]
+    unbuilt = [(label, _lazy_named_unbuilt(logs[label])) for label in ran]
     unbuilt = [(label, paths) for label, paths in unbuilt if paths]
     if unbuilt:
         return False, "%d listed check(s) name a lazy fixture path and never call materialize, such as %r, which names %s" % (
