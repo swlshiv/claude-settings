@@ -14846,12 +14846,9 @@ DTA_SECRET_NAMES_WIDE = (("netrc", ".netrc"), ("pypirc", ".pypirc"), ("git-crede
                          ("tfstate", "terraform.tfstate"))
 
 
-@unittest.skipIf(
-    os.name == "nt",
-    "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
-    "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
-)
-class DirtyTreeArchiveTests(_BareOriginReads, unittest.TestCase):
+class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
+    """The dirty-tree fixture and its asserts. It holds no case."""
+
     def setUp(self):
         self.base = tempfile.mkdtemp(prefix="dta-", dir=ROOT)  # short: Windows path length
         self.restore_log = os.path.join(self.base, "restore.log")
@@ -15053,6 +15050,41 @@ class DirtyTreeArchiveTests(_BareOriginReads, unittest.TestCase):
         self.assertFalse(os.path.isdir(twin), "the clean twin %s survived: the sweep never reached its repository"
                          % twin)
 
+
+class DirtyTreeArchiveAnyHostTests(_DirtyTreeFixture):
+    """The dirty-tree cases that need no answer from the fake gh, so Windows runs them too."""
+
+    def test_split_push_url_keeps_the_dirty_tree(self):
+        repo = self.repo("purl")
+        keep = self.tree(repo, "purl")
+        self.dirty(keep)
+        other, url = self.push_elsewhere(repo)
+        self.git_config(repo, "remote.origin.pushurl", url)
+        out = self.sweep([repo])
+        self.expect_kept(keep, repo, "lane-purl", "split push URL")
+        self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
+        self.assertIn("push URL", self.row(out, keep) or "")
+        self.git_config(repo, "--unset", "remote.origin.pushurl")
+        self.sweep([repo])  # control: one URL, and the same tree is archived
+        self.expect_archived(keep, repo, "lane-purl", "control: one URL")
+
+    def test_remote_ref_of_a_read_stopped_on_a_hang_is_unknown(self):
+        repo = self.repo("hang")
+        ref, sha = "refs/heads/main", self.head(repo)
+        self.assertEqual(sweep._remote_ref(repo, ref), sha, "control: an answered read gives the sha")
+        stopped = (0, "%s\t%s\n" % (sha, ref), sweep._nowindow.HANG_WORDS)  # exit 0: only the stop says it
+        with mock.patch.object(sweep._nowindow, "run_until_hang", return_value=stopped) as read:
+            got = sweep._remote_ref(repo, ref)
+        self.assertTrue(read.called, "scope: the read did not go through run_until_hang")
+        self.assertIsNone(got, "a read stopped on a hang was taken as an answer")
+
+
+@unittest.skipIf(
+    os.name == "nt",
+    "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
+    "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
+)
+class DirtyTreeArchiveTests(_DirtyTreeFixture):
     # ---- the cases
 
     def test_1_dirty_private_tree_is_archived_then_removed(self):
@@ -15162,30 +15194,6 @@ class DirtyTreeArchiveTests(_BareOriginReads, unittest.TestCase):
                         "the row for the kept tree does not say the push failed: %r" % line)
         self.expect_kept(keep, repo, "lane-c5", "refused push")
         self.expect_archived(control, repo, "lane-c5-ctl", "control: push to its own name lands")
-
-    def test_split_push_url_keeps_the_dirty_tree(self):
-        repo = self.repo("purl")
-        keep = self.tree(repo, "purl")
-        self.dirty(keep)
-        other, url = self.push_elsewhere(repo)
-        self.git_config(repo, "remote.origin.pushurl", url)
-        out = self.sweep([repo])
-        self.expect_kept(keep, repo, "lane-purl", "split push URL")
-        self.assertEqual(self.archive_refs(other), [], "a commit was pushed to the push URL")
-        self.assertIn("push URL", self.row(out, keep) or "")
-        self.git_config(repo, "--unset", "remote.origin.pushurl")
-        self.sweep([repo])  # control: one URL, and the same tree is archived
-        self.expect_archived(keep, repo, "lane-purl", "control: one URL")
-
-    def test_remote_ref_of_a_read_stopped_on_a_hang_is_unknown(self):
-        repo = self.repo("hang")
-        ref, sha = "refs/heads/main", self.head(repo)
-        self.assertEqual(sweep._remote_ref(repo, ref), sha, "control: an answered read gives the sha")
-        stopped = (0, "%s\t%s\n" % (sha, ref), sweep._nowindow.HANG_WORDS)  # exit 0: only the stop says it
-        with mock.patch.object(sweep._nowindow, "run_until_hang", return_value=stopped) as read:
-            got = sweep._remote_ref(repo, ref)
-        self.assertTrue(read.called, "scope: the read did not go through run_until_hang")
-        self.assertIsNone(got, "a read stopped on a hang was taken as an answer")
 
     def test_6_failed_remote_read_back_keeps_the_tree(self):
         repo = self.repo("c6")
