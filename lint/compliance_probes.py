@@ -148,11 +148,11 @@ hookpaths: a hook command of the child's tracked .claude/settings.json whose pro
   a shell option that takes a value (`bash -o pipefail x.sh`), `perl`, `$PWD/x`, a `cd` in a subshell (it counts for
   the rest of the command), `.claude/settings.local.json` and PowerShell quoting.
 ci: a child's CI against skill ci-hygiene, from tracked files: each workflow under .github/workflows that holds an
-  all-jobs-passed job, and only the jobs that job needs (their own needs are followed). Readers and the `if:`
+  all-jobs-passed job, and only the jobs that job needs (their own needs are followed), for the first three items. Readers and the `if:`
   evaluator come from lint/all_jobs_passed_rules.py. An output of a step whose `if:` is false for the event, or of
   a job that does not run, is empty. The outputs of a step that uses QUEUE_SCOPE_USES come from running this
   checkout's actions/queue-scope/queue-scope.sh, on a draft with and without a merge queue. Every other output, one
-  of a child's own script too, is guessed, and an `if:` whose answer changes with those values is unread. Three items. pull-request: `on: pull_request` types hold opened, synchronize, reopened and
+  of a child's own script too, is guessed, and an `if:` whose answer changes with those values is unread. Four items. pull-request: `on: pull_request` types hold opened, synchronize, reopened and
   ready_for_review; with no pull_request trigger, a child that declares `visibility` private in
   .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
@@ -174,8 +174,13 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
   env or a script is unknown, and so is a script's bare `$GITHUB_BASE_REF`, unless ci_guarded passes the step's own
   script (a step's own `env:` variable or GITHUB_BASE_REF only). Exit
+  hang-stop (decision hang-stop), over every tracked workflow: a gap for a `timeout-minutes` on a job or a step (file
+  and line), for a `run:` step whose effective shell is not a hang-shell line or whose line runs another path than
+  CI_CHILD_WRAPPER, and for a job with a `run:` step and no CI_DOWNLOADS `uses:` in it. claude-settings runs
+  CI_OWN_WRAPPER and needs no such `uses:`. Unknown: a shell that is an expression or a block scalar, and a workflow
+  or job that is not read. Exit
   1 on any gap, else 2 on any unknown. No tracked workflow is n/a. No rollup job is unknown. Not read: a base an action
-  reads itself, rulesets and branch protection.
+  reads itself, rulesets, branch protection, and the steps of a child's composite actions (their shell and caps).
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
   of that check, on the child and grades its report. It runs the child's own `select` command. Out: a
   `missing-test`, `no-rule` or `pick-miss` line. Partial: a `shared` line, or no judged change that skips a test.
@@ -204,6 +209,7 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   `strict: unknown - ...` (exit 2) or `strict: pass - ...` (exit 0), with the child and parent commits.
   It writes no file and no bytecode past its top imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
 """
+import ast
 import bisect
 import contextlib
 import difflib
@@ -2374,7 +2380,7 @@ def ci_light_step(step, child_scripts=True):
 
 
 def ci_runner_off_mac(block):
-    """True when the job's `runs-on:` shows that it is not macOS: a one-line literal, a scalar or a flow list, with no
+    """True when the job's `runs-on:` names no `macos`: a one-line literal, a scalar or a flow list, with no
     expression and no `macos`. A block list, a map, a block scalar, an alias or a value over several lines shows nothing."""
     from all_jobs_passed_rules import job_key
     value = job_key(block, "runs-on") or ""
@@ -2869,24 +2875,146 @@ def ci_items(root, files, rel, flow):
     return ["  %s: %s - %s (%s)" % (name, grade, why, rel) for name, grade, why in items], {item[1] for item in items}
 
 
+# The path expression a `shell:` hang-shell line must run (decision hang-stop). A child has no bin/hang-shell: GitHub downloads the repo
+# of every `uses:` of a job before its first step, so the file is read from that download. claude-settings reads its own checkout.
+CI_CHILD_WRAPPER = "os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'"
+CI_OWN_WRAPPER = "os.environ['GITHUB_WORKSPACE']+'/bin/hang-shell'"
+CI_DOWNLOADS = re.compile(r"swlshiv/claude-settings(/[^@\s]+)?@stable")  # a `uses:` that downloads claude-settings at stable
+CI_TIME_CAP = re.compile(r"""(?:    |      - |        )["']?timeout-minutes["']?[ \t]*:""")  # a job's or a step's own key
+
+
+def ci_default_shell(lines, indent):
+    """The `defaults.run.shell` value under the `defaults:` key at `indent`, or None. ValueError on a flow or inline form."""
+    from workflow_steps import drop_comment
+    for key in ("defaults", "run", "shell"):
+        at = next((n for n, line in enumerate(lines) if re.match(r"%s%s:" % (indent, key), line)), None)
+        if at is None:
+            return None
+        value = drop_comment(lines[at].split(":", 1)[1].strip())
+        if key == "shell":
+            return value
+        if value:
+            raise ValueError("`%s:` is not a block" % key)
+        depth = len(lines[at]) - len(lines[at].lstrip())
+        lines = list(itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > depth, lines[at + 1:]))
+        indent = " +"
+
+
+def ci_job_steps(block):
+    """The raw steps of a job block. ValueError when a `run:` step could be there that this does not read."""
+    from all_jobs_passed_rules import job_key
+    from workflow_steps import drop_comment, step_value
+    found = re.search(r"^    steps:[ \t]*(.*)$", block, re.M)
+    if not found:
+        if job_key(block, "uses") is None:
+            raise ValueError("it has no `steps:` and no `uses:`")
+        return []
+    if drop_comment(found.group(1).strip()) not in ("", "[]"):
+        raise ValueError("`steps:` is not a block list")
+    lines = list(itertools.takewhile(lambda line: line.startswith(("     ", "    -")) or not line.strip(),
+                                     block[found.end():].split("\n")[1:]))
+    text = "\n".join(lines).strip("\n")
+    if not text:
+        return []
+    if not text.startswith("      - ") or any(line.startswith("    -") or line.rstrip() == "      -" for line in lines):
+        raise ValueError("a step is at another indent")
+    steps = re.split(r"^(?=      - )", text, flags=re.M)[1:]
+    if any(all(step_value(step, key) is None for key in ("run", "uses", "wait-all")) for step in steps):
+        raise ValueError("a step has no `run:`, `uses:` or `wait-all:` that is read")
+    return steps
+
+
+def ci_shell_fault(value, wrapper):
+    """(grade, why) for the effective `shell:` value of a `run:` step, or None when it runs `wrapper`."""
+    from all_jobs_passed_rules import yaml_scalar
+    from workflow_steps import hang_shell_line, wrapper_path
+    shell = yaml_scalar(value or "")
+    if "${{" in shell:
+        return "unknown", "the shell of a `run:` step is an expression"
+    if re.fullmatch(r"[|>][0-9+-]*", shell):
+        return "unknown", "the shell of a `run:` step is a block scalar"
+    line = hang_shell_line(shell)
+    if not line:
+        return "gap", "a `run:` step's shell is no hang-shell line"
+    if wrapper_path(line.group(1)) != ast.unparse(ast.parse(wrapper, mode="eval").body):
+        return "gap", "a `run:` step's hang-shell line names another path than %s" % wrapper
+    return None
+
+
+def ci_hang_stop(rel, text, parent):
+    """[(grade, why, where)] of one workflow for the `hang-stop` item, empty when it is in shape. `parent`: it is claude-settings."""
+    from all_jobs_passed_rules import yaml_scalar
+    from workflow_steps import job_block, step_value, without_comments, workflow_parts
+    wrapper = CI_OWN_WRAPPER if parent else CI_CHILD_WRAPPER
+    try:
+        cleaned = without_comments(text.lstrip("\ufeff"))
+        parts = re.split(r"^jobs:[ \t]*$\n?", cleaned, maxsplit=1, flags=re.M)
+        if len(parts) == 2:  # a top-level key after `jobs:` moves above it, so only jobs follow `jobs:`
+            end = re.search(r"^\S", parts[1], re.M)
+            if end:
+                cleaned = "%s%s\njobs:\n%s" % (parts[0], parts[1][end.start():], parts[1][:end.start()])
+        top, jobs = workflow_parts(cleaned)
+        workflow_shell = ci_default_shell(top.split("\n"), "")
+    except ValueError as err:
+        return [("unknown", "cannot be read: %s" % err, rel)]
+    found = []
+    inside, job = False, None
+    for number, line in enumerate(text.split("\n"), 1):  # the raw text, so the line number is the file's
+        if re.match(r"[^\s#]", line):
+            inside = line.startswith("jobs:")
+        elif inside:
+            name = re.match(r"  ([\w-]+):", line)
+            job = name.group(1) if name else job
+            if CI_TIME_CAP.match(line):
+                found.append(("gap", "job %s: `timeout-minutes` caps its time" % job, "%s:%d" % (rel, number)))
+    for name, _, _ in jobs:
+        faults = []
+        try:
+            block = job_block(cleaned, name) or ""
+            steps = ci_job_steps(block)
+            runs = [step for step in steps if step_value(step, "run") is not None]
+            for step in runs:
+                shell = step_value(step, "shell")
+                if shell is None:
+                    shell = ci_default_shell(block.split("\n"), "    ")
+                faults.append(ci_shell_fault(workflow_shell if shell is None else shell, wrapper))
+        except ValueError as err:
+            faults.append(("unknown", "cannot be read: %s" % err))
+        else:
+            uses = (yaml_scalar(step_value(step, "uses") or "") for step in steps)
+            if runs and not parent and not any(CI_DOWNLOADS.fullmatch(value) for value in uses):
+                faults.append(("gap", "no swlshiv/claude-settings action at @stable, so GitHub does not download hang-shell"))
+        found += [(grade, "job %s: %s" % (name, why), rel) for grade, why in dict.fromkeys(filter(None, faults))]
+    return found
+
+
 def probe_ci(root):
     from all_jobs_passed_rules import ALL_JOBS_PASSED_JOB as rollup
     files = set(tracked(root))
     workflows = sorted(rel for rel in files if WORKFLOW.match(rel))
     if not workflows:
         return finish("ci", [], "n/a - no tracked workflow", 0)
-    lines, grades = [], set()
+    lines, grades, hang, rolled = [], set(), [], False
+    parent = is_settings(root, live_anchors())
     for rel in workflows:
         text = read(root, rel)
         if text is None:
-            raise CannotRun("%s cannot be read as UTF-8" % rel)
+            hang.append(("unknown", "cannot be read as UTF-8", rel))
+            continue
+        hang += ci_hang_stop(rel, text, parent)
         flow = CiWorkflow("\n".join(uncommented(text)))
         if flow.block(rollup) is not None:
             found, seen = ci_items(root, files, rel, flow)
+            rolled = True
             lines += found
             grades |= seen
-    if not lines:
-        raise CannotRun("no tracked workflow has an %s job" % rollup)
+    if not rolled:
+        lines.append("  rollup: unknown - no tracked workflow has an %s job" % rollup)
+        grades.add("unknown")
+    lines += ["  hang-stop: %s - %s (%s)" % item for item in hang]
+    grades |= {grade for grade, _, _ in hang}
+    if not hang:
+        lines.append("  hang-stop: pass - each `run:` step runs under hang-shell and no job or step caps its time")
     if "gap" in grades:
         return finish("ci", lines, "out", 1)
     if "unknown" in grades:

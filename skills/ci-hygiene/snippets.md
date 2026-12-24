@@ -136,6 +136,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
+## Hang stop in a child repo
+
+A child has no `bin/hang-shell`. It runs the copy that GitHub downloads for a claude-settings `uses:` at `@stable`
+(decision `hang-stop`). Put this at the top level of each workflow:
+
+```yaml
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+```
+
+- A Windows job's line starts `python`, not `python3`.
+- A step or job that names its own shell uses the same line, with `bash`, `pwsh` or `powershell` before `{0}`.
+- No job or step sets `timeout-minutes`.
+- GitHub downloads the repo of every `uses:` of a job before its first step. A job with a `run:` step and no
+  claude-settings `uses:` at `@stable` adds this step:
+
+```yaml
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
+```
+
+The `ci` probe's `hang-stop` item reads all of this. It does not read composite actions.
+
 ## 5a. Skip every job on a draft
 
 ```yaml
@@ -167,6 +192,8 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
 ```
+
+Each `run:` step in these child templates runs under the line of "Hang stop in a child repo", above.
 
 A skipped `needs` job skips the job that needs it, so `if:` on `shards` stays: a draft skips both.
 The rollup needs `always()`. Without it, GitHub skips the rollup when a needed job fails, and a
