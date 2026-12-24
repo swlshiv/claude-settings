@@ -228,8 +228,8 @@ class WrapUp(unittest.TestCase):
                 run, text, changed = wrap_up(done, "%s - %s" % (code, x))
                 self.assertIn("mcp__ccd_session_mgmt__set_session_title", text, run["out"] + run["err"])
                 self.assertIn(x, text)
-                self.assertEqual(set_codes(text), [], "the title to set still carries a code")
-        check = [("already blocked", stuck, "!! - " + x), ("already asking", ask, "?? - " + x),
+                self.assertEqual(set_codes(text), ["rev"], "the code underneath, under other words, did not come back")
+        check =[("already blocked", stuck, "!! - " + x), ("already asking", ask, "?? - " + x),
                  ("no code", done, x), ("review", done, "rev - " + x), ("fin", done, "fin - " + x)]
         for name, tool_input, title in check:
             with self.subTest("the code is right, so the whole title is checked", name=name):
