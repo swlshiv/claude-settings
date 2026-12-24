@@ -23,7 +23,7 @@ Not read (each is a known gap, not a ruling):
 - A known false alarm: a PowerShell `Where-Object { $_.CommandLine -like ... }` that selects only ids is refused. The safe form is a quoted `-Filter "CommandLine like ..."`.
 - PowerShell that selects all properties (`Select *`, `Format-List *`), a `-Query` that selects `CommandLine`, `wmic process list full`, and a `CommandLine` read through a variable set on an earlier line.
 
-Reason: on 2026-11-09 19:59 CST a session printed a Tailscale auth key with `ps` and `pgrep -a`. An argument can hold a secret, and a leaked secret cannot be undone. On 2026-12-23 an agent's process listing put another session's command line, with its token, into its transcript. The rule refused the plain listing and allowed the same one behind a runner.
+Reason: on 2026-11-09 19:59 CST a session printed a Tailscale auth key with `ps` and `pgrep -a`. An argument can hold a secret, and a leaked secret cannot be undone. On 2026-12-23 an agent's process listing put another session's command line, with its token, into its transcript. The route was `compile-queue run -- pgrep -fl`. The guard reads a runner's command, so it refuses that route too. The guard tests hold the case (`tests/guard/s12965-hook-bypass.py`).
 
 Kind: process
 Home: hooks/guard_argv.py
