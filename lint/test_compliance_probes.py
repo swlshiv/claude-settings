@@ -1713,8 +1713,20 @@ class ReportOnly(unittest.TestCase):
         self.assertEqual(found[0].split("::", 2)[2], "50%25 %250A one%0Dtwo%0Athree")
 
 
-class ChildCi(unittest.TestCase):
-    """`ci <child>` judges the workflow that holds all-jobs-passed, and only the jobs that job needs, from tracked files."""
+def hang_line(path="/_actions/swlshiv/claude-settings/stable/bin/hang-shell", var="RUNNER_WORKSPACE", shell=""):
+    """A short `shell:` value that runs bin/hang-shell, at the child's fixed path unless a case changes it."""
+    base = "os.path.dirname(os.environ['%s'])" if var == "RUNNER_WORKSPACE" else "os.environ['%s']"
+    from test_workflow_steps import line  # the one home of the line's shape
+    return line("import os,runpy; p=%s+'%s'; runpy.run_path(p,run_name='__main__')" % (base % var, path), shell or None)
+
+
+HANG_DEFAULTS = "defaults:\n  run:\n    shell: %s\n" % hang_line()
+# A job step that makes GitHub download claude-settings, so the hang-shell path is there. A light action on every run.
+HANG_DOWNLOAD = "      - uses: swlshiv/claude-settings/actions/push-skip@stable\n"
+
+
+class ChildCiSteps:
+    """The child workflow fixture of the `ci` group, and the run of the group."""
 
     WORKFLOW = ".github/workflows/checks.yml"
     ON = "on:\n  pull_request:\n  push:\n"
@@ -1750,10 +1762,16 @@ class ChildCi(unittest.TestCase):
         text = self.swap(CHILD_GOOD, CHILD_IF, self.ROLLUP)
         text = self.swap(text, self.ON, self.ON_GOOD + "concurrency:\n" + self.GROUP + "  cancel-in-progress: true\n")
         text = self.swap(text, "  lint:\n", "  lint:\n" + self.GUARD)
-        return self.swap(text, "    if: ${{ github.event_name == 'pull_request' }}\n", self.GUARD)
+        text = self.swap(text, "    if: ${{ github.event_name == 'pull_request' }}\n", self.GUARD)
+        # Compliant with the hang stop: the default shell, and a download step in each job with a `run:` step.
+        text = self.swap(text, "jobs:\n", HANG_DEFAULTS + "jobs:\n")
+        for first in ('      - name: "Lint ', "      - name: Mac's step", "      - run: echo publish"):
+            text = self.swap(text, first, HANG_DOWNLOAD + first)
+        return text
 
     def job(self, text, name, body, needed=True, run=HEAVY, step_id=None, more="", runner="ubuntu-latest"):
         first = "" if run is None else "      - %srun: %s\n" % ("id: %s\n        " % step_id if step_id else "", run)
+        more += "" if run is None else HANG_DOWNLOAD
         text = self.swap(text, "  all-jobs-passed:\n",
                          "  %s:\n    runs-on: %s\n%s    steps:\n%s%s  all-jobs-passed:\n" % (name, runner, body, first, more))
         return self.swap(text, "      - lint\n", "      - lint\n      - %s\n" % name) if needed else text
@@ -1801,6 +1819,10 @@ class ChildCi(unittest.TestCase):
         self.assertEqual(code, want_code, out)
         return lines
 
+
+class ChildCi(ChildCiSteps, unittest.TestCase):
+    """`ci <child>` judges the workflow that holds all-jobs-passed, and only the jobs that job needs, from tracked files."""
+
     def test_a_ready_child_is_in_shape(self):
         for case, path in (("checks.yml", self.WORKFLOW), ("another file name", ".github/workflows/ci.yml")):
             with self.subTest(case=case):
@@ -1834,8 +1856,8 @@ class ChildCi(unittest.TestCase):
 
     def test_a_trigger_of_another_or_an_untracked_workflow_does_not_count(self):
         text = self.swap(self.green(), self.ON_GOOD, "on:\n  workflow_dispatch:\n  merge_group:\n")
-        repo = self.repo(text).write(".github/workflows/other.yml",
-                                     self.ON_GOOD + "jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo x\n")
+        repo = self.repo(text).write(".github/workflows/other.yml", self.ON_GOOD + HANG_DEFAULTS
+                                     + "jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n" + HANG_DOWNLOAD + "      - run: echo x\n")
         self.judge(repo, 1, "out", pull_request="gap")
         untracked = Repo(self).write("src/a.py")
         os.makedirs(os.path.join(untracked.root, ".github", "workflows"))
@@ -2294,6 +2316,187 @@ class ChildCi(unittest.TestCase):
             rows = [line for line in handle.read().splitlines()
                     if line.startswith("|") and "compliance_probes.py ci " in line]
         self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py ci`")
+
+
+class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
+    """The `hang-stop` item of `ci <child>` (decision hang-stop): every tracked workflow, each job with a `run:` step under
+    bin/hang-shell at the fixed path, and no time cap. Most cases add a second workflow, extra.yml, to the green child."""
+
+    EXTRA = ".github/workflows/extra.yml"
+    RUN = "      - run: echo x\n"
+    CODES = {"pass": (0, "in shape"), "gap": (1, "out"), "unknown": (2, "unknown")}
+
+    @staticmethod
+    def wf(*jobs, top=HANG_DEFAULTS):
+        return "on:\n  workflow_dispatch:\n" + top + "jobs:\n" + "".join(jobs)
+
+    @classmethod
+    def one(cls, steps=HANG_DOWNLOAD + RUN, more="", name="probed"):
+        """A job with `steps`; `more` is further job keys."""
+        return "  %s:\n    runs-on: ubuntu-latest\n%s    steps:\n%s" % (name, more, steps)
+
+    def extra(self, text):
+        return self.repo(self.green()).write(self.EXTRA, text)
+
+    def hang(self, repo, want, *named):
+        """The `hang-stop` lines hold the grade `want`, one `want` line holds every name in `named`, and the group agrees."""
+        code, out = repo.run("ci")
+        lines = [line for line in out.splitlines() if line.startswith("  hang-stop: ")]
+        self.assertTrue(lines, "no `hang-stop` item line: %r" % out)
+        graded = [line for line in lines if line.startswith("  hang-stop: %s" % want)]
+        self.assertTrue(graded, "no `hang-stop: %s` line: %r" % (want, out))
+        if want != "gap":
+            self.assertEqual(graded, lines, "another `hang-stop` grade beside %s" % want)
+        self.assertTrue(any(all(name in line for name in named) for line in graded),
+                        "no `%s` line names all of %r: %r" % (want, named, out))
+        self.assertEqual((code, head(out)), (self.CODES[want][0], "ci: " + self.CODES[want][1]), out)
+        return graded
+
+    def test_a_hang_stopped_child_passes(self):
+        step = "      - shell: %s\n        run: echo x\n"
+        job_default = "    defaults:\n      run:\n        shell: %s\n" % hang_line()
+        # The form a real child writes: the folder above RUNNER_WORKSPACE in its own name, then the file only if it is there.
+        real = (hang_line().replace("p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+",
+                                    "w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+")
+                .replace("runpy.run_path(", "os.path.exists(p) and runpy.run_path("))
+        for case, text in (
+                ("a real child's line", self.wf(self.one(), top="defaults:\n  run:\n    shell: %s\n" % real)),
+                ("the workflow default", self.wf(self.one())),
+                ("the job default alone", self.wf(self.one(more=job_default), top="")),
+                ("a job default with no shell keeps the workflow's",
+                 self.wf(self.one(more="    defaults:\n      run:\n        working-directory: a\n"))),
+                ("a step shell that wraps bash", self.wf(self.one(HANG_DOWNLOAD + step % hang_line(shell="bash")), top="")),
+                ("a step shell that wraps pwsh", self.wf(self.one(HANG_DOWNLOAD + step % hang_line(shell="pwsh")))),
+                ("an expression default that the step overrides",
+                 self.wf(self.one(HANG_DOWNLOAD + step % hang_line(shell="bash")),
+                         top="defaults:\n  run:\n    shell: ${{ vars.SHELL }}\n"))):
+            with self.subTest(case=case):
+                self.hang(self.extra(text), "pass")
+
+    def test_a_time_cap_is_a_gap_at_its_line(self):
+        uses = "      - uses: actions/checkout@v4\n"
+        cont = "      - run: |\n          echo a \\\n            b \\\n            c\n"
+        for case, text in (
+                ("on a job", self.wf(self.one(uses, more="    timeout-minutes: 5\n"), top="")),
+                ("on a step", self.wf(self.one(uses + "        timeout-minutes: 5\n"), top="")),
+                ("as a step's first key", self.wf(self.one("      - timeout-minutes: 5\n        uses: a/b@v1\n"), top="")),
+                ("after continued lines", self.wf(self.one(HANG_DOWNLOAD + cont + "        timeout-minutes: 5\n"))),
+                ("after a lone quote in a name",
+                 self.wf(self.one("      - name: Don't stop\n        uses: a/b@v1\n        timeout-minutes: 5\n"), top="")),
+                ("after a hash inside a string",
+                 self.wf(self.one('      - name: "a # b"\n        uses: a/b@v1\n        timeout-minutes: 5\n'), top=""))):
+            with self.subTest(case=case):
+                number = next(n for n, line in enumerate(text.split("\n"), 1) if "timeout-minutes" in line)
+                self.hang(self.extra(text), "gap", "probed", "extra.yml:%d" % number)
+
+    def test_time_cap_words_that_cap_nothing_pass(self):
+        for case, step in (
+                ("a comment", "      # timeout-minutes: 5\n"),
+                ("a run block body", "      - run: |\n          timeout-minutes: 5\n          echo '/* # //'\n"),
+                ("a quoted name", '      - name: "timeout-minutes: 5"\n        run: echo x\n'),
+                ("an action input", "      - uses: a/b@v1\n        with:\n          timeout-minutes: 5\n")):
+            with self.subTest(case=case):
+                self.hang(self.extra(self.wf(self.one(HANG_DOWNLOAD + step + self.RUN))), "pass")
+
+    def test_a_run_step_outside_hang_shell_is_a_gap(self):
+        mention = 'python3 -I -c "print(\'/_actions/swlshiv/claude-settings/stable/bin/hang-shell\')" {0}'
+        step = HANG_DOWNLOAD + "      - shell: %s\n        run: echo x\n"
+        for case, text in (
+                ("no shell anywhere", self.wf(self.one(), top="")),
+                ("a job default over the workflow's",
+                 self.wf(self.one(more="    defaults:\n      run:\n        shell: bash\n"))),
+                ("a step shell over the default", self.wf(self.one(step % "bash"))),
+                ("a later step shell over the default", self.wf(self.one(HANG_DOWNLOAD + self.RUN + "      - shell: bash\n        run: echo x\n"))),
+                ("a step shell line at the child's own path", self.wf(self.one(
+                    step % hang_line("/bin/hang-shell", var="GITHUB_WORKSPACE", shell="bash")))),
+                ("a step shell line that wraps nothing", self.wf(self.one(step % "bash -e {0}"))),
+                ("a default that only names the wrapper", self.wf(self.one(), top="defaults:\n  run:\n    shell: %s\n" % mention)),
+                ("the default only in a comment",
+                 self.wf(self.one(), top="".join("# %s\n" % line for line in HANG_DEFAULTS.splitlines()))),
+                ("the default only in a run block",
+                 self.wf(self.one(HANG_DOWNLOAD + "      - run: |\n          shell: %s\n" % hang_line()), top=""))):
+            with self.subTest(case=case):
+                self.hang(self.extra(text), "gap", "probed", "extra.yml")
+
+    def test_a_hang_shell_line_at_another_path_is_a_gap(self):
+        fixed = "/_actions/swlshiv/claude-settings/stable/bin/hang-shell"
+        for case, line in (
+                ("a glob", hang_line(fixed.replace("stable", "*"))),
+                ("another ref", hang_line(fixed.replace("stable", "main"))),
+                ("another repo", hang_line(fixed.replace("swlshiv", "someone"))),
+                ("the child's own checkout", hang_line("/bin/hang-shell", var="GITHUB_WORKSPACE")),
+                ("the fixed tail under the child's checkout", hang_line(var="GITHUB_WORKSPACE")),
+                ("the fixed path only in an unused string",
+                 hang_line("/bin/hang-shell", var="GITHUB_WORKSPACE").replace("; p=", "; q='%s'; p=" % fixed))):
+            with self.subTest(case=case):
+                self.hang(self.extra(self.wf(self.one(), top="defaults:\n  run:\n    shell: %s\n" % line)),
+                          "gap", "probed", "extra.yml")
+
+    def test_claude_settings_reads_the_wrapper_from_its_own_checkout(self):
+        from test_workflow_steps import WORKFLOW_SHELL_LINE  # a copy of this repo's own line, which names bash
+        line = "defaults:\n  run:\n    shell: %s\n" % WORKFLOW_SHELL_LINE.replace(" bash {0}", " {0}")
+        # Both workflows hold the parent's line, and the extra job holds no `uses:`: its own checkout has the wrapper.
+        repo = settings_copy(self).write(self.WORKFLOW, self.swap(self.green(), HANG_DEFAULTS, line))
+        repo.write(self.EXTRA, self.wf(self.one(self.RUN), top=line))
+        self.hang(repo, "pass")
+
+    def test_a_run_job_with_no_claude_settings_action_is_a_gap(self):
+        ref = "swlshiv/claude-settings/actions/push-skip@stable"
+        for case, steps in (
+                ("none", ""),
+                ("commented", "      # - uses: %s\n" % ref),
+                ("another ref", "      - uses: %s\n" % ref.replace("@stable", "@main")),
+                ("another repo", "      - uses: %s\n" % ref.replace("swlshiv", "someone")),
+                ("only in a run block", "      - run: |\n          uses: %s\n" % ref),
+                ("only in a string", '      - run: echo "uses: %s"\n' % ref)):
+            with self.subTest(case=case):
+                self.hang(self.extra(self.wf(self.one(steps + self.RUN))), "gap", "probed", "extra.yml")
+        with self.subTest(case="only in another job"):
+            graded = self.hang(self.extra(self.wf(self.one(name="other"), self.one(self.RUN))), "gap", "probed", "extra.yml")
+            self.assertFalse([line for line in graded if "other" in line], graded)
+
+    def test_any_claude_settings_step_at_stable_downloads_the_wrapper(self):
+        ref = "swlshiv/claude-settings/actions/push-skip@stable"
+        for case, step in (
+                ("an `if: false` step", "      - if: false\n        uses: %s\n" % ref),
+                ("a quoted ref with a comment", '      - uses: "%s"  # download\n' % ref),
+                ("an action outside actions/", "      - uses: swlshiv/claude-settings/tools/x@stable\n")):
+            with self.subTest(case=case):
+                self.hang(self.extra(self.wf(self.one(step + self.RUN))), "pass")
+
+    def test_a_workflow_or_job_with_no_run_step_needs_no_hang_shell(self):
+        call = "  called:\n    uses: example/x/.github/workflows/y.yml@v1\n"
+        uses = self.one("      - uses: actions/checkout@v4\n        with:\n          path: 'run: x'\n")
+        for case, text in (("only `uses:` steps", self.wf(uses, top="")),
+                           ("a reusable-workflow call", self.wf(call, top=""))):
+            with self.subTest(case=case):
+                self.hang(self.extra(text), "pass")
+
+    def test_a_shell_that_is_an_expression_is_unknown(self):
+        expr = "${{ matrix.shell }}"
+        for case, text in (
+                ("on a step", self.wf(self.one(HANG_DOWNLOAD + "      - shell: %s\n        run: echo x\n" % expr))),
+                ("a job default", self.wf(self.one(more="    defaults:\n      run:\n        shell: %s\n" % expr))),
+                ("the workflow default", self.wf(self.one(), top="defaults:\n  run:\n    shell: %s\n" % expr))):
+            with self.subTest(case=case):
+                self.hang(self.extra(text), "unknown", "probed", "extra.yml")
+
+    def test_a_workflow_the_reader_cannot_read_is_unknown(self):
+        with self.subTest(case="flow-style jobs"):
+            flow = self.wf("  probed: {runs-on: ubuntu-latest, steps: [{run: echo x}]}\n", top="")
+            self.hang(self.extra(flow), "unknown", "extra.yml")
+        with self.subTest(case="steps at another indent"):
+            code, out = self.extra(self.wf(self.one("    - run: echo x\n"), top="")).run("ci")
+            lines = [line for line in out.splitlines() if line.startswith("  hang-stop: ")]
+            self.assertTrue(lines, "no `hang-stop` item line: %r" % out)
+            self.assertTrue(any("extra.yml" in line and not line.startswith("  hang-stop: pass") for line in lines),
+                            "a `run:` step the reader missed reads as no `run:` step: %r" % out)
+            self.assertIn(code, (1, 2), out)
+        with self.subTest(case="not UTF-8"):
+            repo = self.extra(self.wf(self.one()))
+            with open(os.path.join(repo.root, *self.EXTRA.split("/")), "wb") as handle:
+                handle.write(b"# \xff\n")
+            self.hang(repo, "unknown", "extra.yml")
 
 
 class Playwright(unittest.TestCase):
