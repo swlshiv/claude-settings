@@ -214,7 +214,7 @@ def pr_owner_refusal(root, n, info):
         try:
             name, record, mine = pr_lease(root, m)
         except lease.Unknown as e:
-            unread.append(f"#{m}: the lease lease/pr-{m} could not be read, so whether another session holds it is unknown. Run it again (decision lease). "
+            unread.append(f"#{m}: the lease lease/pr-{m} could not be read, so whether another session holds it is unknown. Run it again. "
                           f"If it stays unread, {lift} {' '.join(str(e).split())}")
             continue
         if _m._lease_reads is not None:
@@ -228,7 +228,7 @@ def pr_owner_refusal(root, n, info):
         held.append(f"#{m}: another session holds lease/{name}. {reach} to merge it or to give the lease back. If that session is gone, {lift}")
     said = " ".join(held + unread + ["Nothing was claimed or pushed."])
     if unread:
-        raise _m.UnknownStop("UNKNOWN: " + said)
+        raise _m.UnknownStop(f"UNKNOWN: {said} (decision lease, a pull request has one holder)")
     return said if held else None
 
 def give_back_pr_lease(root, n, info):
