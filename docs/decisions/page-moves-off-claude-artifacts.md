@@ -96,8 +96,6 @@ Due before cutover:
 - A flood of `/form`, 404 or 401 requests can use up the Cloudflare account's 100,000 free requests a day, and `/send` and `/state` then stop. No limit on it is built.
 - The page writer must take page mail only after a 10-second wait, and in send order. Skill waiting-page (`SKILL.md`) does not state either for page mail yet. An undo taken before its answer writes nothing, and the answer then lands. Capture enforces neither: `store_write.py` `capture` takes the one mail it is given.
 - `bin/mail` `take` pushes an answer into the store before it moves the mail, so a page `POST /undo` between the two gets 200 and the answer comes back later. Cite: `bin/mail` `take` (calls `capture` before the move to `done/`); `deleteOpenMail` in `skills/waiting-page/host/core.mjs`.
-- With the hosted page's writes (PR 5502), while another device's `undo` mail is open, a Withdraw names the wrong stored answer and does nothing. Cite: `withdraw` (its `name`) and `laid` in `hostDb`, `skills/waiting-page/page.html`, which lay no other device's open `undo` mail over the view.
-- A withdrawn answer can still read as sent. The writer takes device A's answer, then device B withdraws it, and the writer takes that too, all before A reads a view that holds the answer. `/mail` reads A's send as `taken`, so A keeps it until the view holds an answer or `lastAnswer` at least as new, or drops the item. Cite: `settled` and `askGone` in `skills/waiting-page/page.html`.
 - The served page's policy runs no script in a design preview: the `srcdoc` frames (`fitFrame` in `skills/waiting-page/page.html`) and the "Open full size" `blob:` window both inherit it.
 
 ### The hosted page's reads

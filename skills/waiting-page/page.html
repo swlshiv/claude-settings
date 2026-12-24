@@ -5511,8 +5511,9 @@ function hostDb(addr) {
   const STORE_KEY = "waiting.sent." + addr;
   const subs = [];
   let raw = null, docs = null, etag = null, reads = 0, applied = 0, polling = false, writes = 0, seenWrites = 0, stamp = 0;
-  // What this device sent that the view does not show yet, laid over the view after capture takes the mail, over a reload too. `receipts` holds
-  // each receipt an Undo deleted, which no mail kind carries, so it stays hidden while the view still has that one.
+  // What this device sent that the view does not show yet, laid over the view over a reload too, until a read that started after /mail said
+  // capture took it. `receipts` holds each receipt an Undo deleted, which no mail kind carries, so it stays hidden while the view still has
+  // that one.
   let kept = { sends: [], receipts: {} };
   try { const k = JSON.parse(localStorage.getItem(STORE_KEY)); if (k && Array.isArray(k.sends) && isDoc(k.receipts)) kept = k; } catch (e) {}
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(kept)); } catch (e) {} };
@@ -5523,6 +5524,8 @@ function hostDb(addr) {
   const done = []; // each answer write of this visit, which an Undo takes back
   const askMails = new Map();
   const held = (c, id) => (docs && Object.hasOwn(docs[c], id) ? docs[c][id] : undefined);
+  // The view's text has sorted keys and a mail body does not, so two records are compared with their keys sorted.
+  const canon = (v) => JSON.stringify(v, (k, x) => (isDoc(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
   const snap = (data) => ({ exists: data !== undefined, data: () => (data === undefined ? undefined : structuredClone(data)) });
   const laid = (mail, sends) => {
     const view = structuredClone(raw.view), ids = new Set(mail.map((m) => m.id));
@@ -5580,13 +5583,16 @@ function hostDb(addr) {
   // A failed, unreadable or overtaken read changes nothing: the page keeps the last good state and the next poll reads again.
   const read = async () => {
     const n = ++reads, before = writes, known = new Set(kept.sends.map((s) => s.id));
+    // A send /mail had called taken when this read began: what the read gives already holds what capture did with it.
+    const past = new Set(kept.sends.filter((s) => s.captured).map((s) => s.id));
+    const letGo = () => forget((s) => past.has(s.id));
     let got, tag;
     try {
       const headers = { authorization: "Bearer " + (localStorage.getItem("waiting.key") || "") };
       if (etag) headers["if-none-match"] = etag;
       const res = await fetch("/state?addr=" + encodeURIComponent(addr), { headers, cache: "no-store" });
       const text = await res.text(); // read on every status: an unread body leaves the request open
-      if (res.status === 304) { readEnded(n, true); askGone(known); } // a good read with nothing new: an ask that failed is tried again
+      if (res.status === 304) { readEnded(n, true); letGo(); derive(); emitAll(); askGone(known); } // a good read with nothing new: an ask that failed is tried again
       else if (res.status !== 200) readEnded(n, false);
       if (res.status !== 200) return;
       tag = res.headers.get("etag");
@@ -5599,6 +5605,7 @@ function hostDb(addr) {
     applied = n;
     readEnded(n, true);
     raw = { view, mail };
+    letGo();
     prune();
     derive();
     // The page changes its own state as it writes, so the first read after a write tells every subscriber again.
@@ -5683,10 +5690,12 @@ function hostDb(addr) {
     let open = false, named;
     const captured = [], sent = [];
     // Sends withdraw mail for the answer the store holds once it has captured all it took (the view, then the mail it has that the view may not
-    // show), unless that answer is named already. It goes out before an open mail is taken back, so a failed send loses no pick.
+    // show, then any open Undo of it that this call did not send), unless that answer is named already. It goes out before an open mail is
+    // taken back, so a failed send loses no pick.
     const name = async () => {
       const rest = kept.sends.filter((s) => !mails.has(s.id) && !sent.includes(s.id)).map((s) => ({ ...s, from: "page/" }));
-      const stored = raw ? own(laid(captured, rest).answers, id) : undefined;
+      const undos = () => openMail().filter((m) => m.from.startsWith("page/") && m.kind === "undo" && m.body.id === id && !sent.includes(m.id));
+      const stored = raw ? own(laid([...captured, ...undos()], rest).answers, id) : undefined;
       if (!stored || JSON.stringify(stored) === named) return;
       sent.push(await undoSendOf("answers", id, newestStamp(stored), stored, "withdraw"));
       named = JSON.stringify(stored);
@@ -5695,7 +5704,8 @@ function hostDb(addr) {
       // Oldest first, so a failure leaves the newest pick open or taken.
       for (const [mid, m] of [...mails].sort((a, b) => newestTime(a[1].body) - newestTime(b[1].body))) {
         await name();
-        const got = await unsend(mid);
+        // An open mail whose answer is stored already is captured, though not yet moved: taking it back would not take the answer back.
+        const got = raw && canon(own(raw.view.answers, id)) === canon(m.body) ? "taken" : await unsend(mid);
         if (got === "taken") captured.push(m); else { drop(mid); open = open || got === "done"; }
       }
       await name();
