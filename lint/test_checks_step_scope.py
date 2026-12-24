@@ -716,7 +716,9 @@ CASE_PATTERN = re.compile(r"^\s*(?:[^\s()'\"$`;&|]+\|)*[^\s()'\"$`;&|]+\)")
 
 
 def read_repo(rel):
-    with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+    """The text of the repo file `rel`. CHECKS_YML names another checks.yml, for a red or green run on a scratch copy."""
+    path = os.environ.get("CHECKS_YML") if rel == WORKFLOW else None
+    with open(path or os.path.join(ROOT, rel), encoding="utf-8") as f:
         return f.read()
 
 
@@ -1571,6 +1573,13 @@ def family_job_steps(text, jobs=LINT_FAMILY):
     return pairs
 
 
+def stops_at_a_failure(steps):
+    """The labels of the steps a failed step skips: each one outside the exemption with no keep-running condition. A wait step takes no
+    `if:` and always runs."""
+    return [step_label(st) for st in steps
+            if step_label(st) not in KEEP_RUNNING_EXEMPT and not ws.is_wait_step(st) and not keeps_running(ws.step_key(st, "if"))]
+
+
 def family_steps(text):
     """The steps of each lint family job (LINT_FAMILY), job by job in family order (family_job_steps without the job)."""
     return [st for _, st in family_job_steps(text)]
@@ -1588,8 +1597,7 @@ class KeepRunningAfterFailure(unittest.TestCase):
 
     def test_each_step_after_setup_carries_the_keep_running_condition(self):
         # Named failure: a step with no `if:`, or an `if:` without `!cancelled()` as a top-level part, stops at the first failed step.
-        missing = [step_label(st) for st in self.steps()
-                   if step_label(st) not in KEEP_RUNNING_EXEMPT and not keeps_running(ws.step_key(st, "if"))]
+        missing = stops_at_a_failure(self.steps())
         self.assertEqual(missing, [], "%d step(s) of the lint family lack %s as a top-level part of their if:, so a failure stops them: %s"
                          % (len(missing), KEEP_RUNNING, missing))
 
@@ -1621,6 +1629,10 @@ class KeepRunningAfterFailure(unittest.TestCase):
         self.assertFalse(keeps_running("${{ x == '!cancelled()' }}"))
         self.assertFalse(keeps_running("${{ x == 'Don't' && !cancelled() }}"))
         self.assertFalse(keeps_running(None))
+        # A wait step is one by its `wait-all:` key and no `run:`, never by its name.
+        wait, run = "      - name: Wait for every suite\n        wait-all:\n", "        run: python3 lint/x.py\n"
+        self.assertEqual(stops_at_a_failure([wait, wait.replace("Wait for every suite", "Any name")]), [])
+        self.assertEqual(stops_at_a_failure([wait + run, "      - name: Wait for every suite\n" + run]), ["Wait for every suite"] * 2)
 
 
 class CodeCheckToolsKeepRunning(unittest.TestCase):

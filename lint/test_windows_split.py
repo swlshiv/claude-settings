@@ -42,7 +42,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
-from workflow_steps import CHECKS_SUITE_JOBS, LINUX_HOOK_JOBS, drop_comment, gating_text, job_block, job_names, lint_family, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser, and of the map from a job id to its check name
+from workflow_steps import BACKGROUND_JOBS, CHECKS_SUITE_JOBS, WAKE_STEP, is_wait_step, LINUX_HOOK_JOBS, drop_comment, gating_text, job_block, job_names, lint_family, run_body, shell_name, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser, and of the map from a job id to its check name
 from test_install_src_shards import list_cases  # noqa: E402  the one home of the install suite's case selection (--list)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 CHECKS = os.environ.get("CHECKS_YML") or os.path.join(HERE, "..", ".github", "workflows", "checks.yml")
@@ -2682,6 +2682,11 @@ class LintToolSplit(unittest.TestCase):
         self.assertEqual(sorted(r for r in set(runs) if runs.count(r) > 1), [], "a command runs in two lint-family steps")
 
 
+def in_a_row(text):
+    """`text` with no `background: true` line, so a case that quotes a step word for word reads it in either form."""
+    return re.sub(r"(?m)^        background: true\n", "", text)
+
+
 class SplitJobs(unittest.TestCase):
     """The Linux split (the four jobs of CHECKS_SUITE_JOBS) and the macOS split (checks-macos, checks-macos-b): each suite of the old
     single job runs in exactly one job of its split, with its pinned `if:` and `shell:` and no env (LINUX_SUITES, MACOS_SUITES)."""
@@ -2711,14 +2716,15 @@ class SplitJobs(unittest.TestCase):
         from test_ci_scope import suites_term  # lazy: test_ci_scope imports this module (the one home of the suites term)
         scope = f"(needs.scope.outputs.code == 'true') && {RECORDS_ONLY_CONDITION}"  # the scope condition, then the records-only skip
         term = suites_term("lint/test_guard_outcome.py")  # the suite step's own term, last
+        text = in_a_row(self.text)
         step = ("      - name: Guard outcome claims fixture suite\n"
                 f"        if: ${{{{ !cancelled() && {scope} && {term} }}}}\n"
                 "        run: python3 lint/test_guard_outcome.py\n")
-        self.assertIn(step, self.text, "the fixture: checks.yml runs the guard outcome suite with this if:")
-        drifted = self.text.replace(step, step.replace(f" && {scope}", f" && {RECORDS_ONLY_CONDITION}", 1), 1)
+        self.assertIn(step, text, "the fixture: checks.yml runs the guard outcome suite with this if:")
+        drifted = text.replace(step, step.replace(f" && {scope}", f" && {RECORDS_ONLY_CONDITION}", 1), 1)
         self.assertTrue([p for p in linux_split_problems(drifted) if "lint/test_guard_outcome.py" in p],
                         "an if: that drops the code scope from the guard outcome suite is not flagged (%s)" % PUSH_RULING)
-        no_skip = self.text.replace(step, step.replace(f" && {RECORDS_ONLY_CONDITION}", "", 1), 1)
+        no_skip = text.replace(step, step.replace(f" && {RECORDS_ONLY_CONDITION}", "", 1), 1)
         self.assertTrue([p for p in linux_split_problems(no_skip) + condition_problems(no_skip, [CHECKS_JOB])
                          if "lint/test_guard_outcome.py" in p or "Guard outcome claims" in p],
                         "an if: that drops the records-only skip from the guard outcome suite is not flagged (%s)" % PUSH_RULING)
@@ -2882,19 +2888,20 @@ class SplitJobs(unittest.TestCase):
         linux_step = ("      - name: Unknown-read contract (guard + session_start)\n"
                       "        if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}\n"
                       "        run: python3 lint/check_unknown_reads_contract.py\n")
-        self.assertIn(mac_step, self.text)  # the fixture: checks-macos runs the check
-        self.assertIn(linux_step, self.text)  # the fixture: checks runs the check
-        self.assertIn("  checks-macos-b:\n", self.text)
-        head, sep, tail = self.text.partition("  checks-macos-b:\n")
+        text = in_a_row(self.text)
+        self.assertIn(mac_step, text)  # the fixture: checks-macos runs the check
+        self.assertIn(linux_step, text)  # the fixture: checks runs the check
+        self.assertIn("  checks-macos-b:\n", text)
+        head, sep, tail = text.partition("  checks-macos-b:\n")
         copied = head + sep + tail.replace("    steps:\n", "    steps:\n" + mac_step, 1)
         cases = {
             "a copy in checks-macos-b": (copied, macos_split_problems),
-            "the check dropped from checks-macos": (self.text.replace(mac_step, "", 1), macos_split_problems),
-            "the check dropped from checks (Linux)": (self.text.replace(linux_step, "", 1), linux_split_problems),
+            "the check dropped from checks-macos": (text.replace(mac_step, "", 1), macos_split_problems),
+            "the check dropped from checks (Linux)": (text.replace(linux_step, "", 1), linux_split_problems),
         }
-        for label, (text, check) in cases.items():
+        for label, (bad, check) in cases.items():
             with self.subTest(defect=label):
-                self.assertTrue([p for p in check(text) if "check_unknown_reads_contract" in p], label)
+                self.assertTrue([p for p in check(bad) if "check_unknown_reads_contract" in p], label)
 
     def test_the_linux_guard_runs_in_its_counted_shard_jobs(self):
         # The guard runner's homes are the counted shard jobs plus the one job that sets GUARD_FAMILY=fixtureless (the fixtureless
@@ -5682,6 +5689,77 @@ class FixturelessFamilyJob(unittest.TestCase):
                  if (st.get("env") or {}).get("GUARD_FAMILY") == "fixtureless" and st.get("run") == "python3 hooks/test_guard.py"]
         self.assertEqual(len(homes), 1, "want one step that runs python3 hooks/test_guard.py with GUARD_FAMILY=fixtureless, "
                                         "found %d: %s" % (len(homes), [name for name, _ in homes]))
+
+
+# A step that reads what earlier steps did: a status function other than `!cancelled()`, or a step or job result. Quoted text is no read.
+STATUS_READ = re.compile(r"\b(?:success|failure)\s*\(|\bsteps\.|\bjob\.status\b")
+STEP_FILE_WRITE = re.compile(r"GITHUB_(?:ENV|PATH|OUTPUT)")
+
+
+def every_step(text, job):
+    """Each step of `job`, the red-job wake step too (step_blocks leaves it out)."""
+    return [p for p in re.split(r"^(?=      - )", job_block(text, job) or "", flags=re.M) if p.startswith("      - ")]
+
+
+def in_background(st):
+    return drop_comment(step_key(st, "background") or "") == "true"
+
+
+class BackgroundSuites(unittest.TestCase):
+    """checks.yml: the suite steps of BACKGROUND_JOBS run side by side on the runner's four CPUs, and one wait step ends them."""
+
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+
+    def background_jobs(self):
+        """(job, all its steps) for each listed job, after asserting that each holds a background step, so no case reads nothing."""
+        jobs = [(job, every_step(self.text, job)) for job in BACKGROUND_JOBS]
+        none = [job for job, steps in jobs if not any(map(in_background, steps))]
+        self.assertEqual(none, [], "these listed jobs have no background step, so their suites run one after another: %s" % none)
+        return jobs
+
+    def test_each_suite_step_of_a_listed_job_runs_in_the_background_and_of_no_other(self):
+        from test_ci_scope import runs_suite  # lazy: test_ci_scope imports this module
+        in_row = []
+        for job in BACKGROUND_JOBS:
+            suites = [st for st in every_step(self.text, job) if runs_suite(st)]
+            self.assertTrue(suites, "the fixture: %s holds no suite step" % job)
+            in_row += ["%s / %s" % (job, step_key(st, "name")) for st in suites if not in_background(st)]
+        self.assertEqual(in_row, [], "%d suite step(s) lack `background: true`, so the run waits on each in turn: %s" % (len(in_row), in_row[:5]))
+        other = [job for job in job_names(self.text) if job not in BACKGROUND_JOBS and any(map(in_background, every_step(self.text, job)))]
+        self.assertEqual(other, [], "these unlisted jobs run steps side by side, where a time limit or a shared file can turn a run red: %s" % other)
+
+    def test_each_background_job_has_one_wait_step_after_its_background_steps_and_before_the_wake(self):
+        for job, steps in self.background_jobs():
+            with self.subTest(job=job):
+                waits = [i for i, st in enumerate(steps) if is_wait_step(st)]
+                self.assertEqual(len(waits), 1, "%s has %d wait steps, want one: with none, the job ends before a suite reports" % (job, len(waits)))
+                self.assertIsNone(step_key(steps[waits[0]], "if"), "%s: GitHub refuses the whole file for an `if:` on a wait step, so no job runs" % job)
+                late = [step_key(st, "name") for st in steps[waits[0]:] if in_background(st)]
+                self.assertEqual(late, [], "%s: these background steps start after the wait, so the wake step does not see them fail: %s" % (job, late))
+                early = [i for i, st in enumerate(steps) if WAKE_STEP.search(st) and i < waits[0]]
+                self.assertEqual(early, [], "%s: the wake step runs before the wait, so a red suite wakes no session" % job)
+
+    def test_no_background_step_hands_anything_to_a_later_step(self):
+        for job, steps in self.background_jobs():
+            bad = [step_key(st, "name") or step_key(st, "uses") for st in steps if in_background(st) and (
+                step_key(st, "id") is not None or step_key(st, "uses") is not None
+                or STEP_FILE_WRITE.search("\n".join(ln for ln in st.split("\n") if not ln.lstrip().startswith("#"))))]
+            self.assertEqual(bad, [], "%s: a later step can start before these background steps set what it reads "
+                             "(an id, a uses: step, or a write to GITHUB_ENV, GITHUB_PATH or GITHUB_OUTPUT): %s" % (job, bad))
+
+    def test_a_step_that_reads_a_background_steps_result_comes_after_the_wait(self):
+        for job, steps in self.background_jobs():
+            first = next(i for i, st in enumerate(steps) if in_background(st))
+            end = next((i for i, st in enumerate(steps) if is_wait_step(st)), len(steps))
+            early = []
+            for st in steps[first:end]:
+                cond = re.sub(r"'(?:[^']|'')*'", "''", drop_comment(step_key(st, "if") or ""))
+                if not in_background(st) and ("!cancelled()" not in cond or STATUS_READ.search(cond)):
+                    early.append(step_key(st, "name") or step_key(st, "uses"))
+            self.assertEqual(early, [], "%s: these steps judge the job's result before the background suites end, so a red suite is "
+                             "missed: %s" % (job, early))
 
 
 if __name__ == "__main__":
