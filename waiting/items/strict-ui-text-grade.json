@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-24T10:10:15-06:00",
+  "context": "Goal: your private app repos pass the strict check, so that their CI and merge queues can go on.\nProblem (rule): the strict check fails every repo with web screen files, because it grades their screen text as a known gap, and the debt record leaves that grade to you.\nBased on (read): the check prints a known gap for any repo with such files (lint/compliance_probes.py:535).\nBased on (read): the debt record says the grade is your pick (docs/debts/scorecard-ui-row-always-partial.md:9).\nBased on (read): a checker for text in web screen files already exists, and no check runs it on them (lint/ste_lint.py:1678).\nDeparts from: main, where the row blocks every strict pass \u2014 the row is excused, or a check of screen text runs.\nWaiting on: the strict pass of the app repos; the compliance session acts on your answer, and an excuse counts only with your dated words.",
+  "home": "step strict-ui-text-grade",
+  "id": "strict-ui-text-grade",
+  "kind": "decision",
+  "n": 1338,
+  "options": [
+    {
+      "gain": "App repos can pass once their real gaps are fixed.",
+      "how": "You excuse the row by name and date, and the strict check reads that list, which is still to be built.",
+      "id": "excuse",
+      "key": "a",
+      "label": "Excuse the row for every repo",
+      "lose": "Text on your screens stays unchecked, as today."
+    },
+    {
+      "gain": "Padded phrases and double negatives on your screens get caught.",
+      "how": "A new check is built and each app repo fixes what it finds.",
+      "id": "build",
+      "key": "b",
+      "label": "Build a check of screen text first",
+      "lose": "Every app repo waits, and it reverses the line that says not to build one."
+    },
+    {
+      "gain": "Web screen text gets checked and app repos can pass.",
+      "how": "The strict check runs the existing checker on web screen files and grades the result, with no new checker and no excuse.",
+      "id": "wire",
+      "key": "c",
+      "label": "Run the text checker we already have",
+      "lose": "Swift screen text stays unchecked, and the run has to be built."
+    }
+  ],
+  "owner": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",
+  "port": false,
+  "rank": 8,
+  "rankWhy": "Child repo CI waits on the strict pass.",
+  "recommended": "c",
+  "repo": "swlshiv/claude-settings",
+  "short": "Screen text in strict",
+  "shown": [
+    {
+      "id": "excuse",
+      "key": "a",
+      "label": "Excuse the row for every repo"
+    },
+    {
+      "id": "build",
+      "key": "b",
+      "label": "Build a check of screen text first"
+    },
+    {
+      "id": "wire",
+      "key": "c",
+      "label": "Run the text checker we already have"
+    }
+  ],
+  "status": "open",
+  "title": "How should the strict check grade the text on your app screens?",
+  "why": "It checks web screen text with a checker that exists and needs no excuse."
+}
