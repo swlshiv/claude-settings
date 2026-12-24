@@ -66,7 +66,6 @@ import os
 import re
 import inspect
 import shutil
-import subprocess
 import sys
 from unittest import mock
 
