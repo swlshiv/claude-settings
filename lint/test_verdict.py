@@ -980,7 +980,8 @@ class T(unittest.TestCase):
     def test_hang_stop_ps_down_is_no_stop(self):
         """Control. When the process-table read fails, verdict has no table to judge CPU by, so a silent child is not stopped:
         at the baseline and after N = 1 s of silence it runs its 5 s and reads PASS. Two ways for ps to fail: a ps that exits
-        non-zero (an empty table, no note), and a ps that cannot start (the PS_DOWN note). Only the second reaches the mutant at bin/verdict:156."""
+        non-zero (an empty table, no note), and a ps that PATH finds but that cannot start (the PS_DOWN note). Both reach the no-sample
+        return of hang_sample in bin/verdict: a mutant that drops it stops the child."""
         code = "import time\nprint('LAST-LINE-BEFORE-SILENCE', flush=True)\ntime.sleep(5)\nprint('END-MARK')"
         for label in ("exits non-zero", "cannot start"):
             with self.subTest(ps=label), tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
@@ -994,10 +995,12 @@ class T(unittest.TestCase):
                         with open(counter, encoding="utf-8") as h: starts = h.read().count("start")
                     self.assertGreaterEqual(starts, 2, "scope: verdict read no process table at the baseline and after silence")
                 else:
-                    no_ps = os.path.join(d, "no-ps")
-                    os.mkdir(no_ps)
-                    self.assertIsNone(shutil.which("ps", path=no_ps), "scope: the PATH with no ps still finds a ps")
-                    r = self.run_bounded(code, log, {"VERDICT_HANG_SECONDS": "1", "PATH": no_ps})
+                    bad_ps = os.path.join(d, "bad-ps")  # the whole PATH, so the exec search finds no second ps
+                    _test_standin.write_standin(bad_ps, "ps", "#!%s\n" % os.path.join(d, "no-such-interpreter"))
+                    self.assertIsNotNone(shutil.which("ps", path=bad_ps), "scope: the PATH does not find the ps")
+                    with self.assertRaises(OSError, msg="scope: the ps on the PATH can start"):
+                        subprocess.run(["ps"], env={"PATH": bad_ps}, capture_output=True, timeout=HANG_CAP)
+                    r = self.run_bounded(code, log, {"VERDICT_HANG_SECONDS": "1", "PATH": bad_ps})
                 self.assertFalse(any(l.startswith("HANG ") for l in r.stdout.splitlines()),
                                  "a ps with no process table stopped a silent child: " + r.stdout)
                 with open(log, encoding="utf-8") as h: full = h.read()

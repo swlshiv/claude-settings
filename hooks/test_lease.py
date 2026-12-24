@@ -150,6 +150,39 @@ esac
 exec "$REAL_GIT" "$@"
 '''
 
+# SYNTHETIC_RUN is one hook run: a process of its own, on a clock that only its git calls move, so no case waits on a real clock.
+# argv: the hooks folder, the clone, the seconds each silent git call takes (`hang`: it never ends), the number of reads. A call
+# that outlasts its stop (`hang=` or `timeout=` of _nowindow.run) ends at that time, as a real one does. It prints each read's
+# outcome and the run's seconds.
+SYNTHETIC_RUN = r'''
+import json, subprocess, sys, time
+start = time.monotonic()
+clock = [start]
+time.monotonic = lambda: clock[0]
+sys.path.insert(0, sys.argv[1])
+import _nowindow
+import lease
+real_run, per, calls = _nowindow.run, float("inf" if sys.argv[3] == "hang" else sys.argv[3]), []
+def run(cmd, **kwargs):
+    limit = kwargs.pop("hang", None) or kwargs.get("timeout")
+    calls.append(cmd[1])
+    if limit is not None and limit < per:
+        clock[0] += limit
+        raise subprocess.TimeoutExpired(cmd, limit)
+    if per == float("inf"):
+        sys.exit("git %s has no stop: a hung one would run until the app cuts the hook" % cmd[1])
+    clock[0] += per
+    return real_run(cmd, **dict(kwargs, timeout=60))
+_nowindow.run = run
+outcomes = []
+for _ in range(int(sys.argv[4])):
+    try:
+        outcomes.append("held" if lease.holds(sys.argv[2], "origin", "triage", "session_alpha") else "not held")
+    except lease.Unknown as err:
+        outcomes.append("unknown: %s" % err)
+print(json.dumps({"outcomes": outcomes, "seconds": clock[0] - start, "calls": calls}))
+'''
+
 
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)
@@ -658,6 +691,37 @@ class LeaseReadStopTest(LeaseCase):
                 unknown = err
         self.assertIsNone(unknown, "a read whose git calls all answered was cut on total time: %s" % unknown)
         self.assertEqual(record.fields.get("holder"), ALPHA, "the read did not return the record")
+
+
+class LeaseReadBudgetTest(LeaseCase):
+    """A read has no ordinary-speed limit (ruling own-remove-lease-read-limit). The one bound left stops a hung read before the app
+    cuts the guard hook (limits row command-hook-timeout), since a cut hook lets the call through."""
+
+    def hook_run(self, per_call, reads):
+        """`reads` holds reads of a taken lease in one SYNTHETIC_RUN, each git call taking `per_call` seconds. -> its report."""
+        lease.take(self.repo, "origin", NAME, ALPHA)
+        done = subprocess.run([sys.executable, "-c", SYNTHETIC_RUN, HERE, self.repo, str(per_call), str(reads)],
+                              capture_output=True, text=True, timeout=HANG_S * 3)
+        self.assertEqual(done.returncode, 0, "scope: the synthetic run crashed: " + done.stderr)
+        report = json.loads(done.stdout)
+        self.assertTrue(report["calls"], "scope: no git call went through _nowindow.run, so the synthetic clock judged nothing")
+        return report
+
+    def test_a_read_slowed_by_load_is_not_unknown(self):
+        self.need()
+        report = self.hook_run(per_call=40, reads=1)
+        self.assertEqual(report["outcomes"], ["held"],
+                         "a read whose git calls each took 40 s was cut: an ordinary-speed limit is still on the read")
+
+    def test_hung_reads_of_one_run_end_unknown_before_the_hook_is_cut(self):
+        self.need()
+        import limits  # the one home of the hook's time limit
+        cut = limits.limit(limits.COMMAND_HOOK_ROW)
+        # A guard arm refuses on its first unknown read. 8 is room for several arms of one run to each meet the hung remote.
+        report = self.hook_run(per_call="hang", reads=8)
+        self.assertEqual([got.split(":")[0] for got in report["outcomes"]], ["unknown"] * 8, "a hung read did not end as UNKNOWN")
+        self.assertLess(report["seconds"], cut,
+                        "the hung reads of one run took %.0f s, past the %d s at which the app cuts the hook" % (report["seconds"], cut))
 
 
 class LeaseHolderIdTest(LeaseBase):
