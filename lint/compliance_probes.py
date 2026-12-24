@@ -759,8 +759,8 @@ def child_unit_spans(root, in_scope=None, listing=None, span_continues=False, se
 
 RULES_DOCS = "docs/rules/"  # a folder of rule files that no layout kind names
 # The rule files hand the merge and CI steps to the ci-hygiene skill, so a sentence there states a ruling and can keep
-# one its record has dropped. Only these two skill files: a citation elsewhere under skills/ does not put a file in scope.
-CI_SKILL_FILES = ("skills/ci-hygiene/SKILL.md", "skills/ci-hygiene/snippets.md")
+# one its record has dropped. Only these skill files: a citation elsewhere under skills/ does not put a file in scope.
+CI_SKILL_FILES = tuple("skills/ci-hygiene/%s.md" % n for n in ("SKILL", "snippets", "merge", "platforms"))
 
 
 def rule_scope(root):

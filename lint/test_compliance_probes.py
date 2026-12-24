@@ -4992,7 +4992,7 @@ class XcodebuildRuns(unittest.TestCase):
 ALIGNED_ROUND = "hold-unsafe-after-round-3"  # the record slug a citing unit names in a code span
 ALIGNED_HOME = "roles-review-cap-three"  # the anchor that record's Home line names
 ALIGNED_RECORD = "docs/decisions/%s.md" % ALIGNED_ROUND
-ALIGNED_SKILL_FILES = ["skills/ci-hygiene/SKILL.md", "skills/ci-hygiene/snippets.md"]
+ALIGNED_SKILL_FILES = ["skills/ci-hygiene/%s.md" % name for name in ("SKILL", "snippets", "merge", "platforms")]
 ALIGNED_DASH = "—"  # the em dash of the `Rules checked:` form
 ALIGNED_LINE38 = "- Owner ruling: a passing round ends review."
 ALIGNED_LINE38_NEW = "- Owner ruling: a passing round ends review, and so does a passing fix check after it."
@@ -5181,7 +5181,7 @@ class AlignedLocations(AlignedSteps, unittest.TestCase):
                 self.assert_refused(repo, where, ALIGNED_ROUND)
 
     def test_a_skill_with_a_changed_citing_sentence_or_no_cite_passes(self):  # green control
-        cited, uncited = ALIGNED_SKILL_FILES
+        cited, uncited = ALIGNED_SKILL_FILES[:2]
         other = "- Review rounds: this file names no record."
         base = {cited: unit_file(ALIGNED_CITE)[0], uncited: unit_file(other)[0],
                 ALIGNED_RECORD: aligned_record(ALIGNED_LINE38)}
