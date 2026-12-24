@@ -1501,11 +1501,12 @@ class BanchiScriptSelftestPickTests(unittest.TestCase):
                     self.assertEqual(code == 0, wanted == "pass", "%s exited %s" % (suite, code))
 
 
-# The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous and degen. A row is
+# The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous, degen and
+# tile_windows. A row is
 # (key, part, sample product file, sample suite, pins). `part` is None for a repository with one profile; home and
 # ios_adblock name each part. The samples are hardcoded paths, since CI has no child clones. `pins` holds the literal
-# classify, argv, install and lockfile of the row, link where the row installs, and, on the home rows, select (home
-# keeps its selector at tools/tests-for.mjs).
+# classify, argv, install and lockfile of the row, link where the row installs, and, on the home rows and
+# tile_windows, select (home keeps its selector at tools/tests-for.mjs, tile_windows at test/tests-for.py).
 CHILD_ROWS = [
     ("mailaudit", None, "src/view-rules.mjs", "test/view-rules.test.mjs", {
         "classify": "fail_line", "argv": ["node", "{suite}"],
@@ -1535,7 +1536,20 @@ CHILD_ROWS = [
                     ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r",
                      "requirements-all.txt"]],
         "lockfile": "requirements-all.txt", "link": None}),
+    ("tile_windows", None, "setup-page.ps1", "test/setup-page.ps1", {
+        "classify": "fail_line",
+        # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+        "argv": ["powershell","-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{suite}"],
+        "install": None, "lockfile": None, "select": ["python3", "test/tests-for.py", "{path}"]}),
 ]
+# tile_windows's test/*.ps1 files: the suites, each run alone, and the helpers that a suite dot-sources or starts,
+# with run.ps1, which runs the others. Several names are prefixes of each other across the two lists.
+TILE_SUITES = ["test/%s.ps1" % name for name in (
+    "bay", "direct-run", "engine-layouts", "fresh-screens", "golden-layouts", "install-swap", "move", "place-dryrun",
+    "redproof", "run-undo", "safe-moves", "serve-empty", "setup-config", "setup-page", "setup-plumbing",
+    "shard-count-cases", "stack-lock", "suite-kill", "teams-call", "triggers")]
+TILE_LEFT_OUT = ["test/%s.ps1" % name for name in (
+    "direct-run-job", "place-step", "preview-proxy", "run", "run-folders", "shard", "shard-count")]
 # Suites left out of ios_adblock: test_chrome_slice.sh is TAP, which the node part covers; test_build_rules.sh and
 # test_export_lists.sh are zsh; test_merge_chunks.sh needs macOS Swift.
 IOS_LEFT_OUT = ["tests/test_chrome_slice.sh", "tests/test_build_rules.sh", "tests/test_export_lists.sh",
@@ -1680,6 +1694,12 @@ class ChildProfileTests(unittest.TestCase):
         tests = child_pattern(child_profile("degen", None), "tests", "degen")
         self.assertIsNone(tests.search("tests/web/test_feed.py"),
                           "degen tests reads tests/web/test_feed.py, a browser suite, as a unittest suite")
+
+    def test_tile_windows_tests_pick_the_suites_and_leave_out_the_helpers(self):
+        tests = child_pattern(child_profile("tile_windows", None), "tests", "tile_windows")
+        paths = TILE_SUITES + TILE_LEFT_OUT + ["setup-page.ps1", "test/golden/case.ps1", "test/preview-driver.js"]
+        self.assertEqual([path for path in paths if tests.search(path)], TILE_SUITES,
+                         "tile_windows tests does not pick exactly the suites")
 
     def test_home_code_skips_its_suites(self):
         for part, suite in (("js", "web/model.test.js"), ("py", "tools/test_switchbot_ble_gaps.py")):
