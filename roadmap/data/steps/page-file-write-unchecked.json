@@ -5,8 +5,8 @@
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-24T16:17:20-06:00",
+ "updatedAt": "2026-12-24T16:51:31-06:00",
  "why": "The hook matcher names db_write, db_str_replace and db_delete, not db_write_files, so a page write from files skips every page check.",
- "note": "Found by triage Dec 24 reading settings.json; no write was sent that way. Same gap already in docs/notes/db-write-files-unguarded.md (review of lane page-exact-copy); step page-checks-match-db-write (done) added db_write. Lane page-file-write-checked builds it.",
+ "note": "Found by triage Dec 24 reading settings.json; no write was sent that way. Same gap already in docs/notes/db-write-files-unguarded.md (review of lane page-exact-copy); step page-checks-match-db-write (done) added db_write. Lane page-file-write-checked builds it.\nDec 24 16:51: the owner spawns a session for step tool-name-translator, which takes #5757 (round 1 FAIL posted). Triage stopped its own fix run.",
  "source": "settings.json PreToolUse matcher"
 }
