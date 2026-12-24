@@ -1,12 +1,13 @@
 {
  "id": "cloud-sessions-never-retitled",
  "title": "Cloud sessions are never told to retitle themselves",
- "status": "todo",
+ "status": "doing",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "blockedBy": [],
- "updatedAt": "2026-12-23T23:58:18-06:00",
+ "updatedAt": "2026-12-24T00:00:24-06:00",
  "why": "The owner hit it: a cloud session kept the code 'held' after its pull request merged (cloud lane report). hooks/title_status.py prints only when CLAUDE_CODE_ENTRYPOINT starts claude-desktop (line 51), and --wrap-up matches only the desktop wrap up tool (line 13); cloud uses WrapUp (lane report).",
- "note": "Debt candidate (Claude hits it in normal work): move to docs/debts when a lane takes it. A cloud session can rename itself with mcp__claude-code-remote__set_session_title (lane report, done 23:57 CST Dec 23). Home decision: session-title-status.",
- "source": "Mail 4e7ae458620e from cloud/session_01CTP6d6nCLpHsVKRQv5d9ti, 23:57 CST Dec 23; lines 13 and 51 read by triage."
+ "note": "Building on lane/title-cloud: the owner told the cloud lane to fix it now (lane report, 23:59 CST Dec 23). A cloud session can rename itself with mcp__claude-code-remote__set_session_title (lane report, done 23:57 CST Dec 23). Home decision: session-title-status.",
+ "source": "Mail 4e7ae458620e from cloud/session_01CTP6d6nCLpHsVKRQv5d9ti, 23:57 CST Dec 23; lines 13 and 51 read by triage.",
+ "lane": "session_01CTP6d6nCLpHsVKRQv5d9ti"
 }
