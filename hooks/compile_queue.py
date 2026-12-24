@@ -1418,7 +1418,7 @@ def needs_no_slot(cmd):
 
 
 # A WHOLE TEST-FILE RUN ON A BUSY CPU is refused: the draft pull request's run takes it (decision machine-load-brake, caller
-# `queued-test`). Each gate answers None on any doubt, and the run then waits in the queue as every other run does.
+# `queued-test`). Each step answers None on any doubt, and the run then waits in the queue as every other run does.
 DRAFT_WORKFLOW = (".github", "workflows", "lane-touched-tests.yml")
 DRAFT_SELECTOR = (".github", "scripts", "touched-tests.py")  # its lists say what the draft run runs; no copy is kept here
 TEST_FILE_INTERPRETERS = ("sh", "bash", "node")  # and python, by guard_core.PYTHON_WORDS

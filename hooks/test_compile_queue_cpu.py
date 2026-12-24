@@ -882,7 +882,7 @@ class BusyTestFileTest(CompileCpuCase):
     def switch(self, *args):
         subprocess.run(["git", "-C", self.repo, "checkout", "-q", *args], check=True, capture_output=True, timeout=HANG_S)
 
-    def test_a_batch_branch_still_waits(self):
+    def test_an_integration_branch_still_waits(self):
         self.switch("-b", "batch-probe")  # lane-touched-tests.yml selects no tests for a `batch-` head branch
         self.assert_waits("a batch- branch", [sys.executable, DRAFT_PY])
 
