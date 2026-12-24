@@ -1160,6 +1160,33 @@ class ConfirmBatchHint(tm.CloudSession):
         self.assertEqual(rc, 0, text)
         self.assertEqual(batch_hint_lines(text), [], "--ready on a ready pull request printed a queue hint line, and the hint is --confirm's alone: " + text)
 
+    def test_a_merge_queue_base_prints_no_hint_and_reads_nothing_for_one(self):
+        """A base with a merge queue batches its own entries, so the hint would be read for no use (decision gh-api-budget)."""
+        self.host.queue = QUEUE_RULE
+        self.leave_no_pending_record()  # no claim commit, so this run reaches the enqueue
+        ready = self.ready_pulls(2)
+        rc, text, reads = self.hint_run("7", "--confirm", depth=5, ready=ready, acts=self.lane_lint(ready))
+        self.assertTrue(self.host.queue_rule(), "scope: the host has no merge_queue rule")
+        self.assertEqual(rc, 0, text)
+        self.assertEqual([n for n, _sha in self.host.enqueued], [7], "scope: the run did not enqueue #7: " + text)
+        self.assertEqual(reads.calls, 0, "under a merge queue the hint read the ready pull requests and their comments %d times, want none: %s" % (reads.calls, text))
+        self.assertEqual(self.host.queue_reads, 0, "under a merge queue the hint read the CI queue depth %d times, want none: %s" % (self.host.queue_reads, text))
+
+    def test_a_failed_queue_rule_read_does_not_stop_the_hint(self):
+        """queue_hint is called directly: a lasting queue_rule failure stops confirm at its own read, so only the hint is judged here."""
+        def unread():
+            raise merge.Stop("the rules read failed")
+        self.host.queue_rule = unread
+        self.host.queue_depth = 0  # an empty queue: the hint reads nothing past the depth
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                merge.queue_hint(self.co, self.host, 7, self.host.pr(7))
+            except merge.Stop as e:
+                self.fail("a failed queue_rule read stopped the hint: %s" % e)
+        self.assertEqual(self.host.queue_reads, 1, "a failed queue_rule read changed the depth reads: " + out.getvalue())
+        self.assertIn("goes alone", out.getvalue(), "a failed queue_rule read lost the hint line: " + out.getvalue())
+
     def test_queued_runs_reads_the_queued_run_count_in_one_get(self):
         """Host.queued_runs, the real read: one GET of actions/runs with status queued and one run a page, reading total_count."""
         self.assertTrue(callable(getattr(merge.Host, "queued_runs", None)), "Host has no queued_runs, so the queue depth cannot be read")
