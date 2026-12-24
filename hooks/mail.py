@@ -10,8 +10,11 @@ the prompt at most 30 s (Windows is unmeasured, see debt mail-windows-timeout-ha
 
 Cost of `mail wait`: one process, one lock file, one seen file, and one ls-remote per interval (30 s) while the ref has not
 moved. A moved ref adds one fetch and one grep. A wake adds one show (the subject) and the grep's age lookup, one log. The
-seen file is written at the start and at a wake. A poll with no new message writes nothing else. Each `--also` address adds
-one grep path to the moved-ref grep, and no process or file.
+seen file is written at the start and at a wake. A poll with no new message writes nothing else but the hang stop's temp
+files. Each `--also` address adds one grep path to the moved-ref grep, and no process or file.
+
+send, read, take and wait name no bound, so each of their git starts runs under the hang stop (decision hang-stop), which
+makes 3 temp files. A turn start names every bound and makes none.
 """
 import hashlib
 import json
@@ -36,7 +39,6 @@ REF = "refs/heads/mail"
 # hold a prompt on POSIX (Windows is unmeasured, see debt mail-windows-timeout-hang). A bandaid: ls-remote measured above the old 3 s, and no error rate is measured.
 REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = (
     limits.limit(row) for row in ("mail-remote-seconds", "mail-fetch-seconds", "mail-grep-seconds", "mail-log-seconds"))
-TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
 SAFE = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
@@ -70,7 +72,7 @@ def utf8(text):
 
 
 def _git_start(env, cache):
-    """The env and the argv prefix of every git start: git() and git_bounded() share it. On Windows with gh found, two
+    """The env and the argv prefix of every git start. On Windows with gh found, two
     options skip the `manager` helper, which exits 128 on each call, and use `gh auth git-credential`, which returns the
     credential itself: no token is read, stored or passed in argv here. Elsewhere, or without gh, nothing is added."""
     run_env = dict(env, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
@@ -83,59 +85,26 @@ def _git_start(env, cache):
     return run_env, prefix + (["--git-dir", cache] if cache else [])
 
 
-def git(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None):
-    """One git process. Returns (returncode, stdout, stderr). Raises MailError on a timeout or a missing git.
+def git(args, env, cache=None, timeout=None, input_text=None):
+    """One git process. Returns (returncode, stdout, stderr). Raises MailError on a timeout, a hang or a missing git.
+    `timeout` None is no total time bound: only the hang stop ends the run (decision hang-stop).
     No prompt can open: a hook has no terminal to answer it. A ssh command or GIT_SSH program the caller set is kept;
-    otherwise ssh runs in batch mode with a 3 s connect bound, which overrides core.sshCommand. The step's timeout kills
+    otherwise ssh runs in batch mode with a 3 s connect bound, which overrides core.sshCommand. A named timeout kills
     git but not its ssh child, so the connect bound stops a connecting ssh from outliving the step."""
     run_env, prefix = _git_start(env, cache)
     # Bytes in and out: text mode on Windows may rewrite "\n" to "\r\n" on the child's stdin, which would change
     # blob bytes and put a CR in an index path.
     data = None if input_text is None else utf8(input_text)
+    stop = {"hang": _nowindow.hang_seconds_default()} if timeout is None else {"timeout": timeout}
     try:
-        done = _nowindow.run(prefix + args, env=run_env, input=data, capture_output=True, timeout=timeout)
+        done = _nowindow.run(prefix + args, env=run_env, input=data, capture_output=True, **stop)
+    except _nowindow.ChildHung as hung:
+        raise MailError("%s in %s" % (hung, args[0]))
     except subprocess.TimeoutExpired:
         raise MailError("timeout in %s" % args[0])
     except OSError as error:
         raise MailError("git: %s" % error)
     return done.returncode, _text(done.stdout), _text(done.stderr)
-
-
-def git_bounded(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None):
-    """git() for `mail wait`, whose polls run for hours. Off Windows it is git(). On Windows (read at call time) a timeout
-    kills the child's tree and waits with a bound, since subprocess.run would call communicate() again after the kill.
-    The Windows child start is scoped to the wait."""
-    if not WINDOWS:
-        return git(args, env, cache, timeout, input_text)
-    run_env, prefix = _git_start(env, cache)
-    data = None if input_text is None else utf8(input_text)
-    try:
-        done = _run_windows(prefix + args, run_env, data, timeout)
-    except subprocess.TimeoutExpired:
-        raise MailError("timeout in %s" % args[0])
-    except OSError as error:
-        raise MailError("git: %s" % error)
-    return done.returncode, _text(done.stdout), _text(done.stderr)
-
-
-def _run_windows(command, env, data, timeout):
-    """subprocess.run on Windows calls communicate() again after it kills a timed-out child, and that call can block while
-    a grandchild (ssh) holds the pipes open. Here a timeout kills the child's tree (taskkill /T, best effort, since
-    Popen.kill ends only the child) and then waits with a bound of 1 s, never calling communicate() again. Unmeasured on
-    Windows: whether the tree kill frees the pipes is not known; the cases drive this branch with a fake child."""
-    child = _nowindow.Popen(command, env=env, stdin=subprocess.PIPE if data is not None else None,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    try:
-        out, err = child.communicate(data, timeout=timeout)
-    except BaseException:
-        _nowindow.taskkill_tree(child.pid, 5)  # best effort: the kill below still ends the child itself
-        child.kill()
-        try:
-            child.wait(timeout=1)
-        except subprocess.TimeoutExpired:
-            pass
-        raise
-    return subprocess.CompletedProcess(command, child.returncode, out, err)
 
 
 def _text(value):
@@ -155,7 +124,7 @@ def reason(stderr):
     return re.sub(r"^(fatal|error): ", "", cause)[:160]
 
 
-def must(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None, run=None):
+def must(args, env, cache=None, timeout=None, input_text=None, run=None):
     """git that raises MailError on a failure. `run` replaces git for one caller (mail wait's injected runner)."""
     code, out, err = (run or git)(args, env, cache, timeout, input_text)
     if code:
@@ -184,12 +153,12 @@ def ensure_cache(cache):
 
 def remote_tip(env, run=None, *, bound):
     """The remote mail ref's sha, or None when the store has no mail ref yet. `bound` is the ls-remote timeout, and every
-    caller names it: REMOTE_BOUND for a read a prompt waits on, TRANSFER_BOUND for one no prompt waits on."""
+    caller names it: REMOTE_BOUND for a read a prompt waits on, None (the hang stop alone) for one no prompt waits on."""
     out = must(["ls-remote", env["MAILBOX_REPO"], REF], env, timeout=bound, run=run)
     return out.split()[0] if out.strip() else None
 
 
-def fetch(env, timeout=TRANSFER_BOUND, run=None):
+def fetch(env, timeout=None, run=None):
     """Fetch the mail ref into the cache. Every session of a machine shares that cache, so a lost ref lock is retried."""
     ensure_cache(cache_path(env))
     args = ["fetch", "--quiet", "--no-tags", env["MAILBOX_REPO"], "+%s:%s" % (REF, REF)]
@@ -204,7 +173,7 @@ def fetch(env, timeout=TRANSFER_BOUND, run=None):
 
 def sync(env, remote_bound):
     """Bring the cache to the remote tip. Returns the tip, or None for an empty store. `remote_bound` is the ls-remote
-    timeout, and every caller names it: bin/mail send, read and take pass TRANSFER_BOUND, since no prompt waits on them."""
+    timeout, and every caller names it: bin/mail send, read and take pass None, since no prompt waits on them."""
     tip = remote_tip(env, bound=remote_bound)
     if tip:
         fetch(env)
@@ -589,11 +558,11 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     0 new mail. 2 not started: MAILBOX_REPO unset, no address, a live waiter holds the lock, the lock cannot be taken, or the
     baseline stayed unreadable for BASELINE_RETRY_SECONDS (bin/mail also exits 2 for a bad --interval or --max-seconds).
     3 ended at max_seconds with no mail, or the lock was deleted, or the parent died. One waiter per address, held by a
-    lock file in the cache. `run_git` replaces git_bounded for every git call.
+    lock file in the cache. `run_git` replaces git for every git call.
     The seen file, written only here and under that lock, holds per address the open ids already named or taken as a
     baseline. An open id missing from it wakes at the start. An address with no entry, or a file that cannot be read or
     written, takes what is open now as a quiet baseline."""
-    run_git = run_git or git_bounded
+    run_git = run_git or git
     interval = interval or WAIT_INTERVAL
     max_seconds = max_seconds or WAIT_MAX_SECONDS
     pid_alive, start_time = pid_alive or _pid_alive, start_time or _start_time
@@ -637,11 +606,11 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         give_up = clock() + BASELINE_RETRY_SECONDS
         while True:
             try:
-                tip = remote_tip(env, run_git, bound=TRANSFER_BOUND)
+                tip = remote_tip(env, run_git, bound=None)
                 opened = []
                 if tip:
                     fetch(env, run=run_git)
-                    opened = open_messages(env, tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND)
+                    opened = open_messages(env, tip, addrs, run_git, grep_bound=None, log_bound=None)
                 break
             except MailError as error:
                 if clock() >= give_up:
@@ -665,11 +634,11 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
             if not still_mine():
                 break
             try:
-                now_tip = remote_tip(env, run_git, bound=TRANSFER_BOUND)
+                now_tip = remote_tip(env, run_git, bound=None)
                 if not now_tip or now_tip == tip:
                     continue
                 fetch(env, run=run_git)
-                opened = open_messages(env, now_tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND)
+                opened = open_messages(env, now_tip, addrs, run_git, grep_bound=None, log_bound=None)
                 fresh = [m for m in opened if m["id"] not in seen]
                 tip = now_tip
                 if fresh:
