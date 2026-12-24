@@ -161,6 +161,9 @@ TGT_LINES = {
     "create-other": TGT_OWN + tgt_create("c1", ["cs-build:lane", TGT_OTHER_TAG], ROSTER_LANE),
     "list-local-same": TGT_OWN + tgt_list("l2", [(ROSTER_LOCAL_LANE, ["cs-build:lane", TGT_REPO_TAG])]),
     "create-local-line-same": TGT_OWN + tgt_create("c2", ["cs-build:lane", TGT_REPO_TAG], ROSTER_LOCAL_LANE, line=True),
+    # A sender whose own record names no repo, and a list row with no tags: every sighting counts for it.
+    "list-untagged": role_call("own", ["cs-build:coordinator"], session=TGT_SELF, title="the sender")
+                     + tgt_list("l3", [(ROSTER_LANE, None)]),
 }
 TGT_PARENT = "session_PARENT01"  # the parent_session_id that role_record writes into every own record
 
@@ -216,6 +219,11 @@ tgt_send("target-id-in-roster: a lane seen on a get_session record tagged with t
          ROSTER_LANE, transcript=tgt_path("get-same"), env=TGT_SELF_ENV)
 tgt_send("target-id-in-roster: a lane seen on a create_session result tagged with the sender's repo is allowed", "allow",
          ROSTER_LANE, transcript=tgt_path("create-same"), env=TGT_SELF_ENV)
+# A sighting whose record holds no tags counts for a sender with no cs-repo tag, and only its own id does.
+tgt_send("target-id-in-roster: a lane seen on a list row with no tags is allowed for a sender whose record names no repo",
+         "allow", ROSTER_LANE, transcript=tgt_path("list-untagged"), env=TGT_SELF_ENV)
+tgt_send("target-id-in-roster: an id one character off a list row with no tags is refused", "deny", TGT_NEAR_LANE,
+         transcript=tgt_path("list-untagged"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(TGT_NEAR_LANE,))
 # The parent. The alias and the id the sender's own get_session names as its parent pass, with no list read.
 tgt_send("target-id-in-roster: the parent alias @parent is allowed", "allow", "@parent", cwd=ROSTER_REPO)
 tgt_send("target-id-in-roster: the parent alias parent is allowed", "allow", "parent", cwd=ROSTER_REPO)

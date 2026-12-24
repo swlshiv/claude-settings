@@ -58,8 +58,8 @@ LANE_SWITCH_TEXT = "git switch -c lane/%s"
 # tool's parser reads `--topic -x` as a flag with no value, so a topic that starts with a dash needs the `=` form.
 LEASE_TAKE_TEXT = "lease take %s --topic=%s"
 TITLE_FORM = re.compile(r"Lane <(?:branch )?slug>:")
-LIST_TOOL = "mcp__claude-code-remote__list_sessions"
-CARRIER_ID = "session_LANECARRIER01"  # a live lane that carries the step, in the transcript's whole list read
+CREATE_TOOL = "mcp__claude-code-remote__create_session"
+CARRIER_ID = "session_LANECARRIER01"  # a lane this session started on the step
 # A helper run reads the open pull requests of its repo through `gh` (lane-step-dup, part two). That read is live, and a
 # read that fails is a refusal, so every run puts a stand-in `gh` first on PATH. It answers the pull request list with none.
 GH_STAND_IN = os.path.join(RUN_FOLDER, "gh-stand-in")
@@ -86,15 +86,15 @@ CALLER_ENV_READS = ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAU
                     "CLAUDE_PROJECT_DIR", "GIT_DIR", "GH_REPO", "GH_HOST", "GH_TOKEN", "GITHUB_TOKEN")
 
 
-def write_list_transcript(path, rows):
-    """A transcript of one whole list_sessions read that shows `rows`, one JSON line per message, as the session writes it.
-    The guard reads it for a live lane that carries the start's step (lane-step-dup)."""
-    body = json.dumps({"ccr": {"data": rows, "has_more": False}})
+def write_start_transcript(path, tags):
+    """A transcript of one create_session call with `tags` whose result names CARRIER_ID, one JSON line per message, as the
+    session writes it. The guard reads it for a session this one started on the step (lane-step-dup)."""
     lines = [
         {"type": "assistant", "message": {"role": "assistant", "content": [
-            {"type": "tool_use", "id": "list1", "name": LIST_TOOL, "input": {}}]}},
+            {"type": "tool_use", "id": "start1", "name": CREATE_TOOL, "input": {"title": "a lane session", "tags": tags}}]}},
         {"type": "user", "message": {"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": "list1", "content": [{"type": "text", "text": body}]}]}},
+            {"type": "tool_result", "tool_use_id": "start1",
+             "content": [{"type": "text", "text": json.dumps({"id": CARRIER_ID})}]}]}},
     ]
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("\n".join(json.dumps(line) for line in lines) + "\n")
@@ -400,11 +400,9 @@ class LaneStartHelper(unittest.TestCase):
         self.assert_refused(run, "brief-ids-in-roster")
 
     def carrier_transcript(self, step, repo=OWNER_REPO):
-        """A transcript whose whole list read shows one live lane, CARRIER_ID, on `step` in `repo`."""
-        row = {"id": CARRIER_ID, "title": "a lane session", "session_status": "SESSION_STATUS_RUNNING",
-               "tags": ["cs-build:lane", "cs-step:" + step, "cs-repo:" + repo]}
+        """A transcript by which this session started one lane, CARRIER_ID, on `step` in `repo`."""
         path = os.path.join(self.work, "carrier-%s.jsonl" % step)
-        write_list_transcript(path, [row])
+        write_start_transcript(path, ["cs-build:lane", "cs-step:" + step, "cs-repo:" + repo])
         return path
 
     def test_a_transcript_with_a_live_lane_on_the_step_refuses_the_start_under_lane_step_dup(self):
@@ -422,22 +420,25 @@ class LaneStartHelper(unittest.TestCase):
                 fields = self.start("--repo", OWNER_REPO, "--transcript", self.carrier_transcript(step, repo))
                 self.assertIn("cs-step:" + SLUG, fields["tags"], "the printed start does not carry its own step")
 
-    def test_a_transcript_with_no_whole_list_read_refuses_the_start_as_unknown(self):
+    def test_an_unreadable_transcript_refuses_the_start_as_unknown(self):
+        missing = os.path.join(self.work, "no-such-transcript.jsonl")
+        run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", OWNER_REPO,
+                              "--transcript", missing)
+        self.assert_refused(run, "lane-step-dup")
+        self.assertIn("does not prove", run.stderr, "the refusal does not say the step is unproven: %s" % run.stderr)
+
+    def test_a_readable_transcript_with_no_list_read_lets_a_free_steps_start_print(self):
         no_read = os.path.join(self.work, "no-read.jsonl")
         open(no_read, "w", encoding="utf-8").close()
-        missing = os.path.join(self.work, "no-such-transcript.jsonl")
-        for path in (no_read, missing):
-            with self.subTest(transcript=os.path.basename(path)):
-                run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--repo", OWNER_REPO,
-                                      "--transcript", path)
-                self.assert_refused(run, "lane-step-dup")
-                self.assertIn("does not prove", run.stderr, "the refusal does not say the step is unproven: %s" % run.stderr)
+        fields = self.start("--repo", OWNER_REPO, "--transcript", no_read)
+        self.assertIn("cs-step:" + SLUG, fields["tags"], "the printed start does not carry its own step")
 
     def test_the_repo_defaults_to_the_checkout_when_a_transcript_is_given(self):
         where = self.checkout()
         run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), "--transcript",
                               self.carrier_transcript(SLUG), cwd=where)
         self.assert_refused(run, "lane-step-dup")
+        self.assertIn(CARRIER_ID, run.stderr, "the refusal names no started lane, so the repo was not read: %s" % run.stderr)
 
     def test_the_helper_source_holds_no_literal_copy_of_a_lane_constant(self):
         self.assertTrue(os.path.isfile(HELPER), "bin/lane-start is missing, so its source cannot be checked")
