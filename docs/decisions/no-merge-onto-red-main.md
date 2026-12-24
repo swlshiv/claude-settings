@@ -31,7 +31,7 @@ Unknown never reads clear. The merge refuses while main reads UNKNOWN. UNKNOWN c
 - a re-run still going (`run_attempt` above 1, not completed);
 - a cancelled or running run beside a red that a merged revert would lift.
 
-The way out is `--base-red-ok "<reason>"`. It lifts an UNKNOWN read, and never a known red. It is a reason flag, like `--undo-check-unknown-ok`, not the owner's `override`. Claude may type it with no owner present (owner ruling, Cockpit item 178 a, 2026-11-03 22:31 CST: "Claude may type both, with a logged reason"). Use it for an unknown read whose cause the reason names. The tool prints the verdict and `--base-red-ok, reason: <reason>`, and writes `Reason flag: --base-red-ok: <reason>` to the merge commit message. A blank reason lifts nothing.
+The way out is `--base-red-ok "<reason>"`. It lifts an UNKNOWN read, and never a known red. It is a reason flag, not the owner's `override`. Claude may type it with no owner present (owner ruling, Cockpit item 178 a, 2026-11-03 22:31 CST: "Claude may type both, with a logged reason"). Use it for an unknown read whose cause the reason names. The tool prints the verdict and `--base-red-ok, reason: <reason>`, and writes `Reason flag: --base-red-ok: <reason>` to the merge commit message. A blank reason lifts nothing.
 
 ## Revert lift
 

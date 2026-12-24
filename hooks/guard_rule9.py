@@ -25,7 +25,7 @@ from shared_names import (
 SPAWN_TOOLS = ("Agent", "Task")
 # The desktop start. No PreToolUse matcher in settings.json lists it: any hook on it makes the desktop app show the
 # "Allow Claude to start the session?" card on every start, even in Bypass (anthropics/claude-code#103832; decision
-# start-session-not-pretooluse). hooks/start_session_audit.py judges it after the call (unread handoff, lane-start model). The
+# start-session-not-pretooluse). hooks/start_session_audit.py judges it after the call (unread handoff, cloud lane with no lane branch, lane-start model). The
 # judge() branches below that name it run only if a matcher is added again, and the guard's cases call them directly.
 SESSION_TOOL = "mcp__ccd_session__start_session"
 AGENT_NO_REMOTE_REASON = (
