@@ -17002,20 +17002,18 @@ test("hosted writes: a Withdraw of an open mail whose answer the view already st
   assert.deepEqual(unsends(store), [], "the Withdraw called /undo on a mail the writer has captured");
 });
 
-test("hosted writes: Undo of a Withdraw of a stored, still open answer unwithdraws it and sends no answer again", async (t) => {
+test("hosted writes: Undo of a Withdraw of a stored, still open answer takes back the withdraw mail and leaves that answer's mail", async (t) => {
   const store = storedAndOpen();
   const page = await openHost(t, store); if (!page) return;
   assert.ok(await answerIs(page, W1, "b"), "setup: the stored answer is not on the page");
   await emptyByChange(page, W1, "b");
   await send(page);
   const [u] = await mailed(store, "undo", 1, "Withdraw of a stored, still open answer sent no withdraw mail");
-  store.take(u.id);
   await pressUndo(page);
-  await mailed(store, "undo", 2, "Undo of the taken withdraw sent no unwithdraw mail");
+  assert.ok(await store.until(() => !store.mail.some((m) => m.id === u.id)), "Undo did not take back the open withdraw mail");
   assert.ok(await answerIs(page, W1, "b"), "the answer is not back on the page");
-  const again = sends(store, "undo")[1].record;
-  assert.deepEqual([again.act, again.prior], ["unwithdraw", held(W1, "b")], "the unwithdraw mail is wrong");
-  assert.deepEqual(sends(store, "answer"), [], "Undo sent the captured answer again");
+  assert.ok(carried(store, W1, "b"), "no open mail carries the answer after the Undo");
+  assert.deepEqual(sentKinds(store), ["undo"], "Undo sent mail");
   assert.deepEqual(unsends(store), [u.id], "/undo was called on the mail the writer has captured");
 });
 
@@ -17118,15 +17116,15 @@ test("hosted writes: a sent answer, ask and read mark stay until a read that sta
   await page.click(ASK.send);
   const [ask] = await mailed(store, "ask", 1, "Send ask wrote no ask mail");
   // Capture took the mail, and the view never holds it: another device took it all back.
+  await confirmed(page, a, read, ask);
   store.take(a.id, read.id, ask.id);
   const kept = async (when) => {
     assert.ok(await answerIs(page, W1, "a"), `${when} lost the sent answer`);
     assert.ok(await holds(page, ([ap, id]) => !!(askState.map || {})[id] && !!askState.map[ap].dismissed, [AP_ASK.id, ask.record.id]), `${when} lost the sent ask or the read mark`);
   };
-  assert.ok(await poll(page), "no poll after the take");
-  await kept("a poll of the old view");
+  await reload(page);
   assert.ok(await mailAnswered(page, store, 3), "the page did not ask about its three taken sends");
-  await kept("the read that started before /mail said taken");
+  await kept("a reload, whose read started before /mail said taken,");
   const dropped = async (when) => {
     assert.ok(await answerIs(page, W1, null), `${when} still shows the taken answer the view does not hold`);
     assert.ok(await holds(page, ([ap, id]) => !!askState.map && !askState.map[id] && !!askState.map[ap] && !askState.map[ap].dismissed, [AP_ASK.id, ask.record.id]), `${when} still shows the taken ask or read mark the view does not hold`);
@@ -17416,11 +17414,11 @@ test("hosted writes: an undone answer stays hidden until a read that started aft
   await pressUndo(page);
   const [u] = await mailed(store, "undo", 1, "Undo of a taken answer sent no undo mail");
   // Capture took the undo mail too, and the view holds the answer: another device put it back.
+  await confirmed(page, u);
   store.take(u.id);
-  assert.ok(await poll(page), "no poll after the take");
-  assert.ok(await answerIs(page, W1, null), "a poll of the old view brought the undone answer back");
+  await reload(page);
   assert.ok(await mailAnswered(page, store, 1), "the page did not ask about its undo mail");
-  assert.ok(await answerIs(page, W1, null), "the read that started before /mail said taken brought the undone answer back");
+  assert.ok(await answerIs(page, W1, null), "a reload, whose read started before /mail said taken, brought the undone answer back");
   assert.ok(await poll(page), "no second poll after the take");
   assert.ok(await answerIs(page, W1, "a"), "the taken Undo still hides the answer the view holds");
   await reload(page);
