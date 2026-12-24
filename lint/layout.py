@@ -352,6 +352,15 @@ def _bare_link(url):
     return url.split("#", 1)[0].split("?", 1)[0].rstrip("/")
 
 
+def page_accounts(root):
+    """{artifact id: [account labels]} of each link of the waiting page of `root`, {} when it has no page. One read of
+    the registry, for a caller that compares several ids. LayoutError as for _page_links."""
+    found = {}
+    for link in _page_links(root):
+        found.setdefault(artifact_id(link["url"]), []).append(link["account"])
+    return found
+
+
 def is_waiting_page_url(root, url, any_form=False):
     """True when `url` is a claude.ai artifact link (ARTIFACT_URL, after _bare_link) that names the waiting page of `root`
     (same artifact id) in any account's link, false for a repo with no page. A URL on another host or with another path
@@ -362,15 +371,6 @@ def is_waiting_page_url(root, url, any_form=False):
         return False
     wanted = artifact_id(url)
     return bool(wanted) and any(artifact_id(link["url"]) == wanted for link in _page_links(root))
-
-
-def page_accounts(root):
-    """{artifact id: [account labels]} of each link of the waiting page of `root`, {} when it has no page. One read of
-    the registry, for a caller that compares several ids. LayoutError as for _page_links."""
-    found = {}
-    for link in _page_links(root):
-        found.setdefault(artifact_id(link["url"]), []).append(link["account"])
-    return found
 
 
 def names_a_registered_artifact(root, artifact):
