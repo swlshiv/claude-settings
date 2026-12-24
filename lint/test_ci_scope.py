@@ -452,7 +452,7 @@ class DerivedFlags(unittest.TestCase):
         self.assertEqual(run(["hooks/guard.py"], base="0" * 40)["checks_guard"], "true")
 
 
-# The export suite (skills/waiting-page/test_export_page.py) runs in checks-shoot, which runs only on `shoot`. The walk below
+# The export suite (skills/waiting-page/test_export_page.py) runs in checks-shoot, in a step that runs only on `shoot`. The walk below
 # lists the repo files the suite reaches. Each of them must set `shoot` alone.
 EXPORT_SUITE = "skills/waiting-page/test_export_page.py"
 # The four folders the suite's modules put on sys.path. A bare module name resolves to a file in one of them, and any other
@@ -1222,7 +1222,7 @@ class Scope(FlagAsserts, unittest.TestCase):
                 self.assertEqual(self.true_set(run([p], existing=[p])), {"code", "shoot"})
         self.assertFlags(run(["lint/test_verdict.py"], existing=["lint/test_verdict.py"]), want_false=["shoot"])
 
-    # The waiting page export suite (skills/waiting-page/test_export_page.py) runs in checks-shoot, which runs only on `shoot`.
+    # The export suite (skills/waiting-page/test_export_page.py) runs in checks-shoot, in a step that runs only on `shoot`.
     # It reads these paths: hooks/question_form.py and hooks/_nowindow.py (through page_check.py), lint/_test_temp.py
     # (its run folder), and the steps it reads, in SKILL.md and in reference/copies-and-accounts.md and reference/repo-pages.md.
     # Every reference/*.md is read by the page suite (skills/waiting-page/tests/page.test.mjs), whose job is conditioned on `shoot` too.
@@ -1295,9 +1295,9 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertEqual(closure_misses, [], "a module the closure of a row's folder reaches sets no flag the row sets:\n  "
                          + "\n  ".join(closure_misses))
 
-    # actions/playwright-setup has four callers (checks.yml): checks-guard and checks-guard-2 are conditioned on checks_guard
-    # alone, and checks-shoot and checks-waiting-page are conditioned on shoot alone. An edit to the action must set
-    # checks_guard directly, with `shoot` for the two shoot jobs.
+    # actions/playwright-setup is called (checks.yml) by the guard shard jobs and checks-fixtureless, on checks_guard alone, by the
+    # two page suite jobs, on shoot alone, and by checks-shoot, on either. An edit to the action must set checks_guard directly,
+    # with `shoot` for the shoot suites.
     # Named failure: the action arm sets code and shoot only, so checks-guard skips its install and guard suite.
     def test_playwright_action_edit_turns_on_the_checks_guard_job(self):
         p = "actions/playwright-setup/action.yml"
