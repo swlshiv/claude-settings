@@ -853,7 +853,7 @@ class HatBriefs(unittest.TestCase):
                                  "the %s brief has other sections than %s" % (hat, HAT_SECTIONS))
 
     def test_no_hat_brief_holds_role_text_above_its_sections(self):
-        # The first paragraph is the grant and the fill-ins. After it, only the start step and the cs- tag sentences stay.
+        # The first paragraph is the grant and the fill-ins. After it, only the start step stays.
         for hat, brief in self.briefs():
             name = hat.replace("-", " ").capitalize()
             paragraphs = [p for p in re.split(r"\n[ \t]*\n", brief.split("\n## ")[0]) if p.strip()]
@@ -864,16 +864,18 @@ class HatBriefs(unittest.TestCase):
                 for paragraph in paragraphs[1:]:
                     if paragraph.startswith(("Start step", "If `lease take`")):
                         continue
-                    extra += [sentence[:60] for sentence in re.split(r"(?<=\.)\s+", one_line(paragraph))
-                              if not re.search(r"cs-|\btag", sentence)]
-                self.assertEqual(extra, [], "the %s brief has text that is no grant, fill-in, start step or tag" % hat)
+                    extra += [sentence[:60] for sentence in re.split(r"(?<=\.)\s+", one_line(paragraph))]
+                self.assertEqual(extra, [], "the %s brief has text that is no grant, fill-in or start step" % hat)
                 self.assertIsNone(LEASE_RULE.search(one_line(" ".join(paragraphs))),
                                   "the %s start step repeats the bullet's lease rule" % hat)
 
-    def test_each_hat_brief_still_names_its_build_tag(self):
+    def test_each_hat_brief_names_no_tag_and_keeps_its_lease_start_step(self):
         for hat, brief in self.briefs():
             with self.subTest(hat=hat):
-                self.assertIn("cs-build:%s" % hat, brief, "the %s brief lost its cs-build tag line" % hat)
+                starts = [p for p in re.split(r"\n[ \t]*\n", brief) if p.startswith("Start step")]
+                self.assertEqual(len(starts), 1, "the %s brief has no single start step" % hat)
+                self.assertIn("lease take %s`" % hat, starts[0], "the %s start step takes no hat lease" % hat)
+                self.assertNotRegex(brief, r"\bcs-", "the %s brief names a session tag" % hat)
 
     def test_each_hat_brief_keeps_its_fill_ins_done_check_and_report_cap(self):
         for hat, brief in self.briefs():

@@ -226,19 +226,17 @@ TEMPLATE_DIR = "skills/waiting-page"
 LEAVE_THE_MERGE = ("Leave the merge to the session that started you, or to a local session. "
                    "Send that session the pull request number and head commit.")
 
-# The tags a session carries. The roadmap build reads them from live sessions.
+# The tags a session once carried. Nothing writes them now; the readers left are in plan step-lease-readers, Left.
 REPO_TAG = "cs-repo:"
 STEP_TAG = "cs-step:"
-# A topic lane carries TOPIC_TAG; a standing session (coordinator, triage) carries BUILD_TAG plus its role word; a lane
-# session carries LANE_TAG.
+# TOPIC_TAG held a lane's topic, BUILD_TAG plus a role word a standing session's role, and LANE_TAG marked a lane.
 TOPIC_TAG = "cs-topic:"
 BUILD_TAG = "cs-build:"
 LANE_TAG = BUILD_TAG + "lane"
 # A lane that wrote its handoff carries ARCHIVE_READY_TAG plus the handoff's slug; the lanes-to-archive list checks that
 # roadmap/outbox/<slug>-handoff.md is on the record branch before the lane is archived.
 ARCHIVE_READY_TAG = "cs-archive-ready:"
-# The consultant is owner-facing: its questions go to the owner, never to a parent, so it carries no lane duty even
-# when its record names a parent id.
+# The consultant's tag. No hook reads this constant.
 CONSULTANT_TAG = BUILD_TAG + "consultant"
 # A lane start prompt opens with `Grant: <owner words>, <time>`; the guard reads the line by this marker (rules
 # lane-effort-pin and lane-one-topic).
@@ -330,11 +328,6 @@ def opens_fence(stripped: str) -> bool:
 def lane_title(slug: str, topic: str) -> str:
     """The label bin/lane-start gives a lane. No rule reads or requires it (decision agent-model-cap, The lane title)."""
     return "%s: %s" % (slug, topic)
-
-
-def lane_start_tags(slug: str, topic: str, repo: str) -> list[str]:
-    """The tags of a lane start: the lane tag, then its topic, step and repo tags."""
-    return [LANE_TAG, TOPIC_TAG + topic, STEP_TAG + slug, REPO_TAG + repo]
 
 
 def lane_brief_line(slug: str, topic: str) -> str:
