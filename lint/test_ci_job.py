@@ -794,13 +794,80 @@ class Conditions(Job):
         rc, lines, out = self.run_job(step("queue", "true", **{"if": "${{ github.event_name != 'merge_group' }}"}))
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), "a != 'merge_group' step is not read as true locally: " + out)
 
-    def scope_lint(self, script, *steps):
-        """--lint with --base main, on a fixture whose main holds `script` as the repo's scope script and the probe a lint step runs.
-        Each flag a step reads takes the value `script` writes, as CI's scope job gives it."""
-        ScopeLint.write(self, {ScopeLint.SCOPE: script, ScopeLint.PROBE: ScopeLint.PROBE_SRC})
+    def scope_lint(self, script, *steps, files=None, lane=None, env=None):
+        """--lint with --base main (origin/main with `lane`), on a fixture whose main holds `script` as the repo's scope script (None: no script), the probe a
+        lint step runs and `files`. `lane`: files that a branch off main adds, the diff under test. Each flag a step reads takes
+        the value `script` writes, as CI's scope job gives it."""
+        base = {ScopeLint.PROBE: ScopeLint.PROBE_SRC, **(files or {})}
+        if script is not None:
+            base[ScopeLint.SCOPE] = script
+        ScopeLint.write(self, base)
         self.git("add", "-A")
         self.git("commit", "-qm", "base")
-        return self.run_job(*steps, args=("--lint", "--base", "main"))
+        against = "main"
+        if lane:
+            against = "origin/main"  # the fixture has no remote: bin/ste-changed reads this ref with no fetch
+            self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+            self.git("checkout", "-qb", "lane")
+            ScopeLint.write(self, lane)
+            self.git("add", "--", *lane)
+            self.git("commit", "-qm", "lane")
+        return self.run_job(*steps, args=("--lint", "--base", against), env=env)
+
+    # The three actions --lint runs itself. Each harness leaves a marker when it starts; ste-lint's is this repo's own
+    # bin/ste-changed, so its evidence is the FAIL it gives the lane's double negative.
+    ACTION_FILES = {"actions/code-check/code_check.py": "open('ran-code-check.txt', 'w').close()\n",
+                    "actions/zizmor/run.sh": "touch ran-zizmor.txt\n"}
+    ACTIONS = ("code-check", "zizmor", "ste-lint")
+    CODE_IF = "${{ needs.scope.outputs.code != 'false' || github.event_name != 'pull_request' }}"  # a child workflow's form
+
+    def action_lint(self, script, cond, actions=ACTIONS, extra=()):
+        """scope_lint over one `uses:` step per action, each gated on `cond`, then the `extra` steps."""
+        steps = [step(a, uses="$/actions/%s" % a, **{"if": cond}) for a in actions]
+        return self.scope_lint(script, *steps, *extra, files=self.ACTION_FILES, lane={"a.md": SteAction.NEGATIVE + "\n"},
+                               env={"PATH": stub_pipx()[0]})
+
+    def started(self):
+        """The code-check and zizmor harnesses that started."""
+        return [a for a in ("code-check", "zizmor") if os.path.exists(os.path.join(self.root, "ran-%s.txt" % a))]
+
+    def assert_actions_ran(self, result, why):
+        rc, lines, out = result
+        got = {a: by_step(lines).get(a) for a in self.ACTIONS}
+        self.assertEqual((got, self.started(), rc), ({"code-check": "PASS", "zizmor": "PASS", "ste-lint": "FAIL"}, ["code-check", "zizmor"], 1),
+                         "%s: an action step did not run\n%s" % (why, out))
+        with open(self.log, encoding="utf-8") as f:
+            self.assertIn("STE013", f.read(), "%s: the ste-lint FAIL is not the lane's double negative\n%s" % (why, out))
+
+    def test_an_action_step_on_a_false_scope_flag_is_skipped_and_the_run_passes(self):
+        probe = step("probe", "python3 %s probe" % ScopeLint.PROBE)
+        rc, lines, out = self.action_lint('echo "code=false" >> "$GITHUB_OUTPUT"\n', self.CODE_IF, extra=(probe,))
+        got = {a: by_step(lines).get(a) for a in self.ACTIONS}
+        self.assertEqual(got, dict.fromkeys(self.ACTIONS, "skipped"), "--lint did not skip an action step whose flag reads false\n" + out)
+        for a in self.ACTIONS:
+            self.assertIn("CI's scope job skips it for this diff", step_line(lines, a), "the skip does not give CI's scope job as its reason\n" + out)
+        self.assertEqual(self.started(), [], "a skipped action step started its command\n" + out)
+        self.assertEqual((by_step(lines).get("probe"), rc), ("PASS", 0), "the skipped action steps kept the run from passing\n" + out)
+
+    def test_a_run_whose_only_lint_step_is_a_skipped_action_is_unknown(self):
+        rc, lines, out = self.action_lint('echo "code=false" >> "$GITHUB_OUTPUT"\n', self.CODE_IF, actions=("code-check",))
+        self.assertIn("no lint CI step ran", out, "a run whose one lint step CI skips does not say that no lint CI step ran\n" + out)
+        self.assertEqual(rc, 2, "a run whose one lint step CI skips did not exit 2\n" + out)
+
+    def test_an_action_step_on_a_true_scope_flag_runs(self):
+        self.assert_actions_ran(self.action_lint('echo "code=true" >> "$GITHUB_OUTPUT"\n', self.CODE_IF), "flag true")
+
+    def test_an_action_step_on_a_flag_the_scope_script_omits_runs(self):
+        self.assert_actions_ran(self.action_lint('echo "guard=false" >> "$GITHUB_OUTPUT"\n', self.CODE_IF), "flag omitted")
+
+    def test_an_action_step_runs_when_there_is_no_scope_script(self):
+        self.assert_actions_ran(self.action_lint(None, self.CODE_IF), "no scope script")
+
+    def test_an_action_step_on_not_cancelled_runs(self):
+        self.assert_actions_ran(self.action_lint('echo "code=false" >> "$GITHUB_OUTPUT"\n', "${{ !cancelled() }}"), "!cancelled()")
+
+    def test_an_action_step_with_an_if_it_cannot_read_still_runs(self):
+        self.assert_actions_ran(self.action_lint('echo "code=false" >> "$GITHUB_OUTPUT"\n', "${{ hashFiles('a.md') != '' }}"), "unreadable if:")
 
     def test_an_or_step_runs_when_only_its_first_arm_holds(self):  # !cancelled() holds in a plain run, failure() does not
         rc, lines, out = self.run_job(step("or", "true", **{"if": "${{ !cancelled() || failure() }}"}))
