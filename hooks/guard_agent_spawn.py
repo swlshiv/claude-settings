@@ -6,12 +6,21 @@ record, the fill of a call's model and effort, the role model check (rules agent
 past its deadline (rule agent-model-cap), and the spawn reader the checks share.
 Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
 here; guard.py's header lists the earlier ones.
+
+Rule index:
+
+  fix-verifier-clean-merge  deny. A reviewer spawn whose brief's first non-blank line starts with `Fix check`, when only
+                       clean merges of origin's default branch sit between a reviewed commit the brief names and the
+                       live head. No fix verifier is owed there. A brief line `Owed because: <reason>` allows, and so
+                       does a git read that fails. An override lifts it. (pr-review-record)
 """
 # INSTALL_ID = "uninstalled"
 
 import os
 import re
 
+import git_reads
+import guard_core
 from guard_core import REFUTER_ROLE, layout_module as _layout_module
 from guard_model_cap import lift_past_deadline
 from guard_pointer import pointer_checkout
@@ -850,6 +859,87 @@ def lift_passed_hit(tool: str, cwd: str) -> str:
     """The settings file whose cap lift is past its deadline, for an Agent, Task or Workflow spawn, else "". The reader is
     guard_model_cap's lift_past_deadline; a file it cannot read gives "" and leaves the call to config_watch's own sweep."""
     return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else ""
+
+
+# NO FIX VERIFIER AFTER A CLEAN MERGE OF MAIN (rule fix-verifier-clean-merge, decision pr-review-record). Cost: no git
+# unless a reviewer brief carries the marker, two commit tokens and no `Owed because:` line. Then one cat-file, one
+# merge-base, the default-branch reads, one log, and per merge walked one ancestry read (plus a shallow probe on "not an
+# ancestor") and one merge-tree, which writes the merged objects to the object store. Each read stops on a hang, and a
+# read that fails allows.
+FIX_VERIFIER_TOKEN = re.compile(r"\b[0-9a-f]{7,40}\b", re.IGNORECASE)
+# A pass word counts only right after a review word: a lint or CI pass on a commit does not make it a reviewed commit.
+FIX_VERIFIER_REVIEWED = re.compile(
+    r"\b(?:reviewed[ \t]+head|(?<!\bno )(?:round[ \t]+\d|review(?:er)?|fix[ \t]+(?:verifier|check))[ \t]+"
+    r"(?:passed(?:[ \t]+(?:on|head))?|pass[ \t]+on))[ \t:`]*([0-9a-f]{7,40})\b", re.IGNORECASE)
+# An agent's worktree name and a UUID hold hex words that are no commit.
+FIX_VERIFIER_NOT_COMMITS = re.compile(
+    r"\bagent-[0-9a-f]+\b|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", re.IGNORECASE)
+FIX_VERIFIER_OWED = re.compile(r"^[ \t]*Owed because:[ \t]*\S", re.MULTILINE)
+FIX_VERIFIER_CLEAN_MERGE_REASON = (
+    "Only clean merges of main sit between %s and the live head %s, so no fix verifier is "
+    "owed (decision pr-review-record). If the first of these two passed review, go on to the merge. If it is a fix that "  # glossary-ok: the record's slug
+    "nobody verified, or the newest review log is a FAIL that main's merge fixes, add a brief line "
+    "`Owed because: <reason>`.")
+
+
+def reviewed_under_clean_merges(where: str, brief: str, tokens: list):
+    """(reviewed commit, live head) when the first-parent line from the live head reaches the brief's reviewed commits
+    over clean merges of origin's default branch alone, else None. Any read that fails gives None."""
+    from guard_paths import merge_tree  # imported here: guard_paths loads the diff rules, which only this walk needs
+    hang = git_reads.silence_window()
+
+    def lines(*args, stdin=None):
+        done = git_reads._git(where, *args, stdin=stdin, hang=hang)
+        return [] if done is None or done.returncode != 0 else done.stdout.splitlines()
+
+    found = [line.split() for line in
+             lines("cat-file", "--batch-check", stdin="".join(token + "^{commit}\n" for token in tokens))]
+    if len(found) != len(tokens) or any(len(f) != 3 or f[1] != "commit" for f in found):
+        return None
+    commits = dict(zip(tokens, (f[0] for f in found)))
+    named = set(commits.values())
+    tips = lines("merge-base", "--independent", *sorted(named)) if len(named) > 1 else []
+    base = git_reads.resolve_default_base(where) if len(tips) == 1 else None
+    if not base or not base.startswith("origin/"):
+        return None
+    live = tips[0]
+    # A labelled commit is enough on its own; with no label, every other named commit must be reached.
+    labelled = {commits.get(token.lower()) for token in FIX_VERIFIER_REVIEWED.findall(brief)} - {None, live}
+    targets = labelled or named - {live}
+    for line in lines("log", "--no-show-signature", "--first-parent", "--format=%H %T %P", live, "--not", base, "--"):
+        commit, tree, *parents = line.split()
+        if commit in targets:
+            targets.remove(commit)
+            if labelled or not targets:
+                return commit, live
+        if not (len(parents) == 2 and git_reads.branch_ancestry(where, base, parents[1], hang=hang)[0] is True
+                and merge_tree(where, *parents) == (tree, [])):
+            return None
+    return None
+
+
+def fix_verifier_clean_merge_check(tool: str, tool_input, cwd: str):
+    """(reason, matched) for the first reviewer spawn of the call that asks for a fix verifier across clean merges of main
+    alone, else None."""
+    for spawn in spawn_inputs(tool, tool_input):
+        brief = spawn.get("prompt")
+        if (role_key(spawn.get("subagent_type")) != "reviewer" or ("fixcheck", None) not in marker_hits(brief)
+                or FIX_VERIFIER_OWED.search(brief)):
+            continue
+        # A token with no letter or no digit is a run id or a word, not a commit.
+        tokens = sorted({t for t in map(str.lower, FIX_VERIFIER_TOKEN.findall(FIX_VERIFIER_NOT_COMMITS.sub(" ", brief)))
+                         if not t.isdigit() and not t.isalpha()})
+        reached = reviewed_under_clean_merges(cwd, brief, tokens) if len(tokens) > 1 and cwd else None
+        if reached:
+            return FIX_VERIFIER_CLEAN_MERGE_REASON % reached, "%s..%s" % reached
+    return None
+
+
+def hit(call):
+    """Rule fix-verifier-clean-merge, run by guard.py's family dispatch. An override lifts it: the owner may mean the check."""
+    unowed = fix_verifier_clean_merge_check(call.tool, call.tool_input, call.cwd)
+    if unowed:
+        guard_core.refuse(call.tool, "deny", "fix-verifier-clean-merge", unowed[0], unowed[1])
 
 
 def opus_spawn_hit(tool: str, tool_input) -> tuple:

@@ -58,6 +58,7 @@ import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import sweep  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testing"))
 import silent_child as stand_in  # noqa: E402  a silent, idle child that a hang stop must end (testing/silent_child.py)
+from shards import shard_loader  # noqa: E402  SWEEP_SHARD=<i>/<n> runs every n-th test (testing/shards.py)
 EXPIRED_DAYS = sweep.TOMBSTONE_TTL_DAYS + 1  # one day past the tombstone's life: the ages of the purge cases follow the one constant
 
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
@@ -15607,5 +15608,18 @@ class DerivedDataReapTests(unittest.TestCase):
                             "removing a folder with a link inside it removed the link's target: %s" % target)
 
 
+class SweepShardTests(unittest.TestCase):
+    """SWEEP_SHARD=<i>/<n> is read by this file's entry point, so each of the two Windows CI jobs runs half. testing/shards.py holds the split."""
+
+    def test_a_bad_shard_value_stops_the_file_and_names_the_variable(self):
+        # Named failure: the entry point ignores SWEEP_SHARD, so both CI jobs run every test and the split saves nothing.
+        # The child names a test that does not exist, so a file that ignores the variable runs no test and starts no further child.
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), "-k", "no_test_has_this_name"],
+                           env={**os.environ, "SWEEP_SHARD": "2/1"}, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0, "SWEEP_SHARD=2/1 exited 0: " + r.stderr[-400:])
+        self.assertIn("SWEEP_SHARD", r.stderr, "the shard error does not name SWEEP_SHARD")
+        self.assertNotIn("Ran ", r.stderr, "SWEEP_SHARD=2/1 ran tests")
+
+
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    unittest.main(testLoader=shard_loader("SWEEP_SHARD"), verbosity=2)
