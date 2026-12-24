@@ -167,10 +167,13 @@ def last_design_line(recs):
             return line
     return None
 
-def failed_after_pass(recs):
-    """-> whether a fix verifier failed after review had passed past its first round, over the parsed records `recs` (oldest first, None skipped). A pass is
+def failed_after_pass(recs, last):
+    """-> whether a fix verifier failed after review had passed past its first round and short of the round `last` (no record holds it: a spent last
+    round is another case), over the parsed records `recs` (oldest first, None skipped). A pass is
     a highest round past the first that is all PASS, or a PASS fix verifier once such a round is held, with no design reviewer FAIL or PARTIAL standing. Such a pull request
     owes no further round: the change goes into a new pull request, whose review starts over (decision hold-unsafe-after-round-3). The one home of that test."""
+    if top_round(recs) >= last:
+        return False
     held, passed = [], False
     for r in (r for r in recs if r):
         held.append(r)
@@ -193,4 +196,4 @@ def review_next_round(rec, earlier, last):
     passed past its first round (failed_after_pass).
     The one home of "which round is next": review_state, pr_next_round and restart_remedies read it. A record with only a Fix check line stands on the rounds of the earlier ones."""
     seen = top_round((rec, *earlier))
-    return seen + 1 if seen < last and not failed_after_pass((*earlier, rec)) else None
+    return seen + 1 if seen < last and not failed_after_pass((*earlier, rec), last) else None
