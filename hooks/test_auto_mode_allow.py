@@ -1174,7 +1174,7 @@ class SessionInboxWriteIsAllowed(unittest.TestCase):
         clause = entry_part(self, self.PREFIX, never=True)
         self.assertEqual([], unnamed_terms(clause, (
             ("another session's inbox", r"another session's inbox"), ("the owner's words", r"owner's captured words"), ("a forged message", r"an added heading or message"),
-            ("settings", r"settings"), ("hooks", r"hooks"), ("CLAUDE.md", r"CLAUDE\.md"), ("a joined second act", r"any other act"))))
+            ("settings", r"settings"), ("hooks", r"hooks"), ("the rules file", r"agents, CLAUDE\b"), ("a joined second act", r"any other act"))))
 
 if __name__ == "__main__":
     unittest.main()
