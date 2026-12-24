@@ -504,3 +504,5 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 20. Does each of these keep item 7: a remote reusable workflow that a job calls, and a tracked action that no
     job uses? Read its jobs or steps. n/a with neither. A third-party action has no hang stop, and that is no
     finding (decision `hang-stop`). <!-- hand:ci-hang-unread n/a -->
+21. Does a draft push run the test files that the pull request edits (`snippets.md`, "Child's edited-tests job")?
+    The `ci` probe's `edited-tests` item reads each tracked workflow. A repo with no test file answers n/a. <!-- probe:ci -->
