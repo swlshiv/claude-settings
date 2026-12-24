@@ -1,5 +1,6 @@
 {
   "added": "2026-12-16T23:56:58-06:00",
+  "closed": "2026-12-24T22:09:00Z",
   "context": "Goal: a note stays tracked as long as it matters, and an old note nobody sees again is shown, not lost.\nProblem (goal): after your ruling at 08:42 CST Dec 17 that notes are tracked and not all solved, it needs your word whether the 30-day clock only counts or a new sighting resets it, and what tracked means for a note nobody sees again.\nBased on (notes): lane backlog-health relayed your typed words at 08:56 CST Dec 17, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\" and \"yeah rewrite em\", and I did not re-run its samples.\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it says a repeat sighting refreshes the date, two sightings make a debt and an expired note is only listed, and your 08:42 CST Dec 17 words say notes are tracked, not all solved.\nDeparts from: main \u2014 two sightings make a note a debt and an old note is only listed; the options keep the list-only clock, hold it while a step is open, or let a repeat sighting reset the clock with no debt.\nWaiting on: nothing stopped; the lane's first act waits on your pick.\nEvidence: option c comes from the two-sightings rule of the decision above, not from the lane's wording.",
   "home": "step notes-expiry-has-an-actor",
   "id": "tagged-note-expiry",
@@ -38,6 +39,8 @@
   "rank": 93,
   "rankWhy": "Not blocking; it follows the question on what a note's Step line means.",
   "recommended": "a",
+  "replied": "2026-12-24T22:09:00Z",
+  "reply": "Replaced by card 1358.",
   "repo": "swlshiv/claude-settings",
   "short": "Note clock: count or reset",
   "shown": [
@@ -57,7 +60,7 @@
       "label": "A repeat sighting only resets the clock and no longer makes the note a debt"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Does the 30-day clock only count, or does a new sighting of a note reset it?",
   "why": "It is the simplest rule and fits your ruling that notes are tracked, not all solved: the clock only counts and nothing is deleted by age."
 }

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T03:55:21-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: the written test rules match how the checks work now.\nProblem (rule): your Oct 17 rule says to split a job when it nears its time limit, but jobs here no longer set one, so changing the trigger needs your word.\nBased on (notes): the test rules on main still say this in two places.\nBased on (notes): no check job in this repo sets its own time limit now.\nBased on (notes): the guide for setting up checks already says to split a slow job.\nDeparts from: the test rules act when a job nears its time limit \u2014 yes makes them act when a job is the slowest of its run.\nWaiting on: nothing is stopped; the ready-stage lane acts next.",
   "earlier": [
     {
@@ -34,8 +35,8 @@
   "rank": 110,
   "rankWhy": "The ready-stage lane asks it now.",
   "recommended": "a",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: I removed the claim that sessions might never split a slow job, because the check setup guide already tells them to, and said plainly that the old wording is your own Oct 17 rule.",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "Agreed. It gets worded by what matters: split what the whole run is waiting on, and only when that makes the run finish sooner.",
   "repo": "swlshiv/claude-settings",
   "short": "Slowest job line",
   "shown": [
@@ -50,7 +51,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the test rules say to split the slowest check job, not one near its time limit?",
   "why": "No job has a time cap now."
 }

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-16T22:13:37-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: every note is tracked in the open, and a note that needs a fix or a date reaches someone who can act on it.\nProblem (goal): you approved on Nov 10 that Triage looks after the notes, then said on Dec 17 that notes are for tracking and left this question open, so who fixes flagged notes needs your word.\nBased on (notes): on Dec 17 a lane relayed your typed words, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\", and that undated notes \"are to be tracked\".\nBased on (ruling): decisions/notes-sightings-expiry (time unknown), may be stale: it lets only a new sighting change a note's date and leaves open who deletes an old note, and it was written before your Dec 17 words.\nBased on (ruling): ruled:r19 (2026-11-10), may be stale: you approved that Triage reviews the whole notes list at each batch merge and closes stale lines, which is not built and came before your Dec 17 words.\nDeparts from: main \u2014 main only counts old and undated notes and names nobody to act; each choice names a reader, and the first two let that reader change a note's date without a new sighting.\nWaiting on: nothing is stopped, and the lane that was adding more counts stopped on Dec 17; you act next, when you review this question.",
   "earlier": [
     {
@@ -45,8 +46,8 @@
   "rank": 90,
   "rankWhy": "Nothing is stopped; the lane builds only the row counts until you pick, so it sits low.",
   "recommended": "c",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: The card now says you approved on Nov 10 that Triage looks after notes (it had called that an open question), drops the stopped lane's build, and corrects what happens on main today.",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "No need: on Nov 10 you approved that Triage reviews the notes and closes stale ones. It gets built into Triage's normal upkeep.",
   "repo": "swlshiv/claude-settings",
   "short": "Who acts on expired notes",
   "shown": [
@@ -66,7 +67,7 @@
       "label": "Show the lists in the two upkeep rows, read by whoever works on notes; no weekly delete and no standing grant"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Who should fix flagged notes: Triage, a weekly lane, or whoever is working on notes?",
   "why": "It is the lane's reading of your ruling that notes are tracked, not all solved: the lists are shown and read, and weekly deletes under a standing grant are not needed."
 }

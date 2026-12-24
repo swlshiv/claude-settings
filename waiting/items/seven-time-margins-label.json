@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T22:09:00Z",
+  "context": "Goal: Every time limit in the automatic checks says truthfully who chose it.\nProblem (rule): Seven time margins are labelled as your picks, but you picked no number, and your rule on fixed numbers does not clearly allow them.\nBased on (notes): On Dec 5 you asked for whatever is generous for now, and a session then chose 30 or 90 seconds.\nBased on (notes): The record says whether your words allow these numbers is not decided.\nDeparts from: main labels all seven as your picks \u2014 option a relabels them as chosen by a session under your words, and option b puts in your numbers.\nWaiting on: nothing is stopped; a session changes the labels after your pick.",
+  "home": "judge-limits-drawn-down-to-measure",
+  "kind": "decision",
+  "n": 1357,
+  "options": [
+    {
+      "gain": "Nothing changes in how the checks run.",
+      "how": "The numbers stay, and each is labelled as chosen by a session under your words.",
+      "id": "keep-delegated",
+      "key": "a",
+      "label": "Keep them and fix the label",
+      "lose": "Your rule on fixed numbers gains one more kind of allowed label."
+    },
+    {
+      "gain": "Each label becomes true under your rule as it stands.",
+      "how": "You give a number of seconds for each of the seven.",
+      "id": "owner-names-numbers",
+      "key": "b",
+      "label": "I name the numbers",
+      "lose": "You have to choose seven numbers that nobody has measured."
+    }
+  ],
+  "rank": 73,
+  "rankAt": "2026-12-24T22:09:00Z",
+  "rankWhy": "Nothing is stopped; label hygiene only.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Seven time margins",
+  "shown": [
+    {
+      "id": "keep-delegated",
+      "key": "a",
+      "label": "Keep them and fix the label"
+    },
+    {
+      "id": "owner-names-numbers",
+      "key": "b",
+      "label": "I name the numbers"
+    }
+  ],
+  "status": "open",
+  "title": "May seven time margins stay under your \"be generous\" words?",
+  "why": "Your Dec 5 words already asked for generous numbers, and these are well above what the record estimates the work needs."
+}

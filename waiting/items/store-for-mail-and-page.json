@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T14:26:48-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: one store for the mail and the page that Claude Code, Codex, Antigravity and OpenCode can all use, reached by moving off Claude messaging and Claude pages in small steps.\nProblem (goal): all three listed choices add a database, and you have not said whether you want one at all.\nBased on (ruling): your pick that every page change reaches git with no separate copy step (2026-12-11), may be stale: it does not rule a database in or out, and today's page still needs the separate copy step.\nBased on (notes): the plan on main for the move keeps the mail and the new page's data as files in git, and plans no database.\nBased on (notes): the lane read the vendors' pages on Dec 11: Cloudflare's free plan fits today's use, and a paid Render database starts at $6 a month.\nDeparts from: main \u2014 mail and the new page's data are planned as git files; each of a, b and c adds a database on top or in their place.\nWaiting on: nothing is stopped; the lane that moves the page acts on your answer.",
   "earlier": [
     "Good to know. One fact I read myself: mailaudit already runs a Cloudflare Worker with a Durable Object (its Ledger class, wrangler 4.149.0, deployed live on Oct 12 and 13, from docs/decisions/live-verification.md lines 86 to 111 and worker/wrangler.toml), so a Durable Object is not new to you. I asked the off-artifacts lane what the paid Render and Neon plans add for this use, with price and limits from their pricing pages, and whether that changes its pick. I put it here. The item stays open.",
@@ -73,8 +74,8 @@
   "rankWhy": "Nothing is stopped; it replaces the earlier question you reframed.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (platform comparison from the off-artifacts lane, 14:2x CST Dec 11)",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: The card now asks whether to add any database, because the plan keeps mail and page data in git and none of the three choices lets you say no; a \"none for now\" choice needs to be added.",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "Yes, it's settled: free Cloudflare only serves the new page, and the page data and mail stay in git, with no database.",
   "repo": "swlshiv/claude-settings",
   "short": "Store for mail and page",
   "shown": [
@@ -99,7 +100,7 @@
       "label": "No database for now"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a database be added for the mail and the page, or none for now?",
   "why": "The lane's pick: it adds no vendor, and the Worker already planned for the phone is the web door for every tool, so each small step stays reversible."
 }

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T15:28:37-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: a change that holds code never skips its first review by being marked \"docs only\".\nProblem (risk): the reviewed list and the readiness check run before a batch merge believe a hand-typed \"docs only\" mark without looking at the files, so you decide whether they must look.\nBased on (ruling): own-1065-a-docs-only-own-ruling (2026-12-11 13:27 CST): the exemption stays outside the table.\nBased on (notes): on main, the files are checked when the merge tool writes the mark and before a cloud standing session merges, but not in those two places.\nBased on (notes): a review on Dec 11 found this as a possible gap, and its note records no real case.\nDeparts from: main counts the typed mark in those two places \u2014 option a also checks the changed files there.\nWaiting on: nothing is stopped; you pick.",
   "earlier": [
     {
@@ -52,8 +53,8 @@
   "rankWhy": "Nothing is stopped; the lane merges on green meanwhile.",
   "recommended": "a",
   "ref": "step docs-only-record-checks-diff (lane uniform-review, PR 4626, round 1 review)",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: The card now names the two places that still trust a typed \"docs only\" mark, not the merge step, and drops the outdated line about the change waiting to merge (the option button labels still say \"merge gate\" and need the same fix).",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "Barely: no merge trusts that mark, only status lists and report checks do, and no real case is recorded. Left as it is.",
   "repo": "swlshiv/claude-settings",
   "short": "Docs-only re-check at me",
   "shown": [
@@ -68,7 +69,7 @@
       "label": "Leave as is"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a \"docs only\" mark be checked against the changed files before it counts as reviewed?",
   "why": "The lane's pick."
 }

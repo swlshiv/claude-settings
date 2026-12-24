@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T19:49:57-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: know the plain-diff pane works on your Mac.\nProblem (goal): two checks can only be settled for sure by you: opening the pane once on the desktop app, and one diff larger than the host's output limit, so two open notes stay unproven.\nBased on (notes): the pane is tested only against a fake host, never the desktop app or a diff over the output limit (the mods lane's read, Dec 11).\nDeparts from: main \u2014 adds a one-time real check of the pane, which is tested only against a fake host today.\nWaiting on: nothing stopped; the mods lane waits for the check.",
   "home": "step cloud-mod-bands-missing",
   "kind": "decision",
@@ -36,6 +37,8 @@
   "rankWhy": "Low urgency; it only matters when you next use the pane.",
   "recommended": "a",
   "ref": "step cloud-mod-bands-missing (mods lane, 19:4x CST Dec 11)",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "Nothing is needed from you. The two untested points stay as notes.",
   "repo": "swlshiv/claude-settings",
   "short": "plain-diff check on the ",
   "shown": [
@@ -55,7 +58,7 @@
       "label": "Delete both notes"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Do you want to open the plain-diff pane once on your Mac, or have a session probe it?",
   "why": "Only a real open on the desktop proves the pane; ten minutes closes two notes with proof."
 }

@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T22:12:00Z",
+  "context": "Goal: your app repos pass the strict check with screen text that has really been read.\nProblem (rule): a record on main leaves the grade of screen text to you, so should errors fail?\nBased on (notes): a shared checker that also reads Swift is written in an open draft change, not yet merged.\nBased on (notes): it cannot read some text, such as one-word Swift strings and text that code builds, and it names what it skips.\nDeparts from: main marks screen text as a known gap that no repo can pass \u2014 a shared checker reads and grades it.\nWaiting on: the strict pass of your app repos; the compliance session finishes the change with your pick.",
+  "home": "strict-ui-text-grade",
+  "kind": "decision",
+  "n": 1364,
+  "options": [
+    {
+      "gain": "Padded and confusing screen text gets fixed instead of piling up.",
+      "how": "A repo passes only after the wording errors on its screens are fixed.",
+      "id": "block",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Each app repo may have fixes to make before it can pass."
+    },
+    {
+      "gain": "App repos are not held up by wording fixes.",
+      "how": "The check lists the wording errors, and the repo can still pass.",
+      "id": "report",
+      "key": "b",
+      "label": "No",
+      "lose": "Listed errors may never get fixed."
+    }
+  ],
+  "rank": 8,
+  "rankAt": "2026-12-24T22:12:00Z",
+  "rankWhy": "Child repo CI waits on the strict pass.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Screen text errors",
+  "shown": [
+    {
+      "id": "block",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "report",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should wording errors on your app screens fail the strict check?",
+  "why": "A check that only lists errors is easy to ignore."
+}

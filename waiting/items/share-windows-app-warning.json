@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T22:07:50Z",
+  "context": "Goal: No Windows PC with the store-style Claude app writes files where other programs cannot see them.\nProblem (rule): The warning lives on one PC, and making it a shared rule needs your yes on what moves.\nBased on (notes): On Dec 11 Windows gave the plan you asked for, which moves the general warning into the shared rules and has the Windows installer link it.\nBased on (notes): Another session reported that on Dec 6 you approved sharing it, provided it was still accurate.\nBased on (notes): A Dec 15 test on main found that one registry write the plan would call hidden is not hidden.\nDeparts from: main holds no such rule \u2014 option a adds it and has the Windows installer link rule files.\nWaiting on: nothing is stopped; the Windows session acts after your pick.",
+  "home": "packaged-app-warning-shared",
+  "kind": "decision",
+  "n": 1348,
+  "options": [
+    {
+      "gain": "Every Windows PC gets the warning through normal updates.",
+      "how": "Windows fixes the failed line, adds the warning to the shared rules, and the Windows installer links it.",
+      "id": "share-corrected",
+      "key": "a",
+      "label": "Yes, with that line fixed",
+      "lose": "The installer change needs full review, and every Windows session loads a little more text even where it never applies."
+    },
+    {
+      "gain": "There is nothing new to build.",
+      "how": "The warning is not shared.",
+      "id": "keep-local",
+      "key": "b",
+      "label": "Leave it on one PC",
+      "lose": "Another such PC could repeat the same mistake."
+    }
+  ],
+  "rank": 31,
+  "rankAt": "2026-12-24T22:07:50Z",
+  "rankWhy": "Nothing is stopped; one file moves after your yes.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Windows app warning",
+  "shown": [
+    {
+      "id": "share-corrected",
+      "key": "a",
+      "label": "Yes, with that line fixed"
+    },
+    {
+      "id": "keep-local",
+      "key": "b",
+      "label": "Leave it on one PC"
+    }
+  ],
+  "status": "open",
+  "title": "Share the Windows app warning with every Windows PC?",
+  "why": "It honours your earlier yes while fixing the part that failed its test."
+}

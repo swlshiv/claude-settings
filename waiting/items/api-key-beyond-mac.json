@@ -1,0 +1,59 @@
+{
+  "added": "2026-12-24T22:09:00Z",
+  "context": "Goal: The automatic checks spend from a key whose limit you set.\nProblem (money): Where there is no key the checks use another of your logins, and only you can paste a key somewhere new.\nBased on (notes): A cloud session with no key still ran an automatic check today.\nBased on (notes): Your Mac has a working key, and no record shows one on your Windows PC.\nDeparts from: only the Mac is known to use your key \u2014 options b and c add it in more places.\nWaiting on: nothing is stopped; you decide.",
+  "home": "headless-api-key",
+  "kind": "decision",
+  "n": 1355,
+  "options": [
+    {
+      "gain": "You have nothing more to do.",
+      "how": "No other key is set up.",
+      "id": "mac-only",
+      "key": "a",
+      "label": "Mac is enough",
+      "lose": "Cloud and Windows checks may count against your plan and not your set limit."
+    },
+    {
+      "gain": "Cloud checks spend under your set limit.",
+      "how": "You add the key to your cloud settings and a session tests that it is used.",
+      "id": "add-cloud",
+      "key": "b",
+      "label": "Add the cloud",
+      "lose": "Nobody has tested this route, and it takes some of your time."
+    },
+    {
+      "gain": "Every place you work uses the same spending limit.",
+      "how": "You add the key to your cloud settings and paste one command on the Windows PC.",
+      "id": "add-windows-cloud",
+      "key": "c",
+      "label": "Add Windows and the cloud",
+      "lose": "It takes the most time and puts your secret key in more places."
+    }
+  ],
+  "rank": 89,
+  "rankAt": "2026-12-24T22:09:00Z",
+  "rankWhy": "Nothing is stopped; only you can paste a key.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Key beyond the Mac?",
+  "shown": [
+    {
+      "id": "mac-only",
+      "key": "a",
+      "label": "Mac is enough"
+    },
+    {
+      "id": "add-cloud",
+      "key": "b",
+      "label": "Add the cloud"
+    },
+    {
+      "id": "add-windows-cloud",
+      "key": "c",
+      "label": "Add Windows and the cloud"
+    }
+  ],
+  "status": "open",
+  "title": "Is the key on your Mac enough for the automatic checks?",
+  "why": "Nothing is known to be broken without the key."
+}

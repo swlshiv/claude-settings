@@ -1,5 +1,6 @@
 {
   "added": "2026-12-16T23:56:58-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: a step can find the notes that belong to it, like a ticket tag, with no new session to run.\nProblem (goal): a note's Step line can be read more than one way, and you kept this question to review yourself.\nBased on (notes): on main, 43 lines in the old notes file and 2 newer notes carry a Step line, and I found no written rule for what it means.\nBased on (notes): a lane relayed your words of Dec 17, \"I dont think the goal though is for notes to all be done/solved moreso just tracked\", and read them as favoring a label that deletes nothing.\nBased on (ruling): notes-sightings-expiry (Dec 6), may be stale: it says a note seen twice becomes a debt, and you later said notes are mainly to be tracked, not all solved.\nDeparts from: on main, some notes carry a Step line with no set meaning \u2014 your pick gives it one.\nWaiting on: nothing is stopped; you answer when you review it.",
   "earlier": [
     {
@@ -43,8 +44,8 @@
   "rank": 92,
   "rankWhy": "Not blocking; the lane's first act waits on it and it may change your pick on who reads the flagged notes.",
   "recommended": "b",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: I removed the mention of a waiting lane, which has been archived, corrected the claim that notes carry no Step line, and shortened the text.",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "Yes, it is only a reference to the step, and closing the step deletes nothing. No second tag.",
   "repo": "swlshiv/claude-settings",
   "short": "Note Step line meaning",
   "shown": [
@@ -64,7 +65,7 @@
       "label": "Two keys: one for fixed by, one for found by"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What should the Step line on a note mean?",
   "why": "It is the lane's reading of your ruling that notes are tracked, not all solved: a label with no delete list."
 }

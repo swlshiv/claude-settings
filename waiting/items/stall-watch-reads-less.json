@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T15:22:19-06:00",
+  "closed": "2026-12-24T22:12:00Z",
   "context": "Goal: a Mac that stays usable while many sessions run.\nProblem (goal): each background command's watcher lists every process about once a second, so should a lighter check be built that can miss a little more short-lived work?\nBased on (notes): the lane reports a full list costs 0.098 CPU seconds and the command's own group 0.010, with 22 watchers running.\nBased on (notes): the lane reports 94 of 106 watched processes were in their command's own group, and two refuters backed the idea with changes.\nDeparts from: main \u2014 a full list about once a second; yes reads the group every 3 seconds and the full list every 30.\nWaiting on: nothing stopped; that lane builds it on a yes.",
   "home": "step stall-watch-starts-many-processes",
   "id": "stall-watch-reads-less",
@@ -28,6 +29,8 @@
   "rank": 101,
   "rankWhy": "Your Mac is overloaded now.",
   "recommended": "a",
+  "replied": "2026-12-24T22:12:00Z",
+  "reply": "Replaced by card 1362.",
   "repo": "swlshiv/claude-settings",
   "short": "Lighter watcher",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Shall the background command watcher read less, at a small risk of calling a healthy command stuck?",
   "why": "It cuts most of the watcher's load for a small risk."
 }

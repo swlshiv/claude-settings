@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T13:04:11-06:00",
+  "closed": "2026-12-24T22:12:00Z",
   "context": "Goal: every grant and limit is one you have said yes to.\nProblem (rule): should these two stay, since neither has had your say?\nBased on (assumed): an audit sorted them against main, and a second check found no words of yours that decide either.\nNo session runs destructive git.\nA session stops only its own servers and processes, unless your typed override covers the stop.\nLeft out: the three computer-session grants, the stable branch ruleset, the pull request labels and the override and model grants, which you have already ruled on. The old drafts and the hard fences were settled before.\nDeparts from: the two on main \u2014 option b changes or drops the ones you name.\nWaiting on: the grants interview; the grants-list session acts next.",
   "home": "step grants-list-rulings-dec21",
   "kind": "decision",
@@ -33,8 +34,8 @@
   "rank": 104,
   "rankWhy": "The grants interview is asking it now.",
   "recommended": "a",
-  "replied": "2026-12-24T19:44:57Z",
-  "reply": "You're right, the code has more in it. Throwing away unsaved work is refused in the shared folder and most hand-made folders. It is allowed in an agent's own folder, the scratch folder, for named files in a side folder, when nothing would be lost or the guard cannot tell, and after your typed override. A session stops only processes it can show it started, never by name; override lifts that, except for the stop-everything numbers. Pick a keeps both as they work today.",
+  "replied": "2026-12-24T22:12:00Z",
+  "reply": "Replaced by card 1366.",
   "repo": "swlshiv/claude-settings",
   "short": "Two git limits",
   "shown": [
@@ -49,7 +50,7 @@
       "label": "Change some"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should these two limits on git and processes stay as they are?",
   "why": "They match how you have worked so far."
 }

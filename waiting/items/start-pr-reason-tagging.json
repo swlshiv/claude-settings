@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T22:07:50Z",
+  "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (notes): The trial run you asked for wrote nothing and had no read errors.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.",
+  "home": "ledger-tag-prs-haiku-sets-of-100",
+  "kind": "decision",
+  "n": 1347,
+  "options": [
+    {
+      "gain": "You see real results and cost after one small set.",
+      "how": "The Windows session tags and checks one set, then reports its cost before the next.",
+      "id": "start-first-100",
+      "key": "a",
+      "label": "Start with the first 100",
+      "lose": "It spends agent usage, and some tags from the cheap agent may be wrong."
+    },
+    {
+      "gain": "No usage goes on old work.",
+      "how": "The plan is shelved and no old pull request is tagged.",
+      "id": "drop-tagging",
+      "key": "b",
+      "label": "Do not tag old pull requests",
+      "lose": "Lost work in old closed pull requests stays hidden."
+    }
+  ],
+  "rank": 32,
+  "rankAt": "2026-12-24T22:07:50Z",
+  "rankWhy": "Waits on the tagging questions, so it comes last.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Start the tagging",
+  "shown": [
+    {
+      "id": "start-first-100",
+      "key": "a",
+      "label": "Start with the first 100"
+    },
+    {
+      "id": "drop-tagging",
+      "key": "b",
+      "label": "Do not tag old pull requests"
+    }
+  ],
+  "status": "open",
+  "title": "Start tagging why recently closed pull requests closed?",
+  "why": "You asked for this, and the first set shows the cost before more is spent."
+}

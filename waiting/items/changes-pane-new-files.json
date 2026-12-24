@@ -1,0 +1,59 @@
+{
+  "added": "2026-12-24T22:09:00Z",
+  "context": "Goal: You see everything Claude changed.\nProblem (risk): Showing new files sends their text to a small model, and the secret check can miss some secrets.\nBased on (notes): The pane's own guide on main says files not yet added to git are not shown.\nBased on (notes): The same guide says a secret in a form the check does not know is not caught.\nDeparts from: main lists only files git already follows \u2014 option a adds new files and option b adds a count of them.\nWaiting on: the change is not started; a session builds your pick.",
+  "home": "cloud-mod-bands-missing",
+  "kind": "decision",
+  "n": 1356,
+  "options": [
+    {
+      "gain": "You see what Claude created.",
+      "how": "New files appear with their contents, after the missed secret file names are added to the check.",
+      "id": "show-new-files",
+      "key": "a",
+      "label": "Show new files",
+      "lose": "More text goes to the small model, including any secret the check misses."
+    },
+    {
+      "gain": "The list no longer looks complete when it is not.",
+      "how": "The pane adds one line saying how many new files are not shown.",
+      "id": "count-new-files",
+      "key": "b",
+      "label": "Only say how many",
+      "lose": "You still do not see what is in the new files."
+    },
+    {
+      "gain": "There is no work and no added risk.",
+      "how": "The pane is not changed.",
+      "id": "leave-pane",
+      "key": "c",
+      "label": "Leave it",
+      "lose": "A new file can go unnoticed."
+    }
+  ],
+  "rank": 67,
+  "rankAt": "2026-12-24T22:09:00Z",
+  "rankWhy": "A smaller gap than the secret filter.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "New files in the pane",
+  "shown": [
+    {
+      "id": "show-new-files",
+      "key": "a",
+      "label": "Show new files"
+    },
+    {
+      "id": "count-new-files",
+      "key": "b",
+      "label": "Only say how many"
+    },
+    {
+      "id": "leave-pane",
+      "key": "c",
+      "label": "Leave it"
+    }
+  ],
+  "status": "open",
+  "title": "Should the changes pane also show brand-new files?",
+  "why": "Seeing what was created is the point of the pane."
+}

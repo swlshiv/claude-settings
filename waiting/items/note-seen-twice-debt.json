@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T22:09:00Z",
+  "context": "Goal: Notes stay tracked, and only real problems become debts.\nProblem (rule): Your main rules and the notes record disagree on when a note becomes a debt, so does a second sighting still do it?\nBased on (notes): On main a note moves to the debt list on its second sighting.\nBased on (notes): An old note is only listed and never deleted.\nBased on (ruling): On Dec 17 you said notes are meant to be tracked, not all solved.\nDeparts from: main moves a note seen twice to the debt list \u2014 a no keeps it a note until it causes a real problem.\nWaiting on: nothing is stopped; a session changes the record after your pick.",
+  "home": "notes-expiry-has-an-actor",
+  "kind": "decision",
+  "n": 1358,
+  "options": [
+    {
+      "gain": "Debts stay limited to things that have hurt you, as your main rules say.",
+      "how": "A repeat sighting restarts the 30 days, and the note becomes a debt only after a real problem.",
+      "id": "after-real-problem",
+      "key": "a",
+      "label": "No",
+      "lose": "A thing seen many times waits until it hurts before anyone fixes it."
+    },
+    {
+      "gain": "Things that keep showing up get tracked for fixing.",
+      "how": "A second sighting still moves the note to the debt list.",
+      "id": "keep-two-sightings",
+      "key": "b",
+      "label": "Yes",
+      "lose": "The debt list grows with things that have caused no harm yet."
+    }
+  ],
+  "rank": 93,
+  "rankAt": "2026-12-24T22:09:00Z",
+  "rankWhy": "Nothing is stopped.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Notes seen twice",
+  "shown": [
+    {
+      "id": "after-real-problem",
+      "key": "a",
+      "label": "No"
+    },
+    {
+      "id": "keep-two-sightings",
+      "key": "b",
+      "label": "Yes"
+    }
+  ],
+  "status": "open",
+  "title": "Should a note seen twice still turn into a debt?",
+  "why": "It matches your main rules and your wish that notes are tracked, not all solved."
+}

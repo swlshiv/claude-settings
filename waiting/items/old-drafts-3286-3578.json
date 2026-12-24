@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T15:24:41-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: keep live work out of the draft cull.\nProblem (goal): main has most of this old draft's model table but not all of it, so only you can say whether the rest is still wanted.\nBased on (notes): GitHub on Dec 24 shows draft 3286 open, two other open drafts (3316 and 3339) built on its branch, and the other draft on this card (3578) closed unmerged on Dec 21.\nBased on (notes): main already runs the design reviewer on Sonnet, but its builder runs at medium effort on every kind of work, not harder on guard and check changes as this draft does.\nBased on (ruling): decisions/agent-model-cap (2026-10-26): each agent role runs the model of its table row, and main's design-reviewer row now reads Sonnet, not Opus.\nDeparts from: main \u2014 adds your yes or no on closing one old draft pull request.\nWaiting on: nothing is stopped; the lane acts on your pick.",
   "earlier": [
     {
@@ -48,8 +49,8 @@
   "rankWhy": "Nothing is stopped; the lane acts on your pick.",
   "recommended": "a",
   "ref": "step pr-backlog-clear (backlog-health lane, 15:20 CST Dec 11)",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: The card now asks about the one draft still open, says what main has and lacks, and names the two drafts built on it; the option labels still say \"both\" and need the same fix.",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "Yes, the model table is built and in force. A session saves copies of the old draft and the two built on it, then closes them.",
   "repo": "swlshiv/claude-settings",
   "short": "Old drafts 3286, 3578",
   "shown": [
@@ -64,7 +65,7 @@
       "label": "Close both after archiving each to archive/<branch>"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep or close the old draft about which model each agent runs?",
   "why": "The lane's lean: nothing live is lost."
 }

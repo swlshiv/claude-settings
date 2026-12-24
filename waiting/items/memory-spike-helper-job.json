@@ -1,0 +1,59 @@
+{
+  "added": "2026-12-24T22:12:00Z",
+  "context": "Goal: keep the Mac usable without losing helpers' work to a brief memory spike.\nProblem (rule): you ruled that critical memory counts as full, so changing how a helper is stopped needs your word.\nBased on (notes): a two-second spike stopped two helpers, and their proofs were lost.\nBased on (notes): the check acts on a single reading, and a stopped helper may first save its changed files.\nDeparts from: main tells a running helper to stop at the first critical reading \u2014 options a and c let it carry on.\nWaiting on: nothing stopped; the session that owns the memory limit builds your pick.",
+  "home": "memory-spike-stops-helpers",
+  "kind": "decision",
+  "n": 1363,
+  "options": [
+    {
+      "gain": "A brief spike costs a retry instead of the whole job.",
+      "how": "The action is refused, the helper tries again, and it stops after three refusals.",
+      "id": "retry",
+      "key": "a",
+      "label": "Retry, stop after three",
+      "lose": "The helper has to obey the message, so the stop is not forced."
+    },
+    {
+      "gain": "Memory is freed as soon as possible.",
+      "how": "The helper saves its changed files and stops at the first critical reading.",
+      "id": "instant",
+      "key": "b",
+      "label": "Stop at once",
+      "lose": "A brief spike still ends long jobs."
+    },
+    {
+      "gain": "No running job is lost to memory.",
+      "how": "No new helper starts, and running helpers are never stopped for memory.",
+      "id": "starts",
+      "key": "c",
+      "label": "Only block new helpers",
+      "lose": "Nothing frees memory if it stays critical."
+    }
+  ],
+  "rank": 2,
+  "rankAt": "2026-12-24T22:12:00Z",
+  "rankWhy": "It can lose long work again.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Memory spike stop",
+  "shown": [
+    {
+      "id": "retry",
+      "key": "a",
+      "label": "Retry, stop after three"
+    },
+    {
+      "id": "instant",
+      "key": "b",
+      "label": "Stop at once"
+    },
+    {
+      "id": "starts",
+      "key": "c",
+      "label": "Only block new helpers"
+    }
+  ],
+  "status": "open",
+  "title": "Should a brief memory spike still end a working helper's job?",
+  "why": "It survives a brief spike and still stops helpers if memory stays critical."
+}

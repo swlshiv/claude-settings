@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T23:33:36-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: cloud sessions get the same plugins as your computer.\nProblem (goal): should the cloud setup script install plugins, which needs your word because it changes how every cloud session starts?\nBased on (read): cloud-setup.sh:1 opens a script that has no plugin or marketplace line.\nDeparts from: main \u2014 option a adds plugin installs to the cloud setup script.\nWaiting on: the cloud part of the mods cleanup; the mods lane acts next.",
   "home": "step mods-earn-their-cost",
   "id": "cloud-setup-installs-plugins",
@@ -28,6 +29,8 @@
   "rank": 97,
   "rankWhy": "The mods lane asks while you are answering it.",
   "recommended": "a",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "No pick needed: bringing cloud up to your computer covers adding missing add-ons, which can be undone.",
   "repo": "swlshiv/claude-settings",
   "short": "Cloud plugins",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the cloud setup script install the plugins your computer has?",
   "why": "Your computer and the cloud then match."
 }

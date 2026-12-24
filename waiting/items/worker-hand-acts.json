@@ -1,5 +1,6 @@
 {
   "added": "2026-12-10T21:44:39-06:00",
+  "closed": "2026-12-24T22:09:00Z",
   "context": "Why yours: these acts use your web logins or make secrets that only you should see. The Cloudflare login is already done (measured 2026-12-24: the saved login on this Mac was renewed today; a check on Dec 11 showed it may publish).\nNothing is needed today. The new page is built but not live, and you have not said to put it live.\nWhen you want it live: 1. Make a GitHub App that can reach only the mailbox repo, and note its two ID numbers. 2. Convert its key file if needed, store it in Cloudflare as a secret, then delete the files. 3. Make a device key on your phone or in your own terminal, and store only its fingerprint in Cloudflare. 4. Put the App's ID numbers and the real page and repo names in the settings file, which now holds no ID numbers and only test or guessed names. 5. Say yes to the deploy and run it. 6. Open the page on your phone and paste the key.\nFor the chat view only: make a second key the same way.",
   "earlier": [
     "Not marked done. The message guard would not let me ask the mailaudit coordinator, so I read the mailaudit repo myself: it uses wrangler 4.149.0 through npx (package.json line 29, the worker:deploy script) and was deployed live on Oct 12 and 13 (docs/decisions/live-verification.md lines 86 to 111), so you are right that wrangler is already in use. The whoami test on the other item already passed. The login act on this task stays on hold until you say what to do with it.",
@@ -37,11 +38,11 @@
   "rank": 40,
   "rankWhy": "Not needed until the deploy is granted and slice 2 is merged.",
   "ref": "step page-moves-off-artifacts (the deploy's hand acts, from the lane's 21:44 CST report)",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: I removed the Cloudflare login as a to-do and the outdated \"no login, no wrangler\" claim, and added the deploy, phone and chat-view key steps (the card's separate step list still shows the login and should drop it).",
+  "replied": "2026-12-24T22:09:00Z",
+  "reply": "No, nothing you must do now. Replaced by card 1353.",
   "repo": "swlshiv/claude-settings",
   "short": "Worker hand acts",
-  "status": "open",
+  "status": "closed",
   "steps": [
     "Create a GitHub App that can reach only the session-mailbox repository, and note its App id and installation id.",
     "Convert the App's private key to the PKCS#8 form and store it as a Worker secret.",

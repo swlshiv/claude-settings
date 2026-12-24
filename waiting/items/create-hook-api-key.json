@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T15:40:32-06:00",
+  "closed": "2026-12-24T22:09:00Z",
   "command": {
     "mac": "mkdir -p ~/.claude/state && printf 'Paste the key, then press Return: ' && read -rs K && printf '\\n' && printf '%s\\n' \"$K\" > ~/.claude/state/hook-api-key && chmod 600 ~/.claude/state/hook-api-key && unset K && echo saved",
     "powershell": "$dir = Join-Path $env:USERPROFILE '.claude\\state'; New-Item -ItemType Directory -Force $dir | Out-Null; $s = Read-Host 'Paste the key, then press Enter' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Set-Content -Path (Join-Path $dir 'hook-api-key') -Value $p -Encoding ascii; Write-Host saved"
@@ -43,11 +44,11 @@
   "rank": 89,
   "rankWhy": "Nothing is stopped; it is a five minute act that only you can do, after the code merges.",
   "ref": "step headless-api-key, ruling own-1071-a-key-first (lane api-key-claude-p, 15:3x CST Dec 11)",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: The card now asks only about Windows and the cloud, because the code has merged and the Mac side is done; it no longer says the code is still a draft.",
+  "replied": "2026-12-24T22:09:00Z",
+  "reply": "Noted, your Mac is done. Replaced by card 1355.",
   "repo": "swlshiv/claude-settings",
   "short": "Create the hook API key",
-  "status": "open",
+  "status": "closed",
   "steps": [
     "In the Anthropic Console, make a dedicated workspace with a monthly spend limit and create an API key in it.",
     "On the Mac, paste the Mac command below: it asks for the key and saves it alone on one line in the state folder of your home.",

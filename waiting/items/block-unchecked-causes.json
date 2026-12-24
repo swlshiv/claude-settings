@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T22:07:50Z",
+  "context": "Goal: A reply to you does not state a never-checked cause as fact.\nProblem (rule): You once picked a block for this, so only you can drop it or confirm it.\nBased on (notes): A Dec 7 word-match sample found that even after skipping known harmless lines, only 2 of 6 matches were real.\nBased on (notes): A background checker on main reads every reply and notes unbacked claims without blocking.\nDeparts from: main blocks no reply for naming an unchecked cause \u2014 option b adds that block.\nWaiting on: nothing is stopped; you decide.",
+  "home": "report-claim-from-unchecked-premise",
+  "kind": "decision",
+  "n": 1349,
+  "options": [
+    {
+      "gain": "No reply is held up by a false match.",
+      "how": "No block is built, and the background note stays the only check on causes.",
+      "id": "drop-block",
+      "key": "a",
+      "label": "Drop the block",
+      "lose": "Some unchecked causes will still reach you as fact."
+    },
+    {
+      "gain": "More unchecked causes are stopped before they stand.",
+      "how": "A reply naming a cause without saying how it was checked is refused, except on known harmless lines.",
+      "id": "build-narrow-block",
+      "key": "b",
+      "label": "Block, skipping known false matches",
+      "lose": "In a small sample, most of the remaining matches were still false."
+    }
+  ],
+  "rank": 25,
+  "rankAt": "2026-12-24T22:07:50Z",
+  "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Block unchecked causes?",
+  "shown": [
+    {
+      "id": "drop-block",
+      "key": "a",
+      "label": "Drop the block"
+    },
+    {
+      "id": "build-narrow-block",
+      "key": "b",
+      "label": "Block, skipping known false matches"
+    }
+  ],
+  "status": "open",
+  "title": "Still want a reply blocked when it names an unchecked cause?",
+  "why": "The word match mostly misfired when measured, and a lighter check now exists."
+}

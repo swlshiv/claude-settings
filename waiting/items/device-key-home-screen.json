@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T13:54:40-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: paste the key only once.\nProblem (goal): the hand steps say paste first and then add to the Home Screen, and the home screen app may keep its own storage, so the order is your call.\nBased on (assumed): a home screen app on the phone does not share the browser's stored data.\nDeparts from: main hand steps paste the key, then add to the Home Screen \u2014 option a adds the page to the Home Screen first.\nWaiting on: nothing stopped; the page lane acts next.",
   "home": "step page-moves-off-artifacts",
   "id": "device-key-home-screen",
@@ -28,6 +29,8 @@
   "rank": 20,
   "rankWhy": "The served page's build waits on it.",
   "recommended": "a",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "Nothing to pick: setup has you add the page to the Home Screen first, then paste the key inside it.",
   "repo": "swlshiv/claude-settings",
   "short": "Home Screen order",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "Keep the current order"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should you add the page to the Home Screen before pasting the key?",
   "why": "The page lane's lean: one paste."
 }

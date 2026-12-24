@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T02:03:20-06:00",
+  "closed": "2026-12-24T22:12:00Z",
   "context": "Goal: keep the Mac usable under many helpers without losing their finished work.\nProblem (rule): your ruling makes critical memory full with no time limit, so a two-second spike stopped two helpers for good, and changing that needs your word.\nBased on (ruling): critical memory counts as full whatever the share reads (your words, Dec 21).\nBased on (read): the check acts on one reading with no hold (hooks/guard_load_brake.py:813).\nDeparts from: main tells a running helper to stop at the first critical reading \u2014 it is told to retry, and stops after three refusals.\nWaiting on: nothing stopped; the lane builds your pick after its open pull requests.",
   "home": "step memory-spike-stops-helpers",
   "id": "critical-memory-running-helper",
@@ -44,6 +45,8 @@
   "rank": 2,
   "rankWhy": "It can lose long work again.",
   "recommended": "d",
+  "replied": "2026-12-24T22:12:00Z",
+  "reply": "Replaced by card 1363.",
   "repo": "swlshiv/claude-settings",
   "short": "Critical memory stop",
   "shown": [
@@ -68,7 +71,7 @@
       "label": "Refuse, retry, stop after three"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "When memory is critical, how should a running helper be stopped?",
   "why": "A short spike costs one retry, and no call is ever held."
 }

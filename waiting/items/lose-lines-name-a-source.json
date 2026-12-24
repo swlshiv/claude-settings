@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T13:58:46-06:00",
+  "closed": "2026-12-24T22:12:00Z",
   "context": "Goal: you never pick on a cost that looks checked when nobody checked it.\nProblem (rule): you picked the first fix and asked for a plan for a stricter one, and that plan narrows a writing rule that lets an unmeasured cost stand, so it needs your yes.\nBased on (notes): today the question check asks only that each option has a gain and a loss, not where the loss came from (hooks/question_form.py:210-217).\nBased on (notes): the writing rule says a cost claim with no measure may stand (output-styles/shiv-stylisms.md:102).\nBased on (notes): on December 6 you said the loss matters much more to cite than the gain, and the plan then posted here would have refused 32 of the 35 open \"Lose\" lines.\nDeparts from: main lets a \"Lose\" line stand with no source \u2014 each one on an open decision would name a file line or a dated measurement, or say \"unmeasured\".\nWaiting on: the stricter check; a session builds your first pick and then this one if you say yes.",
   "home": "step option-cost-read-from-code",
   "kind": "decision",
@@ -27,6 +28,8 @@
   "rankWhy": "It keeps the place of the card it replaces.",
   "recommended": "a",
   "ref": "Your 02:20 and 02:21 CST asks (relayed by the Mac lane); step option-cost-read-from-code (record branch 2031dfc01b); page item 995 (question 114); Plan agent (opus) and refuter plan relayed by the Mac lane 02:27 CST, not read first-hand by triage",
+  "replied": "2026-12-24T22:12:00Z",
+  "reply": "Fair worry. Card 1368 offers a version where unmeasured passes only with what was checked, and one that bans the word.",
   "repo": "swlshiv/claude-settings",
   "short": "Source for each Lose line",
   "shown": [
@@ -41,7 +44,7 @@
       "label": "Build only your first pick"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should every \"Lose\" line in a question show where its cost came from, or say \"unmeasured\"?",
   "why": "It is the stricter check you asked to see a plan for."
 }

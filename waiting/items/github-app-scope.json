@@ -1,5 +1,6 @@
 {
   "added": "2026-12-10T21:50:03-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: your page can show each repo's items, and a leaked key can do as little harm as possible.\nProblem (risk): adding a private repo to the one App that writes your mail would also let a leaked key write to that repo, so how private repos get read needs your word.\nBased on (notes): a Dec 22 test showed the one App's key can read a public repo it is not added to; reading a private repo that way is untested.\nBased on (notes): an App's permissions are the same on every repo it is added to.\nBased on (measured): on Dec 24, claude-settings, banchi and mailaudit are public; home and degen, also planned for the page, are private.\nDeparts from: the plan on main, one App added to the mailbox repo only \u2014 option b adds a second, read-only App for private repos.\nWaiting on: nothing today; putting private repos on the page later depends on this; you answer next.",
   "dismissed": "2026-12-20T18:54:46.076Z",
   "earlier": [
@@ -65,8 +66,8 @@
   "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (GitHub App scope, from the lane's 21:50 CST message)",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: A Dec 22 test showed the one App already reads public repos, so only private repos are still open; option a's label (\"without a key\") and the card's stored reason (\"a few minutes' delay\") are also out of date and need fixing outside these fields.",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "Partly: read-only GitHub apps are set up on your computer, but the new page's own app is not made yet. Nothing needs a pick until a private repo moves onto the new page.",
   "repo": "swlshiv/claude-settings",
   "short": "One App or two",
   "shown": [
@@ -81,7 +82,7 @@
       "label": "A second read-only App for the repos the page reads, beside the write App"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "One GitHub App for now, or also a second, read-only one for private repos?",
   "why": "It is the lane's pick: a few minutes' delay on public files costs nothing that matters, and it keeps you to one key."
 }

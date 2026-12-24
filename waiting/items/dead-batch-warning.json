@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T22:09:00Z",
+  "context": "Goal: Every rule on the books can actually do something.\nProblem (rule): A written rule warns when a combined change is stuck for a day, but nothing ever tags one.\nBased on (notes): The tag the warning looks for did not exist on the project today.\nBased on (ruling): You removed the batch runner role on Dec 22, though sessions can still combine changes.\nDeparts from: main has the warning rule \u2014 option a deletes it and option b adds the missing tagging.\nWaiting on: nothing is stopped; a session changes it after your pick.",
+  "home": "batch-label-setter",
+  "kind": "decision",
+  "n": 1359,
+  "options": [
+    {
+      "gain": "There is one less rule that only looks like protection.",
+      "how": "The warning is removed from the written rule and the tool.",
+      "id": "remove-rule",
+      "key": "a",
+      "label": "Delete it",
+      "lose": "A stuck combined change gets no special warning, as is true today."
+    },
+    {
+      "gain": "A combined change stuck for a day gets flagged.",
+      "how": "A step is added that tags each combined change.",
+      "id": "make-it-work",
+      "key": "b",
+      "label": "Make it work",
+      "lose": "It is new code to maintain for something that happens only now and then."
+    }
+  ],
+  "rank": 99,
+  "rankAt": "2026-12-24T22:09:00Z",
+  "rankWhy": "Nothing is stopped.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Dead batch warning",
+  "shown": [
+    {
+      "id": "remove-rule",
+      "key": "a",
+      "label": "Delete it"
+    },
+    {
+      "id": "make-it-work",
+      "key": "b",
+      "label": "Make it work"
+    }
+  ],
+  "status": "open",
+  "title": "Delete a stuck-batch warning that can never go off?",
+  "why": "It does nothing today, and combining changes is now occasional."
+}

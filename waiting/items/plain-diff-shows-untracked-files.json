@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T19:49:57-06:00",
+  "closed": "2026-12-24T22:09:00Z",
   "context": "Goal: see everything Claude changed.\nProblem (goal): the pane uses git diff against the last commit, so a file Claude just created is invisible until it is added to git, and the pane never says so, which makes a partial list look complete.\nBased on (read): mods/plain-diff/hooks/lib.mjs:277, and register.mjs has no handling for untracked files, as the mods lane read them at main e0973199f0; I did not re-read them.\nDeparts from: main \u2014 adds a note or the new-file diffs of untracked files to the pane, which shows tracked changes only today.\nWaiting on: nothing stopped; the mods lane starts no plain-diff build until you answer.",
   "home": "step cloud-mod-bands-missing",
   "kind": "decision",
@@ -36,6 +37,8 @@
   "rankWhy": "A smaller gap than the secret filter.",
   "recommended": "c",
   "ref": "step cloud-mod-bands-missing (mods lane, 19:4x CST Dec 11)",
+  "replied": "2026-12-24T22:09:00Z",
+  "reply": "Replaced by card 1356.",
   "repo": "swlshiv/claude-settings",
   "short": "plain-diff untracked fil",
   "shown": [
@@ -55,7 +58,7 @@
       "label": "Show them as new-file diffs, secret filter first"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the plain-diff pane show files Claude just created that git does not track yet?",
   "why": "c shows what was created; pair it with closing the secret filter's known gaps, because it sends more files to Haiku."
 }

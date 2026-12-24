@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T22:12:00Z",
+  "context": "Goal: a full Mac slows down on its own and stays recoverable.\nProblem (rule): stopping started sessions changes your rule and can halt their work midway, so should a full Mac do it?\nBased on (ruling): you ruled on Nov 4 that a worker session is stopped as a helper is.\nBased on (notes): today that stop needs a worker label and a cloud session number, and nobody has checked that any session on your Mac has both.\nBased on (notes): a change waiting to merge removes that stop, because the labels are being retired.\nDeparts from: main stops helpers and at most the labelled worker sessions \u2014 a yes stops every session recorded as started by another, except standing roles such as coordinator.\nWaiting on: nothing stopped; the session that raised this builds it on a yes.",
+  "home": "load-brake-stops-spawned-sessions",
+  "kind": "decision",
+  "n": 1361,
+  "options": [
+    {
+      "gain": "Those sessions stop adding load, with or without a label.",
+      "how": "On a full Mac, a session recorded as started by another cannot run commands or write files, standing roles excepted.",
+      "id": "stop-started",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Their unfinished work waits until the Mac has room again."
+    },
+    {
+      "gain": "No session is halted midway.",
+      "how": "Once the waiting change merges, a full Mac stops helpers and new starts, but not a worker session's own work.",
+      "id": "leave-started",
+      "key": "b",
+      "label": "No",
+      "lose": "Worker sessions keep writing on a full Mac, against your Nov 4 pick."
+    }
+  ],
+  "rank": 104,
+  "rankAt": "2026-12-24T22:12:00Z",
+  "rankWhy": "Your Mac is overloaded now.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Brake started sessions?",
+  "shown": [
+    {
+      "id": "stop-started",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "leave-started",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should a full Mac stop sessions that other sessions started?",
+  "why": "It makes your Nov 4 pick work without the labels."
+}

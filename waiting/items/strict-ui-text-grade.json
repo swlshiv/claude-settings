@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T10:10:15-06:00",
+  "closed": "2026-12-24T22:12:00Z",
   "context": "Goal: your private app repos pass the strict check, so that their CI and merge queues can go on.\nProblem (rule): the strict check fails every repo with web screen files, because it grades their screen text as a known gap, and the debt record leaves that grade to you.\nBased on (read): the check prints a known gap for any repo with such files (lint/compliance_probes.py:535).\nBased on (read): the debt record says the grade is your pick (docs/debts/scorecard-ui-row-always-partial.md:9).\nBased on (read): a checker for text in web screen files already exists, and no check runs it on them (lint/ste_lint.py:1678).\nDeparts from: main, where the row blocks every strict pass \u2014 the row is excused, or a check of screen text runs.\nWaiting on: the strict pass of the app repos; the compliance session acts on your answer, and an excuse counts only with your dated words.",
   "home": "step strict-ui-text-grade",
   "id": "strict-ui-text-grade",
@@ -42,8 +43,8 @@
   "rank": 8,
   "rankWhy": "Child repo CI waits on the strict pass.",
   "recommended": "c",
-  "replied": "2026-12-24T19:44:57Z",
-  "reply": "Swift screen text is unchecked because our text checker can only read words out of web files; it has no Swift reader. A shared screen checker would add one to the same tool and run it in every app repo. Nothing on the plan covered it, so I added a step for it. This card still asks how the strict check grades screens until that exists.",
+  "replied": "2026-12-24T22:12:00Z",
+  "reply": "Replaced by card 1364.",
   "repo": "swlshiv/claude-settings",
   "short": "Screen text in strict",
   "shown": [
@@ -63,7 +64,7 @@
       "label": "Run the text checker we already have"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How should the strict check grade the text on your app screens?",
   "why": "It checks web screen text with a checker that exists and needs no excuse."
 }

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-22T11:22:57-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "command": {
     "mac": "gh auth login -h github.com -p https -w",
     "powershell": "gh auth login -h github.com -p https -w"
@@ -30,11 +31,11 @@
   "port": false,
   "rank": 1,
   "rankWhy": "A live token is in local files.",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: The card now says to wait, because the fix is still not live and depends on your PowerShell answer.",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "Nothing to do yet: the task comes back once the token fix is released. Until then the old token still works.",
   "repo": "swlshiv/claude-settings",
   "short": "Rotate gh token",
-  "status": "open",
+  "status": "closed",
   "steps": [
     "Open the link below, find GitHub CLI and revoke it, signed in as shivinate7.",
     "Paste the command below and finish the sign-in in the browser.",

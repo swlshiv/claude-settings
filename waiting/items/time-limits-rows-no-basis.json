@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T21:48:31-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: No number limits a run unless an outside service sets it or you approved it.\nProblem (rule): The code still runs numbers with no such reason, against your ban, and you have not said how to retire them.\nBased on (notes): The time-limit record on main marks 16 table rows as having no reason, or none checked; 13 can stop, refuse or hold something, and it leaves this choice to you.\nBased on (ruling): own-static-numbers-banned-unless-exception (2026-12-11), may be stale: it does not say how to retire existing numbers, and you said on Dec 13 that numbers only displayed are not covered.\nBased on (ruling): no arbitrary time limits, only hangs (2026-11-23), may be stale: it gives no order for removing the numbers still in the code.\nDeparts from: main still runs these numbers \u2014 each one gets a stated reason or is removed.\nWaiting on: Nothing is stopped; after your pick, the Coordinator assigns someone to do it.",
   "earlier": [
     {
@@ -46,8 +47,8 @@
   "rankWhy": "Nothing is stopped; it decides how the old rows retire.",
   "recommended": "a",
   "ref": "step fixed-number-limits-census (Windows consultant's time-limits questions, mail e9efc6d47ce3 (21:45 CST Dec 11, relayed by triage))",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: Today's note on the card was wrong to say only numbers that stop nothing are left (main marks 16 rows, and 13 can stop, refuse or hold something), so the full question stays, with the new count and corrected ruling notes.",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "Right: unapproved numbers that limit what runs are not exceptions, while outside services' numbers and display-only numbers stay. The removal still needs a lane.",
   "repo": "swlshiv/claude-settings",
   "short": "Time rows with no basis",
   "shown": [
@@ -67,7 +68,7 @@
       "label": "You rule each row when it comes up"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What should happen to the time limits that have no stated reason?",
   "why": "It settles each row once and matches your ban; the other two leave hand-set numbers running."
 }

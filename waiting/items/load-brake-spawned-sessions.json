@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T15:01:00-06:00",
+  "closed": "2026-12-24T22:12:00Z",
   "context": "Goal: a full Mac slows down on its own and stays recoverable.\nProblem (rule): some sessions that other sessions started still run commands on a full Mac, and stopping them widens your rule and can halt their work, so it needs your word.\nBased on (notes): a full Mac already stops the commands and file writes of agents, and of worker sessions that it can confirm are workers; some started sessions cannot be confirmed.\nBased on (notes): the session that raised this reports that the app's files name a starting session for 910 of 1,409 sessions.\nBased on (ruling): item 168 a (Nov 4), a worker session is stopped as an agent is.\nDeparts from: a full Mac stops only agents and confirmed workers \u2014 yes also stops other started sessions, except one with a standing role such as coordinator.\nWaiting on: the build of this change; the session that raised it builds it on a yes.",
   "earlier": [
     {
@@ -34,8 +35,8 @@
   "rank": 104,
   "rankWhy": "Your Mac is overloaded now.",
   "recommended": "a",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: The card said a full Mac stops only agents, but it already stops some worker sessions too, so the question now covers only the other started sessions.",
+  "replied": "2026-12-24T22:12:00Z",
+  "reply": "Replaced by card 1361.",
   "repo": "swlshiv/claude-settings",
   "short": "Brake spawned sessions",
   "shown": [
@@ -50,7 +51,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a full Mac also stop commands in other sessions that a session started?",
   "why": "A full Mac is slowing every session now."
 }

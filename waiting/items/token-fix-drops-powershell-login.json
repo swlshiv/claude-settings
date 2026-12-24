@@ -1,5 +1,6 @@
 {
   "added": "2026-12-23T08:24:43-06:00",
+  "closed": "2026-12-24T22:09:00Z",
   "context": "Goal: nothing that lists processes on this Mac can read your GitHub token.\nProblem (risk): the fix replaces your approval of a plain token line, which is how PowerShell gets each session's own login, so may it be dropped?\nBased on (read): docs/debts/gh-login-shared-by-sessions.md:28 records your approval of plain lines so that PowerShell gets the login too.\nBased on (read): docs/debts/gh-login-shared-by-sessions.md:7 records that PowerShell reads no other line form.\nBased on (notes): PowerShell was 2.4 percent of shell calls, as that record counts it.\nDeparts from: main \u2014 PowerShell gets each session's own login by itself; yes makes a PowerShell call fetch it when it needs GitHub.\nWaiting on: the token fix; this triage session gets it reviewed and merged.",
   "holds": "The fix for your exposed token cannot merge.",
   "home": "step gh-token-out-of-process-arguments",
@@ -29,6 +30,8 @@
   "rank": 1,
   "rankWhy": "Your token is readable until this merges.",
   "recommended": "a",
+  "replied": "2026-12-24T22:09:00Z",
+  "reply": "Replaced by card 1360.",
   "repo": "swlshiv/claude-settings",
   "short": "Token fix vs PowerShell",
   "shown": [
@@ -43,7 +46,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May the token fix stop setting the GitHub login in PowerShell by itself?",
   "why": "A wrong account is a nuisance, a readable token is a risk, and no one line serves both."
 }

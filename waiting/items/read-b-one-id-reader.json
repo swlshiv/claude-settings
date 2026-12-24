@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T15:27:19-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: every check that reads a ruling uses one reader for record ids.\nProblem (rule): the three reads (prior work, a ruling with a home, the concept index) need one id reader; two exist today (hooks/ruling_home.py and past_rulings in question_form).\nBased on (notes): lane even-mechanization, the lane planning the shared-savings concept page; decision shared-savings-every-surface, which has every check use the same three reads and leaves open which one reader of record ids they share.\nDeparts from: main \u2014 two readers exist; one is made the home and the other calls it.\nWaiting on: nothing; the lane keeps working; none blocks a merged PR.",
   "earlier": [
     {
@@ -40,8 +41,8 @@
   "rankWhy": "Nothing is stopped; the lane keeps working.",
   "recommended": "a",
   "ref": "decision shared-savings-every-surface (lane even-mechanization)",
-  "replied": "2026-12-24T13:48:41-06:00",
-  "reply": "You asked for a prior-work check: it ran, and found no merged or open pull request that joins the two ways of matching ids. What did merge is one shared reader of the record files (pull request 5016 onward). So the question still stands: the question check's matcher or the handoff check's matcher as the one home.",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "It is not a hook: it is code inside the question checker that looks up what you already decided. There will be one reader, as you said, and a session picks which.",
   "repo": "swlshiv/claude-settings",
   "short": "Read B id reader",
   "shown": [
@@ -56,7 +57,7 @@
       "label": "past_rulings (in question_form) is the home"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Which id reader becomes the home for the three shared reads?",
   "why": "The lane's lean."
 }

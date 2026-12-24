@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T15:28:37-06:00",
+  "closed": "2026-12-24T22:07:10Z",
   "context": "Goal: your words are checked wherever a session quotes them as your permission.\nProblem (rule): a cloud lane start must carry a line with your words, but nothing checks you said them, so whether to add that check is your call.\nBased on (notes): the check that compares such quotes with what you typed is on main, and it covers messages between sessions, not lane starts.\nBased on (notes): a lane started on the Mac does not have to carry that line, and its quote is not checked either.\nBased on (notes): on Dec 11 the messaging lane found no made-up permission so far, and advised first deciding whether the line should be required at all.\nDeparts from: main checks quoted words in messages only \u2014 option a adds the check to lane starts.\nWaiting on: nothing is stopped; you pick.",
   "earlier": [
     {
@@ -48,8 +49,8 @@
   "rankWhy": "Nothing is stopped; it is merged as built.",
   "recommended": "a",
   "ref": "step messaging-via-git-goes-to-the-ro (messaging lane, 08:34 CST Dec 11)",
-  "replied": "2026-12-24T13:58:46-06:00",
-  "reply": "Rewritten Dec 24: The message check is now on main, and today's earlier note overstated the lane's advice: it said to hold the build and first decide whether the line should be required, not simply to leave lane starts unchecked.",
+  "replied": "2026-12-24T22:07:10Z",
+  "reply": "Closed, and nothing gets built. Your quoted words stay checked in messages between sessions, but not when a new lane is started.",
   "repo": "swlshiv/claude-settings",
   "short": "Relay check on lane star",
   "shown": [
@@ -64,7 +65,7 @@
       "label": "Leave lane starts unchecked"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Also check your quoted words when a new lane is started?",
   "why": "The lane's pick."
 }
