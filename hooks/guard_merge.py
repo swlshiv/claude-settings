@@ -26,7 +26,7 @@ from git_reads import github_repo, origin_slug  # the one home of a checkout's G
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, LEAVE_THE_MERGE, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, LEAVE_THE_MERGE, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, repo_tag_names, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -4381,10 +4381,8 @@ def _target_work(target, made, cwd, leased=None):
         if leased is not None and work:
             leased.append(True)
         return work, unread
-    tags = made.get(target, [])
-    repos = _tag_values(tags, ARCHIVE_REPO_PREFIX) or [""]
-    topic = next(iter(_tag_values(tags, TOPIC_TAG_PREFIX)), "")
-    return [(step, repo, topic) for step in _tag_values(tags, ARCHIVE_STEP_PREFIX) for repo in repos], False
+    step, repo, topic = made.get(target) or ("", "", "")
+    return [(step, repo, topic)] if step else [], False
 
 
 def archive_hit(tool: str, tool_input, transcript: str, agent_id=None, cwd: str = ""):
@@ -4550,14 +4548,8 @@ BRIEF_LEASE_READ_REASON = (
     "(decision session-tiers, a lane holds one topic)"
 )
 BRIEF_START_TOPIC_REASON = (
-    "this start's brief names a topic that the start's cs-topic tag does not hold. A lane holds one topic. Set the "  # glossary-ok: session-tiers is the decision's file name
-    "cs-topic tag to the brief's Topic, or put the lane's own topic on the brief's first line: "
-    "`Lane brief: <step>. Topic: <topic>.` (decision session-tiers, a lane holds one topic)"
-)
-BRIEF_START_STEP_REASON = (
-    "this start carries no cs-topic tag, and no cs-step tag for the brief's step, to judge its brief by. Add a "  # glossary-ok: session-tiers is the decision's file name
-    "cs-topic tag that matches the brief's Topic, or a cs-step tag for its step. "
-    "(decision session-tiers, a lane holds one topic)"
+    "this start's brief line names no step and Topic, so no reader knows what the lane holds. Make the first line after "  # glossary-ok: session-tiers is the decision's file name
+    "the Grant line `Lane brief: <step>. Topic: <topic>.` (decision session-tiers, a lane holds one topic)"
 )
 BRIEF_PLACE_REASON = (
     "this start's prompt holds a `Lane brief:` line that is not the first line after the Grant line, so no reader "  # glossary-ok: session-tiers is the decision's file name
@@ -4572,24 +4564,18 @@ BRIEF_GRANT_REASON = (
 )
 
 
-def topic_hit(first: str, tags, start: bool = False):
-    """(matched, reason) when the brief line `first` names a topic the lane holding `tags` does not hold, else None.
-    A lane with a cs-topic tag is judged by the brief's Topic, an older lane without one by the brief's step against
-    its cs-step tags. The one judge for a send_message brief and a create_session start prompt. `start` picks the
-    start's reasons, which name the missing tag, in place of the steer to start a new lane."""
+def topic_hit(first: str, work):
+    """(matched, reason) when the brief line `first` names a topic the lane does not hold, else None. `work` is the
+    (step, repo, topic) of the lane's start call (own_session.created_sessions). A start that named a Topic is judged by
+    the brief's Topic, one that named none by the brief's step."""
     found = _BRIEF_LINE.match(first)
     step, topic = (found.group("step"), found.group("topic")) if found else (None, None)
-    topics = [str(t)[len(TOPIC_TAG_PREFIX):].strip() for t in tags if str(t).startswith(TOPIC_TAG_PREFIX)]
-    topics = [t for t in topics if t]
-    if topics:
-        if (topic or "").lower() not in [t.lower() for t in topics]:
-            return "lane brief for topic " + str(topic) + " to a lane on " + ", ".join(topics), \
-                BRIEF_START_TOPIC_REASON if start else BRIEF_TOPIC_REASON
-        return None
-    steps = [str(t)[len(ARCHIVE_STEP_PREFIX):].strip() for t in tags if str(t).startswith(ARCHIVE_STEP_PREFIX)]
-    if step not in steps:
-        return "lane brief for step " + str(step) + " to a lane with no topic tag", \
-            BRIEF_START_STEP_REASON if start else BRIEF_STEP_REASON
+    held_step, _, held_topic = work
+    if held_topic:
+        if (topic or "").lower() != held_topic:
+            return "lane brief for topic " + str(topic) + " to a lane on " + held_topic, BRIEF_TOPIC_REASON
+    elif (step or "").lower() != held_step:
+        return "lane brief for step " + str(step) + " to a lane whose start named no topic", BRIEF_STEP_REASON
     return None
 
 
@@ -4613,9 +4599,10 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     LANE_BRIEF_MARKER is read; the transcript is read for that message alone. A Grant line before such a brief
     must hold the owner's words (grant_line_holds_words). The target is judged by its work (_target_work), never by
     record tags: its live step leases on `cwd`'s origin (_brief_lease_hit), else this transcript's start call of it, by
-    that call's Topic, or by its steps when it names no topic (topic_hit). A target with neither, or whose start call
-    names no step, is refused. A create_session call that is a lane start (is_lane_create_session: a lane tag, or a Lane
-    brief line) is judged by its prompt against its own tags, with no transcript read. Fails closed: any error in the reads
+    that call's Topic, or by its step when it names no topic (topic_hit). A target with neither, or whose start call
+    names no step, is refused. A create_session call that is a lane start (is_lane_create_session: a Lane brief line)
+    is refused unless that line is its first after the Grant line and names a step and a Topic, with no transcript read.
+    Fails closed: any error in the reads
     is a refusal, because the guard-wide crash path fails open. Cost: one transcript read and one lease read per brief."""
     if not isinstance(tool_input, dict):
         return None
@@ -4637,7 +4624,10 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     if grant is not None and not grant_line_holds_words(grant):
         return "lane brief under an empty or placeholder Grant line", BRIEF_GRANT_REASON
     if tool != BRIEF_TOOL:
-        return topic_hit(first, lane_tags(tool_input), start=True)
+        found = _BRIEF_LINE.match(first)
+        if found and found.group("topic"):
+            return None
+        return "lane start whose brief line names no step and Topic", BRIEF_START_TOPIC_REASON
     target = tool_input.get("session_id")
     try:
         made = own_session.created_sessions(transcript)
@@ -4691,36 +4681,28 @@ STEP_PR_READ_REASON = (
 _STEP_CONTINUES = re.compile(r"\b(?:continues|replaces)\s+#(\d+)", re.IGNORECASE)  # a brief that names the pull request it takes over
 
 
-def _tag_values(tags, prefix: str):
-    """The lower-cased, non-empty values of the tags that start with `prefix`, stripped."""
-    return [v.lower() for v in (str(t)[len(prefix):].strip() for t in tags if str(t).startswith(prefix)) if v]
-
-
 def _step_call(tool: str, tool_input):
     """(steps, target) of a lane brief (a send_message whose first non-blank line after any Grant line is `Lane brief:
-    <step>. Topic: <topic>.`) or of a create_session: the steps of its cs-step tags, and with none, the step of its own
-    brief line (lane_brief_step). A start's tag names the step when both are there. Else None. Steps are lower case;
-    `target` is the brief's session id, None for a create."""
+    <step>. Topic: <topic>.`) or of a create_session with that line in its prompt: its step. Else None. Steps are lower
+    case; `target` is the brief's session id, None for a create."""
     if not isinstance(tool_input, dict):
         return None
     if tool == BRIEF_TOOL:
         found = _BRIEF_LINE.match(lane_brief_first_line(tool_input, "message"))
         return ([found.group("step").lower()], tool_input.get("session_id")) if found else None
     if tool == CREATE_SESSION_TOOL:
-        steps = _tag_values(lane_tags(tool_input), ARCHIVE_STEP_PREFIX) or ([lane_brief_step(tool_input)] if lane_brief_step(tool_input) else [])
-        return (steps, None) if steps else None
+        step = lane_brief_step(tool_input)
+        return ([step], None) if step else None
     return None
 
 
 def _step_subject(tool_input, transcript: str, target, cwd: str = ""):
     """(repos, steps) of the subject of a step call: what a create says, or what the brief's target works on
-    (_target_work). A create's repos are its cs-repo tags, else the repo its source_url names (lane_source_repo); its steps
-    are its cs-step tags, else the step of its brief line. Raises ValueError when a brief's target has no readable work."""
+    (_target_work). A create's repo is the one its source_url names (lane_source_repo); its step is that of its brief
+    line. Raises ValueError when a brief's target has no readable work."""
     if target is None:
-        tags = lane_tags(tool_input)
-        repos = _tag_values(tags, ARCHIVE_REPO_PREFIX) or [r.lower() for r in (lane_source_repo(tool_input),) if r]
-        brief_step = lane_brief_step(tool_input)
-        return repos, _tag_values(tags, ARCHIVE_STEP_PREFIX) or ([brief_step] if brief_step else [])
+        repo, step = lane_source_repo(tool_input).lower(), lane_brief_step(tool_input)
+        return [repo] if repo else [], [step] if step else []
     work, unread = _target_work(target, own_session.created_sessions(transcript), cwd)
     if unread or not work:
         raise ValueError("no readable work of the target")
@@ -4784,11 +4766,11 @@ def step_dup_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
         if not repos:
             raise ValueError("no repo")
         archived = own_session.list_sessions_read(transcript)
-        for sid, tags in own_session.created_sessions(transcript).items():
+        for sid, (held, repo, _) in own_session.created_sessions(transcript).items():
             if sid == target or archived.get(sid):
                 continue
             for step in steps:
-                if step in _tag_values(tags, ARCHIVE_STEP_PREFIX) and repos & set(_tag_values(tags, ARCHIVE_REPO_PREFIX)):
+                if step == held and repo in repos:
                     return "lane step " + step + " carried by " + sid, STEP_DUP_REASON % (sid, step)
     except (Exception, SystemExit):
         return "lane step with no proof", STEP_DUP_UNKNOWN_REASON % steps[0]
@@ -5215,8 +5197,8 @@ def _sender_facts(transcript: str, own_id):
     """(slugs, parent, made) from one read of the sender's transcript. slugs: the owner/name repos named by the cs-repo
     tags of the sender's own newest record, lowercased, or None when that record is unread or carries none. The
     checkout's origin is not used: a session may coordinate one repo from another's checkout, so only its own record
-    says which repo its sessions belong to. parent: the parent_session_id of that record, or None. made: the lanes
-    the sender created, {id: tags}. Each is empty or None when the transcript does not read."""
+    says which repo its sessions belong to. parent: the parent_session_id of that record, or None. made: the sessions
+    the sender created (own_session.created_sessions). Each is empty or None when the transcript does not read."""
     if not (own_id and transcript):
         return None, None, {}
     try:
@@ -5231,9 +5213,9 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
     """Return (matched, reason) when a send_message names a target session id that is in no roster source, else None.
     The parent alias (layout.PARENT_TARGETS) passes with no read. The roster is the live hat
     leases (own_session.lease_rows_read), the sender's parent id (parent_session_id of its own get_session record),
-    every lane the sender created whatever its cs-repo tag, the sender of each message the sender received
+    every session the sender created, the sender of each message the sender received
     (own_session._peer_sender_ids), and every id the sender's own transcript shows from
-    list_sessions, get_session and create_session with a cs-repo tag of the sender's repo (the cs-repo tags of its own
+    list_sessions and get_session with a cs-repo tag of the sender's repo (the cs-repo tags of its own
     record; with none read, every sighting counts). A lane has no row, so it counts only when the sender saw or made
     it. The reason prints the leases' rows and never the target. Cost: one local git read of the lease refs, two
     transcript reads (own_session.own_record_and_created, own_session.sessions_seen), on a send_message only; no
@@ -5259,7 +5241,8 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
         known = {row[2] for row in rows or () if row[2]} | set(made) | senders
         if parent:
             known.add(parent)
-        known |= {sid for sid, tags in seen or () if (slugs is None or any(repo_tag_names(t, s) for t in tags for s in slugs))}
+        known |= {sid for sid, tags in seen or ()
+                  if tags is None or slugs is None or any(repo_tag_names(t, s) for t in tags for s in slugs)}
         if target in known:
             return None
         if rows is None:

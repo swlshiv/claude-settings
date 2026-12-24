@@ -242,13 +242,14 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        (shared_names.LANE_GRANT_MARKER), starts with the marker
                        `Lane brief: <step>. Topic: <topic>.` (guard_merge.LANE_BRIEF_MARKER), when the brief's Topic is not
                        the one the target's work names. The work is the target's live step leases on the checkout's origin;
-                       with none, this transcript's create_session call that started it, judged by its cs-topic (or its
-                       brief line's Topic), and with no topic there by its steps. A lease with no topic gives no topic
+                       with none, this transcript's create_session call that started it, judged by its brief line's
+                       Topic, and with no topic there by its step. A lease with no topic gives no topic
                        verdict. Record tags are not read. A target with no lease and no start call naming a step, and a
                        failed read, are refusals. The marker matches without case, after optional markdown lead
                        characters. A `Grant:` line before the marker that holds a `<` or no letter or digit is a refusal. A
                        sent `Grant:` line is also judged by relay-grant-words. A lane `create_session` whose prompt has the
-                       marker line is judged against its own tags, with no transcript read. A message without the marker
+                       marker line is refused unless that line is the first after the Grant line and names a step and a
+                       Topic, with no transcript read. A message without the marker
                        reads no transcript. An override lifts it.
   lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` naming a step while a session
                        this transcript started on that step, not the brief's target, in a repo of the subject, is not
@@ -422,7 +423,7 @@ Other tools, in `judge` order:
   zsh-var-modifier     deny. Text: hooks/guard_zsh_var.py
   spawn-searches-existing-builds
                        deny. A Workflow `agent()` spawn of any role but a reviewer, Explore, refuter, design-reviewer,
-                       claude-code-guide, web-fetch or record-writer, a `create_session` tagged cs-build:lane and a lane
+                       claude-code-guide, web-fetch or record-writer, a lane `create_session` and a lane
                        brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text has no
                        `Prior work:` line that names something, outside a fence. An empty or placeholder line (nothing,
                        `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and only
@@ -484,35 +485,22 @@ Other tools, in `judge` order:
                        `Add a case:` before the span; a span with never, do not, don't or no in its own clause
                        (no `;`, `.` or `,` between) within 4 words before it. Prose with no span is not read. Any
                        role. An override lifts it. (brief-destructive-git)
-  lane-effort-pin      deny. A `create_session` call that is a lane start (tagged `cs-build:lane`, or its prompt's
-                       first non-blank line after the Grant line starts `Lane brief:`: `is_lane_create_session`) whose `effort` field is not
+  lane-effort-pin      deny. A `create_session` call that is a lane start (a line of its prompt starts
+                       `Lane brief:`, whatever its tags: `is_lane_create_session`) whose `effort` field is not
                        exactly `medium` (LANE_EFFORT), or whose prompt's first non-blank line does not
                        start `Grant: ` (LANE_GRANT_MARKER) with the owner's words after it: a letter or digit, and no `<`
                        (shared_names.grant_line_holds_words). The prompt is
-                       the whole brief, the Grant line first. A lane tag is
-                       any tag that, stripped and casefolded, is `cs-build:lane`; `tags` may be a
-                       string. A brief line is read from that one line only, never a later or fenced one
+                       the whole brief, the Grant line first. The step is read from the first line after it only
                        (`lane_brief_first_line`). A call that is no lane start passes. An override lifts it.
                        `session_home_keep` skips this tool. (agent-model-cap)
-  lane-repo-tag        deny. A `create_session` call that is a lane start (as for lane-effort-pin) and no tag
-                       that names the calling checkout's GitHub `owner/name` as the roadmap reads a repo tag
-                       (`repo_tag_names`): exact `cs-repo:` prefix, no strip, owner/name without case.
-                       The repo is `git_reads.github_repo`, shared with the roadmap build: the "github"
-                       key of the layout extras file's "roadmap" object first, else the last two
-                       segments of the origin's path (a scheme-less local path too), `.git` stripped;
-                       the host is never read. With no readable repo, any tag `cs-repo:<owner>/<name>`
-                       passes. A lane start with no tags at all is judged by the repo its `source_url` names
-                       (`LANE_SOURCE_HOST`, then owner/name; `lane_source_repo`) the same way; a start with tags
-                       is judged by its tags alone. The deny reason names the tag to add, and the source_url form.
-                       Runs after lane-effort-pin. An override lifts it. (agent-model-cap, session-tiers)
   lane-start-settings  deny. A `create_session` call that is a lane start (as for lane-effort-pin) whose input has no
                        `model` or no `source_url`; a value that is not text, or is empty or only whitespace once
                        stripped, counts as missing. A call that is no lane start passes. The deny reason names both
-                       fields. Runs after lane-repo-tag. An override lifts it. (agent-model-cap)
+                       fields. Runs after lane-effort-pin. An override lifts it. (agent-model-cap)
   lane start, one pass
                        A `create_session` call that is a lane start, from a session, is judged by every lane-start rule
                        at once, in this order: lane-one-topic, brief-ids-in-roster, agent-model-floor,
-                       lane-effort-pin, lane-repo-tag, lane-start-settings, then lane-step-dup
+                       lane-effort-pin, lane-start-settings, then lane-step-dup
                        part one (`lane_start_hits`). The open-pull-request part of lane-step-dup stays a rule of its own.
                        It is refused once, under the first broken rule's name. With two or more broken, the reason
                        opens with `N lane-start rules broken:` and lists each as `<rule>: <remedy>`, each remedy
@@ -1277,7 +1265,6 @@ while True:
             AGENT_NO_MCP_REASON,
             mcp_allow_entries,
             mcp_allow_covers,
-            FULL_REPO_TAG,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             MODEL_FLOOR_REASON,
             AGENT_CALL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             SCRIPT_PAIR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1473,7 +1460,7 @@ def __getattr__(name):
 
 
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
-    CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
+    CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
 
 
