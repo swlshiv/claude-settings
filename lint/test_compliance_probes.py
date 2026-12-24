@@ -3882,6 +3882,28 @@ class ProbesText(unittest.TestCase):
         self.assertEqual(done.stdout.strip(), "0", done.stderr)
 
 
+class ProbesRows(unittest.TestCase):
+    """Each row that strict must cover says how it is covered, in one marker."""
+
+    def section(self, rel, heading):
+        with open(os.path.join(os.path.dirname(HERE), *rel.split("/")), encoding="utf-8") as handle:
+            text = handle.read()
+        return text.split("\n## %s\n" % heading, 1)[1].split("\n## ", 1)[0]
+
+    def test_each_probe_row_and_audit_item_has_exactly_one_marker(self):
+        rows = [line for line in self.section(SKILL_FILES[0], "Probes per group").splitlines() if line.startswith("|")][2:]
+        audit = self.section(SKILL_FILES[1], "Audit a repo")
+        items = ["%s" % part for part in re.split(r"(?m)^(?=\d+\. )", audit) if re.match(r"\d+\. ", part)]
+        self.assertTrue(rows and items, "no probe row or no audit item was found")
+        wrong = [one.split("\n")[0][:80] for one in rows + items if len(ANY_MARK.findall(one)) != 1]
+        self.assertEqual(wrong, [], "rows without exactly one marker")
+        text = "".join(rows + items)
+        ids = [name for name, _ in HAND_MARK.findall(text)]
+        self.assertEqual(sorted(ids), sorted(set(ids)), "one hand id marks two rows")
+        groups = [found for found in ANY_MARK.findall(text) if found]
+        self.assertEqual(sorted(set(groups) - set(load_probes().GROUPS)), [], "a probe: marker names no group")
+
+
 class Scorecard(unittest.TestCase):
     LINES = ("Layout: out - 1 folder (lint/compliance_probes.py layout)\n"
              "Design: in shape - one token file (lint/compliance_probes.py design)\n")
@@ -6080,23 +6102,62 @@ class TestPick(unittest.TestCase):
         self.assertEqual((code, out), (0, "test-pick: in shape - skip-any: 1 of 2 (pick_check.py)\n"))
 
 
-class Strict(AlignedSteps, unittest.TestCase):
-    """`strict <child>`: every group but scorecard, and find_copies, over one child; a miss or an unknown is one line, then a
-    last line. It runs in this process with each probe of GROUPS stubbed, so a case states what a probe printed. A case that
-    needs what a real probe reads keeps that probe (`real`). One case runs the whole command."""
+HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)? -->")
+ANY_MARK = re.compile(r"<!-- (?:hand:[\w.-]+(?: n/a)?|probe:([\w-]+)|none) -->")
+SKILL_FILES = ("skills/compliance-check/probes.md", "skills/ci-hygiene/SKILL.md")  # the two files that mark the rows
+EVIDENCE = "docs/evidence.md"
+EVIDENCE_QUOTE = "evidence line for this row"
+READING = 'pass - "%s" (%s:1)' % (EVIDENCE_QUOTE, EVIDENCE)
 
-    CLEAN = "strict: unknown - hand rows and audit not read"
+
+def marked(parent):
+    """{id: whether its marker allows n/a} of the hand markers in `parent`'s two skill files."""
+    found = {}
+    for rel in SKILL_FILES:
+        with open(os.path.join(parent, *rel.split("/")), encoding="utf-8") as handle:
+            found.update((name, bool(na)) for name, na in HAND_MARK.findall(handle.read()))
+    return found
+
+
+def parent_sha(parent):
+    done = subprocess.run(["git", "-C", parent, "rev-parse", "HEAD"], capture_output=True, text=True)
+    return done.stdout.strip() if done.returncode == 0 else "0" * 40  # a red-run copy is no git checkout
+
+
+def read_by_hand(repo, parent=None, change=None, extra=(), score="in shape"):
+    """Write the child's scorecard with the real `scorecard` command, one reading for each hand marker of `parent`, and
+    commit it. The group line names the child's HEAD and the parent's. `change`: {id: reading, or None to leave the id
+    out}. `extra`: more (id, reading) pairs. `score`: the group line's own score. The default reading cites one line of EVIDENCE, committed first."""
+    parent = parent or CHECKOUT
+    if not os.path.exists(os.path.join(repo.root, *EVIDENCE.split("/"))):
+        repo.write(EVIDENCE, EVIDENCE_QUOTE + "\n").commit("evidence")
+    readings = dict.fromkeys(marked(parent), READING)
+    readings.update(change or {})
+    lines = ["hand: %s - child %s, parent %s" % (score, commit_sha(repo.root, "HEAD"), parent_sha(parent))]
+    lines += ["  - %s: %s" % pair for pair in list(readings.items()) + list(extra) if pair[1] is not None]
+    subprocess.run([sys.executable, PROBES, "scorecard", repo.root], input=("\n".join(lines) + "\n").encode("utf-8"),
+                   check=True, capture_output=True)
+    repo.git("add", "-f", kind_path("scorecard"))
+    return repo.commit("readings")
+
+
+class StrictSteps:
+    """The steps the strict cases share. Not `run`: that name is unittest's own."""
+
+    PASS = "strict: pass - 0 misses, 0 unknown, "
     FAIL = "strict: fail - "
 
     def child(self, origin=True, repo=None):
-        """A committed child with one workflow, on origin/main too unless `origin` is False."""
+        """A committed child with one workflow and a full set of hand readings, on origin/main too unless `origin` is False."""
         repo = repo or Repo(self, origin=origin)
-        repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  pull_request:\n")
-        return repo.publish() if origin else repo.commit("base")
+        repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  pull_request:\n").commit("base")
+        read_by_hand(repo)
+        return repo.git("push", "-q", "origin", "main") if origin else repo
 
-    def strict(self, repo, real=(), env=None, **stubs):
+    def strict(self, repo, real=(), env=None, parent=None, **stubs):
         """(exit code, stdout lines, {group: [(root, BASE_SHA)]}). `stubs`: a group name (`test_pick` is test-pick) to
-        (printed text, exit code), a function of the root that returns that pair, or an exception. Every other group prints `<group>: in shape` and exits 0."""
+        (printed text, exit code), a function of the root that returns that pair, or an exception. Every other group prints `<group>: in shape` and exits 0.
+        `parent`: a fixture checkout that strict reads the skill files and the parent commit from."""
         probes = load_probes()
         calls = {}
         answers = {name.replace("_", "-"): answer for name, answer in stubs.items()}
@@ -6116,7 +6177,8 @@ class Strict(AlignedSteps, unittest.TestCase):
 
         table = {name: stub(name) for name in probes.GROUPS if name not in real}
         out = io.StringIO()
-        with mock.patch.dict(probes.GROUPS, table), mock.patch.dict(os.environ):
+        at = os.path.join(parent, "lint") if parent else probes.HERE
+        with mock.patch.dict(probes.GROUPS, table), mock.patch.object(probes, "HERE", at), mock.patch.dict(os.environ):
             for key in ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH") + FACTS_LIVE_ENV:
                 os.environ.pop(key, None)
             os.environ.update(env or {})
@@ -6140,11 +6202,15 @@ class Strict(AlignedSteps, unittest.TestCase):
             self.assertIn(word, lines[0], lines)
         self.assertTrue(lines[-1].startswith("strict: unknown - "), lines)
 
-    def test_a_clean_child_is_unknown_for_the_hand_rows_and_never_passes(self):
+class Strict(StrictSteps, AlignedSteps, unittest.TestCase):
+    """`strict <child>`: every group but scorecard, and find_copies, over one child; a miss or an unknown is one line, then a
+    last line. It runs in this process with each probe of GROUPS stubbed, so a case states what a probe printed. A case that
+    needs what a real probe reads keeps that probe (`real`). One case runs the whole command."""
+
+    def test_a_clean_child_with_every_row_read_passes(self):
         code, lines, calls = self.strict(self.child())
-        self.assertEqual((code, len(lines)), (2, 1), "want the last line alone, exit 2: %r" % lines)
-        self.assertTrue(lines[-1].startswith(self.CLEAN), lines)
-        self.assertNotRegex(lines[-1].lower(), r"\bpass(es|ed)?\b")
+        self.assertEqual((code, len(lines)), (0, 1), "want the pass line alone, exit 0: %r" % lines)
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
         self.assertEqual(set(calls), set(load_probes().GROUPS) - {"scorecard"}, "every group runs, and scorecard never")
 
     def test_each_grade_that_passes_prints_no_line(self):
@@ -6152,8 +6218,8 @@ class Strict(AlignedSteps, unittest.TestCase):
             self.child(), design=("design: n/a - no screens\n", 0), hooks=("hooks: parent-covered - by the parent\n", 0),
             ios=("ios: in shape - ok\n  ci checks: pass - ok\n  simulator: n/a - none\n", 0),
             test_pick=("test-pick: in shape - skip-any: 1 of 2\n  whole-tree: t/a.py (pick_check.py)\n", 0))
-        self.assertEqual((code, len(lines)), (2, 1), "a passing grade or an ungraded note made a line: %r" % lines)
-        self.assertTrue(lines[0].startswith(self.CLEAN), lines)
+        self.assertEqual((code, len(lines)), (0, 1), "a passing grade or an ungraded note made a line: %r" % lines)
+        self.assertTrue(lines[0].startswith(self.PASS), lines)
 
     def test_each_miss_grade_fails_and_names_the_row(self):
         repo = self.child()
@@ -6220,7 +6286,7 @@ class Strict(AlignedSteps, unittest.TestCase):
         self.assertTrue(lines[-1].startswith(self.FAIL), lines)
 
     def test_a_repo_with_no_workflow_is_a_miss(self):
-        repo = Repo(self, origin=True).write("src/a.py").publish()
+        repo = read_by_hand(Repo(self, origin=True).write("src/a.py").publish())
         self.assertEqual(repo.run("ci")[1].strip(), "ci: n/a - no tracked workflow")
         self.missed(self.strict(repo, real=("ci",)), "ci")
 
@@ -6235,7 +6301,7 @@ class Strict(AlignedSteps, unittest.TestCase):
     def test_a_childs_ios_exemption_file_is_a_miss(self):
         repo = Ios.gold(self)
         repo.write(load_probes().IOS_CI_EXEMPTION, json.dumps(Ios.VALID_FORM)).commit("base")
-        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        read_by_hand(repo).git("update-ref", "refs/remotes/origin/main", "HEAD")
         code, out = repo.run("ios")
         self.assertEqual((code, head(out).split(" - ")[0]), (0, "ios: in shape"), "the ios probe alone must pass it: " + out)
         self.missed(self.strict(repo, real=("ios",)), load_probes().IOS_CI_EXEMPTION)
@@ -6287,7 +6353,7 @@ class Strict(AlignedSteps, unittest.TestCase):
             url = form % FACTS_LIVE_REPO
             with self.subTest(origin=url, claim="true"):
                 (code, lines, _), asked = judged("pr 12 merged", url)
-                self.assertTrue(code == 2 and len(lines) == 1 and lines[0].startswith(self.CLEAN),
+                self.assertTrue(code == 0 and len(lines) == 1 and lines[0].startswith(self.PASS),
                                 "a true claim is not clean, so the repo was not read from origin: %d %r" % (code, lines))
                 self.assertEqual(asked, [GITHUB_API + PULL_PATH + "12"], "the read is not of the child's own repo")
             with self.subTest(origin=url, claim="stale"):
@@ -6324,19 +6390,18 @@ class Strict(AlignedSteps, unittest.TestCase):
     def test_a_checkout_behind_origin_main_is_unknown_and_one_ahead_is_judged(self):
         repo = self.child()
         repo.branch("newer")
-        for rel in ("src/b.py", "src/c.py"):
-            repo.write(rel).commit()
+        read_by_hand(repo.write("src/b.py").commit())  # two commits: a source file, then the reading of it
         repo.git("push", "-q", "origin", "newer:main")
         code, lines, _ = self.strict(repo)  # control: HEAD holds all of origin/main
-        self.assertEqual((code, len(lines)), (2, 1), lines)
-        repo.write("src/d.py").commit()
+        self.assertEqual((code, len(lines)), (0, 1), lines)
+        read_by_hand(repo.write("src/d.py").commit())
         code, lines, _ = self.strict(repo)  # control: HEAD is ahead of origin/main
-        self.assertEqual((code, len(lines)), (2, 1), "a checkout ahead of origin/main was not judged as it is: %r" % lines)
+        self.assertEqual((code, len(lines)), (0, 1), "a checkout ahead of origin/main was not judged as it is: %r" % lines)
         repo.git("checkout", "-q", "main")  # two commits short of origin/main
         result = self.strict(repo)
         self.unread(result, "behind")
         self.assertRegex(result[1][0], r"\b2\b", "the line does not name how many commits HEAD is behind")
-        repo.write("src/e.py").commit()  # one commit of its own, and still two short of origin/main
+        read_by_hand(repo.write("src/e.py").commit())  # one commit of its own, and still two short of origin/main
         result = self.strict(repo)
         self.unread(result, "behind")
         self.assertRegex(result[1][0], r"\b2\b", "a diverged checkout: the line does not name the 2 commits it lacks")
@@ -6357,7 +6422,7 @@ class Strict(AlignedSteps, unittest.TestCase):
         parent = subprocess.run(["git", "-C", CHECKOUT, "rev-parse", "HEAD"], capture_output=True, text=True)
         named = parent.stdout.strip()[:7] if parent.returncode == 0 else "unknown"  # a red-run copy is no git checkout
         repo = self.child()
-        repo.write("src/b.py").commit()
+        read_by_hand(repo.write("src/b.py").commit())
         for stubs in ({}, {"slugs": ("slugs: out - 1 slug\n", 1)}):
             with self.subTest(stubs=sorted(stubs)):
                 lines = self.strict(repo, **stubs)[1]
@@ -6402,6 +6467,245 @@ class Strict(AlignedSteps, unittest.TestCase):
         self.assertEqual(tree(), before, "strict made or removed a path in the child")
         status = subprocess.run(["git", "-C", repo.root, "status", "--porcelain"], capture_output=True, text=True, check=True)
         self.assertEqual(status.stdout, "", "strict changed a file in the child")
+
+
+FIXTURE_PROBES_MD = """# probes
+
+## Probes per group
+
+| Group | Probe | In shape when |
+| --- | --- | --- |
+| Outcomes | restates | exit 0 <!-- probe:restates --> |
+| Roles | `git log` | tests land first <!-- hand:tests-first --> |
+| Verification | `git grep -n sleep` | no waiter loop <!-- hand:waiter-loops --> |
+| Verification | list the screens | a check per screen, or no screen <!-- hand:screen-checks n/a --> |
+| Tokens | none | `n/a (session)` <!-- none --> |
+"""
+FIXTURE_CI_SKILL = """# ci-hygiene
+
+## Audit a repo
+
+1. Does a rollup job exist? <!-- hand:rollup-job -->
+2. Is the longest job measured over several runs? <!-- hand:longest-job -->
+3. Is the last job `ci-done`? A repo no session waits on answers n/a.
+   <!-- hand:ci-done n/a -->
+4. Did the run use `pick_check.py`? <!-- probe:test-pick -->
+"""
+RUNS_PATH = "/repos/%s/actions/runs/" % FACTS_LIVE_REPO
+
+
+def run_route(number, status):
+    return json_route(200, {"id": number, "status": status, "conclusion": "success" if status == "completed" else None})
+
+
+class HandRows(StrictSteps, unittest.TestCase):
+    """The hand rows of `strict`: one reading per marker, read back from the child's scorecard, each with a source the tool
+    checks. Most cases read a fixture parent, so a case states which rows exist."""
+
+    def parent(self, probes_md=FIXTURE_PROBES_MD, ci_skill=FIXTURE_CI_SKILL):
+        repo = Repo(self)
+        for rel, text in zip(SKILL_FILES, (probes_md, ci_skill)):
+            repo.write(rel, text)
+        return repo.write("lint/keep.txt").commit("parent")
+
+    def judged(self, parent, change=None, extra=(), repo=None, env=None, score="in shape"):
+        """(child, result) of strict on a child whose readings are the default ones with `change` and `extra`."""
+        repo = repo or Repo(self, origin=True)
+        repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  pull_request:\n").commit("base")
+        read_by_hand(repo, parent.root, change, extra, score)
+        repo.git("push", "-q", "origin", "main")
+        return repo, self.strict(repo, parent=parent.root, env=env)
+
+    def passed(self, result, count, *printed):
+        """Exit 0, one line for each of `printed` (an id), then the pass line with `count` rows read by hand."""
+        code, lines = result[0], result[1]
+        self.assertEqual((code, len(lines)), (0, len(printed) + 1), "want exit 0 and the pass line: %r" % (result[:2],))
+        for rid in printed:
+            self.assertEqual(len([line for line in lines[:-1] if rid in line]), 1, lines)
+        self.assertTrue(lines[-1].startswith("%s%d read by hand; child " % (self.PASS, count)), lines)
+
+    def refused(self, result, rid, reason):
+        """Exit 2, one line that holds `rid` and matches `reason`, then the unknown line. No other line."""
+        code, lines = result[0], result[1]
+        self.assertEqual((code, len(lines)), (2, 2), "want one unknown line and the last line, exit 2: %r" % (result[:2],))
+        self.assertIn(rid, lines[0], lines)
+        self.assertRegex(lines[0].lower(), reason, lines)
+        self.assertTrue(lines[-1].startswith("strict: unknown - "), lines)
+
+    def test_a_child_with_every_row_read_passes(self):
+        real = Repo(self)
+        for rel in SKILL_FILES:
+            with open(os.path.join(CHECKOUT, *rel.split("/")), encoding="utf-8") as handle:
+                real.write(rel, handle.read())
+        real.write("lint/keep.txt").commit("parent")
+        repo, result = self.judged(real)
+        ids = marked(real.root)
+        self.passed(result, len(ids))
+        self.assertTrue(ids, "the skill files mark no hand row")
+        self.assertIn("parent %s" % parent_sha(real.root)[:7], result[1][-1])
+
+    def test_each_evidence_form_is_read(self):
+        parent = self.parent()
+        subject = "add the evidence file"
+        for case, rid, reading, printed in (
+                ("path", "tests-first", READING, ()),
+                ("two cited lines", "tests-first", 'pass - "%s" (%s:1, %s:2)' % (EVIDENCE_QUOTE, EVIDENCE, EVIDENCE), ()),
+                ("a quote with a pipe", "tests-first", 'pass - "holds a | pipe in the line" (%s:3)' % EVIDENCE, ()),
+                ("commit", "rollup-job", 'pass - "%s" (commit {sha})' % subject, ()),
+                ("ran", "longest-job", 'pass - "12 passed, 0 failed" (ran make test)', ("longest-job",)),
+                ("n/a where allowed", "screen-checks", "pass - n/a: the repo has no screen", ("screen-checks",)),
+                ("ran with an open parenthesis", "longest-job", 'pass - "no hits at all here" (ran grep -rn "sleep(" src)',
+                 ('longest-job: ran grep -rn "sleep(" src - ',)),
+                ("ran with a closing parenthesis in single quotes", "longest-job",
+                 'pass - "no hits at all here" (ran grep -rn \'sleep)\' src)', ("longest-job: ran grep -rn 'sleep)' src - ",)),
+                ("ran with a substitution", "longest-job", 'pass - "12 passed, 0 failed" (ran echo $(date))',
+                 ("longest-job: ran echo $(date) - ",))):
+            with self.subTest(form=case):
+                child = Repo(self, origin=True)
+                child.write(EVIDENCE, "%s\na second line\nholds a | pipe in the line\n" % EVIDENCE_QUOTE).commit(subject)
+                reading = reading.replace("{sha}", commit_sha(child.root, "HEAD"))
+                self.passed(self.judged(parent, {rid: reading}, repo=child)[1], 6, *printed)
+
+    def test_two_finished_runs_are_read(self):
+        parent = self.parent()
+        routes = {RUNS_PATH + str(n): run_route(n, "completed") for n in (11, 12)}
+        result = self.runs_result(parent, "11, 12", routes, {"GITHUB_TOKEN": "test-token"})
+        self.passed(result, 6)
+
+    def runs_result(self, parent, ids, routes, env):
+        repo = Repo(self, origin=True)
+        repo.write("src/a.py").write(".github/workflows/checks.yml", "on:\n  pull_request:\n").commit("base")
+        read_by_hand(repo, parent.root, {"longest-job": 'pass - "both runs took 4 minutes" (runs %s)' % ids})
+        repo.git("push", "-q", "origin", "main")
+        repo.git("remote", "set-url", "origin", "https://github.com/%s.git" % FACTS_LIVE_REPO)
+        with github_reads_to_stub(self, routes):
+            return self.strict(repo, parent=parent.root, env=env)
+
+    def test_a_runs_reading_that_the_api_does_not_prove_is_unknown(self):
+        parent = self.parent()
+        done = {RUNS_PATH + str(n): run_route(n, "completed") for n in (11, 12)}
+        token = {"GITHUB_TOKEN": "test-token"}
+        for case, ids, routes, env, reason in (
+                ("one run", "11", done, token, r"two|2 or more|at least 2"),
+                ("an unfinished run", "11, 12", dict(done, **{RUNS_PATH + "12": run_route(12, "in_progress")}), token, r"finished"),
+                ("a run the repo lacks", "11, 99", done, token, r"\b99\b"),
+                ("no token", "11, 12", done, None, r"token")):
+            with self.subTest(case=case):
+                self.refused(self.runs_result(parent, ids, routes, env), "longest-job", reason)
+
+    def test_a_reading_the_tool_cannot_verify_is_unknown(self):
+        parent = self.parent()
+        short = "evidence"
+        for case, rid, reading, reason in (
+                ("untracked file", "tests-first", 'pass - "%s" (docs/none.md:1)' % EVIDENCE_QUOTE, r"track"),
+                ("the scorecard cited", "tests-first", 'pass - "Compliance scorecard" (%s:1)' % kind_path("scorecard"), r"scorecard"),
+                ("quote under 12 characters", "tests-first", 'pass - "%s" (%s:1)' % (short, EVIDENCE), r"\b12\b|short"),
+                ("quote not on the first line", "tests-first", 'pass - "a quote that is not there" (%s:1)' % EVIDENCE, r"quote"),
+                ("a later line that is not there", "tests-first",
+                 'pass - "%s" (%s:1, %s:99)' % (EVIDENCE_QUOTE, EVIDENCE, EVIDENCE), r"\b99\b"),
+                ("a commit that does not resolve", "rollup-job", 'pass - "a subject line" (commit %s)' % ("d" * 40), r"d{7}"),
+                ("ran with no command", "longest-job", 'pass - "12 passed, 0 failed" (ran )', r"command"),
+                ("ran with no closing parenthesis", "longest-job", 'pass - "12 passed, 0 failed" (ran make test',
+                 r"source|form|cite"),
+                ("ran and then a bad second source", "longest-job",
+                 'pass - "12 passed, 0 failed" (ran make test) (no/such.py:999)', r"source|form|cite"),
+                ("ran and then more text", "longest-job",
+                 'pass - "12 passed, 0 failed" (ran make test) but one suite was skipped (see log)', r"source|form|cite"),
+                ("ran closed only by a parenthesis of the command", "longest-job",
+                 'pass - "12 passed, 0 failed" (ran echo $(date)', r"source|form|cite"),
+                ("ran with an empty quote","longest-job", 'pass - "" (ran make test)', r"quote"),
+                ("no source", "tests-first", "pass - it looks fine to me", r"source|form|cite"),
+                ("n/a where not allowed", "tests-first", "pass - n/a: not wanted", r"n/a")):
+            with self.subTest(case=case):
+                self.refused(self.judged(parent, {rid: reading})[1], rid, reason)
+
+    def test_the_ids_of_the_readings_and_the_markers_must_match(self):
+        parent = self.parent()
+        for case, change, extra, rid, reason in (
+                ("missing", {"tests-first": None}, (), "tests-first", r"missing|no reading"),
+                ("duplicate", None, (("tests-first", READING),), "tests-first", r"duplicate|twice|2 readings|two readings"),
+                ("unknown id", None, (("no-such-row", READING),), "no-such-row", r"unknown id|no marker|no row")):
+            with self.subTest(case=case):
+                self.refused(self.judged(parent, change, extra)[1], rid, reason)
+        later = "<!-- hand:ci-done n/a -->"
+        for case, gap in (("a marker after a blank line in its item", "\n\n   "),
+                          ("a marker after an unindented line in its item", "\nand on.\n   "),
+                          ("a marker after a `#` line in a fenced block of its item",
+                           "\n\n   ```sh\n# a comment, no heading\n   ```\n   ")):
+            with self.subTest(case=case):
+                skill = FIXTURE_CI_SKILL.replace("\n   " + later, gap + later)
+                self.assertNotEqual(skill, FIXTURE_CI_SKILL, "the fixture text moved, so this case changed nothing")
+                self.passed(self.judged(self.parent(ci_skill=skill))[1], 6)
+        with self.subTest(case="no marker at all"):
+            bare = self.parent(HAND_MARK.sub("", FIXTURE_PROBES_MD), HAND_MARK.sub("", FIXTURE_CI_SKILL))
+            code, lines, _ = self.judged(bare)[1]
+            self.assertEqual(code, 2, lines)
+            self.assertTrue(any("marker" in line.lower() for line in lines[:-1]), "no line says there is no marker: %r" % lines)
+
+    def test_a_hand_reading_that_is_not_a_pass_is_a_miss(self):
+        parent = self.parent()
+        for grade in ("gap", "partial", "out"):
+            with self.subTest(grade=grade):
+                reading = "%s - no test lands first (%s:1)" % (grade, EVIDENCE)
+                self.missed(self.judged(parent, {"tests-first": reading})[1], "tests-first", grade)
+        with self.subTest(case="the group line's own score is out, every reading pass"):
+            code, lines, _ = self.judged(parent, score="out")[1]
+            self.assertIn(code, (1, 2), "strict passed a hand group that scores out: %r" % lines)
+            self.assertFalse([line for line in lines if line.startswith(self.PASS)], lines)
+            self.assertTrue(any(line.startswith("hand") for line in lines[:-1]), "no hand line says why: %r" % lines)
+        with self.subTest(case="a hand pass never overrides a probe"):
+            repo, _ = self.judged(parent)
+            self.missed(self.strict(repo, parent=parent.root, slugs=("slugs: out - 1 slug\n", 1)), "slugs", "out")
+
+    def test_every_sleep_hit_is_among_the_waiter_loop_lines(self):
+        parent = self.parent()
+
+        def waiting():
+            return Repo(self, origin=True).write("src/wait.sh", "#!/bin/sh\nsleep 5  # waits for the server\nsleep 1\n")
+
+        cited = 'pass - "sleep 5  # waits for the server" (src/wait.sh:2, src/wait.sh:3)'
+        with self.subTest(case="every hit cited, and the scorecard's own quote is no hit"):
+            self.passed(self.judged(parent, {"waiter-loops": cited}, repo=waiting())[1], 6)
+        with self.subTest(case="one hit not cited"):
+            reading = 'pass - "sleep 5  # waits for the server" (src/wait.sh:2)'
+            result = self.judged(parent, {"waiter-loops": reading}, repo=waiting())[1]
+            self.refused(result, "waiter-loops", r"src/wait\.sh:3")
+
+    def test_a_reading_of_an_older_child_is_unknown(self):
+        parent = self.parent()
+        repo, result = self.judged(parent)
+        self.passed(result, 6)  # control: the commit that adds the scorecard alone keeps the readings fresh
+        repo.write("src/later.py").commit()
+        code, lines, _ = self.strict(repo, parent=parent.root)
+        self.assertEqual(code, 2, lines)
+        self.assertTrue(any("stale" in line.lower() for line in lines[:-1]), "no line says the reading is stale: %r" % lines)
+        self.assertTrue(lines[-1].startswith("strict: unknown - "), lines)
+
+    def test_a_reading_is_stale_only_when_its_own_row_changed(self):
+        parent = self.parent()
+        repo, _ = self.judged(parent)
+        parent.write("lint/other.txt").commit("unrelated")
+        with self.subTest(case="an unrelated parent commit keeps a reading fresh"):
+            self.passed(self.strict(repo, parent=parent.root), 6)
+        parent.write(SKILL_FILES[0], FIXTURE_PROBES_MD.replace("tests land first", "tests land before code")).commit("row")
+        with self.subTest(case="the row's text changed"):
+            self.refused(self.strict(repo, parent=parent.root), "tests-first", r"stale|changed")
+
+    def test_the_whole_command_reads_the_childs_hand_readings(self):
+        repo = Repo(self, origin=True)
+        repo.write("src/a.py").commit("base")
+        read_by_hand(repo, extra=(("no-such-row", READING),)).git("push", "-q", "origin", "main")
+        config = tempfile.mkdtemp(prefix="config-", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, config, True)
+        env = {k: v for k, v in os.environ.items() if k not in FACTS_LIVE_ENV + ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH")}
+        env.update(CLAUDE_CONFIG_DIR=config, PYTHONDONTWRITEBYTECODE="1")
+        done = subprocess.run([sys.executable, PROBES, "strict", repo.root], capture_output=True, text=True, env=env,
+                              stdin=subprocess.DEVNULL)
+        lines = done.stdout.splitlines()
+        self.assertEqual(done.returncode, 1, (done.stdout, done.stderr))  # a bare child fails other groups
+        self.assertTrue(any("no-such-row" in line for line in lines[:-1]), "strict read no hand reading: " + done.stdout)
+        for rid in marked(CHECKOUT):
+            self.assertFalse([line for line in lines[:-1] if rid in line and "unknown" in line], done.stdout)
 
 
 def tearDownModule():

@@ -11,9 +11,9 @@ Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hoste
 
 ## Status
 
-Lane 1, the command, is built. It never prints pass. Nothing can pass a strict run until lane 3 lands.
+Lane 1, the command, lane 3, the hand readings, and lane 4, the CI probe unknowns, are built. A strict run can print pass.
 
-Limits of lane 1:
+Limits of the command:
 
 - A hang in a probe other than `words` and `test-pick` stalls the command.
 - A hung git inside `words` also stalls it: `git` in `lint/check_glossary.py` takes no hang stop.
@@ -44,8 +44,25 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
 - `ci: n/a` for a repo with no workflow is a miss.
 - A child's own exemption is a miss: `known exemption` text, or `tools/ios-ci-exemption.json`. No list grants it yet.
 - Prints one line per miss, unknown and exception used. Last line: `strict: <pass|fail|unknown> - <counts or reason>; child <sha>, parent <sha>`. Exit 0 pass, 1 fail, 2 unknown.
-- Lane 1 prints `unknown - hand rows and audit not read` when no miss is found.
+- Prints `pass` when no row is a miss and no row is unknown.
 - Reads no stdin. Writes no file.
+
+## Hand readings (lane 3)
+
+Session picks, 2026-12-23 12:00 CST. Not owner rulings.
+
+- Each row of skill `compliance-check`'s probe table and each audit item of `ci-hygiene` carries one marker: `hand`, `probe` or `none`. A row a probe reads only in part is a `hand` row.
+- The readings are the `hand` group of the child's scorecard. The skill holds their form and what strict checks.
+- A reading is stale, and unknown, when the child changed a file but the scorecard since the commit it names, or the row's text changed since the parent commit it names. An unrelated parent commit keeps it fresh.
+
+The tool cannot check:
+
+- that a quote answers its row's question;
+- that a `ran` command was run, or printed the quote;
+- that a commit or a run shows what the reading says;
+- that an `n/a` reason is true.
+
+The reviewer of the child's pull request reads these.
 
 ## The exception list (lane 2)
 
@@ -60,16 +77,17 @@ Open for lane 2: the key must fit both exemption forms. The iOS waiver grades `p
 ## Private repos and CI (lane 6)
 
 - The CI probe reads tracked workflow files, not a repo's runs. So a repo with CI off cannot show a run.
+- A repo's job times come from its past runs first, where it has them. Owner, 2026-12-23 13:55 CST, typed in chat on waiting-page item 1306: "there'll likely first be a plentiful log of past ci runs depending on the repo, and, i think plenty of parts of ci dont need an actual clock to be measured of its ci time". Session's reading: a repo with past runs need not turn CI on only to time a job. `ci-hygiene` audit item 19 says how. Measured 2026-12-23 13:56 CST over REST: each private repo has 400 or more past runs (compassdc/q_max has none; its runs are in the old repo, swlshiv/q_max), and the job times of joyous and degen still read.
 - The CI-on commit is made locally. It holds the triggers, a `merge_group` trigger, and `requiredChecks` from `none` to `first-proof`. Strict runs on that commit. Then it is pushed.
 - With a `pull_request` trigger present, the probe never reaches the "waits for compliance" known gap. No exception is needed.
 - Unlock: the CI-on pull request cites the strict verdict line. A reviewer reruns strict on the same head. No merge-tool gate is planned: it would be a new guard and needs a grant. Decision `private-repos-no-ci` does not name this step yet.
 
 ## A strict run of ci-hygiene
 
-Audit items 1 to 17 in `skills/ci-hygiene/SKILL.md`, section "Audit a repo", each answer yes or n/a. The procedure steps are not graded, because step 1 needs finished runs.
+Audit items 1 to 19 in `skills/ci-hygiene/SKILL.md`, section "Audit a repo", each answer yes, or n/a where the item says so. The procedure steps are not graded, because step 1 needs finished runs.
 
-- The `pick_check` row and the 17 audit items must not both count ci-hygiene.
-- Audit item 3 reads GitHub. With no login it is unknown, so strict fails.
+- The `pick_check` row and the 19 audit items do not both count ci-hygiene: audit item 17 is read by the `test-pick` probe.
+- Audit item 3 is a hand row. The session that reads it asks GitHub; the strict command does not.
 
 ## Red cases
 
@@ -95,7 +113,7 @@ Each lands alone.
 
 1. The command. Prints fail or unknown only.
 2. The exception list, with its first granted row.
-3. Hand-read rows and the 17 audit items become input. Strict can print pass from here.
+3. Hand-read rows and the 19 audit items are input. Strict can print pass from here.
 4. CI probe unknowns.
 5. One UI row: the grade is open, debt `scorecard-ui-row-always-partial`.
 6. The first private repo: its CI-on commit is judged, then pushed. Whether private repos join the merge queue is open: debt `private-repo-queue-clash`.
@@ -108,7 +126,7 @@ Each lands alone.
 ## Risks
 
 - `aligned`, `slugs` and `words` read only what a change adds. At main's tip they prove little.
-- Hand-read verdicts are the session's word. Strict requires a cited source and marks them `by hand`.
+- Hand-read verdicts are the session's word. Strict requires a source, and counts them `read by hand`.
 - "Full alignment" is wider than today's probes (decision `compliance-scope`). Strict proves only what it lists.
 
 Kind: build

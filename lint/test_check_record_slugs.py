@@ -1657,8 +1657,8 @@ class SectionClashTests(unittest.TestCase):
             config = json.load(f)
         checks = config.get("merge", {}).get("readyChecks")
         self.assertIsInstance(checks, list, "scope: .github/stamp.json declares no merge.readyChecks list")
-        self.assertIn(READY_STEP, checks, "merge.readyChecks does not list %r, so the ready run never reads a section clash"
-                      % READY_STEP)
+        self.assertIn("checks-9:" + READY_STEP, checks, "merge.readyChecks does not list %r, so the ready run never reads a section clash"
+                      % ("checks-9:" + READY_STEP))
 
     def ready_step_env(self):
         """The `env:` of the one step of checks.yml named READY_STEP, as {name: raw value}. Scope first: the step is
