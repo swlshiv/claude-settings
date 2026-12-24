@@ -329,7 +329,7 @@ def shell_hit(call) -> None:
     judged."""
     raw = getattr(call, "raw", None) or ""
     lowered = raw.lower()
-    # A cheap gate only: the parsed tokens decide.
+    # A cheap first test only: the parsed tokens decide.
     if ("git" not in lowered and "gh" not in lowered) or not _read_only_agent(call.payload):
         return
     from guard_checkout import drive_form_cwd

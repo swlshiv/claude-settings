@@ -893,16 +893,18 @@ def session_home_git_hit(command: str, where: str, in_primary, git_verbs=None, u
         folder = dir_before_segment(segments, number, where, ends)
         tokens = segment_tokens(segment)
         named = _segment_git_c_target(tokens) if tokens else None
+        if unknown_hits and not (folder if named is None else not _unexpanded(named) and shell_abs(named, folder)):
+            named, folder = None, "?"   # no real folder is relative, so "?" marks the unknown one
         if named is not None:
             folder = None if _unexpanded(named) else shell_abs(named, folder)
-        if not folder and not unknown_hits:
+        if not folder:
             continue
         for verb, args in verbs:
             if verb == "stash" and stash_action(args) in STASH_READ_ACTIONS:
                 continue
             if verb == "clean" and not clean_deletes_files(args):
                 continue
-            if not folder or in_primary(folder, folder):
+            if folder == "?" or in_primary(folder, folder):
                 return verb
     return ""
 
