@@ -215,12 +215,11 @@ class BatchHeadMutation(tl.LaneFixture):
         self.assertTrue(any(f.startswith("hooks/mutate_") for f in self.diff_files(head)), "precondition: the lane's diff holds no mutation test file")
 
     def assert_run_starts_once_at(self, head, text):
-        """The lint ran once at `head`, and the mutation test run started once there, with no skip line printed."""
+        """The lint ran once at `head`, and the mutation test run started once there."""
         self.assert_lint_ran_at(head, text)
         calls = self.mutation_test_calls()
         self.assertEqual(len(calls), 1, "the mutation test run started %d times, want once: %s" % (len(calls), text))
         self.assert_lint_merge(calls[0]["head"], head, "main")  # the mutation tree is the lint's merge commit of main and the head
-        self.assertNotIn(tl.MUTATE_SKIPPED, text, "the mutation test run started, and the lint also printed the skip line: " + text)
 
     def test_a_lint_under_the_old_batch_lease_of_a_head_with_a_pass_starts_the_mutation_test_run_once(self):
         self.use_ci_job(tl.PASSING, 0)

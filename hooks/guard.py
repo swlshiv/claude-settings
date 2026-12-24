@@ -23,7 +23,8 @@ The rules below are the owner's global CLAUDE.md made mechanical. Each refusal a
 logs its rule name. A rule added to a family module is indexed in that module's `Rule index:`
 header section, not here (decision guard-split-by-family). The rule names here are listed in the order `judge_shell` and `judge` check them. The first match wins, unless an override
 lifts it: then the call is allowed and no later rule runs, so `never_lifted` checks the acts no
-override lifts first. The reason text of a
+override lifts first. load-brake and the lane-start rules differ: a lift skips only that rule, and the later rules still
+judge the call. The reason text of a
 rule is the constant it emits. Its limits are in its decision, or in the comment above its code.
 
 Every tool the guard judges, first of the refusals (`judge`, after the Read and Grep exit,
@@ -522,7 +523,8 @@ Other tools, in `judge` order:
                        session's own shell or file write, when the machine is busy (lane starts only) or full. A
                        lane session is one whose own newest get_session record carries `cs-build:lane` and no other
                        `cs-build:` tag; the coordinator and triage are never braked on their own
-                       calls. The transcript is read only at full. A cloud session skips it. An override lifts it.
+                       calls. The transcript is read only at full. A cloud session skips it. An override lifts it, and
+                       the later rules still judge the call. A shell or file write that `never_lifted` names skips it.
                        (machine-load-brake)
   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
   brief-checks-answered-claims-match-page
@@ -2200,7 +2202,7 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
     """True when the call holds an act no owner override lifts (decision owner-override): a
     git location variable, a frozen path, a kill of pid 0, 1 or -1, a role or model guard, or a
     worktree-home refusal. refuse() asks this before it spends an override, because a lifted act ends the
-    check."""
+    check, and the load brake asks it first, to leave such a shell or file write to its own rule."""
     POWERSHELL_CALL[0] = tool == "PowerShell"
     # role_model_check's above-row refusal is liftable (item 127 pick a); only its no-model refusal is never lifted.
     floor_model, floor_role = floor_call(tool, tool_input)  # the owner's own word for that model leaves the floor out of this list (step 9)
@@ -2454,7 +2456,8 @@ def judge(payload) -> None:
         refuse(tool, "deny", "agent-role-model", role_reason, role_matched)
 
     # 9c. The machine-load brake: one read on a start call, and one on an agent's or a lane session's shell or file write.
-    # It runs before the Opus refusal, because a lifted refusal exits refuse() at once and would skip this deny.
+    # A lift skips only the brake, and every later rule still judges the call. A shell or file-write call that no override
+    # lifts (never_lifted) skips the brake too, so its own rule refuses it. A veto that cannot be read keeps the brake.
     load_reason, load_matched = load_hit(tool, tool_input)
     if not load_reason and not lint_start_hit_of(tool, tool_input):   # a lint start was read once by load_hit
         load_reason, load_matched = running_agent_hit(payload, tool)
@@ -2462,8 +2465,14 @@ def judge(payload) -> None:
         load_reason, load_matched = lane_session_hit(payload, tool)
     if not load_reason:   # a heavy shell command at a busy CPU: any caller, foreground or background (cpu_shell_hit)
         load_reason, load_matched = cpu_shell_hit(tool, tool_input)
+    brake_lifted = False
     if load_reason:
-        refuse(tool, "deny", "load-brake", load_reason, load_matched)
+        try:
+            vetoed = tool in SHELL_TOOLS + WRITE_TOOLS and never_lifted(payload, tool, tool_input, cwd)
+        except Exception:
+            vetoed = False
+        if not vetoed:
+            brake_lifted = refuse(tool, "deny", "load-brake", load_reason, load_matched, continue_on_lift=True)
 
     # 9d. The Opus ceiling: a spawn on Opus with no standing grant, or on Fable, is refused (decision agent-model-cap).
     # An override lifts it; so does a pass file on the spawn's own model for its role (the owner's held Opus or held Fable)
@@ -2638,8 +2647,9 @@ def judge(payload) -> None:
                 refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_OWNER_REASON, owned)
             # Last of the shell denies: a build or test run that no narrower rule refused goes through the compile queue.
             queue_reason, queue_matched = queue_required_hit(tool, tool_input)
-            if queue_reason:
-                refuse(tool, "deny", "load-brake", queue_reason, queue_matched)
+            # A brake lifted above covers this refusal of the same rule: a one-act grant is already spent.
+            if queue_reason and not brake_lifted:
+                refuse(tool, "deny", "load-brake", queue_reason, queue_matched, continue_on_lift=True)
             scratchpad_owner_write(payload, tool, tool_input, cwd)   # the call passed: refuse an overwrite, else record the writer
         return
     if tool == SIM_MCP:

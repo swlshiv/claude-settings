@@ -91,23 +91,25 @@ rm -f "$f"
 exit 0
 ```
 
-Also paste these as environment variables in the same cloud environment menu. They are
-the `env` keys of `settings.json` (read `settings.json` `env`; decision `agent-model-cap`),
-but a session can start without them. Measured in another session: the SessionStart refresh
-rewrites `settings.json` after Claude Code reads it.
+Also paste these two as environment variables in the same cloud environment menu. They are
+the `env` keys of `settings.json` (decision `agent-model-cap`), but a session can start
+without them. Measured in another session: the SessionStart refresh rewrites `settings.json`
+after Claude Code reads it.
 
 ```text
 CLAUDE_CODE_SUBAGENT_MODEL=sonnet
 CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet
-CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1
-PLAYWRIGHT_SKIP_BROWSER_GC=1
-MAILBOX_REPO=https://github.com/swlshiv/session-mailbox.git
-CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85
 ```
 
-The last three belong to decisions `playwright-install-once`, `session-messages` and
-`idle-resume-compacts`. Cloud sessions set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` themselves;
-the value set here generally wins (the owner, 14:34 CST Dec 13, 2026).
+The other four `settings.json` `env` keys need no menu entry. They are
+`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`, `PLAYWRIGHT_SKIP_BROWSER_GC=1`,
+`MAILBOX_REPO` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85`. Their decisions are
+`playwright-install-once`, `session-messages` and `idle-resume-compacts`. Measured in one
+cloud session, Dec 23 2026: `settings.json` delivers `MAILBOX_REPO`, `PLAYWRIGHT_SKIP_BROWSER_GC`
+and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`. The autocompact value 85 won over the cloud's own 92.
+The compaction came at 558,379 tokens, against 556,750 predicted. `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`
+is 1 with no menu entry. A start from an old snapshot is untested. Whether `settings.json`
+delivers the two `SUBAGENT_MODEL` keys is unknown, so keep their menu entries above.
 
 The cloud image already has Playwright's Chromium in `/opt/pw-browsers`. Sessions set
 `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`. A setup

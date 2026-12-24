@@ -65,19 +65,28 @@ def ca_hook(folder, mode, payload, cfg):
                           input=json.dumps(payload), capture_output=True, text=True, env=ca_env(cfg), timeout=120)
 
 
-def ca_call(folder, cfg, tool, tool_input, where=None, agent_id=None, transcript=CA_TRANSCRIPT):
+def ca_call(folder, cfg, tool, tool_input, where=None, agent_id=None, transcript=CA_TRANSCRIPT, load=None, seconds=None):
     """One call through the copy's guard.py, in session CA_SID. `where` is the folder the call runs from: the payload's
     cwd and the guard process's own working folder, so a relative script path resolves there, as in a session. None
     keeps the payload's cwd a folder that is not a git tree, and runs the guard process in cfg, so a relative
     transcript path resolves to the transcript the case wrote there.
-    `agent_id` marks a call made inside an agent; `transcript` is the payload's transcript_path (None leaves the key out)."""
+    `agent_id` marks a call made inside an agent; `transcript` is the payload's transcript_path (None leaves the key out).
+    `load` is a machine reading the call meets (LB_PROBE runs the guard); None leaves the host's. `seconds` fixes the
+    guard's clock at OV_T0 + seconds."""
     payload = {"tool_name": tool, "tool_input": tool_input, "cwd": where or NOGIT, "session_id": CA_SID}
     if transcript:
         payload["transcript_path"] = transcript
     if agent_id:
         payload["agent_id"] = agent_id
-    return subprocess.run(guard_start(os.path.join(folder, "hooks", "guard.py")), input=json.dumps(payload),
-                          capture_output=True, text=True, env=ca_env(cfg), timeout=120, cwd=where or cfg)
+    guard_file = os.path.join(folder, "hooks", "guard.py")
+    command = guard_start(guard_file)
+    if load is not None:
+        command = [sys.executable, "-c", LB_PROBE, guard_file, os.devnull, json.dumps({"mode": "judge", "reading": load})]
+    env = ca_env(cfg)
+    if seconds is not None:
+        env["LOCAL_TIME_NOW"] = ov_clock(seconds)
+    return subprocess.run(command, input=json.dumps(payload), capture_output=True, text=True, env=env, timeout=120,
+                          cwd=where or cfg)
 
 
 def ca_owed(folder, cfg):

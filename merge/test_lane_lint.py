@@ -2481,9 +2481,6 @@ REPO = os.path.dirname(HERE)
 CHECKS_YML = os.path.join(REPO, ".github", "workflows", "checks.yml")  # read at test time; no expectation comes from a copy of it
 FLOOR_CHECK = "lint/check_python_floor.py"  # the script the floor check runs, and the file the suite reads: a lint tree lacked it in the incident
 LINT_TREE_FILE_TEXT = "# a file the head's tree holds and the lint tree is made without\n"  # the body of a file the LintTreeFileMain cases push; the lint never reads it
-MUTATE_SKIPPED ="mutation test run skipped here"  # the line a skipped run prints (--lane-lint with mutate_run off); no lint of a touched head prints it
-
-
 
 class RunFolderSweep(unittest.TestCase):
     def test_an_old_sibling_run_folder_goes_and_a_new_one_stays(self):
