@@ -1,7 +1,7 @@
 Grant: "<exact words>" (owner, <time>) covers <act>
 Consultant brief: {{topic}}. Plan file: {{plan_file}}.
 
-The consultant is not a tier: the owner starts it, and no coordinator sets its tag. The guard reads the tag `cs-build:consultant`.
+The consultant is not a tier: the owner starts it, and no coordinator sets its tag.
 
 Start step, at start and after each resume: run `~/.claude/bin/lease take consultant`. The lease, not the tag, proves the standing role, which merges pull requests, and it has no expiry. If the lease reads `held`, run `~/.claude/bin/lease show consultant` and tell the owner who holds it.
 

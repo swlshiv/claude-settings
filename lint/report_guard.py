@@ -4833,9 +4833,10 @@ def review_record_problem(hook, text):
     claims = review_claims(text)
     if not claims:
         return "", ""
+    _hooks_on_path()
+    import _nowindow
     if not _on_lane_branch(hook):
         return "", ""
-    import _nowindow
     unnamed = [c for c in claims if not c[1]]
     numbers = list(dict.fromkeys(n for _line, nums in claims for n in nums))
     reasons, notes = ([REVIEW_NO_PR] if unnamed else []), []
