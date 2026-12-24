@@ -28,7 +28,7 @@
                           A confirm in the cloud, or under a base stamp merge.requiredChecks "none", needs a lane-lint PASS for the head's sha. Any pull request skips it, a lane PR included, when the all-jobs-passed rollup is green on that exact head:
                           then it skips the lint and prints one `merge: lane lint skipped ...` line naming the rollup and the head's first 9 characters.
   merge <pr> --confirm, after a merge that changes skills/waiting-page/page.html: one report-only line says that each repo's page writer republishes its own page (UNKNOWN when the changed paths could not be read). The exit code is unchanged.
-  merge <pr> --confirm, on a ready pull request (a draft's confirm, --ready and a batch integration PR print none): before the lock, one hint line from one read of the
+  merge <pr> --confirm, on a ready pull request (a draft's confirm, --ready, a batch integration PR and a base with a merge queue print none): before the lock, one hint line from one read of the
                           CI queue (`GET actions/runs`, status queued, per_page 1, total_count). An empty queue says the PR goes alone and reads no ready list. A queue that is not empty
                           reads the ready, reviewed PRs (reviewed_read) and names the ready set (the ready rows but the front PR, the lowest number), with the queue depth. When the minutes verdict (combine_train.batch_verdict) folds them, the line prints
                           the `combine_train.py --build --own` command, which batches only the session's own pull requests; otherwise they merge alone. Each line gives the verdict's reason. A member whose head
@@ -860,10 +860,10 @@ def say(*lines):
     print("\n".join(lines), flush=True)  # one line each: the preview is a list of indented lines, never one long line
 
 def say_title_line(code):
-    """In a desktop session, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
+    """Where the session can rename itself, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
     try:
         import title_status
-        if title_status.desktop():
+        if title_status.rename_tool():
             when, otherwise = "at the end of this turn, if this pull request is this session's work, ", ""
             if code == "fin":  # a merge does not show that the session has nothing left to do
                 when = "at the end of this turn, if this pull request is this session's work and no work is left, "
@@ -2495,7 +2495,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
         if a.fix_check and a.fix_check[0] == a.head:
             p.error("--fix-check: the reviewed head must differ from --head, or the fix diff is empty")
         # The reviewer row (decision agent-model-cap): every fix verifier, and every reviewer round after the first, runs its row's model,
-        # a granted last round included. Checked here, never in parse_review, so a record posted before the rule still parses.
+        # the last round included. Checked here, never in parse_review, so a record posted before the rule still parses.
         if a.fix_check:
             fix_model = review_round_model(REVIEW_FIX_ROW)
             if a.fix_check[2].lower() != fix_model:
@@ -2625,7 +2625,7 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 return 0
             earlier_top = min(max((r[0] for e in earlier if e for r in e["rounds"]), default=0), REVIEW_LAST_ROUND)  # an old record may hold a round above the last one; rounds 1-3 may follow it
             new_top = max((r[0] for r in a.round), default=0)
-            # a new record may not lower the top round an earlier record holds, and below REVIEW_LAST_ROUND it may not repeat that top round without a fix verifier of its own (a head moved after the last round posts rounds 1..REVIEW_LAST_ROUND again, and a granted round past it is above).
+            # a new record may not lower the top round an earlier record holds, and below REVIEW_LAST_ROUND it may not repeat that top round without a fix verifier of its own (a head moved after the last round posts rounds 1..REVIEW_LAST_ROUND again).
             # The cap is REVIEW_LAST_ROUND for every change, not its review row's last round: a row that owes one round would let a repeat of the first round pass with no fix verifier. A record with no round line and a fix verifier is no restart
             if earlier_top and not (a.fix_check and not a.round) and (new_top < earlier_top or (new_top == earlier_top and new_top < REVIEW_LAST_ROUND and not a.fix_check)):
                 print(f"merge: this record restarts the review: it has the same or fewer rounds than an earlier record on this pull request, stops below round {REVIEW_LAST_ROUND}, and has no fix verifier. "

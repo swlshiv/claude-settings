@@ -156,19 +156,21 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   ready_for_review; with no pull_request trigger, a child that declares `visibility` private in
   .claude/layout-extras.json and `merge.requiredChecks` "none" is a known gap that waits for compliance.
   draft-skip: the concurrency group holds the draft state, and no heavy needed job runs on a draft. A job that runs
-  on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES or QUEUE_SCOPE_USES action or a
-  detect step: a step
+  on a draft is light when each step of it that runs on a draft is a CI_LIGHT_USES, QUEUE_SCOPE_USES or
+  CI_DRAFT_LIGHT_USES (a shared lint or a setup, only in a job whose `runs-on:` is a non-empty one-line literal, a scalar or a flow
+  list, with no `${{` and no `macos` in any letter case) action or a detect step: a step
   whose id the job's `outputs:` reads, in a job not on macOS whose outputs an `if:` or `runs-on:` reads, with a
   `run:` script that has no cpu_heavy_hits hit and only known light commands: a CI_LIGHT_COMMANDS word, or `bash` or
   `python3` with a script under .github/scripts/ (trusted, not read), beside the shell words if, then, elif, else, fi,
   for, while, until, do, done, `!`, braces and parentheses. Any other command (`exit`, `case`, `[[`), a `shell:`
   that is not bash or sh, and a script not read in full (a folded `>` script, a value over several lines, an open
-  quote) leave the step unexcused. A `uses:` step is excused only by the two lists above. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
+  quote) leave the step unexcused. A `uses:` step is excused only by the three lists above. A step is heavy when its `run:` script tests or builds: a hit of the CPU brake's cpu_heavy_hits that
   CI_NOT_HEAVY does not match. A job is a gap when such a step runs, or when it is on macOS and another step that
   runs has a `run:` script or an action not in that list. Another `run:` step (a lint, an install, an unsure
   command), another unknown action, a reusable workflow or an unread step `if:` is unknown. queue-ready: a merge_group
   trigger, a rollup that runs on merge_group, no needed job that skips on merge_group unless the rollup's
-  `scope-skips` names it, no step of such a job that may not run on merge_group and is not light (else unknown), and no
+  `scope-skips` names it, no step of such a job that may not run on merge_group and is not light (else unknown; a
+  CI_DRAFT_LIGHT_USES action is not light there), and no
   diff base that is empty on merge_group: empty as a `with:` input is a gap, empty in
   env or a script is unknown, and so is a script's bare `$GITHUB_BASE_REF`, unless ci_guarded passes the step's own
   script (a step's own `env:` variable or GITHUB_BASE_REF only). Exit
@@ -2148,6 +2150,10 @@ CI_LIGHT_USES = ("actions/checkout@", "actions/labeler@") + tuple(
     "%s/actions/%s@" % (SETTINGS_REPO, name) for name in ("ci-done-comment", "ci-alarm", "push-skip", "all-jobs-passed"))
 # The one action whose outputs are read, at this ref only: a light step.
 QUEUE_SCOPE_USES = SETTINGS_REPO + "/actions/queue-scope@stable"
+# The lint and setup actions that are light on a draft only, and only where ci_runner_off_mac holds. In the queue, a lint
+# that may skip stays unknown.
+CI_DRAFT_LIGHT_USES = re.compile(r"actions/setup-(?:python|node)@.+|%s/actions/(?:code-check|zizmor|ste-lint"
+                                 r"|claude-md-cites|silent-undo|readme-links|ruling-kind)@stable" % re.escape(SETTINGS_REPO))
 # A cpu_heavy_hits hit that does not show a test or a build: a lint, an install, a clone, or a bare `make` whose target the
 # hit does not name. A script with only such hits is not shown to be heavy or light.
 CI_NOT_HEAVY = re.compile(
@@ -2365,6 +2371,16 @@ def ci_light_step(step, child_scripts=True):
         return not ci_heavy_hits(step) and ci_light(step, child_scripts)
     uses = yaml_scalar(step_key(step, "uses") or "")
     return uses.startswith(CI_LIGHT_USES) or uses == QUEUE_SCOPE_USES
+
+
+def ci_runner_off_mac(block):
+    """True when the job's `runs-on:` shows that it is not macOS: a one-line literal, a scalar or a flow list, with no
+    expression and no `macos`. A block list, a map, a block scalar, an alias or a value over several lines shows nothing."""
+    from all_jobs_passed_rules import job_key
+    value = job_key(block, "runs-on") or ""
+    if not re.fullmatch(r"\[[^\[\]]*\]|[^\[{|>&*!].*", value) or "${{" in value or "*" in value or "macos" in value.lower():
+        return False
+    return not re.search(r"^    runs-on:.*\n(?:[ \t]*(?:#.*)?\n)*     [ \t]*[^ \t\n#]", block, re.M)
 
 
 def ci_light_text(script, child_scripts=True, git_reads=False):
@@ -2647,7 +2663,7 @@ class CiWorkflow:
     def draft_load(self, job):
         """(grade, why) for a needed job that starts on a draft pull request. A gap is a shown test or build, or any script
         on macOS. What is neither that nor shown to be light is unknown."""
-        from all_jobs_passed_rules import job_key, step_key
+        from all_jobs_passed_rules import job_key, step_key, yaml_scalar
         if job_key(self.block(job), "uses"):
             return "unknown", "calls a reusable workflow, which is not read"
         steps = self.steps(job)
@@ -2663,10 +2679,13 @@ class CiWorkflow:
         detects = set(re.findall(r"steps\.([\w-]+)\.outputs\.", outputs.group(1))) if outputs else set()
         if macos or not read_in_if:
             detects = set()
+        off_mac = ci_runner_off_mac(self.block(job))
         heavy, hidden = False, None
         for step, answer in running:
             script = step_key(step, "run") is not None
             if (not script or step_key(step, "id") in detects) and ci_light_step(step):
+                continue
+            if off_mac and not script and CI_DRAFT_LIGHT_USES.fullmatch(yaml_scalar(step_key(step, "uses") or "")):
                 continue
             if answer is None:
                 hidden = "has a step `if:` that cannot be read"
@@ -2680,7 +2699,7 @@ class CiWorkflow:
             return "gap", "runs on a draft%s" % (" on macOS" if macos else " with a test or build step")
         if hidden:
             return "unknown", "may run on a draft and %s" % hidden
-        return "pass", "only detect steps and bookkeeping actions run on a draft"
+        return "pass", "only detect steps and bookkeeping, lint or setup actions run on a draft"
 
     def skips_named(self):
         """The jobs the rollup step's `scope-skips` input names: a skip of one of them may pass."""

@@ -28,6 +28,11 @@
      folder's last-commit author. A blob's `object` holds `text`. The request names `mail:mail/<addr>` in the mailbox repo.
    - GET /state replies {"v":1,"view":<view bytes>,"mail":[{id,text,author}...]}, the view spliced in verbatim. GET
      /status replies the status file's bytes. Both carry a quoted ETag, and If-None-Match on it gets 304 with no body.
+   - GET /design?addr=&item=&design= takes the key and address as the other read routes do. The design is the entry of
+     view.items[item].designs (a list) whose `slug` is `design`, and holds `file` and `commit`. The file is read from the
+     repo STORE_REPOS maps the address to, at `commit`, through the Contents API with the raw media type. A design that
+     cannot be named or read safely is 404 with a JSON `error`. A failed view or file read, a file missing at its commit
+     included, is 502, as on the other read routes.
    - POST /undo takes the device key as POST /send does, and JSON {addr, id}. It reads the open file
      mail/<addr>/<id>.md on branch mail, then deletes it with that read's blob sha. A file the page wrote is one whose
      first line says it is from page/<label>. A mail already taken (only done/<addr>/<id>.md is there) gets 409.
@@ -122,6 +127,17 @@ function treeReply(state) {
   };
 }
 
+/* GET /design: one mockup, named by an item and a design of the view, read at the entry's commit. */
+const COMMIT = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+const OTHER_COMMIT = `${"0".repeat(39)}f`;
+const MOCKUP_FILE = "docs/design/1263-key/page-device-key_bar.v2.html";
+const MOCKUP = "<!doctype html>\r\n<title>Sample — café ✓</title>\n<script>1</script>\n";
+const mockupUrl = (file = MOCKUP_FILE, commit = COMMIT) => `https://api.github.com/repos/${STORE_REPO}/contents/${file}?ref=${commit}`;
+const GOOD_DESIGN = { slug: "m1", label: "Bar", file: MOCKUP_FILE, commit: COMMIT };
+/* A view as view.py builds it: items keyed by doc id. q-1 carries the good design beside `designs`; `items` adds more. */
+const designView = (designs = [], items = {}) =>
+  JSON.stringify({ v: 1, items: { "q-1": { kind: "decision", designs: [GOOD_DESIGN, ...designs] }, ...items } });
+
 // The page GET / serves: another repo and branch than the mail's or the store's.
 const PAGE_URL = "https://raw.githubusercontent.com/swlshiv/claude-settings/stable/skills/waiting-page/page.html";
 /* A small page with what a tag scanner can trip on: a script tag in a comment, a style, a string and on its own line
@@ -213,7 +229,7 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   // The read side: `state` is what GitHub holds now, and a case changes it between requests. `viewFails` and
   // `statusFails` are "throw" or the status the store file's read answers. `answered` runs after a store, mail or file
   // read has taken its copy of `state`, so a case can change the branch between the two.
-  const state = { page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false };
+  const state = { page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
   // The raw host's CDN: the first bytes it served for a file, whatever the branch holds since.
   const cdn = new Map();
   const answer = (response) => {
@@ -262,6 +278,16 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
         if (new Headers(init.headers).get("accept") === RAW_TYPE) return new Response(state[kind], { status: 200 });
         return json({ type: "file", encoding: "base64", content: wrap64(state[kind]) }, 200);
       });
+    }
+    // A file of the store repo outside waiting/: `state.mockups` maps `path@ref` to its text.
+    const mockup = new RegExp(`^https://api\\.github\\.com/repos/${STORE_REPO}/contents/(?!waiting/)([^?]*)`).exec(u);
+    if (method === "GET" && mockup) {
+      if (state.mockupFails === "throw") throw new TypeError("fetch failed");
+      if (state.mockupFails) return json({ message: "refused" }, state.mockupFails);
+      const key = `${mockup[1].split("/").map(decodeURIComponent).join("/")}@${new URL(u).searchParams.get("ref")}`;
+      if (!Object.hasOwn(state.mockups, key)) return json({ message: "Not Found" }, 404);
+      if (new Headers(init.headers).get("accept") === RAW_TYPE) return new Response(state.mockups[key], { status: 200 });
+      return json({ type: "file", encoding: "base64", content: wrap64(state.mockups[key]) }, 200);
     }
     if (method === "GET" && u.startsWith(RAW_HOST)) {
       const kind = u.slice(RAW_HOST.length).replace(/\.json.*$/, "");
@@ -1215,12 +1241,20 @@ const BODY_OF = { "/state": "view", "/status": "status" };
 const CHANGED = { "/state": VIEW.replace("answer", "question"), "/status": STATUS.replace("waiting", "ready") };
 /* A GET of a read route for one address, as the page sends it: the address in the query, percent-encoded. */
 function readReq({ route = "/state", addr = ADDR, key = KEY, ifNoneMatch = null } = {}) {
-  const id = route === "/mail" ? "&id=ans-1" : "";
+  const id = { "/mail": "&id=ans-1", "/design": "&item=q-1&design=m1" }[route] || "";
   return req({ key, body: null, method: "GET", path: `${route}?addr=${encodeURIComponent(addr)}${id}`, ifNoneMatch });
 }
 
+/* A world whose view names the good design, so GET /design with a good key has a mockup to serve. */
+function designWorld(view = designView()) {
+  const w = world();
+  w.state.view = view;
+  return w;
+}
+
 /* The key, address and header rules hold for every GET read route; the ETag rules only for those that serve a file. */
-for (const route of [...READ_ROUTES, "/mail"]) {
+for (const route of [...READ_ROUTES, "/mail", "/design"]) {
+  const cacheControl = route === "/design" ? "private, no-cache" : "no-store";
   for (const [label, key] of [
     ["no key", null],
     ["a wrong key", BAD_KEY],
@@ -1261,7 +1295,7 @@ for (const route of [...READ_ROUTES, "/mail"]) {
   });
 
   test(`GET ${route} echoes no device key or App token`, async () => {
-    const w = world();
+    const w = designWorld();
     const res = await run(w, readReq({ route }));
     assert.equal(res.status, 200, `GET ${route}, good key: status`);
     const seen = `${await res.text()}\n${JSON.stringify([...res.headers])}`;
@@ -1270,11 +1304,11 @@ for (const route of [...READ_ROUTES, "/mail"]) {
     }
   });
 
-  test(`GET ${route} sends Cache-Control no-store, X-Content-Type-Options nosniff, and no CORS header`, async () => {
-    const w = world();
+  test(`GET ${route} sends Cache-Control ${cacheControl}, X-Content-Type-Options nosniff, and no CORS header`, async () => {
+    const w = designWorld();
     const res = await run(w, readReq({ route }));
     assert.equal(res.status, 200, `GET ${route}: status`);
-    assert.equal(res.headers.get("cache-control"), "no-store", `GET ${route}: cache-control`);
+    assert.equal(res.headers.get("cache-control"), cacheControl, `GET ${route}: cache-control`);
     assert.equal(res.headers.get("x-content-type-options"), "nosniff", `GET ${route}: x-content-type-options`);
     const cors = [...res.headers.keys()].filter((k) => k.startsWith("access-control-"));
     assert.deepEqual(cors, [], `GET ${route}: CORS headers`);
@@ -1329,6 +1363,189 @@ for (const route of READ_ROUTES) {
     const second = await run(w, readReq({ route, ifNoneMatch: stale }));
     assert.equal(second.status, 200, `GET ${route}, stale ETag: status`);
     assert.ok((await second.text()).includes(CHANGED[route]), `GET ${route}, stale ETag: body does not carry the new bytes`);
+  });
+}
+
+/* ---------- GET /design: one mockup of one item, at the commit its entry names ---------- */
+
+/* A GET of /design as the page sends it; `item: null` or `design: null` leaves that parameter out. */
+function designReq({ item = "q-1", design = "m1", key = KEY, ifNoneMatch = null } = {}) {
+  const query = Object.entries({ addr: ADDR, item, design })
+    .filter(([, v]) => v !== null)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+    .join("&");
+  return req({ key, body: null, method: "GET", path: `/design?${query}`, ifNoneMatch });
+}
+/* The calls that are neither the token request nor the view read: the mockup reads, wherever they went. */
+const fileCalls = (w) => w.calls.filter((c) => !c.url.includes("/access_tokens") && c.url !== storeUrl("view"));
+
+/* The good design is served in this world first, so a 404 after it is a refusal and not a missing route. */
+async function assertRefused(w, params, label) {
+  const good = await run(w, designReq());
+  assert.equal(good.status, 200, `control, the good design beside ${label}: status`);
+  w.calls.length = 0;
+  const res = await run(w, designReq(params));
+  assert.equal(res.status, 404, `${label}: status`);
+  const { error } = JSON.parse(await res.text());
+  assert.ok(typeof error === "string" && error !== "", `${label}: no reason in the reply`);
+  assert.deepEqual(fileCalls(w).map((c) => c.url), [], `${label}: a file was read`);
+}
+
+test("GET /design with a good key gets 200 with the mockup's bytes as text/plain", async () => {
+  const w = designWorld();
+  const res = await run(w, designReq());
+  assert.equal(res.status, 200, "GET /design: status");
+  assert.equal(await res.text(), MOCKUP, "GET /design: body");
+  assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8", "GET /design: content-type");
+  assert.match(etagOf(res), /^"[^"]+"$/, "GET /design: ETag");
+});
+
+test("GET /design reads the view, then the file at its commit through the Contents API with the App token", async () => {
+  const w = designWorld();
+  const res = await run(w, designReq());
+  assert.equal(res.status, 200, "GET /design: status");
+  assertStoreRead(w, "view", "/design");
+  assert.deepEqual(fileCalls(w).map((c) => c.url), [mockupUrl()], "GET /design: file read URL");
+  const [read] = fileCalls(w);
+  assert.equal(read.headers.get("authorization"), `Bearer ${w.tokens[0]}`, "GET /design: file read authorization");
+  assert.equal(read.headers.get("accept"), RAW_TYPE, "GET /design: file read accept");
+});
+
+test("GET /design makes three subrequests: the token, the view and the file", async () => {
+  const w = designWorld();
+  const res = await run(w, designReq());
+  assert.equal(res.status, 200, "GET /design: status");
+  assert.equal(subrequests(w), 3, "GET /design: subrequest count");
+});
+
+/* The item and design ids. Each `stored` id is in the view with a good file and commit, so only the id rule refuses it. */
+const storedItem = { designs: [GOOD_DESIGN] };
+const ID_VIEW = designView(
+  ["a b", ".m1", "a/b"].map((slug) => ({ ...GOOD_DESIGN, slug })),
+  { "a b": storedItem, ".q": storedItem, "a/b": storedItem },
+);
+for (const [label, params] of [
+  ["no item parameter", { item: null }],
+  ["no design parameter", { design: null }],
+  ["an item the view does not hold", { item: "q-9" }],
+  ["a design the item does not carry", { design: "m9" }],
+  ...["constructor", "__proto__", "toString", "", "a b", ".q", "a/b"].map((item) => [`item id ${JSON.stringify(item)}`, { item }]),
+  ...["constructor", "__proto__", "", "a b", ".m1", "a/b"].map((design) => [`design id ${JSON.stringify(design)}`, { design }]),
+]) {
+  test(`GET /design with ${label} gets 404 and reads no file`, async () => {
+    await assertRefused(designWorld(ID_VIEW), params, label);
+  });
+}
+
+/* Items that do not hold the real shape, a list of {slug, file, commit} under `designs`. */
+for (const [label, item] of [
+  ["an item that names a design on an option only", { options: [{ key: "a", design: "m1" }] }],
+  ["designs keyed by slug, not a list", { designs: { m1: GOOD_DESIGN } }],
+  ["designs null", { designs: null }],
+  ["an item that is null", null],
+]) {
+  test(`GET /design on ${label} gets 404 and reads no file`, async () => {
+    await assertRefused(designWorld(designView([], { "q-2": item })), { item: "q-2" }, label);
+  });
+}
+
+const badEntry = (fields) => designWorld(designView([{ ...GOOD_DESIGN, slug: "bad", ...fields }]));
+for (const file of [
+  undefined,
+  7,
+  "",
+  "/docs/design/a.html",
+  "docs//a.html",
+  "docs/./a.html",
+  "./a.html",
+  "docs/../a.html",
+  "../a.html",
+  "docs/design/",
+  "docs/design/a.md",
+  "docs/design/a.html/b",
+  "docs/design/a.html?ref=main",
+  "docs/design/a#b.html",
+  "docs/design/%2e%2e/a.html",
+  "docs\\design\\a.html",
+  "https://example.com/a.html",
+]) {
+  const label = `an entry whose file is ${JSON.stringify(file) ?? "missing"}`;
+  test(`GET /design on ${label} gets 404 and reads no file`, async () => {
+    await assertRefused(badEntry({ file }), { design: "bad" }, label);
+  });
+}
+
+for (const commit of [undefined, null, "", "main", "HEAD", COMMIT.slice(1), `${COMMIT}0`, `g${COMMIT.slice(1)}`, `${COMMIT}&x=1`, [COMMIT]]) {
+  const label = `an entry whose commit is ${JSON.stringify(commit) ?? "missing"}`;
+  test(`GET /design on ${label} gets 404 and reads no file`, async () => {
+    await assertRefused(badEntry({ commit }), { design: "bad" }, label);
+  });
+}
+
+/* A failed read answers as the other read routes do: 502 with a reason, never an empty 200. */
+for (const [label, fail] of [
+  ["a mockup missing at its commit", (w) => (w.state.mockups = {})],
+  ["a file read GitHub answers 500", (w) => (w.state.mockupFails = 500)],
+  ["a file read GitHub answers 401", (w) => (w.state.mockupFails = 401)],
+  ["a file read that throws", (w) => (w.state.mockupFails = "throw")],
+  ["a view read GitHub answers 500", (w) => (w.state.viewFails = 500)],
+  ["a view read GitHub answers 401", (w) => (w.state.viewFails = 401)],
+  ["a view that is not JSON", (w) => (w.state.view = "{")],
+]) {
+  test(`GET /design on ${label} gets 502 with a reason`, async () => {
+    const w = designWorld();
+    fail(w);
+    const res = await run(w, designReq());
+    assert.equal(res.status, 502, `${label}: status`);
+    const { error } = JSON.parse(await res.text());
+    assert.ok(typeof error === "string" && error !== "", `${label}: no reason in the reply`);
+  });
+}
+
+test("GET /design asks for a new App token after a file read answered 401", async () => {
+  const w = designWorld();
+  w.state.mockupFails = 401;
+  assert.equal((await run(w, designReq())).status, 502, "file read answered 401: status");
+  w.state.mockupFails = false;
+  assert.equal((await run(w, designReq())).status, 200, "the next request: status");
+  assert.equal(tokenCalls(w).length, 2, "token requests after a 401");
+});
+
+test("GET /design with If-None-Match equal to its ETag gets 304 with an empty body", async () => {
+  const w = designWorld();
+  const first = await run(w, designReq());
+  assert.equal(first.status, 200, "first read: status");
+  const etag = etagOf(first);
+  const again = await run(w, designReq({ ifNoneMatch: etag }));
+  assert.equal(again.status, 304, "repeat with If-None-Match: status");
+  assert.equal(await again.text(), "", "repeat with If-None-Match: body");
+  assert.equal(etagOf(again), etag, "repeat with If-None-Match: ETag");
+});
+
+test("GET /design with a wrong key and a matching If-None-Match gets 401, not 304, and reads nothing", async () => {
+  const w = designWorld();
+  const first = await run(w, designReq());
+  assert.equal(first.status, 200, "first read: status");
+  w.calls.length = 0;
+  const res = await run(w, designReq({ key: BAD_KEY, ifNoneMatch: etagOf(first) }));
+  assert.equal(res.status, 401, "wrong key with a matching ETag: status");
+  assert.equal(subrequests(w), 0, "wrong key with a matching ETag: subrequest count");
+});
+
+for (const [label, changed, file, commit] of [
+  ["commit", { commit: OTHER_COMMIT }, MOCKUP_FILE, OTHER_COMMIT],
+  ["file", { file: "docs/design/other.html" }, "docs/design/other.html", COMMIT],
+]) {
+  test(`GET /design with an ETag from before its entry's ${label} changed gets 200 with a new ETag`, async () => {
+    const w = designWorld();
+    const first = await run(w, designReq());
+    assert.equal(first.status, 200, "first read: status");
+    w.state.view = JSON.stringify({ v: 1, items: { "q-1": { designs: [{ ...GOOD_DESIGN, ...changed }] } } });
+    w.state.mockups[`${file}@${commit}`] = "<p>redrawn</p>\n";
+    const second = await run(w, designReq({ ifNoneMatch: etagOf(first) }));
+    assert.equal(second.status, 200, `stale ETag after the ${label} changed: status`);
+    assert.equal(await second.text(), "<p>redrawn</p>\n", `after the ${label} changed: body`);
+    assert.notEqual(etagOf(second), etagOf(first), `ETag after the ${label} changed`);
   });
 }
 

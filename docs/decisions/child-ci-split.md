@@ -39,7 +39,7 @@ Heavy checks are the test checks that a queue run narrows to the diff. `mutation
 - D, banchi: one job, `touched`, that picks and runs by calling C from `lane-touched-tests.yml`.
 - E, banchi: its queue run narrows to the diff, as claude-settings' does. Later. A partial browser run earns no pass record yet.
 
-Until D lands, a banchi draft differs from claude-settings' draft. Before D, banchi's `scripts/` self-tests join the banchi profile.
+Until D lands, a banchi draft differs from claude-settings' draft. For D, the banchi profile names banchi's runnable `scripts/` self-tests (parts `selftest_py` and `selftest_sh`). It leaves out three, and the comment beside the profile gives each reason.
 
 ### Fail-safe, and two corrections
 

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Tests for the replaced-queue-run rule: after a successful enqueue and in a confirm of a queue-merged pull request, the merge tool
 cancels each unfinished `checks` run whose event is merge_group, whose queue branch no longer exists, and whose head is not on its base.
+One such run is kept: the queue dropped it for its own red, so the base commit its branch names is on its base (it was the front entry) and a job
+of it failed. It finishes, to list every other failure (owner, 01:28 CST Dec 24, 2026: "oh wait this is perfect i didnt even know this is possible yes do this").
 
 Run: python3 merge/test_queue_runs.py
 
 MODULE INTERFACE THE CASES EXPECT (merge/queue_runs.py, the builder writes it; no product file is changed here)
 
   cancel_replaced(host, say, errors) -> None
-      host      the merge tool's host, or a fake. It reads and writes only through the four methods below.
+      host      the merge tool's host, or a fake. It reads and writes only through the five methods below.
       say       called with one printed line at a time (the cases pass list.append).
       errors    a tuple of the exception classes a failed host call raises (the caller passes merge.Stop and OSError). The module
                 catches only these. Any other exception is a bug and escapes.
@@ -31,7 +33,14 @@ MODULE INTERFACE THE CASES EXPECT (merge/queue_runs.py, the builder writes it; n
       A merged group's run has its commit on base, so it is kept: that run is the proof the base's tree passed (decision push-skip-on-proven-tree).
       raises one of `errors` when the read fails.
 
-  host.cancel_run(databaseId) -> (ok: bool, why: str), one call per replaced run (after every on_base read)
+  host.has_failed_job(databaseId) -> bool (the jobs read, every page)
+      True when a job of the run concluded failure, or a step of a job still running did: the queue can drop an entry before its
+      failing job has ended. A cancelled or skipped job is not failed. No check run is read. raises one of `errors` when the read fails.
+
+  A candidate is kept when its branch's sha is on its base (host.on_base(base, sha)) and has_failed_job(databaseId) is True. A failed
+  read of either cancels nothing. Both reads, like every base read, come before the first cancel.
+
+  host.cancel_run(databaseId) -> (ok: bool, why: str), one call per replaced run (after every read)
       (False, why) is a refusal. Raising one of `errors` is also a refusal.
 
   A run is replaced (a candidate) only when all of these hold:
@@ -47,35 +56,39 @@ MODULE INTERFACE THE CASES EXPECT (merge/queue_runs.py, the builder writes it; n
       A failed read prints that one line and cancels nothing. Nothing else is printed for it. A run kept on its base prints nothing.
 
   COST (case 8 pins the fake's count; cases 14 to 16 pin the real host's gh count, which decision run-cancel records):
-      fake: 1 unfinished-runs read; 1 queue_branches read when a run is a candidate; 1 on_base read per candidate; 1 write per replaced run.
-      real host: one runs read per status (5), one matching-refs read when a run is a candidate, one compare read per candidate, one POST per replaced run.
+      fake: 1 unfinished-runs read; 1 queue_branches read when a run is a candidate; per candidate 1 on_base read of its head and 1 more read
+      (its jobs, or whether its branch's sha is on its base), and a third only for one that passes the second; 1 write per replaced run.
+      real host: one runs read per status (5), one matching-refs read when a run is a candidate, two reads per candidate as above (three for a
+      front one with a failed job), one POST per replaced run.
       A call with no candidate reads the runs only: 1 fake read, 5 gh reads. A cloud session makes none.
   No file is written, no timer is started, no process is kept.
 
 THE REAL HOST, CASES 14 TO 16. merge.Host.gh is the one home of every Host gh call, and GhStub answers it. GhStub is new here: CostHost in
 merge/test_idle_prs.py answers other routes, and importing that module would load test_merge. GhStub answers `actions/runs`, filtered by
-its event and status (GitHub's filters); `git/matching-refs/heads/gh-readonly-queue`; and `compare/{sha}...{base}`, with "ahead" for a sha in
-base_shas and "diverged" otherwise. Any other route is recorded in `unexpected`, and each case asserts that list is empty.
+its event and status (GitHub's filters); `git/matching-refs/heads/gh-readonly-queue`; `compare/{sha}...{base}`, with "ahead" for a sha in
+base_shas and "diverged" otherwise; and `actions/runs/{id}/jobs`, in pages of per_page. Any other route is recorded in `unexpected`, and each case asserts that list is empty.
 
-WHAT IT PROVES. Sixteen cases. Cases 1 to 8 and 13 run cancel_replaced through a scripted fake host (QueueHost below) with no gh call.
+WHAT IT PROVES. Eighteen cases. Cases 1 to 8 and 13 run cancel_replaced through a scripted fake host (QueueHost below) with no gh call.
 Cases 9 and 10 run the real merge.Host.queue_branches, with its GitHub reads scripted (SweepHost below). Cases 11 and 12 run the two call
 sites, merge.enqueue_step and merge.confirm_merged, with the same host. Cases 14 to 16 run the real merge.Host with GhStub. One each:
   1 a merge_group checks run on a gone queue branch is cancelled, one line names it; a completed run on a gone branch is not
   2 a merge_group checks run whose queue branch is live is left alone; a run on the default branch is not picked; a run whose head is on its base is kept
   3 a pull_request run, a push run (on a gone queue branch and on main) and a merge_group run of another workflow are never picked, whatever their branch
-  4 a failed unfinished-runs read, queue-branches read or base read cancels nothing; each prints one line that says unknown
+  4 a failed unfinished-runs read, queue-branches read, base read, jobs read or front read cancels nothing; each prints one line that says unknown
   5 the reads run in order (unfinished runs, then queue branches); one base read per candidate; every base read comes before a cancel
   6 a cloud session (CLAUDE_CODE_REMOTE=true) makes no host call; the same fixture locally cancels its replaced run
   7 a refused cancel (a returned refusal, and a raised one) prints one line each and the sweep goes on to the next run; the return is None
-  8 the host call count is the cost: 4 reads (runs, branches, one base read per candidate) and one write per replaced run; with no candidate, exactly the runs read and no write
+  8 the host call count is the cost: 6 reads (runs, branches, two per candidate) and one write per replaced run; with no candidate, exactly the runs read and no write
   9 merge.Host.queue_branches raises Stop on an empty branch list, and answers a listed branch
   10 through the real queue_branches, an empty branch list cancels nothing and prints one unknown line
   11 enqueue_step and confirm_merged each call the sweep once; a run whose head is on its base is kept at both sites
   12 a sweep whose read raises (the runs or a base read), or whose cancel is refused (returned or raised), leaves each call site's verdict unchanged
   13 a replaced run is judged against the base its own queue branch names, not against main
   14 the real unfinished_runs reads each of the five statuses, and the sweep cancels a replaced run under each
-  15 the real host makes the recorded gh reads: 11 for five replaced runs (5 runs reads, 1 branches read, 5 base reads) and 5 cancel writes; with no candidate, 5 reads
+  15 the real host makes the recorded gh reads: 16 for five replaced runs (5 runs reads, 1 branches read, two per run) and 5 cancel writes; with no candidate, 5 reads
   16 through the real host, a run whose head is on its base is kept and a run whose head is not is cancelled (headSha is read from the REST row)
+  17 a front run with a failed job is kept; a run built on a red entry and a front run with no failed job are cancelled
+  18 through the real host, a failed step of a running job and a failed job on the second page keep a front run
 
 NOT PINNED HERE. The exact wording of the printed lines (regex on run id, #n and unknown only). A second page of runs. The reads a
 failed-read run skips after its failure. The success path of confirm_merged: its verdict is read where its base fetch is refused,
@@ -162,9 +175,12 @@ class QueueHost:
     base_fail: {sha: text}. on_base(base, sha) raises QueueStop for that sha.
     refuse: {run_id: (False, why)} returns a refusal for that cancel; {run_id: "text"} raises QueueStop for it.
     Any run without an entry in refuse is cancelled, and its id lands in `cancelled`.
+    failed: the run ids has_failed_job answers True for. jobs_fail: the run ids whose jobs read raises QueueStop.
     """
 
-    def __init__(self, runs=(), branches=(), runs_fail=None, branches_fail=None, refuse=None, base_shas=None, base_fail=None):
+    def __init__(self, runs=(), branches=(), runs_fail=None, branches_fail=None, refuse=None, base_shas=None, base_fail=None,
+                 failed=(), jobs_fail=()):
+        self.failed, self.jobs_fail = set(failed), set(jobs_fail)
         self.runs = [dict(r) for r in runs]
         self.branches = list(branches)
         self.runs_fail = runs_fail
@@ -193,6 +209,12 @@ class QueueHost:
             raise QueueStop(self.base_fail[sha])
         return sha in self.base_shas.get(base, [])
 
+    def has_failed_job(self, run_id):
+        self.calls.append(("has_failed_job", run_id))
+        if run_id in self.jobs_fail:
+            raise QueueStop("HTTP 502")
+        return run_id in self.failed
+
     def cancel_run(self, run_id):
         self.calls.append(("cancel_run", run_id))
         answer = self.refuse.get(run_id)
@@ -204,7 +226,7 @@ class QueueHost:
         return answer
 
     def reads(self):
-        return [c for c in self.calls if c in READ_CALLS or (isinstance(c, tuple) and c[0] == "on_base")]
+        return [c for c in self.calls if c in READ_CALLS or (isinstance(c, tuple) and c[0] in ("on_base", "has_failed_job"))]
 
     def writes(self):
         return [c for c in self.calls if isinstance(c, tuple) and c[0] == "cancel_run"]
@@ -280,6 +302,10 @@ class ReplacedRunCase(QueueCase):
             ("unfinished runs", dict(runs=[row(9401, pr=7)], runs_fail="HTTP 502")),
             ("queue branches", dict(runs=[row(9401, pr=7)], branches_fail="HTTP 502")),
             ("base read of the second run", dict(runs=[row(9401, pr=7), row(9402, pr=8)], base_fail={head_of(9402): "HTTP 502"})),
+            ("jobs read of the second run", dict(runs=[row(9401, pr=7), row(9402, pr=8, branch=queue_branch(8, "bbb2222"))],
+                                                 base_shas={"main": ["bbb2222"]}, jobs_fail=[9402])),
+            ("front read of the second run", dict(runs=[row(9401, pr=7), row(9402, pr=8, branch=queue_branch(8, "bbb2222"))],
+                                                  base_fail={"bbb2222": "HTTP 502"}, failed=[9402])),
         )
         for read, kwargs in failing:
             with self.subTest(failed_read=read):
@@ -295,11 +321,13 @@ class ReplacedRunCase(QueueCase):
         sweep(host)
         self.assertEqual(host.calls[:2], ["unfinished_runs", "queue_branches"],
                          "the reads ran in the wrong order: want the unfinished runs first, the live queue branches second, got %r" % host.calls)
-        bases = [i for i, c in enumerate(host.calls) if isinstance(c, tuple) and c[0] == "on_base"]
+        heads = {head_of(9501), head_of(9502)}
+        bases = [i for i, c in enumerate(host.calls) if isinstance(c, tuple) and c[0] == "on_base" and c[2] in heads]
+        reads = [i for i, c in enumerate(host.calls) if not (isinstance(c, tuple) and c[0] == "cancel_run")]
         writes = [i for i, c in enumerate(host.calls) if isinstance(c, tuple) and c[0] == "cancel_run"]
         self.assertEqual(len(bases), 2, "control: want one base read per replaced run, got %d: %r" % (len(bases), host.calls))
         self.assertEqual(len(writes), 2, "control: want both replaced runs cancelled, got %d: %r" % (len(writes), host.calls))
-        self.assertLess(max(bases), min(writes), "a cancel ran before every base read was made: %r" % host.calls)
+        self.assertLess(max(reads), min(writes), "a cancel ran before every read was made: %r" % host.calls)
 
     def test_6_a_cloud_session_makes_no_call(self):
         # Control: the same fixture, locally, cancels its replaced run. Then a cloud session makes no host call at all.
@@ -324,8 +352,8 @@ class ReplacedRunCase(QueueCase):
         self.assertIsNone(result, "cancel_replaced returned %r: it must return None, so a refused cancel cannot change the caller's verdict" % (result,))
 
     def test_8_the_host_call_count_is_the_cost(self):
-        # Full fixture: 2 replaced runs, 1 live queue branch, 1 pull_request run. Cost: 4 reads (the runs, the branches, one base read per
-        # replaced run) and 2 writes. Empty subtest: no candidate, so the runs read alone and no write.
+        # Full fixture: 2 replaced runs, 1 live queue branch, 1 pull_request run. Cost: 6 reads (the runs, the branches, two per replaced
+        # run) and 2 writes. The second read per candidate is the kept run's (owner, 01:28 CST Dec 24, 2026: "oh wait this is perfect i didnt even know this is possible yes do this"). Empty subtest: no candidate, so the runs read alone and no write.
         with self.subTest(case="no candidate"):  # first: a failure in the full fixture below stops the test, this subtest must run on its own
             empty = QueueHost(runs=[], branches=[])
             sweep(empty)
@@ -335,7 +363,7 @@ class ReplacedRunCase(QueueCase):
         host = QueueHost(runs=[row(9801, pr=7), row(9802, pr=8), row(9803, pr=12, branch=live), row(9804, event="pull_request", pr=13)],
                          branches=[live])
         sweep(host)
-        self.assertEqual(len(host.reads()), 4, "a call with two replaced runs made %d reads, want 4 (runs, branches, one base read each): %r" % (len(host.reads()), host.calls))
+        self.assertEqual(len(host.reads()), 6, "a call with two replaced runs made %d reads, want 6 (runs, branches, two reads each): %r" % (len(host.reads()), host.calls))
         self.assertEqual(len(host.writes()), 2, "a call with two replaced runs made %d writes, want 2: %r" % (len(host.writes()), host.calls))
         self.assertEqual(sorted(host.cancelled), [9801, 9802], "the replaced runs cancelled were %r, want [9801, 9802]" % host.cancelled)
 
@@ -387,6 +415,9 @@ class SweepHost(merge.Host):
         if sha in self.base_fail:
             raise merge.Stop(self.base_fail[sha])
         return sha in self.base_shas
+
+    def has_failed_job(self, run_id):
+        return False
 
     def cancel_run(self, run_id):
         answer = self.refuse.get(run_id)
@@ -515,8 +546,9 @@ class GhStub(merge.Host):
     keeps any route or gh command the stub does not answer, and each case asserts it is empty.
     """
 
-    def __init__(self, runs=(), refs=(), base_shas=()):
+    def __init__(self, runs=(), refs=(), base_shas=(), jobs=None):
         super().__init__(repo="owner/repo")
+        self.jobs = jobs or {}
         self.runs = [dict(r) for r in runs]
         self.refs = list(refs)
         self.base_shas = list(base_shas)
@@ -540,6 +572,13 @@ class GhStub(merge.Host):
         if method == "POST" and cancel:
             self.cancelled.append(int(cancel.group(1)))
             return 0, OK
+        listing = re.fullmatch(r"actions/runs/(\d+)/jobs", route)
+        if method == "GET" and listing:
+            jobs = self.jobs.get(int(listing.group(1)), [])
+            size, page = int(fields.get("per_page", 30)), int(fields.get("page", 1))
+            more = 'Link: <https://api.github.com/x>; rel="next"\n' if page * size < len(jobs) else ""
+            head = OK.replace("\n\n", "\n" + more + "\n")
+            return 0, head + json.dumps({"total_count": len(jobs), "jobs": jobs[(page - 1) * size:page * size]})
         if method == "GET" and route == "actions/runs":
             # copy-of: lint/test_push_skip.py: the same REST run row stub_run builds, the shape the runs read returns; the stub filters these rows the way that read does
             rows = [{"id": r["id"], "name": r["name"], "event": r["event"], "head_branch": r["head_branch"],
@@ -568,14 +607,15 @@ class RealHostCase(QueueCase):
 
     def test_15_the_real_host_makes_the_recorded_number_of_gh_reads(self):
         # Five replaced runs, one per status, none on its base. The cost decision run-cancel records: one runs read per status (5),
-        # one live-branches read (1), one base read per replaced run (5), and one cancel write per replaced run (5): 11 reads, 5 writes.
+        # one live-branches read (1), two reads per replaced run (10), and one cancel write per replaced run (5): 16 reads, 5 writes.
+        # The second read per candidate is the kept run's (owner, 01:28 CST Dec 24, 2026: "oh wait this is perfect i didnt even know this is possible yes do this").
         # Empty subtest: no replaced run, so the five runs reads alone and no write.
         stub = GhStub(runs=[stub_run(15100 + i, status) for i, status in enumerate(STATUSES, start=1)], refs=[LIVE_OTHER])
         queue_runs.cancel_replaced(stub, [].append, REAL_ERRORS)
         self.assertEqual(stub.unexpected, [], "the sweep made gh calls the stub does not answer: %r" % stub.unexpected)
         gets = [call for call in stub.calls if call[0] == "GET"]
         posts = [call for call in stub.calls if call[0] == "POST"]
-        self.assertEqual(len(gets), 11, "five replaced runs made %d GET reads, want 11 (5 runs reads, 1 branches read, 5 base reads): %r" % (len(gets), stub.calls))
+        self.assertEqual(len(gets), 16, "five replaced runs made %d GET reads, want 16 (5 runs reads, 1 branches read, two per run): %r" % (len(gets), stub.calls))
         self.assertEqual(len(posts), 5, "five replaced runs made %d cancel writes, want 5: %r" % (len(posts), stub.calls))
         with self.subTest(case="no candidate"):
             empty = GhStub(runs=[], refs=[LIVE_OTHER])
@@ -591,6 +631,38 @@ class RealHostCase(QueueCase):
         self.assertEqual(stub.unexpected, [], "the sweep made gh calls the stub does not answer: %r" % stub.unexpected)
         self.assertIn(16102, stub.cancelled, "control: a replaced run whose head is not on its base was not cancelled: cancelled %r" % stub.cancelled)
         self.assertNotIn(16101, stub.cancelled, "a replaced run whose head is on its base was cancelled: cancelled %r" % stub.cancelled)
+
+
+def job_row(conclusion="success", status="completed", steps=()):
+    """One job of GET actions/runs/{id}/jobs, cut to the keys a reader of failures needs."""
+    return {"name": "a job", "status": status, "conclusion": conclusion,
+            "steps": [{"name": "a step", "status": "completed", "conclusion": c} for c in steps]}
+
+
+class QueueRedCase(QueueCase):
+    def test_17_a_front_run_with_a_failed_job_is_kept(self):
+        # 17101 and 17102 sit on a base main holds, so each was the front entry. 17103 is built on 17101's group, which main does not hold.
+        behind = queue_branch(9, head_of(17101))
+        host = QueueHost(runs=[row(17101, pr=7), row(17102, pr=8), row(17103, pr=9, branch=behind)], branches=[],
+                         base_shas={"main": ["3f2a9c1"]}, failed=[17101, 17103])
+        _, lines = sweep(host)
+        self.assertIn(17102, host.cancelled, "control: a replaced front run with no failed job was not cancelled: %r" % host.cancelled)
+        self.assertIn(17103, host.cancelled, "a run built on a red entry was kept: it was not the front entry")
+        self.assertNotIn(17101, host.cancelled, "the front entry's run with a failed job was cancelled, so its list of failures is lost")
+        self.assertEqual(lines_naming(lines, 17101), [], "the kept run was named in a printed line")
+
+    def test_18_the_real_host_reads_a_failed_step_and_a_second_page(self):
+        # Every run sits on a base main holds. 18101's failing job has not ended; 18102's failed job is the 101st; 18103 has a cancelled
+        # job, a skipped one and a running one with no failed step.
+        jobs = {18101: [job_row(None, "in_progress", ("success", "failure", None))],
+                18102: [job_row() for _ in range(100)] + [job_row("failure")],
+                18103: [job_row("cancelled"), job_row("skipped"), job_row(None, "in_progress", ("success", None))]}
+        stub = GhStub(runs=[stub_run(run_id) for run_id in jobs], refs=[LIVE_OTHER], base_shas=["3f2a9c1"], jobs=jobs)
+        queue_runs.cancel_replaced(stub, [].append, REAL_ERRORS)
+        self.assertEqual(stub.unexpected, [], "the sweep made gh calls the stub does not answer: %r" % stub.unexpected)
+        self.assertIn(18103, stub.cancelled, "control: a replaced run with no failed job or step was not cancelled: %r" % stub.cancelled)
+        self.assertNotIn(18101, stub.cancelled, "a front run whose failing job had not ended yet was cancelled")
+        self.assertNotIn(18102, stub.cancelled, "a failed job on the second page of jobs was not read")
 
 
 if __name__ == "__main__":
