@@ -1156,7 +1156,8 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
 # only cuts. There is no clock or age limit.
 RELAY_NO_STEP, RELAY_CLOSED = "relay-no-step", "relay-closed"
 RELAY_FIELD = "relayed_yes"  # the step's list of {"words", "by"}, written by triage (skill roadmap, "Lane and grants")
-STEP_CLOSED = ("done", "dropped", "folded")  # the step statuses that end a relayed yes
+STEP_OPEN = ("open", "ready", "todo", "doing", "blocked")  # the step statuses a relayed yes counts under, any case
+STEP_CLOSED = ("done", "dropped", "folded")  # the ones that end it; any other status is unknown and grants nothing
 RELAY_REFUSED_KEY = "declined"  # a key file's text once a judge said no to its record; a step id is never this
 RELAY_RULE = "owner-override"  # the rule column of the relay's guard.log lines
 RELAY_UNREAD, RELAY_UNMATCHED, RELAY_SPENT = "relay-unread", "relay-unmatched", "relay-spent"
@@ -1306,18 +1307,27 @@ def _relay_step_live(step, cwd):
     status = step.get("status")
     if not isinstance(status, str):
         return RELAY_UNREAD, "the step names no status"
-    if status in STEP_CLOSED:
+    if status.lower() in STEP_CLOSED:
         return RELAY_CLOSED, "the step that carries these words is %s" % status
+    if status.lower() not in STEP_OPEN:
+        return RELAY_UNREAD, "the step's status %s is not a known one" % status
     number = step.get("pr")
     if number in (None, ""):
         return None, ""
     try:
-        state = _relay_pr_state(step.get("repo") or None, str(number), cwd)
+        state = _relay_pr_state(step.get("repo") or None, str(number).removeprefix("#"), cwd)
     except Exception as exc:
         return RELAY_UNREAD, "the step's PR cannot be read (%s)" % " ".join(str(exc).split())
     if state != "open":
         return RELAY_CLOSED, "the PR of the step that carries these words is %s" % state
     return None, ""
+
+
+def _is_end_word(words):
+    """True when `words`, the owner's whole record, ends a grant: `override off`, `no <model>` or `<model> off`."""
+    said = _strip_quotes(_strip_blocks(_typed(words))).strip()
+    first = PROMPT.match(said)
+    return bool(END_WORD.fullmatch(said) or (first and " ".join(first.group(1).split()).lower() == "off"))
 
 
 def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcript=None, cwd=None):
@@ -1329,7 +1339,7 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcri
     owner typed in the sender's chat or one of its prior chats (desktop_chats, _chat_files, _whole_records), and a roadmap
     step of `cwd`'s repo carries them in RELAY_FIELD (_relay_steps) while that step and its PR are open (_relay_step_live).
     The first use binds the record to that step, so no other step revives it; while the step stays open the record counts
-    any number of times. Then they go to grant, grant_model_ask and grant_override_ask as the owner's typed turn (source RELAY_SOURCE), with the receiving session's own
+    any number of times. An end word (_is_end_word) skips the step and the key. Then they go to grant, grant_model_ask and grant_override_ask as the owner's typed turn (source RELAY_SOURCE), with the receiving session's own
     session id and no transcript: that is the whole route. No in service or brake line goes this way, and a refusal no
     override lifts stays: a relay writes only an override or a held model. Returns what the first of the three returns.
     Fails closed, each a guard.log line under RELAY_RULE and one line to the session that receives. RELAY_UNREAD: UNKNOWN (cloud session that receives,
@@ -1382,6 +1392,11 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcri
     matched = [(key, words) for chat_id, records in chat_records for key, words in records]
     if not matched:
         return _relay_refused(session_id, RELAY_UNMATCHED, "no whole record the owner typed equals the quote")
+    if _is_end_word(matched[0][1]):  # ending a grant is no yes: it needs no step, and may be relayed again
+        try:
+            return _relay_chain(session_id, matched[0][1], at, judge, scope_judge)
+        except Exception as exc:
+            return _relay_refused(session_id, RELAY_UNREAD, "the grant could not end (%s)" % " ".join(str(exc).split()))
     steps, why = _relay_steps(cwd, wanted)
     if steps is None:
         return _relay_refused(session_id, RELAY_UNREAD, why)
@@ -1430,6 +1445,8 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcri
                 except OSError:
                     pass
             return _relay_refused(session_id, RELAY_UNREAD, "the grant could not run (%s)" % " ".join(str(exc).split()))
+        if result is None and bound is not None:  # it granted before: a later judge no or error keeps the binding
+            return _relay_refused(session_id, RELAY_DECLINED, "the owner's words, quoted whole, granted nothing")
         if result is None:  # a judge no or error that ended no hold: the record is never asked again
             try:
                 _write_text(keyfile, RELAY_REFUSED_KEY)
@@ -1452,7 +1469,7 @@ def _cloud():
 
 def _relay_chain(session_id, words, at, judge, scope_judge):
     """The matched words through the three grants, in local_time.grant_override's order, as the owner's typed turn. An
-    exception goes to the caller, which gives the use back."""
+    exception goes to the caller, which removes a new binding."""
     return (grant(session_id, words, at, transcript=None, source=RELAY_SOURCE)
             or grant_model_ask(session_id, words, at, judge=judge, transcript=None, source=RELAY_SOURCE, scope_judge=scope_judge)
             or grant_override_ask(session_id, words, at, transcript=None, source=RELAY_SOURCE))

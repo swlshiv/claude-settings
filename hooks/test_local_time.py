@@ -4283,6 +4283,36 @@ def case_relay_yes_ends_when_its_step_or_pr_closes():
               "log %r" % (ov_log(cfg),))
 
 
+def case_relay_end_word_needs_no_step():
+    """a relayed `override off` ends the receiver's override with no step, a closed step, and more than once: ending a
+    grant is no yes"""
+    cfg = ov_cfg()
+    relay_sender(cfg, [owner_turn("override 15m"), owner_turn("override off")])
+    for name, steps in (("no step carries it", {}), ("its step is done", {RELAY_STEP: relay_step("override off", "done")})):
+        relay_run(cfg, relay_text("override 15m"))
+        check("relay: control, the override is live before `override off` when %s" % name, bool(ov_pass_files(cfg)),
+              "log %r" % (ov_log(cfg),))
+        relay_run(cfg, relay_text("override off"), steps=steps)
+        check("relay: a relayed `override off` ends the override when %s" % name, ov_pass(cfg) is None,
+              "got %r; log %r" % (ov_pass(cfg), ov_log(cfg)))
+
+
+def case_relay_step_status_and_pr_forms():
+    """a status reads in any case, an unknown status grants nothing, and a PR written `#12` is read"""
+    for name, step, granted, decision in (
+            ("the status is `Done`", relay_step("override 15m", "Done"), False, RELAY_CLOSED),
+            ("the status is no known one", relay_step("override 15m", "parked"), False, RELAY_UNREAD),
+            ("the PR is written `#12`", relay_step("override 15m", pr="#12"), True, None)):
+        cfg = ov_cfg()
+        relay_sender(cfg, [owner_turn("override 15m")])
+        relay_run(cfg, relay_text("override 15m"), steps={RELAY_STEP: step})
+        check("relay: when %s the grant is %s" % (name, "made" if granted else "refused"),
+              bool(ov_pass_files(cfg)) == granted, "log %r" % (ov_log(cfg),))
+        if decision:
+            check("relay: when %s the refusal is logged %s" % (name, decision), relay_logged(cfg, decision),
+                  "log %r" % (ov_log(cfg),))
+
+
 def case_relay_reads_the_pr_from_github():
     """the real PR read: one `gh api` call by the step's repo and number, and a merged answer refuses"""
     if os.name == "nt":
@@ -6232,6 +6262,8 @@ def suite_cases():
         case_relay_yes_counts_again_while_its_step_is_open,
         case_relay_yes_ends_when_its_step_or_pr_closes,
         case_relay_first_use_needs_an_open_step,
+        case_relay_end_word_needs_no_step,
+        case_relay_step_status_and_pr_forms,
         case_relay_reads_the_pr_from_github,
         case_relay_yes_stays_with_its_first_step,
         case_relay_opus_builders_judges_the_owners_words,
