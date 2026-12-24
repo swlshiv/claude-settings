@@ -209,7 +209,7 @@ A start gives one step. A tag of the start gives no second one. A brief for anot
 save for three cases that lane-step-dup refuses (`step_dup_hit`, `step_pr_hit` and `_step_lease_hit` in `hooks/guard_merge.py`):
 - The step has an open lane pull request. The words `continues #N` or `replaces #N` in the brief lift this.
 - Another live session that this transcript started is on that step, in the same repo.
-- Another session holds a lease on that step.
+- Another session holds a live lease on that step. A brief is not refused when that lease records no id a send can name (`own_session.record_send_id`).
 
 A start with no Topic, to a lane with no live step lease, limits a brief to the start's own step (`topic_hit`).
 
