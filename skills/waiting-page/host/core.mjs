@@ -12,9 +12,10 @@
    `addr=owner/repo@branch`, where the view and status files live), MAILBOX_REPO, APP_ID, INSTALLATION_ID,
    APP_PRIVATE_KEY (PKCS#8 PEM). deps: fetch, now, readView(addr), readStatus(addr).
 
-   The chat view reads all mail and writes nothing: GET /chat serves host/chat.html, and GET /threads lists messages. It
-   has its own key list, CHAT_KEY_HASHES, which no other route reads. */
-import { buildMessage, parseMessage, safe, safeId } from "./message.mjs";
+   The chat view reads all mail and sends to a session: GET /chat serves host/chat.html, GET /threads lists messages and
+   POST /chat/send {to, id, body, kind, re} writes one mail. It has two key lists of its own: CHAT_KEY_HASHES reads
+   (/threads) and CHAT_SEND_KEY_HASHES sends (/chat/send). No other route reads either. */
+import { beforeTake, buildMessage, parseMessage, safe, safeId } from "./message.mjs";
 
 const GITHUB = "https://api.github.com";
 const MAX_BODY_BYTES = 64 * 1024;
@@ -28,6 +29,8 @@ const CHAT_URL = "https://raw.githubusercontent.com/swlshiv/claude-settings/stab
 const HOST_STYLE = ":root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}";
 // The mail kinds a device key may write. buildMessage takes any path-safe kind, so the limit is here.
 const SEND_KINDS = ["answer", "ask", "read", "undo"];
+// The mail kinds the chat view's send key may write.
+const CHAT_SEND_KINDS = ["request", "reply"];
 // The collections a read mark may name, and those an undo may name.
 const MARK_COLLS = ["items", "asks"];
 const UNDO_COLLS = ["answers", "asks"];
@@ -228,6 +231,65 @@ function addrAllowed(addr, env) {
   return safe(addr) && listed.includes(addr);
 }
 
+/* The message one device sends: {text}, or {refused} when buildMessage will not take it. */
+function deviceMessage(id, sender, to, kind, re, body) {
+  try {
+    return { text: buildMessage(id, sender, to, kind, re, 1, body) };
+  } catch (err) {
+    // A label from a key hash list that is not path-safe is config, not the caller's input.
+    return { refused: safe(sender) ? reply({ error: String(err.message) }, 400) : reply({ error: "device label is not path-safe" }, 500) };
+  }
+}
+
+const takenIdText = (id) => `send ${id} not sent: the id is taken by a different file`;
+
+/* The reply when done/ already decides a send, or null to go on with the PUT. `mail take` moves a message to done/, so
+   without this read a retry after a take would deliver it twice. A read that fails leaves that doubt open. */
+async function takenReply(env, deps, token, addr, id, text) {
+  let done;
+  try {
+    done = await readMailFile(env, deps, token, `done/${addr}/${id}.md`);
+  } catch {
+    return reply({ error: uncertainText(id) }, 502);
+  }
+  if (done.status === 404) return null;
+  if (done.status !== 200) {
+    dropRefusedToken(env, done.status);
+    return reply({ error: uncertainText(id) }, 502);
+  }
+  return beforeTake(done.text) === text ? reply({ id, already: true }, 200) : reply({ error: takenIdText(id) }, 502);
+}
+
+/* The one write of a send, for POST /send and POST /chat/send: the file mail/<addr>/<id>.md, and the reply. checkTaken
+   reads done/ first. */
+async function writeMail(env, deps, addr, id, text, checkTaken = false) {
+  try {
+    const token = await installationToken(env, deps);
+    if (checkTaken) {
+      const taken = await takenReply(env, deps, token, addr, id, text);
+      if (taken) return taken;
+    }
+    const res = await putMessage(env, deps, token, `mail/${addr}/${id}.md`, text, id);
+    if (res.status === 200 || res.status === 201) return reply({ id }, 200);
+    // The PUT carries no sha, so GitHub answers 422 when the file exists. That is no proof this send landed: another
+    // answer may hold the id, so the id counts as sent only when the stored file holds this send's text.
+    if (res.status === 422) {
+      return (await storedTextIs(env, deps, token, `mail/${addr}/${id}.md`, text))
+        ? reply({ id, already: true }, 200)
+        : reply({ error: takenIdText(id) }, 502);
+    }
+    // A gateway error leaves the same doubt as a lost reply: GitHub may have committed before it failed.
+    if (res.status === 502 || res.status === 504) return reply({ error: uncertainText(id) }, 502);
+    if (res.status === 409) return reply({ error: "mailbox busy, try again" }, 503);
+    dropRefusedToken(env, res.status);
+    return reply({ error: `mailbox write refused (${res.status})` }, 502);
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    if (err instanceof WriteUncertain) return reply({ error: uncertainText(id) }, 502);
+    return reply({ error: "mailbox unreachable" }, 502);
+  }
+}
+
 async function send(request, env, deps) {
   const label = await authorize(request, env.DEVICE_KEY_HASHES);
   if (!label) return reply({ error: "unauthorized" }, 401);
@@ -248,35 +310,41 @@ async function send(request, env, deps) {
   if (kind === "read" && !isMark(body)) return reply({ error: "bad mark" }, 400);
   if (kind === "undo" && !isUndo(body)) return reply({ error: "bad undo" }, 400);
 
-  let text;
-  try {
-    text = buildMessage(id, `page/${label}`, addr, kind, re, 1, body);
-  } catch (err) {
-    // A label from DEVICE_KEY_HASHES that is not path-safe is config, not the caller's input.
-    return safe(`page/${label}`) ? reply({ error: String(err.message) }, 400) : reply({ error: "device label is not path-safe" }, 500);
-  }
+  const { text, refused } = deviceMessage(id, `page/${label}`, addr, kind, re, body);
+  return refused || writeMail(env, deps, addr, id, text);
+}
 
+/* ---------- POST /chat/send ---------- */
+
+/* cloud/<id>, pc/<host>/<owner>-<repo> and pc/<host>/<owner>-<repo>/<session id>. */
+function isSessionAddr(addr) {
+  if (typeof addr !== "string") return false;
+  const [head, ...rest] = addr.split("/");
+  const counts = { cloud: [1], pc: [2, 3] };
+  return Object.hasOwn(counts, head) && counts[head].includes(rest.length) && rest.every(safeId);
+}
+
+/* A message from the chat view. Its sender is chat/<label>, never page/<label>, so nothing reads it as page mail. */
+async function chatSend(request, env, deps) {
+  const label = await authorize(request, env.CHAT_SEND_KEY_HASHES);
+  if (!label) return reply({ error: "unauthorized" }, 401);
+
+  let input;
   try {
-    const token = await installationToken(env, deps);
-    const res = await putMessage(env, deps, token, `mail/${addr}/${id}.md`, text, id);
-    if (res.status === 200 || res.status === 201) return reply({ id }, 200);
-    // The PUT carries no sha, so GitHub answers 422 when the file exists. That is no proof this send landed: another
-    // answer may hold the id, so the id counts as sent only when the stored file holds this send's text.
-    if (res.status === 422) {
-      return (await storedTextIs(env, deps, token, `mail/${addr}/${id}.md`, text))
-        ? reply({ id, already: true }, 200)
-        : reply({ error: `send ${id} not sent: the id is taken by a different file` }, 502);
-    }
-    // A gateway error leaves the same doubt as a lost reply: GitHub may have committed before it failed.
-    if (res.status === 502 || res.status === 504) return reply({ error: uncertainText(id) }, 502);
-    if (res.status === 409) return reply({ error: "mailbox busy, try again" }, 503);
-    dropRefusedToken(env, res.status);
-    return reply({ error: `mailbox write refused (${res.status})` }, 502);
-  } catch (err) {
-    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
-    if (err instanceof WriteUncertain) return reply({ error: uncertainText(id) }, 502);
-    return reply({ error: "mailbox unreachable" }, 502);
+    input = await request.json();
+  } catch {
+    return reply({ error: "bad body" }, 400);
   }
+  const { to, id, re = null, body, kind = "request" } = input && typeof input === "object" ? input : {};
+  if (!isSessionAddr(to)) return reply({ error: "address not allowed" }, 400);
+  if (!CHAT_SEND_KINDS.includes(kind)) return reply({ error: "bad kind" }, 400);
+  if (re !== null && !safeId(re)) return reply({ error: "bad re" }, 400);
+  if (!safeId(id)) return reply({ error: "bad id" }, 400);
+  if (typeof body !== "string" || !body.trim()) return reply({ error: "bad body" }, 400);
+  if (enc.encode(body).length > MAX_BODY_BYTES) return reply({ error: "body over 64 KB" }, 413);
+
+  const { text, refused } = deviceMessage(id, `chat/${label}`, to, kind, re, body);
+  return refused || writeMail(env, deps, to, id, text, true);
 }
 
 /* ---------- POST /undo ---------- */
@@ -908,6 +976,7 @@ export async function route(request, env, deps = {}) {
   if (path === "/frame") return request.method === "GET" ? framePage() : reply({ error: "method not allowed" }, 405);
   if (path === "/chat") return request.method === "GET" ? serveChat(d) : reply({ error: "method not allowed" }, 405);
   if (path === "/threads") return request.method === "GET" ? threadsRoute(request, env, d) : reply({ error: "method not allowed" }, 405);
+  if (path === "/chat/send") return request.method === "POST" ? chatSend(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/form") return request.method === "GET" ? formPage(env) : reply({ error: "method not allowed" }, 405);
   if (path === "/send") return request.method === "POST" ? send(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/undo") return request.method === "POST" ? undo(request, env, d) : reply({ error: "method not allowed" }, 405);

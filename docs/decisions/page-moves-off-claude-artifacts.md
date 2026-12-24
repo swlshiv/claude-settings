@@ -228,7 +228,7 @@ Measured 2026-12-07 21:32 CST by this lane, on main's code after PR 4484: a `mai
 
 ## Chat view
 
-The read-only half, slice (a), is built and not deployed. Sending, slice (b), has no grant (see Slices below).
+The read-only half, slice (a), and sending, slice (b), are built and not deployed (see Slices below).
 
 Order: the gaps first, then this view, then the switch to the git mailbox. The owner's words are below. Waiting-page item 1073 carries this order. It is closed and sits on the waiting page (origin/roadmap `waiting/items/messaging-revives-routing.json`), not on the roadmap.
 
@@ -246,16 +246,17 @@ Order: the gaps first, then this view, then the switch to the git mailbox. The o
 
 ### What he can do
 
-- Send a message to a session address, from a phone or a computer.
-- A send is a message, not a grant. The `page_grant` rules do not change.
+- Send a message to a session address, from a phone or a computer, and reply to a session that wrote. `POST /chat/send` writes it (`skills/waiting-page/host/core.mjs`; rules in `skills/waiting-page/host/README.md`, "Chat view rules").
+- A send is a message, not a grant. The `page_grant` rules do not change. Its sender is `chat/<label>`, never `page/<label>`, so capture does not read it. A `Grant:` line in it grants nothing, and rule `relay-grant-words` does not judge it, since that rule reads session sends only.
+- A reply to him lands in the `chat/<label>` thread, not in the session's thread. No session takes mail in that folder, so the view shows no open or taken state there.
 - The intercom pane (PR 5420, open; unchecked here) sends from inside the app on the computer; the chat view still covers reading threads and phone use.
 
 ### Host and key
 
 - Ruling own-chat-view-second-key (the chat view's own key), owner, 2026-12-21 21:08 CST: the chat view uses its own second device key, which reads mail and sends to session addresses. The page key keeps its limits. The host stays the same: the Worker that serves the page.
-- Departs from: the device key line in The design says a device key cannot write other mail paths or read the mail of other addresses. The second key does both: it reads all mail in the private mailbox repo and sends to session addresses. The page key keeps the limits that line states.
-- Added harm if the second key leaks: it could read all mail in the private mailbox repo, and write messages to any session address. Its scope gives no write to page paths. The page key is unchanged: it can already post page answers, asks, read marks and undo mail to the allowed page addresses, read their open mail, view and status files, and so forge grants.
-- The second key is its own secret, `CHAT_KEY_HASHES`, read only by GET `/threads` (`skills/waiting-page/host/core.mjs` `threadsRoute`). Slice (a) gives it no send.
+- Departs from: the device key line in The design says a device key cannot write other mail paths or read the mail of other addresses. The chat view's keys do: one reads all mail in the private mailbox repo, one sends to session addresses. The page key keeps the limits that line states.
+- Two keys. Owner, 12:25 CST Dec 24, 2026 (ruling `own-chat-view-send-half-build`, relayed): "1333 - yes ... isnt the solve to that just two keys". The session's reading: the chat view's key is a read key and a separate send key. The read key is the secret `CHAT_KEY_HASHES`, read only by GET `/threads` (`threadsRoute`). The send key is the secret `CHAT_SEND_KEY_HASHES`, read only by `POST /chat/send`. A device that holds only the read key cannot write. One hash in both lists defeats the split, and nothing checks for it.
+- Added harm if a key leaks: the read key reads all mail in the private mailbox repo; the send key writes messages to any session address. Neither writes a page path. The page key is unchanged: it can already post page answers, asks, read marks and undo mail to the allowed page addresses, read their open mail, view and status files, and so forge grants.
 
 ### Until the switch
 
@@ -274,7 +275,7 @@ Order: the gaps first, then this view, then the switch to the git mailbox. The o
 Each slice needs its own build grant and its own deploy grant. This section grants neither.
 
 - Slice (a), read-only view. Build grant: owner, 2026-12-23 16:05 CST, typed in the messaging lane's chat and relayed in the cloud lane's brief: "let's do some testing this way, spawn a cloud session to start card 1293" (card 1293 asked whether the read-only half may be built, built and not deployed). Deploy grant: none.
-- Slice (b), send. Build grant: none. Deploy grant: none.
+- Slice (b), send. Build grant: owner, 12:25 CST Dec 24, 2026 (ruling `own-chat-view-send-half-build`, card 1333, relayed): yes, build it. Deploy grant: none.
 - Both come after slice 2 of the page, the store writer (see Slices above for what has landed; the store writer's file is on main, and whether slice 2 is complete is unchecked here).
 
 Kind: build
