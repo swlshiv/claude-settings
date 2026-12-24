@@ -1,0 +1,12 @@
+{
+ "id": "own-relayed-yes-counts-without-pr",
+ "at": "2026-12-24T15:00:00-06:00",
+ "title": "A relayed yes counts on a step with no PR",
+ "ruling": "Owner, 15:00 CST Dec 24, typed in lane relayed-owner-words-count's chat (relayed): a relayed yes also counts on a step that names no pull request (card 1344, choice a).",
+ "quote": "Allow steps without PR",
+ "source": "mail c3975a6a097b from cloud/session_01MVD32LrbkCPTFE3Wq965N8; PR 5733",
+ "relayed": true,
+ "status": "open",
+ "supersedes_none": true,
+ "step": "relayed-owner-words-count"
+}
