@@ -3,19 +3,31 @@
 
 A run with a red job must post one comment that names each red job. A green run, or one whose
 only non-green jobs were skipped, must post nothing. The checks.yml caller must need every other
-job and run when a job failed, or the comment fires before the run ends or never. Stdlib only:
+job and run when a job failed, or the comment fires before the run ends or never.
+
+In a merge queue run, a failing job of the trial jobs (the eight "Linux: guard mutation test" jobs) also
+posts the required check red on the group's head, so the queue drops the pull request at once (owner,
+01:28 CST Dec 24, 2026: "oh wait this is perfect i didnt even know this is possible yes do this").
+The QueueRed cases run the action as action.yml wires it, with a fake gh. Stdlib only:
 the CI runner has no PyYAML.
 Run: python3 actions/ci-done-comment/test_comment.py
 """
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "comment.sh")
 CHECKS = os.path.join(HERE, "..", "..", ".github", "workflows", "checks.yml")
+ROOT = os.path.join(HERE, "..", "..")
+for folder in ("lint", "hooks"):
+    sys.path.insert(0, os.path.join(ROOT, folder))
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name
 
 
 def body(needs, job="", announced=""):
@@ -77,13 +89,279 @@ class PerJob(unittest.TestCase):
         self.assertIn("checks (cancelled)", got)
 
 
+GROUP_HEAD = "c0ffee" + "1" * 34   # the merge group's head commit: github.sha on a merge_group
+MAIN_HEAD = "a" * 40                # the tip of main
+MERGED_BASE = "b" * 40              # an older commit main holds
+QUEUED_BASE = "d" * 40              # the head of an entry ahead in the queue: main does not hold it
+PR_HEAD = "0123456789abcdef" + "0" * 24
+
+# A gh that answers the reads and writes the action may make, and logs every call. A compare answers for the direction asked.
+FAKE_GH = r'''#!/usr/bin/env python3
+import json, os, subprocess, sys
+state = json.load(open(os.environ["FAKE_GH_STATE"]))
+argv = sys.argv[1:]
+
+def note(entry):
+    with open(os.environ["FAKE_GH_LOG"], "a") as log:
+        log.write(json.dumps(entry) + "\n")
+
+if argv[:2] == ["pr", "comment"]:
+    note({"kind": "comment", "argv": argv})
+    sys.exit(0)
+if argv[:1] != ["api"]:
+    note({"kind": "unanswered", "argv": argv})
+    sys.exit(1)
+method, path, fields, jq, source, i = None, None, {}, None, None, 1
+while i < len(argv):
+    arg = argv[i]
+    if arg in ("-X", "--method"):
+        method, i = argv[i + 1], i + 2
+    elif arg in ("-f", "-F", "--field", "--raw-field"):
+        key, _, value = argv[i + 1].partition("=")
+        fields[key], i = value, i + 2
+    elif arg in ("-q", "--jq"):
+        jq, i = argv[i + 1], i + 2
+    elif arg == "--input":
+        source, i = argv[i + 1], i + 2
+    elif arg in ("-H", "--header"):
+        i += 2
+    elif arg.startswith("-"):
+        i += 1
+    else:
+        path, i = arg, i + 1
+if source:
+    fields.update(json.load(sys.stdin if source == "-" else open(source)))
+method = method or ("POST" if fields else "GET")
+path = (path or "").lstrip("/")
+
+def out(body):
+    text = json.dumps(body)
+    if jq:
+        text = subprocess.run(["jq", "-r", jq], input=text, capture_output=True, text=True, check=True).stdout.rstrip("\n")
+    print(text)
+    sys.exit(0)
+
+def fail(why):
+    print(why, file=sys.stderr)
+    sys.exit(1)
+
+if method == "POST" and path == "repos/o/r/check-runs":
+    note({"kind": "check", "fields": fields})
+    if state["post_fails"]:
+        fail("HTTP 403: Resource not accessible by integration")
+    out({"id": 1})
+note({"kind": "read", "method": method, "path": path})
+if method == "GET" and path.startswith("repos/o/r/compare/"):
+    if state["read_fails"]:
+        fail("HTTP 502")
+    left, _, right = path[len("repos/o/r/compare/"):].partition("...")
+    main = {"main", "refs/heads/main", state["main_head"]}
+    on_main = set(state["on_main"]) | {state["main_head"]}
+    if left == right or (left in main and right == state["main_head"]) or (right in main and left == state["main_head"]):
+        out({"status": "identical"})
+    if left in main:
+        out({"status": "behind" if right in on_main else "ahead"})
+    if right in main:
+        out({"status": "ahead" if left in on_main else "behind"})
+if method == "GET" and path in ("repos/o/r/git/ref/heads/main", "repos/o/r/git/refs/heads/main"):
+    if state["read_fails"]:
+        fail("HTTP 502")
+    out({"ref": "refs/heads/main", "object": {"sha": state["main_head"]}})
+note({"kind": "unanswered", "argv": argv})
+fail("fake gh: no case answers this call")
+'''
+
+RUN = None
+
+
+def run_dir():
+    global RUN
+    if RUN is None:
+        RUN = _test_temp.run_folder()
+    return RUN
+
+
+def action_step_env(action_text):
+    """The env maps of the action's two steps, {name: raw value}."""
+    maps = []
+    for block in re.findall(r"^      env:\n((?:        [^\n]*\n)+)", action_text, re.M):
+        maps.append(dict(line.strip().split(": ", 1) for line in block.splitlines() if not line.strip().startswith("#")))
+    return maps
+
+
+def render(raw, context):
+    """An env value of action.yml with each ${{ }} filled from context. It reads dotted names joined by ||."""
+    def one(match):
+        for name in (part.strip() for part in match.group(1).split("||")):
+            if not re.fullmatch(r"[A-Za-z_][\w.-]*", name):
+                raise AssertionError("the test cannot read the action.yml expression ${{ %s }}" % match.group(1).strip())
+            value = context.get(name, "")
+            if value:
+                return value
+        return ""
+    return re.sub(r"\$\{\{(.*?)\}\}", one, raw)
+
+
+def act(event="merge_group", job="checks-mutate-guard", base=MERGED_BASE, post_fails=False, read_fails=False,
+        needs=None, extra_env=None, tree=ROOT):
+    """Run the action's Linux step as action.yml wires it, under a fake gh. -> (returncode, output, the gh calls)."""
+    folder = os.path.join(run_dir(), "act-%d" % len(os.listdir(run_dir())))
+    os.makedirs(os.path.join(folder, "bin"))
+    gh = os.path.join(folder, "bin", "gh")
+    with open(gh, "w", encoding="utf-8") as fh:
+        fh.write(FAKE_GH)
+    os.chmod(gh, 0o755)
+    state = os.path.join(folder, "state.json")
+    with open(state, "w", encoding="utf-8") as fh:
+        json.dump({"main_head": MAIN_HEAD, "on_main": [MERGED_BASE], "post_fails": post_fails, "read_fails": read_fails}, fh)
+    log = os.path.join(folder, "gh.log")
+    queued = event == "merge_group"
+    action = os.path.join(tree, "actions", "ci-done-comment")
+    context = {
+        "inputs.needs": json.dumps(needs or {}), "inputs.job": job, "github.token": "t", "github.workspace": tree,
+        "github.action_path": action, "github.repository": "o/r", "github.server_url": "https://example",
+        "github.run_id": "9", "github.run_attempt": "1", "github.event_name": event,
+        "github.sha": GROUP_HEAD if queued else "e" * 40,
+        "github.event.pull_request.number": "" if queued else "1",
+        "github.event.pull_request.head.sha": "" if queued else PR_HEAD,
+        "github.event.merge_group.head_sha": GROUP_HEAD if queued else "",
+        "github.event.merge_group.base_sha": base if queued else "",
+        "github.event.merge_group.base_ref": "refs/heads/main" if queued else "",
+        "github.event.merge_group.head_ref": "refs/heads/gh-readonly-queue/main/pr-1-" + base if queued else "",
+    }
+    payload = os.path.join(folder, "event.json")
+    with open(payload, "w", encoding="utf-8") as fh:
+        json.dump({"merge_group": {"head_sha": GROUP_HEAD, "base_sha": base, "base_ref": "refs/heads/main"}} if queued
+                  else {"pull_request": {"number": 1, "head": {"sha": PR_HEAD}}}, fh)
+    with open(os.path.join(action, "action.yml"), encoding="utf-8") as fh:
+        env_map = action_step_env(fh.read())[0]
+    # No caller variable the action reads reaches a case.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "GH_", "CI_DONE_"))
+           and k not in env_map and k != "ANNOUNCED"}
+    env.update({name: render(raw, context) for name, raw in env_map.items()})
+    env.update(PATH=os.path.join(folder, "bin") + os.pathsep + env["PATH"], FAKE_GH_STATE=state, FAKE_GH_LOG=log,
+               GITHUB_EVENT_NAME=event, GITHUB_EVENT_PATH=payload, GITHUB_SHA=context["github.sha"],
+               GITHUB_REPOSITORY="o/r", GITHUB_ACTION_PATH=action, **(extra_env or {}))
+    done = subprocess.run(["bash", os.path.join(action, "comment.sh")], env=env, capture_output=True, text=True)
+    calls = []
+    if os.path.exists(log):
+        with open(log, encoding="utf-8") as fh:
+            calls = [json.loads(line) for line in fh]
+    return done.returncode, done.stdout + done.stderr, calls
+
+
+def posts(calls):
+    return [c["fields"] for c in calls if c["kind"] == "check"]
+
+
+def comments(calls):
+    return [c for c in calls if c["kind"] == "comment"]
+
+
+@unittest.skipIf(os.name == "nt", "the trial jobs run on Linux; the fake gh is a POSIX executable")
+class QueueRed(unittest.TestCase):
+    """A failing job of a front merge group posts the required check red at once. It can only ever post red."""
+
+    def assert_front_posts(self, **kwargs):
+        rc, out, calls = act(**kwargs)
+        self.assertEqual(len(posts(calls)), 1, "a failing job of the front merge group made %d check-run posts, want 1: rc %d, %r, %r"
+                         % (len(posts(calls)), rc, out, calls))
+        return rc, out, calls
+
+    def test_a_red_front_group_posts_one_failed_required_check(self):
+        for where, base in (("base is an older commit of main", MERGED_BASE), ("base is the tip of main", MAIN_HEAD)):
+            with self.subTest(where):
+                rc, out, calls = self.assert_front_posts(base=base)
+                got = posts(calls)[0]
+                self.assertEqual(got.get("name"), REQUIRED_CHECK, "the posted check does not carry the required check's name")
+                self.assertEqual(got.get("head_sha"), GROUP_HEAD, "the check is not posted on the group's head commit")
+                self.assertEqual(got.get("conclusion"), "failure", "the posted conclusion is not failure")
+                self.assertIn(got.get("status"), (None, "completed"), "the posted check is not a completed one")
+                self.assertEqual(rc, 0, "the step failed after its post: " + out)
+                self.assertEqual(comments(calls), [], "a merge group run posted a pull request comment")
+
+    def test_the_posted_name_is_read_from_required_check_py(self):
+        tree = os.path.join(run_dir(), "renamed")
+        for part in ("actions/ci-done-comment", "hooks", "lint"):
+            shutil.copytree(os.path.join(ROOT, part), os.path.join(tree, part), ignore=shutil.ignore_patterns("__pycache__", "test_*", "mutants"))
+        home = os.path.join(tree, "hooks", "required_check.py")
+        with open(home, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn('"%s"' % REQUIRED_CHECK, text, "the copied home does not hold the name, so this case renames nothing")
+        with open(home, "w", encoding="utf-8") as fh:
+            fh.write(text.replace('"%s"' % REQUIRED_CHECK, '"renamed-rollup"'))
+        _, _, calls = self.assert_front_posts(tree=tree)
+        self.assertEqual(posts(calls)[0].get("name"), "renamed-rollup", "the posted name is a second copy, not REQUIRED_CHECK")
+
+    def test_no_environment_value_turns_the_post_green(self):
+        hostile = {name: "success" for name in ("CONCLUSION", "INPUT_CONCLUSION", "RESULT", "JOB_STATUS", "STATUS")}
+        _, _, calls = self.assert_front_posts(extra_env=hostile, needs={"checks": {"result": "success"}})
+        self.assertEqual([p.get("conclusion") for p in posts(calls)], ["failure"], "an environment value changed the posted conclusion")
+
+    def test_an_entry_behind_others_posts_nothing(self):
+        self.assert_front_posts()   # control
+        rc, out, calls = act(base=QUEUED_BASE)
+        self.assertEqual(posts(calls), [], "an entry whose base is not on main posted a check, so it cannot be re-run to green")
+        self.assertEqual(rc, 0, "the step failed on an entry behind others: " + out)
+
+    def test_a_failed_read_of_the_base_posts_nothing(self):
+        self.assert_front_posts()   # control
+        rc, out, calls = act(read_fails=True)
+        self.assertEqual(posts(calls), [], "a failed read of whether the base is on main still posted a check")
+        self.assertEqual(rc, 0, "the step failed on a failed read: " + out)
+
+    def test_a_failed_post_warns_and_the_step_ends_clean(self):
+        rc, out, _ = self.assert_front_posts(post_fails=True)
+        self.assertIn("::warning::", out, "a failed check-run post printed no warning")
+        self.assertEqual(rc, 0, "a failed check-run post failed the step: " + out)
+
+    def test_a_pull_request_run_comments_and_posts_no_check(self):
+        rc, out, calls = act(event="pull_request")
+        self.assertEqual(len(comments(calls)), 1, "control: a failing job on a pull request posted no comment: %r %r" % (out, calls))
+        self.assertEqual(posts(calls), [], "a pull request run posted a check run")
+
+    def test_both_steps_of_the_action_pass_the_same_env(self):
+        with open(os.path.join(HERE, "action.yml"), encoding="utf-8") as fh:
+            maps = action_step_env(fh.read())
+        self.assertEqual(len(maps), 2, "the action does not have its two steps' env blocks")
+        self.assertEqual(maps[0], maps[1], "the Linux and Windows steps pass different env")
+
+
 NO_STEP_JOBS = {"all-jobs-passed", "ci-done", "push-skip", "nightly-skip"}  # the two skip jobs run only on push or schedule, so a wake step on a pull_request never fires
 
 
+TRIAL_JOB_NAME = re.compile(r'^    name:\s*"?Linux: guard mutation test \(\d+ of \d+\)', re.M)
+IF_WORDS = re.compile(r"failure\(\)|cancelled\(\)|github\.event_name == '\w+'|&&|\|\||!|\(|\)")
+
+
+def step_runs(cond, event, failed=False, cancelled=False):
+    """True when a wake step's `if:` holds. It reads only the words of IF_WORDS; any other text is None."""
+    expr = cond.strip()
+    expr = expr[3:-2].strip() if expr.startswith("${{") and expr.endswith("}}") else expr
+    if IF_WORDS.sub("", expr).strip():
+        return None
+    def word(match):
+        got = match.group(0)
+        if got.startswith("github."):
+            return str(got.split("'")[1] == event)
+        return {"failure()": str(failed), "cancelled()": str(cancelled), "&&": " and ", "||": " or ", "!": " not "}.get(got, got)
+    return eval(IF_WORDS.sub(word, expr).strip(), {"__builtins__": {}})
+
+
 def per_job_problems(text):
-    """Each job that fails without a step that wakes the runner as it fails."""
+    """Each job that fails without a step that wakes the runner as it fails, each trial job that cannot post the queue's red,
+    and each other job that can."""
     out = []
+    if re.search(r"^permissions:\s*\n(?:  [^\n]*\n)*?  checks:\s*write", text, re.M):
+        out.append("the workflow grants checks: write to every job")
     for name, job in checks_jobs(text).items():
+        trial = bool(TRIAL_JOB_NAME.search(job))
+        live = re.sub(r"^\s*#.*\n", "", job, flags=re.M)
+        grants = bool(re.search(r"^      checks:\s*write\b|^    permissions:\s*write-all", live, re.M))
+        if trial and not grants:
+            out.append(name + " lacks checks: write")
+        if grants and not trial:
+            out.append(name + " holds checks: write and is not a trial job")
         if name in NO_STEP_JOBS:
             continue
         job = re.sub(r"^\s*#.*\n", "", job, flags=re.M)
@@ -101,13 +379,30 @@ def per_job_problems(text):
             out.append(name + " step if carries the draft term the lane lint cannot read")
         if step.group(2) != name:
             out.append(name + " step names job " + step.group(2))
+        cond = step.group(1)
+        if step_runs(cond, "merge_group", failed=True) is not trial:
+            out.append(name + (" step does not run on a failed merge queue job" if trial else " step runs in the merge queue"))
+        if trial and step_runs(cond, "merge_group", cancelled=True) is not False:
+            out.append(name + " step runs for a cancelled merge queue job")
+        if trial and step_runs(cond, "pull_request", failed=True) is not True:
+            out.append(name + " step does not run on a failed pull request job")
     return out
 
 
 class JobSteps(unittest.TestCase):
     def test_every_job_has_the_step(self):
         with open(CHECKS, encoding="utf-8") as fh:
-            self.assertEqual(per_job_problems(fh.read()), [])
+            text = fh.read()
+        trial = [n for n, job in checks_jobs(text).items() if TRIAL_JOB_NAME.search(job)]
+        self.assertEqual(len(trial), 8, "scope: checks.yml does not hold the eight guard mutation jobs: %r" % trial)
+        self.assertEqual(per_job_problems(text), [])
+
+    def test_each_not_cancelled_guard_stays(self):
+        with open(CHECKS, encoding="utf-8") as fh:
+            jobs = checks_jobs(fh.read())
+        got = sorted(n for n, job in jobs.items() if re.search(r"if:[^\n]*!cancelled\(\)[^\n]*\n\s+uses:\s*\$/actions/ci-done-comment", job))
+        # Seven wake steps also guard on a cancelled run. The trial adds an event to some steps and drops no guard.
+        self.assertEqual(len(got), 7, "the number of wake steps that guard on !cancelled() changed: %r" % got)
 
     def test_all_jobs_passed_has_no_wake_step(self):
         # all-jobs-passed fails with any red job, so the run-end comment is its wake; a step of its own would double it.
@@ -124,7 +419,21 @@ class JobSteps(unittest.TestCase):
                           "wrong name": good.replace("job: a", "job: b"),
                           "no failure": good.replace("failure() && ", ""),
                           "draft term": good.replace("'pull_request' }}", "'pull_request' && !github.event.pull_request.draft }}"),
-                          "no write": good.replace("pull-requests: write", "pull-requests: read")}.items():
+                          "no write": good.replace("pull-requests: write", "pull-requests: read"),
+                          "second job with checks: write": good.replace("      contents: read\n", "      contents: read\n      checks: write\n"),
+                          "non-trial step in the queue": good.replace("github.event_name == 'pull_request' }}",
+                                                                      "(github.event_name == 'pull_request' || github.event_name == 'merge_group') }}"),
+                          "workflow-wide checks: write": "permissions:\n  checks: write\n" + good}.items():
+            with self.subTest(name):
+                self.assertNotEqual(per_job_problems(bad), [], name)
+        trial = (good.replace("  a:\n", '  a:\n    name: "Linux: guard mutation test (1 of 8)"\n')
+                 .replace("      contents: read\n", "      contents: read\n      checks: write\n")
+                 .replace("github.event_name == 'pull_request' }}",
+                          "(github.event_name == 'pull_request' || github.event_name == 'merge_group') }}"))
+        self.assertEqual(per_job_problems(trial), [], "control: a well-formed trial job is flagged")
+        for name, bad in {"trial job without checks: write": trial.replace("      checks: write\n", ""),
+                          "trial step not in the queue": trial.replace(" || github.event_name == 'merge_group'", ""),
+                          "trial step runs on cancel": trial.replace("failure() && ", "(failure() || cancelled()) && ")}.items():
             with self.subTest(name):
                 self.assertNotEqual(per_job_problems(bad), [], name)
 
