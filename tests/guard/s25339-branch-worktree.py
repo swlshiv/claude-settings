@@ -21,6 +21,7 @@ for _label, _check in (
         ("git_reads: branch_ancestry names git's fatal line past a tag named main beside the branch",
          git_reads_ancestry_cause_names_git_fatal_line_past_an_ambiguous_ref_case),
         ("git_reads: origin_slug reads None for a one-segment origin (https://host/r)", git_reads_origin_one_segment_case),
+        ("git_reads: origin_slug reads a local path origin", git_reads_origin_local_path_case),
         ("git_reads: origin_slug reads a backslash Windows drive origin as a path", git_reads_origin_windows_drive_case),
         ("git_reads: origin_slug reads a C:/ origin with backslashes as a path", git_reads_origin_drive_mixed_separators_case),
         ("branch delete, shallow clone: the only copy is denied", git_reads_branch_only_copy_shallow_case),

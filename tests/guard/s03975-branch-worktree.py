@@ -508,14 +508,6 @@ sys.path.insert(0, os.path.join(REPO, "testing"))
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 
 
-def _load_git_reads():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("git_reads_by_path", os.path.join(HERE, "git_reads.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def _history_repo(name):
     """A repo under this run's folder: main with two commits, and `side`, one commit off the first and not on main.
     Returns (path, sha of the first commit, sha of the side commit)."""
@@ -678,6 +670,14 @@ def git_reads_origin_one_segment_case():
     if got is None:
         return True, "an origin whose path has one segment, https://host/r, reads None"
     return False, "origin_slug('https://host/r') reads %r, want None (no owner segment)" % (got,)
+
+
+def git_reads_origin_local_path_case():
+    """An origin that is a plain local path, with no scheme and no drive, reads the path's last two segments."""
+    got = _load_git_reads().origin_slug("/srv/git/example-org/roster-fixture.git")
+    if got == "example-org/roster-fixture":
+        return True, "a local path origin, /srv/git/example-org/roster-fixture.git, reads example-org/roster-fixture"
+    return False, "origin_slug of a local path origin reads %r, want example-org/roster-fixture" % (got,)
 
 
 def git_reads_origin_windows_drive_case():

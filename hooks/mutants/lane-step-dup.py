@@ -14,4 +14,8 @@ ROWS = [
      '        return "lane step with no proof", STEP_DUP_UNKNOWN_REASON % steps[0]',
      "        return None",
      "guard", "is refused when the transcript cannot be read"),
+    ("lane-step-dup: a start with no readable repo passes",
+     '        if not repos:\n            raise ValueError("no repo")',
+     "        if not repos:\n            return None",
+     "guard", "a start whose source_url is a short name is refused"),
 ]

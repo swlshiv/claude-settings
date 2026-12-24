@@ -3351,11 +3351,11 @@ MUTATIONS = [
      '        refuse(tool, "deny", "agent-model-floor", guard_rule9.LANE_MODEL_FLOOR_REASON, floor_model)',
      "guard", "floor remedy: Agent on haiku keeps the no-model remedy"),
     # ---- lane_start_hits, the one collection. This drops lane-effort-pin from it. No other mutant touches its line, and a
-    # dropped rule must show in the one-rule case, the count of six, or both.
+    # dropped rule must show in the one-rule case, the count of five, or both.
     ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort high alone is allowed",
      '    if lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
-     "guard", "lane-start-pass: a lane start that breaks all six lane-start rules"),
+     "guard", "lane-start-pass: a lane start that breaks all five lane-start rules"),
     # RULE roadmap-one-writer. A push to the record branch needs the role's proof: the hat lease the session holds (ruling 992a,
     # _own_role_proved, read by record_writer_hit), or a lane's own tags with no set_session_tags call after them (_own_proved_tags).
     ("roadmap-one-writer: the record writer's proof is always true, so any push to the record branch is allowed",
