@@ -101,6 +101,10 @@ CLAUDE_CODE_SUBAGENT_MODEL=sonnet
 CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL=sonnet
 ```
 
+`install.sh` adds two more `env` keys to the cloud `settings.json`, with no menu entry:
+`CLAUDE_CODE_SYNC_PLUGIN_INSTALL` and `CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS`. They make a new
+session load the mods before its first turn (decision `cloud-mods-before-launch`).
+
 The other four `settings.json` `env` keys need no menu entry. They are
 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`, `PLAYWRIGHT_SKIP_BROWSER_GC=1`,
 `MAILBOX_REPO` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85`. Their decisions are

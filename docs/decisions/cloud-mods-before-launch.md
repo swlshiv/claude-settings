@@ -1,0 +1,50 @@
+# A cloud session waits for its mods before the first turn
+
+## The ruling
+
+Owner, 2026-12-24, the brief of step cloud-mods-before-launch: "Our mods are loaded in every new cloud session from its first message, with nothing for me to do."
+
+`install.sh --cloud` adds two `env` keys to the `~/.claude/settings.json` it writes (`cloud_settings` in install.sh):
+
+- `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`: Claude Code installs the enabled plugins and loads them before the first turn.
+- `CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS=30000`: the wait for the marketplaces ends after 30 s, so a GitHub that never answers cannot hold the start.
+
+The plugin list stays in the shared `settings.json` (decision `mods-install-via-marketplace`). A local `settings.json` gets neither key: a local machine keeps its plugins on disk.
+
+## The defect it stops
+
+A new cloud container has the enabled plugins in `settings.json` and none on disk. Read from the debug log of one cloud session on Claude Code 2.1.358, Dec 24, 2026:
+
+- 16:08:52 CST: Claude Code skipped all six plugins, "marketplace not registered".
+- 16:09:09 CST: the background install began, after the SessionStart hook ended.
+- 16:09:11 CST: the first turn began.
+- 16:09:14 CST: the install ended. Claude Code loaded none of the plugins into the running session.
+
+`/reload-plugins` is not available in a cloud session (owner, 16:06 CST Dec 24, 2026), so nothing loaded them later.
+
+## Cost
+
+Measured in one cloud container on Dec 24, 2026, `claude -p` in a new config folder with no model reachable. Time from start to exit:
+
+- With no wait: 2.3 to 2.5 s, 4 runs, no mod loaded.
+- With the wait: 6.0 to 8.5 s, 6 runs, all six plugins loaded. The wait adds about 3.5 to 6 s to each new session.
+- With the wait and the plugins already on disk: 2.6 s, 1 run.
+- With GitHub refusing the connection: 2.4 s, 1 run, no mod loaded, and the session starts normally.
+- With a proxy that accepts and never answers: 32.7 s, 1 run. The 30 s bound ended the wait, and the session started with no mod.
+
+No new process type: Claude Code already ran the same install, behind the first turn.
+
+## Rejected
+
+- Install the plugins in `cloud-setup.sh`, before Claude Code starts. It costs no start time, but the environment snapshot keeps the copy for about two days, so mods lag main. The CLI also refused to add the `claude-code-plugins` marketplace at its pinned ref (measured Dec 24, 2026), so `frontend-design` did not install.
+- `CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH=1`: the mods load at a later turn, never at the first.
+
+## Limits
+
+- The keys work only when `settings.json` holds them as Claude Code starts. A `settings.json` that the SessionStart hook writes is too late (measured with a stand-in hook, 1 run). So an environment gets the fix when its snapshot is next built: after about two days, or at once when its setup script changes.
+- An environment with no setup script gets no fix.
+- Without `jq`, install.sh copies `settings.json` whole and adds neither key.
+
+Kind: build
+Plan: docs/decisions/cloud-mods-before-launch.md#the-ruling (linux)
+Home: install.sh
