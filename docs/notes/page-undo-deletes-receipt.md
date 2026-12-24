@@ -1,1 +1,0 @@
-- page-undo-deletes-receipt: `skills/waiting-page/SKILL.md` says a receipt is "written by the page writer, never by the page". The page deletes one, on Undo of a new answer (`skills/waiting-page/page.html`, the undo loop). Fix the line in the next change of the page. Source: the plumbing check. Seen: 2026-12-23 x1

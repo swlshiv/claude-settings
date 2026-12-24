@@ -77,6 +77,8 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
   .main { grid-template-rows: minmax(var(--rail-full, 0px), auto); }
   /* The replies strip takes a row of its own, so the rail's height holds the rail and list row only. */
   .main:has(> .replies:not(:empty)) { grid-template-rows: auto minmax(var(--rail-full, 0px), auto); }
+  /* The failed-read strip and the replies strip each take a row. */
+  .main:has(> .unread:not(:empty)):has(> #replies:not(:empty)) { grid-template-rows: auto auto minmax(var(--rail-full, 0px), auto); }
   .rail { max-height: min(calc(100vh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100vh)); max-height: min(calc(100dvh - env(safe-area-inset-top, 0px) - 60px - var(--bar-h, 0px) - 16px), var(--rail-room, 100dvh)); overflow-y: auto; overscroll-behavior: contain; }
 }
 .ov-prog { display: grid; gap: 8px; }
@@ -1335,6 +1337,15 @@ body.sheet-open { overflow: hidden; }
 /* The replies strip, above the rail and the tiers. Outlined in the green of the New reply mark: the strip is that mark, at page scale. */
 .replies { grid-column: 1 / -1; min-width: 0; }
 .replies:empty { display: none; }
+/* The failed-read strip's live region stays in the page while empty, so a screen reader hears what arrives in it. Out of the grid's flow, it takes no row and no gap. */
+.replies.unread:empty { display: block; position: absolute; }
+.rstrip.unk { border-color: var(--due); }
+.rstrip.unk .rs-h h2 { color: var(--due); }
+.rs-empty { margin: 0; padding: 0 16px 8px 14px; font-size: 14px; font-weight: 400; color: var(--muted); }
+.linkbtn { background: none; border: 0; padding: 0 4px; min-height: 44px; color: var(--acc); font-weight: 600; cursor: pointer; font-size: 14.5px; }
+.linkbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* In a sentence the button keeps its 44px target and does not push the lines apart. */
+.rs-empty .linkbtn { margin-block: -12px; }
 .rstrip { background: var(--surface); border: 1.5px solid color-mix(in srgb, var(--good) 70%, var(--line)); border-radius: 12px; display: grid; min-width: 0; scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 60px); }
 .rs-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 12px 16px 2px 14px; }
 .rs-h h2 { font: 700 17px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
@@ -1430,6 +1441,7 @@ body.sheet-open { overflow: hidden; }
 
 <nav class="in tabs" id="tabs" aria-label="Page"><div class="tl" role="tablist" aria-label="Page parts"><a href="#" id="tabQ" role="tab" aria-selected="true" aria-controls="qView">Questions <span class="cnt" id="qCount"></span></a><a href="#" id="tabStatus" role="tab" aria-selected="false" aria-controls="sPanel" tabindex="-1">Status</a></div><a href="#" id="tabD" role="button" hidden>Designs <span class="cnt" id="dCount"></span></a></nav>
 <div class="in main" id="qView" role="tabpanel" aria-labelledby="tabQ">
+  <div class="replies unread" id="unread" role="status"></div>
   <div class="replies" id="replies"></div>
   <nav class="rail" id="rail" aria-label="Overview"></nav>
   <div class="list" id="list"><div class="empty">Loading the items waiting on you…</div></div>
@@ -1697,7 +1709,15 @@ const foldOpen = (it) => (it.id in state.unfold ? !!state.unfold[it.id] : newRep
 const isSeen = (it) => !!state.seen && mates(it).every((x) => state.seen.has(x.id));
 // feed.receipts records that the receipts arrived (a test waits on it); freezeSunk reads it only for an item whose reply is newer than its answer. feed.meta and feed.metaFailed (the meta read failed) tell the
 // repo split that "this repo" is settled: until one is true the list and the rail draw their loading state (holdingForMeta), so no card moves when the meta lands.
-const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, all: [], lastSend: undefined };
+const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, all: [], lastSend: undefined, failed: new Set() };
+// What may be wrong on the page while one of its reads has failed, in the order the strip says it. The asks say their own words.
+const UNREAD_SAYS = {
+  items: "Your questions are missing here.",
+  answers: "A question you already sent may show as open.",
+  receipts: "A sent answer may not show that it was read or filed.",
+  groups: "Questions that belong together may show apart.",
+  meta: "The list may be out of order.",
+};
 const metaSettled = () => feed.meta || feed.metaFailed;
 // The repo split reads the meta only when it arrived before the page settled. A meta that arrives after a failed read or after the wait below is ignored
 // here until reload, so no drawn card or head moves; the identity (brand, name in the header) still reads it.
@@ -1956,7 +1976,8 @@ const superseded = (it, a, ignoreFiled) => {
   if (isRuling(it) || it.status === "closed" || "waits" in it || (a.followup !== true && routedTo(it, a)) || (!ignoreFiled && a.commentOnly !== true && a.followup !== true && filedFor(it, a)) || !asksBack(it, a)) return false;
   return repliedSince(it, a);
 };
-const savedOf = (it) => { const a = state.answers[it.id]; return a && (!isRuling(it) || a.choice === OVERTURN) && !staleAnswer(it, a) && !superseded(it, a) ? a : undefined; };
+const savedAs = (it, a) => (a && (!isRuling(it) || a.choice === OVERTURN) && !staleAnswer(it, a) && !superseded(it, a) ? a : undefined);
+const savedOf = (it) => savedAs(it, state.answers[it.id]);
 // The superseded record: "Your last answer" shows it when the item has no lastAnswer of its own.
 const supersededOf = (it) => { const a = state.answers[it.id]; return a && !isRuling(it) && !staleAnswer(it, a) && superseded(it, a) ? a : null; };
 const isSaved = (it) => !!savedOf(it) && !state.changing[it.id];
@@ -3388,7 +3409,8 @@ function renderList() {
   const anyTier = TIERS.some((T) => by[T.k].length);
   if (anyTier) { const pl = placedLine(); if (pl) want.push(pl); }
   if (filterOn() && !anyTier && openItems().length) want.push(h("div", { class: "empty", id: "empty-filter" }, h("p", { style: "margin:0" }, "No open item matches these filters. Clear filters above shows every item again.")));
-  else if (!state.items.length || !anyTier) {
+  // With the items unread the page knows neither that they are on the way nor that none waits, so it says neither.
+  else if ((!state.items.length || !anyTier) && !(feed.failed.has("items") && !state.loaded)) {
     want.push(h("div", { class: "empty", id: "empty-top" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you. Sessions add an item here when they need your word."));
   }
   const live = new Set();
@@ -3725,6 +3747,18 @@ function readReplies() {
   jump("rstrip"); stripEl.focus({ preventScroll: true });
 }
 
+// One strip for the failed reads. It is built once and only its sentences change, so a redraw announces nothing again.
+const unreadWords = h("span", {});
+const unreadEl = h("section", { class: "rstrip unk", "aria-labelledby": "unreadH" },
+  h("div", { class: "rs-h" }, h("h2", { id: "unreadH" }, "Part of this page could not be read")),
+  h("p", { class: "rs-empty" }, unreadWords, " ", h("button", { class: "linkbtn", type: "button", onclick: () => location.reload() }, "Try again")));
+function renderUnread() {
+  const says = Object.keys(UNREAD_SAYS).filter((k) => feed.failed.has(k)).map((k) => UNREAD_SAYS[k]).join(" ");
+  if (!says) { unreadEl.remove(); return; }
+  if (unreadWords.textContent !== says) unreadWords.textContent = says;
+  if (!unreadEl.isConnected) $("unread").append(unreadEl);
+}
+
 /* ---------- Overview ---------- */
 function jump(id) { const el = $(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
 // The wide rail chip shows `short` when it is a text of 24 characters or fewer, else the title (cut with an ellipsis by the chip).
@@ -3933,14 +3967,24 @@ async function sendAll(list, solo, words) {
   // The rows whose box this Send closes, so its Undo opens them again.
   const boxed = new Set([...st, ...adds].filter((it) => stripBox("i-" + it.id).open).map((it) => it.id));
   const idle = () => adds.forEach((it) => { delete state.adding[it.id]; });
+  // With the answers not yet read, or their read failed, the page cannot tell what is saved, so each answer is read again before its write.
+  const unseen = !feed.answers || feed.failed.has("answers"), held = [];
   try {
     const can = await canTell();
     const at = new Date().toISOString();
     let refused = false;
     for (const it of st) {
-      const d = words ? { note: state.draft[it.id].note } : eff(it), prior = state.answers[it.id] || null, body = answerBody(it, d, at);
-      try { await overAnswer(it.id, () => state.db.collection("answers").doc(it.id).set(body)); }
-      catch (e) {
+      const d = words ? { note: state.draft[it.id].note } : eff(it), body = answerBody(it, d, at);
+      let prior = state.answers[it.id] || null;
+      try {
+        if (unseen) {
+          const cur = await state.db.collection("answers").doc(it.id).get(), live = cur.exists ? cur.data() : null;
+          // A saved answer the page does not show is left alone. The page then shows it.
+          if (savedAs(it, live) && !(prior && newestTime(prior) === newestTime(live))) { state.answers[it.id] = live; held.push(it.n); continue; }
+          prior = live;
+        }
+        await overAnswer(it.id, () => state.db.collection("answers").doc(it.id).set(body));
+      } catch (e) {
         // In parts, so a crowded bar can keep the first words alone (fitBarNote).
         const rest = (text) => h("span", { class: "rest" }, text);
         state.barNote = ["Not saved (" + (e && e.code || "error") + ")", wrote.length ? rest(" from " + nList([it.n])) : "", ".", rest(" Copy the answers and paste them in chat.")];
@@ -3971,6 +4015,11 @@ async function sendAll(list, solo, words) {
     }
     idle();
     saveDraft();
+    if (held.length) {
+      const says = nList(held) + (held.length === 1 ? " already has a saved answer, so it was not sent." : " already have saved answers, so they were not sent.");
+      if (Array.isArray(state.barNote)) state.barNote.push(h("span", { class: "rest" }, " " + says));
+      else state.barNote = state.barNote ? state.barNote + " " + says : says;
+    }
     const folded = wrote.find((w) => w.folds);
     const panel = wrote.length ? openSent(wrote, at, folded && folded.it, !solo) : null;
     // A line that took added text stays where it is, and so does a folded card, so no hold follows either.
@@ -5401,7 +5450,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 function render() {
-  settleItems(); carryWords(); renderList(); renderStrip(); renderRail(); renderBar(); renderSent(); releaseSent();
+  settleItems(); carryWords(); renderList(); renderUnread(); renderStrip(); renderRail(); renderBar(); renderSent(); releaseSent();
   paintAskLines(); watchCards();
   FITS = FITS.filter((x) => x.f.isConnected); // frames of rebuilt cards are gone from the page
   const nd = allDesigns().length;
@@ -5768,18 +5817,21 @@ render(); renderAsks();
   state.db = db; renderAskForm();
   try { state.comments = host ? db.comments : (await window.claude?.use?.("comments")) || null; } catch (e) { state.comments = null; }
   const map = (s) => { const m = {}; s.docs.forEach((d) => { m[d.id] = d.data(); }); return m; };
+  // A failed read is named on the page until a snapshot of it arrives.
+  const readFailed = (name) => () => { feed.failed.add(name); render(); };
   db.collection("items").onSnapshot((s) => {
+    feed.failed.delete("items");
     const all = s.docs.map((d) => { const v = d.data(); return v && { ...v, id: d.id, ...(v.options != null && !Array.isArray(v.options) ? { options: [], optionsBad: true } : {}) }; }).filter(Boolean);
     // A closed item is drawn nowhere, read or not. An arbiter ruling is the exception: it keeps its own section.
     feed.all = all; settleItems(); state.rulings = all.filter(isRuling); state.loaded = true;
     // The lines read at load are worked out once, so a mark this visit leaves its line in place until the next load.
     if (state.hidItems === null) state.hidItems = new Set(all.filter(isRead).map((i) => i.id));
     feed.items = true; freezeSeen(); freezeSunk(); armMetaWait(); render();
-  }, () => {});
-  db.collection("answers").onSnapshot((s) => { state.answers = map(s); settleItems(); feed.answers = true; freezeSeen(); freezeSunk(); render(); }, () => {});
-  db.collection("groups").onSnapshot((s) => { state.groups = map(s); render(); }, () => {});
-  db.collection("receipts").onSnapshot((s) => { state.receipts = map(s); feed.receipts = true; freezeSunk(); render(); }, () => {});
-  db.collection("meta").doc("page").onSnapshot((s) => { const was = state.meta; state.meta = s.exists ? s.data() : null; feed.meta = true; settleMeta(); keepRouted(was, state.meta); applyIdentity(); render(); renderAsks(); }, () => { feed.metaFailed = true; settleMeta(); render(); });
+  }, readFailed("items"));
+  db.collection("answers").onSnapshot((s) => { feed.failed.delete("answers"); state.answers = map(s); settleItems(); feed.answers = true; freezeSeen(); freezeSunk(); render(); }, readFailed("answers"));
+  db.collection("groups").onSnapshot((s) => { feed.failed.delete("groups"); state.groups = map(s); render(); }, readFailed("groups"));
+  db.collection("receipts").onSnapshot((s) => { feed.failed.delete("receipts"); state.receipts = map(s); feed.receipts = true; freezeSunk(); render(); }, readFailed("receipts"));
+  db.collection("meta").doc("page").onSnapshot((s) => { feed.failed.delete("meta"); const was = state.meta; state.meta = s.exists ? s.data() : null; feed.meta = true; settleMeta(); keepRouted(was, state.meta); applyIdentity(); render(); renderAsks(); }, () => { feed.metaFailed = true; settleMeta(); readFailed("meta")(); });
   db.collection("asks").onSnapshot((s) => { askState.map = map(s); askState.bad = false; renderAsks(); }, () => { askState.bad = true; renderAsks(); });
 })();
 </script>
