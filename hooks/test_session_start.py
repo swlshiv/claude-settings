@@ -730,6 +730,14 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
             with self.subTest(origin=name):
                 self.move_origin(name)
                 self.assertEqual(len(self.route_lines(remote="true")), 1, "no single route line in a listed repo of the owner")
+        with self.subTest("a hook with no list in its own tree"):
+            own = os.path.join(self.root, "hook-with-no-list")
+            tracked_tree.copy_tracked(own, "hooks", "lint")
+            self.assertFalse(os.path.exists(os.path.join(own, "docs", "children.txt")), "scope: the hook's own tree holds a list")
+            self.hook = os.path.join(own, "hooks", "session_start.sh")
+            self.move_origin(self.CHILD)
+            self.assertEqual((len(self.route_lines(remote="true")), len(self.mail_lines(remote="true"))), (1, 1),
+                             "the list of the clone the global rules file points at was not found")
 
     def test_no_route_in_an_unlisted_repo_or_a_listed_one_of_another_owner(self):
         self.listed_clone()
@@ -759,6 +767,26 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
             with self.subTest(cause):
                 break_it()
                 self.assertEqual(self.route_lines(remote="true"), [], "a route with a list that is %s" % cause)
+        with self.subTest("no python3 on PATH"):
+            if os.name == "nt":
+                self.skipTest("the PATH with no python3 is a folder of symlinks")
+            path = self.listed_clone()  # a readable list again, so only the missing python3 can stop a line
+            self.assertTrue(os.path.isfile(path), "scope: no list")
+            self.pinned_env = {"PATH": self.path_without_python()}
+            self.assertIsNone(shutil.which("python3", path=self.pinned_env["PATH"]), "scope: python3 is still on PATH")
+            self.assertEqual((self.route_lines(remote="true"), self.mail_lines(remote="true")), ([], []),
+                             "a line printed in another repo with no python3")  # run_hook asserts exit 0
+
+    def path_without_python(self):
+        """One folder linking every program on PATH but the pythons, to stand as the whole PATH."""
+        folder = os.path.join(self.root, "no-python")
+        os.makedirs(folder)
+        for source in os.environ["PATH"].split(os.pathsep):
+            for name in os.listdir(source) if os.path.isdir(source) else []:
+                link = os.path.join(folder, name)
+                if not name.startswith("python") and not os.path.lexists(link):
+                    os.symlink(os.path.join(source, name), link)
+        return folder
 
     def route_cost(self, **run):
         """The number of python starts of one hook run, its route lines and its mail lines."""
@@ -786,6 +814,19 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         self.assertGreater(local_on, 0, "control: the shim counted no python start")
         self.assertEqual((off, on), (local_off, local_on), "a claude-settings cloud start added a python start")
         self.assertEqual((len(mail_off), len(mail_on)), (1, 1), "claude-settings has no mail line with no child list")
+        vcs(self.primary, "switch", "-q", "main")
+        for name, tail in (("swlshiv/claude-settings", "//"), ("swlshiv/claude-settings.git", "//")):
+            with self.subTest(origin=name + tail):
+                self.move_origin(name)
+                url = vcs(self.primary, "remote", "get-url", "origin").stdout.strip()
+                vcs(self.primary, "remote", "set-url", "origin", url + tail)
+                self.assertTrue(vcs(self.primary, "remote", "get-url", "origin").stdout.strip().endswith(name + tail),
+                                "scope: the origin lost its trailing slashes")
+                local, _, _ = self.route_cost()
+                cloud, found, _ = self.route_cost(remote="true")
+                self.assertEqual(len(found), 1, "no single route line for claude-settings with trailing slashes")
+                self.assertNotRegex(found[0], self.OWN_HEAD_ONLY, "claude-settings with trailing slashes got another repo's limit")
+                self.assertEqual(cloud, local, "claude-settings with trailing slashes added a python start")
 
     def test_the_route_of_another_repo_costs_at_most_one_python_start(self):
         self.counted_clone("swlshiv/claude-settings.git")
@@ -849,12 +890,19 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
         self.origin_at("swlshiv/claude-settings.git")
         found = self.mail_lines(remote="true")
         self.assertEqual(len(found), 1, "scope: expected one mail line, found %r" % found)
-        for text in (self.MAIL, "add_repo", "~/.claude/bin/mail wait", "mail take", "~/.claude/bin/lease show triage", "every turn"):
+        for text in (self.MAIL, "add_repo", "~/.claude/bin/mail wait", "mail take <id>", "~/.claude/bin/lease show triage", "every turn"):
             with self.subTest(text=text):
                 self.assertIn(text, found[0], "the mail line does not say %s" % text)
         with self.subTest("write access"):
             self.assertRegex(found[0], r"\bwrite\b", "the mail line does not say the access is write access")
         self.assertNotRegex(found[0], r"(?i)switch|another branch", "the mail line speaks of switching branches")
+        with self.subTest("parent first"):
+            parent, triage = found[0].find("parent"), found[0].find("lease show triage")
+            self.assertNotEqual(parent, -1, "the mail line does not send a question to the parent")
+            self.assertLess(parent, triage, "the mail line names the triage before the parent")
+        with self.subTest("free lease"):
+            self.assertTrue([part for part in re.split(r"\.\s", found[0]) if re.search(r"\bfree\b", part) and re.search(r"\bchat\b", part)],
+                            "the mail line does not say to ask in its own chat when the triage lease is free")
 
     def test_no_mail_line_locally_or_outside_the_merge_repos(self):
         self.listed_clone()
