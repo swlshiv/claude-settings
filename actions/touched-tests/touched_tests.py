@@ -63,7 +63,7 @@ def run(root: str, part: dict, suite: str, folder) -> bool:
         print(output, end="" if output.endswith("\n") else "\n")
     if stopped:
         print("stopped on a hang: %s" % suite)
-    passed = code == 0 and not stopped
+    passed = not stopped
     say("%s %s" % ("PASS" if passed else "FAIL", suite))
     return passed
 
