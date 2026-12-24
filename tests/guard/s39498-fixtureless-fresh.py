@@ -148,13 +148,13 @@ FIXTURELESS_CHECKS.add(fixtureless_fresh_check)
 
 # The check's children are stopped only on a hang (decision hang-stop). Each case below runs the check with a small
 # stand-in program as its child and stand-in members, so no real member and no fixture runs. The stand-in answers for
-# the members of its own share, and writes that share to a file when it is given one.
+# the members of its own share, and writes that share to a file of its own in the folder it is given.
 FRESH_STUB = r'''
-import json, sys, time
+import json, os, sys, time
 mode, share = sys.argv[2], [int(i) for i in sys.argv[3].split(",")]
 if SHARES:
-    with open(SHARES, "a") as f:
-        f.write(json.dumps([mode, share]) + "\n")
+    with open(os.path.join(SHARES, "%s-%d" % (mode, share[0])), "x") as f:  # one file a share: no two children write one
+        f.write(json.dumps([mode, share]))
 if mode == STUCK:
     if HOW == "silent":
         time.sleep(30)
@@ -233,11 +233,12 @@ def fresh_lost_result_check():
 
 def fresh_shares(named):
     """(the check's result, its note, the all-built shares, the batch shares) over stand-in members that name `named`."""
-    handle, path = tempfile.mkstemp(dir=ROOT, prefix="fresh-shares-")
-    os.close(handle)
-    ok, note = fresh_check_on_stub("none", "", named=named, shares=path)
-    with open(path) as f:
-        calls = [json.loads(line) for line in f]
+    folder = tempfile.mkdtemp(dir=ROOT, prefix="fresh-shares-")
+    ok, note = fresh_check_on_stub("none", "", named=named, shares=folder)
+    calls = []
+    for name in os.listdir(folder):
+        with open(os.path.join(folder, name)) as f:
+            calls.append(json.load(f))
     return (ok, note) + tuple(sorted(share for mode, share in calls if mode == kind) for kind in ("all", "batch"))
 
 
