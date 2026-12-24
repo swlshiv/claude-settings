@@ -1865,7 +1865,7 @@ def _checkpoint_facts(payload, state):
                 model = msg.get("model") or model
     if size is None:
         return None
-    # Proxy (record hook-inputs-carry-token-counts): the first turn, the smallest entry, is mostly overhead.
+    # Proxy (record hook-inputs-carry-token-counts): the smallest entry, the first turn or the first after a compaction, is mostly overhead.
     messages = max(size - overhead, 0)
     if messages == 0:
         bucket = -1  # nothing to hand off, even when the room left is zero or negative
