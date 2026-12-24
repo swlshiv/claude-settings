@@ -236,6 +236,9 @@ tgt_send("target-id-in-roster: a lane the sender created, tagged with another re
 # A create with no tags and no brief line, such as a triage session's start, still names a session this one started.
 tgt_send("target-id-in-roster: a session the sender created with no tags is allowed, by a sender whose record names a repo",
          "allow", ROSTER_LANE, transcript=tgt_path("create-untagged"), env=TGT_SELF_ENV)
+# A local sender has no own session id, so the sightings alone hold what it made.
+tgt_send("target-id-in-roster: a session the sender created with no tags is allowed, by a sender whose own id is unknown",
+         "allow", ROSTER_LANE, transcript=tgt_path("create-untagged"))
 tgt_send("target-id-in-roster: an id one character off a session created with no tags is refused", "deny", TGT_NEAR_LANE,
          transcript=tgt_path("create-untagged"), env=TGT_SELF_ENV, carries=TGT_RECORD_ROWS, lacks=(TGT_NEAR_LANE,))
 # Local ids. A local row that a roster names passes, as a cloud row does. A local id one character off a row, or in no
