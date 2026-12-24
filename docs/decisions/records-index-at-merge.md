@@ -30,10 +30,10 @@ alone (the generated pages, one commit; see the paragraph "The ready pass rebuil
 cleanly is not refused. `merge <pr> --ready` runs the same step with `merge_main=True`. It merges origin/<base> into no head: a head that lacks the tip but merges
 cleanly is kept, and the green draft run stands (owner, 21:53 CST Dec 7, 2026; decision `merge-needs-current-base`, which holds the earlier owner ruling
 `own-840-a-ready-merges-main-skip-page-commits` and its override). Any stale page commit goes out in one plain push. Neither command merges a pull request.
-The batch runner readies a PR only with `merge <pr> --ready`, never by a bare MCP or `gh` mark.
+A session readies a PR only with `merge <pr> --ready`, never by a bare MCP or `gh` mark.
 A mark that skips the step leaves the page unrebuilt. `--confirm` then refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15).
-The tool sends no GraphQL, so its own mark is always refused (`Host.ready`). A successful `--ready` exits 0 and prints "stays a draft (".
-So the ready route has three steps, in this order. One: `merge <pr> --ready`, which does what its help text says (merge main into no head: a clean head that lacks the tip is kept, and the green draft run stands; rebuild the generated pages, run the declared ready checks, push when anything changed). Two: after the draft run of the head shows, the runner marks the PR ready by its session's route (route pr-ready-mcp-cloud). Three: `merge <pr> --confirm`. The tool's printed hint gives steps two and three (skill
+`--ready` makes the mark itself (`Host.ready`): on a computer with `gh pr ready`, in the cloud by REST, unmeasured (route pr-ready-gh-api-cloud). When the mark is refused or the pull request still reads as a draft, the run exits 0 and prints "stays a draft (" with the reason. A ready pull request at an unchecked head, or a failed read-back, stops the run.
+So the ready route has three steps, in this order. One: `merge <pr> --ready`, which does what its help text says (merge main into no head: a clean head that lacks the tip is kept, and the green draft run stands; rebuild the generated pages, run the declared ready checks, push when anything changed). Two: a run that pushed a page commit marks nothing, so after the draft run of the new head shows, the session runs `merge <pr> --ready` again. Three: `merge <pr> --confirm`. The tool's printed hint gives steps two and three (skill
 ci-hygiene). So the branch is final at ready, and the run on that head is the merge run. The step claims no
 record numbers. It takes no merge lock. A PR that turns draft after the first read is the one case: the step runs
 under the lock that confirm already took, and releases it.
@@ -78,7 +78,7 @@ Each walk makes the page proof again for a commit that touches the catalog or a 
 Take a ready PR on the default branch with no record number to claim or resume. Unless the base sets requiredChecks "none" (below), when its rebuilt page would
 change the tree, `--confirm` refuses before any wait, claim or push. The refusal and the preview name
 the remedy: return the PR to draft (route pr-draft-mcp-cloud), after its draft run shows run
-`merge <n> --ready` on the draft (on a stale page that run pushes the rebuilt page and stays a draft), after the draft run of the new head shows run `merge <n> --ready` again (in cloud, then mark by MCP when that run says `stays a draft (`), then run `merge <n> --confirm`. A head that holds a
+`merge <n> --ready` on the draft (on a stale page that run pushes the rebuilt page and stays a draft), after the draft run of the new head shows run `merge <n> --ready` again (when that run says `stays a draft (`, do what the reason after it says), then run `merge <n> --confirm`. A head that holds a
 Record-claim on a base with no stamp kinds first reverts that claim commit, since the draft step refuses a
 claim head. A push that changes only docs/records.md after a head whose run was fully green starts no
 second full run of the jobs. CI scope turns off the job and suite flags for that push (`.github/scripts/ci-scope.sh`,
@@ -135,7 +135,7 @@ it stands at the hook.
 Cost: three more git reads, `rev-parse MERGE_HEAD MERGE_HEAD:docs/records.md`, `merge-base --all HEAD MERGE_HEAD` and
 `rev-list --first-parent origin/<base>`, plus one `merge-base --is-ancestor <merge base> origin/<base>` per best merge base (unmeasured). They run only
 on a commit the guard would otherwise refuse, so an allowed commit and a commit with no records page make the
-reads they made before. The rev-list prints one id per base tip, under the 10 s read limit, and a timeout is a
+reads they made before. The rev-list prints one id per base tip, stops only on the silence window (decision `hang-stop`), and a stopped read is a
 refusal. On a delete of the page only, the guard also reads the `.gitignore` the commit holds and lazily imports `hook_catalog` (unmeasured). A commit with paths holds the working-tree file when a path names `.gitignore`, else HEAD's (`git cat-file -p HEAD:.gitignore`). An earlier `git add` in the same call that reaches `.gitignore` (`add -A`, `add .`, `add .gitignore`) makes a commit without paths read the working-tree file, as it does for the page, with no `ls-files` read. Else a commit under `-a` runs `git ls-files -- .gitignore`, then reads the working-tree file when git tracks it (even after `git rm` of the page), else the index copy. Any other commit runs `git cat-file -p :.gitignore`. A failed read there refuses, a failed `ls-files` read under `-a` included, whether it gave no answer or a non-zero exit. No file, no timer, no new process beyond those git calls. Measure: the `records-page` family has 113
 cases (111 run, 2 skipped on Windows; `hooks/test_guard.py`); how often a real lane hits it is unmeasured. A chain that rewrites the
 page before its commit is judged on the page as it stands at the hook, not the page the chain leaves (debt

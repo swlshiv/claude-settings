@@ -21,9 +21,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
 from test_merge import (  # noqa: E402
-    ACCEPT_AT, OLD_PARSER_ERRORS, REVIEW_CI_LINE, REVIEW_FAILED_THREE, REVIEW_FIX_PASS, REVIEW_FOOTER, REVIEW_GRANT_TEXT,
+    ACCEPT_AT, OLD_PARSER_ERRORS, REVIEW_CI_LINE, REVIEW_FAILED_THREE, REVIEW_FIX_PASS, REVIEW_FOOTER,
     REVIEW_HEAD, REVIEW_MARKER, REVIEW_OLD_HEAD, REVIEW_PASS, body_of, fix_verifier_line, install_model_guard, merge, parse_text,
-    posted_body, record_state, record_text, review_fn,
+    posted_body, record_state, record_text, reprint, review_fn,
 )
 
 
@@ -75,7 +75,7 @@ class ReviewFixForm(unittest.TestCase):
         text = record_text(rounds=rounds, net="positive", fix=(fix_verifier_line(),))
         rec = parse_text(self, text)
         self.assertEqual(rec.get("fix"), REVIEW_FIX_PASS, f"the fix line did not parse to its four fields: {rec.get('fix')!r}")
-        self.assertEqual(review_fn(self, "review_body")(**rec).splitlines(), text.splitlines())
+        self.assertEqual(reprint(self, rec).splitlines(), text.splitlines())
 
     def test_a_malformed_fix_line_is_not_a_record(self):
         good = record_text(rounds=REVIEW_PASS, fix=(fix_verifier_line(),))
@@ -122,15 +122,15 @@ class ReviewRecordForm(unittest.TestCase):
         rec = parse_text(self, text)
         self.assertEqual((rec["n"], rec["head"], rec["kind"], rec["net"]), (7, REVIEW_HEAD, "normal", "zero"))
         self.assertNotIn("guard", rec, f"the parsed record still holds a guard field: {rec.get('guard')!r}")
-        self.assertEqual(review_fn(self, "review_body")(**rec).splitlines(), text.splitlines())
+        self.assertEqual(reprint(self, rec).splitlines(), text.splitlines())
 
     def test_the_lines_follow_the_contract_order(self):
-        body = review_fn(self, "review_body")(**parse_text(self, record_text()))
+        body = reprint(self, parse_text(self, record_text()))
         self.assertEqual(body.splitlines(), [REVIEW_MARKER, "PR: #7", f"Head: {REVIEW_HEAD}",
                                              "Round 1: reviewer, sonnet, PASS", "Net value: not owed", REVIEW_CI_LINE])
 
     def test_the_ci_line_holds_no_ci_value(self):
-        body = review_fn(self, "review_body")(**parse_text(self, record_text()))
+        body = reprint(self, parse_text(self, record_text()))
         self.assertEqual([l for l in body.splitlines() if l.startswith("CI")], [REVIEW_CI_LINE])
 
     def test_the_parser_accepts_the_form(self):
@@ -253,9 +253,6 @@ class OwnerAcceptedForm(unittest.TestCase):
 # an argv exactly when they do, and what it prints reads back as drawn.
 REVIEW_DRAW_SEED = "review-record-form"
 REVIEW_DRAW_COUNT = 20  # draws per method, and seeded line mutants
-DRAW_GRANTS = (None, "#7, item 1 a, owner, 2026-11-08 06:08 CST", "#7, item 2 b, owner, 2026-11-08 06:08 CST",
-               "#8, item 1 a, owner, 2026-11-08 06:08 CST", "#7, item 1 A, owner, 2026-11-08 06:08 CST",
-               "#7, item 1 a, owner, 2026-13-08 06:08 CST", "#7, item 1 a, owner, 2026-11-08 06:08 PST")
 DRAW_ROUNDS = ("1:reviewer:sonnet:PASS", "1:reviewer:sonnet:FAIL", "1:design-reviewer:opus:PASS", "2:reviewer:sonnet:PASS",
                "2:reviewer:sonnet:FAIL", "3:reviewer:opus:PASS", "3:design-reviewer:opus:PARTIAL", "4:reviewer:opus:PASS",
                "0:reviewer:sonnet:PASS", "5:reviewer:sonnet:PASS", "1:qa-reviewer:sonnet:PASS", "1:reviewer:sonnet:MAYBE",
@@ -322,11 +319,6 @@ class ReviewLogDraws(tm.Env):
         return {"head": self.live, "net": "not owed", "rounds": ["1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:PASS"],
                 "fix": rng.choice(self.fix_tokens())}
 
-    def grant_draw(self, rng):
-        return {"head": self.live, "net": "not owed",
-                "rounds": ["1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL", "4:reviewer:sonnet:PASS"],
-                "grant": rng.choice(DRAW_GRANTS)}
-
     def test_the_base_flags_are_taken_exactly_when_the_form_takes_them(self):
         self.run_draws("base", self.base_draw)
 
@@ -335,9 +327,6 @@ class ReviewLogDraws(tm.Env):
 
     def test_the_fix_verifier_flag_is_taken_exactly_when_the_form_takes_it(self):
         self.run_draws("fix", self.fix_draw)
-
-    def test_the_grant_flag_is_taken_exactly_when_the_form_takes_it(self):
-        self.run_draws("grant", self.grant_draw)
 
     def test_a_line_mutant_parses_to_none_or_reads_back_as_it_was_printed(self):
         canon = self.canonical_record()
@@ -357,13 +346,12 @@ class ReviewLogDraws(tm.Env):
             if label in SAME_RECORD_READS:  # the form reads the text as the same record, though its printed form differs
                 self.assertEqual(got, rec, f"{where}: parsed as another record")
                 continue
-            self.assertEqual(review_fn(self, "review_body")(**got).splitlines(), as_read(text), f"{where}: parsed, and reprints other than it read")
+            self.assertEqual(reprint(self, got).splitlines(), as_read(text), f"{where}: parsed, and reprints other than it read")
         self.assertGreater(refused, 0, "no mutant was refused: the mutants never reach the form's refusals")
 
     def canonical_record(self):
-        rounds = [(1, "reviewer", "sonnet", "FAIL"), (2, "reviewer", "sonnet", "FAIL"), (3, "reviewer", "opus", "FAIL"), (4, "reviewer", "opus", "PASS")]
-        return body_of(self, rounds, "zero", fix=(REVIEW_OLD_HEAD, "reviewer", "sonnet", "PASS"),
-                       grant=REVIEW_GRANT_TEXT)
+        rounds = [(1, "reviewer", "sonnet", "FAIL"), (2, "reviewer", "sonnet", "FAIL"), (3, "reviewer", "opus", "PASS")]
+        return body_of(self, rounds, "zero", fix=(REVIEW_OLD_HEAD, "reviewer", "sonnet", "PASS"))
 
     def line_mutants(self, canon):
         """Each line dropped, repeated and swapped with its neighbour; one named edit per refusal the form makes; the line after the CI line;
@@ -377,8 +365,7 @@ class ReviewLogDraws(tm.Env):
         for label, old, new in (
                 ("another pull request's number", "PR: #7", "PR: #8"),
                 ("a zero-padded pull request number", "PR: #7", "PR: #007"),
-                ("another pull request's grant", "Grant: #7,", "Grant: #8,"),
-                ("a round above the ceiling", "Round 4:", "Round 5:"),
+                ("a round above the ceiling", "Round 3:", "Round 4:"),
                 ("a round out of order", "Round 2:", "Round 4:"),
                 ("a lower-case verdict", "PASS", "pass"),
                 ("a trailing space on Net value", "Net value: zero", "Net value: zero "),
@@ -394,18 +381,14 @@ class ReviewLogDraws(tm.Env):
             yield f"seeded edit {k}: character {i} to {c!r}", canon[:i] + c + canon[i + 1:]
 
     def form_failures(self, rec):
-        """What a parsed record may not hold beyond its text, since each one claims a review the form does not show: a grant for another pull
-        request, a fix verifier that reviews the record's own head, rounds that open at neither the first nor the last allowed round, rounds
-        past the ceiling (the last round, or one more with a grant), and rounds that do not rise by 0 or 1 at each step."""
+        """What a parsed record may not hold beyond its text, since each one claims a review the form does not show: a fix verifier that reviews
+        the record's own head, rounds that open at neither the first nor the last allowed round, rounds past the last round, and rounds that
+        do not rise by 0 or 1 at each step."""
         bad = []
-        if rec["grant"] is not None:
-            bound = review_fn(self, "grant_pr")(rec["grant"])
-            if bound is None or bound[0] != rec["n"]:
-                bad.append(f"the grant binds to another pull request ({rec['grant']!r}), not #{rec['n']}")
         if rec["fix"] is not None and rec["fix"][0] == rec["head"]:
             bad.append("the fix check reviews the record's own head")
         nums = [r[0] for r in rec["rounds"]]
-        ceiling = merge.REVIEW_LAST_ROUND + (rec["grant"] is not None)
+        ceiling = merge.REVIEW_LAST_ROUND
         if nums and nums[0] not in (1, merge.REVIEW_LAST_ROUND):
             bad.append(f"the rounds open at {nums[0]}")
         if any(i < 1 or i > ceiling for i in nums):
@@ -425,31 +408,27 @@ class ReviewLogDraws(tm.Env):
         """The values a draw names, each through its own argument type; None where the draw names none."""
         def typed(name, text):
             return None if text is None else review_fn(self, name)(text)
-        return {"rounds": [review_fn(self, "round_arg")(r) for r in d["rounds"]], "fix": typed("fix_verifier_arg", d.get("fix")),
-                "grant": typed("grant_arg", d.get("grant"))}
+        return {"rounds": [review_fn(self, "round_arg")(r) for r in d["rounds"]], "fix": typed("fix_verifier_arg", d.get("fix"))}
 
     def form_accepts(self, d):
         """-> (accepts, why): whether the form takes draw d, from each value's own argument type and from parse_review of the body it would print."""
         if d.get("kind") not in (None, "docs-only") or d["net"] not in merge.REVIEW_NETS:
             return False, "a choice flag takes no such value"
         typed = [("head_arg", [d["head"]]), ("round_arg", d["rounds"])]
-        for name, key in (("fix_verifier_arg", "fix"), ("grant_arg", "grant")):
-            if d.get(key) is not None:
-                typed.append((name, [d[key]]))
+        if d.get("fix") is not None:
+            typed.append(("fix_verifier_arg", [d["fix"]]))
         for name, texts in typed:
             for text in texts:
                 if self.type_refuses(name, text):
                     return False, f"{name} refuses {text!r}"
         fields = self.drawn_fields(d)
         # The model rules the --review-record branch of merge.main applies before parse_review (decision agent-model-cap, the round rows): every
-        # fix verifier runs the fix model, a reviewer's second and later rounds run its row's model, and a grant names this pull request.
+        # fix verifier runs the fix model, and a reviewer's second and third rounds run its row's model.
         if fields["fix"] is not None and fields["fix"][2].lower() != review_fn(self, "review_round_model")(merge.REVIEW_FIX_ROW):
             return False, "the fix check names a model other than the fix model"
         for n, role, model, _verdict in fields["rounds"]:
-            if role == merge.REVIEW_ROLES[0] and n >= 2 and review_fn(self, "review_round_model")(n) not in model.lower():
+            if role == merge.REVIEW_ROLES[0] and 2 <= n <= merge.REVIEW_LAST_ROUND and review_fn(self, "review_round_model")(n) not in model.lower():
                 return False, f"round {n} names a model other than its row's"
-        if fields["grant"] is not None and review_fn(self, "grant_pr")(fields["grant"])[0] != 7:
-            return False, "the grant names another pull request"
         # The stand-in holds each field round_three_refusal reads: the rounds, the head, the kind and the net value. An older
         # round_three_refusal also reads a guard, which no draw sets, so the stand-in holds it as None.
         shown = types.SimpleNamespace(round=fields["rounds"], head=d["head"], kind=d.get("kind") or "normal", net_value=d["net"], guard=None)
@@ -457,7 +436,7 @@ class ReviewLogDraws(tm.Env):
             return False, "round_three_refusal: a round 3 follows a round 2 that reads done"
         fn = review_fn(self, "review_body")
         self.assertNotIn("guard", inspect.signature(fn).parameters, "merge.review_body still takes a guard argument, so it prints the old form")
-        body = fn(7, d["head"], fields["rounds"], d["net"], fix=fields["fix"], grant=fields["grant"])
+        body = fn(7, d["head"], fields["rounds"], d["net"], fix=fields["fix"])
         if review_fn(self, "parse_review")(body) is None:
             return False, "parse_review refuses the body the form would print"
         return True, ""
@@ -468,9 +447,8 @@ class ReviewLogDraws(tm.Env):
             argv += ["--kind", d["kind"]]
         for r in d["rounds"]:
             argv += ["--round", r]
-        for flag, key in (("--fix-check", "fix"), ("--grant", "grant")):
-            if d.get(key) is not None:
-                argv += [flag, d[key]]
+        if d.get("fix") is not None:
+            argv += ["--fix-check", d["fix"]]
         return argv
 
     def check_draw(self, method, k, d):
@@ -488,7 +466,7 @@ class ReviewLogDraws(tm.Env):
             return False  # the fix check's history rule (the newest earlier log, git's descent) is a host read: this fixture has no earlier log to pass it
         self.assertEqual(rc, 0, f"{where}: the form takes it, and main exited {rc}; stderr {err.strip()!r}")
         fields = self.drawn_fields(d)
-        want = {"n": 7, "head": d["head"], "kind": "normal", "net": d["net"], **fields}
+        want = {"n": 7, "head": d["head"], "kind": "normal", "net": d["net"], **fields, "grant": None}  # a printed record never carries a grant
         body = posted_body(self, out)
         for label, text in form_variants(body):
             got = review_fn(self, "parse_review")(text)

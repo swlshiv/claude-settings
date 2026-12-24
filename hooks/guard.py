@@ -182,18 +182,18 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        heredoc body pass. (process-args-guard)
   merge-checks         deny. A merge while the head has a check pending or red, or when the read
                        could not run. Another ready PR's CI holds no merge. `--auto` too.
-  merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the batch-runner and
-                       standing roles are the hat lease the session holds, which the merge tool reads, so the flag is
-                       refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
-                       get_session record (read from the transcript) to show a cs-build:lane tag, a `--step` that is a
-                       cs-step tag of that record, and a cs-repo tag for swlshiv/claude-settings. Read inside wrappers
-                       (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a session whose own
-                       record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
-                       one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
-                       step is a cs-step tag of that record and the pull request's head is that step's lane branch
-                       (a pull request read that fails refuses). A lane of another repo is not judged. A session is also a
-                       lane, with no tag, when the call's folder is a claude-settings checkout on `lane/<x>` (unless the
-                       session holds the batch lease), whose role file's step proves, or when the session holds a live
+  merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the
+                       standing role is the hat lease the session holds, which the merge tool reads, so the flag is
+                       refused whatever tag or lease the session has (ruling 992a). The lane role is proved by the
+                       checkout, never by a tag: a cloud session whose call acts in a swlshiv/claude-settings checkout
+                       on the lane branch of its `--step`. Read inside wrappers
+                       (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a claude-settings lane, or an
+                       MCP update_pull_request with draft false from one, except a lane's own:
+                       `merge --role lane --step <its step> <pr> --ready`, where the pull request's head is that step's
+                       lane branch (a pull request read that fails refuses). A lane of another repo is not judged. A
+                       session is a lane when its own get_session record carries cs-build:lane and that repo's cs-repo
+                       tag, when the call's folder is a claude-settings checkout on `lane/<x>`,
+                       whose role file's step proves, or when the session holds a live
                        step lease (a lease read that fails refuses); the same judge covers SendMessage to a bare agent id.
   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
                        own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
@@ -205,8 +205,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        the working directory) has a repo (`git_reads.github_repo`) that no cs-repo tag of the
                        session's own newest get_session record names (`repo_tag_names`), or when a
                        set_session_tags follows that record. No record, an unreadable checkout or unparseable
-                       flags is a refusal. --lane-lint is not judged. A local session is not judged here: the
-                       merge tool judges its confirm by the batch-runner lease the session holds. (merge-confirm-repo)
+                       flags is a refusal. --lane-lint is not judged. A local session is not judged here, and the
+                       merge tool reads no merge role for it. (merge-confirm-repo)
   roadmap-one-writer   deny. A `git push`, also one inside `bash -c`, `sh -c` or `eval`, whose destination is
                        the checkout's record branch (lint/layout.py record_branch) or `roadmap`, except a
                        dry run, unless the session's own get_session record (read
@@ -304,7 +304,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   gh-write-cloud       deny. In a cloud session, a gh write: `gh pr` create, merge, comment, edit, close, review or
                        ready; `gh issue` create, comment, edit or close; `gh api` with a write method, or with a field
                        or input flag and no method. Judged per segment from the command word. A read, `gh api` with an
-                       explicit GET and the merge tool pass. A local session skips it. An override lifts it.
+                       explicit GET, the merge tool and a `gh api` POST that opens a draft pull request, read whole, with a
+                       body that names the session, pass. A local session skips it. An override lifts it. (gh-write-cloud)
   records-page-ready   deny. Marking a pull request ready (MCP update_pull_request with draft false, or the shell
                        `gh pr ready` without --undo) while its head's records page is stale, or when that read cannot run, in
                        a repo that uses the merge tool. A base that is not the default branch, a head holding a
@@ -379,7 +380,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        fetch` of the remote, so a lagging tracking ref cannot hide a merge the remote holds; a
                        failed fetch keeps the refusal and says so. Cost: one `git log` per pushed ref, one
                        `git config` more per pushed ref for a URL or path remote, and on a hit one `git fetch`
-                       (10 s at most). (octopus-push-refused)
+                       (stopped only on silence). (octopus-push-refused)
   drops-lines-trailer  deny. A `git push` whose range (octopus-push's), or a `git commit` made earlier in the same call
                        (only `git add`, `git status`, `git diff`, `git log`, `git show`, `cd`, `mkdir`, `true`, `false` or a plain `VAR=value` may sit
                        between it and the push; any other step, such as a `merge` or an `echo`, clears it), holds a line that starts
@@ -425,6 +426,7 @@ Other tools, in `judge` order:
                        (scratchpad-owner)
   agent-tree-scratch  deny. Text: hooks/guard_agent_tree_scratch.py
   waiting-raw-commit  deny. Text: hooks/guard_waiting_raw.py
+  zsh-var-modifier     deny. Text: hooks/guard_zsh_var.py
   spawn-searches-existing-builds
                        deny. A Workflow `agent()` spawn of any role but a reviewer, Explore, refuter, design-reviewer,
                        claude-code-guide, web-fetch or record-writer, a `create_session` tagged cs-build:lane and a lane
@@ -531,7 +533,7 @@ Other tools, in `judge` order:
   load-brake           deny. On a local session, a lane-start call, an agent's shell or file write, or a lane
                        session's own shell or file write, when the machine is busy (lane starts only) or full. A
                        lane session is one whose own newest get_session record carries `cs-build:lane` and no other
-                       `cs-build:` tag; the coordinator, triage and the batch runner are never braked on their own
+                       `cs-build:` tag; the coordinator and triage are never braked on their own
                        calls. The transcript is read only at full. A cloud session skips it. An override lifts it.
                        (machine-load-brake)
   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
@@ -640,7 +642,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
@@ -742,7 +744,7 @@ while True:
             command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
             norm,
             _segment_cd_target, record, refuse, resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
-            segment_tokens, split_segments, strip_heredoc_bodies,
+            segment_tokens, segment_with_vars, split_segments, strip_heredoc_bodies,
             amp_pieces, dir_before_segment, dirs_before_segments, INLINE_CRASHES, inline_command_texts, nested_shell_texts,
         )
         _loading = "guard_branch_worktree"
@@ -774,8 +776,8 @@ while True:
         from guard_merge import (
             gh_call_of, git_call_of,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BARE_MERGE_REASON, CONFLICT_MARKERS_CD_REASON, CONFLICT_MARKERS_CHAIN_REASON, CONFLICT_MARKERS_PUSH_REASON, CONFLICT_MARKERS_REASON,
-            DRAFT_PR_REASON, drops_lines_reason, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
-            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, case_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
+            DRAFT_PR_REASON, drops_lines_reason, gh_cloud_reason, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
+            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, case_reason, _push_calls, gh_write_of, gh_folders, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
             record_reason, TRUST_REASON, agent_send_hit, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
@@ -793,7 +795,7 @@ while True:
         )
         _loading = "guard_env"
         from guard_env import (
-            ENV_ADVICE, ENV_TOOL_REASON, _substitutions, env_heredoc_refusal, env_refusal,
+            ENV_ADVICE, ENV_TOOL_REASON, SUBSTITUTION_PLACE_RE, _substitutions, env_heredoc_refusal, env_refusal,
             is_env, substitution_commands,
         )
         _loading = "guard_kill"
@@ -1207,6 +1209,8 @@ while True:
         )
         _loading = "guard_waiting_raw"
         import guard_waiting_raw  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
+        _loading = "guard_zsh_var"
+        import guard_zsh_var  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_pages"
         import guard_pages  # noqa: F401  its name comes in by the from-import below
         from guard_pages import (
@@ -1526,6 +1530,45 @@ def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, ag
             INLINE_DEPTH[0] -= 1
 
 
+def _gh_write_refusal(tool: str, raw: str, stripped: str, cwd: str) -> None:
+    """Rule gh-write-cloud. The command is judged with each substitution cut out (SUBSTITUTION_PLACE), and each cut text
+    as a command of its own, in the folder of the segment that holds it and after what runs ahead of it there."""
+    found = _substitutions(stripped, powershell=POWERSHELL_CALL[0], numbered=0)[0]
+    cuts = [type(stripped)(text) for text, _in_message in found] or [stripped]   # each keeps its shell's reading
+    place = SUBSTITUTION_PLACE_RE
+    seen = set()
+
+    def whole(text, below):
+        """`text` with each cut text back in its place, for the check of what names a file."""
+        return place.sub(lambda m: "$(%s)" % whole(cuts[int(m[1])], int(m[1])) if int(m[1]) < below else m[0], text)
+
+    def judge(index, base, before, before_ends, ahead):
+        seen.add(index)
+        ends = []
+        segments = split_segments(cuts[index], ends)
+        folders = gh_folders(segments, base, ends)
+        spelled = [whole(part, index) for part in segments]
+        for number, seg in enumerate(segments):
+            if not seg.strip():
+                continue
+            held = [int(n) for n in place.findall(seg) if int(n) < index]
+            ran = ahead + spelled[:number]
+            beside = [whole(cuts[child], child) for child in held]   # each runs before the segment does
+            resolved = segment_with_vars(before + segments, len(before) + number, before_ends + ends)
+            label = gh_write_of(resolved, raw, cwd, lambda at=number: folders(at), ran + beside, seg)
+            if label:
+                refuse(tool, "deny", "gh-write-cloud", gh_cloud_reason(label), "gh " + label)
+            for child in held:
+                if child not in seen:
+                    judge(child, lambda at=number: folders(at), before + segments[:number], before_ends + ends[:number],
+                          ran + [whole(cuts[other], other) for other in held if other != child])
+
+    judge(len(cuts) - 1, lambda: cwd, [], [], [])
+    for index in range(len(cuts) - 1):
+        if index not in seen:   # no segment holds it: the folder is unknown, and the whole command runs ahead
+            judge(index, lambda: None, [], [], [stripped])
+
+
 def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str = "",
                 transcript: str = "", agent: bool = False,
                 background: bool = False, description: str = "", payload=None,
@@ -1537,6 +1580,12 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         INLINE_CRASHES.clear()
     stripped = strip_heredoc_bodies(raw)
     cmd = norm(stripped)
+
+    # 0a. A word zsh changes before it runs. First, so no later rule judges text that is not what runs. The typed
+    # call only: `bash -c`, `eval` and inline code run in another shell or are not read.
+    if typed and tool != "PowerShell":
+        guard_core.run_family_hits(("guard_zsh_var",), "first_shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
+                                   cwd, session_id, role, transcript, raw, stripped, cmd)
 
     # 0b. A builder, test-author or record-writer's `git commit` or `git push` is judged on the diff it would send.
     if role:
@@ -1941,11 +1990,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # It runs before steps 6 and 6b so a cloud pr merge or pr create gets the MCP remedy, not one that names the
     # refused form.
     if is_cloud():
-        for text, _in_message in _substitutions(stripped)[0]:
-            for seg in split_segments(text):
-                label = gh_write_of(seg) if seg.strip() else ""
-                if label:
-                    refuse(tool, "deny", "gh-write-cloud", GH_WRITE_CLOUD_REASON, "gh " + label)
+        _gh_write_refusal(tool, raw, stripped, cwd)
 
     # 5c. A command that prints other processes' full arguments (rule process-args). Judged per
     # command word from the parsed segments, so quoted text and a heredoc body never fire it.
@@ -2057,7 +2102,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # 6c3. A push whose range adds a merge of more than two parents (rule octopus-push), or a commit with a Drops-lines line that
     # git does not read as a trailer (rule drops-lines-trailer). Both sit here because one range read serves both.
     # Cost: one `git log` per pushed ref, plus one `git config` for a remote named by a URL or a path, plus one
-    # `git fetch` (10 s at most) only when a range first shows a hit; none for a dry run, a main or master destination, or a
+    # `git fetch` (stopped only on silence) only when a range first shows a hit; none for a dry run, a main or master destination, or a
     # command with no push. The decision silent-undo-check-design holds the rest.
     rule, matched, stale = octopus_push_hit(stripped, cwd, read_verb, raw)
     if rule == "octopus-push":

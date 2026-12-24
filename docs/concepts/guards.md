@@ -134,12 +134,14 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 - record: agent-tree-scratch
 - record: blank-pr-body-refused
 - record: dispatch-not-on-pr-head
+- record: gh-write-cloud
 - record: inline-code-guard
 - record: pr-create-session-link
 - record: readonly-agent-moves-no-checkout
 - record: rerun-after-body-edit-guard
 - record: run-cancel
 - record: waiting-raw-commit
+- record: zsh-var-modifier
 
 ## Rulings
 

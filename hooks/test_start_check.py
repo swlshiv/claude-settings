@@ -12,7 +12,8 @@ hooks/guard.py, then runs the hook file, so no case reads the real machine load.
 checks that the same reading at startup prints one flag, so a hook that never ran cannot pass as silent.
 
 It also covers hooks/start_session_audit.py, the PostToolUse audit of a start_session call. It flags a start when the
-calling session's handoff is unread, or when a lane start names Opus or Fable with no owner grant. The cases here pin that
+calling session's handoff is unread, when a lane start names Opus or Fable with no owner grant, or when a cloud lane's brief
+gives no lane branch (CloudLaneBriefBranch). The cases here pin that
 a Haiku start gets no flag for its model in either hook, and that the audit does not stop such a start when the handoff
 is read.
 
@@ -38,9 +39,11 @@ sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 RUN_FOLDER = _test_temp.run_folder()
 sys.path.insert(0, HERE)
+import git_reads  # noqa: E402  the one home of the layout extras path
 import guard  # noqa: E402  the one home of the load reading, the cloud check and the model floor (hooks/guard.py)
 import precompact_handoff  # noqa: E402  the one home of the handoff and re-read flag paths
 import start_check  # noqa: E402  the one home of the remedy text the flag emits (hooks/start_check.py)
+import shared_names  # noqa: E402  the one home of the repo name and the lane switch line
 import override  # noqa: E402  the one reader of a model name in an owner turn (model_mentions, latest_owner_text)
 
 START_TOOL = "mcp__ccd_session__start_session"  # the tool a caller starts a session with
@@ -72,9 +75,9 @@ HOST_WRAP = (  # the text a host adds around a started session's first prompt: t
 )  # %s is the prompt the caller's start_session call holds
 MODEL_DECISION = "agent-model-cap"
 LOAD_DECISION = "machine-load-brake"
-LANE_TAG = "cs-build:lane"  # a lane is a session whose own get_session record carries this tag
+LANE_LINE = "Lane brief:"  # a lane is a session whose task opens with this line
 NO_WORK = ("no work", "do nothing", "not do any work")
-OWNER_WITHOUT_TAG = ("without the tag", "without " + LANE_TAG, "no " + LANE_TAG, "lacks the tag", "not tagged")
+OWNER_WITHOUT_LINE = ("without the line", "without that line", "no such line", "lacks the line")
 OWNER_GOES_ON = ("goes on", "carries on", "may go on", "continues")
 STOP_WORDS = ("stop it", "interrupt_session", "archive_session")  # the audit's remedy: the caller ends the new session
 Run = collections.namedtuple("Run", "code out err")
@@ -256,25 +259,28 @@ def flag_of(test, run, cause):
 
 def assert_flag_facts(test, context, named, decision, cause):
     """The facts the flag text carries. The model or the reading and the decision are named as they are. A lane is a
-    session whose own get_session record carries the tag cs-build:lane: it does no work and tells its parent. A session
-    without the tag goes on. A parent_session_id alone is no test of a lane (decision machine-load-brake), so every
-    sentence that states the no-work rule must name the tag. The clauses are pinned by key tokens, not wording."""
+    session whose first message gives a task that opens with the `Lane brief:` line: it does no work and tells its parent. A session
+    without the line goes on. A parent_session_id alone is no test of a lane (decision machine-load-brake), so every
+    sentence that states the no-work rule must name the line. No session tag decides (decision lease). The clauses are
+    pinned by key tokens, not wording."""
     lower = context.lower()
     test.assertIn(named, context, "%s: the flag does not name %r" % (cause, named))
     test.assertIn(decision, context, "%s: the flag does not name the decision %s" % (cause, decision))
-    test.assertIn(LANE_TAG, context, "%s: the flag does not name the lane tag %s" % (cause, LANE_TAG))
-    test.assertIn("get_session", context, "%s: the flag does not say to read the session with get_session" % cause)
+    test.assertIn(LANE_LINE, context, "%s: the flag does not name the brief line %s" % (cause, LANE_LINE))
+    test.assertIn("first message", lower, "%s: the flag does not say where the brief line stands" % cause)
+    test.assertIn("task opens with", lower, "%s: the flag reads a brief line quoted later in the message as a lane's" % cause)
+    test.assertNotIn("cs-build", context, "%s: the flag tells a lane by a session tag" % cause)
     test.assertTrue(any(token in lower for token in NO_WORK), "%s: the flag does not say a lane does no work" % cause)
     test.assertIn("parent", lower.replace("parent_session_id", ""),
                   "%s: the flag does not say a lane tells its parent" % cause)
-    test.assertTrue(any(token in lower for token in OWNER_WITHOUT_TAG),
-                    "%s: the flag does not say a session without the tag is the owner's" % cause)
+    test.assertTrue(any(token in lower for token in OWNER_WITHOUT_LINE),
+                    "%s: the flag does not say a session without the line is the owner's" % cause)
     test.assertTrue(any(token in lower for token in OWNER_GOES_ON),
-                    "%s: the flag does not say a session without the tag goes on" % cause)
+                    "%s: the flag does not say a session without the line goes on" % cause)
     for sentence in lower.replace(";", ".").split("."):
         if any(token in sentence for token in NO_WORK):
-            test.assertIn(LANE_TAG, sentence,
-                          "%s: the no-work rule hangs on a test other than %s: %r" % (cause, LANE_TAG, sentence.strip()))
+            test.assertIn(LANE_LINE.lower(), sentence,
+                          "%s: the no-work rule hangs on a test other than %s: %r" % (cause, LANE_LINE, sentence.strip()))
 
 
 def assert_silent(test, run, cause):
@@ -617,6 +623,15 @@ class StartupLoadBrake(unittest.TestCase):
                         "the remedy comes after the reading in the flag: %r" % context)
 
 
+    def test_the_brief_line_it_names_opens_every_lane_brief(self):
+        # The flag names the marker lane_brief_line writes, from its one home, so a change of the marker reaches the text.
+        import shared_names
+        self.assertTrue(shared_names.lane_brief_line("example-step", "example").startswith(LANE_LINE),
+                        "scope: a lane's brief line does not open with %s" % LANE_LINE)
+        self.assertIn("`%s`" % shared_names.LANE_BRIEF_MARKER, start_check.LANE_AND_OWNER,
+                      "the flag text does not name the marker shared_names holds")
+
+
 class BrakeOnlyAtStartup(unittest.TestCase):
     def test_resume_compact_clear_and_fork_print_nothing_on_a_full_machine(self):
         case = new_case()
@@ -787,6 +802,58 @@ class StartSessionAudit(unittest.TestCase):
         subject = audit_run(SONNET, "Run the model audit.", unread=False)
         self.assertEqual(audit_text(self, subject, "audit of a start on %s" % SONNET), "",
                          "audit of a start on %s printed a flag" % SONNET)
+
+
+def cloud_start_run(prompt, unread=False, **keys):
+    """The audit's run on a start_session call with `prompt`, for the cloud in claude-settings unless `keys` say otherwise."""
+    case = new_case()
+    if unread:
+        leave_handoff_unread(case)
+    body = json.loads(audit_payload_text(case, SONNET, owner_transcript(case, "Start it.")))
+    given = {"prompt": prompt, "target": "cloud", "repository": shared_names.SETTINGS_REPO, **keys}
+    body["tool_input"] = {key: value for key, value in given.items() if value is not ABSENT}
+    if keys.get("repository") is ABSENT:   # the caller's own folder names the repo then, in its layout extras: the driver lets no git start
+        extras = os.path.join(body["cwd"], *git_reads.LAYOUT_EXTRAS)
+        os.makedirs(os.path.dirname(extras), exist_ok=True)
+        with open(extras, "w", encoding="utf-8") as handle:
+            json.dump({"roadmap": {"github": shared_names.SETTINGS_REPO}}, handle)
+    return run_hook(case, json.dumps(body), hook=AUDIT)
+
+
+class CloudLaneBriefBranch(unittest.TestCase):
+    """The audit flags a cloud start in claude-settings whose brief makes the session a lane and gives no switch to a `lane/` branch:
+    guard rule merge-role-proof proves a cloud lane by that branch alone (decision start-session-not-pretooluse)."""
+
+    LANE = "Brief: cloud test. You are a lane for step `cloud-parity`. Open a draft and mark it ready."
+
+    def flagged(self, cause, prompt, **keys):
+        text = audit_text(self, cloud_start_run(prompt, **keys), cause)
+        self.assertIn("git switch -c lane/", text, "%s: no flag that gives the line to add: %r" % (cause, text))
+
+    def silent(self, cause, prompt, **keys):
+        # The same start with an unread handoff is flagged, so a dead audit cannot pass as silent.
+        control = audit_text(self, cloud_start_run(prompt, unread=True, **keys), "scope: " + cause)
+        self.assertIn("handoff", control, "scope: %s: the audit did not run: %r" % (cause, control))
+        self.assertEqual(audit_text(self, cloud_start_run(prompt, **keys), cause), "", "%s: flagged" % cause)
+
+    def test_a_cloud_lane_brief_with_no_lane_branch_is_flagged(self):
+        self.flagged("a cloud lane brief with no branch", self.LANE)
+        self.flagged("the Lane brief line with no branch", "Lane brief: cloud-parity. Topic: cloud.\nOpen a draft.")
+        self.flagged("a role line with no branch", "Do the test.\nRole: lane for step cloud-parity.")
+        self.flagged("another lane's branch is only named", self.LANE + " Another lane pushed lane/phone-install today.")
+        self.flagged("the repo is read from the caller's folder", self.LANE, repository=ABSENT)
+
+    def test_a_brief_with_a_lane_branch_switch_passes(self):
+        self.silent("the lane start's own switch line", self.LANE + "\n" + shared_names.lane_switch_line("cloud-parity"))
+        self.silent("a switch with a base", self.LANE + " Run `git switch -c lane/cloud-parity origin/main` first.")
+        self.silent("a checkout -b", self.LANE + " Run `git checkout -b lane/cloud-parity` first.")
+
+    def test_a_start_that_is_no_cloud_lane_of_this_repo_passes(self):
+        self.silent("a local lane", self.LANE, target="local")
+        self.silent("a start with no target", self.LANE, target=ABSENT)
+        self.silent("a cloud session that is no lane", "Read the docs and report. The lane that asked waits for you.")
+        self.silent("a cloud session told that it is no lane", "You are not a lane. Read the docs and report.")
+        self.silent("a cloud lane of another repo", self.LANE, repository="swlshiv/degen")
 
 
 class StartedSessionFirstPrompt(unittest.TestCase):
@@ -1143,15 +1210,16 @@ class HarnessControls(unittest.TestCase):
 
 
 ROLE_PROMPT = "you are coordinator"  # the prompt a started session's start call and its first prompt both carry
-ROLE_WORD_HATS = (("you are coordinator", "coordinator"), ("you're the batch runner", "batch-runner"),
-                  ("You are the coordinator.", "coordinator"), ("you're the batch runner now", "batch-runner"),
+ROLE_WORD_HATS = (("you are coordinator", "coordinator"), ("you're the consultant", "consultant"),
+                  ("You are the coordinator.", "coordinator"), ("you're the triage now", "triage"),
                   ("you are triage for degen", "triage"),
                   ("Read the handoff first.\nyou are the coordinator\nStart with the queue.", "coordinator"))
 ROLE_WORD_TALK = ("the coordinator is slow", "are you coordinator?", "if you are the coordinator", "you are a lane",
                   "you are coordinators", "Act as a consultant and tell me the risks", "You are a triage nurse",
                   "Be a coordinator? no, just fix the bug", "you are the coordinator of the study, right?",
                   "you're the consultant here, so what do you think", "your role is to review", "your role is triage",
-                  "you are coordinator material", "Read the handoff first.\nyou are coordinator material\nStart with the queue.")
+                  "you are coordinator material", "Read the handoff first.\nyou are coordinator material\nStart with the queue.",
+                  "you're the batch runner", "you're the batch runner now")  # a removed role (ruling own-eliminate-batch-runner)
 
 
 def role_prompt_run(prompt):

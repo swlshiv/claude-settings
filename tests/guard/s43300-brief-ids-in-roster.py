@@ -34,13 +34,12 @@ ROSTER_NEAR = "session_013NEJL2f1YCYsvLdpFqtWP4"  # runner 10's id with its last
 ROSTER_LANE = "session_01LaneOutsideRoster9"  # a lane's id, in the lane notes section after the roster
 ROSTER_BATCH = "session_01RosBatchRepoCc0003Xx"  # a batch runner per repo scope
 ROSTER_ARBITER = "session_01RosArbiterDd0004Ww"
-ROSTER_CONSULTANT = "session_01RosConsultantEe0005Vv"  # the consultant: a hat with a live lease
 ROSTER_WRONG_UPPER = "SESSION_" + ROSTER_WRONG[len("session_"):]  # the wrong id with its prefix in capitals
 ROSTER_RUNNER_UPPER = "SESSION_" + ROSTER_RUNNER[len("session_"):]  # the runner's roster id, typed in capitals
-FULL_IDS = [ROSTER_COORD, ROSTER_TRIAGE, ROSTER_RUNNER, ROSTER_CONSULTANT]  # the four hats a full roster holds
+FULL_IDS = [ROSTER_COORD, ROSTER_TRIAGE, ROSTER_RUNNER]  # the three hats a full roster holds
 
 ROSTER_REPO = os.path.join(ROOT, "roster-repo")  # the roster the coordinator keeps: three hats hold live leases
-ROSTER_FULL = os.path.join(ROOT, "roster-full")  # full size: four hats hold live leases
+ROSTER_FULL = os.path.join(ROOT, "roster-full")  # full size: all three hats hold live leases, beside more hand rows
 ROSTER_EMPTY = os.path.join(ROOT, "roster-empty")  # the section is there, with only the template's placeholders, no lease
 ROSTER_NOSECTION = os.path.join(ROOT, "roster-nosection")  # CLAUDE.md with no Standing sessions section, no lease
 ROSTER_UNREADABLE = os.path.join(ROOT, "roster-unreadable")  # a roadmap ref and a lease ref that git cannot read
@@ -59,8 +58,7 @@ ROSTER_ROW_PLACEHOLDER = ('- Coordinator (starts every other session, holds lane
                           '"<session title>", <session id>, since <date and time>.')
 # The hats whose live leases a fixture holds: (hat, holder id, roster title). The hand rows above stay beside them, stale.
 THREE_HATS = (("coordinator", ROSTER_COORD, "coordinator"), ("triage", ROSTER_TRIAGE, "triage"),
-              ("batch-runner", ROSTER_RUNNER, "batch runner 10"))
-FOUR_HATS = THREE_HATS + (("consultant", ROSTER_CONSULTANT, "consultant"),)
+              ("consultant", ROSTER_RUNNER, "consultant"))  # the consultant holds the incident's runner id
 
 
 def roster_claude_md(rows, heading="## Standing sessions", before_rows=""):
@@ -128,7 +126,7 @@ def build_rosters():
     roster_leases(ROSTER_REPO, THREE_HATS)
     roster_repo(ROSTER_FULL, roster_claude_md([ROSTER_ROW_COORD, ROSTER_ROW_TRIAGE, ROSTER_ROW_RUNNER,
                                                ROSTER_ROW_BATCH, ROSTER_ROW_ARBITER]))
-    roster_leases(ROSTER_FULL, FOUR_HATS)
+    roster_leases(ROSTER_FULL, THREE_HATS)
     roster_repo(ROSTER_EMPTY, roster_claude_md([ROSTER_ROW_PLACEHOLDER]))
     roster_repo(ROSTER_NOSECTION, ROSTER_NOSECTION_TEXT)
     roster_repo(ROSTER_UNREADABLE, roster_claude_md([ROSTER_ROW_COORD, ROSTER_ROW_TRIAGE, ROSTER_ROW_RUNNER]))
@@ -146,7 +144,7 @@ def build_rosters():
     # Each fixture must hold what its cases claim. A roster that failed to build would make a roster case prove nothing.
     for where, (needle, present) in (
             (ROSTER_REPO, (ROSTER_RUNNER, True)),
-            (ROSTER_FULL, (ROSTER_CONSULTANT, True)),
+            (ROSTER_FULL, (ROSTER_RUNNER, True)),
             (ROSTER_FULL, (ROSTER_ARBITER, False)),
             (ROSTER_EMPTY, (ROSTER_COORD, False)),
             (ROSTER_DATED, (ROSTER_RUNNER, True)),
@@ -221,8 +219,8 @@ roster_send("brief-ids-in-roster: an apostrophe in Don't does not hide a wrong i
 # An id that appears only in another section of CLAUDE.md is refused like any other: the lane notes section is no roster.
 roster_send("brief-ids-in-roster: an id that sits in a lane notes section of CLAUDE.md is refused", "deny",
             GRANT_TASK + "Lane " + ROSTER_LANE + " holds the step.", bad=ROSTER_LANE)
-# Full size: the four hats' ids are bare ids, and a wrong id beside them is refused too.
-roster_send("brief-ids-in-roster: a full roster, with a wrong id beside its four hat ids, is refused", "deny",
+# Full size: the three hats' ids are bare ids, and a wrong id beside them is refused too.
+roster_send("brief-ids-in-roster: a full roster, with a wrong id beside its three hat ids, is refused", "deny",
             GRANT_TASK + " ".join(FULL_IDS) + " and " + ROSTER_WRONG + ".", cwd=ROSTER_FULL, bad=ROSTER_WRONG)
 # A lane start: the exact text of the incident's start prompt, with the wrong id bare, is refused.
 roster_start("brief-ids-in-roster: a lane start with the incident's start text and a bare wrong id is refused", "deny",
@@ -242,7 +240,7 @@ roster_send("brief-ids-in-roster: a roster id before a bracket, a semicolon or a
 roster_send("brief-ids-in-roster: a Lane brief to a lane on its own topic that names a roster id is refused", "deny",
             "Lane brief: icon-a. Topic: icons.\nRunner 10 is " + ROSTER_RUNNER + ".", bad=ROSTER_RUNNER,
             target=ROLE_OTHER, transcript=role_path("step-topic-lane"), env=ROLE_ENV)
-roster_send("brief-ids-in-roster: the full roster's four hat ids are all refused", "deny",
+roster_send("brief-ids-in-roster: the full roster's three hat ids are all refused", "deny",
             GRANT_TASK + " ".join(FULL_IDS) + ".", cwd=ROSTER_FULL, bad=tuple(FULL_IDS))
 roster_start("brief-ids-in-roster: a lane start naming runner 10 by its roster id is refused", "deny",
              ROSTER_GRANT + "\n" + ROSTER_TASK + "Runner 10 is " + ROSTER_RUNNER + ".", bad=ROSTER_RUNNER)

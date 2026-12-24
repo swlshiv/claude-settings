@@ -32,9 +32,9 @@ CLOUD_ALLOW_RULES = tuple(f"Bash({shim} * --confirm{tail})" for shim in CLOUD_AL
 LANE_ROLE = "lane"
 LANE_STEP_RULE = "Bash(~/.claude/bin/merge --role lane --step *)"
 # Ruling 992a (owner, 22:16 CST Dec 5, 2026): a cloud session takes its hat with `lease take <hat>` and gives it back with `lease give back <hat>`,
-# one exact rule each for the four hats. No star, no `lift`. The batch-runner and standing role rules go: the lease is the proof now.
+# one exact rule each for the three hats. No star, no `lift`. No standing role rule: the lease is the proof.
 LEASE_SHIM = "~/.claude/bin/lease"
-LEASE_HATS = ("batch-runner", "triage", "coordinator", "consultant")  # the hats a cloud session holds with its lease (decision lease, session-tiers)
+LEASE_HATS = ("triage", "coordinator", "consultant")  # the hats a cloud session holds with its lease (decision lease, session-tiers)
 LEASE_RULES = tuple(f"Bash({LEASE_SHIM} {verb} {hat})" for hat in LEASE_HATS for verb in ("take", "give back"))
 CLOUD_ROLE_RULES = (LANE_STEP_RULE,) + LEASE_RULES
 # One left-to-right pass over a shell script: a quoted string, an escaped character, or a comment, whichever starts first. A `#` opens a
@@ -147,10 +147,10 @@ class CloudAllow(unittest.TestCase):
 
     # decision session-tiers: a coordinator merges on its standing hat lease, so the rules file names no coordinator role. Ruling
     # own-lanes-merge-claude-settings-prs adds the lane's one step rule, so the file holds four rules.
-    # ruling 992a: the batch-runner and standing role rules go, and the eight lease rules come in: the rules file holds 11 rules
-    def test_the_rules_file_holds_the_eleven_rules_and_no_batch_runner_or_standing_role_rule(self):
+    # ruling 992a: the standing role rule goes and the lease rules come in; ruling own-eliminate-batch-runner: three hats, so nine rules
+    def test_the_rules_file_holds_the_nine_rules_and_no_batch_runner_or_standing_role_rule(self):
         allow = self.allow()
-        self.assertEqual(len(allow), 11, allow)
+        self.assertEqual(len(allow), 9, allow)
         self.assertNotIn("Bash(~/.claude/bin/merge --role coordinator)", allow)
         self.assertNotIn("Bash(~/.claude/bin/merge --role batch-runner)", allow)
         self.assertNotIn("Bash(~/.claude/bin/merge --role standing)", allow)
@@ -162,7 +162,7 @@ class CloudAllow(unittest.TestCase):
             for verb in ("take", "give back"):
                 with self.subTest(hat=hat, verb=verb):
                     self.assertIn(f"Bash(~/.claude/bin/lease {verb} {hat})", allow)
-        self.assertEqual(sorted(rule for rule in allow if LEASE_SHIM in rule), sorted(LEASE_RULES), "want the eight lease rules, no more")
+        self.assertEqual(sorted(rule for rule in allow if LEASE_SHIM in rule), sorted(LEASE_RULES), "want the six lease rules, no more")
 
     def test_the_rules_file_holds_no_lease_lift_rule(self):
         self.assertEqual([rule for rule in self.allow() if "lift" in rule], [], "a lift rule would let a cloud session take a hat from another")

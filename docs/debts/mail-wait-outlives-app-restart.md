@@ -1,0 +1,7 @@
+# A mail waiter outlives an app restart on Windows
+
+- **What.** On Windows, a background `mail wait` kept running after the Claude desktop app was quit and reopened. It still held its lock, so the same session's new `mail wait` refused with exit 2, "another waiter holds the lock", and no session could hear the old one. Incident: 2026-12-14, about 12:43 CST, session 2c7d8be8; the session stopped its own orphan by pid and started a new waiter. Cause, measured on the second sighting (13:28 CST, same day, same session): the waiter (`python.exe`) is the child of a `python3.exe` launcher. The launcher's own parent, the shell, was dead, but the launcher lives as long as its child. So the parent check never reads dead.
+- Seen: 2026-12-14 x2
+- **Where.** `hooks/mail.py`: `wait` (the still-wanted test reads `pid_alive(ppid)`) and `_lock_is_stale` (a lock held by a live pid is never stale, whatever its session's state).
+- **Decision.** `session-messages` (messages to and from sessions), section "The doorbell: mail wait": it says a waiter exits when its parent pid is dead.
+- **Retire.** Make a new waiter of the same session replace a lock whose holder that session can no longer hear, or make the waiter watch a process that dies with the app. A case in `hooks/test_mail_wait.py` holds a lock with a live pid and the same session id, with its listener gone, and asserts the new waiter starts. It fails on today's code, since a live pid always holds the lock.

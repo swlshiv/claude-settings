@@ -410,8 +410,8 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
         now = time.monotonic()
         if now - last_said >= CPU_SAY_EVERY_S:
             last_said = now
-            tell("still waiting: the CPU is over the load brake's limit (%s%s), %.0f s so far"
-                 % (_cpu_text(per_cpu, platform), mode_note(judged["mode"]), now - start))
+            tell("still waiting: the CPU is over the load brake's limit (%s%s), %s has waited %.0f s so far"
+                 % (_cpu_text(per_cpu, platform), mode_note(judged["mode"]), caller, now - start))
 
 
 def override_offer():
@@ -682,14 +682,63 @@ def load_hit(tool: str, tool_input) -> tuple:
 # so the session that frees the disk is never braked by the full disk. A lane session (a session whose own record
 # carries the lane tag, lane_session_hit) is braked the same way on its own calls, since it is a lane too.
 RUNNING_AGENT_TOOLS = ("Bash", "PowerShell") + WRITE_TOOLS
-LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now: end your turn and report the reading to "
-                         "your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
+LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now. If you changed files, first keep your work: one Bash call of only "
+                           "`git add <paths> && git commit -m '<message>'` passes (in another folder, `git -C <dir>` on each). Then end your turn and report the reading "
+                           "and the commit to your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
+
+
+def _runs_a_substitution(text: str) -> bool:
+    """True when `text` holds a backtick or `$(` that bash runs, a `$'` string, or a quote left open. The first two run inside
+    double quotes, and neither runs inside single quotes or after a backslash. A `$'` string can hold an escaped quote, which this
+    reader and shlex would take for its end, so it is never read."""
+    quote, at = "", 0
+    while at < len(text):
+        char = text[at]
+        if quote == "'":
+            quote = "" if char == "'" else quote
+        elif char == "\\":
+            at += 1
+        elif char == "`" or text.startswith("$(", at) or (not quote and text.startswith("$'", at)):
+            return True
+        elif char == quote:
+            quote = ""
+        elif not quote and char in "'\"":
+            quote = char
+        at += 1
+    return bool(quote)
+
+
+def last_commit_call(tool: str, tool_input) -> bool:
+    """True for a Bash call made only of `git add` and `git commit`, each with no option before the verb but `-C <dir>`. A pipe, a
+    redirect, a lone `&`, a substitution, a variable before git or a call that cannot be read is not one. It fails closed."""
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if tool != "Bash" or not isinstance(command, str) or _runs_a_substitution(command):
+        return False
+    ends = []
+    segments = [s for s in split_segments(command, ends) if s.strip()]
+    if not segments or "|" in ends:
+        return False
+    for segment in segments:
+        lexer = shlex.shlex(segment, posix=True, punctuation_chars=True)
+        lexer.whitespace_split, lexer.commenters = True, ""
+        try:
+            words = list(lexer)
+        except ValueError:
+            return False
+        if any(word and not word.strip("();<>|&") for word in words):   # an operator split_segments does not cut on
+            return False
+        at = 1
+        while words[at:at + 1] == ["-C"]:
+            at += 2
+        if words[:1] != ["git"] or words[at:at + 1] not in (["add"], ["commit"]):
+            return False
+    return True
 
 
 def running_agent_hit(payload, tool: str) -> tuple:
     """(rule reason, matched) when an agent's disk-filling call meets a full machine, else ("", ""). One read
     per such call; none for the orchestrator or a lane session (lane_session_hit judges that), and none for a
-    start call, which load_hit reads."""
+    start call, which load_hit reads. The agent's last commit passes (last_commit_call)."""
     agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
     if is_cloud() or tool not in RUNNING_AGENT_TOOLS or not isinstance(agent_id, str) or not AGENT_ID.match(agent_id):
         return "", ""
@@ -698,7 +747,11 @@ def running_agent_hit(payload, tool: str) -> tuple:
     except Exception:
         return "", ""
     full = load_full(reading) + cpu_full(reading)
-    return (LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)) if full else ("", "")
+    if not full:
+        return "", ""
+    if last_commit_call(tool, payload.get("tool_input")):
+        return "", ""
+    return LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)
 
 
 LOAD_SESSION_FULL_REASON = ("the machine is full (%s). You are a lane: end your turn now and send this "
@@ -764,9 +817,9 @@ def load_full(reading, disk_only=False) -> list:
 # foreground long list, read by cpu_heavy_hit: a test run, a build, an installer) is refused while the CPU is at or over the Busy
 # limit, whoever runs it and in the foreground or the background: the orchestrator, a lane or an agent. Recovery commands are
 # never refused (cpu_heavy_hit), so the load can always be brought down. `compile-queue run` waits for the CPU itself, with no time limit unless the caller passes `--wait` or sets `COMPILE_QUEUE_WAIT_S`, and then runs the
-# command, so it is the remedy. A foreground call ends at the tool's own limit, so the reason says to start the queued run in the background. The load is read only for a heavy command: any other call reads nothing.
+# command, so it is the remedy (a lint or an idle sim hold runs at once: `needs_no_slot`). A foreground call ends at the tool's own limit, so the reason says to start the queued run in the background. The load is read only for a heavy command: any other call reads nothing.
 LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push and let GitHub CI run it%s, or wait for the load to drop, then retry. Or run it through "
-                         "`compile-queue run -- <command>`, which waits for the CPU to fall for as long as it needs and then runs it; a foreground call ends at the tool's own limit, so a run that may wait long belongs in the background (run_in_background). "
+                         "`compile-queue run -- <command>`, which waits for the CPU to fall for as long as it needs and then runs it (a lint, or a sim hold with no build or test after `--`, runs at once); a foreground call ends at the tool's own limit, so a run that may wait long belongs in the background (run_in_background). "
                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 

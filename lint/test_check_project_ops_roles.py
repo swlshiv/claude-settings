@@ -541,9 +541,9 @@ class CiWiring(unittest.TestCase):
     def step(self, name):
         with open(CHECKS, encoding="utf-8") as handle:
             jobs = all_jobs(handle.read())
-        self.assertIn("checks", jobs, "checks.yml has no checks job")
-        found = [s for s in jobs["checks"]["steps"] if s.get("name") == name]
-        self.assertEqual(len(found), 1, "checks job needs exactly one step named %r" % name)
+        self.assertIn("checks-9", jobs, "checks.yml has no checks-9 job")
+        found = [s for s in jobs["checks-9"]["steps"] if s.get("name") == name]
+        self.assertEqual(len(found), 1, "checks-9 job needs exactly one step named %r" % name)
         return found[0]
 
     def test_checks_job_runs_the_check(self):
@@ -799,7 +799,7 @@ BULLET_DUTIES = {
     "coordinator": (
         ("says its role pick before it starts", r"(?i)\bpick\w*\b[^.]*\bbefore\b|\bbefore\b[^.]*\bpick\b"),
         ("merges a draft only its own", r"(?i)\bdraft\b[^.;]*\bits own\b"),
-        ("runs no batch merge", r"(?i)\bno batch merge\b"),
+        ("batches only pull requests it opened", r"(?i)\bbatches only PRs it opened\b"),
         ("runs no merge --role call", r"merge --role"),
         ("an owner grant lands in CLAUDE.md or the merge config", r"(?i)\bmerge tool's config\b"),
         ("starts an arbiter only on the owner's grant", r"(?i)\barbiter\b[^.;]*\bonly on the owner's grant\b"),
@@ -814,27 +814,6 @@ BULLET_DUTIES = {
     "triage": (
         ("reads the outbox at each wake", r"roadmap/outbox/|Messages between sessions"),
         ("the filing rules", r"\bFiling\b"),
-    ),
-    "batch runner": (
-        ("holds no grant of its own", r"(?i)\bno grant of its own\b"),
-        ("the combine train", r"(?i)\bcombine train\b"),
-        ("builds the combined branch", r"combine_train(?:\.py)?`? --build"),
-        ("runs the revert PR", r"(?i)\brevert PR\b"),
-        ("confirms again once a queued PR is merged", r"\bMERGED\b[^.;]*--confirm[^.;]*\bagain\b"),
-        ("a lane-lint PASS does not count at a merge queue", r"(?i)\blane-lint PASS\b[^.;)]*\bnot count\b"),
-        ("refuses a red lane", r"(?i)\bred lane\b"),
-        ("archives a lane whose PR a replacement closed", r"(?i)\barchiv\w+[^.;]*\breplac"),
-        ("reads a listed idle lane first", r"get_session"),
-        ("skips unpushed work", r"(?i)\bunpushed work\b"),
-        ("skips records on another head", r"(?i)\brecords on another head\b"),
-        ("skips a lane waiting on the owner", r"(?i)\bwaiting on the owner\b"),
-        ("archiving stays its own act", r"(?i)\barchiv\w+[^.;]*\bown act\b|\bkeeps\b[^.;]*\barchiv"),
-        ("merges no PR whose own run is red", r"(?i)\bown run is red\b"),
-        ("reruns a red main first", r"(?i)\brerun\b"),
-        ("merges nothing while main is unknown", r"\bUNKNOWN\b"),
-        ("the grant covers the merge act only", r"(?i)\bmerge act only\b"),
-        ("net value still applies", r"(?i)\bnet[- ]value\b"),
-        ("writes a role handoff note", r"(?i)\brole handoff note\b"),
     ),
 }
 
@@ -912,14 +891,6 @@ class LaneBrief(unittest.TestCase):
         # Pins that a lane asking a look question sends its designs entries with it, so Triage can check them.
         path = brief_path("lane")
         assert_each(self, one_line(repo_live(self, path)), LANE_LOOK_PHRASES, path)
-
-
-class BatchRunnerShape(unittest.TestCase):
-    """Green control: the Batch runner bullet already has the delegation shape the Triage and Coordinator pins name."""
-
-    def test_batch_runner_bullet_keeps_only_its_work_and_hands_the_rest_to_agents(self):
-        assert_each(self, role_bullet_live(self, "batch runner"), (r"keeps only", r"hands the rest"),
-                    "the Batch runner bullet")
 
 
 def tearDownModule():

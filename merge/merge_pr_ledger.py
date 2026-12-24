@@ -32,14 +32,8 @@ def pr_waits_item(notes):
 
 def pr_next_round(rec, earlier=()):
     """-> the round an open record owes next (review_next_round: also after a failed fix verifier), or None when no round is left, which pr_next_act reads as a new pull request.
-    `earlier` is the pull request's earlier parsed records: a record with only a Fix check line stands on their rounds.
-    A record with a Grant line parses only with its granted round recorded, so review_next_round finds no round past it; its open act stays that granted round
-    (the row's last plus one), until a failed fix verifier says no round is left."""
-    last = _m.review_policy()[1]
-    nxt = _m.review_next_round(rec, earlier, last)
-    if nxt is None and rec.get("grant") and not (rec.get("fix") and rec["fix"][3] != "PASS"):
-        return last + 1
-    return nxt
+    `earlier` is the pull request's earlier parsed records: a record with only a Fix check line stands on their rounds."""
+    return _m.review_next_round(rec, earlier, _m.review_policy()[1])
 
 def pr_event_label(row):
     """-> the label whose events date the act of `row`, or None when its act reads no label events: only a pull request that reaches the hold rule, with a
@@ -57,7 +51,7 @@ def pr_next_act(row, now):
     (of an open record; None when no round is left, which reads act `new pull request`), fix (the record's Fix check tuple, or None), lint (a lane-lint PASS names the live head), labels, waits (`debt:..`/`page:..` or
     None), label_at (epoch of the last `labeled` event of pr_event_label, or None), based_on (the open pull request this one stacks on: its head branch is
     this one's base ref, or None), draft, touched (epoch of the last update), carried_by (optional: the open integration PR whose freeze block carries this lane).
-    The first match wins, in decision pr-ledger's order: a done record (act batch, owner batch runner; `in #N` when an open integration PR #N carries the lane, so no
+    The first match wins, in decision pr-ledger's order: a done record (act batch, owner lane; `in #N` when an open integration PR #N carries the lane, so no
     front PR route merges it alone; with no lane-lint PASS at the live head, act lane
     lint, owner lane: the join refuses it until the lane runs `merge --lane-lint`; on a draft, act `merge --ready`, owner lane, with or without a lint
     PASS or an unreadable lint, the coordinator's reading of the owner's 13:06 CST Nov 20 ruling (after its last review a PR goes ready by `merge --ready` and merges on the first
@@ -70,7 +64,7 @@ def pr_next_act(row, now):
         if state == "done" and row["draft"] and row["lint"]:  # a reviewed draft: the lane's one act is `merge --ready`. Only a lint FAIL clears row["lint"] for a draft (the lane lint act below); an unknown lint leaves it set, so the draft reads `merge --ready`
             act, owner = "merge --ready", "lane"
         elif state == "done":
-            act, owner = ("lane lint", "lane") if not row["lint"] else (f"in #{row['carried_by']}", "batch runner") if row.get("carried_by") else ("batch", "batch runner")
+            act, owner = ("lane lint", "lane") if not row["lint"] else (f"in #{row['carried_by']}", "lane") if row.get("carried_by") else ("batch", "lane")
         elif state == "open":
             act, owner = (f"lane round {row['next_round']}" if row["next_round"] else "new pull request"), "lane"
         else:
@@ -79,7 +73,7 @@ def pr_next_act(row, now):
         label = pr_event_label(row)
         since = row["label_at"] or row["touched"]
         if label == PR_BATCH_LABEL:
-            act, owner = "batch run", "batch runner"
+            act, owner = "batch run", "lane"
         elif label:
             act, owner = f"waits on {row['waits']}", ("owner" if row["waits"].startswith("page:") else "coordinator")
         elif row["based_on"]:
@@ -172,7 +166,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                     why = f"{why}; lint skipped: {_m.ROLLUP_JOB} is green on {sha[:9]}, so CI already proved this head"
                 elif lint != "pass":  # a done record is not ready without the lane's lint at this head (decision lanes-run-no-full-ci-job)
                     row["lint"], lint_words[n] = False, lint
-                    state, why = _m.LINT_NOT_READY[lint][0], f"{_m.LINT_NOT_READY[lint][1]}. Run `merge --lane-lint {n}`"
+                    state, why = _m.LINT_NOT_READY[lint][0], f"{_m.LINT_NOT_READY[lint][1]}. {_m.PROOF_WAYS.format(n=n)}"
             ci = "draft, no run" if d.get("draft") else "not read" if getattr(h, "hint_days", None) else h.head_state(n, sha=sha)  # the queue hint prints no line, so it reads no CI
             if facts is not None and bodies:
                 facts[n] = (log_state, rows[n][-1][1])

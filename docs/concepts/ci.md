@@ -5,12 +5,14 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 ## Members
 
 - record: ci-job-caps
+- record: child-ci-split
 - record: ci-job-names
 - record: ci-speed-no-time-targets
 - record: ci-step2-bar
 - record: ci-cut-in-steps
 - record: ci-unknown-is-red
 - record: ci-pins-newest-interpreter
+- record: cloud-lint-goes-to-ci
 - record: hang-stop
 - record: lanes-run-no-full-ci-job
 - record: push-skip-on-proven-tree

@@ -1,0 +1,1 @@
+- repeat-if-key-first-wins: `job_key` in `lint/all_jobs_passed_rules.py` reads only the first `if:` of a job and ignores a repeat. The lint can pass a job whose second `if:` is the one that decides. Unmeasured: whether GitHub refuses a repeated key, and which key it reads. Seen: 2026-12-23 x1

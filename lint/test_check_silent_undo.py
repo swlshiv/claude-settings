@@ -1768,9 +1768,9 @@ def git_calls(fn):
     """Run fn with the git helper wrapped. -> (fn's result, [argv tuple of each git call])."""
     calls, real = [], C.git
 
-    def counting(cwd, *a, ok=(0,)):
+    def counting(cwd, *a, **kwargs):
         calls.append(a)
-        return real(cwd, *a, ok=ok)
+        return real(cwd, *a, **kwargs)
     with unittest.mock.patch.object(C, "git", counting):
         return fn(), calls
 

@@ -23,7 +23,7 @@ import unittest.mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import merge  # noqa: E402  merge/merge.py: the tool under test, the same module object test_merge.py patches
-import combine_train  # noqa: E402  the build's member set, batch_rows (one home: merge/combine_train.py); the batch hint's set is checked against it
+import combine_train  # noqa: E402  the build's verdict and measures (one home: merge/combine_train.py)
 import test_merge as tm  # noqa: E402  the fixtures (merge/test_merge.py): bases and helpers, one home
 from batch_history import expected_reason, folding_history, load_at, served_history  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
 from test_merge import (  # noqa: E402
@@ -81,6 +81,24 @@ class QueueClash(tm.RecordsEnv):
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "entry " + name)
         sh(o, "git", "push", "-q", "origin", name)
         return sh(o, "git", "rev-parse", "HEAD")
+
+    def test_a_cloud_enqueue_never_skips_the_clash_read(self):
+        # A cloud session enqueues by REST, so it owes the same clash read as a computer: a head that conflicts with an entry ahead never enqueues.
+        self.on("feat", {"clash.txt": "the head's side\n"})
+        entry = self.queue_entry("queued-cloud", {"clash.txt": "the entry's side\n"})
+        self.host.queue_ahead = [(9, entry)]
+        head = self.head()
+        self.assert_conflict(head, entry, "clash.txt")
+        self.cfg = tempfile.mkdtemp(dir=self.t)
+        self.role_file = os.path.join(self.cfg, "state", "merge-role.json")
+        self.host.repo = merge.LANE_MERGE_REPO
+        with tm.CloudSession.cloud(self):  # the one home of a cloud session's environment and of a lane's role record
+            tm.CloudSession.put_role(self, "lane", step="feat")
+            rc, out = self.run_merge("7", "--confirm", "--head", head)
+        self.assertNotEqual(rc, 0, "a cloud confirm of a head that conflicts with an entry ahead was not refused:\n" + out)
+        self.assertEqual(self.host.cloud_enqueued, [], "the conflicting head was enqueued by the cloud route:\n" + out)
+        self.assertIn("#9", out, "the refusal does not name the entry ahead:\n" + out)
+        self.assertIn("clash.txt", out, "the refusal does not name the conflicting file:\n" + out)
 
     def assert_conflict(self, head, entry, path):
         """The scope the refusal rests on: git's merge-tree finds the head and the entry in conflict, on `path` alone."""
@@ -366,6 +384,214 @@ class QueueClash(tm.RecordsEnv):
         self.assertNotIn("#9", out, "the refusal names the entry ahead, though main's section check refuses the head before the queue read:\n" + out)
 
 
+class CloudQueueHost(unittest.TestCase):
+    """The real merge.Host in a cloud session, over a fake REST that answers every route itself: the enqueue (PUT and DELETE on
+    pulls/<n>/ccr/auto_merge) and queue_entries (the gh-readonly-queue branches, then each entry's head). No case reaches GitHub."""
+    PROVEN, MOVED = "a" * 40, "b" * 40
+    ROUTE = "repos/%s/pulls/7/ccr/auto_merge" % tm.FAKE_REPO
+
+    def setUp(self):
+        self.sent, self.head, self.armed, self.queued = [], self.PROVEN, False, {}  # queued: number -> head of each queue branch
+        self.put, self.delete = (0, '{"enabled":true,"merge_method":"merge"}'), (0, "{}")
+        self.arms, self.joins, self.moves, self.fail_reads = True, False, False, ()  # what the PUT does; fail_reads: route parts whose GET fails
+        self.merges = False  # True: the queue has merged the pull request by the read-back
+        self.fail_after_put, self.build_window = False, tm.QUEUE_RULE["parameters"]["max_entries_to_build"]
+        self.disarms = True  # False: the DELETE answers success and auto-merge stays armed
+        self.merged, self.late_branch = False, 0  # merged: the pull request reads merged after the PUT; late_branch: the branch reads that miss the new entry first
+
+    def gh(self, args, cwd=None, **kw):
+        self.sent.append(list(args))
+        route = next((a for a in args if a.startswith("repos/")), "")
+        if "graphql" in args:
+            return 1, "HTTP 403: a cloud session has no GraphQL"
+        if "PUT" in args:
+            if self.moves:
+                self.head = self.MOVED
+            self.armed = self.arms
+            if self.joins:
+                self.queued[7] = self.head
+            self.merged = self.merges
+            if self.fail_after_put:
+                self.fail_reads = ("pulls/", "matching-refs")
+            if isinstance(self.put, Exception):
+                raise self.put
+            return self.put
+        if "DELETE" in args:
+            if not self.delete[0] and self.disarms:
+                self.armed = False  # a queue branch stays: that the DELETE removes a queue entry is unmeasured
+            return self.delete
+        if any(part in route for part in self.fail_reads):
+            return 1, "HTTP 502: read-marker"
+        if "matching-refs/heads/gh-readonly-queue/main" in route:
+            seen = self.queued
+            if self.late_branch and 7 in self.queued:
+                self.late_branch -= 1
+                seen = [n for n in self.queued if n != 7]
+            return 0, json.dumps([{"ref": "refs/heads/gh-readonly-queue/main/pr-%d-%s" % (n, "c" * 40), "object": {"sha": "d" * 40}} for n in seen])
+        if "rules/branches/main" in route:
+            rule = {"type": "merge_queue", "parameters": dict(tm.QUEUE_RULE["parameters"], max_entries_to_build=self.build_window)}
+            return 0, json.dumps([rule])
+        number = int(re.search(r"/pulls/(\d+)$", route).group(1))
+        row = tm.REST.pull(number, self.head if number == 7 else self.queued[number], "feat", "main")
+        row["auto_merge"] = {"merge_method": "merge"} if self.armed and number == 7 else None
+        row["merged"] = self.merged and number == 7
+        return 0, json.dumps(row)
+
+    @contextlib.contextmanager
+    def cloud_host(self):
+        host = merge.Host(repo=tm.FAKE_REPO, cwd=os.getcwd(), pause=lambda s: None)
+        host.gh, host.base = self.gh, "main"
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}), unittest.mock.patch.object(merge, "APP_READS", False):
+            yield host
+
+    def enqueue(self):
+        """The cloud enqueue of #7 at PROVEN, through enqueue_step over the real Host. -> (ok, text): ok is True only when the run printed
+        QUEUED_LINE, and text is all it printed, with the reason of a refusal or a stop."""
+        out = io.StringIO()
+
+        def fail(why):
+            raise merge.Stop(why)
+
+        with self.cloud_host() as host, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                unittest.mock.patch.object(merge, "cancel_replaced_runs", lambda h: None), \
+                unittest.mock.patch.object(merge, "say_title_line", lambda *a: None):
+            try:
+                merge.enqueue_step(host, 7, self.PROVEN, {"base_repo": tm.FAKE_REPO}, {}, fail)
+            except merge.Stop as e:
+                print(e)
+        return merge.QUEUED_LINE in out.getvalue(), out.getvalue()
+
+    def writes(self):
+        return [(args[args.index("-X") + 1], args[1]) for args in self.sent if "-X" in args and "GET" not in args]
+
+    def test_an_armed_read_back_at_the_proven_head_is_a_success(self):
+        ok, why = self.enqueue()
+        self.assertEqual(self.writes(), [("PUT", self.ROUTE)], "the queue was not joined by one PUT on the route: %r" % self.sent)
+        self.assertIs(ok, True, why)
+
+    def test_a_queue_branch_for_the_pull_request_is_a_success(self):
+        # A green pull request joins the queue at once, and its auto-merge field then reads empty.
+        self.arms, self.joins = False, True
+        ok, why = self.enqueue()
+        self.assertIs(ok, True, "a pull request with its queue branch is not read as queued: %r" % why)
+
+    def test_a_head_that_moved_before_the_call_sends_nothing(self):
+        self.head = self.MOVED
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, "a head that is not the proven one is reported queued")
+        self.assertEqual(self.writes(), [], "a write was sent for a head that is not the proven one: %r" % self.sent)
+        self.assertIn(self.MOVED[:9], why, "the stop does not name the head the pull request moved to: %r" % why)
+
+    def test_a_head_that_moves_during_the_call_is_disarmed_and_stops(self):
+        self.moves = True
+        ok, why = self.enqueue()
+        self.assertEqual(self.writes(), [("PUT", self.ROUTE), ("DELETE", self.ROUTE)], "the unproven head was not disarmed: %r" % self.sent)
+        self.assertIs(ok, False, "an unproven head is reported queued")
+        self.assertIn(self.MOVED[:9], why, "the stop does not name the head the pull request moved to: %r" % why)
+
+    def test_a_disarm_that_fails_is_unknown(self):
+        # A disarm is proven only by the DELETE's success and a read-back with nothing armed and no queue branch.
+        for state, script in (("the DELETE fails", {"delete": (1, "HTTP 500: delete-marker")}),
+                              ("auto-merge stays armed after the DELETE", {"disarms": False}),
+                              ("the queue branch stays after the DELETE", {"joins": True})):
+            with self.subTest(state):
+                self.setUp()
+                vars(self).update(script, moves=True)
+                ok, why = self.enqueue()
+                self.assertEqual(self.writes(), [("PUT", self.ROUTE), ("DELETE", self.ROUTE)], "the unproven head was not disarmed: %r" % self.sent)
+                self.assertIs(ok, False, "an unproven head is reported queued")
+                self.assertIn("UNKNOWN", why, "a disarm that is not proven is not reported as unknown: %r" % why)
+
+    def test_a_read_back_with_nothing_armed_is_no_success(self):
+        self.arms = False
+        for answer, marker in (((0, '{"note": "put-marker"}'), "put-marker"), ((1, "HTTP 403: refusal-marker"), "refusal-marker")):
+            with self.subTest(put=answer):
+                self.put = answer
+                ok, why = self.enqueue()
+                self.assertIs(ok, False, "nothing is armed and no queue branch exists, but it reads as queued")
+                self.assertIn(marker, why, "GitHub's answer did not reach the caller: %r" % why)
+
+    def test_a_lost_call_with_nothing_armed_is_unknown(self):
+        self.arms, self.put = False, merge.Stop("network-marker")
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, "a lost call with nothing armed reads as queued")
+        self.assertIn("UNKNOWN", why, "a network error reads as a refusal, not as unknown: %r" % why)
+
+    def test_an_accepted_call_with_nothing_to_see_is_unknown_and_a_refused_one_is_refused(self):
+        # An entry past the build window has no branch and its auto-merge field reads empty, so an accepted call with nothing to see may have queued it.
+        # A refusal makes the caller revert its claim, so only a call that GitHub refused may read as one.
+        self.arms = False
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, why)
+        self.assertIn("UNKNOWN", why, "an accepted call with nothing to see is reported as a refusal: %r" % why)
+        self.setUp()
+        self.arms, self.put = False, (1, "HTTP 422: refusal-marker")
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, why)
+        self.assertNotIn("UNKNOWN", why, "a proven refusal is reported as unknown: %r" % why)
+
+    def test_a_queue_branch_that_shows_late_is_a_success_after_one_call(self):
+        self.arms, self.joins, self.late_branch = False, True, 1
+        ok, why = self.enqueue()
+        self.assertIs(ok, True, "a queue branch that shows on the second read is not read as queued: %r" % why)
+        self.assertEqual(self.writes(), [("PUT", self.ROUTE)], "the call was sent more than once: %r" % self.sent)
+
+    def test_a_pull_request_that_merged_before_the_read_back_is_unknown(self):
+        self.arms, self.merges = False, True
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, why)
+        self.assertIn("UNKNOWN", why, "a merged pull request is reported as a refused enqueue: %r" % why)
+
+    def test_a_lost_call_that_armed_is_unknown(self):
+        self.put = merge.Stop("network-marker")
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, "a lost call reads as queued")
+        self.assertIn("UNKNOWN", why, "a network error is not reported as unknown: %r" % why)
+
+    def test_a_failed_read_back_is_unknown(self):
+        self.fail_after_put = True
+        ok, why = self.enqueue()
+        self.assertIs(ok, False, "an unread state reads as queued")
+        self.assertIn("UNKNOWN", why, "a failed read-back is not reported as unknown: %r" % why)
+
+    def test_the_queue_is_read_from_its_branches(self):
+        self.queued = {5: "e" * 40, 8: "f" * 40}
+        with self.cloud_host() as host:
+            try:
+                got = host.queue_entries()
+            except merge.Stop as e:
+                got = str(e)
+        self.assertEqual(sorted(got) if isinstance(got, list) else got, [(5, "e" * 40), (8, "f" * 40)], "a cloud session did not read the entries from the queue branches: %r" % (got,))
+
+    def test_a_failed_branch_or_entry_read_refuses(self):
+        self.queued = {5: "e" * 40}
+        for part in ("matching-refs", "pulls/5"):
+            with self.subTest(part=part):
+                self.fail_reads = (part,)
+                with self.cloud_host() as host, self.assertRaises(merge.Stop) as stopped:
+                    host.queue_entries()
+                self.assertIn("read-marker", str(stopped.exception), "the refusal does not carry the failed read's reason")
+
+    def clash_read_output(self):
+        """-> what queue_clash of #7 prints over the real queue read, with each entry clean."""
+        out = io.StringIO()
+        with self.cloud_host() as host, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                unittest.mock.patch.object(merge, "conflicting_files", lambda *a: ("clean", [])), \
+                unittest.mock.patch.object(merge._q, "queue_section_clash", lambda *a: ""):
+            try:
+                self.assertEqual(merge.queue_clash(host, os.getcwd(), 7, self.PROVEN, "origin/main"), "")
+            except merge.Stop as e:
+                self.fail("the queue read stopped: %s" % e)
+        return [line for line in out.getvalue().splitlines() if line.strip()]
+
+    def test_a_full_build_window_says_once_that_later_entries_are_unread(self):
+        self.build_window, self.queued = 2, {5: "e" * 40}
+        self.assertEqual(self.clash_read_output(), [], "a queue with room in its build window printed a line")
+        self.queued = {5: "e" * 40, 8: "f" * 40}
+        lines = self.clash_read_output()
+        self.assertEqual(len(lines), 1, "a full build window did not say its limit in one line: %r" % lines)
+
+
 class ReadyList:
     """A stand-in for merge.reviewed_read, the read a queue hint takes of the ready pull requests. `ready` are the numbers on main whose record passes;
     `acts` maps a number to its row's act. A number it lacks is `lane lint`: a head with no proof yet, so a member of the set. `batch` marks a head
@@ -380,7 +606,7 @@ class ReadyList:
     def __call__(self, h, cfgrel=None, facts=None, ledger=None):
         self.calls += 1
         acts = {n: self.acts.get(n, "lane lint") for n in self.ready}
-        ledger.extend({"number": n, "act": acts[n], "owner": "lane" if acts[n] == "lane lint" else "batch runner",
+        ledger.extend({"number": n, "act": acts[n], "owner": "lane",
                        "ageHours": 1.0, "red": False} for n in self.ready)
         pulls = [{"number": n, "base": {"ref": "main"}, "head": {"sha": self.heads.get(n, "%040d" % n)}} for n in self.ready]
         return [], pulls, {}
@@ -393,11 +619,11 @@ def batch_hint_lines(text):
 class ConfirmBatchHint(tm.CloudSession):
     """The batch hint that `merge <pr> --confirm` prints on a ready pull request, and `--ready` does not (owner, 00:28 CST Dec 13, "good ya fix that"):
     one read of the CI queue depth (Host.queued_runs), then one line. The queue depth gates only empty against not empty: an empty queue says the pull request goes alone and
-    reads no ready list. A queue that is not empty reads the ready, reviewed pull requests (merge.reviewed_read) and names the set the build takes:
-    combine_train.batch_rows, the lane lint rows (heads with no proof yet) but the front PR (the lowest number), which merges alone. #7 is named when it is a lane lint row. The count
-    of that set is judged by the verdict (combine_train.batch_verdict) on the measures of the integration history: a fold gives a batch runner the build command, and a lane gets
-    the verdict's reason and no session named to take them (decision session-tiers). The hint is a hint: no verdict and no exit code changes. A role needs a cloud run and a role file, so those cases
-    use CloudSession.cloud and put_role; every case counts its reads."""
+    reads no ready list. A queue that is not empty reads the ready, reviewed pull requests (merge.reviewed_read) and names the set a train would take:
+    merge.ready_batch_numbers, the lane lint rows (heads with no proof yet), but the front PR (the lowest number), which merges alone. #7 is named when it is a lane lint row. The count
+    of that set is judged by the verdict (combine_train.batch_verdict) on the measures of the integration history: a fold gives any session the `--build --own`
+    command, which batches only its own pull requests (ruling own-eliminate-batch-runner). The hint is a hint: no verdict and no exit code changes. A cloud run needs
+    a merge role, so those cases take a standing lease or write a lane's role; every case counts its reads."""
 
     def ready_pulls(self, others):
         """The ready pull requests a read of main finds, with #7 (the pull request under merge) among them: `others` besides #7. #5 is the lowest
@@ -405,12 +631,11 @@ class ConfirmBatchHint(tm.CloudSession):
         return tuple(sorted({5, 7} | set(range(8, 8 + others - 1)))) if others else (7,)
 
     def build_set(self, ready, heads=None, acts=None):
-        """-> the set of members `combine_train.py --build` takes with no queue file, for the ready list `ready` (combine_train.batch_rows, the one home of
-        that set). The read is a ReadyList of its own, so the case's read count is not touched."""
-        self.assertIs(combine_train.merge, merge, "scope: combine_train reads another merge module, so the ready list patch does not reach batch_rows")
-        with unittest.mock.patch.object(merge, "reviewed_read", ReadyList(ready, heads, acts)):
-            members, _heads = combine_train.batch_rows(self.co)
-        return set(members)
+        """-> the set of members a hint names for the ready list `ready`: merge.ready_batch_numbers but the front PR, on the rows the reader gives.
+        The read is a ReadyList of its own, so the case's read count is not touched."""
+        rows = []
+        _lines, pulls, _totals = ReadyList(ready, heads, acts)(None, ledger=rows)
+        return set(merge.ready_batch_numbers(rows, pulls)[1:])
 
     @staticmethod
     def hint_names(line):
@@ -468,7 +693,7 @@ class ConfirmBatchHint(tm.CloudSession):
     def test_a_measured_backlog_of_four_gives_the_build_line_and_the_verdict_reason(self):
         """No count of ten: four ready pull requests beside the front one fold on the measures of the integration history, so the line gives the
         build command, names the set the build takes, and carries the verdict's reason (decision session-tiers, item 2)."""
-        self.runner_setup()  # decision session-tiers, item 3: the build line goes to the batch runner, which a lane is not handed
+        self.take_lease("coordinator")
         others = 4
         ready = self.ready_pulls(others)
         acts = self.lane_lint(ready)  # lane-lint rows: four heads with no proof beside the front #5
@@ -478,7 +703,7 @@ class ConfirmBatchHint(tm.CloudSession):
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "a measured backlog wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
-        self.assertRegex(line, r"--build\b", "a measured backlog of %d folds, so the line gives no build command: %s" % (others, line))
+        self.assertRegex(line, r"--build --name <name> --own <your PR numbers>", "a measured backlog of %d folds, so the line gives no build command: %s" % (others, line))
         want = self.build_set(ready, acts=acts)
         self.assertEqual(len(want), others, "scope: the build takes %d members of these rows, want %d" % (len(want), others))
         self.assertEqual(self.hint_names(line), want, "the queue hint names a set other than the build's members: %s, the build takes %s: %s"
@@ -486,17 +711,17 @@ class ConfirmBatchHint(tm.CloudSession):
         reason = expected_reason(self, self.host, want)
         self.assertIn(reason, line, "the line does not carry the verdict's reason %r: %s" % (reason, line))
 
-    def test_a_measured_batch_runner_backlog_names_the_build_set_and_the_verdict_reason(self):
-        self.runner_setup()
+    def test_a_measured_standing_backlog_names_the_build_set_and_the_verdict_reason(self):
+        self.take_lease("coordinator")
         ready = self.ready_pulls(4)  # #5 (the front PR) and #7 with 8 to 10: #7 is a lane-lint row, no proof, so the build takes it
         acts = self.lane_lint(ready)
         rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
-        self.assertEqual(len(hint), 1, "a batch runner with a measured backlog wants one hint line, got %d: %s" % (len(hint), text))
+        self.assertEqual(len(hint), 1, "a session with a measured backlog wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
-        self.assertRegex(line, r"--build\b", "a batch runner with a measured backlog got no build command: " + line)
+        self.assertRegex(line, r"--build --name <name> --own <your PR numbers>", "a session with a measured backlog got no build command: " + line)
         want = self.build_set(ready, acts=acts)
         self.assertEqual(len(want), 4, "scope: the build takes %d members of these rows, want 4: %s" % (len(want), sorted(want)))
         self.assertEqual(self.hint_names(line), want, "the build hint names a set other than the build's members: %s, the build takes %s: %s"
@@ -504,10 +729,10 @@ class ConfirmBatchHint(tm.CloudSession):
         reason = expected_reason(self, self.host, want)
         self.assertIn(reason, line, "the build hint does not carry the verdict's reason %r: %s" % (reason, line))
 
-    def test_batch_runner_build_set_when_n_is_no_batch_row(self):
+    def test_build_set_when_n_is_no_batch_row(self):
         """#7 is no lane-lint row, so the build takes the lane-lint rows but the front #5: three. The measured backlog folds, so the hint must name those three
         and the build command, and must not name #7."""
-        self.runner_setup()
+        self.take_lease("coordinator")
         ready = (5, 8, 9, 10)  # the front #5 and three more lane-lint rows; #7 is not among them
         acts = self.lane_lint(ready)
         self.assertNotIn(7, ready, "scope: #7 is a lane-lint row here, so this case tests the other shape")
@@ -515,11 +740,11 @@ class ConfirmBatchHint(tm.CloudSession):
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
-        self.assertEqual(len(hint), 1, "a batch runner with three members wants one hint line, got %d: %s" % (len(hint), text))
+        self.assertEqual(len(hint), 1, "a session with three members wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
         want = self.build_set(ready, acts=acts)
         self.assertEqual(len(want), 3, "scope: the build takes %d members of these rows, want 3: %s" % (len(want), sorted(want)))
-        self.assertRegex(line, r"--build\b", "a batch runner with a measured backlog of three got no build command: " + line)
+        self.assertRegex(line, r"--build --name <name> --own <your PR numbers>", "a session with a measured backlog of three got no build command: " + line)
         self.assertEqual(self.hint_names(line), want, "the hint names a set other than the build's members: %s, the build takes %s: %s"
                          % (sorted(self.hint_names(line)), sorted(want), line))
         reason = expected_reason(self, self.host, want)
@@ -528,7 +753,7 @@ class ConfirmBatchHint(tm.CloudSession):
     def test_when_n_is_the_front_pr_hint_and_build_set_agree(self):
         """#7 is the lowest lane-lint row, the front PR the build leaves out, so the hint's set and the build's set agree, and the measured backlog of
         four folds with the verdict's reason on the line."""
-        self.runner_setup()
+        self.take_lease("coordinator")
         ready = (7, 8, 9, 10, 11)  # #7 the front, then four lane-lint rows
         acts = self.lane_lint(ready)
         rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
@@ -536,7 +761,7 @@ class ConfirmBatchHint(tm.CloudSession):
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "the control wants one hint line, got %d: %s" % (len(hint), text))
-        self.assertRegex(hint[0], r"--build\b", "the measured backlog folds, so the control gives no build command: " + hint[0])
+        self.assertRegex(hint[0], r"--build --name <name> --own <your PR numbers>", "the measured backlog folds, so the control gives no build command: " + hint[0])
         want = self.build_set(ready, acts=acts)
         self.assertEqual(len(want), 4, "scope: the build takes %d members of these rows, want 4" % len(want))
         self.assertNotIn(7, want, "scope: the build keeps #7, which is the front PR here")
@@ -548,7 +773,7 @@ class ConfirmBatchHint(tm.CloudSession):
     def test_two_ready_heads_without_proof_fold_into_one_train(self):
         """The members are the ready heads with no proof yet (`lane lint` rows): #7 and #8 beside the front #5, which merges alone. Two members fold on
         the history's measures (2 x 550 s against 550 s + 0.2 x 1200 s), so the line gives the build command and names the two heads (F2, case A)."""
-        self.runner_setup()
+        self.take_lease("coordinator")
         ready = self.ready_pulls(2)  # #5, #7, #8: #5 the front PR, left out
         acts = {n: "lane lint" for n in ready}
         want = self.build_set(ready, acts=acts)
@@ -558,14 +783,14 @@ class ConfirmBatchHint(tm.CloudSession):
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "two ready heads with no proof wants one hint line, got %d: %s" % (len(hint), text))
-        self.assertRegex(hint[0], r"--build\b", "two ready heads with no proof fold on the measures, so the line gives no build command: " + hint[0])
+        self.assertRegex(hint[0], r"--build --name <name> --own <your PR numbers>", "two ready heads with no proof fold on the measures, so the line gives no build command: " + hint[0])
         self.assertEqual(self.hint_names(hint[0]), want, "the queue hint names a set other than the build's members: %s, the build takes %s: %s"
                          % (sorted(self.hint_names(hint[0])), sorted(want), hint[0]))
 
     def test_a_proof_head_beside_lane_lint_heads_is_left_out_and_the_hint_names_the_build_set(self):
         """#10 holds a lint PASS (a `batch` row), so it merges alone and is no member: the members are #7, #8 and #9 beside the front #5. The hint judges
         that set and the build takes the same one, and the line carries the verdict's reason (F2, case C)."""
-        self.runner_setup()
+        self.take_lease("coordinator")
         ready = self.ready_pulls(4)  # #5, #7, #8, #9, #10
         acts = {n: "lane lint" for n in ready}
         acts[10] = "batch"
@@ -576,7 +801,7 @@ class ConfirmBatchHint(tm.CloudSession):
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "the hint wants one line, got %d: %s" % (len(hint), text))
-        self.assertRegex(hint[0], r"--build\b", "three members with no proof fold on the measures, so the line gives no build command: " + hint[0])
+        self.assertRegex(hint[0], r"--build --name <name> --own <your PR numbers>", "three members with no proof fold on the measures, so the line gives no build command: " + hint[0])
         self.assertEqual(self.hint_names(hint[0]), want, "the queue hint names a set other than the build's members: %s, the build takes %s: %s"
                          % (sorted(self.hint_names(hint[0])), sorted(want), hint[0]))
         reason = expected_reason(self, self.host, sorted(want))
@@ -585,7 +810,7 @@ class ConfirmBatchHint(tm.CloudSession):
     def test_an_unmeasured_history_says_the_backlog_goes_alone_at_the_hint(self):
         """No past integration PR: the reader measures no clash rate and no rebuild time, so the verdict goes alone, names them, and the line gives no
         build command. The pull list reaches host_json as merge.Host.api's (code, text) tuple, the branch the real host takes (F10)."""
-        self.runner_setup()
+        self.take_lease("coordinator")
         ready = self.ready_pulls(4)
         acts = {n: "lane lint" for n in ready}
         with unittest.mock.patch.object(combine_train, "host_json", wraps=combine_train.host_json) as read_json:
@@ -628,7 +853,7 @@ class ConfirmBatchHint(tm.CloudSession):
         self.assertIn(reason, line, "the lane's hint does not carry the verdict's reason %r: %s" % (reason, line))
         self.assertEqual(self.hint_names(line), {7, 8, 9, 10}, "the lane's hint does not name the ready pull requests that could fold: " + line)
         self.assertIn("--own <your PR numbers>", line, "a lane's hint does not show the --own build command, the one command a session may run (owner, 2026-12-21 14:58 CST, 'build'): " + line)
-        self.assertNotRegex(line, r"--name <name>(?! --own)", "a lane got the batch runner's build line, which holds no --own list: " + line)
+        self.assertNotRegex(line, r"--name <name>(?! --own)", "a lane got a build line that holds no --own list: " + line)
         self.assertNotRegex(line, r"(?i)hand (them|it|these)", "a lane's hint hands its pull requests to a target nobody fills: " + line)
         self.assertIn("batch only the PRs this session opened", line, "the lane's hint does not say what --own batches: " + line)
         self.assertIn("session-tiers", line, "the lane's hint does not cite decision session-tiers: " + line)
@@ -910,20 +1135,16 @@ class TakeOut(tm.Env):
         self.assertIn(merge.QUEUE_CITE, text, "the refusal does not cite the queue decision: " + text)
         self.assertEqual(rc, 1, text)
 
-    def test_a_batch_runners_lease_refuses_a_pull_request_it_did_not_open(self):
-        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only the lease's ownership check can refuse
+    def test_a_local_session_is_unjudged_though_it_holds_the_old_batch_lease(self):
+        # ruling own-eliminate-batch-runner: a local session has no merge role, so lease/batch-runner does not make take-out ask whose pull request it is
+        self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only an ownership check could refuse
         self.host.body = OTHER_PR_BODY
         with self.as_session(CLAUDE_CODE_SESSION_ID=LOCAL_SID):
-            rc, text = self.take_out()  # control: no lease is held, so this local session reads no record and has no cloud id: the entry goes out
-            self.assertEqual(self.host.dequeued, [7], "control: the entry was not taken out with no lease held: " + text)
-            self.host.dequeued = []
-            tm.CloudSession.take_lease(self, "batch-runner", holder=LOCAL_SID)  # the lease this local session holds on origin (lease/batch-runner)
-            self.assertEqual(merge.read_merge_record(self.co), {"role": "batch-runner"}, "scope: the held lease does not read as the batch runner's record")
+            tm.CloudSession.take_lease(self, "batch-runner", holder=LOCAL_SID)  # the lease this local session holds on origin
+            self.assertIsNone(merge.read_merge_record(self.co), "a local session reads a merge role from its lease")
             rc, text = self.take_out()
-        self.assertEqual(self.host.dequeued, [], "a batch runner holding its lease took out a pull request it did not open: " + text)
-        self.assertIn("this session did not open this pull request, so it may not take it out of the queue.", text, "the refusal does not name the ownership check: " + text)
-        self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
-        self.assertEqual(rc, 1, text)
+        self.assertEqual(self.host.dequeued, [7], "a local session holding the old batch lease was refused the take-out: " + text)
+        self.assertEqual(rc, 0, text)
 
     def test_a_lane_is_refused_a_pull_request_its_step_does_not_carry(self):
         # The lane branch is read only with a cloud id and no CLAUDE_CODE_REMOTE=true: take_out stops a cloud session first, at the GraphQL refusal.

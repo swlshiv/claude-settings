@@ -9,9 +9,6 @@ _m = globals()["_m"]  # set by merge.py's load_family before this file runs; rea
 
 QUEUED_LINE = (_m.MERGE_ENQUEUED_LINE + " The merge queue merges the pull request when its group run is green. Run `merge N --confirm` again once it reads MERGED: "
                "that run does the after-merge steps. Nothing waits for the group run.")
-AUTO_MERGE_LINE = ("merge: the checks are done and this cloud session has no GraphQL. Arm the queue with the MCP call {call} for pull request {n} of {repo} at head {sha}. "
-                   "Once it reads MERGED, run `merge {n} --confirm` again for the after-merge steps.")
-AUTO_MERGE_CALL = "mcp__github__enable_pr_auto_merge"
 
 
 def queue_hint(root, host, n, info):
@@ -34,8 +31,8 @@ def queue_hint(root, host, n, info):
     _m.combine_hint(root, host, trigger=f"the CI queue holds {depth} queued run{'s' if depth != 1 else ''}", exclude={"number": n, "head": info["head"]})
 
 def take_out_refusal(info, h, repo_dir=None):
-    """-> why this session may not take `info`'s pull request out of the queue (it is not its own), or None. A lane: lane_own_pr_refusal. A session with a hat lease or a cloud
-    session id: the body holds its own link (own_session_link). A local session with neither is unjudged, as --confirm and --ready leave it."""
+    """-> why this session may not take `info`'s pull request out of the queue (it is not its own), or None. A lane: lane_own_pr_refusal. A session with a merge role or a cloud
+    session id: the body holds its own link (own_session_link). A local session with no cloud id is unjudged, as --confirm and --ready leave it."""
     from override import remote_session_id
     record = _m.read_merge_record(repo_dir)
     if record and record["role"] == _m.LANE_ROLE:
@@ -127,11 +124,17 @@ def queue_clash(host, wt, n, sha, base_ref):
     an entry ahead adds (queue_section_clash, read against `base_ref`), else "". The text names each entry
     and its files; a conflict only in generated pages (is_generated_page) is said to be so, because those pages are rebuilt, not merged by hand. A read that could not run (the queue, a head the
     checkout lacks (the caller fetched the branch heads before the lock), a merge-tree that gave no answer, a section read) refuses (READ_CITE, a failed read refuses): it raises Stop, and nothing is enqueued. A clash found by another entry's read is reported first, with the unreadable entries named.
-    Cost: one GraphQL read and one merge-tree per entry; for the section read, one `git diff` for the head; only when the head adds a section file, one `git diff` per entry, one blob read for the head's added section files and one per entry that adds a section file; only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
+    A cloud session reads only the entries in the build window (Host.cloud_queue_entries), and one line says so when they fill it.
+    Cost: one GraphQL read (in a cloud session one branch list read and one pull request read per entry) and one merge-tree per entry; for the section read, one `git diff` for the head; only when the head adds a section file, one `git diff` per entry, one blob read for the head's added section files and one per entry that adds a section file; only when a clash is found, one ls-tree and one blob read of main's section folder; no fetch."""
     try:
-        entries = [(m, head) for m, head in getattr(host, "queue_entries", lambda: [])() if m != n]
+        queued = getattr(host, "queue_entries", lambda: [])()
+        entries = [(m, head) for m, head in queued if m != n]
     except _m.Stop as e:  # an unreadable queue refuses: a clash with an entry ahead cannot be ruled out (READ_CITE)
         raise type(e)(f"cannot read the merge queue, so a clash of #{n} with an entry ahead cannot be ruled out {_m.READ_CITE}. Nothing was enqueued. Run again.\n{e}") from e
+    if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # the REST read sees only the entries that have a branch: those in the build window
+        window = ((host.queue_rule() or {}).get("parameters") or {}).get("max_entries_to_build")
+        if not isinstance(window, int) or len(queued) >= window:
+            _m.say(f"merge: the merge queue fills its build window ({len(queued)} entries read), and a cloud session cannot see a later entry, so a clash with one is unread.")
     if not entries:
         return ""
     clashes, unread = [], []
@@ -159,7 +162,7 @@ def queue_clash(host, wt, n, sha, base_ref):
 def enqueue_step(host, n, sha, info, lifts, fail, unlock=lambda: None):
     """The merge call under a merge_queue rule: enqueue `sha`, post the lift reasons in one comment, print QUEUED_LINE. -> 0. It never waits for the group run. The caller has read
     the clash with the entries ahead (queue_clash), and `unlock` releases its merge lock before the sweep of replaced runs. A cloud session has no
-    GraphQL (HTTP 403, route graphql-gh-api-cloud), so it prints the MCP call that arms the queue and enqueues nothing. A refused enqueue goes to `fail`, which reverts a claim this run pushed."""
+    GraphQL (HTTP 403, route graphql-gh-api-cloud), so it enqueues by REST (Host.cloud_enqueue). A refused enqueue goes to `fail`, which reverts a claim this run pushed."""
     def note_lifts():  # no merge commit message carries the reasons: the queue writes it
         body = _m.lift_message(lifts)
         if body:
@@ -167,13 +170,10 @@ def enqueue_step(host, n, sha, info, lifts, fail, unlock=lambda: None):
                 host.post_comment(n, "Checks lifted for the enqueue of this pull request (merge tool):\n\n" + "\n".join(f"- {line}" for line in body.splitlines()))
             except _m.Stop as e:
                 _m.say(f"merge: #{n} UNKNOWN: the comment that names the lifted checks was not posted: {e}")
-    if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-        note_lifts()
-        _m.say(AUTO_MERGE_LINE.format(call=AUTO_MERGE_CALL, n=n, repo=info.get("base_repo") or getattr(host, "repo", None) or "this repo", sha=sha))
-        return 0
-    ok, why = host.enqueue(n, sha)
+    cloud = _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+    ok, why = host.cloud_enqueue(n, sha) if cloud else host.enqueue(n, sha)
     if not ok:
-        fail("the enqueue was refused " + _m.REFUSED_CITE + ":\n" + why)
+        fail("the enqueue was refused " + _m.REFUSED_CITE + ":\n" + why + ("\nLeave the enqueue to a session on the owner's computer." if cloud else ""))
     note_lifts()
     _m.say(f"merge: #{n} enqueued at {sha[:9]}.", QUEUED_LINE)
     _m.say_title_line("mq")

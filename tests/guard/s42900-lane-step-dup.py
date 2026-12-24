@@ -8,7 +8,7 @@ FAMILY = "lane-step-dup"
 # archive_session calls, and the target's get_session record. A list that is not whole (one read with no cursor, or a
 # chain of reads whose cursor is the last row of the page before, ending with has_more false), or that cannot be
 # parsed, is refused. Archived sessions, other steps and other repos hold no step. A session that an earlier
-# create_session in the transcript started is live until an archive_session call names it; a create whose result names
+# create_session in the transcript started is live until an archive_session call archives it; a create whose result names
 # no session started none.
 # Part two (open pull requests) is in the lane-step-dup-pr section, so the two can be held apart.
 STEPDUP_RULE = "lane-step-dup"
@@ -94,6 +94,17 @@ STEPDUP_LINES = {
     "stepdup-chain-failed": stepdup_list("l1", stepdup_fill(40)) + stepdup_failed_create("c1", STEP_CREATE_TAGS),
     "stepdup-chain-archived": stepdup_list("l1", stepdup_fill(40)) + role_create_call("c1", STEP_CREATE_TAGS, session=STEPDUP_MADE)
                               + [role_use("a1", ARCHIVE_TOOL, {"session_id": STEPDUP_MADE}), role_result("a1", "ok")],
+    # The session the create started, shown by a later whole read whose row holds no tags: live, then archived.
+    "stepdup-chain-made-listed": stepdup_list("l1", stepdup_fill(40)) + role_create_call("c1", STEP_CREATE_TAGS, session=STEPDUP_MADE)
+                                 + stepdup_list("l2", [stepdup_row(STEPDUP_MADE, STEPDUP_LIVE, [])]),
+    "stepdup-chain-made-listed-archived": stepdup_list("l1", stepdup_fill(40))
+                                          + role_create_call("c1", STEP_CREATE_TAGS, session=STEPDUP_MADE)
+                                          + stepdup_list("l2", [stepdup_row(STEPDUP_MADE, STEPDUP_ARCHIVED, [])]),
+    # An archive_session call on it whose result is an error: the session still runs.
+    "stepdup-chain-archive-refused": stepdup_list("l1", stepdup_fill(40))
+                                     + role_create_call("c1", STEP_CREATE_TAGS, session=STEPDUP_MADE)
+                                     + [role_use("a1", ARCHIVE_TOOL, {"session_id": STEPDUP_MADE}),
+                                        role_result_block("a1", content=[{"type": "text", "text": "refused"}], is_error=True)],
     # An errored create whose text holds a session_ word, or a null session_id. The call started no session.
     "stepdup-error-session-limit": stepdup_list("l1", stepdup_fill(40))
                                    + stepdup_failed_create("c1", STEP_CREATE_TAGS, body="Error: session_limit reached", is_error=True),
@@ -241,6 +252,16 @@ stepdup_create("a second create_session tagged cs-step:dup-step-a is refused whi
 # Refused: the same carrier holds the step against a lane brief sent to another lane on the topic.
 stepdup_send("a lane brief for dup-step-a is refused while the session an earlier create started carries the step, and names it",
              "deny", role_path("stepdup-chain-made-send"), STEPDUP_BRIEF, carries=STEPDUP_MADE)
+
+# Refused: a later list read shows that session live with no tags. The row says it runs, and the create says what it carries.
+stepdup_create("a second create_session tagged cs-step:dup-step-a is refused while a later list row shows the session an earlier create started, live and with no tags",
+               "deny", role_path("stepdup-chain-made-listed"), STEP_CREATE_TAGS, carries=STEPDUP_MADE)
+# Refused: the archive of that session failed, so it still runs.
+stepdup_create("a second create_session tagged cs-step:dup-step-a is refused when the archive of the session an earlier create started failed",
+               "deny", role_path("stepdup-chain-archive-refused"), STEP_CREATE_TAGS, carries=STEPDUP_MADE)
+# Allowed: the later list read shows that session archived.
+stepdup_create("a create_session tagged cs-step:dup-step-a is allowed when a later list row with no tags shows the session an earlier create started as archived",
+               "allow", role_path("stepdup-chain-made-listed-archived"), STEP_CREATE_TAGS)
 
 # Allowed: the first create of a chain, after a full page with no carrier. No create precedes it.
 stepdup_create("the first create_session tagged cs-step:dup-step-a is allowed after a full page of forty with no carrier",
