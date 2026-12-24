@@ -140,7 +140,7 @@ class Fixture:
         config = {"defaultBranch": default, "kinds": [],
                   "merge": {"method": "merge", "requiredChecks": "protection", "keepBranches": ["pages", "keep/me"]}}
         self.write(".github/stamp.json", json.dumps(config) if stamp is None else stamp)
-        self.write(".claude/layout-extras.json", json.dumps({"record-branch": "records"}) if extras is None else extras)
+        self.write(".claude/layout-extras.json", json.dumps({"record-branch": "records", "kinds": {}}) if extras is None else extras)
         self.git(self.clone, "add", "-A")
         self.git(self.clone, "commit", "-q", "-m", "main 1")
         self.m1 = self.git(self.clone, "rev-parse", "HEAD")
@@ -274,7 +274,7 @@ class Sweep(unittest.TestCase):
         self.check(fx, {"records": "record"}, ["roadmap"])
 
     def test_record_branch_is_roadmap_when_the_repo_names_none(self):
-        fx = Fixture(self, extras="{}")
+        fx = Fixture(self, extras='{"kinds": {}}')
         fx.branch("roadmap")
         fx.branch("records")
         self.check(fx, {"roadmap": "record"}, ["records"])
@@ -391,7 +391,7 @@ class Sweep(unittest.TestCase):
                 self.assertNotIn("feature/merged", (fx.sweep(), fx.refs())[1], "control: good reads deleted nothing")
 
     def test_unreadable_config_deletes_nothing(self):
-        for label, files in (("stamp.json", {"stamp": "{not json"}), ("record branch", {"extras": '{"record-branch": "a..b"}'})):
+        for label, files in (("stamp.json", {"stamp": "{not json"}), ("record branch", {"extras": '{"record-branch": "a..b", "kinds": {}}'})):
             with self.subTest(read=label):
                 self.unknown(Fixture(self, **files), {})
 
