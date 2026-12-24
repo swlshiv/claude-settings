@@ -1,0 +1,12 @@
+{
+ "id": "allow-entries-name-removed-flags",
+ "title": "Three auto mode allow entries still name a removed merge flag",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T23:36:44-06:00",
+ "why": "The allow entries for merge read checks, the merge review record and a lane's own merge still say they never cover the removed --undo-check-unknown-ok flag (settings.json lines 118 to 120 at d3176d042ee). Harmless: it names a refused flag.",
+ "note": "Changing the allow text changes a permission text, so it needs the owner's yes; no card yet. hooks/test_auto_mode_allow.py still expects the flags (lines 154, 162 and 258 to 260; --express appears there and at line 52, not in settings.json, against the lane's report). Filed as a step, not a debt: not likely to be hit in normal work (rule roles-findings-are-debts-or-notes).",
+ "source": "Message from local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c, 23:35 CST Dec 23; lines read by triage."
+}
