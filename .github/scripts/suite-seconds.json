@@ -31,7 +31,7 @@
   "hooks/test_lease.py": {"s": 88, "leg": "linux", "n": 3, "src": "queue", "draft": true},
   "lint/test_checks_step_scope.py": {"s": 87, "leg": "macos", "n": 28, "src": "local", "draft": true},
   "skills/roadmap/tests/page.test.mjs": {"s": 78, "leg": "linux", "n": 3, "src": "queue", "draft": false, "cases": false, "value_flags": ["--test-name-pattern"], "eq_flags": ["--test-name-pattern"]},
-  "hooks/test_mutate_replay.py": {"s": 77, "leg": "linux", "n": 3, "src": "queue", "draft": false},
+  "hooks/test_mutate_replay.py": {"s": 77, "leg": "linux", "n": 3, "src": "queue", "draft": true},
   "lint/test_ci_scope.py": {"s": 73, "leg": "linux", "n": 9, "src": "draft+queue", "draft": true},
   "install.test.ps1": {"s": 73, "leg": "windows", "n": 1, "src": "49155123092", "draft": false, "cases": false},
   "hooks/test_ci_wake.py": {"s": 72, "leg": "linux", "n": 4, "src": "draft+queue", "draft": true, "cases": false},

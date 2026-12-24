@@ -67,7 +67,7 @@ Each selected test then lands in one of these places, each printed with its reas
                   An edited PLAIN_HEAVY suite: listed whole on Linux and Windows.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
-                  skipped on the Linux leg only, with its reason: the leg installs no Playwright, node_modules or pinned tools, and
+                  skipped on the Linux leg only, with its reason: the leg installs no Playwright or pinned tools (and node_modules only for the files its install step names), and
                   a line led by `VAR=value` would run without those variables. The full checks job runs it.
   per OS          listed for an OS when a job of checks.yml at HEAD runs on that OS and names it (see os_runs), and on
                   Linux and Windows only when the pull request edits it, save that Linux also lists a suite of REACHED_SUITES for a
@@ -218,8 +218,6 @@ NEEDS_SETUP = {
 # Suites a Linux job of checks.yml runs after setup the draft Linux leg does not do (glob -> reason). The leg skips them on Linux only.
 LINUX_NEEDS_SETUP = {
     "actions/code-check/test_action.py": "needs the pinned tools its checks job installs (pipx pins, npm ci of the code-check tools), which the draft Linux leg does not",
-    "hooks/test_mutate_replay.py": "needs `npm ci` (typescript), which its checks job runs and the draft Linux leg runs only for skills/plain-english-map files",
-    "hooks/test_mutate_js.py": "needs `npm ci` (typescript), which its checks job runs and the draft Linux leg runs only for skills/plain-english-map files",
     "lint/test_zero_case_runs.py": "needs tsc on PATH, which its checks job sets up and the draft Linux leg does not",
     "lint/test_check_comment_narration.py": "needs tsc on PATH, which its checks job sets up and the draft Linux leg does not",
     "lint/test_retired_names.py": "needs the full git history (its real-id cases read an old store commit, as lint/check_retired_names.py's exemption does); its checks job checks out fetch-depth 0 and the draft Linux leg fetch-depth 50",
