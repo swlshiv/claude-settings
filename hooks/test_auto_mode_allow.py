@@ -1158,5 +1158,23 @@ class NeverCoversSentence(unittest.TestCase):
         self.assertIsNone(never_covers("Allowed, with no bound."))
 
 
+
+class SessionInboxWriteIsAllowed(unittest.TestCase):
+    """The entry that lets a session file the items of its own feedback inbox (decision auto-mode-owner-acts, "Session Inbox Write")."""
+    PREFIX = "Session Inbox Write"
+
+    def test_covers_names_the_own_file_and_the_item_line(self):
+        covers = entry_part(self, self.PREFIX)
+        for name, pattern in (("the inbox path", r"/handoffs/<session_id>\.inbox\.md"), ("its own session", r"\bits own\b"),
+                              ("the item line", r"- fb-HHMM-N \[kind\] -> home"), ("an append", r"`cat >>`"), ("an edit in place", r"`sed -i`")):
+            with self.subTest(term=name):
+                self.assertRegex(covers, pattern, "Covers text does not name %s" % name)
+
+    def test_never_covers_names_each_refused_write(self):
+        clause = entry_part(self, self.PREFIX, never=True)
+        self.assertEqual([], unnamed_terms(clause, (
+            ("another session's inbox", r"another session's inbox"), ("the owner's words", r"owner's captured words"),
+            ("settings", r"settings"), ("hooks", r"hooks"), ("CLAUDE.md", r"CLAUDE\.md"), ("a joined second act", r"any other act"))))
+
 if __name__ == "__main__":
     unittest.main()
