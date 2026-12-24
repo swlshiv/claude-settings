@@ -540,11 +540,11 @@ BASE_COPY_COST_LABEL = ("base copies: the pushed-copy read on the incident tree 
                         "starts and writes no file")
 LOG_CHECKS_EXTRA.append((BASE_COPY_COST_LABEL, base_copies_read_cost_case))
 LOG_FAMILY[BASE_COPY_COST_LABEL] = "branch-worktree"
-# The two MCP updates that mark nothing ready, read by _rpr_no_read (records-page-ready). They sit here because
+# The two MCP updates that mark nothing ready, read by _rpr_no_read (section 16449). They sit here because
 # LOG_CHECKS_EXTRA is defined here.
 for _label, _check in (
-    ("records-page-ready: an MCP title edit on a stale page is allowed and starts no gh call", rpr_title_only_case),
-    ("records-page-ready: an MCP close on a stale page is allowed and starts no gh call", rpr_closed_case),
+    ("ready-mcp-mark: an MCP title edit is allowed and starts no gh call", rpr_title_only_case),
+    ("ready-mcp-mark: an MCP close is allowed and starts no gh call", rpr_closed_case),
 ):
     LOG_CHECKS_EXTRA.append((_label, _check))
     LOG_FAMILY[_label] = RPR_RULE

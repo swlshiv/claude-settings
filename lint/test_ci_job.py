@@ -410,6 +410,14 @@ class Unknowns(Job):
         self.assertIn("actions/checkout@abc", lines[0])
         self.assertNotIn("# v5", lines[0])
 
+    def test_a_wait_step_gives_no_line_and_a_step_with_nothing_to_run_is_unknown(self):
+        # Named failure: a wait step reads unknown, so every lane lint of a job that waits on background steps ends with exit 2.
+        wait = "      - name: Wait for every suite\n        wait-all:\n"
+        rc, lines, out = self.run_job(step("bg", "true", background="true"), wait)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out)
+        rc, lines, out = self.run_job(step("bare"))  # no run:, no uses:, no wait-all:
+        self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
+
     def test_an_if_it_cannot_read_is_unknown(self):
         rc, lines, out = self.run_job(step("ref", "true", **{"if": "${{ github.ref == 'refs/heads/main' }}"}))
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
@@ -1414,9 +1422,10 @@ class RunBodiesOfWorkflows(unittest.TestCase):
 class RealChecks(unittest.TestCase):
     def test_every_checks_step_gets_one_line(self):
         sys.path.insert(0, HERE)
-        from workflow_steps import job_block, step_blocks
+        from workflow_steps import is_wait_step, job_block, step_blocks
         with open(CHECKS, encoding="utf-8") as f:
-            want = len(step_blocks(job_block(f.read(), "checks-9")))  # the job that holds the two steps read below
+            # the job that holds the two steps read below; a wait step runs nothing here, so it owes no line
+            want = sum(not is_wait_step(st) for st in step_blocks(job_block(f.read(), "checks-9")))
         done = subprocess.run([sys.executable, CI_JOB, "checks-9", "--plan", "--base", "origin/main"],
                               cwd=os.path.join(HERE, ".."), capture_output=True, text=True, env=ENV)
         lines = [ln for ln in done.stdout.splitlines() if not ln.startswith("would fetch")]  # a shallow clone adds one
@@ -5194,7 +5203,7 @@ class SuiteCarry(CpuWaitRecord, unittest.TestCase):
     """The carry of a suite step's saved pass across a commit. A suite CI step whose saved pass comes from head A is served at head B
     when no suite that the selector picks for the files changed from A to B is the step's own, so the step prints PASS (carried) and its
     command does not run. Each case runs the step at A, where it passes and is saved, then commits B. Before the carry run, each case checks
-    the selector's pick for the commits since A: a carry case has an empty pick, and the records case has the step's suite as its pick.
+    the selector's pick for the commits since A: a carry case has an empty pick.
     A pass is never carried across a file the carry does not trust: an unmapped file, an edit to the selector, to bin/ci-job, to the workflow,
     to ci-scope.sh or to the stamp list; a delta that sets the step's own scope flag (its `if:` reads it: the guard flag here); a dirty tree;
     a moved base; a pass saved on another branch (A is not an ancestor of B); a step that did not pass at A; a pass saved under another step
@@ -5306,14 +5315,6 @@ class SuiteCarry(CpuWaitRecord, unittest.TestCase):
         self.assertEqual(self.picked_since(head), [], "precondition: the selector picks a suite for the commit, so the case probes no carry")
         self.assert_carried(*self.rerun())
 
-    def test_a_records_only_commit_carries_the_step_though_its_suite_reads_the_records_file(self):
-        self.suite_repo()
-        head = self.first_pass()
-        self.lane_commit({"docs/records.md": "records 2\n"}, "records B")
-        self.assertEqual(self.picked_since(head), [self.SUITE], "precondition: the selector does not pick the step's suite for the records "
-                         "file, so the case probes nothing about records")
-        self.assert_carried(*self.rerun())
-
     def test_several_commits_carry_when_the_files_they_change_together_pick_no_suite(self):
         self.suite_repo()
         head = self.first_pass()
@@ -5323,13 +5324,16 @@ class SuiteCarry(CpuWaitRecord, unittest.TestCase):
         self.assert_carried(*self.rerun())
 
     def test_a_commit_to_a_file_the_suite_picks_runs_the_step_again(self):
-        self.suite_repo()
-        head = self.first_pass()
-        self.lane_commit({"hooks/s.py": "V = 2\n"}, "lane B")
-        self.assertEqual(self.picked_since(head), [self.SUITE], "precondition: the selector does not pick the step's suite for the commit")
-        rc, lines, ran, out = self.rerun()
-        self.assertEqual(ran, ["check-s"], "check-s did not run after its own suite's file changed, so its saved pass was reused\n%s" % out)
-        self.assertEqual((rc, state_of(lines, "check-s")), (0, "PASS"), out)
+        # docs/records.md is a file like any other: the suite opens it, so the selector picks the suite and no special case carries the pass.
+        for changed, text in (("hooks/s.py", "V = 2\n"), ("docs/records.md", "records 2\n")):
+            with self.subTest(changed=changed):
+                self.suite_repo()
+                head = self.first_pass()
+                self.lane_commit({changed: text}, "lane B")
+                self.assertEqual(self.picked_since(head), [self.SUITE], "precondition: the selector does not pick the step's suite for the commit")
+                rc, lines, ran, out = self.rerun()
+                self.assertEqual(ran, ["check-s"], "check-s did not run after a file its suite picks changed, so its saved pass was reused\n%s" % out)
+                self.assertEqual((rc, state_of(lines, "check-s")), (0, "PASS"), out)
 
     def fail_safe_runs_again(self, files, why):
         """Commit B changes only `files`, which the selector picks no suite for, so `why` is the one reason the step can run."""

@@ -4,7 +4,7 @@
 
 **Where.** Two places, one per tool.
 
-- `start_session` (`mcp__ccd_session__start_session`): `hooks/start_session_audit.py` `reasons()`, the PostToolUse audit (its matcher is in `settings.json`). Its three reasons are the unread handoff, the missing model and the Opus lane start. None reads prior work. No PreToolUse matcher lists `start_session`, so the audit can only flag it. No check can refuse it before the call (`SESSION_TOOL` in `hooks/guard_rule9.py`).
+- `start_session` (`mcp__ccd_session__start_session`): `hooks/start_session_audit.py` `reasons()`, the PostToolUse audit (its matcher is in `settings.json`). Its three reasons are an unread handoff, a cloud lane with no lane branch and a lane start that names Opus or Fable with no owner grant. None reads prior work. No PreToolUse matcher lists `start_session`, so the audit can only flag it. No check can refuse it before the call (`SESSION_TOOL` in `hooks/guard_rule9.py`).
 - Built-in `SendMessage`: `prior_work_lane_hit` in `hooks/guard_merge.py`. It tests only `BRIEF_TOOL` (`mcp__claude-code-remote__send_message`) and a create_session lane start. `SendMessage` is in the PreToolUse matcher in `settings.json`, so a refusal before the send is possible. Whether a lane brief reaches an agent that way in practice is unmeasured.
 
 Neither tool reaches `spawn_search_check` in `hooks/guard_brief.py`, and neither gets the hits block an Agent call gets (`hooks/guard_inject.py`).

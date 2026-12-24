@@ -120,8 +120,8 @@ class OwnerMessage(unittest.TestCase):
                  ("fin was under", ["fin - " + x], x),
                  ("the bare title was under an older code", ["rev - " + x, x], x),
                  ("fin was under an older code", ["rev - " + x, "fin - " + x], x),
-                 ("another title is skipped", ["mq - " + x, "rev - Other - C3"], "mq - " + x),
-                 ("only another title", ["rev - Other - C3"], x)]
+                 ("the newest code under other words", ["mq - " + x, "rev - Other - C3"], "rev - " + x),
+                 ("only other words", ["rev - Other - C3"], "rev - " + x)]
         for name, earlier, want in rows:
             for code in ("!!", "??"):
                 with self.subTest(name, code=code):
@@ -220,20 +220,26 @@ class WrapUp(unittest.TestCase):
                 self.assertIn("%s - %s" % (want, x), text)
                 self.assertEqual(set_codes(text), [want])
                 self.assertEqual([c for c in CODES if c not in text], [], "a code is not named")
-                self.assertIn("unchanged", text)
+                self.assertIn("what this session is doing", text, "the line holds the rest of the title fixed")
+                self.assertIn("Keep an ending such as ` - C1`", text)
                 self.assertEqual((run["children"], changed), ([], []), "a child process or a written file")
         for code in ("!!", "??"):
             with self.subTest("the ask is gone", code=code):
                 run, text, changed = wrap_up(done, "%s - %s" % (code, x))
                 self.assertIn("mcp__ccd_session_mgmt__set_session_title", text, run["out"] + run["err"])
                 self.assertIn(x, text)
-                self.assertEqual(set_codes(text), [], "the title to set still carries a code")
-        silent = [("already blocked", stuck, "!! - " + x), ("already asking", ask, "?? - " + x),
-                  ("nothing to remove", done, x), ("review stays", done, "rev - " + x), ("fin stays", done, "fin - " + x)]
-        for name, tool_input, title in silent:
-            with self.subTest(name):
-                run, _text, changed = wrap_up(tool_input, title)
-                self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])
+                self.assertEqual(set_codes(text), ["rev"], "the code underneath, under other words, did not come back")
+        check =[("already blocked", stuck, "!! - " + x), ("already asking", ask, "?? - " + x),
+                 ("no code", done, x), ("review", done, "rev - " + x), ("fin", done, "fin - " + x)]
+        for name, tool_input, title in check:
+            with self.subTest("the code is right, so the whole title is checked", name=name):
+                run, text, changed = wrap_up(tool_input, title)
+                self.assertIn("Title check: this session's title reads `%s`" % title, text, run["out"] + run["err"])
+                self.assertIn("what this session is doing", text)
+                self.assertIn("Keep an ending such as ` - C1`", text)
+                self.assertIn("mcp__ccd_session_mgmt__set_session_title", text)
+                self.assertEqual([c for c in CODES if c not in text], [], "a code is not named")
+                self.assertEqual((run["code"], run["children"], changed), (0, [], []), run["err"])
         with self.subTest("an agent cannot rename the session it runs in"):
             run, _text, changed = wrap_up(ask, x, agent_id="a1b2c3")
             self.assertEqual((run["code"], run["out"], changed), (0, "", []), run["err"])

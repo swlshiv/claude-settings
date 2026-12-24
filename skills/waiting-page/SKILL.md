@@ -119,7 +119,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     and an update that sets `steps` carries `links` again: the guard cannot see the stored fields.
   - `look: true` marks a question about how something looks. Every option card with no picture then
     shows a warning. Never set it on any other question.
-  - `designs` (a list of `{slug, label, file}`; the guard requires `file`) shows mockups (see "Add a design"). An option names its picture with `design` (a slug in `designs`),
+  - `designs` (a list of `{slug, label, file, commit}`; the guard requires `file`, and a store write also requires `commit`) shows mockups (see "Add a design"). An option names its picture with `design` (a slug in `designs`),
     and the picture sits at the top of that option's card.
   - A decision adds `options` (a list of `{key, label, how, gain, lose}`, plus `design` on a look question, plus an optional `differs` and `widens`), `recommended` (the key you
     recommend; `pick` is its old name, and a page reads `recommended` first, then `pick`, so an old item stays readable) and `why`, the one-line reason. An open decision always carries both: guard rule `question-form` refuses a set with no valid `recommended` (one key of `options`, or a distinct list of keys on a `multi` or `ranked` item) or a blank `why`. An update is judged for the fields it carries, and one that carries `why` never blanks it. A closed item and a task, note or ruling pass. `pick` is never the owner's answer: his answer is `choice` in `answers/<id>`. Each key is the letter the page shows for its position, in lowercase: `a`, `b`, `c` in order (guard rule `option-letter-keys`).

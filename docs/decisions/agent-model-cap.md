@@ -3,7 +3,7 @@
 ## The ruling
 
 Each agent role runs the model and effort of its row in the table below. Sonnet is the ceiling. A model the owner names is the ceiling for the roles he names (`The owner's model word`, below).
-Opus runs only for Plan, the built-in advisor (`advisorModel`; agents inherit it), the designer (owner, 2026-10-26, waiting-page item 15, "b"; decision `design-agents`; the design reviewer moved to Sonnet high at his items 756 and 776 a, Nov 13, 2026, and at 15:49 CST Dec 12, 2026 he called "The design reviewer runs Opus" stale, coordinator-relayed), and the owner watches that cost. The refuter runs Opus too (owner, 2026-11-06 12:43 CST, waiting-page item 279, pick d; decision `plan-refuter`). An Explore may run Sonnet when its brief's first non-blank line carries the `Audit:` marker
+Opus runs only for Plan and the designer (owner, 2026-10-26, waiting-page item 15, "b"; decision `design-agents`; the design reviewer moved to Sonnet high at his items 756 and 776 a, Nov 13, 2026, and at 15:49 CST Dec 12, 2026 he called "The design reviewer runs Opus" stale, coordinator-relayed), and the owner watches that cost. The refuter runs Opus too (owner, 2026-11-06 12:43 CST, waiting-page item 279, pick d; decision `plan-refuter`). An Explore may run Sonnet when its brief's first non-blank line carries the `Audit:` marker
 (owner, 2026-11-01 18:38 CST, waiting-page item 137, pick a; narrowed from Sonnet or Opus, owner typed 22:29 CST Dec 13, 2026: "just keep it to sonnet, i can always raise it just by asking anyways rihgt"). An Explore on Opus is refused with or without the marker; his words or an override lift that refusal, and his words can hold Opus for Explore alone (`MODEL_ROLES`).
 The question reviewer agent hook keeps its class-level grant of 2026-10-21 (see its row). Any other spawn above its role's model, a reviewer's round 3 on Opus too, or any Fable spawn, is refused. It runs only when the owner's typed override or grant names it
 (owner, 2026-11-01 17:25 CST, item 127, pick a: the same for Sonnet and Opus). A lane, an arbiter, a consultant, a coordinator or a triage is a session, not an agent: it runs the model of its row below. A review round runs the model of its round row (see the round rows). Haiku runs only in Explore
@@ -42,7 +42,6 @@ A row names a model by its family alias (`haiku`, `sonnet`, `opus`), so it runs 
 | measurement probe (a short `claude -p` run under the standing grant in `.claude/CLAUDE.md`) | haiku, set in the call | none set: the call passes no effort |
 | main session | unset, account default | model default |
 | `fallbackModel` | sonnet | n/a |
-| `advisorModel` | opus | n/a |
 | fast mode | opt-in per session | n/a |
 | `haiku`, `opus`, `sonnet`, `fable` aliases; `availableModels`; the `/model` picker | not pinned; no `availableModels`; built-in list | n/a |
 | skills | no `model:` pin | none |
@@ -115,7 +114,7 @@ spot-checks findings before it acts on an audit.
 `lint/check_skill_model_rows.py` fails CI when a skill under `skills/` has no row, or a row names a
 missing skill. A skill's model is the model of the session that calls it.
 
-Reason the ceiling is a refusal and no ask (owner, 2026-11-01 17:25 CST, item 127, pick a): Claude Code emits no rank over models, and a permission prompt cannot time out, so an ask stalled a fan-out. A refusal names the owner's typed override, which lifts it. An agent's write of the cap into a settings file is denied, never asked (guard `cap_verdict`, payload `agent_id`); no override lifts that deny (decision `owner-override`, "Outside every override"). The owner's own write still asks. The role row below refuses a rank above the row. It ranks the three aliases `haiku`, `sonnet` and `opus` by substring, as the floor does. It reads each row live from this record, so it holds no copy of the table.
+Reason the ceiling is a refusal and no ask (owner, 2026-11-01 17:25 CST, item 127, pick a): Claude Code emits no rank over models, and a permission prompt cannot time out, so an ask stalled a fan-out. A refusal names the owner's typed override, which lifts it. An agent's write of the cap into a settings file is denied, never asked (guard `cap_verdict`, payload `agent_id`); no override lifts that deny (decision `owner-override`, "Outside every override"). The owner's own write still asks, except in auto mode, where it is refused (decision `auto-mode-owner-acts`, "No prompt in auto mode"). The role row below refuses a rank above the row. It ranks the three aliases `haiku`, `sonnet` and `opus` by substring, as the floor does. It reads each row live from this record, so it holds no copy of the table.
 
 **The floor.** Every role but the two Haiku roles has Sonnet as the floor. `HAIKU_ROLES` in
 `hooks/guard_rule9.py` is the one list. Guard rule `agent-model-floor` refuses an `Agent`, `Task`, `Workflow`
