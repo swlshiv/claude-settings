@@ -6711,13 +6711,13 @@ def CI248_local_ready_is_silent_until_a_verdict_then_demands_again():
 NEXT_HEAD = "feat-next"  # the head branch of CI_CREATED_PR, the PR the folder is switched to (CI254-CI257)
 
 
-def unnumbered_wait(shape, form, created=True, switched=False):
+def unnumbered_wait(shape, form, created=True, switched=False, command=None):
     """(records, stubbed-check names the ask may use) of a desktop wait from a `gh pr ready` that names no number. form
     'bare' is `gh pr ready`, 'branch' is `gh pr ready feat-own`. shape 'open' is that ready wait with its CronCreate
     check-in. 'parked' is the same, then a draft create of CI_CREATED_PR with its own check-in, which parks it.
     created: the transcript shows this session opened CI_PR on feat-own. False: it shows no create for it, and a PR on
     another branch was opened first, so a guess has a number to take. switched: the folder is switched to feat-next
-    after the ready call."""
+    after the ready call. command, when given, is the ready call's text, in place of form's plain one."""
     records = [prompt("merge when green")]
     if created:
         if shape == "open" and switched:  # the PR checked out at the Stop: opened by this session, on the other branch
@@ -6725,7 +6725,7 @@ def unnumbered_wait(shape, form, created=True, switched=False):
         records += checked_out(OWN_HEAD) + opened("gh", head=OWN_HEAD, check_in=False)
     else:
         records += opened("gh", number=CI_OTHER_PR, head="feat-other", draft=False, check_in=False)
-    records += [ready(command="gh pr ready" if form == "bare" else "gh pr ready %s" % OWN_HEAD)]
+    records += [ready(command=command or ("gh pr ready" if form == "bare" else "gh pr ready %s" % OWN_HEAD))]
     records += cron_set(RET_A, fires_in=FIRED_AHEAD)[0]
     if switched:
         records += checked_out(NEXT_HEAD)
@@ -6826,6 +6826,89 @@ def CI257_bare_wait_after_a_branch_switch_reads_the_pr_that_was_ready():
         problems += [label + p for p in ask_names_problems(out, names) + read_bound_problems(log)]
         if shape == "open":
             problems += expect(CI_CREATED_PR not in log, label + f"GitHub was read for the PR checked out now: {log!r}")
+    return problems
+
+
+REDIRECTED_READY = (("bare", "gh pr ready 2>&1"), ("bare", "gh pr ready >/dev/null"),
+                    ("branch", "gh pr ready %s 2>&1" % OWN_HEAD))  # (unnumbered_wait form, call) for CI258 and CI259
+
+
+@case
+def CI258_redirected_bare_or_branch_wait_on_a_pr_merged_or_closed_by_hand_prints_no_auto_fix_block():
+    """CI258. CI254 for a ready call with a redirect: the redirect word is no branch name, so the wait is still tied to
+    its PR, and GitHub reading that PR merged or closed leaves no ask for it."""
+    problems = []
+    for shape, (form, command) in itertools.product(("parked", "open"), REDIRECTED_READY):
+        records, names = unnumbered_wait(shape, form, command=command)
+        for state in ("merged", "closed"):
+            out, log = stop_reading(records, {CI_PR: state})
+            label = "%s wait, `%s`, PR %s %s by hand: " % (shape, command, CI_PR, state)
+            problems += [label + p for p in silent_on_ready_pr_problems(out, shape, names) + read_bound_problems(log)]
+    return problems
+
+
+@case
+def CI259_redirected_bare_or_branch_wait_on_a_pr_still_open_asks_as_the_plain_call_does():
+    """CI259. CI255 for a ready call with a redirect: with every PR open, the ask reads the same as the one the call
+    prints without the redirect, so no redirect word is named as the PR."""
+    problems = []
+    for shape, (form, command) in itertools.product(("parked", "open"), REDIRECTED_READY):
+        label = "%s wait, `%s`, every PR open: " % (shape, command)
+        reasons = []
+        for text in (None, command):
+            records, names = unnumbered_wait(shape, form, command=text)
+            out, log = stop_reading(records, "open")
+            problems += [label + p for p in ask_names_problems(out, names) + read_bound_problems(log)]
+            reasons.append(block_reason(out, []))
+        problems += expect(reasons[0] == reasons[1], label + f"the ask differs from the plain call's: {reasons[1]!r}")
+    return problems
+
+
+@case
+def CI260_redirected_numbered_wait_still_names_the_number():
+    """CI260. Guard for CI258: a redirect after `gh pr ready <number>` leaves the ask naming that number."""
+    command = "gh pr ready %s 2>&1" % CI_PR
+    records, _ = unnumbered_wait("open", "bare", command=command)
+    out, log = stop_reading(records, "open")
+    return [f"`{command}`: " + p for p in ask_names_problems(out, (CI_PR,)) + read_bound_problems(log)]
+
+
+def guessed_rows():
+    """(label, records between this session's create of CI_PR on feat-own and the ready call, the ready call's text, the PR
+    number a guess would take) for CI261."""
+    bare = "gh pr ready"
+    merge = call(cid(), "gh pr merge %s --squash" % CI_PR, desc="Merge the PR")
+    merged = [merge, bash_result(merge["message"]["content"][0]["id"], "Merged pull request #%s\n" % CI_PR)]
+    create = 'gh pr create -R %s/other-repo --head %s --title "Lane" --body "x"' % (CI_OWNER, OWN_HEAD)
+    second_repo = opened("gh", number=CI_CREATED_PR, head=OWN_HEAD, draft=False, repo="other-repo", command=create,
+                         check_in=False)
+    pending_create = 'gh pr create --draft --head %s --title "Lane" --body "x"' % NEXT_HEAD
+    return (
+        ("a switch with no result yet", [call(cid(), "git switch %s" % NEXT_HEAD)], bare, CI_PR),
+        ("a create with no result yet", [call(cid(), pending_create)], bare, CI_PR),
+        ("a switch in the ready call's own command", [], "git switch %s && %s" % (NEXT_HEAD, bare), CI_PR),
+        ("a gh pr checkout in the same command", [], "gh pr checkout %s && %s" % (CI_OTHER_PR, bare), CI_PR),
+        ("a variable as the PR word", [], 'gh pr ready "$branch"', CI_PR),
+        ("a quoted name as the PR word", [], "gh pr ready 'feat-other'", CI_PR),
+        ("a -R that does not read", [], 'gh pr ready -R "$repo"', CI_PR),
+        ("a folder in doubt", [], 'cd "$dir" && gh pr ready', CI_PR),
+        ("a PR this session already merged", merged, bare, CI_PR),
+        ("the same branch name in a second repo", second_repo, bare, CI_CREATED_PR),
+    )
+
+
+@case
+def CI261_bare_wait_whose_pr_cannot_be_told_keeps_the_ask_and_reads_no_guessed_pr():
+    """CI261. Each way a ready call that names no number cannot be tied to a PR, or must not be: with GitHub reading the
+    guessed number merged, the Stop still asks and never reads that number."""
+    problems = []
+    for label, between, command, guess in guessed_rows():
+        records = [prompt("merge when green")] + checked_out(OWN_HEAD) + opened("gh", head=OWN_HEAD, check_in=False)
+        records += between + [ready(command=command)] + cron_set(RET_A, fires_in=FIRED_AHEAD)[0]
+        out, log = stop_reading(desktop(records), {guess: "merged"})
+        problems += [f"{label}: " + p for p in read_bound_problems(log)]
+        problems += expect("Auto-fix" in (block_reason(out, []) or ""), f"{label}: no Auto-fix ask: {out[:200]!r}")
+        problems += expect(guess not in log, f"{label}: GitHub was read for the guessed PR {guess}: {log!r}")
     return problems
 
 
