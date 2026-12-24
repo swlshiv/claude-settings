@@ -1376,13 +1376,14 @@ def build_fixtures():
     slug_head = {"number": 13, "head": "d" * 40, "ref": ARCHIVE_HEAD}
     done = {"main...claude/done-x1": "behind"}  # ARCH_DONE_BRANCH: a record with no known step names it
 
-    def arch_gh(folder, others, compares=None, **kw):
+    def arch_gh(folder, others, compares=None, tips=None, **kw):
         """One repo, o/r: its pull requests and containment reads. Its own read answers the default branch, main."""
-        make_fake_gh(folder, "main", repos={"o/r": {"others": others, "compares": compares or {}}}, **kw)
+        make_fake_gh(folder, "main", repos={"o/r": {"others": others, "compares": compares or {}, "tips": tips or {}}}, **kw)
 
     arch_gh(ARCHOPEN, [slug_head], done)
     arch_gh(ARCHCLOSED, [dict(slug_head, state="closed")], done)
-    arch_gh(ARCHMERGED, others=[dict(slug_head, state="closed", merged=True)])
+    # The branch's tip is that merged pull request's head, so the pull request covers the branch.
+    arch_gh(ARCHMERGED, others=[dict(slug_head, state="closed", merged=True)], tips={ARCHIVE_HEAD: slug_head["head"]})
     # The same lane's pull request on the `lane/<slug>` head form (decision session-tiers names both forms).
     arch_gh(ARCHOPEN_LANE, others=[dict(slug_head, ref="lane/" + ARCHIVE_SLUG)])
     # The agent record's step has the open pull request, and the main record's step has none (see the agent cases).

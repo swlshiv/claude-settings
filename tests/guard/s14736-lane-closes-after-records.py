@@ -82,6 +82,13 @@ archive_allow("a lane whose slug pull request was closed as replaced is allowed"
               fake_gh_path(ARCHCLOSED))
 archive_allow("a lane whose slug pull request was merged is allowed", role_path("arch-lane"),
               fake_gh_path(ARCHMERGED))
+# A record whose `tags` is no list is still the target's record, judged by its work: the branch it names is on a merged
+# pull request. With that pull request open, the reason is the open one, not a missing record.
+archive_allow("a record with null tags whose branch is on a merged pull request is allowed",
+              role_path("arch-lane-null-tags"), fake_gh_path(ARCHMERGED))
+archive_refuse("a record with null tags whose branch is on an open pull request is refused for that pull request",
+               role_path("arch-lane-null-tags"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN,
+               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_READ_PIN)
 # The match is exact: an open head that only contains the lane's step id is another pull request, not the lane's.
 archive_allow("a lane c1 with an open head c10 is allowed: c10 is not c1", role_path("arch-lane-c1"),
               fake_gh_path(ARCHNEAR_C10))

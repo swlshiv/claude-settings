@@ -1153,13 +1153,17 @@ ARCH_QMAX_SOURCE_WWW = {"git_repository": {"url": "https://www.github.com/" + AR
 ARCH_QMAX_SOURCE_UPPER = {"git_repository": {"url": "https://GitHub.com/" + ARCH_REPO_QMAX}}
 
 
-def arch_record(tags, branches=None, sources=None, session=ROLE_OTHER, title="a lane session"):
+def arch_record(tags, branches=None, sources=None, session=ROLE_OTHER, title="a lane session",
+                null_tags=False):
     """The target's get_session record, with the fields the branch read takes. `branches` is external_metadata.current_branches
     (None: the record has no external_metadata at all), and `sources` is session_context.sources (None: no session_context).
-    `tags` None is the measured cloud record: it has no `tags` key and no `parent_session_id` key."""
+    `tags` None is the measured cloud record: it has no `tags` key and no `parent_session_id` key.
+    `null_tags` adds a `tags` key that holds null, which is no list."""
     ccr = {"id": session, "title": title}
     if tags is not None:
         ccr.update({"tags": list(tags), "parent_session_id": "session_PARENT01"})
+    if null_tags:
+        ccr["tags"] = None
     if branches is not None:
         ccr["external_metadata"] = {"current_branches": branches}
     if sources is not None:
@@ -1175,11 +1179,12 @@ ARCH_DONE_BRANCH = "claude/done-x1"
 ARCH_MAIN = {"o/r": "main"}
 
 
-def arch_work_lines(session=ROLE_OTHER, step=ARCHIVE_SLUG, repo="o/r", branches=ARCH_MAIN, sources=None, wrapped=False):
+def arch_work_lines(session=ROLE_OTHER, step=ARCHIVE_SLUG, repo="o/r", branches=ARCH_MAIN, sources=None, wrapped=False,
+                    null_tags=False):
     """The start call of `session` for `step` in `repo` (no call when `step` is None), then its get_session record, which
-    has no tags field and arch_record's `branches` and `sources`. `wrapped` puts the record inside its nonce wrapper."""
+    has no tags field and arch_record's `branches`, `sources` and `null_tags`. `wrapped` puts the record inside its nonce wrapper."""
     start = role_create_call("start-" + session, None, session=session, brief_step=step, repo=repo) if step else []
-    body = arch_record(None, branches, sources, session=session)
+    body = arch_record(None, branches, sources, session=session, null_tags=null_tags)
     return start + role_target_raw("t-" + session, role_wrapped(body) if wrapped else body, target=session)
 
 
@@ -1258,6 +1263,8 @@ ROLE_LINES = {
     # The same lane in the measured shape (arch_work_lines), on its slug and on two step ids a near-miss head holds.
     "arch-lane": role_call("r0", RUNNER_TAGS) + arch_work_lines(),
     "arch-lane-c1": role_call("r0", RUNNER_TAGS) + arch_work_lines(step="c1"),
+    # The newest record holds "tags": null, and names the branch of the slug's pull request.
+    "arch-lane-null-tags": role_call("r0", RUNNER_TAGS) + arch_work_lines(branches={"o/r": ARCHIVE_HEAD}, null_tags=True),
     "arch-lane-ci": role_call("r0", RUNNER_TAGS) + arch_work_lines(step="ci"),
     "arch-done": role_call("r0", RUNNER_TAGS) + arch_work_lines(step=ARCH_DONE_STEP),
     # An older record with a covered branch, then a newer one whose branch has the open pull request. No start call.
