@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 28ba29453f32c0cece18df0888f651df3757cd57
+Built from commit d3176d042ee2743b17c79fdc6ea0cbff53a04290
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -843,6 +843,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `scope-diff-base-outputs-fixed` | `DiffModeLeg` asserts fixed outputs of the base script, which is main's `.github/scripts/ci-scope.sh`. | [`docs/debts/scope-diff-base-outputs-fixed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/scope-diff-base-outputs-fixed.md) |
 | `scope-diff-narrowing-unproven` | A `code` narrowing also drops `install_pr`, which the scope script sets from `code` on a ready pull request. | [`docs/debts/scope-diff-narrowing-unproven.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/scope-diff-narrowing-unproven.md) |
 | `scope-diff-selector-blind` | Suite lists are compared only in `DiffModeLeg`'s own cases. | [`docs/debts/scope-diff-selector-blind.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/scope-diff-selector-blind.md) |
+| `scope-trailer-moved-step` | A `Scope-narrow` trailer names the job and step that prove its narrowing. | [`docs/debts/scope-trailer-moved-step.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/scope-trailer-moved-step.md) |
 | `scoped-green-hides-late-red` | A full push run that was unfinished when a newer scoped run started, and that the scoped run passed over, can end red, cancelled or timed out later from a cause with no diff (a flake, a time-pinned test, an unmapped file). | [`docs/debts/scoped-green-hides-late-red.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/scoped-green-hides-late-red.md) |
 | `scorecard-stale-or-missing` | The compliance list of 2026-12-21 19:57 CST shows 6 of 7 repos have a compliance scorecard. | [`docs/debts/scorecard-stale-or-missing.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/scorecard-stale-or-missing.md) |
 | `scorecard-ui-row-always-partial` | The `scorecard` probe gives each child with a UI file the row `STE lint on UI files: partial`, with the gap "known gap, no UI linter". | [`docs/debts/scorecard-ui-row-always-partial.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/scorecard-ui-row-always-partial.md) |
