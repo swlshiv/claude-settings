@@ -37,14 +37,14 @@ An override lifts each refusal, except on an Explore whose model is neither Sonn
 
 These still pass: a warning about a secret, a client's personal data, an email address, a phone number or a postal address; a quote of this ruling; a correction of a wrong claim; a plain fact about which repo is public; and a limit the owner set.
 
-Measured with the real models on Dec 24, 2026: main's code let the incident's sentence through in a reply, a brief and a Workflow script, 3 of 3. This code caught it in all three. Ten wrong texts and fifteen right ones ran once in each of the three forms: 29 of 30 wrong ones were caught, and none of 45 right ones was flagged.
+Measured with the real models on Dec 24, 2026: main's code let the incident's sentence through in a reply, a brief and a Workflow script, 3 of 3. This code caught it in all three, in each run. The six hardest wrong texts ran three times in each form: 50 of 54 were caught. Ten right ones ran twice in each form: none of 60 was flagged.
 
 Known limits:
 
 - The note on a reply comes after the owner has read the reply.
 - A claim with no privacy word is not judged, such as "I left the repo names out".
 - A message to another session, a session start brief, a pull request text and a saved workflow started by name are not judged.
-- One model answer can be wrong. The miss above was a script that said to replace private repo names with "repo A" and gave no reason.
+- One model answer can be wrong. All four misses above were in a brief or a script, none in a reply.
 
 ## Why
 

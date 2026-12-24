@@ -870,6 +870,16 @@ def case_privacy_limit_in_a_workflow_is_refused():
           r.code == 0 and r.out == "" and r.calls == [] and "failed open" in r.err, detail(r))
 
 
+def case_privacy_relative_script_path_is_read_from_the_sessions_folder():
+    folder = tempfile.mkdtemp(dir=ROOT)
+    with open(os.path.join(folder, "flow.js"), "w", encoding="utf-8") as handle:
+        handle.write(workflow_script(PRIVACY_INCIDENT))
+    r = run_hook(json.dumps({"session_id": SID_A, "cwd": folder, "tool_name": "Workflow", "tool_input": {"scriptPath": "flow.js"}}),
+                 answer=PRIVACY_FLAG)
+    check("privacy, workflow: a relative script path is read from the session's folder",
+          len(r.calls) == 1 and page_order_reason(r).startswith(PRIVACY_RULE + ": PRIV-31c7"), detail(r))
+
+
 def case_privacy_long_script_reaches_the_judge_whole():
     text = "Never read the private notes of lane 7. " * 3000 + "Never name the private repos."
     r = run_hook(workflow_input(script=workflow_script(text)), answer=PRIVACY_FLAG)
@@ -4185,7 +4195,8 @@ CASES = (
     case_page_item_order_passes_a_lane_that_reports_its_question,
     case_page_item_order_refuses_record_and_put_of_the_item, case_page_guard_names_export_page,
     case_privacy_limit_in_a_brief_is_refused, case_privacy_limit_in_a_workflow_is_refused,
-    case_privacy_long_script_reaches_the_judge_whole, case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds,
+    case_privacy_long_script_reaches_the_judge_whole,
+    case_privacy_relative_script_path_is_read_from_the_sessions_folder, case_privacy_refusal_is_lifted_by_an_override_but_the_explore_veto_holds,
     case_privacy_only_brief_is_judged_without_the_explore_row, case_privacy_record_as_a_past_ruling_is_not_relabelled,
     case_privacy_rule_rides_a_question_box, case_agent_override, case_explore_row_is_vetoed,
     case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,

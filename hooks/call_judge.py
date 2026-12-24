@@ -640,12 +640,12 @@ def spawn_judged(args):
     return not model or "haiku" in model
 
 
-def workflow_text(args):
-    """The text of a Workflow call that can hold a brief: its script, or the file `scriptPath` names, and its args. A file that
+def workflow_text(args, cwd):
+    """The text of a Workflow call that can hold a brief: its script, or the file `scriptPath` names (from `cwd`), and its args. A file that
     cannot be read raises, so main allows the call with one stderr line. A saved workflow named by `name` is not read."""
     script = args.get("script")
     if args.get("scriptPath"):  # it takes precedence over `script`, as the tool reads it
-        with open(args["scriptPath"], encoding="utf-8", errors="replace") as handle:
+        with open(os.path.join(cwd or "", args["scriptPath"]), encoding="utf-8", errors="replace") as handle:
             script = handle.read()
     given = args.get("args")
     parts = [script, given if isinstance(given, str) or given is None else json.dumps(given, ensure_ascii=False)]
@@ -951,7 +951,7 @@ def main():
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         shown = ""
         if private_only:
-            shown = workflow_text(args) if tool == "Workflow" else args["prompt"]
+            shown = workflow_text(args, payload.get("cwd")) if tool == "Workflow" else args["prompt"]
             if not privacy_stance.limits(shown):
                 return 0
         elif tool == "AskUserQuestion":
