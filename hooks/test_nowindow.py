@@ -924,6 +924,17 @@ class HangStopRun(unittest.TestCase):
             self.fail("run(..., %s) raised %r, want a finished child" % (", ".join(sorted(kwargs)), exc))
         return result
 
+    @unittest.skipIf(os.name == "nt", "Windows reads its process table from win_process_table, not from ps")
+    def test_a_path_with_no_ps_still_reads_the_process_table(self):
+        if not os.path.exists("/bin/ps"):
+            self.skipTest("this host has no /bin/ps")
+        me = str(os.getpid())
+        self.assertIn(me, self.h.proc_table()[0], "control: the table lacks the caller under the normal PATH")
+        with mock.patch.dict(os.environ, {"PATH": self.tmp}):
+            self.assertIsNone(shutil.which("ps"), "scope: the PATH still finds a ps")
+            rows, _kids, note = self.h.proc_table()
+        self.assertIn(me, rows, "a PATH with no ps left the process table without the caller: %r" % note)
+
     def assert_hung(self, exc):
         self.assertIsInstance(exc, subprocess.TimeoutExpired, "a silent idle child did not end as a TimeoutExpired: %r" % (exc,))
         self.assertIn("hung", type(exc).__name__.lower(), "the exception's type name does not say hung: %s" % type(exc).__name__)
