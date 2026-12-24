@@ -891,12 +891,69 @@ class DraftReady(tm.DraftReady):
         self.host.repo = None
         self.host.api = lambda _path: (0, json.dumps({"full_name": repo}))
 
-    def close_with_no_tracked_page(self):
-        """PR 7 is a draft that closes a debt whose Retire test is red, on a repo that ignores the records page, as claude-settings does."""
+    def close_with_no_tracked_page(self, **close):
+        """PR 7 is a draft that closes a debt whose Retire test is red, on a repo that ignores the records page, as claude-settings does.
+        `close` goes to debt_close_on_green_head."""
         self.ready_checks_on_main()
         self.main_moves({".gitignore": (merge.RECORDS_PAGE + "\n").encode()})
-        self.debt_close_on_green_head(1)
+        self.debt_close_on_green_head(1, **close)
         self.host.draft = True
+
+    CITE_HEAD = "Retire-run: retire-target -- "
+    CITE = CITE_HEAD + "https://github.com/o/r/actions/runs/1"
+    MISPLACED = r"(?i)outside (the|its|that) (body's )?last paragraph|not in (the|its) (body's )?last paragraph|earlier paragraph"
+
+    def queued_prose_close_ready(self, body):
+        """`merge 7 --ready` on a queued claude-settings base, for a draft with `body` that closes a debt whose Retire line is prose.
+        -> (rc, all output, the run URLs the host was asked to read)."""
+        self.close_with_no_tracked_page(retire=tm.PROSE_RETIRE)
+        self.queued_in(merge.SETTINGS_REPO)
+        self.host.body = body
+        read = []
+        self.host.cited_run = read.append
+        with self.ready_check_answers("pass"):
+            rc, out, err = self.run_args("7", "--ready")
+        return rc, out + err, read
+
+    def assert_refused_for_the_cite(self, rc, out):
+        self.assertEqual(self.host.readies, [], "a queued close that owes a Retire-run cite was marked ready: %s" % out)
+        self.assertTrue(self.host.draft, "a queued close that owes a Retire-run cite left draft: %s" % out)
+        self.assertEqual(rc, 1, "exited %s, not 1, for a queued close that owes a Retire-run cite: %s" % (rc, out))
+        self.assertIn(self.CITE_HEAD, out, "the refusal does not name the debt and the line to write: %s" % out)
+        self.assertIn("last paragraph", out, "the refusal does not say where the line goes: %s" % out)
+
+    def test_a_queued_prose_close_with_no_cite_is_refused_before_the_mark(self):
+        rc, out, _ = self.queued_prose_close_ready("Why this closes the debt.")
+        self.assert_refused_for_the_cite(rc, out)
+        self.assertNotRegex(out, self.MISPLACED, "a body with no Retire-run line is told that its line stands in the wrong place: %s" % out)
+
+    def test_a_queued_prose_close_with_its_cite_in_an_earlier_paragraph_is_refused_as_misplaced(self):
+        rc, out, _ = self.queued_prose_close_ready(self.CITE + "\n\nWhy this closes the debt.")
+        self.assert_refused_for_the_cite(rc, out)
+        self.assertRegex(out, self.MISPLACED, "the refusal does not say that the line stands in the wrong place: %s" % out)
+
+    def test_a_queued_prose_close_with_its_cite_in_the_last_paragraph_goes_ready(self):  # control: green on the old code
+        rc, out, read = self.queued_prose_close_ready("Why this closes the debt.\n\n" + self.CITE)
+        self.assertEqual(self.host.readies, [7], "a queued close with its cite in the last paragraph was not marked ready once: %s" % out)
+        self.assertEqual(rc, 0, "exited %s, not 0: %s" % (rc, out))
+        self.assertIn(merge.READY_CLOSE_QUEUED_LINE, out, "the close was not left to the merge queue: %s" % out)
+        self.assertEqual(read, [], "the ready step read the cited run, which is the merge queue's to judge: %s" % out)
+
+    def test_an_unread_debt_close_says_unknown_in_one_line_and_refuses_no_head_that_closes_none(self):
+        self.ready_checks_on_main()
+        self.lane(101)
+        self.host.batch_pulls[101]["draft"] = True
+        self.queued_in(merge.SETTINGS_REPO)
+        debt = merge.load_debt_retire()
+
+        def unread(*_a, **_k):
+            raise debt.Unknown("a stand-in git read failed")
+        with unittest.mock.patch.object(debt, "closes", unread), self.ready_check_answers("pass"):
+            rc, out = self.ready_text()
+        self.assertEqual(self.host.readies, [101], "an unread debt close refused a head that closes no debt: %s" % out)
+        self.assertEqual(rc, 0, "exited %s, not 0: %s" % (rc, out))
+        unknown = [line for line in out.splitlines() if re.search(r"(?i)unknown", line) and re.search(r"(?i)debt|retire", line)]
+        self.assertEqual(len(unknown), 1, "the lines that say the debt read is unknown are not one: %r in %s" % (unknown, out))
 
     def test_a_lane_draft_the_host_will_not_mark_ready_stays_a_draft_with_its_reason(self):  # re-pointed from the batch's --ready (act 4)
         self.lane(101)
@@ -969,6 +1026,7 @@ class DraftReady(tm.DraftReady):
         self.assertTrue(ran, "setup: the draft confirm ran no ready check: %s" % out)
         self.assertEqual(handed, [head], "the draft step did not hand the checked head to the host before the ready mark: %s" % out)
         self.assertNotIn("merge queue", out, "a draft that closes no debt printed a merge queue line: %s" % out)
+        self.assertNotIn("Retire-run", out, "a draft that closes no debt was asked for a cite: %s" % out)
         self.assertEqual(self.host.readies, [101], "passing ready checks did not let the draft confirm mark #101 ready once: %s" % out)
         self.assertFalse(self.host.batch_pulls[101]["draft"], "#101 is still a draft after its checks passed: %s" % out)
         self.assertEqual(rc, 0, "a draft confirm with its checks passing exited %s: %s" % (rc, out))
@@ -1401,6 +1459,7 @@ class DraftReady(tm.DraftReady):
         self.assertEqual(len(queued), 1, "the lines that name the merge queue are not one: %r in %s" % (queued, out))
         self.assertNotRegex(queued[0], r"(?i)\bpass", "the merge queue line says pass for a close nothing judged yet: %s" % queued[0])
         self.assertNotIn("pass debt retire", out, "the run says the debt-close lint passed, and it did not run: %s" % out)
+        self.assertNotIn("Retire-run", out, "a debt whose Retire line names a runnable check was asked for a cite: %s" % out)
         self.assertIn("pass open-PR clash", out, "the open-PR clash was not read: %s" % out)
         self.assertIn(merge.READY_PASS_FMT.format(checks="check invariants", sha=head[:9]), out, "the ready checks' pass line was not said: %s" % out)
 
