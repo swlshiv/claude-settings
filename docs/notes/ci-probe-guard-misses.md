@@ -1,0 +1,1 @@
+- ci-probe-guard-misses: wrong passes left in the `ci` probe (lint/compliance_probes.py), none likely: `sed -n "w f"` and awk `system()` pass inside a guard, and an `if:` that goes on past its first line is read from that line only (`step_key`). None of the 29 workflow files searched uses the last form. Found in the reviews of PR 5554. Seen: 2026-12-23 x1

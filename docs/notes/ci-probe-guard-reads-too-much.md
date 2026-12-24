@@ -1,0 +1,1 @@
+- ci-probe-guard-reads-too-much: in the `ci` probe (lint/compliance_probes.py `CI_PASSES_ON`, `ci_guard_test`), a guarded script reads unknown when it holds `${BASE:-}`, `echo "a -> b"`, a comment with `>`, or `|| exit 1`. It is a false alarm, never a wrong pass. No child read on Dec 23 depends on one. Found in round 3 of PR 5554. Seen: 2026-12-23 x1
