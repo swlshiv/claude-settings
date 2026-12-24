@@ -81,9 +81,11 @@ listed_origin() {
   [ -z "$lo_rc" ] || return "$lo_rc"
   lo_rc=1
   lo_url=$(cd "$1" 2>/dev/null && git remote get-url origin 2>/dev/null | tr '[:upper:]' '[:lower:]')
-  lo_url=${lo_url%/}
+  while [ "${lo_url%/}" != "$lo_url" ]; do lo_url=${lo_url%/}; done
+  lo_url=${lo_url%.git}
+  while [ "${lo_url%/}" != "$lo_url" ]; do lo_url=${lo_url%/}; done
   [ -n "$lo_url" ] || return 1
-  case "${lo_url%.git}" in
+  case "$lo_url" in
     */"$lane_merge_repo" | *:"$lane_merge_repo") lo_rc=0 ;;
     *)
       command -v python3 >/dev/null 2>&1 || return 1
@@ -117,7 +119,7 @@ lane_route_line() {
 mail_line() {
   [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || return 0
   listed_origin "$1" || return 0
-  printf '%s\n' 'cloud mail: this session needs the repository `swlshiv/session-mailbox` with write access (add it with `add_repo` where that tool is there, else ask the owner). At the end of every turn, busy or not, keep `~/.claude/bin/mail wait` running in the background. Take a message (`~/.claude/bin/mail take`) before you act on it. A question for the owner goes to the triage of this repo, whose id `~/.claude/bin/lease show triage` prints.'
+  printf '%s\n' 'cloud mail: this session needs the repository `swlshiv/session-mailbox` with write access (add it with `add_repo` where that tool is there, else ask the owner). At the end of every turn, busy or not, keep `~/.claude/bin/mail wait` running in the background. Take a message (`~/.claude/bin/mail take <id>`) before you act on it. A question for the owner goes to your parent session, or with no parent to the triage of this repo, whose id `~/.claude/bin/lease show triage` prints; when that lease is free, ask the owner in your chat.'
 }
 
 # self_line: every session, how to address itself (decision session-self-line). Its own function, so no change to
