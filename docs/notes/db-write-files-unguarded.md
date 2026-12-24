@@ -1,0 +1,1 @@
+- db-write-files-unguarded: `settings.json` names no PreToolUse matcher for `mcp__claude-artifacts__db_write_files`, the page tool that writes from files. So the guard before a tool call never judges those writes to the waiting page. The Stop check does see them (`lint/_transcript.py`). Source: review round 1 of the exact git copy, lane page-exact-copy. Seen: 2026-12-24 x1
