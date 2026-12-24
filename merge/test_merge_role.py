@@ -206,16 +206,16 @@ class MergeRoleCheck(tm.CloudSession):
         self.take_lease("batch-runner")  # ruling own-eliminate-batch-runner: the lease proves nothing now
         self.assert_named_confirm_refused()
 
-    def test_a_standing_confirm_reads_one_present_lease_once_a_run_and_starts_at_most_four_git_processes(self):
-        # ruling 992a cost pin: each merge.main run reads the lease once, and a read is at most 4 git starts (ls-remote, the fetch and its
-        # retry, the log). A two-step confirm is two runs, the claim run and the merge run, so it reads once in each, not once in all.
-        # Scope first: the run must read the lease at all (P7).
+    def test_a_standing_confirm_reads_its_hat_lease_and_the_pull_requests_once_a_run_and_starts_at_most_five_git_processes(self):
+        # Cost pin, decision lease: each merge.main run reads the hat lease once (at most 4 git starts: ls-remote, the
+        # fetch and its retry, the log) and the pull request's lease once (one ls-remote while there is none). A two-step confirm is two
+        # runs. Scope first: the run must read the hat lease at all (P7).
         self.take_lease("coordinator")
-        reads, starts, (rc, out, err) = self.count_lease_reads(self.named_confirm)
+        names, starts, (rc, out, err) = self.count_named_lease_reads(self.named_confirm)
         runs = len(self.run_texts)
-        self.assertGreaterEqual(reads, 1, "scope: the confirm read no lease, so it was proved some other way: " + out + err)
-        self.assertEqual(reads, runs, "the confirm read the lease %d times in %d runs, want once per run" % (reads, runs))
-        self.assertLessEqual(starts, 4 * reads, "the lease reads started %d git processes, want at most 4 per read" % starts)
+        self.assertIn("coordinator", names, "scope: the confirm read no hat lease, so it was proved some other way: " + out + err)
+        self.assertEqual(sorted(names), ["coordinator"] * runs + ["pr-7"] * runs, "want each of the two leases read once in each of %d runs" % runs)
+        self.assertLessEqual(starts, 5 * runs, "the lease reads started %d git processes, want at most 5 per run" % starts)
         self.assertEqual(rc, 0, out + err)
 
     def test_a_role_file_alone_refuses_a_named_confirm(self):
@@ -1012,17 +1012,21 @@ class StandingMergeRole(tm.CloudSession):
         self.assertEqual(rc, 0, out + err)
         self.assertTrue(getattr(self.host, "merged", False), out + err)
 
-    def test_a_coordinator_standing_confirm_reads_its_lease_at_most_four_times_and_starts_at_most_thirteen_git_processes(self):
-        # ruling 992a cost pin for the standing role: its read is the lease of each standing hat in turn, at most four reads, and at most
-        # 13 git starts (one ls-remote, then three per present lease of the four). Scope first (P7): the confirm must read a lease at all.
+    def test_a_coordinator_standing_confirm_reads_hat_leases_at_most_four_times_and_the_pull_requests_once_a_run(self):
+        # Cost pin for the standing role: its read is the lease of each standing hat in turn, at most four reads. Decision lease:
+        # each run also reads the pull request's lease once. At most 13 git starts in all (one ls-remote and three per present hat lease,
+        # and one ls-remote per run while the pull request has no lease). Scope first (P7): the confirm must read a hat lease at all.
+        import lease  # hooks/lease.py, on sys.path from the top of merge.py
         self.commit_feat({"docs/notes.md": "Notes.\n"})
         self.host.body = tm.OWN_PR_BODY
         self.host.changed = [("docs/notes.md", "modified", 1)]
         self.take_lease("coordinator")
-        reads, starts, (rc, out, err) = self.count_lease_reads(self.standing_confirm)
-        self.assertGreaterEqual(reads, 1, "scope: the standing confirm read no lease, so it was proved some other way: " + out + err)
-        self.assertLessEqual(reads, 4, "the standing confirm read the lease %d times, want at most 4" % reads)
-        self.assertLessEqual(starts, 13, "the standing lease read started %d git processes, want at most 13" % starts)
+        names, starts, (rc, out, err) = self.count_named_lease_reads(self.standing_confirm)
+        hats, runs = [name for name in names if name in lease.STANDING_HATS], len(self.run_texts)
+        self.assertGreaterEqual(len(hats), 1, "scope: the standing confirm read no hat lease, so it was proved some other way: " + out + err)
+        self.assertEqual(names.count("pr-7"), runs, "want the pull request's lease read once in each of %d runs" % runs)
+        self.assertLessEqual(len(hats), 4, "the standing confirm read a hat lease %d times, want at most 4" % len(hats))
+        self.assertLessEqual(starts, 13, "the lease reads started %d git processes, want at most 13" % starts)
         self.assertEqual(rc, 0, out + err)
 
     def test_a_standing_writer_call_outside_the_cloud_writes_nothing(self):
@@ -1853,6 +1857,250 @@ class LocalSessionRoleCheck(tm.CloudSession):
     def test_a_malformed_role_file_does_not_refuse_the_local_confirm(self):
         tm.put(os.path.join(self.cfg, "state", "session-roles", tm.LOCAL_SID + ".json"), '{"session": ')
         self.assert_reaches_host("7", "--confirm")
+
+
+PR_LEASE = "pr-7"  # decision lease: the one claim on pull request 7
+MY_UUID = "0a0a0a0a-1111-2222-3333-444444444444"       # this computer session's CLAUDE_CODE_SESSION_ID
+OTHER_UUID = "9b9b9b9b-5555-6666-7777-888888888888"    # another computer session's
+OTHER_CLOUD = "session_01OtherOwner"                   # another cloud session's holder id, one a send can name
+# This session on a computer: no cloud variable, its own session id and the desktop host's local_ id.
+COMPUTER = {"CLAUDE_CODE_REMOTE": None, "CLAUDE_CODE_REMOTE_SESSION_ID": None,
+            "CLAUDE_CODE_SESSION_ID": MY_UUID, "CLAUDE_CODE_HOST_SESSION_ID": DESKTOP_ID}
+NO_ID = {"CLAUDE_CODE_SESSION_ID": None, "CLAUDE_CODE_HOST_SESSION_ID": None}
+WHERE_AND_ROUTE = tuple((where, route) for where in ("computer", "cloud") for route in ("ready", "confirm"))
+
+
+class PrOwnerLease(tm.CloudSession):
+    """A pull request has one owner (decision lease): lease/pr-<N>. `--ready` and `--confirm` refuse while another session holds it live,
+    on a computer and in the cloud, and a landed merge gives it back when this session holds it. Every case drives merge.main."""
+
+    # ---- helpers
+    def attempt(self, where, route, **env):
+        """-> (rc, stdout, stderr) of `merge 7 --ready` on a draft, or of the confirm that names the head, on a computer or as a cloud
+        lane on its own step's pull request."""
+        self.host.draft = route == "ready"
+        argv = ("7", "--ready") if route == "ready" else ("7", "--confirm", "--head", self.head(self.host.branch))
+        if where == "cloud":
+            self.lane_setup()
+            return self.run_main(*argv, **env)
+        return self.run_main(*argv, **{**COMPUTER, **env})
+
+    def assert_refused_for_the_owner(self, where, route, **env):
+        """The run stopped before the mark-ready call, the lock, any push and the merge. -> stderr."""
+        refs, locks, acquire = self.refs(), [], self.lock.acquire
+
+        def spy(*args, **kwargs):
+            locks.append(args)
+            return acquire(*args, **kwargs)
+        self.lock.acquire = spy
+        rc, out, err = self.attempt(where, route, **env)
+        self.assertEqual(rc, 1, "another session owns the pull request and the run was not refused:\n" + out + err)
+        self.assertEqual(self.host.readies, [], "a refused run marked the draft ready")
+        self.assertEqual(locks, [], "a refused run took the merge lock")
+        self.assertEqual(self.refs(), refs, "a refused run pushed")
+        self.assertFalse(getattr(self.host, "merged", False), out + err)
+        self.assertEqual(self.host.enqueued, [], "a refused run enqueued the head")
+        self.assertNotIn("Traceback", err)
+        self.assertIn("pr-7", err, "the refusal does not name the lease")
+        return err
+
+    def assert_passes(self, where, route):
+        rc, out, err = self.attempt(where, route)
+        self.assertEqual(rc, 0, "a run that the lease does not bar was refused:\n" + out + err)
+        if route == "ready":
+            self.assertEqual(self.host.readies, [7], "the draft was not marked ready:\n" + out + err)
+        else:
+            self.assertTrue(getattr(self.host, "merged", False), out + err)
+
+    def record(self):
+        import lease  # hooks/lease.py, on sys.path from the top of merge.py
+        return lease.read(self.co, "origin", PR_LEASE)
+
+    def put_lease(self, *lines):
+        """lease/pr-7 on origin with a record of these lines, for a shape that take does not write."""
+        import lease
+        self.assertIsNotNone(lease.put(self.other, "origin", PR_LEASE, "", "\n".join(["lease " + PR_LEASE, *lines])))
+
+    def take_as_desktop(self, uuid, host_id):
+        """A desktop session's own take: its record holds the bare uuid in `holder:` and its local_ id in `local:`."""
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": uuid, "CLAUDE_CODE_HOST_SESSION_ID": host_id}):
+            self.take_lease(PR_LEASE, holder=uuid)
+
+    # ---- another session's live lease refuses
+    def test_another_sessions_live_lease_refuses_ready_and_confirm_on_a_computer_and_in_the_cloud(self):
+        for where, route in WHERE_AND_ROUTE:
+            with self.subTest(where=where, route=route):
+                self.new_repos()
+                self.take_lease(PR_LEASE, holder=OTHER_CLOUD)
+                self.assert_refused_for_the_owner(where, route)
+
+    def test_another_sessions_lease_refuses_each_standing_role(self):
+        import lease
+        for hat in lease.STANDING_HATS:
+            for route in ("ready", "confirm"):
+                with self.subTest(hat=hat, route=route):
+                    self.new_repos()
+                    self.take_lease(hat)
+                    self.assert_reads_standing()
+                    self.take_lease(PR_LEASE, holder=OTHER_CLOUD)
+                    self.host.draft = route == "ready"
+                    refs = self.refs()
+                    rc, out, err = self.run_main("7", "--ready") if route == "ready" else self.named_confirm()
+                    self.assertEqual(rc, 1, "a standing role acted on another session's claimed pull request:\n" + out + err)
+                    self.assertEqual(self.host.readies, [], "a refused run marked the draft ready")
+                    self.assertEqual(self.refs(), refs, "a refused run pushed")
+                    self.assertFalse(getattr(self.host, "merged", False), out + err)
+                    self.assertIn("pr-7", err, "the refusal does not name the lease")
+
+    def test_a_slash_branch_is_judged_by_its_pull_request_number(self):
+        for route in ("ready", "confirm"):
+            for holder, refused in ((OTHER_CLOUD, True), (MY_UUID, False)):
+                with self.subTest(route=route, holder=holder):
+                    self.new_repos()
+                    self.push_branch("claude/feat")
+                    self.host.branch = "claude/feat"
+                    self.take_lease(PR_LEASE, holder=holder)
+                    if refused:
+                        self.assert_refused_for_the_owner("computer", route)
+                    else:
+                        self.assert_passes("computer", route)
+
+    def test_an_unreadable_lease_refuses_as_unknown(self):
+        import lease
+        real_git = lease._git
+
+        def failed_read(repo, args, *rest, **kwargs):
+            if args[0] == "ls-remote" and any("lease/" + PR_LEASE in word for word in args):
+                return 128, "", "fatal: the remote hung up"
+            return real_git(repo, args, *rest, **kwargs)
+        for route in ("ready", "confirm"):
+            with self.subTest(route=route, read="ls-remote fails"):
+                self.new_repos()
+                with unittest.mock.patch.object(lease, "_git", failed_read):
+                    err = self.assert_refused_for_the_owner("computer", route)
+                self.assertIn("UNKNOWN", err)
+        with self.subTest(read="an act on another host"):
+            self.new_repos()
+            self.put_lease("holder: " + OTHER_UUID, "pid: 1", "host: another-host.invalid")
+            self.assertIn("UNKNOWN", self.assert_refused_for_the_owner("computer", "confirm"))
+
+    def test_a_caller_with_no_id_is_refused_and_never_matches_an_empty_holder(self):
+        for route in ("ready", "confirm"):
+            with self.subTest(route=route, holder="another"):
+                self.new_repos()
+                self.take_lease(PR_LEASE, holder=OTHER_CLOUD)
+                self.assert_refused_for_the_owner("computer", route, **NO_ID)
+        with self.subTest(holder="a record with no holder line"):
+            self.new_repos()
+            self.put_lease("taken: 2000-01-01T00:00:00Z")
+            self.assert_refused_for_the_owner("computer", "confirm", **NO_ID)
+
+    def test_the_refusal_names_an_id_that_a_message_can_name_or_says_there_is_none(self):
+        rows = (("a desktop holder with a local line", lambda: self.take_as_desktop(OTHER_UUID, DESKTOP_OTHER_ID), DESKTOP_OTHER_ID),
+                ("a cloud holder", lambda: self.take_lease(PR_LEASE, holder=OTHER_CLOUD), OTHER_CLOUD),
+                ("a local_ id in holder", lambda: self.take_lease(PR_LEASE, holder=DESKTOP_OTHER_ID), DESKTOP_OTHER_ID))
+        for label, take, want in rows:
+            with self.subTest(label):
+                self.new_repos()
+                take()
+                self.assertIn(want, self.assert_refused_for_the_owner("computer", "confirm"), "the refusal does not name the holder's id")
+        with self.subTest("a bare uuid and no local line"):
+            self.new_repos()
+            self.take_lease(PR_LEASE, holder=OTHER_UUID)
+            err = self.assert_refused_for_the_owner("computer", "confirm")
+            self.assertRegex(err, r"(?i)\bno id\b[^.]*\b(message|send)", "the refusal does not say that no id a message can name is known")
+
+    # ---- what passes
+    def test_this_sessions_own_lease_and_a_free_one_pass_ready_and_confirm(self):
+        import lease
+        dead = subprocess.Popen([sys.executable, "-c", ""])
+        dead.wait()
+        rows = (
+            ("own holder", lambda: self.take_lease(PR_LEASE, holder=MY_UUID)),
+            ("own local_ id in holder", lambda: self.take_lease(PR_LEASE, holder=DESKTOP_ID)),
+            ("own local line under an older holder", lambda: self.take_as_desktop(OTHER_UUID, DESKTOP_ID)),
+            ("no lease", lambda: None),
+            ("given back", lambda: self.take_lease(PR_LEASE, holder=OTHER_CLOUD, given=True)),
+            ("a run whose process is dead", lambda: self.put_lease("holder: " + OTHER_UUID, "pid: %d" % dead.pid, "host: " + lease._host())),
+            ("another pull request's lease", lambda: self.take_lease("pr-8", holder=OTHER_CLOUD)),
+        )
+        for label, arrange in rows:
+            for route in ("ready", "confirm"):
+                with self.subTest(label, route=route):
+                    self.new_repos()
+                    arrange()
+                    self.assert_passes("computer", route)
+
+    def test_a_cloud_sessions_own_lease_passes_and_ready_keeps_it(self):
+        for route in ("ready", "confirm"):
+            with self.subTest(route=route):
+                self.new_repos()
+                self.take_lease(PR_LEASE)
+                self.assert_passes("cloud", route)
+                if route == "ready":
+                    self.assertFalse(self.record().released, "the ready mark gave the lease back")
+
+    # ---- the landed merge gives the lease back
+    def test_a_landed_merge_gives_back_this_sessions_lease(self):
+        rows = (("a computer holder", "computer", lambda: self.take_lease(PR_LEASE, holder=MY_UUID)),
+                ("a local_ id in holder", "computer", lambda: self.take_lease(PR_LEASE, holder=DESKTOP_ID)),
+                ("own local line under an older holder", "computer", lambda: self.take_as_desktop(OTHER_UUID, DESKTOP_ID)),
+                ("a cloud lane", "cloud", lambda: self.take_lease(PR_LEASE)))
+        for label, where, take in rows:
+            with self.subTest(label):
+                self.new_repos()
+                take()
+                self.assert_passes(where, "confirm")
+                self.assertTrue(self.record().released, "the merge landed and this session's lease was not given back")
+
+    def test_a_queue_merged_rerun_gives_back_this_sessions_lease_and_leaves_anothers(self):
+        for holder, mine in ((MY_UUID, True), (OTHER_CLOUD, False)):
+            with self.subTest(holder=holder):
+                self.new_repos()
+                self.land_queue_merge()
+                self.take_lease(PR_LEASE, holder=holder)
+                before = self.record().sha
+                rc, out, err = self.attempt("computer", "confirm")
+                self.assertEqual(rc, 0, out + err)
+                self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "the after-merge steps did not run")
+                if mine:
+                    self.assertTrue(self.record().released, "the merge landed and this session's lease was not given back")
+                else:
+                    self.assertEqual(self.record().sha, before, "the after-merge steps wrote another session's lease")
+
+    def test_an_enqueue_has_not_landed_so_it_keeps_the_lease(self):
+        self.host.queue = tm.QUEUE_RULE
+        self.leave_no_pending_record()
+        self.take_lease(PR_LEASE, holder=MY_UUID)
+        rc, out, err = self.attempt("computer", "confirm")
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(len(self.host.enqueued), 1, "scope: the confirm did not enqueue: " + out + err)
+        self.assertFalse(self.record().released, "an enqueue gave the lease back before the merge landed")
+
+    def test_a_give_back_that_fails_prints_one_line_and_the_after_merge_steps_stand(self):
+        self.land_queue_merge()
+        self.take_lease(PR_LEASE, holder=MY_UUID)
+        hook = os.path.join(self.bare, "hooks", "update")  # origin refuses every write of this one ref from here on
+        tm.put_lf(hook, '#!/bin/sh\n[ "$1" != refs/heads/lease/pr-7 ]\n')
+        os.chmod(hook, 0o755)
+        rc, out, err = self.attempt("computer", "confirm")
+        self.assertEqual(rc, 0, "a give back that failed stopped a landed merge's run:\n" + out + err)
+        self.assertEqual(open(os.path.join(self.co, "after.txt")).read().splitlines(), ["ran"], "the after-merge steps did not run")
+        self.assertFalse(self.head(), "the branch was not cut")
+        self.assertEqual(len([line for line in (out + err).splitlines() if "pr-7" in line]), 1,
+                         "want one line that says the lease was not given back:\n" + out + err)
+
+    # ---- cost
+    def test_the_owner_check_reads_one_lease_with_one_git_start_when_there_is_none(self):
+        for held, most in ((False, 1), (True, 4)):
+            with self.subTest(held=held):
+                self.new_repos()
+                if held:
+                    self.take_lease(PR_LEASE, holder=MY_UUID)
+                names, starts, (rc, out, err) = self.count_named_lease_reads(lambda: self.attempt("computer", "ready"))
+                self.assertEqual(rc, 0, out + err)
+                self.assertEqual(names, [PR_LEASE], "a computer's ready mark reads the pull request's lease once")
+                self.assertTrue(1 <= starts <= most, "the lease read started %d git processes, want at most %d" % (starts, most))
 
 
 if __name__ == "__main__":

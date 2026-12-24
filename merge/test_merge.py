@@ -9059,6 +9059,18 @@ class CloudSession(Env):
             result = run()
         return len(reads), len(starts), result
 
+    def count_named_lease_reads(self, run):
+        """count_lease_reads, with the name of each lease that lease.read read. -> (names, git starts, run's result)."""
+        import lease
+        names, real_read = [], lease.read
+
+        def read(repo, remote, name):
+            names.append(name)
+            return real_read(repo, remote, name)
+        with unittest.mock.patch.object(lease, "read", read):
+            _, starts, result = self.count_lease_reads(run)
+        return names, starts, result
+
     def put_bytes(self, data):
         os.makedirs(os.path.dirname(self.role_file), exist_ok=True)
         with open(self.role_file, "wb") as f:
