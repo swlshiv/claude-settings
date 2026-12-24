@@ -50,7 +50,7 @@ CPU_FLOOR_S = 0.2  # a run's cpu_s must be above this: a child's own start is fa
 GRANT_KINDS = ("taken", "takeover", "unread", "nested", "skip", "timeout", "refused", "stopped", "error")
 CALLER_VARS = ("CI", "GITHUB_ACTIONS", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_CPUS",
                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_FROM_SIM_TEST", "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU",
-               "COMPILE_QUEUE_PLATFORM")
+               "COMPILE_QUEUE_PLATFORM", "COMPILE_QUEUE_MEMORY_CRITICAL", "COMPILE_QUEUE_SIM_BOOTED")
 QUEUE_HOST = "cpu-test-host"  # COMPILE_QUEUE_HOST: the host id is fixed, so no case reads the hardware id
 QUIET_LOAD = "0.5"  # the CPU stand-in every case pins: well under the darwin row's 4.0, so no case waits on this host's load
 QUIET_PLATFORM = "darwin"  # the platform whose row judges the stand-in
@@ -62,7 +62,8 @@ def clean_env(config, **extra):
     quiet, then `extra`. A case outside CpuWaitTest that reads the host's live load at 4.0 per CPU would hang to HANG_S."""
     env = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
     env.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_HOST=QUEUE_HOST,
-               COMPILE_QUEUE_LOAD_PER_CPU=QUIET_LOAD, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM)
+               COMPILE_QUEUE_LOAD_PER_CPU=QUIET_LOAD, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM,
+               COMPILE_QUEUE_MEMORY_CRITICAL="0")  # no case reads this host's memory pressure
     env.update(extra)
     return env
 
@@ -1132,7 +1133,7 @@ class CpuWaitHarness(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def wait_run(self, load_at, platform="darwin", caller="lint", after=None, cap=None, pid=None, ppid=None, win_row=WIN_BUSY_LIMIT,
-                 host=None, poll=None, limit_s=None, via_queue=False, stand_in=None):
+                 host=None, poll=None, limit_s=None, via_queue=False, stand_in=None, memory=None):
         """Runs wait_for_cpu as `caller` with no lift argument, so the wait's own lift is what a case tests. `load_at(s)` is the
         5-minute load per CPU at fake second s, or, on platform "win32", the Busy share of the CPU at fake second s. `after(n)` runs
         inside the fake sleep after its n-th poll, so a case can type a grant while the wait waits. `cap` parks the wait: the fake
@@ -1141,6 +1142,7 @@ class CpuWaitHarness(unittest.TestCase):
         Its default reader is the real read_busy_fraction, fed two fake samples (the share at the window's start, SHARE_TOTAL
         ticks) and a fake window that moves the clock; each window asked for is recorded as (window_s, platform). `host` is the
         value patched into sys.platform (win32 on a win32 run), so a case runs on any host. `poll` and `limit_s` go to the wait.
+        `memory(s)` is the brake's critical-pressure reading at fake second s (False when left out, so no case reads this Mac's).
         `via_queue` runs the compile queue's own wait (hooks/compile_queue.py wait_for_cpu) with `limit_s` as its wait_s, and
         `stand_in` sets the queue's COMPILE_QUEUE_LOAD_PER_CPU. The limits give win32 the Busy row `win_row` (None: no win32 row).
         -> Run."""
@@ -1182,7 +1184,11 @@ class CpuWaitHarness(unittest.TestCase):
                 return win_row
             return real_row(base, platform_name, path)
 
-        patches = [mock.patch.object(time, "monotonic", lambda: clock[0]), mock.patch.object(time, "time", lambda: clock[0])]
+        def read_critical():
+            return False if memory is None else memory(clock[0])
+
+        patches = [mock.patch.object(time, "monotonic", lambda: clock[0]), mock.patch.object(time, "time", lambda: clock[0]),
+                   mock.patch.object(guard_load_brake, "_read_memory_critical", read_critical)]
         if pid is not None:
             patches += [mock.patch.object(os, "getpid", lambda: pid), mock.patch.object(os, "getppid", lambda: ppid)]
         if platform == WIN32:
@@ -1211,6 +1217,7 @@ class CpuWaitHarness(unittest.TestCase):
                     stack.enter_context(mock.patch.object(guard_load_brake, "wait_for_cpu", pinned))
                     stack.enter_context(mock.patch.dict(os.environ))
                     os.environ.pop("COMPILE_QUEUE_LOAD_PER_CPU", None)
+                    os.environ.pop("COMPILE_QUEUE_MEMORY_CRITICAL", None)  # the patched reader above is the queue's too
                     os.environ["COMPILE_QUEUE_PLATFORM"] = platform
                     if stand_in is not None:
                         os.environ["COMPILE_QUEUE_LOAD_PER_CPU"] = stand_in
@@ -1831,7 +1838,8 @@ class CompileQueueDefaultWaitTest(unittest.TestCase):
             stack.enter_context(mock.patch.dict(os.environ))
             for key in CALLER_VARS:
                 os.environ.pop(key, None)
-            os.environ.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM)
+            os.environ.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM, COMPILE_QUEUE_MEMORY_CRITICAL="0")
+            stack.enter_context(mock.patch.object(guard_load_brake, "_read_memory_critical", lambda: False))
             stack.enter_context(mock.patch.object(queue, "queue_off", lambda: True))  # the no-store path: the CPU wait is all that runs
             stack.enter_context(mock.patch.object(time, "monotonic", lambda: clock[0]))
             stack.enter_context(mock.patch.object(guard_load_brake, "read_load_per_cpu", read))
