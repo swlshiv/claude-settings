@@ -429,8 +429,8 @@ UI_LABEL = "contains(github.event.pull_request.labels.*.name, 'ui-tests')"
 
 def ui_job(name="ui", condition=None, run="make ui-test", runner="macos-26"):
     """One job of a workflow. `condition`: its `if:` expression."""
-    gate = "    if: ${{ %s }}\n" % condition if condition else ""
-    return "  %s:\n%s    runs-on: %s\n    steps:\n      - run: %s\n" % (name, gate, runner, run)
+    if_line = "    if: ${{ %s }}\n" % condition if condition else ""
+    return "  %s:\n%s    runs-on: %s\n    steps:\n      - run: %s\n" % (name, if_line, runner, run)
 
 
 def ui_flow(on, *jobs, env=""):
