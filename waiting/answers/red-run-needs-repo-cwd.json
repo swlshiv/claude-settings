@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-11T23:05:39.343Z",
+  "choice": "a",
+  "item": "red-run-needs-repo-cwd",
+  "label": "A: Teach red-run a --cwd form",
+  "n": 1133,
+  "note": "",
+  "optionId": "teach-red-run"
+}

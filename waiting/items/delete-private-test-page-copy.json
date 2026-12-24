@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T01:13:26-06:00",
+  "closed": "2026-12-24T11:51:10-06:00",
   "context": "Goal: the plumbing check of your page leaves nothing behind.\nProblem (cannot undo): the private test copy and its own stored data have no other copy, so may the lane delete them, with test card 1307?\nBased on (read): the hand-over page says the test copy waits for your yes (docs/plans/waiting-page-handover/state.md:14).\nBased on (notes): card 1307 is already closed and the git copy holds its text.\nDeparts from: main keeps a private test copy and card 1307 \u2014 deletes both.\nWaiting on: nothing stopped; the lane deletes them on your yes.",
   "home": "step page-moves-off-artifacts",
   "id": "delete-private-test-page-copy",
@@ -34,8 +35,8 @@
   "rank": 26,
   "rankWhy": "A stale copy could be mistaken for the real page.",
   "recommended": "a",
-  "replied": "2026-12-24T01:57:00-06:00",
-  "reply": "Not deleted yet: the plumbing work is not done. The check passed, but two fixes it asked for are not on main. The lane deletes the copy when both are, and tells me.",
+  "replied": "2026-12-24T11:51:10-06:00",
+  "reply": "Your 01:26 CST Dec 24 note grants the delete once the plumbing work lands; a roadmap step holds it.",
   "repo": "swlshiv/claude-settings",
   "short": "Delete test page copy",
   "shown": [
@@ -50,7 +51,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Delete the private test copy of the waiting page?",
   "why": "A look alike page invites a mistake, and a new one is easy to make."
 }

@@ -1,0 +1,63 @@
+{
+  "added": "2026-12-11T16:39:54-06:00",
+  "closed": "2026-12-22T03:30:30Z",
+  "context": "Goal: a lane's question reaches the page.\nProblem (rule): with the page writer set to none, as you ruled on 25 Nov, a lane can end its turn with only a note to its parent, so its question never reaches you; changing that needs your word.\nBased on (ruling): decisions/questions-go-to-owner (line 29, 2026-11-25 20:32 CST, page writer should be N/A for now), may be stale: a Triage has held the triage lease since 9 Dec.\nBased on (notes): a refuter (16:42 CST Dec 11) found that a lane on this machine is treated as one that answers to you, so with the setting at none it may end its turn after only a note to its parent, and the question never reaches the page; setting it to a live writer is what fixes that lane. A stopgap (draft PR 4637, now closed; its retry, PR 4644, is the current one) sets the writer to the live Triage's id, and a planner proposes that lanes mail their question to the page address, which always has a reader, so the setting would no longer matter. The plan is still with the refuter; I did not read the guard or the plan.\nDeparts from: main \u2014 adds a mail route to the page address that replaces the page-writer setting (option a); option b adds a per-repo setting instead.\nWaiting on: nothing; the side session builds nothing until your pick shows, and your pick on the lane taking the lease stands meanwhile.",
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:10:00-06:00",
+      "reply": "Partly stale, yes. The stopgap pull request it names (4637) was closed and its retry (4644) is the current one; I corrected that at 18:37 CST. Your pick on the other card, that the lane takes the lease (ruling own-1152-lane-writer-lease-words), still stands. I have not read whether 4644 already makes the page-writer setting not matter. Read on GitHub at 19:18 CST Dec 11: the retry (4644) is still open and not a draft, so the card is not moot; it stays open for your pick. I did not ask lease-verify anything about it."
+    }
+  ],
+  "home": "step question-reaches-writer",
+  "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-12T01:04:10.926Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "this may be stale now?"
+  },
+  "n": 1153,
+  "options": [
+    {
+      "gain": "One route that always has a reader, and no setting to keep right.",
+      "how": "The lane check counts a mail to the page address as the question reaching the page, and the setting goes.",
+      "id": "retire-the-setting",
+      "key": "a",
+      "label": "Retire the setting once the mail route lands",
+      "lose": "The mail route must land first, and a mail goes to a reader you cannot see until the page shows it."
+    },
+    {
+      "gain": "Each repo says plainly who writes its page.",
+      "how": "Each repo names its page writer, and the lane check reads it.",
+      "id": "keep-one-page",
+      "key": "b",
+      "label": "Keep one page-writer setting per repo",
+      "lose": "The setting goes stale each time a Triage changes, and a stale one blocks or misroutes lane questions."
+    }
+  ],
+  "owner": "local_dcada5f6-9723-437b-b135-b50cc2415761",
+  "port": false,
+  "rank": 95,
+  "rankWhy": "Nothing is stopped; the side session builds nothing meanwhile.",
+  "recommended": "a",
+  "ref": "step question-reaches-writer (side session lease-verify, 16:40 CST Dec 11)",
+  "replied": "2026-12-22T03:30:30Z",
+  "reply": "Closed on your word: the setting is already removed.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Retire the page-writer k",
+  "shown": [
+    {
+      "id": "retire-the-setting",
+      "key": "a",
+      "label": "Retire the setting once the mail route lands"
+    },
+    {
+      "id": "keep-one-page",
+      "key": "b",
+      "label": "Keep one page-writer setting per repo"
+    }
+  ],
+  "status": "closed",
+  "title": "Retire the page-writer setting once lanes mail their question to the page address?",
+  "why": "The side session's pick."
+}

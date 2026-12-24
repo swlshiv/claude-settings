@@ -38,7 +38,7 @@
   "port": false,
   "rank": 77,
   "rankWhy": "Nothing is stopped; it is merged as built.",
-  "recommended": "b",
+  "recommended": "a",
   "ref": "step messaging-via-git-goes-to-the-ro (messaging lane, 08:34 CST Dec 11)",
   "replied": "2026-12-11T21:06:30-06:00",
   "reply": "A search of main at 19:40 CST Dec 11 found no made-up grant (not re-checked). The relay check covers send_message, SendMessage and mail, not the Grant line in a lane start, which is required but never verified, so a lane with no words of yours must fill it with filler. The lane advises first asking whether that line should be required at all; your pick is open.",
@@ -58,5 +58,5 @@
   ],
   "status": "open",
   "title": "Check the Grant line of a lane start too, so a made-up grant cannot pass?",
-  "why": "The messaging lane's changed pick (13:42 CST Dec 20): of the briefs on this Mac, 63 of 115 held a Grant line from Dec 6 to 12 and 0 of 98 from Dec 13 to 20, and a session may now start most lanes with no ask, so the line no longer decides whether a lane may start. Cloud sessions and create_session calls are not measured."
+  "why": "The lane's pick."
 }

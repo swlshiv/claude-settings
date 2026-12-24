@@ -1,0 +1,80 @@
+{
+  "added": "2026-12-11T18:13:13-06:00",
+  "closed": "2026-12-22T03:30:30Z",
+  "context": "Goal: work reaches the lane that owns it.\nProblem (rule): each lane carries a topic label and a step label, and a message that opens a lane's brief is already refused when it goes to a lane with different labels, but other work messages to a lane (a relay, a handoff, a question) are only checked that the lane exists, so they can reach the wrong lane.\nBased on (notes): the lane route-reads-lane-scopes's own read of the shared names file and the merge guard on main; I did not read that code.\nDeparts from: main \u2014 only a message that opens a lane's brief is checked against the lane's labels; option a adds the same check for any message whose first line names a step or topic, option b requires such a line on every message to a lane.\nWaiting on: nothing stopped; the lane route-reads-lane-scopes builds on your pick and nothing else waits on it.",
+  "earlier": [
+    {
+      "replied": "2026-12-11T19:10:00-06:00",
+      "reply": "More context. Example: a coordinator sends lane B a handoff that was meant for lane A. Today nothing notices: for most messages the guard only checks that lane B exists. The one exception is a message that opens a lane's brief (first line 'Lane brief:'): the guard compares the lane's two labels, a topic and a step, and refuses a mismatch. Option a applies that same check to any message whose first line says Step: or Topic:, so a wrong-lane message is refused and the right lane is named; a message with no such line stays unchecked. Option b requires that first line on every message to a lane. Option c says the brief check is enough. Caveat from your open tags question: the labels are session tags, and the lane's own read says the guards that read tags fire only on cloud tool names and no Desktop tool sets or reads one. So on this Mac the check would not fire whichever you pick, until the tags question is settled. My lean is to hold this card until that is answered. Nothing changed."
+    },
+    {
+      "replied": "2026-12-11T20:49:07-06:00",
+      "reply": "You picked A with a condition: the owning lane first sends a plan that sits between A and B, a refuter tests it, and it builds only after your permission. That is recorded as your ruling. I asked the lane to write the plan now and I will put the plan and the refuter's verdict on this card for your go. Nothing is built before that. The card stays open for your go."
+    }
+  ],
+  "home": "step route-reads-lane-scopes",
+  "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-12T02:47:43.784Z",
+    "choice": "a",
+    "commentOnly": true,
+    "note": "send a plan+refute to create a good solution between A and B and then it acts on it permitted by me "
+  },
+  "n": 1158,
+  "options": [
+    {
+      "gain": "Small change that reuses the labels lanes already carry.",
+      "how": "Any message to a lane whose first line says Step or Topic must go to a lane with the matching label; otherwise it is refused and names the right lane.",
+      "id": "check-any-message",
+      "key": "a",
+      "label": "Check any message whose first line names a step or topic",
+      "lose": "A message with no such first line stays unchecked."
+    },
+    {
+      "gain": "Every message to a lane is covered.",
+      "how": "Every message to a lane must start with a Step or Topic line, and is checked against the lane's labels.",
+      "id": "also-require-that",
+      "key": "b",
+      "label": "Also require that first line on every message to a lane",
+      "lose": "Friction on every chat message, and wider than this step."
+    },
+    {
+      "gain": "Nothing to build.",
+      "how": "The step is closed as met by the existing check on messages that open a brief.",
+      "id": "drop-the-step",
+      "key": "c",
+      "label": "Drop the step: the brief check already covers it",
+      "lose": "Relays, handoffs and questions can still reach the wrong lane."
+    }
+  ],
+  "owner": "local_12ce42be-f511-4857-942f-6cc01fa2bbd9",
+  "port": false,
+  "rank": 88,
+  "rankWhy": "Nothing waits on it.",
+  "recommended": "a",
+  "ref": "step route-reads-lane-scopes (lane scope check on non-brief messages)",
+  "replied": "2026-12-22T03:30:30Z",
+  "reply": "Closed on your word: you picked a plan between A and B. Nothing is built.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Lane scope on messages",
+  "shown": [
+    {
+      "id": "check-any-message",
+      "key": "a",
+      "label": "Check any message whose first line names a step or topic"
+    },
+    {
+      "id": "also-require-that",
+      "key": "b",
+      "label": "Also require that first line on every message to a lane"
+    },
+    {
+      "id": "drop-the-step",
+      "key": "c",
+      "label": "Drop the step: the brief check already covers it"
+    }
+  ],
+  "status": "closed",
+  "title": "Should a message that names a step or topic be refused if it goes to a lane that owns a different one?",
+  "why": "The lane's pick: it closes most of the gap with the labels that already exist."
+}

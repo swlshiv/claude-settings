@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-12T01:04:10.926Z",
+  "choice": "b",
+  "item": "red-scheduled-full-run-reaches-owner",
+  "label": "B: Do a, and start a fix lane now for the sim-test timing case and the Windows file rename",
+  "n": 1155,
+  "note": "",
+  "optionId": "do-a-and"
+}

@@ -1,13 +1,13 @@
 {
   "answers": {
     "behind-main-line-for-lanes": {
-      "at": "2026-12-24T07:27:34.577Z",
+      "at": "2026-12-11T23:22:27.518Z",
       "choice": "none",
       "commentOnly": true,
       "item": "behind-main-line-for-lanes",
       "label": "comment",
       "n": 1108,
-      "note": "is this resolved?"
+      "note": "I need someone on top of fixing the red shards. Ask windows consultant what work it's still got going on ideally it winds down for the weekend so i gotta know what's been in iits radar. and then tell the coordinator we need to address the full run being red right now and why is that and how to fix it. \n\n2. Calling checkout's head is local main or that worktree's main?\nMaybe, call me crazy, but maybe, claude-settings uniquely always points to main and stable is just the release for all other repos ? maybe you just cant have the governance and the engineer be split"
     },
     "ci-alarm-plan-sign-off": {
       "at": "2026-12-11T23:05:39.343Z",
@@ -23,15 +23,6 @@
       "item": "create-hook-api-key",
       "n": 1150,
       "note": "mac side is done"
-    },
-    "delete-private-test-page-copy": {
-      "at": "2026-12-24T07:26:01.377Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "delete-private-test-page-copy",
-      "label": "comment",
-      "n": 1330,
-      "note": "if plumbing work is done yes delete"
     },
     "docs-only-recheck-at-merge": {
       "at": "2026-12-12T02:51:56.607Z",
@@ -725,6 +716,7 @@
     "ask-mxjees000m": {
       "answered": "2026-12-11T17:44:40-06:00",
       "at": "2026-12-11T19:48:08.640Z",
+      "dismissed": "2026-12-20T18:54:41.463Z",
       "id": "ask-mxjees000m",
       "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
       "read": "2026-12-11T17:44:30-06:00",
@@ -1506,6 +1498,7 @@
         "powershell": "$dir = Join-Path $env:USERPROFILE '.claude\\state'; New-Item -ItemType Directory -Force $dir | Out-Null; $s = Read-Host 'Paste the key, then press Enter' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Set-Content -Path (Join-Path $dir 'hook-api-key') -Value $p -Encoding ascii; Write-Host saved"
       },
       "context": "Goal: hooks call the model with a dedicated, spend-limited API key instead of the old setup token.\nWhy yours: the key is your account's secret and this repo is public, so the lane must never see or write it; the guard refuses writes to the state folder (measured 2026-12-11, the lane's own check of the guard; no check can make it the lane's act).\nWaiting on: nothing stopped; draft PR 4527 merges without it and hook calls stay on the old token until the key exists; the api-key lane reads the two places and acts next.",
+      "dismissed": "2026-12-20T18:54:38.317Z",
       "earlier": [
         {
           "replied": "2026-12-11T17:31:49-06:00",
@@ -1621,62 +1614,6 @@
       "status": "open",
       "title": "When memory is critical, how should a running helper be stopped?",
       "why": "A short spike costs one retry, and no call is ever held."
-    },
-    "delete-private-test-page-copy": {
-      "added": "2026-12-24T01:13:26-06:00",
-      "context": "Goal: the plumbing check of your page leaves nothing behind.\nProblem (cannot undo): the private test copy and its own stored data have no other copy, so may the lane delete them, with test card 1307?\nBased on (read): the hand-over page says the test copy waits for your yes (docs/plans/waiting-page-handover/state.md:14).\nBased on (notes): card 1307 is already closed and the git copy holds its text.\nDeparts from: main keeps a private test copy and card 1307 \u2014 deletes both.\nWaiting on: nothing stopped; the lane deletes them on your yes.",
-      "home": "step page-moves-off-artifacts",
-      "id": "delete-private-test-page-copy",
-      "kind": "decision",
-      "lane": "waiting-page",
-      "lastAnswer": {
-        "at": "2026-12-24T01:26:01-06:00",
-        "choice": "none",
-        "note": "if plumbing work is done yes delete"
-      },
-      "n": 1330,
-      "options": [
-        {
-          "gain": "No second page that looks like the real one.",
-          "how": "The lane deletes the test copy, its data and card 1307.",
-          "id": "delete",
-          "key": "a",
-          "label": "Yes",
-          "lose": "The next plumbing check makes a new copy first."
-        },
-        {
-          "gain": "The next plumbing check can start at once.",
-          "how": "Nothing is deleted.",
-          "id": "keep",
-          "key": "b",
-          "label": "No",
-          "lose": "A stale look alike of the page stays in your list."
-        }
-      ],
-      "owner": "cloud/session_01CTP6d4hHMayXuxnD5z8rXf",
-      "port": false,
-      "rank": 26,
-      "rankWhy": "A stale copy could be mistaken for the real page.",
-      "recommended": "a",
-      "replied": "2026-12-24T01:57:00-06:00",
-      "reply": "Not deleted yet: the plumbing work is not done. The check passed, but two fixes it asked for are not on main. The lane deletes the copy when both are, and tells me.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Delete test page copy",
-      "shown": [
-        {
-          "id": "delete",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "keep",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Delete the private test copy of the waiting page?",
-      "why": "A look alike page invites a mistake, and a new one is easy to make."
     },
     "delete-throwaway-branch-probe-pwsh": {
       "added": "2026-12-11T20:29:25-06:00",
@@ -1972,7 +1909,8 @@
     },
     "github-app-scope": {
       "added": "2026-12-10T21:50:03-06:00",
-      "context": "Goal: the phone page reads your questions without delay, with the least access a leaked key could give.\nProblem (goal): the Worker needs an identity to read the store, and you pick how many Apps you hold.\nBased on (assumed): a token from an App on the mailbox alone reads the public store fresh, the lane's probe, which I did not rerun.\nDeparts from: main reads the store by the raw web address with no token and up to 5 minutes' lag \u2014 option a reads it with the one App's token.\nWaiting on: nothing stopped; your pick is needed before the deploy, and the off-artifacts lane acts next.",
+      "context": "Goal: the page host can read and write the mailbox, and the public repo's answers stay readable, with the least access a leaked key could give.\nProblem (risk): the host needs a GitHub App key, and an App's permission applies to every repo it is installed on, so one App that writes the mailbox repo and also reads the public claude-settings repo could write to both if its key leaked.\nBased on (notes): the off-artifacts lane's reading at 21:50 CST Dec 10, from a refuter's security review in its record: GitHub App permissions apply per installation; I have not read the review.\nDeparts from: main \u2014 a session writes the mailbox with your own git login and the artifact Send holds no key; option a adds one App on the mailbox repo only, option b adds that App plus a second read-only App on claude-settings.\nWaiting on: nothing stopped; the build waits on slice 2 and the deploy, and the lane builds nothing on this meanwhile.",
+      "dismissed": "2026-12-20T18:54:46.076Z",
       "earlier": [
         {
           "answer": {
@@ -2006,21 +1944,20 @@
       "n": 1101,
       "options": [
         {
-          "gain": "One key to make, no lag, and nothing more to set up.",
-          "how": "One App on the mailbox repo only, whose token also reads the public store repo.",
+          "gain": "One key to make, and a leaked key reaches only the mailbox repo.",
+          "how": "One App with Contents read and write, installed on the mailbox repo only. The page reads the public repo through its raw web address with no key.",
           "id": "one-app-mailbox-only",
           "key": "a",
-          "label": "One App on the mailbox repo only; it reads the public repo too",
-          "lose": "A private store repo later would need another App or wider access.",
-          "note": "Now means: the one App's token also reads the public store fresh."
+          "label": "One App on the mailbox repo only; the page reads the public repo without a key",
+          "lose": "Public files reach the page a few minutes late, and a private repo could not be read later without a change."
         },
         {
-          "gain": "Private store repos would work later.",
-          "how": "A second read-only App for the store repo, beside the App that writes the mailbox.",
+          "gain": "Public files are read fresh, and the same pattern covers private repos later.",
+          "how": "A second read-only App on claude-settings (and later repos), beside the write App on the mailbox repo.",
           "id": "second-read-only-app",
           "key": "b",
           "label": "A second read-only App for the repos the page reads, beside the write App",
-          "lose": "One more App and key for you to make and keep."
+          "lose": "Two Apps and two keys for you to make and rotate, and a second secret in the Worker."
         }
       ],
       "owner": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
@@ -2047,7 +1984,7 @@
       ],
       "status": "open",
       "title": "One GitHub App on the mailbox only, or a second read-only App as well?",
-      "why": "The lane's pick: one key covers both reads."
+      "why": "It is the lane's pick: a few minutes' delay on public files costs nothing that matters, and it keeps you to one key."
     },
     "grant-send-test-run-ended": {
       "added": "2026-12-24T08:37:54-06:00",
@@ -2260,7 +2197,7 @@
     },
     "grants-limits-batch-4": {
       "added": "2026-12-23T03:40:48-06:00",
-      "context": "Goal: every grant and limit is one you have said yes to.\nProblem (rule): should these ten stay, since none has had your say in this pass?\nSource: an audit sorted them against main and left out what you had already ruled on, from the grants-list session's report.\nBased on (ruling): decisions/when-a-worktree-may-be-removed (2026-10-27 12:51), may be stale: it sets idle limits, and you have not been asked whether to keep these cleanup acts as grants.\nBased on (ruling): decisions/lanes-run-no-full-ci-job (2026-10-27), may be stale: it says which tests a lane runs, and you have not been asked about it as a limit on your list.\nBased on (ruling): decisions/agent-model-cap (2026-10-26), may be stale: it sets the model for each role, and you have not been asked about it as a limit on your list.\nCleanup: it may remove a finished, merged or idle pushed worktree; the full sweep saves a changed worktree to an archive branch, then removes it.\nTesting: a lane runs no full test job on this computer; no manual test run on an open pull request and no sitting watching one; builders write no tests.\nAgents: none runs a bigger model than its role allows without your grant; an agent starts no session and no further agents; an Opus grant expires.\nSafety: no message to a person, spending, unrecoverable delete or live change without your grant; no reading secret .env files.\nDeparts from: the ten on main \u2014 option b changes or drops the ones you name.\nWaiting on: the grants interview; the grants-list session acts next.",
+      "context": "Goal: every grant and limit is one you have said yes to.\nProblem (rule): should these ten stay, since none has had your say in this pass?\nSource: an audit sorted them against main and left out what you had already ruled on, from the grants-list session's report.\nBased on (ruling): decisions/when-a-worktree-may-be-removed (2026-10-27 12:51), may be stale: it sets idle limits, and you have not been asked whether to keep these cleanup acts as grants.\nBased on (ruling): decisions/lanes-run-no-full-ci-job (2026-10-27), may be stale: it says which tests a lane runs, and you have not been asked about it as a limit on your list.\nBased on (ruling): decisions/questions-go-to-owner (2026-10-26), may be stale: it says how a question reaches you, not what these limits should be.\nCleanup: it may remove a finished, merged or idle pushed worktree; the full sweep saves a changed worktree to an archive branch, then removes it.\nTesting: a lane runs no full test job on this computer; no manual test run on an open pull request and no sitting watching one; builders write no tests.\nAgents: none runs a bigger model than its role allows without your grant; an agent starts no session and no further agents; an Opus grant expires.\nSafety: no message to a person, spending, unrecoverable delete or live change without your grant; no reading secret .env files.\nDeparts from: the ten on main \u2014 option b changes or drops the ones you name.\nWaiting on: the grants interview; the grants-list session acts next.\nAlso: decisions/agent-model-cap (2026-10-26), may be stale: it sets the model for each role, and you have not been asked about it as a limit on your list.",
       "home": "step grants-list-rulings-dec21",
       "id": "grants-limits-batch-4",
       "kind": "decision",
@@ -3496,7 +3433,7 @@
       "port": false,
       "rank": 77,
       "rankWhy": "Nothing is stopped; it is merged as built.",
-      "recommended": "b",
+      "recommended": "a",
       "ref": "step messaging-via-git-goes-to-the-ro (messaging lane, 08:34 CST Dec 11)",
       "replied": "2026-12-11T21:06:30-06:00",
       "reply": "A search of main at 19:40 CST Dec 11 found no made-up grant (not re-checked). The relay check covers send_message, SendMessage and mail, not the Grant line in a lane start, which is required but never verified, so a lane with no words of yours must fill it with filler. The lane advises first asking whether that line should be required at all; your pick is open.",
@@ -3516,7 +3453,7 @@
       ],
       "status": "open",
       "title": "Check the Grant line of a lane start too, so a made-up grant cannot pass?",
-      "why": "The messaging lane's changed pick (13:42 CST Dec 20): of the briefs on this Mac, 63 of 115 held a Grant line from Dec 6 to 12 and 0 of 98 from Dec 13 to 20, and a session may now start most lanes with no ask, so the line no longer decides whether a lane may start. Cloud sessions and create_session calls are not measured."
+      "why": "The lane's pick."
     },
     "report-after-work-stops": {
       "added": "2026-12-21T23:48:48-06:00",
@@ -4468,14 +4405,13 @@
   "meta": {
     "lastSend": "2026-12-24T07:27:34.577Z",
     "page": {
-      "checked": "Rebuilt on the outlook2 account 2026-12-20 13:4x CST from main 51626c4efeb (page code) and record branch 99ee9d49490 (data); closed cards the owner marked read are in git only",
+      "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
       "identity": {
         "brand": "#b45f06",
         "face": "sans",
         "name": "claude-settings"
       },
       "parked": [],
-      "placed": "2026-12-11T22:00:30-06:00",
       "repo": "swlshiv/claude-settings",
       "writer": "cs triage on the Mac (session 0c24f383-9422-41fc-b16f-87489b22c99d)"
     }

@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-12T02:00:54.393Z",
+  "choice": "a",
+  "item": "past-ruling-check-reads-claude-settings-grants",
+  "label": "A: Also read the claude-settings CLAUDE.md",
+  "n": 1169,
+  "note": "I thought all repos read claude.md?",
+  "optionId": "also-read-the"
+}

@@ -1,12 +1,11 @@
 {
-  "checked": "Rebuilt on the outlook2 account 2026-12-20 13:4x CST from main 51626c4efeb (page code) and record branch 99ee9d49490 (data); closed cards the owner marked read are in git only",
+  "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
   "identity": {
     "brand": "#b45f06",
     "face": "sans",
     "name": "claude-settings"
   },
   "parked": [],
-  "placed": "2026-12-11T22:00:30-06:00",
   "repo": "swlshiv/claude-settings",
   "writer": "cs triage on the Mac (session 0c24f383-9422-41fc-b16f-87489b22c99d)"
 }

@@ -5,6 +5,7 @@
     "powershell": "$dir = Join-Path $env:USERPROFILE '.claude\\state'; New-Item -ItemType Directory -Force $dir | Out-Null; $s = Read-Host 'Paste the key, then press Enter' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); Set-Content -Path (Join-Path $dir 'hook-api-key') -Value $p -Encoding ascii; Write-Host saved"
   },
   "context": "Goal: hooks call the model with a dedicated, spend-limited API key instead of the old setup token.\nWhy yours: the key is your account's secret and this repo is public, so the lane must never see or write it; the guard refuses writes to the state folder (measured 2026-12-11, the lane's own check of the guard; no check can make it the lane's act).\nWaiting on: nothing stopped; draft PR 4527 merges without it and hook calls stay on the old token until the key exists; the api-key lane reads the two places and acts next.",
+  "dismissed": "2026-12-20T18:54:38.317Z",
   "earlier": [
     {
       "replied": "2026-12-11T17:31:49-06:00",

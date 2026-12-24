@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-12T01:04:10.926Z",
+  "choice": "a",
+  "item": "phone-page-state-route-reads-mail",
+  "label": "A: Return the view plus your open page messages, up to 100",
+  "n": 1156,
+  "note": "why up to 100",
+  "optionId": "return-the-view"
+}
