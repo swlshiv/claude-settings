@@ -163,7 +163,7 @@ if [ -n "$files" ]; then
       bin/compile-queue) on="$on $S code " ;;
       # bin/shoot: its suite installs Playwright and Chromium, so only these paths run it.
       bin/shoot|lint/test_shoot.mjs|testing/skip-locally-fail-in-ci.mjs|testing/shards.mjs|testing/page_session_role_sort.test.mjs) on="$on code shoot " ;;
-      # actions/playwright-setup has eight callers: checks-shoot and the two page suite jobs (shoot), checks-guard, its shards 2 to 4 and checks-fixtureless (checks_guard). Each guard job also
+      # actions/playwright-setup has eight callers: checks-shoot (shoot or checks_guard), the two page suite jobs (shoot), checks-guard, its shards 2 to 4 and checks-fixtureless (checks_guard). Each guard job also
       # install the Playwright that .github/shoot pins (package-dir), so that dir takes this arm too. Set checks_guard
       # directly: the guard flag would also start the guard suites, which this action does not touch. A .md edit runs none of these jobs.
       actions/playwright-setup/*.md) ;;
