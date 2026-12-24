@@ -1,0 +1,1 @@
+- builder-diff-after-tree-gone: a builder whose worktree had been removed was stopped by `builder-diff` over the parent session's checkout, whose HEAD is that session's own merge of a test file. The refusal told it to run `git merge --abort` there, and the builder declined. Fix: judge no checkout that is not the agent's own. Seen: 2026-12-24 x1

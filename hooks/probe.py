@@ -8,7 +8,8 @@ flags or as a JSON payload on stdin and prints one line: `allow`, or `<decision>
     python3 hooks/probe.py --tool Bash --command-file <path> [--cwd <dir>]
     python3 hooks/probe.py < payload.json     # {"tool_name", "tool_input", "cwd"}
 
-Run `hooks/probe.py` in a claude-settings worktree to judge that branch's guard. Once the probe is
+Run `hooks/probe.py` in a claude-settings worktree to judge that branch's guard. A reviewer has no worktree:
+it runs `~/.claude/bin/red-run <head> -- python3 hooks/probe.py ... --cwd <checkout>`. Once the probe is
 installed, run `~/.claude/hooks/probe.py` in any other repo to judge the installed guard.
 
 The verdict is for a call with no session id and no agent id. The probe drops agent_id, agent_type and
@@ -21,8 +22,8 @@ not be complete. With no session id, the guard's own-scratchpad exemption does n
 A `noted` verdict allows the call and writes a log line. The probe prints it as plain `allow`.
 
 `--cwd` sets the folder the call runs in. The probe makes a relative `--cwd` absolute. With no
-`--cwd`, the folder is the one you run the probe from. In a reviewer's own worktree, `git reset --hard origin/main` reads allow. In a
-folder outside any checkout, it reads deny shared-tree.
+`--cwd`, the folder is the one you run the probe from. In a folder outside any checkout, such as a red-run copy,
+`git reset --hard origin/main` reads deny shared-tree.
 
 With `--command` or `--command-file`, the tool must be one of the guard's shell tools
 (guard_core.SHELL_TOOLS). Any other tool exits 1 with a message on stderr and no verdict.

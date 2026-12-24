@@ -16,8 +16,9 @@ from datetime import datetime, timedelta, timezone
 
 from guard_core import (
     COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, subcommand_call, redirect_width, basename, cap_safe, GIT_WORK_TREE_RE,
-    REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
+    REPLAY_MARKS, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments, drop_data_scripts,
     dirs_before_segments, is_cloud, lint_dir, segment_with_vars, shell_abs, strip_heredoc_bodies, strip_redirections, walk_quotes,
+    _track_variables, _variable_text,
 )
 import cut_list  # the one home of a cut list's total line
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
@@ -120,6 +121,13 @@ def gh_call_of(segment: str):
             break
         group, rest = rest[:1], rest[1:]
     return group + rest + root
+
+
+def gh_switches_branch(segment: str) -> bool:
+    """True when the segment runs `gh pr checkout`, or `gh co` (gh's default alias for it), which switches the branch
+    of the checkout it runs in."""
+    words = gh_call_of(segment) or []
+    return words[:2] == ["pr", "checkout"] or words[:1] == ["co"]
 
 
 # ---- a merge made outside the merge tool
@@ -347,7 +355,8 @@ BARE_MERGE_REASON = (
 
 
 DRAFT_PR_REASON = ("draft-pr: open every PR as a draft. Add --draft (or -d) to gh pr create. "
-                   "Only the batch's integration PR goes ready; CI skips drafts.")
+                   "Only the batch's integration PR goes ready; CI skips drafts. A cloud session gets HTTP 403 from `gh pr`: "
+                   "there, open it with `gh api repos/<owner>/<repo>/pulls` and `-F draft=true`.")
 
 
 # `gh pr create` flags that take a value; the next token is data, never a flag.
@@ -386,34 +395,22 @@ def undrafted_pr_create(segment: str) -> bool:
     return not draft
 
 
-# ---- a gh write in a cloud session (rule gh-write-cloud)
+# ---- a pull request opened by `gh api` in a cloud session (rule gh-write-cloud)
 #
-# The GitHub MCP tools and the merge tool write there; a `gh` write is refused. Judged per segment from the
-# command word, so quoted text and heredoc bodies never fire. The caller applies it only when is_cloud().
-GH_WRITE_CLOUD_REASON = (
-    "Rule (GitHub): in a cloud session a pull request write, an issue write and an API write made with gh are "
-    "refused; the one exception is a REST call that opens a draft pull request. A GitHub write goes through the GitHub "
-    "MCP tools, and the merge tool merges. "
-    "Remedy: open a draft PR with mcp__github__create_pull_request, comment with mcp__github__add_issue_comment, "
-    "edit or close with mcp__github__update_pull_request or mcp__github__issue_write, review with "
-    "mcp__github__pull_request_review_write, and merge with `merge <pr> --confirm`. A session without those tools "
-    "asks a session on the owner's computer. "
-    "(rule gh-write-cloud, a GitHub write in a cloud session goes through the MCP tools)"
-)
+# A cloud session opens one by `gh api` only as a whole draft. Every other `gh` write meets the same rules as on a
+# computer. Judged per segment from the command word, so quoted text and heredoc bodies never fire. The caller
+# applies it only when is_cloud().
 GH_CREATE_CLOUD_REASON = (
-    "Rule (GitHub): in a cloud session gh opens a pull request only as a draft, through the REST API, in a form the "
-    "guard can read whole. Remedy: `gh api repos/<owner>/<repo>/pulls -f title=<title> -f head=<branch> "
+    "Rule (GitHub): in a cloud session a `gh api` call that opens a pull request opens a draft, in a form the guard "
+    "can read whole. Remedy: `gh api repos/<owner>/<repo>/pulls -f title=<title> -f head=<branch> "
     "-f base=<base> -F draft=true -F body=@<file>`, or `gh api repos/<owner>/<repo>/pulls --input <file.json>` whose "
     "draft is true. The body file or JSON file exists before the call runs. The route, method, field names, draft, "
     "body and input file are written out: no stdin, substitution or variable, even one the same call sets. Another "
     "value may hold one, inside double quotes. After a directory change that may not run, a file takes its absolute "
     "path. "
     "mcp__github__create_pull_request with draft true does the same. "
-    "(rule gh-write-cloud, a GitHub write in a cloud session goes through the MCP tools)"
+    "(rule gh-write-cloud, a cloud session opens a pull request with `gh api` only as a draft)"
 )
-GH_WRITE_VERBS = {"pr": ("create", "merge", "comment", "edit", "close", "review", "ready"),
-                  "issue": ("create", "comment", "edit", "close")}
-GH_API_WRITE_METHODS = ("POST", "PATCH", "PUT", "DELETE")
 # `gh api` flags whose next token is data, never a flag.
 GH_API_VALUE_FLAGS = {"-H", "--header", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview",
                       "--hostname", "-R", "--repo"}
@@ -478,22 +475,12 @@ def _gh_field_kind(flag: str) -> str:
     return "input" if flag == "--input" else "typed" if flag in ("-F", "--field") else "raw"
 
 
-def _gh_api_write(args) -> str:
-    """The label of a `gh api` call that writes, else "". The last method flag wins, as gh reads it; an
-    explicit method alone decides, and with none a field or input flag makes it a POST."""
-    parts = gh_api_parts(args)
-    if parts is None:
-        return ""
-    method, fields = parts[0], parts[1]
-    if method:
-        unread = any(mark in method for mark in ("$", "`", _GH_UNREAD))
-        return "api " + method.replace(_GH_UNREAD, "$") if unread or method in GH_API_WRITE_METHODS else ""
-    return "api with fields" if fields else ""
-
-
-# The one write allowed: a POST that opens a draft pull request. `GH_PULLS_ROUTE` finds a create, `GH_PULLS_PLAIN`
-# holds the route names the allowed form takes.
-GH_PULLS_ROUTE = re.compile(r"/?repos/[^/]+/[^/]+/pulls/?")
+# The create a cloud session judges is a POST to the pulls route. `GH_PULLS_ROUTE` finds one, also when a part after
+# `repos/` is unread, and `GH_PULLS_PLAIN` holds the route names the allowed form takes.
+GH_PULLS_ROUTE = re.compile(r"(?:https?://api\.github\.com)?/?repos/(?:[^/]+/[^/]+|.*[$`\x01].*)/pulls/?(?:[?#].*)?")
+# A route that is one variable names no path, so only the fields of a create tell that it is one. The `\x02` of a
+# substitution's place keeps a substitution out.
+GH_VARIABLE_ROUTE = re.compile(r"[$\x01](?:[A-Za-z_]\w*|\d|\{[^\x02}]*\})")
 GH_PULLS_PLAIN = re.compile(r"/?repos/(?!\.\.?/)(\{owner\}|[\w.-]+)/(?!\.\.?/)(\{repo\}|[\w.-]+)/pulls")
 # What bash expands after a `$`. `$'...'` is a quoted string, which segment_tokens decodes.
 _GH_EXPANDS = re.compile(r"\$[A-Za-z0-9_({@*#?$!\[-]|`")
@@ -621,11 +608,30 @@ def _gh_draft_create(values, folder, call) -> str:
     return ""
 
 
+def _gh_pulls_call(args):
+    """gh_api_parts of the tokens after `api` when the route is, or may be, a pulls route, else None."""
+    values = []
+    parts = gh_api_parts(args, values)
+    if not parts:
+        return None
+    route = parts[2] or ""
+    names = {value.partition("=")[0] for kind, value in values if kind in ("raw", "typed")}
+    if GH_PULLS_ROUTE.fullmatch(route) or GH_VARIABLE_ROUTE.fullmatch(route) and {"head", "base"} <= names:
+        return parts
+    return None
+
+
 def _gh_is_create(args) -> bool:
     """True when the `gh api` tokens after `api` read as a POST to a pulls route."""
-    parts = gh_api_parts(args)
-    return bool(parts and (parts[0] or ("POST" if parts[1] else "GET")) == "POST"
-                and GH_PULLS_ROUTE.fullmatch(parts[2] or ""))
+    parts = _gh_pulls_call(args)
+    return bool(parts and (parts[0] or ("POST" if parts[1] else "GET")) == "POST")
+
+
+def _gh_method_unread(args) -> bool:
+    """True when the `gh api` tokens after `api` name a pulls route with a method whose value is unknown, which may
+    be a POST."""
+    parts = _gh_pulls_call(args)
+    return bool(parts and any(mark in parts[0] for mark in ("$", "`", _GH_UNREAD)))
 
 
 def _gh_create_judged(args, loose: bool, segment: str, folder, call) -> str:
@@ -635,7 +641,7 @@ def _gh_create_judged(args, loose: bool, segment: str, folder, call) -> str:
     route = gh_api_parts(args, values)[2]
     run = _gh_run_write(segment, call)
     if run:
-        return run   # the write a substitution runs is refused as that write, wherever it stands
+        return run   # a create that a substitution runs is judged as its own command, wherever it stands
     if loose:
         why = "a variable or a substitution outside double quotes may add words"
     elif not GH_PULLS_PLAIN.fullmatch(route):
@@ -650,7 +656,7 @@ def _gh_create_judged(args, loose: bool, segment: str, folder, call) -> str:
 
 
 def _gh_run_write(segment: str, call) -> str:
-    """The label of a gh write that a substitution of the create's segment runs, read as its own command, else "".
+    """The label of a refused create that a substitution of the create's segment runs, read as its own command, else "".
     A `sh -c` script's substitutions reach no other reader."""
     from guard_env import _substitutions  # a later family, read at call time: the one cut of substitutions
     texts, too_deep = _substitutions(segment)
@@ -691,12 +697,10 @@ def gh_folders(segments, base, ends):
 
 def gh_cloud_reason(label: str) -> str:
     """The refusal text for a label of gh_write_of."""
-    if label.startswith(("pr create", "api create")):
-        cause = label.partition(", ")[2]
-        line = own_session.own_session_line()
-        body = " The body holds the line `%s` on its own line." % line if line else ""
-        return GH_CREATE_CLOUD_REASON + body + (" This call: %s." % cause if cause else "")
-    return GH_WRITE_CLOUD_REASON
+    cause = label.partition(", ")[2]
+    line = own_session.own_session_line()
+    body = " The body holds the line `%s` on its own line." % line if line else ""
+    return GH_CREATE_CLOUD_REASON + body + (" This call: %s." % cause if cause else "")
 
 
 def _gh_unclosed(segment: str) -> str:
@@ -717,13 +721,12 @@ def _gh_read(segment: str):
 
 
 def gh_write_of(segment: str, raw: str = "", cwd: str = "", folder=None, earlier=(), written=None) -> str:
-    """The label of a refused gh write in the segment (or in a `sh -c` script it holds), else "": gh pr create,
-    merge, comment, edit, close, review or ready; gh issue create, comment, edit or close; gh api with
-    a write method, or with a field or input flag and no method. A draft create by the pulls route passes
-    (`_gh_draft_create`). `segment` has its variables read, and `written` is the same segment as the command holds
-    it (None: the same text; "": the command holds no such text). A write is refused from either reading, and a create
-    passes only on `written`. `raw` is the whole command, `cwd` the shell's folder, `folder` gives the folder this
-    segment runs in (None when unknown) and `earlier` the texts that run ahead of it."""
+    """The label of a refused pull request create in the segment (or in a `sh -c` script it holds), else "": a
+    `gh api` POST to a pulls route that is no whole draft (`_gh_draft_create`). No other gh write is judged here.
+    `segment` has its variables read, and `written` is the same segment as the command holds it (None: the same text;
+    "": the command holds no such text). A create is refused from either reading, and passes only on `written`.
+    `raw` is the whole command, `cwd` the shell's folder, `folder` gives the folder this segment runs in (None when
+    unknown) and `earlier` the texts that run ahead of it."""
     if written is None:
         written = segment
     scripts = []
@@ -751,14 +754,8 @@ def gh_write_of(segment: str, raw: str = "", cwd: str = "", folder=None, earlier
     if rest and rest[0] == "api" and _gh_is_create(rest[1:]):
         return "api create, the gh words, the route and the method are not written out in the command"
     for read in (rest, own):
-        if not read:
-            continue
-        if read[0] == "api":
-            label = _gh_api_write(read[1:])
-            if label:
-                return label
-        elif len(read) > 1 and read[1] in GH_WRITE_VERBS.get(read[0], ()):
-            return read[0] + " " + read[1]
+        if read and read[0] == "api" and _gh_method_unread(read[1:]):
+            return "api create, the method is not written out in the command"
     return ""
 
 
@@ -2434,10 +2431,10 @@ def _operands(args, value_flags):
     return found
 
 
-def _made_folders(segments, number, cwd, ends):
+def _made_folders(segments, number, cwd, ends, worktree: bool = True):
     """The normalized folders that a segment ahead of `segments[number]` makes: a `mkdir`'s operands, a `git clone`'s
     target (git's default name when none is given), a `git init`'s folder and a `git worktree add`'s path, each with its
-    parents. A `mkdir`'s parents count only with `-p`; without it the folder counts only when its parent is present
+    parents. `worktree` False leaves the `git worktree add` paths out. A `mkdir`'s parents count only with `-p`; without it the folder counts only when its parent is present
     (a folder on disk, or one made earlier), because the mkdir fails otherwise. Each is resolved against the folder its own segment runs in. Parsing only: no process is
     spawned."""
     made = set()
@@ -2459,7 +2456,7 @@ def _made_folders(segments, number, cwd, ends):
                 paths = [default[:-4] if default.endswith(".git") else default]
         elif call is not None and call[0] == "init":
             paths = _operands(call[1], _INIT_VALUE_FLAGS)[:1]
-        elif call is not None and call[0] == "worktree" and call[1][:1] == ["add"]:
+        elif worktree and call is not None and call[0] == "worktree" and call[1][:1] == ["add"]:
             paths = _operands(call[1][1:], _WORKTREE_ADD_VALUE_FLAGS)[:1]
         if not paths:
             continue
@@ -2479,6 +2476,18 @@ def _made_folders(segments, number, cwd, ends):
                 made.add(target)
                 target = os.path.dirname(target) if parents else None
     return frozenset(made)
+
+
+def dir_the_call_names(segments, number, cwd, ends):
+    """The folder `segments[number]` surely runs in, or None when the call does not show it. A missing folder counts
+    only when the call makes it (`_made_folders`, no worktree) and `&&` joins the `cd` to the segment
+    (`dir_before_segment` with `by_name`). A variable assigned in the call is read in the folder's maker too."""
+    known, read = {}, []
+    for segment in segments[:number]:
+        _track_variables(known, segment, segment_tokens(segment), True)
+        read.append(_variable_text(known, segment) if known else segment)
+    made = _made_folders(read, number, cwd, ends, worktree=False)
+    return dir_before_segment(segments, number, cwd, ends, made=made, by_name=True)
 
 
 def _git_segment_dir(segments, number, cwd, ends):
@@ -2825,7 +2834,7 @@ def _nested_segments_in(text: str, cwd: str, depth: int = 0):
     is _nested_segments."""
     try:
         from guard_env import _substitutions  # the one cut of `$(...)`, backtick and process substitutions outside single quotes
-        found, deep = _substitutions(text)
+        found, deep = _substitutions(drop_data_scripts(text))
         texts = [part for part, _in_message in found]
     except Exception:
         texts, deep = [text], True   # an unreadable cut is read whole and judged as a refusal where it holds the flag
@@ -3574,7 +3583,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
 # ---- a pull request created with no line that names its session (rule pr-create-session-link, decision pr-create-session-link)
 # Every pull request names the session that opened it, in any repo and folder, and the agent that opens it is the one that can add the line, so the
 # refusal comes at creation. The line and its reader live in hooks/own_session.py, which merge.py shares. Judged: the MCP create tool from any
-# session with a known id, and a shell `gh pr create` from a desktop session (gh-write-cloud judges a cloud one). A session with no id
+# session with a known id, and a shell `gh pr create` from such a session too. A session with no id
 # passes. Cost: env reads, and for a shell create a parse of the call and a read of its body file. No gh call.
 CREATE_PR_MCP_TOOL = "mcp__github__create_pull_request"
 PR_SESSION_LINK_REASON = (
@@ -3634,7 +3643,7 @@ def create_pr_link_hit(tool: str, tool_input, where: str):
             return None
         matched = "create_pull_request body without session line"
     else:
-        if not own_session.own_body_id().startswith("local_") or not _shell_create_hit(tool_input.get("command") or "", where):
+        if not _shell_create_hit(tool_input.get("command") or "", where):
             return None
         matched = "gh pr create body without session line"
     return PR_SESSION_LINK_REASON % {"line": line}, matched

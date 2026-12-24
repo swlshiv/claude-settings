@@ -651,8 +651,11 @@ def _tail_scan(transcript, titles=None):
                 last = at
             if _text_of(rec) is not None:
                 found.append((at, rec))
-            if titles is not None and rec.get("type") == "custom-title" and isinstance(rec.get("customTitle"), str):
-                titles.append(rec["customTitle"])
+            if titles is not None:
+                import title_status  # the one home of the records that set a title
+                title = title_status.title_in(rec)
+                if title is not None:
+                    titles.append(title)
         at += len(line)
     return found, last
 
@@ -1548,6 +1551,16 @@ def _claimed_by_this_call(path, raw):
     """True when this process created the claim marker of this override, so a repeat refusal of the granted rule in the
     same call is lifted by the grant that the first one spent."""
     return "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32]) in _claimed_here
+
+
+def give_back():
+    """Free each one-act claim this process made, for an act that did not happen after all: the grant lifts the next
+    refusal of its rule until it ends."""
+    while _claimed_here:
+        try:
+            os.remove(_claimed_here.pop())
+        except OSError:
+            pass  # the claim stands: the grant stays spent
 
 
 def _log_reason(session_id, reason, at):

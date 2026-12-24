@@ -27,7 +27,7 @@ This record says how CI works in a private (paid) repo. It replaces the Nov 16 a
 
 Under `"none"`, no CI run: the tool reads no workflow run, finished, red or pending, on the head or on main. The one gate under `"none"` is a lane-lint PASS on the live head (owner pick, page item 1025 b, 2026-12-07 20:12 CST): `merge --confirm` calls `lint_check` on a computer too, and `lint_check` reads the head's own check rows once to see whether CI already proved the head. A repo at `"none"` whose workflows still run gets no hold from them. Under `"first-proof"`, a red `ROLLUP_JOB` rollup on the head holds the head (`head_read`).
 
-- Under `"none"`, `head_state` and `head_read` read no check and no run, and return green. Under `"first-proof"`, `head_state` reads none either, unless `confirm` asks for the proof (`needs_proof`, in `head_state`). `confirm` skips the head read under `"none"` only.
+- Under `"none"`, `head_state` and `head_read` read no check and no run, and return green. Under `"first-proof"`, `head_state` reads none either, unless `confirm`, the preview or the ready pass asks for the proof (`needs_proof`, in `head_state`). `confirm` skips the head read under `"none"` only.
 - Under `"none"` or `"first-proof"`, `base_state` reads no run of the base, so a red or pending run on main holds no merge.
 - Under `"none"`, a run left on the head holds nothing.
 - Under `"none"`, a pending required check on the base's branch protection is still GitHub's to refuse. The tool names that cause when GitHub reads the pull request BLOCKED.

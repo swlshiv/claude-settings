@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Decides which checks jobs and suites a run needs. Writes name=<bool> lines to $GITHUB_OUTPUT:
-#   per job: checks_guard (set when code and guard are both set, or directly by a path the checks-guard job installs from: actions/playwright-setup, .github/shoot), checks_windows checks_windows_merge checks_windows_rest checks_windows_sweep (the janitor sweep suites, set with checks_windows_rest, except for the waiting-page files that only a rest suite reads and the .py files whose one source of checks_windows_rest is the whole-tree case below) checks_macos shell_macos pointer_windows, and shoot (below)
+#   per job: checks_guard (set when code and guard are both set, or directly by a path the checks-guard job installs from: actions/playwright-setup, .github/shoot, or by a close of a debt whose Retire names all of hooks/test_guard.py, which also stops the records-only skip), checks_windows checks_windows_merge checks_windows_rest checks_windows_sweep (the janitor sweep suites, set with checks_windows_rest, except for the waiting-page files that only a rest suite reads and the .py files whose one source of checks_windows_rest is the whole-tree case below) checks_macos shell_macos pointer_windows, and shoot (below)
 #   per suite: code (any non-docs file changed), mods (a path under mods/, or a .md path under skills/plain-english-map/: the mod tests and the
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
 #   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`; checks-install-checkout and -2 to -4 also read install_pr, below). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
@@ -10,7 +10,7 @@
 #   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   suites (not a flag): the padded list of test suites this run runs (" a/test_x.py b/test_y.py "), or `all`. Each suite step of the split jobs names its own suite in its if: (decision push-skip-on-proven-tree). The comment above the `suites=all` line says when it picks.
 #   per lint step (the four pull-request steps of the `checks` job; each runs only when a file its lint reads changed):
-#     lint_red_run (Red-run trailer: any non-.md path, and a .md path under a test folder, since lint/check_red_run.py asks hooks/guard.py is_test_rel. Kept growth suite shares it: it reads lint/test_ruled_store.py and the commit messages through check_red_run.py),
+#     lint_red_run (Red-run trailer: any non-.md path, and a .md path under a test folder, since lint/check_red_run.py asks hooks/guard.py is_test_rel. Kept growth suite shares it: it reads lint/test_ruled_store.py and the commit messages through check_red_run.py. Pending red run check shares it too: it reads the range's commit messages),
 #     lint_plan_refuter (Plan refuter line: a path under docs/plans/, and the files lint/check_plan_refuter.py imports),
 #     lint_ruling_kind (Ruling kind check: a path under docs/decisions/, and the rule files CLAUDE.md and output-styles/shiv-stylisms.md),
 #     lint_comment_narration (Comment narration check: any non-.md path; the checker reads no .md file. Time-pinned new-finding check and Copied lists check share it: each reads only non-.md paths).
@@ -141,8 +141,8 @@ if [ -n "$files" ]; then
       bin/verdict|bin/verdict.cmd|lint/test_verdict.py) on="$on $R $Z $X code " ;;
       # The fixture copy helpers: suites in every job copy the repo's modules through them.
       testing/tracked_tree.py|testing/tracked_tree.sh|testing/TrackedTree.ps1|testing/SharedRead.ps1) on="$on $ALL " ;;
-      # The shard switch: janitor/test_sweep.py, the merge/ shard suites and lint/test_report_guard.py import it.
-      testing/shards.py) on="$on $M $R $Z $X code sweep " ;;
+      # The shard switch: janitor/test_sweep.py, the merge/ shard suites, lint/test_report_guard.py and hooks/test_guard.py import it.
+      testing/shards.py) on="$on $M $R $Z $X code guard sweep " ;;
       # The test-run signing opt-out helper: suites in every job import it.
       lint/_test_git.py|lint/_test_git.sh|lint/_test_git.mjs) on="$on $ALL " ;;
       bin/ci-job) on="$on code " ;;
@@ -166,10 +166,12 @@ if [ -n "$files" ]; then
       actions/playwright-setup/*.md) ;;
       actions/playwright-setup/*|.github/shoot/*) on="$on code shoot checks_guard " ;;
       # merge.py: guard.py loads it; so does each merge/merge_<family>.py, which merge.py loads at its end (decision merge-split-by-family). layout.json: guard.py reads it; layout.py: ste_lint.py and hook_catalog.py (merge.py) import it.
-      # check_silent_undo.py: merge.py imports it. children.py: merge/merge_role.py imports it.
+      # check_silent_undo.py: merge.py imports it.
       merge/merge.py|merge/merge_*.py) on="$on $M $W $X code guard " ;;
       lint/layout.json|lint/layout.py) on="$on $M $R $Z $W $X code guard " ;;
-      lint/check_silent_undo.py|lint/children.py) on="$on $M code " ;;
+      lint/check_silent_undo.py) on="$on $M code " ;;
+      # children.py: the guard and merge/merge_role.py import it. One arm sets every flag of a guard import, so the long lists below do not name it.
+      lint/children.py) on="$on $M $S code guard checks_guard shoot " ;;
       merge/*|bin/merge|bin/merge.cmd|.github/stamp.json) on="$on $M $S code " ;;
       actions/stamp/*.md) ;;
       actions/stamp/*) on="$on $R $Z $X $M code " ;;
@@ -190,6 +192,8 @@ if [ -n "$files" ]; then
       actions/ci-alarm/events.json|actions/ci-alarm/clear_rule.py) on="$on $M code guard " ;;
       # The alarm's own workflow: the checks job runs actions/ci-alarm/test_action.sh under `code`, and that suite reads this file.
       .github/workflows/full-run-alarm.yml) on="$on code " ;;
+      # actions/touched-tests: its suite has Windows-only cases, run in checks-windows-rest-2.
+      actions/touched-tests/action.yml|actions/touched-tests/*.py) on="$on $R $Z code " ;;
       # Linux `checks` job only: the lints and opt-in templates.
       actions/*|githooks/*|testing/*|lint/*|.github/dependabot.yml) on="$on code " ;;
       # Map skill .md files: its tests read them, so this arm turns on `mods` before the *.md arm.
@@ -206,6 +210,10 @@ if [ -n "$files" ]; then
       .github/workflows/cancel-on-close.yml) on="$on code " ;;
       # hooks/test_nowindow.py names it.
       .github/scripts/cancel_closed_pr_runs.py) on="$on $R $Z code " ;;
+      # Run by the checks job's "Pending red run check"; lint/test_check_red_run.py reads it. doc_glossary stays on: no step is gated
+      # on it, so no Scope-narrow trailer could prove its drop (lint/test_scope_differential.py). The sweep flag stays on: the trailer
+      # that declares its drop names a step checks.yml lacks, and each covering trailer is proven, so a second one cannot replace it.
+      .github/scripts/pending-red-runs.py) on="$on $Z code doc_glossary " ;;
       # The hooks suites and tests/guard import it.
       tests/lift_line.py) on="$on $W $R $Z $X code guard " ;;
       # Its own suites, in skills/project-ops/tests/.
@@ -214,7 +222,7 @@ if [ -n "$files" ]; then
       # These also have readers in the checks-windows-rest suites (hooks/ tests load or read them).
       skills/waiting-page/page.html|skills/waiting-page/tests/placement_cases.json) on="$on $R code shoot guard " ;;
       # These also reach janitor/sweep.py's suites: sweep.py loads export_page.py, which imports splice.py and page_check.py. export_page.py also loads stale_pages.py lazily (its parse_utc import) and view.py lazily (the view it writes).
-      skills/waiting-page/splice.py|skills/waiting-page/export_page.py|skills/waiting-page/page_check.py|skills/waiting-page/stale_pages.py|skills/waiting-page/view.py) on="$on $R $Z code shoot guard sweep " ;;
+      skills/waiting-page/splice.py|skills/waiting-page/export_page.py|skills/waiting-page/session_lists.py|skills/waiting-page/page_check.py|skills/waiting-page/stale_pages.py|skills/waiting-page/view.py) on="$on $R $Z code shoot guard sweep " ;;
       skills/waiting-page/*) on="$on code shoot guard " ;;
       # actions/ste-lint/test_action.py runs the shim.
       bin/ste-changed|bin/ste-changed.cmd) on="$on code " ;;
@@ -234,17 +242,21 @@ if [ -n "$files" ]; then
     # SIM_SUITE_ROOTS follows those folders too), so each also sets $S. A second case, so the flags each path sets above stay as they
     # are. An explicit list, not a folder glob: those folders hold files the suite never reads. The walk fails on a file missing here.
     case "$f" in
-      skills/waiting-page/export_page.py|skills/waiting-page/page_check.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py|skills/waiting-page/view.py) on="$on $S " ;;
-      janitor/sweep.py|janitor/temp_sweep.py|lint/_clause.py|lint/_guard_sections.py|lint/_transcript.py|lint/children.py|lint/stale_cites.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/guard_log_report.py|lint/hook_catalog.py|lint/layout.py|lint/pace_numbers.py|lint/report_guard.py|lint/rule_audit.py|lint/ruled_store.py|lint/search_claims.py) on="$on $S " ;;
+      skills/waiting-page/export_page.py|skills/waiting-page/session_lists.py|skills/waiting-page/page_check.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py|skills/waiting-page/view.py) on="$on $S " ;;
+      janitor/sweep.py|janitor/temp_sweep.py|lint/_clause.py|lint/_guard_sections.py|lint/_transcript.py|lint/stale_cites.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/guard_log_report.py|lint/hook_catalog.py|lint/layout.py|lint/pace_numbers.py|lint/report_guard.py|lint/rule_audit.py|lint/ruled_store.py|lint/search_claims.py) on="$on $S " ;;
+    esac
+    # Bandaid: the long row's flags in its own case, because an edit in or beside that row clashes with other open PRs.
+    case "$f" in
+      .github/scripts/pending-red-runs.py) on="$on $M $R guard windows_guard " ;;
     esac
     # Some suites read every non-test .py file of the checkout, so a .py file the table above takes off `*)` also sets the flags
     # that start their steps. A case of its own: the flags each path sets above stay as they are, and a non-.py path of a shared
     # arm gains nothing. lint/test_ci_scope.py (DerivedRows) fails on a file missing here.
     case "$f" in
-      .github/scripts/cancel_closed_pr_runs.py|skills/project-ops/scripts/brief_from_step.py|skills/project-ops/scripts/check_handoff.py|skills/project-ops/scripts/count_handoffs.py|skills/project-ops/scripts/protect.py|skills/project-ops/scripts/scaffold.py|skills/waiting-page/export_page.py|skills/waiting-page/page_check.py|skills/waiting-page/page_grant.py|skills/waiting-page/question_source.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py|skills/waiting-page/store_write.py|skills/waiting-page/view.py) on="$on $M $R guard windows_guard " ;;
+      .github/scripts/cancel_closed_pr_runs.py|skills/project-ops/scripts/brief_from_step.py|skills/project-ops/scripts/check_handoff.py|skills/project-ops/scripts/count_handoffs.py|skills/project-ops/scripts/protect.py|skills/project-ops/scripts/scaffold.py|skills/waiting-page/export_page.py|skills/waiting-page/session_lists.py|skills/waiting-page/page_check.py|skills/waiting-page/page_grant.py|skills/waiting-page/question_source.py|skills/waiting-page/splice.py|skills/waiting-page/stale_pages.py|skills/waiting-page/store_write.py|skills/waiting-page/view.py) on="$on $M $R guard windows_guard " ;;
     esac
     # shoot also covers the files the waiting page export suite (skills/waiting-page/test_export_page.py) imports, lazy
-    # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py, lint/check_red_run.py, which imports lint/comment_only.py, which imports lint/check_comment_narration.py and lint/diff_moves.py, and, lazily, lint/check_silent_undo.py, which lazy-imports lint/check_debt_retire.py; guard_stream.py imports merge_options.py; guard_search_claim.py lazy-imports lint/check_plan_refuter.py and lint/pace_numbers.py; guard_merge.py lazy-imports lint/children.py and lint/hook_catalog.py, which imports lint/check_skill_model_rows.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py and lint/search_claims.py;
+    # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py, lint/check_red_run.py, which imports lint/comment_only.py, which imports lint/check_comment_narration.py and lint/diff_moves.py, and, lazily, lint/check_silent_undo.py, which lazy-imports lint/check_debt_retire.py; guard_stream.py imports merge_options.py; guard_search_claim.py lazy-imports lint/check_plan_refuter.py and lint/pace_numbers.py; guard_merge.py lazy-imports lint/hook_catalog.py, which imports lint/check_skill_model_rows.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py and lint/search_claims.py;
     # the suite's run folder is lint/_test_temp.py; layout.artifacts reads lint/layout.json at run time; SKILL.md and every file in reference/ hold the steps it and the page suite read. This is a second case, so the
     # flags each path sets above stay as they are, and guard_test_* (not imported) stays out. Chosen over one arm
     # (hooks/*.py, lint/*.py): that would start the browser job on every hook and lint edit, 88 + 94 files, most of
@@ -258,7 +270,7 @@ if [ -n "$files" ]; then
       # The guard loads compile_queue.py, so the export suite reaches it.
       hooks/compile_queue.py) on="$on shoot " ;;
       hooks/guard_test_*) ;;
-      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/cmdline_chunks.py|hooks/own_session.py|hooks/swlshiv_precompaction.py|hooks/handoff_extract.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_plan_refuter.py|lint/pace_numbers.py|lint/check_silent_undo.py|lint/check_debt_retire.py|lint/children.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/file_lock.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/utf8_streams.py|hooks/hook_text.py|hooks/cut_list.py|hooks/limits.py|hooks/limits.json|hooks/lease.py|hooks/blind_brief.py|hooks/send_text.py|lint/stale_cites.py|hooks/tree_export.py) on="$on shoot " ;;
+      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/cmdline_chunks.py|hooks/own_session.py|hooks/swlshiv_precompaction.py|hooks/handoff_extract.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_plan_refuter.py|lint/pace_numbers.py|lint/check_silent_undo.py|lint/check_debt_retire.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|skills/waiting-page/session_lists.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/file_lock.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/utf8_streams.py|hooks/hook_text.py|hooks/cut_list.py|hooks/limits.py|hooks/limits.json|hooks/lease.py|hooks/blind_brief.py|hooks/send_text.py|lint/stale_cites.py|hooks/tree_export.py) on="$on shoot " ;;
     esac
     # The four pull-request lint steps of the `checks` job. This is a third case, so the flags each path sets above stay as
     # they are. A path the table above does not name has set every flag already (the `*)` arm).
@@ -314,7 +326,7 @@ if [ -n "$files" ]; then
       # The guard suite reads the real agents folder (hooks/guard.py role_agent_keys): a top-level agents file turns the guard on, so a new one needs no edit here. The empty nested arm comes first because bash's `*` matches `/`.
       agents/*/*.md) ;;
       agents/*.md) on="$on guard checks_guard " ;;
-      bin/sim-test|docs/decisions/agent-model-cap.md|merge/install_from_main.sh|janitor/sweep.py|janitor/temp_sweep.py|lint/_guard_sections.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/children.py|lint/comment_only.py|lint/diff_moves.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/hook_catalog.py|lint/pace_numbers.py|lint/rule_audit.py|lint/ruled_store.py|lint/stale_cites.py|skills/impeccable/SKILL.md|testing/shallow_clone.py) on="$on guard checks_guard " ;;
+      bin/sim-test|docs/decisions/agent-model-cap.md|merge/install_from_main.sh|janitor/sweep.py|janitor/temp_sweep.py|lint/_guard_sections.py|lint/check_debt_retire.py|lint/check_record_slugs.py|lint/check_plan_refuter.py|lint/check_red_run.py|lint/check_comment_narration.py|lint/comment_only.py|lint/diff_moves.py|lint/check_silent_undo.py|lint/check_skill_model_rows.py|lint/hook_catalog.py|lint/pace_numbers.py|lint/rule_audit.py|lint/ruled_store.py|lint/stale_cites.py|skills/impeccable/SKILL.md|testing/shallow_clone.py) on="$on guard checks_guard " ;;
     esac
     # The selector (hooks/mutate_guard.py, which the suites output below runs) and the files it loads at import time, at any depth. A change to one can change
     # what the selector picks, so the run trusts none of its picks (suites=all). A sixth case: the flags each path sets above stay as they are.
@@ -433,7 +445,34 @@ print(" ".join(found.split()))
     fi
   fi
 fi
-# checks_guard: the checks-guard job runs the guard suite, which needs both flags (the old step if). The playwright-setup arm above also sets it directly.
+# A close of a debt whose Retire names the whole guard suite starts the guard shards: the Debt retire check takes their result as its proof,
+# and runs the suite itself with no proof (lint/check_debt_retire.py closes_guard_suite; decision debt-close-runs-retire).
+# Python starts only when the diff deletes, renames or edits a path under docs/debts/. A read that fails counts as such a close.
+suite_close=0
+case $'\n'"$files" in
+  *$'\n'docs/debts/*)
+    if [ -z "${SCOPE_FILES:-}" ] && [ -n "$range" ] && [ -n "$(git diff --name-only --no-renames --diff-filter=MDT "$range" -- docs/debts 2>/dev/null)" ]; then
+      read_rc=0
+      python3 -I -c '
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import check_debt_retire
+sys.exit(10 if check_debt_retire.closes_guard_suite(".", sys.argv[2]) else 0)
+' "$root/lint" "$BASE_SHA" || read_rc=$?
+      if [ "$read_rc" != 0 ]; then
+        suite_close=1
+        on="$on checks_guard "
+        if [ "$read_rc" = 10 ]; then
+          echo "CI scope: a debt close names the whole guard suite, so the guard shards run"
+        else
+          echo "CI scope: the debt closes cannot be read, so the guard shards run"
+        fi
+      fi
+    fi ;;
+esac
+# checks_guard: the checks-guard job runs the guard suite, which needs both flags (the old step if). The playwright-setup arm above and a
+# debt close (above) also set it directly.
 checks_guard_rule() {
   case "$on" in *" code "*) case "$on" in *" guard "*) on="$on checks_guard " ;; esac ;; esac
 }
@@ -441,13 +480,14 @@ checks_guard_rule
 # suites: the test suites this run runs, as a space-padded list (" a b "), or `all`. Each suite step of the split jobs reads it in its if:
 # (checks.yml: the term names the step's own suite). A push or a merge queue run with a proven base picks, and so does a draft pull request
 # (DRAFT=true, whose diff is BASE_SHA...HEAD): the selector (hooks/mutate_guard.py --lint-suites, found by this script's own path) lists the
-# suites that test the changed paths, and the list adds WHOLE_TREE_SUITES, the suites that list the repo's own files (tree and folder
+# suites that test the changed paths (on a push or merge queue run with --queue, which also follows a Python tool with no extension), and the list adds WHOLE_TREE_SUITES, the suites that list the repo's own files (tree and folder
 # readers). A push or merge queue run whose every changed path is a record (a .md under docs/decisions/, docs/debts/, docs/notes/ or
 # docs/plans/), none of them a record the last case above names, leaves out of those the suites of RECORD_FREE_SUITES, which no record
 # can turn red (testing/record_free.py). A pick stays in. Every other case is `all`: a code run whose diff holds a path the selector cannot map (the last case above), a ready pull request, a schedule, a dispatch, SCOPE_FILES mode
 # (bin/ci-job makes no picks of its own for this), a run with no readable range, a run whose every flag is on (a path the table does not name, green-head.sh, queue-scope.sh,
 # .gitattributes), a change to this script or the workflow (a narrowed run still adds the flags its picks need), a change to the selector or its imports, and a selector that exits non-zero or is ended by the hang stop
-# (decision hang-stop; no time limit). The wrapper's own python reads both tuples by `ast`, so it runs no code of the selector.
+# (decision hang-stop; no time limit). A push or merge queue run is also `all`, with every flag on, when a changed .py path has no
+# suite (the selector then prints `all`; the guard's section files under tests/guard do not count). The wrapper's own python reads both tuples by `ast`, so it runs no code of the selector.
 suites=all
 code_unmapped=0
 [ "$unmapped" = 0 ] || case "$on" in *" code "*) code_unmapped=1 ;; esac
@@ -498,12 +538,17 @@ try:
                 free = ()
             if not (isinstance(free, tuple) and all(isinstance(s, str) for s in free)):
                 free = ()
-    code, picks, stopped = _nowindow.run_until_hang([sys.executable, selector, "--lint-suites", base],
+    queue = ["--queue"] if event in ("push", "merge_group") else []
+    code, picks, stopped = _nowindow.run_until_hang([sys.executable, selector, "--lint-suites", base] + queue,
                                                     _nowindow.hang_seconds_default(), stdin=subprocess.DEVNULL)
 except Exception:
     sys.exit(3)
 if stopped or code != 0:
     sys.exit(3)
+if picks.split() == ["all"]:
+    sys.stdout.reconfigure(newline=chr(10))
+    print("every"); print(0); print("all")
+    sys.exit(0)
 added = ""
 if deriver and picks.split():
     try:
@@ -529,8 +574,11 @@ print(" " + " ".join(sorted(set(picks.split()) | (set(whole) - left))) + " ")
     else
       added=all
     fi
-    [ -n "$deriver" ] || added=""
-    if [ "$added" = all ]; then
+    [ -n "$deriver" ] || [ "$added" = every ] || added=""
+    if [ "$added" = every ]; then
+      echo "CI scope: no suite covers a changed .py path, so every suite runs"
+      added="$ALL windows_guard"
+    elif [ "$added" = all ]; then
       echo "CI scope: the picks or their flags cannot be read, so every flag is on"
       added="$ALL windows_guard"
     fi
@@ -576,6 +624,8 @@ if [ -z "${SCOPE_FILES:-}" ] && { [ "$whole_read" = 1 ] || [ "${EVENT:-}" = push
     delta_ok=false
   fi
 fi
+# A debt close that started the guard shards takes no skip: the shards must run.
+[ "$suite_close" = 0 ] || delta_ok=false
 if [ "$delta_ok" = true ]; then
   kept=" "
   for t in $on; do

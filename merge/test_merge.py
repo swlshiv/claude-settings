@@ -5850,6 +5850,7 @@ class SilentUndo(Env):
 
 DEBT_FIXTURE = "# Retire target\n\n- **What.** A fixture debt for the merge tests.\n- **Where.** None.\n- **Decision.** none\n- **Retire.** %s\n"
 RETIRE_TEST = "Delete the fixture. Check: `tests/test_retire_target.py`."
+PROSE_RETIRE = "Delete the fixture once a reviewer has read the run."  # names no runnable check, so a close needs a Retire-run cite
 NAMED_RETIRE = "Delete the fixture. Check: `tests/test_retire_target.py::Pick.test_ok`."  # names a case that passes
 NAMED_MISSING_RETIRE = "Delete the fixture. Check: `tests/test_retire_target.py::Pick.test_nope`."  # names a case that does not exist
 # The two-case suite the named Retire runs: test_ok passes, test_bad fails. A small suite of its own: this file needs no more than these two cases.
@@ -9729,6 +9730,20 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertIn("--lane-lint", out, "the refusal does not say to run the lint")
         self.assert_remedy_is_clean(out)
 
+    def test_the_preview_reads_the_head_checks_under_first_proof(self):
+        """The preview once said "head checks: green" under first-proof with no read, so a red or pending head looked ready to merge."""
+        self.workflow_base()
+        for rows, want in (([("all-jobs-passed", "fail", "")], "head checks: red: all-jobs-passed"),
+                           ([("checks", "pass", "")], "head checks: pending: all-jobs-passed"),
+                           ([("all-jobs-passed", "pass", ""), ("checks", "pass", "")], "head checks: green")):
+            with self.subTest(want=want):
+                self.set(checks_seq=[rows])
+                with self.cloud(CLAUDE_CODE_REMOTE=None, CLAUDE_CODE_REMOTE_SESSION_ID=None):
+                    rc, out = self.run_merge_once("7", host=self.gh_host(required="first-proof"))
+                self.assertEqual(rc, 0, out)
+                self.assertIn(want, out)
+                self.assertNotIn(MERGE_CALL, self.calls(), "a preview pressed the merge")
+
     def test_a_green_rollup_on_the_head_merges_under_first_proof(self):  # control: a green rollup is a proof
         self.workflow_base()
         self.set(checks_seq=[[("all-jobs-passed", "pass", ""), ("checks", "pass", "")]])
@@ -10751,9 +10766,9 @@ class DraftReady(CloudSession):
     # The safety side: a commit that is not the tool's own page commit, on top of a green lane run, keeps the refusal. The mutants of these
     # cases read the head below the top commit (the first parent, or the second), and must go red.
 
-    def debt_close_on_green_head(self, test_exit):
-        """DebtRetire's close fixture, run on PR 7 of this class: feat deletes a debt whose Retire test exits with `test_exit`, and the host reads green CI."""
-        DebtRetire.pr_on_debt(self, test_exit)
+    def debt_close_on_green_head(self, test_exit, retire=RETIRE_TEST):
+        """DebtRetire's close fixture, run on PR 7 of this class: feat deletes a debt whose Retire line is `retire` (by default it names a test that exits with `test_exit`), and the host reads green CI."""
+        DebtRetire.pr_on_debt(self, test_exit, retire=retire)
         DebtRetire.ci_closes_a_debt(self, "green")
 
 

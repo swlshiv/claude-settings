@@ -107,7 +107,7 @@ else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/la
    lacks either block, when the live page has no `designData` block, or when either file has a
    broken or doubled block. Before the republish, check the pictures of the open items against `<new page>`, never the live page:
    `python3 ~/.claude/skills/waiting-page/export_page.py --check --fetched <items folder> --page <new page>`, one `<items folder>` per behind page. It holds
-   the `items` and `answers` of that page's own artifact, fetched as "Keep a copy in the repo" step 2 does (`ArtifactData list`
+   the `items` and `answers` of that page's own artifact, fetched as `copies-and-accounts.md`, "A fetched folder", says (`ArtifactData list`
    on that page's `url`, `.complete` after each last page), never this repo's copy. It writes nothing. Hold the republish on any exit but 0, as in the other two
    republish routes (exit 4 a held item, exit 3 `checks unknown`, exit 2 no page file). Republish `<new page>` to the same URL
    with the capabilities `db` and `{comments: {}}`, one publish at a time, never with `force`. A

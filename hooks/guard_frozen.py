@@ -1782,6 +1782,7 @@ _PY_ACTING = ("os", "subprocess", "shutil", "pty", "asyncio", "posix", "nt", "sy
               "multiprocessing", "pathlib", "builtins", "runpy", "_posixsubprocess")
 _OS_SPOT = re.compile(r"system|popen|startfile|exec\w*|spawn\w*|posix_spawn\w*")
 _SUBPROCESS_SPOTS = ("run", "call", "check_call", "check_output", "Popen", "getoutput", "getstatusoutput")
+_PY_FILE_ONLY = ("pathlib", "shutil")
 _PY_INERT = ("subprocess.PIPE", "subprocess.DEVNULL", "subprocess.STDOUT")
 _PY_DYNAMIC = ("eval", "exec", "compile", "__import__", "__builtins__", "import_module", "globals", "locals",
                "vars")
@@ -2155,14 +2156,16 @@ def _py_shell_lines(tree, length: int):
     return out
 
 
-def py_spots(script: str, lines: bool = False):
+def py_spots(script: str, lines: bool = False, files: bool = True):
     """The shell text of each call of a python script that hands a string to a shell, as `os.system('...')`,
     or None when the script cannot be told: it uses an acting module another way (`_PY_ACTING`), reaches code by
     another route (`eval`, `__import__`), or a shell call takes an argument that is no literal. The caller then
     reads the whole script as shell. A script that does not parse raises SyntaxError or ValueError: python
     runs none of it. With `lines`, the shell lines the script runs instead (`_py_shell_lines`), never None, and
     [] for a script that does not parse: the reader of inline code (`inline_code_lines`) reads those as typed
-    commands. Only the parse is caught: an error of the reader itself is a crash, never "does not parse"."""
+    commands. Only the parse is caught: an error of the reader itself is a crash, never "does not parse". With `files` False the
+    caller asks only what reaches a shell, so a module that acts on files alone (`_PY_FILE_ONLY`) makes no script
+    untold."""
     import ast
     import textwrap
     source = textwrap.dedent(script)
@@ -2177,6 +2180,8 @@ def py_spots(script: str, lines: bool = False):
     bound = _py_import_bindings(tree)
     if bound is None:
         return None
+    if not files:
+        bound = {name: dotted for name, dotted in bound.items() if dotted.split(".")[0] not in _PY_FILE_ONLY}
     calls, callee_names, parents = [], set(), {}
     for node in ast.walk(tree):
         for child in ast.iter_child_nodes(node):

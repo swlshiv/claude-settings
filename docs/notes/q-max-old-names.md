@@ -1,0 +1,1 @@
+- q-max-old-names: the "Lane Own Merge" allow entry in `settings.json` still names q_max among its private repos that hold until a setup PR per repo. Whether all five named repos have setup is unchecked (no gh call). Seen: 2026-12-24 x1
