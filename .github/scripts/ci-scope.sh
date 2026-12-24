@@ -207,8 +207,9 @@ if [ -n "$files" ]; then
       # hooks/test_nowindow.py names it.
       .github/scripts/cancel_closed_pr_runs.py) on="$on $R $Z code " ;;
       # Run by the checks job's "Pending red run check"; lint/test_check_red_run.py reads it. doc_glossary stays on: no step is gated
-      # on it, so no Scope-narrow trailer could prove its drop (lint/test_scope_differential.py).
-      .github/scripts/pending-red-runs.py) on="$on code doc_glossary " ;;
+      # on it, so no Scope-narrow trailer could prove its drop (lint/test_scope_differential.py). The sweep flag stays on: the trailer
+      # that declares its drop names a step checks.yml lacks, and each covering trailer is proven, so a second one cannot replace it.
+      .github/scripts/pending-red-runs.py) on="$on $Z code doc_glossary " ;;
       # The hooks suites and tests/guard import it.
       tests/lift_line.py) on="$on $W $R $Z $X code guard " ;;
       # Its own suites, in skills/project-ops/tests/.
