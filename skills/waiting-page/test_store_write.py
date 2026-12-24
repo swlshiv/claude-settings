@@ -11,6 +11,12 @@ The contract the cases hold.
   A refusal: a non-zero exit, a line `refused: <code>`, and origin's branch where it was. The codes: lease, live-branch,
     tip, changed, match, answers, dismissed, ask, private, collision, push, shape, missing, view, unknown, and the rule name of
     hooks/question_form.py (item-field-rendered, parked-line-id) for a write its item_hit or park_id_hit refuses.
+  The checks that protect the owner's questions, each refused under its code and judged on a session's writes only, never
+    on a captured mail: message-time-matches-clock (an item's `added` ahead of the clock), mockup-home,
+    option-labels-match-chat, design-commit (a design entry whose `commit` is not a full id an origin ref holds, with `file`
+    at it) and page-item-design (check_designs.mjs on a copy of page.html that holds each mockup's bytes at its commit, once
+    per item, on the item as the batch leaves it). An unreadable transcript, and a picture check that cannot run, allow the
+    write and print a line.
 
 Capture: `bin/mail take --addr <repo/ address> <id> --store-branch <branch>`, run in the same checkout.
   For kind answer, ask or read sent from a page/ address: the store write is one pushed commit whose message holds the mail
@@ -43,6 +49,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 import export_page  # noqa: E402  the store's canonical text
 import layout  # noqa: E402  the one home of the record branch's name
 import mail  # noqa: E402  the one home of a checkout's repo slug
+import question_form  # noqa: E402  the one home of a page block's read
 import store_write  # noqa: E402
 import test_mail  # noqa: E402  the one home of the fixture mailbox (hooks/test_mail.py, Store)
 import view  # noqa: E402  the one home of the view's bytes
@@ -1190,6 +1197,259 @@ class Collisions(StoreCase):
         self.refuse_pushes(self.bare)
         self.assertRefused(self.store([write("set", "items/item-0003", item(3))], env=env), "push")
         self.assertEqual(self.pushes(log), 1)
+
+
+FUTURE = "2099-01-01T00:00:00Z"  # ahead of any clock that runs this
+PAST = "2020-01-01T00:00:00Z"
+MOCKUP = "docs/design/item-0004/a.html"
+STRAY = "mockups/a.html"  # a real, pushed file outside the design folder
+DRAWN = '<div data-sample>caf\u00e9</div><script>addEventListener("load", () => {})</script>'
+REDRAWN = "<div data-sample>redrawn</div>"
+CHAT = "Page item: item-0003\n\na) Blue\nb) Red\n"
+
+NODE_SHIM = """#!%(python)s
+import json, os, sys
+args = sys.argv[1:]
+if "--page" not in args:  # view.py's filter is a `node` run too: only the picture check is stubbed
+    os.execv(%(node)r, [%(node)r] + args)
+with open(args[args.index("--page") + 1], encoding="utf-8") as handle:
+    page = handle.read()
+with open(args[args.index("--item") + 1], encoding="utf-8") as handle:
+    item = json.load(handle)
+with open(%(log)r, "a", encoding="utf-8") as handle:
+    handle.write(json.dumps({"page": page, "item": item}) + "\\n")
+with open(%(mode)r) as handle:
+    mode = handle.read()
+if mode == "unknown":
+    sys.stderr.write("check_designs: unknown: no Chromium here\\n")
+    sys.exit(3)
+print(json.dumps({"problem": "The stub page refuses this picture." if mode == "miss" else None}))
+sys.exit(1 if mode == "miss" else 0)
+"""
+
+
+def options(*labels, **more):
+    """The `options` of a decision and the `shown` list that rule option-letters-frozen wants beside them."""
+    shown = [{"key": "ab"[i], "id": "o%d" % i, "label": label} for i, label in enumerate(labels)]
+    return {"options": [dict(option, **more) for option in shown], "shown": shown}
+
+
+def design(commit, file=MOCKUP, slug="a"):
+    entry = {"slug": slug, "label": "Drawing " + slug, "file": file}
+    return entry if commit is None else dict(entry, commit=commit)
+
+
+class Checked:
+    """Fixtures of the question checks, mixed into a StoreCase: this session's chat under a config folder of its own, a
+    `node` on PATH that records each picture check in place of Chromium, and mockups pushed to origin's main."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = os.path.join(self.base, "config")
+        self.node_log = os.path.join(self.base, "node-calls")
+        self.node_mode = os.path.join(self.base, "node-mode")
+        self.answer_node("pass")
+        bin_dir = os.path.join(self.base, "nodebin")
+        os.makedirs(bin_dir)
+        shim = os.path.join(bin_dir, "node")
+        with open(shim, "w", encoding="utf-8") as handle:
+            handle.write(NODE_SHIM % {"python": sys.executable, "log": self.node_log, "mode": self.node_mode,
+                                      "node": shutil.which("node")})
+        os.chmod(shim, 0o755)
+        self.env.update(CLAUDE_CONFIG_DIR=self.config, PATH=bin_dir + os.pathsep + self.env["PATH"])
+        self.put(self.clone, STRAY, DRAWN)
+        self.put(self.clone, MOCKUP, DRAWN)
+        self.drawn = self.commit(self.clone, "mockups")
+        self.put(self.clone, MOCKUP, REDRAWN)
+        self.commit(self.clone, "redraw")
+        self.git(self.clone, "push", "-q", "origin", "main")
+
+    def answer_node(self, mode):
+        with open(self.node_mode, "w", encoding="utf-8") as handle:
+            handle.write(mode)
+
+    def node_calls(self):
+        if not os.path.exists(self.node_log):
+            return []
+        with open(self.node_log, encoding="utf-8") as handle:
+            return [json.loads(line) for line in handle]
+
+    def chat(self, text):
+        record = {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+        self.put(self.config, "projects/fixture/%s.jsonl" % ME, json.dumps(record) + "\n")
+
+    def stored(self, path, data):
+        """Put a doc on the store branch behind the writer's back, as one written before these checks sits there."""
+        self.elsewhere(path, data)
+        self.git(self.seeder, "push", "-q", "origin", STORE)
+        self.start = self.tip()
+
+    def refused_rows(self, code, rows):
+        for name, writes in rows:
+            with self.subTest(name):
+                self.git(self.bare, "update-ref", "refs/heads/" + STORE, self.start)  # an accepted row moved it
+                self.assertRefused(self.store(writes), code)
+
+
+@unittest.skipUnless(os.name == "posix", "the node stub is a script on PATH")
+class FutureAdded(Checked, StoreCase):
+    def test_an_added_time_ahead_of_the_clock_refuses_the_batch(self):
+        good = write("set", "items/item-0004", item(4, added=PAST))
+        self.refused_rows("message-time-matches-clock", [
+            ("set", [good, write("set", "items/item-0005", item(5, added=FUTURE, rank=1, rankWhy="the newest"))]),
+            ("update", [good, write("update", "items/item-0001", {"added": FUTURE})]),
+            ("str_replace", [good, write("str_replace", "items/item-0001", field="added", old_str=WHEN, new_str=FUTURE)])])
+
+    def test_a_past_added_passes_and_a_stored_future_one_is_not_judged(self):
+        self.stored("items/item-0004", item(4, added=FUTURE))
+        self.assertWrote(self.store([write("set", "items/item-0003", item(3, added=PAST)),
+                                     write("update", "items/item-0004", {"title": "Renamed"})]))
+
+
+@unittest.skipUnless(os.name == "posix", "the node stub is a script on PATH")
+class MockupHome(Checked, StoreCase):
+    def test_a_design_outside_the_design_folder_refuses(self):
+        good = write("set", "items/item-0004", item(4, designs=[design(self.drawn)]))
+        self.refused_rows("mockup-home", [
+            ("outside the folder", [good, write("set", "items/item-0005", item(5, designs=[design(self.drawn, STRAY)]))]),
+            ("no file", [write("update", "items/item-0001", {"designs": [{"slug": "a", "commit": self.drawn}]})])])
+
+    def test_a_design_in_the_folder_passes_and_only_item_writes_are_judged(self):
+        self.assertWrote(self.store([write("set", "items/item-0004", item(4, designs=[design(self.drawn)])),
+                                     write("set", "groups/group-1", {"designs": [design(None, STRAY)]})]))
+
+
+@unittest.skipUnless(os.name == "posix", "the node stub is a script on PATH")
+class ChatLabels(Checked, StoreCase):
+    def test_a_label_the_chat_words_differently_refuses(self):
+        self.chat(CHAT)
+        self.stored("items/item-0003", item(3))
+        self.assertRefused(self.store([write("set", "items/item-0004", item(4)),
+                                       write("update", "items/item-0003", options("Green", "Red"))]),
+                           "option-labels-match-chat")
+
+    def test_matching_labels_pass_and_only_item_writes_are_judged(self):
+        self.chat(CHAT)
+        self.stored("items/item-0003", item(3))
+        self.assertWrote(self.store([write("update", "items/item-0003", options("Blue", "Red")),
+                                     write("set", "groups/item-0003", options("Green", "Red"))]))
+
+    def test_no_transcript_allows_the_write_and_says_so(self):
+        self.stored("items/item-0003", item(3))
+        done = self.store([write("update", "items/item-0003", options("Green", "Red"))])
+        self.assertWrote(done)
+        said = done.stdout + done.stderr
+        self.assertIn("option-labels-match-chat", said, "no note names the check that did not run")
+        self.assertIn("unknown", said, "the note does not say the verdict is unknown")
+
+
+@unittest.skipUnless(os.name == "posix", "the node stub is a script on PATH")
+class DesignCommit(Checked, StoreCase):
+    def entry(self, commit, **more):
+        return [write("set", "items/item-0004", item(4, designs=[design(commit, **more)]))]
+
+    def test_a_commit_origin_does_not_hold_with_the_file_refuses(self):
+        self.put(self.clone, "docs/design/item-0004/local.html", DRAWN)
+        local = self.commit(self.clone, "never pushed")
+        self.refused_rows("design-commit", [
+            ("no commit", self.entry(None)),
+            ("a short id that resolves", self.entry(self.drawn[:12])),
+            ("a ref name", self.entry("main")),
+            ("an unknown id", self.entry("1" * 40)),
+            ("held by the checkout alone", self.entry(local, file="docs/design/item-0004/local.html")),
+            ("no file at the commit", self.entry(self.drawn, file="docs/design/item-0004/absent.html")),
+            ("the second entry", [write("update", "items/item-0001",
+                                        {"designs": [design(self.drawn), design(None, slug="b")]})]),
+        ])
+
+    def test_a_commit_pushed_elsewhere_is_fetched_and_passes(self):
+        self.git(self.seeder, "fetch", "-q", "origin", "main")
+        self.git(self.seeder, "checkout", "-q", "-b", "side", "FETCH_HEAD")
+        self.put(self.seeder, "docs/design/item-0004/b.html", DRAWN)
+        commit = self.commit(self.seeder, "pushed after the clone's last fetch")
+        self.git(self.seeder, "push", "-q", "origin", "side")
+        self.git(self.seeder, "checkout", "-q", STORE)
+        self.assertWrote(self.store(self.entry(commit, file="docs/design/item-0004/b.html")))
+
+    def test_a_write_that_sets_no_picture_leaves_a_stored_entry_alone(self):
+        self.stored("items/item-0004", item(4, designs=[design(None)]))
+        self.assertWrote(self.store([write("update", "items/item-0004", {"title": "Renamed"})]))
+        self.assertEqual(self.node_calls(), [], "a write with no picture ran the picture check")
+
+
+@unittest.skipUnless(os.name == "posix", "the node stub is a script on PATH")
+class Picture(Checked, StoreCase):
+    def entry(self):
+        return [write("set", "items/item-0004", item(4, designs=[design(self.drawn)]))]
+
+    def test_a_picture_the_page_would_refuse_refuses(self):
+        self.answer_node("miss")
+        done = self.store(self.entry())
+        self.assertRefused(done, "page-item-design")
+        self.assertIn("The stub page refuses this picture.", done.stdout + done.stderr, "the page's sentence is lost")
+
+    def test_the_check_reads_the_mockup_at_its_commit(self):
+        self.assertWrote(self.store(self.entry()))
+        calls = self.node_calls()
+        self.assertEqual(len(calls), 1, "not one picture check for one pictured item")
+        saved = os.path.join(self.base, "checked.html")
+        with open(saved, "w", encoding="utf-8") as handle:
+            handle.write(calls[0]["page"])
+        self.assertEqual(question_form._page_block(saved, "designData"), {"a": DRAWN},
+                         "designData does not hold the mockup's bytes at the named commit")
+        self.assertIn("function pictureProblem", calls[0]["page"], "the checked file is not a copy of page.html")
+
+    def test_no_chromium_allows_the_write_and_says_so(self):
+        self.answer_node("unknown")
+        done = self.store(self.entry())
+        self.assertWrote(done)
+        self.assertIn("page-item-design", done.stdout + done.stderr, "no line names the check that did not run")
+
+    def test_two_writes_of_one_item_are_one_check_of_the_merged_item(self):
+        self.stored("items/item-0004", item(4))
+        self.assertWrote(self.store([
+            write("update", "items/item-0004", {"designs": [design(self.drawn)]}),
+            write("update", "items/item-0004", options("Blue", "Red", design="a"))]))
+        calls = self.node_calls()
+        self.assertEqual(len(calls), 1, "not one picture check for one item")
+        got = calls[0]["item"]
+        self.assertEqual([got.get("title"), [o["label"] for o in got.get("options", [])], len(got.get("designs", []))],
+                         ["Item 4", ["Blue", "Red"], 1], "the check did not read the item as the batch leaves it")
+
+    def test_an_update_of_options_alone_checks_the_stored_designs(self):
+        self.stored("items/item-0004", item(4, designs=[design(self.drawn)]))
+        self.answer_node("miss")
+        self.assertRefused(self.store([write("update", "items/item-0004",
+                                             options("Blue", "Red", design="a"))]), "page-item-design")
+
+    def test_a_push_collision_does_not_check_again(self):
+        theirs = self.elsewhere("items/item-0005", item(5))
+        env, log = self.racing([theirs])
+        self.assertWrote(self.store(self.entry(), env=env), parent=theirs)
+        self.assertEqual(self.pushes(log), 2, "setup: the first push did not collide")
+        self.assertEqual(len(self.node_calls()), 1, "the picture check did not run once, outside the push retry")
+
+
+@unittest.skipUnless(os.name == "posix", "the node stub is a script on PATH")
+class ChecksNoLease(Checked, StoreCase):
+    holder = None
+
+    def test_the_lease_is_judged_before_the_picture(self):
+        self.answer_node("miss")
+        self.assertRefused(self.store([write("set", "items/item-0004", item(4, designs=[design(self.drawn)]))]), "lease")
+        self.assertEqual(self.node_calls(), [], "a session with no lease started the picture check")
+
+
+@unittest.skipUnless(os.name == "posix", "the node stub is a script on PATH")
+class ChecksOnCapture(Checked, MailSide):
+    def test_a_captured_mail_on_an_item_that_fails_each_check_is_not_judged(self):
+        self.chat(CHAT)
+        self.answer_node("miss")
+        self.stored("items/item-0003", item(3, added=FUTURE, **options("Green", "Red", design="a"),
+                                            designs=[design(None, STRAY)]))
+        body = {"coll": "items", "id": "item-0003", "dismissed": WHEN, "at": WHEN}
+        self.assertCaptured(self.mail("read-bad", "read", body), "items/item-0003", self.start)
+        self.assertEqual(self.node_calls(), [], "a captured mail ran the picture check")
 
 
 class UndoCases(unittest.TestCase):
