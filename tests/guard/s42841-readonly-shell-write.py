@@ -435,6 +435,32 @@ ro_allow('readonly-shell-write: throwaway, cd "$D" to an existing temp folder th
 ro_allow("readonly-shell-write: throwaway, git clone into a new temp folder then cd and gh pr checkout is allowed",
          "git clone -q %s %s && cd %s && gh pr checkout 1" % (RO_URL, RO_NEW, RO_NEW))
 
+# A cd into a folder the call does not make may fail. After `;`, a newline or `|| true` the next command then runs in the
+# shared checkout.
+RO_GONE = slash(os.path.join(RO_TEMP, "ro-gone"))     # does not exist, and no call here makes it
+for _label, _command in (
+        ("cd a missing folder; gh pr checkout", "cd %s; gh pr checkout 1"),
+        ("cd a missing folder; bash -c git switch", 'cd %s; bash -c "git switch main"'),
+        ("cd a missing folder, newline, gh pr checkout", "cd %s\ngh pr checkout 1"),
+        ("cd a missing folder, newline, bash -c git switch", 'cd %s\nbash -c "git switch main"')):
+    e7_refuse("readonly-shell-write: shared checkout, %s is refused" % _label, _command % RO_GONE)
+# A plain git verb after such a cd is refused by a rule that runs before the read-only arm, so these name that rule.
+for _rule, _label, _command in (
+        ("conflict-markers", "cd a missing folder || true; git switch", "cd %s || true; git switch main"),
+        ("conflict-markers", "cd a missing folder; git switch", "cd %s; git switch main"),
+        ("conflict-markers", "cd a missing folder; git checkout", "cd %s; git checkout main"),
+        ("shared-tree", "cd a missing folder; git reset --hard", "cd %s; git reset --hard")):
+    e7_refuse("%s: shared checkout, %s is refused" % (_rule, _label), _command % RO_GONE, rule=_rule)
+RO_ELSE = slash(os.path.join(RO_TEMP, "ro-other"))    # missing too, and not the folder the call makes
+e7_refuse("conflict-markers: shared checkout, mkdir of one folder then cd into another missing one; git switch is refused",
+          "mkdir -p %s; cd %s; git switch main" % (RO_NEW, RO_ELSE), rule="conflict-markers")
+e7_refuse("readonly-shell-write: shared checkout, mkdir of one folder then cd into another missing one; gh pr checkout is refused",
+          "mkdir -p %s; cd %s; gh pr checkout 1" % (RO_NEW, RO_ELSE))
+e7_allow("readonly-shell-write: throwaway, mkdir; then cd into it && git init is allowed",
+         "mkdir -p %s; cd %s && git init -q" % (RO_NEW, RO_NEW))
+e7_allow("readonly-shell-write: throwaway, git clone into a new temp folder then cd and git log is allowed",
+         "git clone -q %s %s && cd %s && git log" % (RO_URL, RO_NEW, RO_NEW))
+
 # A reviewer with a recorded home moves the primary checkout of that home. Rule 0 (other-checkout) reads both forms and
 # refuses them before the readonly arm runs, so the rule named is other-checkout. The cwd is inside the home, so
 # worktree-home passes.
