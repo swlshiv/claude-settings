@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T01:51:33-06:00",
+  "closed": "2026-12-24T16:33:00-06:00",
   "context": "Goal: every reviewed change can reach main without opening a second pull request.\nProblem (rule): may a third review run when a small fix made after a passed second review fails its check, which needs your word because two records disagree?\nBased on (notes): your review rule says \"A failed fix verifier leads to the next round, never a later one.\"\nBased on (read): the review record says \"Round 3 runs only after a round 2 FAIL\" (docs/decisions/pr-review-record.md:66), so pull request 5512 was replaced (docs/debts/fresh-review-round2-pass-stuck.md).\nDeparts from: main refuses a third review after a passed second review \u2014 accepts it when a failed fix check stands between them.\nWaiting on: the merge tool change; the cloud lane does it on your yes.",
   "home": "step review-after-round-3-form",
   "id": "third-review-after-passed-second",
@@ -28,6 +29,8 @@
   "rank": 4,
   "rankWhy": "A lane meets this rule again until it is settled.",
   "recommended": "a",
+  "replied": "2026-12-24T16:33:00-06:00",
+  "reply": "No, you told the CI lane: the merge tool stays, and such a change moves to a new pull request.",
   "repo": "swlshiv/claude-settings",
   "short": "Third review rule",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May a pull request get a third review when a small fix after a passed second review fails its check?",
   "why": "It follows your review rule as written, and the limit stays at three."
 }

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T16:24:30-06:00",
+  "closed": "2026-12-24T16:30:00-06:00",
   "context": "Goal: merge rules block only what you want blocked.\nProblem (rule): you asked if this block is just how the merge queue works, and it is our own rule, so only you can keep or drop it.\nBased on (notes): you wrote on card 1339 that this looked like the same thing as the merge queue point you accept.\nBased on (read): our merge tool and our guard refuse the ready mark until the change's checks pass (merge/merge.py and hooks/guard.py on main).\nBased on (ruling): decisions/guards-never-ask (2026-11-23 10:49), may be stale: it says a check refuses instead of asking you, and does not say whether this block stays.\nDeparts from: main blocks an early ready mark \u2014 option b removes that block.\nWaiting on: nothing stopped; a session changes the rule only if you pick b.",
   "home": "grants-list-rulings-dec21",
   "kind": "decision",
@@ -26,6 +27,8 @@
   "rankAt": "2026-12-24T16:24:30-06:00",
   "rankWhy": "Your grants interview waits on it.",
   "recommended": "a",
+  "replied": "2026-12-24T16:30:00-06:00",
+  "reply": "Kept: you approved option a in the grants review's chat.",
   "repo": "swlshiv/claude-settings",
   "short": "Ready-mark block",
   "shown": [
@@ -40,7 +43,7 @@
       "label": "Drop the block"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep the block on marking a change ready before its checks pass?",
   "why": "It costs a short wait and keeps the ready list true."
 }

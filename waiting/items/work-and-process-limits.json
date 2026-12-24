@@ -1,5 +1,6 @@
 {
   "added": "2026-12-24T22:12:00Z",
+  "closed": "2026-12-24T16:37:00-06:00",
   "context": "Goal: every limit on your sessions is one you have agreed to.\nProblem (rule): you have not yet said yes or no to these two limits.\nBased on (notes): throwing away unsaved work is refused in shared and most hand-made side folders, and allowed in a helper's own or scratch folder or when nothing would be lost.\nBased on (notes): a session may stop only programs it can show it started, never by name, and your typed override lifts both limits except for commands that would stop everything.\nBased on (ruling): decisions/guards-never-ask (2026-11-23 10:49), may be stale: it says a check refuses instead of asking you, and does not say whether these two limits stay.\nDeparts from: main blocks these acts today \u2014 option b changes the limit you name.\nWaiting on: the review of your limits; the session running it acts next.",
   "home": "grants-list-rulings-dec21",
   "kind": "decision",
@@ -26,6 +27,8 @@
   "rankAt": "2026-12-24T22:12:00Z",
   "rankWhy": "The grants interview is asking it now.",
   "recommended": "a",
+  "replied": "2026-12-24T16:37:00-06:00",
+  "reply": "Closed: you were right, you had already ruled on most of it. The grants review is asking you the one open point in its chat.",
   "repo": "swlshiv/claude-settings",
   "short": "Work and program limits",
   "shown": [
@@ -40,7 +43,7 @@
       "label": "Change one"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Keep the protections for unsaved work and running programs?",
   "why": "Lost work is hard to get back, and your override covers most stops."
 }

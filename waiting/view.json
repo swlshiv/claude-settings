@@ -1176,52 +1176,6 @@
       "title": "Should a failed daily test run also send your coordinator a message?",
       "why": "It matches your Dec 11 choice that the coordinator is woken."
     },
-    "keep-the-ready-block": {
-      "added": "2026-12-24T16:24:30-06:00",
-      "context": "Goal: merge rules block only what you want blocked.\nProblem (rule): you asked if this block is just how the merge queue works, and it is our own rule, so only you can keep or drop it.\nBased on (notes): you wrote on card 1339 that this looked like the same thing as the merge queue point you accept.\nBased on (read): our merge tool and our guard refuse the ready mark until the change's checks pass (merge/merge.py and hooks/guard.py on main).\nBased on (ruling): decisions/guards-never-ask (2026-11-23 10:49), may be stale: it says a check refuses instead of asking you, and does not say whether this block stays.\nDeparts from: main blocks an early ready mark \u2014 option b removes that block.\nWaiting on: nothing stopped; a session changes the rule only if you pick b.",
-      "home": "grants-list-rulings-dec21",
-      "kind": "decision",
-      "n": 1369,
-      "options": [
-        {
-          "gain": "A change shown as ready has already passed its checks.",
-          "how": "Nothing changes.",
-          "id": "keep",
-          "key": "a",
-          "label": "Keep the block",
-          "lose": "A change cannot be marked ready while checks still run."
-        },
-        {
-          "gain": "A change can be marked ready early.",
-          "how": "A session removes the refusal, and merging still waits for passing checks.",
-          "id": "drop",
-          "key": "b",
-          "label": "Drop the block",
-          "lose": "A change may show as ready and then fail."
-        }
-      ],
-      "rank": 92,
-      "rankAt": "2026-12-24T16:24:30-06:00",
-      "rankWhy": "Your grants interview waits on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Ready-mark block",
-      "shown": [
-        {
-          "id": "keep",
-          "key": "a",
-          "label": "Keep the block"
-        },
-        {
-          "id": "drop",
-          "key": "b",
-          "label": "Drop the block"
-        }
-      ],
-      "status": "open",
-      "title": "Keep the block on marking a change ready before its checks pass?",
-      "why": "It costs a short wait and keeps the ready list true."
-    },
     "lighter-stuck-watcher": {
       "added": "2026-12-24T22:12:00Z",
       "context": "Goal: a Mac that stays usable while many sessions run.\nProblem (goal): looking less often saves processor time but may call a healthy command stuck a little more often, so may it?\nBased on (notes): reading only a command's own programs costs about a tenth of reading every program.\nBased on (notes): most watched programs, 94 of 106, were in their command's own group.\nBased on (notes): a stuck report only tells the session, and does not stop the command.\nDeparts from: main reads every program about once a second \u2014 only the command's own every 3 seconds, and all every 30 and before any report.\nWaiting on: nothing stopped; the session working on it builds it on a yes.",
@@ -1723,52 +1677,6 @@
       "title": "Share the Windows app warning with every Windows PC?",
       "why": "It honours your earlier yes while fixing the part that failed its test."
     },
-    "start-new-page-setup": {
-      "added": "2026-12-24T22:09:00Z",
-      "context": "Goal: Your waiting page moves off Claude artifacts, so switching accounts stops breaking it.\nProblem (goal): It cannot go live until you make its keys yourself, which no session may hold, so will you start now?\nBased on (notes): On main nobody has permission to put it live, and its settings file says its GitHub app does not exist yet.\nBased on (notes): Your Cloudflare login is already done.\nDeparts from: main has the new page in code but not live \u2014 a yes starts your setup steps toward putting it live.\nWaiting on: going live; you decide, then a session walks you through it.",
-      "home": "page-moves-off-artifacts",
-      "kind": "decision",
-      "n": 1353,
-      "options": [
-        {
-          "gain": "The move off artifacts can finish.",
-          "how": "A session gives you one step at a time, and putting the page live still needs your yes.",
-          "id": "start-setup",
-          "key": "a",
-          "label": "Yes",
-          "lose": "It takes some of your time at the computer and on your phone."
-        },
-        {
-          "gain": "One less thing is waiting on you.",
-          "how": "The setup comes off your page until you ask for it.",
-          "id": "not-yet",
-          "key": "b",
-          "label": "No",
-          "lose": "The page stays on Claude artifacts and keeps breaking when you switch accounts."
-        }
-      ],
-      "rank": 40,
-      "rankAt": "2026-12-24T22:09:00Z",
-      "rankWhy": "Not needed until the deploy is granted and slice 2 is merged.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Set up new page now?",
-      "shown": [
-        {
-          "id": "start-setup",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "not-yet",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Do you want to start setting up the new waiting page now?",
-      "why": "You said you lean strongly toward the new page, and going live depends on these steps."
-    },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (notes): The trial run you asked for wrote nothing and had no read errors.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.",
@@ -1860,54 +1768,6 @@
       "status": "open",
       "title": "Keep the limits on hand-started test runs and on helpers?",
       "why": "Each one guards against wasted runs or stray sessions."
-    },
-    "third-review-after-passed-second": {
-      "added": "2026-12-24T01:51:33-06:00",
-      "context": "Goal: every reviewed change can reach main without opening a second pull request.\nProblem (rule): may a third review run when a small fix made after a passed second review fails its check, which needs your word because two records disagree?\nBased on (notes): your review rule says \"A failed fix verifier leads to the next round, never a later one.\"\nBased on (read): the review record says \"Round 3 runs only after a round 2 FAIL\" (docs/decisions/pr-review-record.md:66), so pull request 5512 was replaced (docs/debts/fresh-review-round2-pass-stuck.md).\nDeparts from: main refuses a third review after a passed second review \u2014 accepts it when a failed fix check stands between them.\nWaiting on: the merge tool change; the cloud lane does it on your yes.",
-      "home": "step review-after-round-3-form",
-      "id": "third-review-after-passed-second",
-      "kind": "decision",
-      "n": 1334,
-      "options": [
-        {
-          "gain": "A stuck change finishes on its own pull request.",
-          "how": "The merge tool accepts a third review after that failed fix check, and the record says so.",
-          "id": "third",
-          "key": "a",
-          "label": "Yes",
-          "lose": "A change that passed once can use its third and last review."
-        },
-        {
-          "gain": "A passed second review always ends the reviews.",
-          "how": "The tool stays and the records say such a change moves to a new pull request.",
-          "id": "stay",
-          "key": "b",
-          "label": "No",
-          "lose": "Each such change costs a new pull request and a new first review."
-        }
-      ],
-      "owner": "cloud/session_01MVD32LjRQKcgysqmizadNg",
-      "port": false,
-      "rank": 4,
-      "rankWhy": "A lane meets this rule again until it is settled.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Third review rule",
-      "shown": [
-        {
-          "id": "third",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "stay",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May a pull request get a third review when a small fix after a passed second review fails its check?",
-      "why": "It follows your review rule as written, and the limit stays at three."
     },
     "token-fix-vs-powershell": {
       "added": "2026-12-24T22:09:00Z",
@@ -2001,52 +1861,6 @@
       "status": "open",
       "title": "Should a session update its own old folder when it starts?",
       "why": "The warning already tells the session, without changing files another session may be using."
-    },
-    "work-and-process-limits": {
-      "added": "2026-12-24T22:12:00Z",
-      "context": "Goal: every limit on your sessions is one you have agreed to.\nProblem (rule): you have not yet said yes or no to these two limits.\nBased on (notes): throwing away unsaved work is refused in shared and most hand-made side folders, and allowed in a helper's own or scratch folder or when nothing would be lost.\nBased on (notes): a session may stop only programs it can show it started, never by name, and your typed override lifts both limits except for commands that would stop everything.\nBased on (ruling): decisions/guards-never-ask (2026-11-23 10:49), may be stale: it says a check refuses instead of asking you, and does not say whether these two limits stay.\nDeparts from: main blocks these acts today \u2014 option b changes the limit you name.\nWaiting on: the review of your limits; the session running it acts next.",
-      "home": "grants-list-rulings-dec21",
-      "kind": "decision",
-      "n": 1366,
-      "options": [
-        {
-          "gain": "One session cannot easily wreck another session's work.",
-          "how": "Both limits and their exceptions stay as the code has them.",
-          "id": "keep-both",
-          "key": "a",
-          "label": "Keep both as they work",
-          "lose": "A session is now and then blocked from a harmless cleanup."
-        },
-        {
-          "gain": "The limit fits what you actually want.",
-          "how": "You write in the note box which limit to change and how.",
-          "id": "change-one",
-          "key": "b",
-          "label": "Change one",
-          "lose": "It takes another round with you and then a build."
-        }
-      ],
-      "rank": 104,
-      "rankAt": "2026-12-24T22:12:00Z",
-      "rankWhy": "The grants interview is asking it now.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Work and program limits",
-      "shown": [
-        {
-          "id": "keep-both",
-          "key": "a",
-          "label": "Keep both as they work"
-        },
-        {
-          "id": "change-one",
-          "key": "b",
-          "label": "Change one"
-        }
-      ],
-      "status": "open",
-      "title": "Keep the protections for unsaved work and running programs?",
-      "why": "Lost work is hard to get back, and your override covers most stops."
     }
   },
   "meta": {
