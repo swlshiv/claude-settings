@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import limits  # noqa: E402  the one home of the limit rows
 import cut_list  # noqa: E402  the one home of a cut list's total line
+import git_reads  # noqa: E402  the one home of git's lock-loss text
 
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds, read from the owner's rows mail-remote-seconds, mail-fetch-seconds,
@@ -43,7 +44,7 @@ SAFE = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
 HELD_PLATFORMS = ()
 HOLD_OFF = "MAILBOX_HOLD_OFF"
 NOT_FF = "[rejected]"  # local fast-forward refusal; a hook or ACL refusal says "[remote rejected]" and is not retried
-REF_RACE = "cannot lock ref"  # another writer moved the ref between git's read and its update, in the store or the cache
+REF_RACE = git_reads.FETCH_LOCK_LOSS  # another writer moved the ref between git's read and its update, in the store or the cache
 FETCH_TRIES = 3
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
 WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
