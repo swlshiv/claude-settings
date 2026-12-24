@@ -693,7 +693,9 @@ def ar_case(label, check, *args):
     return AR_TAG + label, (lambda: check(*args))
 
 
-# Every computer can run the copies layout. The other two need a symlink, probed by s00442 as LINKS_MADE.
+# Every computer can run the copies layout. The other two need a symlink, probed by s00442 as LINKS_MADE. The generations
+# layout is what a cloud install builds, and a cloud session is Linux: Windows never has it, and refuses the rename over a
+# directory link that ar_switch makes.
 AR_PATH_CHECKS = (
     ar_case("copies: the command printed before a reinstall is allowed after it", ar_reinstall_check, "copies"),
     ar_case("copies: the refusal prints the top-level file", ar_stable_check, "copies", False),
@@ -708,7 +710,11 @@ AR_PATH_CHECKS = (
             ar_places_check, "copies"),
     ar_case("control, copies: an earlier install whose file is gone stays refused", ar_gone_check, "copies"),
 )
-AR_PATH_LINK_CHECKS = (
+AR_PATH_CLONE_CHECKS = (
+    ar_case("clone: the refusal prints the top-level file, a link out of the config folder",
+            ar_stable_check, "clone", False),
+)
+AR_PATH_GENERATION_CHECKS = (
     ar_case("generations: the command printed before a reinstall is allowed after it",
             ar_reinstall_check, "generations"),
     ar_case("generations: the refusal prints the top-level file", ar_stable_check, "generations", False),
@@ -717,8 +723,6 @@ AR_PATH_LINK_CHECKS = (
     ar_case("generations: an earlier install's guard set command is allowed while its file exists",
             ar_earlier_check, "generations", AR_EARLIER_SET),
     ar_case("generations: the Stop block's command is allowed", ar_stop_check, "generations"),
-    ar_case("clone: the refusal prints the top-level file, a link out of the config folder",
-            ar_stable_check, "clone", False),
     ar_case("control, generations: with no top-level file, today's path is printed", ar_fallback_check, "generations"),
     ar_case("control, generations: another session, more argv or a shell operator stays refused",
             ar_words_check, "generations"),
@@ -727,11 +731,17 @@ AR_PATH_LINK_CHECKS = (
     ar_case("control, generations: a symlink that leads out of an install folder stays refused", ar_links_check),
     ar_case("control, generations: an earlier install whose file is gone stays refused", ar_gone_check, "generations"),
 )
+NO_GENERATIONS_FOR_AR = "Windows never has the generations layout: only a cloud install builds it, and a cloud session is Linux"
 if LINKS_MADE:
-    AR_PATH_CHECKS += AR_PATH_LINK_CHECKS
+    AR_PATH_CHECKS += AR_PATH_CLONE_CHECKS
 else:
-    for _label, _check in AR_PATH_LINK_CHECKS:
+    for _label, _check in AR_PATH_CLONE_CHECKS:
         skip_case(_label, NO_LINK_FOR_AR)
+if LINKS_MADE and os.name != "nt":
+    AR_PATH_CHECKS += AR_PATH_GENERATION_CHECKS
+else:
+    for _label, _check in AR_PATH_GENERATION_CHECKS:
+        skip_case(_label, NO_GENERATIONS_FOR_AR if os.name == "nt" else NO_LINK_FOR_AR)
 
 LOG_CHECKS = LOG_CHECKS + AR_PATH_CHECKS
 for _label, _check in AR_PATH_CHECKS:
