@@ -28,6 +28,8 @@
   "rank": 104,
   "rankWhy": "Your Mac is overloaded now.",
   "recommended": "a",
+  "replied": "2026-12-24T13:47:16-06:00",
+  "reply": "Checked Dec 24. Still needs your answer, but the card's wording is wrong. A full Mac already stops agents and some lane sessions; the open question is whether to also stop the other sessions that another session started.",
   "repo": "swlshiv/claude-settings",
   "short": "Brake spawned sessions",
   "shown": [

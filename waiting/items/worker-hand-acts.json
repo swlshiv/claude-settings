@@ -10,6 +10,10 @@
       },
       "replied": "2026-12-11T15:23:29-06:00",
       "reply": "Your comment is answered by item 1100 option a, which you picked: the whoami check the lane ran at about 13:3x CST Dec 11 shows you logged in to Cloudflare with workers write scope, so this item needs no wrangler login act from you. The mailaudit repo already uses wrangler through npx (package.json worker:deploy; read by me), so your memory is right. I did not message the mailaudit coordinator. The remaining hand acts on this item stay on hold; the item stays open."
+    },
+    {
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Only the Cloudflare login is done. The GitHub App, its key, the device key and the real addresses still need your hand, and only once a deploy is wanted."
     }
   ],
   "home": "step page-moves-off-artifacts",
@@ -29,8 +33,8 @@
   "rank": 40,
   "rankWhy": "Not needed until the deploy is granted and slice 2 is merged.",
   "ref": "step page-moves-off-artifacts (the deploy's hand acts, from the lane's 21:44 CST report)",
-  "replied": "2026-12-24T02:27:51-06:00",
-  "reply": "Only the Cloudflare login is done. The GitHub App, its key, the device key and the real addresses still need your hand, and only once a deploy is wanted.",
+  "replied": "2026-12-24T13:47:16-06:00",
+  "reply": "Checked Dec 24. Still yours, but only when you want the page deployed: the GitHub App and its key, the device key, and the real settings values. The Cloudflare login is already done, so that step should come off the card.",
   "repo": "swlshiv/claude-settings",
   "short": "Worker hand acts",
   "status": "open",

@@ -14,6 +14,10 @@
     {
       "replied": "2026-12-11T21:01:36-06:00",
       "reply": "You said: let me know, then resurface the question. I asked the lane that owns the page move to send the plain answer to your earlier question (will the store hold the whole record branch, given that status and design pictures are not wired yet). When it arrives I put it on this card and put the card back in your question area for your pick."
+    },
+    {
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "Partly: git already holds the page writes and the mail, and nothing built needs a database. Still yours: any database on top, or none for now?"
     }
   ],
   "home": "step page-moves-off-artifacts",
@@ -57,8 +61,8 @@
   "rankWhy": "Nothing is stopped; it replaces the earlier question you reframed.",
   "recommended": "a",
   "ref": "step page-moves-off-artifacts (platform comparison from the off-artifacts lane, 14:2x CST Dec 11)",
-  "replied": "2026-12-24T02:27:51-06:00",
-  "reply": "Partly: git already holds the page writes and the mail, and nothing built needs a database. Still yours: any database on top, or none for now?",
+  "replied": "2026-12-24T13:47:16-06:00",
+  "reply": "Checked Dec 24. The main question is settled: your later picks keep both the mail and the page in git. All that is left is whether to add a database on top, which nothing planned needs yet, so this card should be closed or rewritten to ask only that.",
   "repo": "swlshiv/claude-settings",
   "short": "Store for mail and page",
   "shown": [

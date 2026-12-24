@@ -2,6 +2,12 @@
   "added": "2026-12-11T20:29:25-06:00",
   "context": "Goal: Four Windows lanes start the work their cards describe.\nProblem (goal): four lane cards (task_bbfeb790, task_8bd69c8d, task_ccf8aa9e, task_3d721975) each wait for your click, and no lane can start one from a mail turn.\nBased on (notes): the Windows session reports all four still waiting at 20:25 CST Dec 11; I did not read the cards.\nDeparts from: main shows the four cards waiting \u2014 you click each one in the Windows app and its lane starts.\nWaiting on: four Windows lanes wait for your clicks; nothing else is stopped.",
   "dismissed": "2026-12-24T19:35:55.180Z",
+  "earlier": [
+    {
+      "replied": "2026-12-24T02:27:51-06:00",
+      "reply": "One of the four Windows cards is obsolete and one looks covered already. Two still hold work that is not on main. Still yours: click those two or not."
+    }
+  ],
   "home": "step triage-windows-direct-line",
   "kind": "decision",
   "n": 1175,
@@ -37,8 +43,8 @@
   "rankWhy": "Blocks four lanes but nothing urgent.",
   "recommended": "a",
   "ref": "step triage-windows-direct-line (Windows status mail 040556dd0392, 20:25 CST Dec 11, relayed by the diplomat)",
-  "replied": "2026-12-24T02:27:51-06:00",
-  "reply": "One of the four Windows cards is obsolete and one looks covered already. Two still hold work that is not on main. Still yours: click those two or not.",
+  "replied": "2026-12-24T13:47:16-06:00",
+  "reply": "Checked Dec 24. Still yours, but it is about two Windows cards, not four: an earlier check found one obsolete and one apparently covered. I could not see the Windows app to confirm that or name the two.",
   "repo": "swlshiv/claude-settings",
   "short": "Click four Windows cards",
   "shown": [

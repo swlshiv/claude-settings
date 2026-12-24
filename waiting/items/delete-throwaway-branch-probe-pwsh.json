@@ -1,5 +1,6 @@
 {
   "added": "2026-12-11T20:29:25-06:00",
+  "closed": "2026-12-24T13:47:16-06:00",
   "context": "Goal: A throwaway test branch is gone from the remote without losing any work.\nProblem (cannot undo): the Windows session's guard refuses to delete the branch, and a deleted branch cannot be brought back unless a copy was kept first.\nBased on (notes): a branch is never deleted without your word; archiving a copy first and then deleting is allowed.\nDeparts from: main keeps the branch probe-pwsh-windowstyle on the remote \u2014 this removes it, with or without an archive copy first.\nWaiting on: nothing stopped; the Windows session deletes the branch the moment you pick.",
   "home": "step probe-pwsh-branch-removal",
   "kind": "decision",
@@ -36,6 +37,8 @@
   "rankWhy": "Cleanup only; nothing is stopped.",
   "recommended": "a",
   "ref": "step archive-push-gates-delete (Windows status mail 040556dd0392, 20:25 CST Dec 11, relayed by the diplomat)",
+  "replied": "2026-12-24T13:47:16-06:00",
+  "reply": "Closed: your standing grant already lets a session on your computer delete a branch once an archive copy holds its last commit. The test branch is still there and will be archived, then deleted.",
   "repo": "swlshiv/claude-settings",
   "short": "Delete probe-pwsh branch",
   "shown": [
@@ -55,7 +58,7 @@
       "label": "Leave the branch"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the Windows session archive and then delete its throwaway branch probe-pwsh-windowstyle?",
   "why": "A throwaway test branch costs one archive branch to keep a copy; deleting with no copy gains little."
 }

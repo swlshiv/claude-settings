@@ -1018,6 +1018,10 @@
         {
           "replied": "2026-12-11T19:51:09-06:00",
           "reply": "You picked option A: sign off part A, and for part B add a small workflow that mails the coordinator. Your note limits it: sign off part A for now, and come back to you for part B. So part A is signed off. Part B (the mail workflow, which needs a repo secret) is not decided; it comes back to you as its own question. Part A, as the option states it: a job on main that ended cancelled or timed out counts as red unless a newer push replaced the run, and the merge watch asks for one check-in at the run's expected end, taken from the median length of recent main runs. The messaging lane is told to build part A only and leave part B alone. This is from the item text; I did not read the code. The card stays open.\n\nCorrection to the card text, from the messaging lane (19:4x CST Dec 11): the lane took the amended part A, the version in the 15:13 CST reply: a stopped job (hung, cancelled, timed out) reads stopped, apart from a red test; its wake has the merger rerun the failed jobs once, and a second stop counts red. The option text's counts-as-red is the older wording. You signed at 17:05 CST, after that amendment was on the page. The build is handed to the msg-ci-push-wakes lane (draft 4611), part A only, after pull request 4606 merges. Nothing for part B."
+        },
+        {
+          "replied": "2026-12-23T02:16:01-06:00",
+          "reply": "You signed part A, and a red daily or manual run on main now opens a GitHub issue naming the Coordinator. Still open for you: is that enough, or should it also wake or mail the Coordinator?"
         }
       ],
       "holds": "Draft pull request #4611 stays unready and unmerged until you sign this plan.",
@@ -1068,8 +1072,8 @@
       "rankWhy": "It stops draft pull request 4611, nothing else.",
       "recommended": "a",
       "ref": "step messaging-via-git-goes-to-the-ro (the messaging lane's plan for your pick c, 13:51 CST Dec 11)",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "You signed part A, and a red daily or manual run on main now opens a GitHub issue naming the Coordinator. Still open for you: is that enough, or should it also wake or mail the Coordinator?",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still needs you, but only for one point: is the GitHub issue on a red daily or manual run enough, or should the Coordinator also get a wake or mail? You already signed the first half of the plan, and the draft pull request this card says is waiting was closed unmerged.",
       "repo": "swlshiv/claude-settings",
       "short": "Sign the alarm plan",
       "shown": [
@@ -1100,6 +1104,12 @@
       "added": "2026-12-11T20:29:25-06:00",
       "context": "Goal: Four Windows lanes start the work their cards describe.\nProblem (goal): four lane cards (task_bbfeb790, task_8bd69c8d, task_ccf8aa9e, task_3d721975) each wait for your click, and no lane can start one from a mail turn.\nBased on (notes): the Windows session reports all four still waiting at 20:25 CST Dec 11; I did not read the cards.\nDeparts from: main shows the four cards waiting \u2014 you click each one in the Windows app and its lane starts.\nWaiting on: four Windows lanes wait for your clicks; nothing else is stopped.",
       "dismissed": "2026-12-24T19:35:55.180Z",
+      "earlier": [
+        {
+          "replied": "2026-12-24T02:27:51-06:00",
+          "reply": "One of the four Windows cards is obsolete and one looks covered already. Two still hold work that is not on main. Still yours: click those two or not."
+        }
+      ],
       "home": "step triage-windows-direct-line",
       "kind": "decision",
       "n": 1175,
@@ -1135,8 +1145,8 @@
       "rankWhy": "Blocks four lanes but nothing urgent.",
       "recommended": "a",
       "ref": "step triage-windows-direct-line (Windows status mail 040556dd0392, 20:25 CST Dec 11, relayed by the diplomat)",
-      "replied": "2026-12-24T02:27:51-06:00",
-      "reply": "One of the four Windows cards is obsolete and one looks covered already. Two still hold work that is not on main. Still yours: click those two or not.",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours, but it is about two Windows cards, not four: an earlier check found one obsolete and one apparently covered. I could not see the Windows app to confirm that or name the two.",
       "repo": "swlshiv/claude-settings",
       "short": "Click four Windows cards",
       "shown": [
@@ -1238,6 +1248,8 @@
       "rank": 96,
       "rankWhy": "Nothing is stopped on it.",
       "recommended": "b",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. This is still your call: your Dec 11 pick did not say whether a comment-only check edit may skip the line altogether. Only the card's note that a lane is waiting to act is out of date.",
       "repo": "swlshiv/claude-settings",
       "short": "Red-run on comments",
       "shown": [
@@ -1260,6 +1272,12 @@
       "added": "2026-12-11T19:49:57-06:00",
       "context": "Goal: act on the compaction measurements so each compaction costs what it earns.\nProblem (goal): the lane measured 60 session compactions and nothing is built yet, so it needs to know which follow-ups you want; you asked for proposals and said the analysis was not on the page.\nBased on (notes): the compaction-settings lane's own measurements, relayed at 19:4x CST Dec 11, built from agent-made tables and not re-checked by it: all 60 compactions (Dec 4 to 6) fell at 487,000 tokens or more; the audit that follows costs a median of 137,000 tokens and 3.7 minutes; the Stop reminder is a median of 3,452 tokens; the handoff is a median of 26 minutes old at compaction.\nDeparts from: main \u2014 adds, for each option you tick, an on-demand reader of compactions and a measure of what the audit finds; the window stays at 550000 tokens with the 92 percent override.\nWaiting on: nothing stopped; the lane builds nothing until you tick.",
       "dismissed": "2026-12-24T19:36:06.585Z",
+      "earlier": [
+        {
+          "replied": "2026-12-24T02:27:51-06:00",
+          "reply": "Your Dec 13 words settle the window and threshold, and approve the reminder change, which is not built. Still yours: the reader script, and the count of what the audit catches."
+        }
+      ],
       "home": "step compaction-audit-before-reply",
       "kind": "decision",
       "multi": true,
@@ -1309,8 +1327,8 @@
         "d"
       ],
       "ref": "step compaction-audit-before-reply (compaction-settings lane, 19:4x CST Dec 11)",
-      "replied": "2026-12-24T02:27:51-06:00",
-      "reply": "Your Dec 13 words settle the window and threshold, and approve the reminder change, which is not built. Still yours: the reader script, and the count of what the audit catches.",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. The settings and reminder parts are already decided. The only choice left is whether to build a script that lists each compaction, a count of what the after-compaction check catches, both or neither.",
       "repo": "swlshiv/claude-settings",
       "short": "Compaction follow-ups",
       "shown": [
@@ -1351,6 +1369,10 @@
         {
           "replied": "2026-12-11T17:31:49-06:00",
           "reply": "Not done, and the slip was mine: the Mac command used an option that only bash has (read -p), your Mac shell is zsh, so it printed 'read: -p: no coprocess' and saved nothing. I replaced the Mac command with one that runs in both bash and zsh, and tested its read-and-save part in zsh with a fake value and a throwaway file: it saved and printed 'saved' (the real file path itself I could not test: a guard bars my touching that folder). Paste the new Mac command from the command box below; it asks for the key without showing it, then prints 'saved'. The key goes only in that file, never in chat. The item stays open until you see 'saved'."
+        },
+        {
+          "replied": "2026-12-24T02:27:51-06:00",
+          "reply": "The Mac part is done: your new key answered a live check on Dec 17. I found no proof of a key on the Windows PC or in the cloud settings. Is the Mac enough?"
         }
       ],
       "home": "step headless-api-key",
@@ -1376,8 +1398,8 @@
       "rank": 89,
       "rankWhy": "Nothing is stopped; it is a five minute act that only you can do, after the code merges.",
       "ref": "step headless-api-key, ruling own-1071-a-key-first (lane api-key-claude-p, 15:3x CST Dec 11)",
-      "replied": "2026-12-24T02:27:51-06:00",
-      "reply": "The Mac part is done: your new key answered a live check on Dec 17. I found no proof of a key on the Windows PC or in the cloud settings. Is the Mac enough?",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours to answer: your Mac key is done and the code is merged. Do you also want a key on the Windows PC and in cloud sessions (cloud is untested), or is the Mac enough?",
       "repo": "swlshiv/claude-settings",
       "short": "Create the hook API key",
       "status": "open",
@@ -1462,67 +1484,6 @@
       "status": "open",
       "title": "When memory is critical, how should a running helper be stopped?",
       "why": "A short spike costs one retry, and no call is ever held."
-    },
-    "delete-throwaway-branch-probe-pwsh": {
-      "added": "2026-12-11T20:29:25-06:00",
-      "context": "Goal: A throwaway test branch is gone from the remote without losing any work.\nProblem (cannot undo): the Windows session's guard refuses to delete the branch, and a deleted branch cannot be brought back unless a copy was kept first.\nBased on (notes): a branch is never deleted without your word; archiving a copy first and then deleting is allowed.\nDeparts from: main keeps the branch probe-pwsh-windowstyle on the remote \u2014 this removes it, with or without an archive copy first.\nWaiting on: nothing stopped; the Windows session deletes the branch the moment you pick.",
-      "home": "step probe-pwsh-branch-removal",
-      "kind": "decision",
-      "n": 1173,
-      "options": [
-        {
-          "gain": "The test branch is gone from the list and a copy stays if you ever want it.",
-          "how": "The Windows session pushes the branch to archive/probe-pwsh-windowstyle, then deletes the original.",
-          "id": "archive-a-copy",
-          "key": "a",
-          "label": "Archive a copy, then delete",
-          "lose": "One more branch exists under the archive name, which you may later want removed."
-        },
-        {
-          "gain": "The branch is gone and no archive name is left behind.",
-          "how": "You type the override for the delete guard, and the Windows session deletes the branch with no archive copy.",
-          "id": "delete-it-with",
-          "key": "b",
-          "label": "Delete it with no copy",
-          "lose": "Nothing keeps the branch if you later want it back."
-        },
-        {
-          "gain": "No risk of losing the test branch.",
-          "how": "Nothing is deleted.",
-          "id": "leave-the-branch",
-          "key": "c",
-          "label": "Leave the branch",
-          "lose": "The stray test branch stays in the remote's branch list."
-        }
-      ],
-      "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
-      "port": false,
-      "rank": 70,
-      "rankWhy": "Cleanup only; nothing is stopped.",
-      "recommended": "a",
-      "ref": "step archive-push-gates-delete (Windows status mail 040556dd0392, 20:25 CST Dec 11, relayed by the diplomat)",
-      "repo": "swlshiv/claude-settings",
-      "short": "Delete probe-pwsh branch",
-      "shown": [
-        {
-          "id": "archive-a-copy",
-          "key": "a",
-          "label": "Archive a copy, then delete"
-        },
-        {
-          "id": "delete-it-with",
-          "key": "b",
-          "label": "Delete it with no copy"
-        },
-        {
-          "id": "leave-the-branch",
-          "key": "c",
-          "label": "Leave the branch"
-        }
-      ],
-      "status": "open",
-      "title": "Should the Windows session archive and then delete its throwaway branch probe-pwsh-windowstyle?",
-      "why": "A throwaway test branch costs one archive branch to keep a copy; deleting with no copy gains little."
     },
     "delete-token-weather-now": {
       "added": "2026-12-22T23:20:56-06:00",
@@ -1700,6 +1661,10 @@
         {
           "replied": "2026-12-11T20:58:30-06:00",
           "reply": "You said I need to verify. Verified at 20:58 CST Dec 11 (a read-only subagent read the merge tool, merge/merge.py on main 404712052b1a): the claim I gave you is partly true. True: the lists that show which pull requests are reviewed, and the release-readiness check, trust a review record that says Kind: docs-only and never re-read the changed files, so a hand-typed record on a code change reads as done there. False: the merge path for a cloud standing session does re-read the files, ignores the Kind line, and refuses a non-doc change without a real review pass; and a record goes stale when the change grows after it is posted (its head must equal the live head), so 'a change that grows' is not a gap. Not checked: how the batch runner decides to merge. So option A closes a real gap, on the list and release-check paths only, smaller than the card said. Your pick is still open."
+        },
+        {
+          "replied": "2026-12-24T02:27:51-06:00",
+          "reply": "The gap is narrower than the title says: only the reviewed list trusts a typed docs-only line without reading the files. Still yours: should that list re-check?"
         }
       ],
       "home": "step docs-only-recheck-at-merge-pick",
@@ -1735,8 +1700,8 @@
       "rankWhy": "Nothing is stopped; the lane merges on green meanwhile.",
       "recommended": "a",
       "ref": "step docs-only-record-checks-diff (lane uniform-review, PR 4626, round 1 review)",
-      "replied": "2026-12-24T02:27:51-06:00",
-      "reply": "The gap is narrower than the title says: only the reviewed list trusts a typed docs-only line without reading the files. Still yours: should that list re-check?",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still your call, but the card names the wrong place: cloud standing merges already re-check the files. Only the reviewed list and the release-readiness check still trust a typed docs-only line.",
       "repo": "swlshiv/claude-settings",
       "short": "Docs-only re-check at me",
       "shown": [
@@ -1779,6 +1744,10 @@
           },
           "replied": "2026-12-11T19:35:29Z",
           "reply": "Understood: you want it looked into. I asked the off-artifacts lane to look into moving the session mailbox itself to Cloudflare and to report. Its first read, not yet your ask: the mailbox is kept as git files on purpose so every tool's wait reads it with no Cloudflare account, and no measure asks for a move; it leans to keep it. It goes deeper on your word. The item stays open on how much access the Worker's GitHub key gets."
+        },
+        {
+          "replied": "2026-12-24T02:27:51-06:00",
+          "reply": "The public-repo half is settled: a Dec 22 test showed the one App's token reads a public repo. Still yours, only for private repos later: a second read-only App, or decide when one first needs the page?"
         }
       ],
       "home": "step page-moves-off-artifacts",
@@ -1814,8 +1783,8 @@
       "rankWhy": "Nothing is stopped; it waits on slice 2 and the deploy.",
       "recommended": "a",
       "ref": "step page-moves-off-artifacts (GitHub App scope, from the lane's 21:50 CST message)",
-      "replied": "2026-12-24T02:27:51-06:00",
-      "reply": "The public-repo half is settled: a Dec 22 test showed the one App's token reads a public repo. Still yours, only for private repos later: a second read-only App, or decide when one first needs the page?",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. The public-repo half is settled: one GitHub App is enough there. Only reading private repos is still open, and nothing needs that until the page covers your other repos.",
       "repo": "swlshiv/claude-settings",
       "short": "One App or two",
       "shown": [
@@ -1919,6 +1888,8 @@
       "rank": 112,
       "rankWhy": "It ends the grants interview.",
       "recommended": "a",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Your Opus choice for the plan challenger already stands; \"Sonnet for all\" was about three other checks. Only the git-hook skip and blank pull request description limits still need your say.",
       "repo": "swlshiv/claude-settings",
       "short": "Last three limits",
       "shown": [
@@ -2085,6 +2056,10 @@
           },
           "replied": "2026-12-11T15:13:08-06:00",
           "reply": "Answer from the Windows consultant: nobody has read the log, and on the Windows PC there is nothing to read: the reader printed zero rows since the merge at 20:04 CST Dec 10, and the guard log has no such line. That is odd, since replies carry Next lines promising later work; a Stop re-entered after a block is not logged by design, which may explain some, not proven. I tried the Mac reader too: it printed rows of other rules and none for this check in what I read, which proves nothing either way. Nothing here shows the check fires or does not. The item stays open for your pick."
+        },
+        {
+          "replied": "2026-12-24T02:27:51-06:00",
+          "reply": "Yes, the log existed on this Mac: 13 lines from Dec 11 to Dec 22. That log-only check was removed since. Still open: whether any check may refuse, which you have not ruled."
         }
       ],
       "home": "step keep-going-stop-check",
@@ -2143,8 +2118,8 @@
       "rankWhy": "Log only is on main; your pick decides whether anything stronger follows.",
       "recommended": "c",
       "ref": "Rule parallelism-keep-going; Windows roles lane question 8 (keep-going Q1)",
-      "replied": "2026-12-24T02:27:51-06:00",
-      "reply": "Yes, the log existed on this Mac: 13 lines from Dec 11 to Dec 22. That log-only check was removed since. Still open: whether any check may refuse, which you have not ruled.",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours, but the card is out of date: one check now wakes an idle session and never refuses. The only open point is whether it should ever refuse.",
       "repo": "swlshiv/claude-settings",
       "short": "Keep-going: when to refuse",
       "shown": [
@@ -2228,6 +2203,10 @@
         {
           "replied": "2026-12-11T21:03:36-06:00",
           "reply": "Understood: go ahead with the trial run (it prints the statuses it would write and writes nothing). I asked the Windows session to run it and report; your pick among A to D waits for its result."
+        },
+        {
+          "replied": "2026-12-11T21:44:13-06:00",
+          "reply": "The trial run is done and wrote nothing (Windows session, 21:43 CST Dec 11): it read 3,431 pull requests with no read errors. It would label 1,446 as unknown (closed with no pointer), 111 superseded, 3 wrapped, 9 replaced and 4 parked, and leave 1,858 without a label. The big unknown count is the thing to judge before you pick A to D; I did not check whether any status is wrong."
         }
       ],
       "group": "pr-tagging-one-rule",
@@ -2279,8 +2258,8 @@
       "rankWhy": "Waits on the tagging questions, so it comes last.",
       "recommended": "c",
       "ref": "Replaces stale item 962 (ledger-unknown-rows); audit read of origin/main c2448fea at 23:21 CST Dec 5; coordinator relay 05:43 CST Nov 18",
-      "replied": "2026-12-11T21:44:13-06:00",
-      "reply": "The trial run is done and wrote nothing (Windows session, 21:43 CST Dec 11): it read 3,431 pull requests with no read errors. It would label 1,446 as unknown (closed with no pointer), 111 superseded, 3 wrapped, 9 replaced and 4 parked, and leave 1,858 without a label. The big unknown count is the thing to judge before you pick A to D; I did not check whether any status is wrong.",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours: the trial run you asked for is done and wrote nothing. It would mark many pull requests unknown, and you have not said whether it runs for real or whether the Haiku tagging starts first.",
       "repo": "swlshiv/claude-settings",
       "short": "Ledger with unknown rows",
       "shown": [
@@ -2308,35 +2287,6 @@
       "status": "open",
       "title": "Rerun the lost-work ledger on the open PRs, and publish any rows still unread as unknown?",
       "why": "It is your idea and changes no tool; Windows' plan checks the tags before anyone trusts them and keeps question 37's gate on GitHub labels closed."
-    },
-    "lift-session-pr-review-limit": {
-      "added": "2026-12-21T23:23:32-06:00",
-      "context": "Goal: a session may review or approve a pull request in your own repos, as you asked.\nWhat changes: after this edit a session's approval no longer shows that a person looked. GitHub still refuses an author approving their own pull request.\nWhy yours: it loosens a permission setting, and your Dec 21 ruling keeps that hand edit for you; no session makes it.\nThe edit is not tested.\nWaiting on: your edit; the grants-list session records it after.",
-      "home": "step grants-list-rulings-dec21",
-      "id": "lift-session-pr-review-limit",
-      "kind": "task",
-      "links": [
-        {
-          "label": "settings.json on main",
-          "url": "https://github.com/swlshiv/claude-settings/blob/main/settings.json"
-        }
-      ],
-      "minutes": 5,
-      "n": 1252,
-      "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
-      "rank": 90,
-      "rankWhy": "You asked for it.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Lift review limit",
-      "status": "open",
-      "steps": [
-        "Open settings.json in claude-settings and find the allow list under autoMode.",
-        "In the entry that starts Owner PR Housekeeping, delete only the words \"an approval, a review, \" from this sentence. Leave every other character. It reads now: Never covers a merge, an approval, a review, a title or body edit, a change of a pull request's base branch, a branch or ref delete (including gh pr close --delete-branch, which deletes the branch), marking ready a lane pull request that joins a batch or any pull request with auto-merge on (that merges it), a force push, a pull request nobody named, or a repo of another owner (outside the swlshiv org).",
-        "Check that the sentence then reads: Never covers a merge, a title or body edit, a change of a pull request's base branch, a branch or ref delete (including gh pr close --delete-branch, which deletes the branch), marking ready a lane pull request that joins a batch or any pull request with auto-merge on (that merges it), a force push, a pull request nobody named, or a repo of another owner (outside the swlshiv org).",
-        "Add this entry to the same allow list, with its quotes: \"Session PR Review: A session may review or approve a pull request in the owner's own repositories, with the gh pr review command or the GitHub connector's review tool. Never covers a merge or a pull request in another owner's repository.\"",
-        "Save, and tell the grants-list chat it is done."
-      ],
-      "title": "Edit settings.json so a session may review a pull request"
     },
     "load-brake-spawned-sessions": {
       "added": "2026-12-23T15:01:00-06:00",
@@ -2368,6 +2318,8 @@
       "rank": 104,
       "rankWhy": "Your Mac is overloaded now.",
       "recommended": "a",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still needs your answer, but the card's wording is wrong. A full Mac already stops agents and some lane sessions; the open question is whether to also stop the other sessions that another session started.",
       "repo": "swlshiv/claude-settings",
       "short": "Brake spawned sessions",
       "shown": [
@@ -2425,6 +2377,8 @@
       "rank": 92,
       "rankWhy": "Not blocking; the lane's first act waits on it and it may change your pick on who reads the flagged notes.",
       "recommended": "b",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still your call: you left this notes question open to review later, and nothing since decides it. Only the text is stale, because the lane it says is waiting has been archived.",
       "repo": "swlshiv/claude-settings",
       "short": "Note Step line meaning",
       "shown": [
@@ -2489,6 +2443,8 @@
       "rank": 90,
       "rankWhy": "Nothing is stopped; the lane builds only the row counts until you pick, so it sits low.",
       "recommended": "c",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours to decide: nothing names who reads and fixes the flagged notes, and you kept this one open for later. Only the line saying a lane is still building the counts is out of date, because that lane stopped on Dec 17.",
       "repo": "swlshiv/claude-settings",
       "short": "Who acts on expired notes",
       "shown": [
@@ -2519,6 +2475,10 @@
         {
           "replied": "2026-12-11T19:39:00-06:00",
           "reply": "Here is what the item and the record show. A draft is a proposed change that has not been merged. Two old ones are in question. The first is draft 3286: it keeps the design reviewer agent on Sonnet, while main keeps it on Opus. The second is draft 3578: its step, named open-asks-listed-at-wake, is marked done, but the lane found its code is not on main. Both facts come from one Sonnet agent searching for names in the code, not replaying each change; the record says the same method wrongly closed about 20 percent of steps in a first pass. So neither draft is proven live or dead. Option A keeps both open and parked, so nothing live is lost but two old drafts stay. Option B copies each to an archive branch and then closes it, which hides possible live work. The lane leans A. I have not read either draft. I asked the backlog-health lane to post a fuller read of each: what it changes, what main holds today, and what closing would lose. The backlog-health lane's detail came at 19:45 CST (its read of GitHub and main today, not a full replay; I did not re-check). Draft 3286 (model layout by role and lane kind; 26 files, last updated Dec 2): it turns your five model rulings into rows of the agent-model rule and changes the code that reads them; the lane's effort would follow a first-line brief marker, and the design reviewer would run Sonnet at high effort. Main today still says the design reviewer runs Opus (your Oct 26 grant) and still reads the fixed effort constant, so none of this is on main. Closing it loses the table layout and the Sonnet design reviewer, which contradicts main's Opus line, so that clash needs your word. Draft 3578 (list asks with no reply at wake; 2 files): adds an option to the page-check script that lists each ask without a reply at wake, with tests. Main has no trace of it although its step is marked done, so closing it loses the only copy of that feature and leaves a step marked done with no code behind it. The lane leans keep both parked; for 3578 either rebase it onto main for a real merge or reopen its step as todo. The card stays open."
+        },
+        {
+          "replied": "2026-12-24T02:27:51-06:00",
+          "reply": "Half is settled: draft 3578 is closed. Still yours: archive and close draft 3286, or keep it parked?"
         }
       ],
       "home": "step pr-backlog-clear",
@@ -2554,8 +2514,8 @@
       "rankWhy": "Nothing is stopped; the lane acts on your pick.",
       "recommended": "a",
       "ref": "step pr-backlog-clear (backlog-health lane, 15:20 CST Dec 11)",
-      "replied": "2026-12-24T02:27:51-06:00",
-      "reply": "Half is settled: draft 3578 is closed. Still yours: archive and close draft 3286, or keep it parked?",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Only one old draft is left to decide: the model-layout draft (3286), since the other one (3578) was closed on Dec 21. Main already has the model table that draft set out to add, but two other open drafts are built on it.",
       "repo": "swlshiv/claude-settings",
       "short": "Old drafts 3286, 3578",
       "shown": [
@@ -2869,6 +2829,12 @@
     "question-costs-read-from-code": {
       "added": "2026-12-06T02:29:00-06:00",
       "context": "Goal: you never pick on a code cost nobody read.\nProblem (rule): on question 114 (item 995) option b showed the cost \"one more code path in the guard\" and \"tests and mutants redone\"; nobody had read the code, and main already allowed b (Windows measured it at 01:38 CST). Written rules let such a cost stand, and one existing check did not fire on item 995, so a check or rule change needs your word.\nBased on (read): the form check only confirms Gain and Lose are filled (hooks/question_form.py:203-210); a \"Based on (read)\" line with no file line is already refused (hooks/question_form.py:198-199), yet item 995 stored one; main refuses any filter but a lone tee (hooks/guard_stream.py:621-622); a question passed on in a reply gets only two checks (lint/report_guard.py:3892-3910). Read by the Plan agent and the refuter, not by triage.\nBased on (rule): the style rule says a cost claim with no measure may stand (output-styles/shiv-stylisms.md:92); decision reply-judge-samples-never-refuses is why the reply judge is not changed.\nWhere it went wrong: Windows' mail wrote the cost; the page item carried it; the Mac lane relayed it word for word, reworded it and added its own unmeasured cost; I (triage) repeated it on item 1011 without reading the code.\nDeparts from: main checks only that Gain and Lose lines are filled and that a read line names a file line \u2014 the change makes a code cost, or a claim about main, cite a file line, a test, or say unmeasured.\nWaiting on: nothing is stopped; first act in every option, the Mac lane finds why item 995's write skipped the check at hooks/question_form.py:198-199, with a red test on item 995's real stored text; then it builds your pick, a fresh reviewer reads each check change.",
+      "earlier": [
+        {
+          "replied": "2026-12-24T02:27:51-06:00",
+          "reply": "Your option a is picked and not built yet. Still yours: yes or no on the posted plan for option b."
+        }
+      ],
       "home": "step option-cost-read-from-code",
       "kind": "decision",
       "multi": true,
@@ -2915,8 +2881,8 @@
         "a"
       ],
       "ref": "Your 02:20 and 02:21 CST asks (relayed by the Mac lane); step option-cost-read-from-code (record branch 2031dfc01b); page item 995 (question 114); Plan agent (opus) and refuter plan relayed by the Mac lane 02:27 CST, not read first-hand by triage",
-      "replied": "2026-12-24T02:27:51-06:00",
-      "reply": "Your option a is picked and not built yet. Still yours: yes or no on the posted plan for option b.",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours: should the lose-line cost check (plan b) be built after your pick a, yes or no? The card no longer shows that plan and still describes b as covering gain lines too.",
       "repo": "swlshiv/claude-settings",
       "short": "Costs in questions: read first",
       "shown": [
@@ -2951,11 +2917,7 @@
       "earlier": [
         {
           "replied": "2026-12-11T19:39:00-06:00",
-          "reply": "past_rulings is the name of one function in the check that tests a question before it reaches you (the question-form check). Its job: given a question, look up your earlier rulings and the store of your past answers, so a judge can tell whether you already settled it. Example from this repo: if you already ruled \"start all four lanes\", past_rulings is the thing that finds that ruling when a lane tries to ask you the same question again. It is one of two lookup tools in this item. The other is hooks/ruling_home.py, which, per the item, already turns a statement into the record that backs it. Option a keeps ruling_home.py as the one tool and makes past_rulings call it. Option b keeps past_rulings as the one tool and makes the handoff checks call it. I took this from the item and the lane's plan text; I did not read the code. The card stays open."
-        },
-        {
-          "replied": "2026-12-11T20:58:30-06:00",
-          "reply": "You asked why two homes, and whether the readers check the roadmap branch. Checked at 20:57 CST Dec 11 (a read-only subagent read main 404712052b1a and the roadmap branch 583a633ff9). One home is the aim, and this card asks which of the two candidates becomes it. The two readers do different jobs: hooks/ruling_home.py is a check that each 'home:' line in a memory file points at a tracked file, and it never lists rulings; past_rulings (in the check that tests a question before it reaches you) lists your rulings. On your second point: past_rulings already reads the roadmap branch's rulings folder (662 ruling files there), but only the open ones that share words with the question, at most 8, and from the local copy of that branch, which it never fetches, so the copy can be out of date; a ruling already closed or landed on main is hidden. ruling_home does not read that folder by design. So the reader that matters for rulings already looks at the roadmap branch, and that points toward option B (past_rulings) as the one home; I left the lane's recommendation (A) unchanged and flag it here. The card stays open for your pick."
+          "reply": "(Earlier explanations of the two readers are in the git copy.)"
         }
       ],
       "home": "step one-id-reader-home-pick",
@@ -2991,8 +2953,8 @@
       "rankWhy": "Nothing is stopped; the lane keeps working.",
       "recommended": "a",
       "ref": "decision shared-savings-every-surface (lane even-mechanization)",
-      "replied": "2026-12-24T02:27:51-06:00",
-      "reply": "Not resolved: the handoff check and the question check still look up record ids with two different readers. Still yours: should the question check's reader be the one home?",
+      "replied": "2026-12-24T13:48:41-06:00",
+      "reply": "You asked for a prior-work check: it ran, and found no merged or open pull request that joins the two ways of matching ids. What did merge is one shared reader of the record files (pull request 5016 onward). So the question still stands: the question check's matcher or the handoff check's matcher as the one home.",
       "repo": "swlshiv/claude-settings",
       "short": "Read B id reader",
       "shown": [
@@ -3018,6 +2980,10 @@
         {
           "replied": "2026-12-11T19:51:09-06:00",
           "reply": "Zooming out, from the item text only. I did not read the guard or any lane brief. The relay check looks at three kinds of message between sessions: send_message, SendMessage and mail. It asks whether a quoted owner word is real. A lane start is the brief that starts a new lane, and it carries a line that begins \"Grant:\" followed by the owner's words. That line is not checked today. So a lane brief could quote a grant you never gave and nothing would notice. Option a adds a small new lane to check that line. Option b leaves it, and costs nothing to build. The lane's pick is a. I do not know whether a made-up grant has ever happened; the item does not say. Next: I asked the lane that built the relay check to write you a zoomed-out note on this, then bring it back here. The card stays open.\n\nThe messaging lane's zoomed-out note (19:4x CST Dec 11; its read; one search of main's history at 19:40 found no incident; I did not re-check). Today the relay check compares an owner quote in a message with the words you actually typed, and covers send_message, SendMessage and mail. A lane start is not a message, so it is not checked. A cloud lane's start must open with a Grant line holding your words and a time, but the rule only checks that the line is there, not that you said those words. How a made-up grant gets in: the rule forces every cloud lane start to write a grant line, so a session starting a lane on its own follow-up, with no words of yours to quote, has to fill the line with something, a paraphrase or words you did not say, and the lane then treats it as your permission. Cost of checking it: small, one more tool name, its tests and one small lane. The lane's pick: do not build the check yet; ask whether the Grant line should be required at all, since a required line that nothing verifies invites filler: either verify it (option a) or make it optional so a lane with no grant of yours says so. Under your incident rule a guard the lane proposes itself needs an incident first; your word alone would also clear it. The card stays open."
+        },
+        {
+          "replied": "2026-12-11T21:06:30-06:00",
+          "reply": "A search of main at 19:40 CST Dec 11 found no made-up grant (not re-checked). The relay check covers send_message, SendMessage and mail, not the Grant line in a lane start, which is required but never verified, so a lane with no words of yours must fill it with filler. The lane advises first asking whether that line should be required at all; your pick is open."
         }
       ],
       "home": "step messaging-via-git-goes-to-the-ro",
@@ -3053,8 +3019,8 @@
       "rankWhy": "Nothing is stopped; it is merged as built.",
       "recommended": "a",
       "ref": "step messaging-via-git-goes-to-the-ro (messaging lane, 08:34 CST Dec 11)",
-      "replied": "2026-12-11T21:06:30-06:00",
-      "reply": "A search of main at 19:40 CST Dec 11 found no made-up grant (not re-checked). The relay check covers send_message, SendMessage and mail, not the Grant line in a lane start, which is required but never verified, so a lane with no words of yours must fill it with filler. The lane advises first asking whether that line should be required at all; your pick is open.",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still your pick: nobody has ruled whether to check the owner-words line that starts a cloud lane. The card is out of date: the message check is now on main, and the lane's recommendation changed to leaving lane starts unchecked.",
       "repo": "swlshiv/claude-settings",
       "short": "Relay check on lane star",
       "shown": [
@@ -3209,6 +3175,12 @@
         "powershell": "gh auth login -h github.com -p https -w"
       },
       "context": "Goal: nobody who can read your local files can act as your GitHub account shivinate7.\nA failing test printed a live token of that account into local logs and an agent transcript on this Mac. A session counted no token in the public CI log.\nWhy yours: revoking and signing in need your login.\nRevoking may also sign out the same command line tool on your other machines.\nThe same output held a session messaging token. Restarting your sessions should replace it; nobody has checked that.",
+      "earlier": [
+        {
+          "replied": "2026-12-23T07:34:40-06:00",
+          "reply": "New fact (07:34 CST): the token also shows in the command line of every shell the sessions start, because the login hook writes its value there. That hook has to be fixed first; replace the token after the fix is on stable, or the new one shows the same way."
+        }
+      ],
       "home": "step rotate-gh-token-shivinate7",
       "id": "rotate-gh-token",
       "kind": "task",
@@ -3224,8 +3196,8 @@
       "port": false,
       "rank": 1,
       "rankWhy": "A live token is in local files.",
-      "replied": "2026-12-23T07:34:40-06:00",
-      "reply": "New fact (07:34 CST): the token also shows in the command line of every shell the sessions start, because the login hook writes its value there. That hook has to be fixed first; replace the token after the fix is on stable, or the new one shows the same way.",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. You still need to replace the GitHub token, but not yet: the fix that stops a new one from showing is not merged. The card should say to wait, and your answer on the PowerShell question is what it waits on.",
       "repo": "swlshiv/claude-settings",
       "short": "Rotate gh token",
       "status": "open",
@@ -3403,6 +3375,10 @@
         {
           "replied": "2026-12-11T21:01:36-06:00",
           "reply": "You said: let me know, then resurface the question. I asked the lane that owns the page move to send the plain answer to your earlier question (will the store hold the whole record branch, given that status and design pictures are not wired yet). When it arrives I put it on this card and put the card back in your question area for your pick."
+        },
+        {
+          "replied": "2026-12-24T02:27:51-06:00",
+          "reply": "Partly: git already holds the page writes and the mail, and nothing built needs a database. Still yours: any database on top, or none for now?"
         }
       ],
       "home": "step page-moves-off-artifacts",
@@ -3446,8 +3422,8 @@
       "rankWhy": "Nothing is stopped; it replaces the earlier question you reframed.",
       "recommended": "a",
       "ref": "step page-moves-off-artifacts (platform comparison from the off-artifacts lane, 14:2x CST Dec 11)",
-      "replied": "2026-12-24T02:27:51-06:00",
-      "reply": "Partly: git already holds the page writes and the mail, and nothing built needs a database. Still yours: any database on top, or none for now?",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. The main question is settled: your later picks keep both the mail and the page in git. All that is left is whether to add a database on top, which nothing planned needs yet, so this card should be closed or rewritten to ask only that.",
       "repo": "swlshiv/claude-settings",
       "short": "Store for mail and page",
       "shown": [
@@ -3502,12 +3478,12 @@
           "lose": "Every app repo waits, and it reverses the line that says not to build one."
         },
         {
-          "gain": "Web screen text gets checked and app repos can pass.",
-          "how": "The strict check runs the existing checker on web screen files and grades the result, with no new checker and no excuse.",
+          "gain": "Web and Swift screen text both get checked by one shared tool, and app repos can pass.",
+          "how": "The strict check runs the checker we have on web screens now, and the same checker learns to read Swift screens next.",
           "id": "wire",
           "key": "c",
-          "label": "Run the text checker we already have",
-          "lose": "Swift screen text stays unchecked, and the run has to be built."
+          "label": "Use our text checker, and teach it Swift",
+          "lose": "Until the Swift part lands, Swift screens stay unchecked and the row says so."
         }
       ],
       "owner": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",
@@ -3539,54 +3515,6 @@
       "status": "open",
       "title": "How should the strict check grade the text on your app screens?",
       "why": "It checks web screen text with a checker that exists and needs no excuse."
-    },
-    "strip-unsent-reply-row": {
-      "added": "2026-12-21T21:44:54-06:00",
-      "context": "Goal: you can answer a New replies row without losing what you typed.\nProblem (rule): should a row with a typed, unsent reply stay after Close, given it changes your ruling that a row leaves at Close?\nBased on (read): choice 7 of the reply strip design notes, on the design branch and not on main, at docs/design/strip-reply-notes.md:69.\nDeparts from: main's New replies strip, where Close always removes the row \u2014 option a shows a row with unsent words after Close.\nWaiting on: nothing stopped; the waiting-page lane builds the rest meanwhile.",
-      "home": "step strip-unsent-reply-row",
-      "id": "strip-unsent-reply-row",
-      "kind": "decision",
-      "n": 1249,
-      "options": [
-        {
-          "gain": "A typed reply is never lost from sight.",
-          "how": "A row with a typed, unsent reply stays after Close, marked Not sent.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Close does not remove that row until you send or clear the words."
-        },
-        {
-          "gain": "Close always removes the row.",
-          "how": "Close removes the row, and the words are kept as a draft.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "The typed words leave view."
-        }
-      ],
-      "owner": "local_4aa1613c-99b4-4895-be05-19d6f2909b6f",
-      "port": false,
-      "rank": 95,
-      "rankWhy": "One part of a lane waits on it.",
-      "recommended": "a",
-      "repo": "swlshiv/claude-settings",
-      "short": "Unsent reply row",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should a row with an unsent reply stay after Close?",
-      "why": "The lane's lean: a typed reply stays in sight."
     },
     "tagged-note-expiry": {
       "added": "2026-12-16T23:56:58-06:00",
@@ -3681,6 +3609,8 @@
       "rank": 110,
       "rankWhy": "The ready-stage lane asks it now.",
       "recommended": "a",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours to answer, but the card overstates it. The CI skill already splits the longest job; only the test record still talks about a time cap.",
       "repo": "swlshiv/claude-settings",
       "short": "Slowest job line",
       "shown": [
@@ -3811,6 +3741,12 @@
     "time-limits-rows-no-basis": {
       "added": "2026-12-11T21:48:31-06:00",
       "context": "Goal: No static number limit stays in the hooks unless a named exception says why it exists.\nProblem (rule): the hooks still run these rows, which conflicts with your ban on static numbers; about 25 rows in the table of hand-set time limits (the one in the decision on time limits) read none or unknown for their basis.\nBased on (ruling): own-static-numbers-banned-unless-exception (2026-12-11), may be stale: relayed by the Coordinator from about 14:00 CST; it says a number is banned unless a named exception cites why, and it does not say how each existing row is retired or whether the ban covers display-only numbers.\nBased on (notes): the row counts come from the Windows consultant's read, not re-checked.\nDeparts from: main \u2014 runs these rows today; the change is that each row loses its place or gets a named exception.\nWaiting on: nothing stopped; the rows keep running; the Windows session and the fixed-number lane act after your pick.",
+      "earlier": [
+        {
+          "replied": "2026-12-23T02:16:01-06:00",
+          "reply": "You already said time caps go, replaced by hang detection. Still open for you: may the few unexplained numbers that stop no run (clean-up ages, a lint estimate) stay as named exceptions?"
+        }
+      ],
       "home": "step fixed-number-limits-census",
       "kind": "decision",
       "n": 1179,
@@ -3846,8 +3782,8 @@
       "rankWhy": "Nothing is stopped; it decides how the old rows retire.",
       "recommended": "a",
       "ref": "step fixed-number-limits-census (Windows consultant's time-limits questions, mail e9efc6d47ce3 (21:45 CST Dec 11, relayed by triage))",
-      "replied": "2026-12-23T02:16:01-06:00",
-      "reply": "You already said time caps go, replaced by hang detection. Still open for you: may the few unexplained numbers that stop no run (clean-up ages, a lint estimate) stay as named exceptions?",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours to decide: may unexplained numbers that stop no run, like clean-up ages and a lint estimate, stay as named exceptions? The card's title and options still describe the older, wider question about all the time rows.",
       "repo": "swlshiv/claude-settings",
       "short": "Time rows with no basis",
       "shown": [
@@ -3927,6 +3863,10 @@
         {
           "replied": "2026-12-11T17:31:49-06:00",
           "reply": "I asked the waiting page lane for a short plan for option b: what gets built, what it costs, and what could go wrong. It goes here when it arrives. Nothing is built meanwhile. For reference: option a does nothing new, since the page writer's wake check already lists answers whose notice was not sent; option b makes the roadmap build fail on such an answer."
+        },
+        {
+          "replied": "2026-12-11T17:45:56-06:00",
+          "reply": "Plan for option b, from the waiting page lane (read from main, nothing built). The item's text overstates option a: the writer's wake check lists an answer nobody has read, not an answer whose notice was not sent, and nothing records a notice to you at all. So b needs three parts: the writer records a delivery mark for each notice to you; the page export that feeds the roadmap build carries answers and receipts (it reads none today); and the build prints 'unsent notice: item N' and fails. Cost: three files plus tests; each build would read 432 answers and 531 receipts (time unmeasured). Risks: 432 old answers carry no delivery mark, so the first build goes red unless a start date is set; a red build that only the writer can clear blocks every other lane's build; two alarms with two clocks will disagree. The lane's lean, and mine: a (nothing new), and fix the item's text. Your pick: a or b."
         }
       ],
       "home": "step return-path-p3",
@@ -3961,8 +3901,8 @@
       "rankWhy": "Nothing waits on it; a first check already exists.",
       "recommended": "a",
       "ref": "step return-path-p3 (a build failure for an unsent answer notice)",
-      "replied": "2026-12-11T17:45:56-06:00",
-      "reply": "Plan for option b, from the waiting page lane (read from main, nothing built). The item's text overstates option a: the writer's wake check lists an answer nobody has read, not an answer whose notice was not sent, and nothing records a notice to you at all. So b needs three parts: the writer records a delivery mark for each notice to you; the page export that feeds the roadmap build carries answers and receipts (it reads none today); and the build prints 'unsent notice: item N' and fails. Cost: three files plus tests; each build would read 432 answers and 531 receipts (time unmeasured). Risks: 432 old answers carry no delivery mark, so the first build goes red unless a start date is set; a red build that only the writer can clear blocks every other lane's build; two alarms with two clocks will disagree. The lane's lean, and mine: a (nothing new), and fix the item's text. Your pick: a or b.",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still your pick: you asked for a plan and never chose between keeping the current check and adding a build failure. The plan on the card is wrong on one point, because the current check already catches an answer that was never sent to its lane.",
       "repo": "swlshiv/claude-settings",
       "short": "Second send alarm",
       "shown": [
@@ -3993,6 +3933,10 @@
           },
           "replied": "2026-12-11T15:23:29-06:00",
           "reply": "Your comment is answered by item 1100 option a, which you picked: the whoami check the lane ran at about 13:3x CST Dec 11 shows you logged in to Cloudflare with workers write scope, so this item needs no wrangler login act from you. The mailaudit repo already uses wrangler through npx (package.json worker:deploy; read by me), so your memory is right. I did not message the mailaudit coordinator. The remaining hand acts on this item stay on hold; the item stays open."
+        },
+        {
+          "replied": "2026-12-24T02:27:51-06:00",
+          "reply": "Only the Cloudflare login is done. The GitHub App, its key, the device key and the real addresses still need your hand, and only once a deploy is wanted."
         }
       ],
       "home": "step page-moves-off-artifacts",
@@ -4012,8 +3956,8 @@
       "rank": 40,
       "rankWhy": "Not needed until the deploy is granted and slice 2 is merged.",
       "ref": "step page-moves-off-artifacts (the deploy's hand acts, from the lane's 21:44 CST report)",
-      "replied": "2026-12-24T02:27:51-06:00",
-      "reply": "Only the Cloudflare login is done. The GitHub App, its key, the device key and the real addresses still need your hand, and only once a deploy is wanted.",
+      "replied": "2026-12-24T13:47:16-06:00",
+      "reply": "Checked Dec 24. Still yours, but only when you want the page deployed: the GitHub App and its key, the device key, and the real settings values. The Cloudflare login is already done, so that step should come off the card.",
       "repo": "swlshiv/claude-settings",
       "short": "Worker hand acts",
       "status": "open",

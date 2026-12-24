@@ -29,12 +29,12 @@
       "lose": "Every app repo waits, and it reverses the line that says not to build one."
     },
     {
-      "gain": "Web screen text gets checked and app repos can pass.",
-      "how": "The strict check runs the existing checker on web screen files and grades the result, with no new checker and no excuse.",
+      "gain": "Web and Swift screen text both get checked by one shared tool, and app repos can pass.",
+      "how": "The strict check runs the checker we have on web screens now, and the same checker learns to read Swift screens next.",
       "id": "wire",
       "key": "c",
-      "label": "Run the text checker we already have",
-      "lose": "Swift screen text stays unchecked, and the run has to be built."
+      "label": "Use our text checker, and teach it Swift",
+      "lose": "Until the Swift part lands, Swift screens stay unchecked and the row says so."
     }
   ],
   "owner": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",

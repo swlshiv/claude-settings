@@ -1,5 +1,6 @@
 {
   "added": "2026-12-21T21:44:54-06:00",
+  "closed": "2026-12-24T13:47:16-06:00",
   "context": "Goal: you can answer a New replies row without losing what you typed.\nProblem (rule): should a row with a typed, unsent reply stay after Close, given it changes your ruling that a row leaves at Close?\nBased on (read): choice 7 of the reply strip design notes, on the design branch and not on main, at docs/design/strip-reply-notes.md:69.\nDeparts from: main's New replies strip, where Close always removes the row \u2014 option a shows a row with unsent words after Close.\nWaiting on: nothing stopped; the waiting-page lane builds the rest meanwhile.",
   "home": "step strip-unsent-reply-row",
   "id": "strip-unsent-reply-row",
@@ -28,6 +29,8 @@
   "rank": 95,
   "rankWhy": "One part of a lane waits on it.",
   "recommended": "a",
+  "replied": "2026-12-24T13:47:16-06:00",
+  "reply": "You typed yes in the waiting-page lane at 13:46 CST Dec 24: \"oh nice if the ewords can be preserved then yes do so great approved\". That lane is building it.",
   "repo": "swlshiv/claude-settings",
   "short": "Unsent reply row",
   "shown": [
@@ -42,7 +45,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a row with an unsent reply stay after Close?",
   "why": "The lane's lean: a typed reply stays in sight."
 }
