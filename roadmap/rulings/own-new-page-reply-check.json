@@ -1,0 +1,11 @@
+{
+ "id": "own-new-page-reply-check",
+ "at": "2026-12-24T16:56:00-06:00",
+ "title": "The new page runs the same check on replies as today's page",
+ "ruling": "Owner, 16:56 CST Dec 24, typed in lane off-artifacts' chat (relayed): yes, the new page may run the same check on session replies on his cards as the claude.ai page does, and the lane merges #5763 after its review. Correction by the lane, told to him at 17:00: a write of replies alone runs on the agent spawn judge row (SPAWN_ROW, hooks/call_judge.py); Opus reads a reply only when the same write also holds a question. His yes stands as typed. Home: decision agent-model-cap, both rows, on #5763.",
+ "quote": "yes",
+ "source": "messages from lane off-artifacts (16:56 and 17:02 CST), a relay",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "page-moves-off-artifacts"
+}
