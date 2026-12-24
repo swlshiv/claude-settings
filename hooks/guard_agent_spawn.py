@@ -9,10 +9,10 @@ here; guard.py's header lists the earlier ones.
 
 Rule index:
 
-  fix-verifier-clean-merge  deny. A reviewer spawn whose brief's first non-blank line starts with `Fix check`, whose brief
-                       names two commits this checkout holds, when only clean merges of origin's default branch sit
-                       between them on the first-parent line. No fix verifier is owed there. A git read that fails allows.
-                       An override lifts it. (pr-review-record)
+  fix-verifier-clean-merge  deny. A reviewer spawn whose brief's first non-blank line starts with `Fix check`, when only
+                       clean merges of origin's default branch sit between a reviewed commit the brief names and the
+                       live head. No fix verifier is owed there. A brief line `Owed because: <reason>` allows, and so
+                       does a git read that fails. An override lifts it. (pr-review-record)
 """
 # INSTALL_ID = "uninstalled"
 
@@ -861,31 +861,56 @@ def lift_passed_hit(tool: str, cwd: str) -> str:
     return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else ""
 
 
-# NO FIX VERIFIER AFTER A CLEAN MERGE OF MAIN (rule fix-verifier-clean-merge, decision pr-review-record). Cost: a spawn that is
-# no reviewer, has no fix verifier marker, or names other than two commits starts no git. Else one or two ancestry reads, the
-# default-branch reads, one log, and per merge walked one ancestry read and one merge-tree (which writes the merged objects
-# to the object store). A "not an ancestor" answer costs one more shallow probe. Each read stops on a hang, and a read that
-# fails allows.
-FIX_VERIFIER_SHA = re.compile(r"\b[0-9a-fA-F]{40}\b")
+# NO FIX VERIFIER AFTER A CLEAN MERGE OF MAIN (rule fix-verifier-clean-merge, decision pr-review-record). Cost: no git
+# unless a reviewer brief carries the marker, two commit tokens and no `Owed because:` line. Then one cat-file, one
+# merge-base, the default-branch reads, one log, and per merge walked one ancestry read (plus a shallow probe on "not an
+# ancestor") and one merge-tree, which writes the merged objects to the object store. Each read stops on a hang, and a
+# read that fails allows.
+FIX_VERIFIER_TOKEN = re.compile(r"\b[0-9a-f]{7,40}\b", re.IGNORECASE)
+FIX_VERIFIER_REVIEWED = re.compile(
+    r"\b(?:passed(?:[ \t]+(?:on|head))?|pass[ \t]+on|reviewed[ \t]+head)[ \t:`]*([0-9a-f]{7,40})\b", re.IGNORECASE)
+FIX_VERIFIER_OWED = re.compile(r"^[ \t]*Owed because:[ \t]*\S", re.MULTILINE)
 FIX_VERIFIER_CLEAN_MERGE_REASON = (
-    "Only clean merges of main sit between %s and %s, so no fix verifier is owed (decision pr-review-record). The posted "  # glossary-ok: the record's slug
-    "review log stands: go on to the merge.")
+    "From %s to the live head %s, every commit the brief does not name is a clean merge of main, so no fix verifier is "
+    "owed (decision pr-review-record). If the first of these two passed review, go on to the merge. If it is a fix that "  # glossary-ok: the record's slug
+    "nobody verified, or the newest review log is a FAIL that main's merge fixes, add a brief line "
+    "`Owed because: <reason>`.")
 
 
-def only_clean_merges(where: str, old: str, new: str, base: str) -> bool:
-    """True when every commit on the first-parent line from `old` (excluded) to `new` is a two-parent merge of a commit
-    on `base` whose tree is git's own merge of its parents, with no conflict. False for any other shape or a failed read."""
+def reviewed_under_clean_merges(where: str, brief: str, tokens: list):
+    """(reviewed commit, live head) when the first-parent line from the live head reaches the brief's reviewed commits
+    over clean merges of origin's default branch alone, else None. Any read that fails gives None."""
     from guard_paths import merge_tree  # imported here: guard_paths loads the diff rules, which only this walk needs
-    listed = git_reads._git(where, "log", "--no-show-signature", "--first-parent", "--format=%T %P", old + ".." + new, "--",
-                            hang=git_reads.silence_window())
-    if listed is None or listed.returncode != 0:
-        return False
-    commits = [line.split() for line in listed.stdout.splitlines()]
-    # The oldest listed commit's first parent is `old` only when `old` is on the first-parent line.
-    if not commits or any(len(c) != 3 for c in commits) or commits[-1][1] != old:
-        return False
-    return all(git_reads.branch_ancestry(where, base, second, hang=git_reads.silence_window())[0] is True
-               and merge_tree(where, first, second) == (tree, []) for tree, first, second in commits)
+    hang = git_reads.silence_window()
+
+    def lines(*args, stdin=None):
+        done = git_reads._git(where, *args, stdin=stdin, hang=hang)
+        return [] if done is None or done.returncode != 0 else done.stdout.splitlines()
+
+    found = [line.split() for line in
+             lines("cat-file", "--batch-check", stdin="".join(token + "^{commit}\n" for token in tokens))]
+    if len(found) != len(tokens) or any(len(f) != 3 or f[1] != "commit" for f in found):
+        return None
+    commits = dict(zip(tokens, (f[0] for f in found)))
+    named = set(commits.values())
+    tips = lines("merge-base", "--independent", *sorted(named)) if len(named) > 1 else []
+    base = git_reads.resolve_default_base(where) if len(tips) == 1 else None
+    if not base or not base.startswith("origin/"):
+        return None
+    live = tips[0]
+    # A labelled commit is enough on its own; with no label, every other named commit must be reached.
+    labelled = {commits.get(token.lower()) for token in FIX_VERIFIER_REVIEWED.findall(brief)} - {None, live}
+    targets = labelled or named - {live}
+    for line in lines("log", "--no-show-signature", "--first-parent", "--format=%H %T %P", live, "--not", base, "--"):
+        commit, tree, *parents = line.split()
+        if commit in targets:
+            targets.remove(commit)
+            if labelled or not targets:
+                return commit, live
+        elif not (len(parents) == 2 and git_reads.branch_ancestry(where, base, parents[1], hang=hang)[0] is True
+                  and merge_tree(where, *parents) == (tree, [])):
+            return None
+    return None
 
 
 def fix_verifier_clean_merge_check(tool: str, tool_input, cwd: str):
@@ -893,20 +918,15 @@ def fix_verifier_clean_merge_check(tool: str, tool_input, cwd: str):
     alone, else None."""
     for spawn in spawn_inputs(tool, tool_input):
         brief = spawn.get("prompt")
-        if role_key(spawn.get("subagent_type")) != "reviewer" or ("fixcheck", None) not in marker_hits(brief):
+        if (role_key(spawn.get("subagent_type")) != "reviewer" or ("fixcheck", None) not in marker_hits(brief)
+                or FIX_VERIFIER_OWED.search(brief)):
             continue
-        shas = sorted({sha.lower() for sha in FIX_VERIFIER_SHA.findall(brief)})
-        if len(shas) != 2 or not cwd:
-            continue
-        old, new = shas
-        hang = git_reads.silence_window()
-        older = git_reads.branch_ancestry(cwd, new, old, hang=hang)[0]
-        if older is False:
-            old, new = new, old
-            older = git_reads.branch_ancestry(cwd, new, old, hang=hang)[0]
-        base = git_reads.resolve_default_base(cwd) if older is True else None
-        if base and base.startswith("origin/") and only_clean_merges(cwd, old, new, base):
-            return FIX_VERIFIER_CLEAN_MERGE_REASON % (old, new), "%s..%s" % (old, new)
+        # A token with no letter or no digit is a run id or a word, not a commit.
+        tokens = sorted({t for t in map(str.lower, FIX_VERIFIER_TOKEN.findall(brief))
+                         if not t.isdigit() and not t.isalpha()})
+        reached = reviewed_under_clean_merges(cwd, brief, tokens) if len(tokens) > 1 and cwd else None
+        if reached:
+            return FIX_VERIFIER_CLEAN_MERGE_REASON % reached, "%s..%s" % reached
     return None
 
 
