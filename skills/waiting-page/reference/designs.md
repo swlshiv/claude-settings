@@ -32,7 +32,12 @@ The guard runs `check_designs.mjs` on the published page at each item write that
    `<out>` keeps the live roadmap block with the live designs. In `<out>`, add `"slug": "<html string>"` to the JSON in
    `<script type="application/json" id="designData">`, and change nothing else. Never edit the live
    page's own code.
-4. Add `designs: [{slug, label, file}]` to the item, one per option, and set `design: "<slug>"` on each option.
+4. Add `designs: [{slug, label, file, commit}]` to the item, one per option, and set `design: "<slug>"` on each option.
+   - `commit` is the full 40-hex id of a pushed commit that holds `file`. The page then shows the mockup as it was
+     when you asked.
+   - A store write (`store_write.py`) that sets an item's `designs` or `options` refuses an entry whose `commit`
+     origin does not hold with that `file` in it (`design-commit`). It runs the picture check on the mockup at that
+     commit, not on the published page (`page-item-design`). With no Chromium it writes and prints a note.
    - Every design carries `file`, the path of its mockup file, in the repo's design folder (`docs/design/<item folder>/<file>`). Write the mockup there
      first, then commit and push it: git is its home. A machine-home path (`~/Developer/<repo name>-imports`), a path in a Claude app folder,
      such as `side-session-notes`, or a link is refused: an account switch loses it (guard rule `mockup-home`, decision `mockup-home`).
