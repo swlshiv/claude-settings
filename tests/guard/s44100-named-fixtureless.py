@@ -1,22 +1,14 @@
 # section 44100
 # Log checks that run with no full fixture build, named by label because many are closures. They are the split_segments
 # check the wrappers suite starts twice, and checks that a guard mutant names as its required case. Each one passed in
-# a fresh process with nothing built, and builds what it reads itself. A named check that is not listed still builds
-# every fixture. The fixtureless family holds each listed one to the outcome it gives with every fixture built.
+# a fresh process with nothing built. A check that names a lazy fixture path and does not call materialize is left out:
+# its folder is absent there, so it can pass for the wrong reason. A named check that is not listed still builds every
+# fixture. The fixtureless family holds each listed one to the outcome it gives with every fixture built.
 NAMED_FIXTURELESS = (
     # s30130-rule9.py
     'split_segments: a comment starting a word ends its line, letter-before-# and quoted-# stay literal',
-    # s02747-shared-tree.py
-    'per-file bare log: a bare checkout of a dirty file with no git on PATH is allowed and logged once as subject-unread',
-    'per-file bare log: a bare checkout of a dirty file whose status git cannot read is allowed and logged once as subject-unread',
-    # s03975-branch-worktree.py
-    "log: a process read that raises refuses the remove when a record's folder is gone",
-    # s04855-hand-made-worktree.py
-    'hand-made worktree: the refusal text points to isolation and EnterWorktree, names no target',
-    'hand-made worktree: the pointer remedy names EnterWorktree, not worktree add',
     # s21304-diff.py
     'role-diff: every unjudged stop is logged',
-    "builder-diff: the diff check refuses a builder's test change and logs a test-author's diff",
     # s22868-paths.py
     'designer-scope: an unread layout allows no path',
     # s23264-builder-refuse.py
@@ -24,9 +16,6 @@ NAMED_FIXTURELESS = (
     "builder-refuse: a builder's conflicted merge of a test file, which it then resets away, is allowed and logs no builder-diff line",
     'builder-refuse: a merge of main with a product-file conflict, while main changed a test file, is allowed at push and stop, and logs no builder-diff line',
     "builder-refuse: a rebase onto main where a test-author's commit and main change the same test file in different hunks is allowed and logs no builder-diff line",
-    'builder-refuse: a test-author merge commit that resolves away a continue-on-error on a test step of a conflicted workflow logs no author-diff',
-    "builder-refuse: a test-author's merge commit that resolves a conflicted test file and a conflicted product file is never refused and logs no author-diff line",
-    "builder-refuse: a test-author's ordinary commit of a test file is never refused and logs no author-diff line",
     'builder-refuse: a test-author merge commit that changes a conflicted package.json build script logs author-diff',
     'builder-refuse: a test-author merge commit that keeps a continue-on-error on a test step of a conflicted workflow logs author-diff',
     'builder-refuse: a test-author merge commit that resolves to main and drops the test step the lane added logs author-diff',
@@ -34,14 +23,9 @@ NAMED_FIXTURELESS = (
     # s27664-owner-judge.py
     'log: one line per refusal and none for an allow',
     'log: a project config edit is allowed and noted',
-    'per-file kill: log: a quoted or abbreviated force on a worktree remove is still noted',
-    'log: an unforced worktree remove with an unreadable subject records no note',
-    'log: a forced worktree remove with an unreadable subject is still noted',
-    'log: a quoted or abbreviated force on a worktree remove is still noted',
     # s30130-rule9.py
     'powershell: a backslash path survives tokenizing, a Bash one does not',
     'merge-checks: a merge tool that cannot load is unknown, and denies',
-    'merge-checks: a gh that never answers still denies, well inside the command-hook-timeout row',
     'liveness: process_start_ms splits alive/dead/unreadable apart',
     'liveness: windows arm splits dead (error 87) from unreadable (error 5)',
     'liveness: session_is_live carries True/False/None, never coercing unreadable to False',
@@ -50,7 +34,6 @@ NAMED_FIXTURELESS = (
     "worktree-home: any session's write into another checkout of its clone is refused; outside the clone and its own checkout pass",
     'worktree-home: a copy whose source is in another checkout is allowed; a write into another checkout, from a copy or an interpreter body, is refused',
     "worktree-home: a write into a worktree in the session's own scratchpad is allowed; another session's, an agent's, a sessionless, a symlinked and a climbing write are refused",
-    'worktree-home: the cross-checkout read costs one git spawn per write call and none otherwise',
     'worktree-home: a cd into another checkout of the clone is refused, bare or chained to a build, a write or a mkdir, from a lane or the primary, and names no path',
     'worktree-home: a cd into another checkout is refused when it is a relative climb, a subshell or a PowerShell Set-Location',
     "worktree-home: an agent's cd into a sibling agent tree, or into a folder that only starts with its id, is refused",
@@ -122,8 +105,6 @@ NAMED_FIXTURELESS = (
     "lease names: a duo take resolves slot 1 and slot 2 each to its own device's udid",
     'lease names: a name with two devices refuses the take, it does not take the first',
     "lease names: the pro take resolves to the iPhone 18 Pro's udid, not another device's",
-    # s43727-ready-hook-budget.py
-    'ready-budget: a head read with under 1 s of budget left refuses the mark as unknown',
     # s43741-compaction-audit-hold.py
     'compaction-audit hold: Stop blocks while the audit is owed and prints nothing while its agent runs',
     "compaction-audit hold: a background agent's completed notice with no reply opens the hold on the next call",
