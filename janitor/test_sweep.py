@@ -7380,7 +7380,7 @@ When an agent ends (SubagentStop), janitor/agent_end_reap.py KEEPS the ending ag
         own = self.add("blind")
         self.unpushed(own)
         # AT: the argument that names the tree. SPARED: the reads of the own tree that answer before the hook's
-        # own gate reaches the archive (it asks for live sessions once, ahead of `archive_own_tree`).
+        # own test lets it reach the archive (it asks for live sessions once, ahead of `archive_own_tree`).
         arms = (("git status could not be read", sweep.git_reads, "porcelain", 0, 0),
                 ("live sessions could not be read", sweep.git_reads, "worktree_live_session", 0, 1),
                 ("merged could not be read", sweep, "_merged_read", 1, 0))
