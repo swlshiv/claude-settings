@@ -313,7 +313,7 @@ def _load_guard_merge():
     return module
 
 
-def _archive_opens(transcript, agent_id):
+def _archive_opens(transcript, agent_id, host=_EmptyPulls):
     """Run one archive of ROLE_OTHER's lane in process, with an empty open list, and count the opens of each transcript
     the archive reads. Returns (decision, {path: opens}), or (None, None) when the fixture is not as the case needs."""
     import builtins
@@ -325,7 +325,8 @@ def _archive_opens(transcript, agent_id):
     materialize(transcript)  # the fixtures are written on first use: before the count
     if not all(os.path.isfile(path) for path in expected):
         return None, None
-    fake_tool = types.SimpleNamespace(Host=_EmptyPulls, shared_deadline=contextlib.nullcontext)
+    fake_tool = types.SimpleNamespace(Host=host, shared_deadline=contextlib.nullcontext,
+                                      is_net=guard_merge.merge_module().is_net)
     real_open = builtins.open
     opened = {path: 0 for path in expected}
 
@@ -372,6 +373,43 @@ LOG_CHECKS_EXTRA.append(("lane-closes-after-records: an archive of a lane opens 
                          archive_one_read_per_transcript_case))
 LOG_CHECKS_EXTRA.append(("lane-closes-after-records: an agent's archive of a lane opens each of its two transcripts once",
                          archive_agent_one_read_per_transcript_case))
+
+
+def archive_no_tags_one_read_case():
+    """An archive of a record with no tags field takes the record and this transcript's start call from one open of the
+    transcript. The start names o/r and the record a branch there, ahead on no pull request, so it is refused for it."""
+    decision, opened = _archive_opens(role_path("arch-notags-start-branch"), None, host=_AheadNoPull)
+    if opened is None:
+        return False, "fixture: the transcript is not written as the case needs"
+    if decision is None or ARCHIVE_NOPR_PIN[0] not in decision[1]:
+        return False, "want a refusal for the branch with no pull request, got %r" % (decision and decision[0],)
+    if list(opened.values()) != [1]:
+        return False, "the archive opened the target's transcript %r times, want 1" % (list(opened.values()),)
+    return True, "one open of the transcript gives the record and the start call"
+
+
+LOG_CHECKS_EXTRA.append(("lane-closes-after-records: a record with no tags field, with a start call, opens the transcript once",
+                         archive_no_tags_one_read_case))
+
+
+def archive_target_work_topic_case():
+    """_target_work, the one reader of what a target with no tags works on, gives the topic with the step and the repo,
+    from this transcript's start call and from a live step lease."""
+    guard_merge = _load_guard_merge()
+    transcript = role_path("arch-notags-start")
+    materialize(transcript)
+    materialize(ARCH_LEASE_HELD)
+    made = guard_merge.own_session.created_sessions(transcript)
+    want = ([(ARCHIVE_SLUG, "o/r", "arch-topic")], False)
+    for source, got in (("the start call", guard_merge._target_work(ROLE_OTHER, made, NOGIT)),
+                        ("the step lease", guard_merge._target_work(ARCH_LEASE_LANE, {}, ARCH_LEASE_HELD))):
+        if got != want:
+            return False, "from %s want step, repo and topic %r, got %r" % (source, want, got)
+    return True, "both sources give the topic"
+
+
+LOG_CHECKS_EXTRA.append(("lane-closes-after-records: the reader of a target's work carries its topic",
+                         archive_target_work_topic_case))
 
 
 def archive_none_ccr_case():
