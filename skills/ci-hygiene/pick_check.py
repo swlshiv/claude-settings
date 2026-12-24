@@ -34,7 +34,8 @@ class Unread(Exception):
 
 
 def profile_of(args):
-    """(name or None for a file, parts) of the profile this run reads."""
+    """(name or None for a file, parts) of the profile this run reads. A part with no product file (`NO_PRODUCT`) is
+    left out, not given a selector: its tests would grow the total that `shared:` is measured against and hide a finding."""
     name = args.profile
     if not name and not args.profile_file:
         url = mutate_shared._git(args.root, "remote", "get-url", "origin").strip().rstrip("/")
@@ -45,6 +46,7 @@ def profile_of(args):
         args.profile = name
     profile = mutate_guard.load_profile(args)
     parts = list(profile["parts"].values()) if "parts" in profile else [profile]
+    parts = [part for part in parts if not (isinstance(part, dict) and part.get("code") == mutate_guard.NO_PRODUCT)]
     if not parts or not all(isinstance(part, dict) and part.get("tests") and part.get("select") for part in parts):
         raise Unread("the profile needs `tests` and `select` in each part")
     return name, parts
