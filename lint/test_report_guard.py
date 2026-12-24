@@ -5932,15 +5932,17 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             return repo
 
         record = self.lane_record(tags=("cs-build:lane",))
-        for label, repo in (("main", state("on-main", "main")), ("lanes/ near miss", state("near", "lanes/x")),
-                            ("detached HEAD", state("detached", head="1" * 40)),
-                            ("no checkout", state("plain", git=False)),
-                            ("failed branch read", state("broken", head="garbage"))):
+        # With no checkout there is no page, so the consult rule is the judge there.
+        for label, repo, judge in (("main", state("on-main", "main"), "Pick guard"),
+                                   ("lanes/ near miss", state("near", "lanes/x"), "Pick guard"),
+                                   ("detached HEAD", state("detached", head="1" * 40), "Pick guard"),
+                                   ("no checkout", state("plain", git=False), "consult-before-ask"),
+                                   ("failed branch read", state("broken", head="garbage"), "Pick guard")):
             with self.subTest(checkout=label):
                 out = self.stop([*record, peer_msg("pick?"), assistant_text(self.reply(self.PICK))],
                                 env_id=self.LANE_ENV, repo=repo)
                 self.assertNotIn("Lane pick guard", (out or {}).get("reason", ""), "read as a lane off a lane branch")
-                self.assert_blocked(out)  # with no checkout there is no page, so the consult rule is the judge
+                self.assert_blocked(out, judge)
 
     def test_ln_red_lane_and_consultant_tags_together_stay_a_lane(self):
         # Catches: the consultant tag still read, so a consultant tag unmakes a lane that its branch makes.
@@ -6002,13 +6004,6 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
         self.assertIsNone(self.lane(peer_msg("pick?"), *commit, *self.send(session_id="@parent"),
                                     assistant_text(self.reply(self.PICK))))
 
-    def test_ln_red_lane_marked_by_tag_or_by_parent_blocks(self):
-        # Catches: a lane told by a tag, so a lane-branch session whose record has no tags field is read as no lane.
-        # The repo is not claude-settings (it has no origin), so the branch counts in every repo.
-        out = self.stop([*self.lane_record(), peer_msg("pick?"), assistant_text(self.reply(self.PROMISE))],
-                        env_id=self.LANE_ENV, repo=self.lane_repo())
-        self.assert_blocked(out, "Lane pick guard", "its parent")
-
     def test_ln_red_parent_is_read_from_the_newest_record_with_no_tags(self):
         # Catches: the parent kept from an older tagged record after a newer record with no tags names another.
         records = [*self.lane_record(tags=("cs-build:lane",), parent="session_parent0"), *self.lane_record(),
@@ -6037,6 +6032,13 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                                              *self.send(session_id=self.WRITER),
                                              assistant_text(self.reply(self.CHAT_PICK))],
                                             env_id=self.LANE_ENV, repo=repo), "the send to the page writer was refused")
+                self.assert_blocked(self.stop([*record, human("decide"), *self.send(session_id="@parent"),
+                                               assistant_text(self.reply(self.PICK))], env_id=self.LANE_ENV, repo=repo),
+                                    "Pick guard")
+                assert_on_the_page(self, self.stop([*record, human("decide"), *self.writer_read(self.WRITER),
+                                                    *self.send(session_id=self.WRITER),
+                                                    assistant_text(self.reply(self.PICK))],
+                                                   env_id=self.LANE_ENV, repo=repo), OPTIONS_FORM)
 
     def test_cb_red_pick_sent_to_the_parent_of_a_record_with_no_tags_is_relayed(self):
         # Catches: the consult rule not knowing the parent's id when the record has no tags field. The checkout is on
