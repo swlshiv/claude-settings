@@ -2974,11 +2974,11 @@ class CannotClaimTests(trg.SameTurnWriter, unittest.TestCase):
     def test_cc_pass_parent_ack_of_a_send_to_parent_keeps_the_turn(self):
         # Catches: _turn_acks giving the parent's id no parent targets, so the parent's message to a send of @parent starts a
         # turn. The send then falls out of the turn, and the claim after it has no call in its turn and is refused for a
-        # probe. The lane record names the parent, so the parent's message acks the send. Scope first: another peer's message
+        # probe. The own record names the parent with no tags field, and the checkout is on no lane branch; the parent's message acks the send. Scope first: another peer's message
         # is no ack, so the same claim still blocks; then the subject: the parent's ack keeps the send in the turn.
         line = "I cannot import it myself."
         lane = self.call("mcp__claude-code-remote__get_session", {"session_id": LANE_ID},
-                         result=json.dumps({"ccr": {"id": LANE_ID, "tags": ["cs-build:lane"], "parent_session_id": PARENT}}))
+                         result=json.dumps({"ccr": {"id": LANE_ID, "parent_session_id": PARENT}}))
         send = self.call("SendMessage", {"to": "@parent", "message": "status?"}, result="sent")
         other = [*lane, trg.human("check the import"), *send, trg.peer_msg("got it", from_session="session_peer"),
                  trg.assistant_text(line)]

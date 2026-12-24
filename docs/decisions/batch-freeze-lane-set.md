@@ -25,4 +25,4 @@ Tool check: the merge tool has no `--batch-build` or `--batch-drop` (its usage n
 - Owner, 2026-11-11 15:47 CST, in the batch runner's chat: "fold #2552, #2563 and #2597 (if it's released) into batch 82 as a one-time exception to batch-freeze-lane-set, rebuild under a new batch name, and re-run its local checks. #1099 waits for the next batch." Process-only, one time. The rebuilt batch is 82c. It holds pull requests 2588, 2593, 2594, 2552, 2563 and 2597. Pull request 2597 was released at 15:48 CST (coordinator, 2026-11-11 15:48 CST). This exception changes no rule above.
 
 Kind: process
-Home: skills/ci-hygiene/SKILL.md
+Home: skills/ci-hygiene/merge.md

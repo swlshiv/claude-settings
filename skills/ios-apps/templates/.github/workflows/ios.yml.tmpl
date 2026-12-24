@@ -13,25 +13,32 @@ concurrency:
   # Draft state is in the group, so a skipped draft run never cancels the real run on the same ref.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('{0}-draft{1}', github.ref, github.event.pull_request.draft) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# No job sets a time cap. The shell stops a run step only on a hang.
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 jobs:
   scope:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2
     permissions: {contents: read}
     outputs:
       macos: ${{ steps.d.outputs.macos }}
     steps:
+      # Depth 2: the `d` step reads HEAD^1.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with: {fetch-depth: 0, persist-credentials: false}
+        with: {fetch-depth: 2, persist-credentials: false}
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - id: d
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           macos=true                                   # fail safe: run
           if [ "$EVENT" = pull_request ]; then
-            if files=$(git diff --no-renames --name-only "$BASE" HEAD 2>/dev/null) && [ -n "$files" ]; then
+            # HEAD is the merge commit of the pull request, so HEAD^1 is the base it was merged onto.
+            if files=$(git diff --no-renames --name-only HEAD^1 HEAD 2>/dev/null) && [ -n "$files" ]; then
               grep -qvE '\.md$' <<< "$files" || macos=false   # docs only: every changed path is *.md
             fi
           fi
@@ -40,11 +47,13 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.macos == 'true' }}
     runs-on: __RUNNER__
-    timeout-minutes: 20
     permissions: {contents: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: {persist-credentials: false}
+      - name: Download hang-shell
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
       - name: Tokens.swift matches tokens.json
@@ -57,7 +66,6 @@ jobs:
     needs: [scope, macos]
     if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2
     steps:
       # macos may be skipped only when scope ruled it out (docs-only change); then judge scope alone.
       - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable

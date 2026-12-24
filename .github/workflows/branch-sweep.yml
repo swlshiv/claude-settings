@@ -7,8 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # the sweep deletes branches
-  pull-requests: read
+  contents: read
 
 concurrency:
   group: branch-sweep
@@ -25,7 +24,11 @@ jobs:
     # A manual run from another branch would sweep with that branch's copy of the sweep.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the sweep deletes branches
+      pull-requests: read
     steps:
+      # Depth 0: actions/branch-sweep reads branch ancestry.
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
