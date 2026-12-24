@@ -410,7 +410,8 @@ def captured_writes(docs, kind, target, body):
 
 def capture(branch, mid, kind, addr, sender, re_id, text):
     """Write one page mail of kind answer, ask, read or undo into the store on `branch`, once per mail id. `addr` is the address
-    the mail sits under. A refusal raises Refused. A rerun, or a mail the store is already past, writes nothing."""
+    the mail sits under. A refusal raises Refused. A rerun, or a mail the store is already past, changes no doc; an answer,
+    ask or withdraw the store already says still commits, with a `Mail-holds:` line."""
     if not branch:
         raise Refused("store-branch", "a %s mail is taken only with --store-branch <branch>" % kind)
     if not sender.startswith(PAGE_SENDER):
@@ -505,8 +506,13 @@ def uncapture(branch, mid, addrs, open_mail):
             return None
         sha, record, target = found
         held = HELD_LINE + "%s %s" % (record, target)
-        later = must(top, "unknown", ["log", "--fixed-strings", "--grep=" + held, "--format=%B", "%s..%s" % (sha, tip)])
-        if held in later.splitlines():  # a whole line: ids prefix each other
+        # A later Withdraw of the record is what was last asked, unless it was taken back too.
+        again = RECORD_LINE + "%s %s" % (record, target) if record == "withdraw" else None
+        greps = ["--grep=" + text for text in [held] + ([again, UNDONE_LINE] if again else [])]
+        said = must(top, "unknown", ["log", "--fixed-strings", *greps, "--format=%B%x00", "%s..%s" % (sha, tip)])
+        later = [message.strip().splitlines() for message in said.split("\0")]  # whole lines: ids prefix each other
+        dead = {MAIL_LINE + row[len(UNDONE_LINE):] for rows in later for row in rows if row.startswith(UNDONE_LINE)}
+        if any(held in rows or again in rows and not dead.intersection(rows) for rows in later):
             return None
         coll = question_form.WAITING_ASKS if record == "ask" else ANSWERS
         parent = read_docs(top, sha + "^")[coll].get(target)
