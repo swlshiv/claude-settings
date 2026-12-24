@@ -239,6 +239,23 @@ class PageWriterTests(PickFixture, unittest.TestCase):
         refusal = self.question_refusal(root, acts)
         self.assertEqual(refusal, "", "the page writer's send to its parent was refused: %s" % refusal)
 
+    def test_rw_red_lane_that_holds_the_triage_lease_is_judged_as_the_page_writer(self):
+        # Catches: the lease read only after a lane's send to the writer has passed, so a lane that holds lease/triage and
+        # sends to the writer an older page read names skips the chat form, and passes on a send that failed.
+        root = trg.checkout_on(self.holder_root("lane_holder"))
+        self.assertTrue(trg.RG._on_lane_branch({"cwd": root}), "scope: the fixture's checkout is on no lane branch")
+        start = [*trs.own_record(SELF_ID, [], parent=PARENT_ID), *self.writer_read(DESKTOP_WRITER)]
+        plain = self.reply(trg.QuestionReachesPageTests.PICK)  # a pick with no page item cite, so not in the chat form
+        refusals = {}
+        for delivery in ("delivered", "undelivered"):
+            send = self.call("SendMessage", {"to": DESKTOP_WRITER, "summary": "pick", "message": "Two ways"},
+                             result=desktop_result(delivery))
+            refusals[delivery] = self.question_refusal(root, [*start, *send], text=plain)
+        self.assertEqual(refusals["delivered"], trg.RG.ON_PAGE_FORM_REASON, "the chat form was not asked for")
+        self.assertIn(trg.NOT_SENT, refusals["undelivered"], "a send that failed passed the lease holder")
+        wrote = self.question_refusal(root, [*start, *self.items_write(self.PAGE)], text=plain)
+        self.assertEqual(wrote, trg.RG.ON_PAGE_FORM_REASON, "the lease holder's items write did not count on a lane branch")
+
     def test_rw_red_lane_items_write_to_the_page_still_blocks(self):
         # Catches: any lane passing on an items write, so the parent-send rule goes dead for a session that is
         # not the page writer.

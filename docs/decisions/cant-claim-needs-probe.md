@@ -15,7 +15,7 @@ The check is a predicate beside `cannot_problem` in `lint/report_guard.py`. It b
 - names an act outside the table, so `cannot_problem` skips it, and
 - sits in a turn with zero tool calls.
 
-The turn is the records after the last message. A peer's ack of a send of the turn starts no turn. Each peer acks a send to its own session id. Only the parent, by the parent id in the sender's own `get_session` record, also acks a send to `@parent` (`_turn_acks`, `lint/report_guard.py`).
+The turn is the records after the last message. A peer's ack of a send of the turn starts no turn. Each peer acks a send to its own session id. Only the parent, by the parent id in this session's own `get_session` record, also acks a send to `@parent` (`_turn_acks`, `lint/report_guard.py`).
 
 Status: built in `cannot_problem` (`lint/report_guard.py`). Its cases are in `lint/test_report_guard_cannot.py`, which CI runs.
 

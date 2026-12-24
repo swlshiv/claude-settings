@@ -60,7 +60,7 @@ key `page-writer`), or an ArtifactData set, update or batch under
 collection items to this repo's page; the question box (main session) counts only in a repo with no page. A session whose own
 get_session record names a parent also passes by a send to @parent or the parent id; @parent counts only then. A lane is a session whose checkout at the hook's cwd is on a
 lane/ branch (no session tag is read). For a session with a parent, the branch
-matters only when no send to the parent counted. A lane that does not hold lease/triage (the page writer) passes by a
+matters only when no send to the parent counted. A lane with a parent that does not hold lease/triage (the page writer) passes by a
 send to the writer a meta/page read names, with no chat-form check, and is else told to send to its parent; an items write and the box
 do not pass it. Every other session is judged on the page writer path. A promise or a page link passes nothing. A
 repo with no waiting page gets a systemMessage and no block, unless the session is a lane with a parent
@@ -3071,7 +3071,7 @@ def question_problem(records, turn, text, hook, relayed=False):
     (`on_page_form_problem`); a lane that sent to the writer keeps its own route and is not form-checked.
     Cost: nothing past the text check when the turn has no question or sends to the writer in the chat form. Else the own-record
     import and a transcript read, only in a session with a remote id; with a parent and no send to it, one branch read
-    (`_on_lane_branch`). A lane with a parent that does not hold lease/triage reads no layout; any other
+    (`_on_lane_branch`), and on a lane branch one lease read (`_is_page_writer`). A lane with a parent that does not hold lease/triage reads no layout; any other
     turn with no counted send reads the extras file for the writer key (`layout.page_writer_key`) first, when the transcript
     has no meta/page read, then for the page (`layout.waiting_page`); a send to the key writer returns after the first read."""
     if not (relayed or offers_a_pick(text) or asks_a_question(text)):
@@ -3127,14 +3127,13 @@ def _question_route(records, turn, hook, text=None):
             lane = _on_lane_branch(hook)
         except Exception:  # unread branch: the owner-facing path still judges
             lane = False
-        if lane:
+        # A lane that holds lease/triage is the page writer, so the owner-facing path below judges it.
+        if lane and not _is_page_writer(repo_root(hook.get("cwd"))):
             if writer and any(writer in t and u.get("id") not in held for u, t in zip(uses, sends)):
                 return "", ""
-            if not _is_page_writer(repo_root(hook.get("cwd"))):
-                # A held send to the parent was made, only queued: the lane text must not say it was not sent.
-                sent_held = any(t & to_parent and u.get("id") in held for u, t in zip(uses, sends))
-                return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
-            # The triage session names a parent id in its record but is the page writer: its items write counts too.
+            # A held send to the parent was made, only queued: the lane text must not say it was not sent.
+            sent_held = any(t & to_parent and u.get("id") in held for u, t in zip(uses, sends))
+            return (LANE_QUEUED_REFUSAL if sent_held else LANE_REFUSAL), ""
     if sent_to_writer:
         return form, ""
     root = repo_root(hook.get("cwd"))
