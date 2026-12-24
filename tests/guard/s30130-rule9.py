@@ -57,54 +57,55 @@ lane_cost_check("lane start cost: a Read call starts no git process",
                  "tool_input": {"file_path": os.path.join(LANE_REPO, "README.md")}}, 0, "allow")
 
 
-# ---- Lane start settings. A create_session that tags a lane names the model the lane starts on and the repo it
-# starts from (`source_url`). A lane call with no model, or no source_url, or either as an empty or blank string or as
-# a value that is not text (null, a number, a list), is denied.
-# A lane call with both passes. A call with no lane tag is never judged by this rule. Each lane case below carries
-# the grant line, effort medium and the origin repo tag, so the other lane rules pass it and only this rule decides it.
-lane_add("lane-start-settings: lane tag with no model is denied", "deny", "lane-start-settings",
+# ---- Lane start settings. A lane start names the model the lane starts on and the repo it starts from
+# (`source_url`). One with no model, or no source_url, or either as an empty or blank string or as a value that is not
+# text (null, a number, a list), is denied. One with both passes. A call with no Lane brief line is never judged by this
+# rule. Each lane case below carries the grant line and effort medium, so the other lane rules pass it and only this rule
+# decides it.
+LANE_LEFTOVER_TAGS = ("cs-repo:o/r", "cs-build:lane", "cs-topic:other-topic")  # tags no reader takes
+lane_add("lane-start-settings: lane start with no model is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, source_url=LANE_SOURCE_URL)
-lane_add("lane-start-settings: lane tag with no source_url is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with no source_url is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, model="sonnet")
-lane_add("lane-start-settings: lane tag with neither model nor source_url is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with neither model nor source_url is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD)
-lane_add("lane-start-settings: lane tag with an empty model is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with an empty model is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="", source_url=LANE_SOURCE_URL)
-lane_add("lane-start-settings: lane tag with an empty source_url is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with an empty source_url is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url="")
-lane_add("lane-start-settings: lane tag with an empty model and an empty source_url is denied", "deny",
+lane_add("lane-start-settings: lane start with an empty model and an empty source_url is denied", "deny",
     "lane-start-settings", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="", source_url="")
-lane_add("lane-start-settings: lane tag with a whitespace-only model is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with a whitespace-only model is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="   ", source_url=LANE_SOURCE_URL)
-lane_add("lane-start-settings: lane tag with a whitespace-only source_url is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with a whitespace-only source_url is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=" \t\n ")
-lane_add("lane-start-settings: lane tag with a non-text model (null) is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with a non-text model (null) is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model=None, source_url=LANE_SOURCE_URL)
-lane_add("lane-start-settings: lane tag with a non-text model (number) is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with a non-text model (number) is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model=5, source_url=LANE_SOURCE_URL)
-lane_add("lane-start-settings: lane tag with a non-text model (list) is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with a non-text model (list) is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model=["x"], source_url=LANE_SOURCE_URL)
-lane_add("lane-start-settings: lane tag with a non-text source_url (null) is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with a non-text source_url (null) is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=None)
-lane_add("lane-start-settings: lane tag with a non-text source_url (number) is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with a non-text source_url (number) is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=5)
-lane_add("lane-start-settings: lane tag with a non-text source_url (list) is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with a non-text source_url (list) is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=["x"])
-lane_add("lane-start-settings: lane tag with a no-break-space-only model is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with a no-break-space-only model is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="\u00a0", source_url=LANE_SOURCE_URL)
-lane_add("lane-start-settings: lane tag with a no-break-space-only source_url is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start with a no-break-space-only source_url is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url="\u00a0")
 lane_add("lane-start-settings: a denied lane with no source_url names source_url in its reason", "deny",
@@ -113,19 +114,19 @@ lane_add("lane-start-settings: a denied lane with no source_url names source_url
 lane_add("lane-start-settings: a denied lane with no model names model in its reason", "deny",
     "lane-start-settings", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     source_url=LANE_SOURCE_URL, carries="model")
-lane_add("lane-start-settings: lane tag with a model and a source_url is allowed", "allow",
+lane_add("lane-start-settings: lane start with a model and a source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL)
-# The step tag makes lane-step-dup judge this start too. With no transcript, or a gh that does not answer, lane-step-dup
+# The brief line's step makes lane-step-dup judge this start too. With no transcript, or a gh that does not answer, lane-step-dup
 # is refused first and prints its own rule. The transcript and the stand-in gh (as the allow case below) hold no carrier
 # and no open pull request, so lane-start-settings is the one broken rule and its refusal prints.
-lane_add("lane-start-settings: lane tag among several tags with no source_url is denied", "deny", "lane-start-settings",
+lane_add("lane-start-settings: lane start among several leftover tags with no source_url is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    model="sonnet",
+    model="sonnet", tags=list(LANE_LEFTOVER_TAGS),
     transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
-lane_add("lane-start-settings: lane tag among several tags with a model and a source_url is allowed", "allow",
+lane_add("lane-start-settings: lane start among several leftover tags with a model and a source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    model="sonnet", source_url=LANE_SOURCE_URL,
+    model="sonnet", source_url=LANE_SOURCE_URL, tags=list(LANE_LEFTOVER_TAGS),
     transcript=role_path("lane-start-listed"), env_path=LANE_START_PATH)
 add("lane-start-settings: coordinator call with no model and no source_url is allowed", "allow",
     tool=LANE_TOOL, tags=["cs-build:coordinator"], prompt="do the task")
@@ -135,9 +136,9 @@ add("lane-start-settings: batch-runner call with no model and no source_url is a
     tool=LANE_TOOL, tags=["cs-build:batch-runner"], prompt="do the task")
 
 
-# The settings rule's own contract: a call with no lane tag is not judged (lane_start_settings_hit's docstring). The judge
-# reaches the function only through lane_start_hits, which gates on the same tag first, so a judged case cannot see that
-# inner gate go. This check calls the function on the guard under test, loaded from the folder GUARD sits in.
+# The settings rule's own contract: a call with no Lane brief line is not judged (lane_start_settings_hit's docstring). The judge
+# reaches the function only through lane_start_hits, which reads the same line first, so a judged case cannot see that
+# inner check go. This check calls the function on the guard under test, loaded from the folder GUARD sits in.
 def _guard_under_test():
     """guard.py loaded from the folder of GUARD, with that folder first on sys.path, so its sibling modules come from
     the same copy."""
@@ -176,7 +177,7 @@ LOG_CHECKS_EXTRA.append((
 # ---- The floor's remedy for a lane start. A lane create_session below the floor is refused, and its reason must not
 # tell the caller to name no model: with no model, rule lane-start-settings refuses the lane again. The reason names
 # `model sonnet` and `source_url`, the lane's two required inputs. An Agent or Task spawn, a start_session, and a
-# create_session with no lane tag keep the no-model remedy, so a builder cannot drop it for everyone.
+# create_session with no brief line keep the no-model remedy, so a builder cannot drop it for everyone.
 LANE_FLOOR_LACKS = ("name no model", "let the default apply")
 lane_add("floor lane: a lane create_session on haiku is denied with the lane remedy, not the no-model one", "deny",
     "agent-model-floor", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
@@ -184,7 +185,7 @@ lane_add("floor lane: a lane create_session on haiku is denied with the lane rem
 lane_add("floor lane: a lane refused below the floor names source_url in its reason", "deny",
     "agent-model-floor", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="haiku", source_url=LANE_SOURCE_URL, carries="source_url")
-lane_add("floor lane: a lane start on the remedy's inputs, model sonnet, source_url, the repo tag, the grant line and "
+lane_add("floor lane: a lane start on the remedy's inputs, model sonnet, source_url, the grant line and "
     "effort medium, is allowed", "allow", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL)
 # Controls: the no-model remedy holds wherever no lane is. These pass on the old code and must keep passing.
