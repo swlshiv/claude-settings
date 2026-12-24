@@ -77,7 +77,8 @@ when a session reads a file it matches, so read the repo's rule by hand before y
    too, not only a workflow. A floating version once turned a PR red.
    A repo other than claude-settings pins every `swlshiv/claude-settings/actions/<name>` at the literal
    `@stable` (R44 part 1, in `docs/plans/restart-plan.md`). A SHA pin of one is a finding under audit item 8,
-   unless the repo cites an exception there. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor`
+   unless the repo has a known exemption with the owner's grant (decision `compliance-defined`). The repo's
+   `.github/zizmor.yml` allows `swlshiv/claude-settings/*: ref-pin`, or its zizmor step is red. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor`
    only (decision `action-pins-follow-sessions`), so it reads no `@stable` pin.
    Third-party actions keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
 8. **Batch lanes.** Every repo runs the per-lane flow (decision `all-repos-switch-together`). The batch rules below apply when the situation calls for a batch.
@@ -130,7 +131,8 @@ when a session reads a file it matches, so read the repo's rule by hand before y
    fix goes in its own lane, and it joins the next batch.
    A lint red that `bin/ste-changed` passes, while it blames an old `ste-lint` pin, is not a strike
    (decision `action-pins-follow-sessions`). The session moves that pin to `@stable` in a lane of its
-   own, with no question. That lane's reviewer checks only that it changes pin lines alone, to `@stable`.
+   own, with no question. That lane's reviewer checks only that it changes pin lines, to `@stable`, and the
+   `ref-pin` line of `.github/zizmor.yml` (step 7). The tool's printed remedy still names a SHA of main: a known gap.
    Put the fix on the lane branch, never on the integration branch. Run CI again, once, and merge the
    rest. A drop restarts CI at once and re-lints no lane that stays: each lane was linted at hand-off and
    once at the join, before the build, and the batch head once, before the merge (decision
@@ -459,8 +461,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    .github/workflows/*.yml`: each file it lists is a finding. <!-- hand:ci-hang-shell -->
 8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and every
    `swlshiv/claude-settings/actions/<name>`, which pins the literal `@stable`? A SHA pin of a claude-settings
-   action is a finding, unless the repo cites an exception there. The owner did not approve a SHA pin for
-   `all-jobs-passed` (decision `all-jobs-passed-pins-stable`). Run
+   action is a finding, unless the repo has a known exemption with the owner's grant (decision `compliance-defined`).
+   The owner did not approve a SHA pin for `all-jobs-passed` (decision `all-jobs-passed-pins-stable`). Run
    `grep -n "uses:" .github/workflows/*.yml` and read each line. A local `./` call is a finding under
    zizmor 1.30.0 or later (step 7). <!-- hand:ci-action-pins -->
 9. Does every `actions/checkout` set `persist-credentials: false`? Run
@@ -485,7 +487,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     `grep -n "zizmor" .github/workflows/*.yml`, then read each zizmor step to the next `- ` step line. A
     version given as `zizmor==<x.y.z>`, or as that step's own `with:` input such as `version: <x.y.z>`,
     is a yes. A `version:` in another step is not the zizmor pin. A step
-    that runs the shared action (`actions/zizmor@stable` or `$/actions/zizmor`) is also a yes: its
+    that runs the shared action (`actions/zizmor@stable`, `$/actions/zizmor`, or a SHA that item 8 lets stand) is also a yes: its
     `run.sh` holds the pin. No version and no shared action is a no. <!-- hand:ci-audit-step -->
 16. Does each `fetch-depth: 0` name the step that reads history? Run
     `grep -n -B4 "fetch-depth: 0" .github/workflows/*.yml`. A checkout with no reader named is a no
