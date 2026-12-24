@@ -401,7 +401,7 @@
     ],
     "PermissionRequest": [
       {
-        "matcher": "Bash",
+        "matcher": "^(?!mcp__).*$",
         "hooks": [
           {
             "type": "command",
