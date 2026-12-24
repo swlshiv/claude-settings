@@ -305,6 +305,14 @@ class Scaffold(TempDest):
         self.assertIn("templates/brief.md", templates, "scope: the walk missed the templates")
         tagged = sorted(name for name, text in templates.items() if re.search(r"\bcs-", text))
         self.assertEqual(tagged, [], "these templates name a session tag")
+        whom = r"(?:itself|themselves|yourself|(?:its|your|another|the|that|each|a) (?:own |new |other )?(?:session|lane)\b(?!['\u2019]))"
+        told = re.compile(r"\btag(?:s|ging)?\s+" + whom + r"|\b(?:sets?|adds?|puts?)\b[^.]{0,40}\btags?\s+(?:on|to)\s+" + whom, re.I)
+        for sentence, refused in (("It stops and tags itself archive-ready.", True), ("Set a tag on the new session.", True),
+                                  ("Tag the lane's line `[lane]`.", False), ("Push the git tag to origin.", False),
+                                  ("No session sets a tag.", False)):
+            self.assertEqual(bool(told.search(sentence)), refused, "the instruction pattern misjudges: " + sentence)
+        telling = sorted("%s: %s" % (name, s) for name, text in templates.items() for s in sentences(text) if told.search(s))
+        self.assertEqual(telling, [], "these template sentences tell a session to tag a session")
 
     def brief_sentences(self):
         """The lane brief as sentences. The scope comes first: a wrong file fails here, once."""

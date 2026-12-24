@@ -415,7 +415,8 @@ class LaneStartHelper(unittest.TestCase):
         # The brief line and source_url are a start's only carriers, so the helper prints no start whose line reads as
         # another step or topic than its input.
         rows = (("a topic with a space", SLUG, "t u", "topic"), ("a topic with a closing dot", SLUG, "guard.", "topic"),
-                ("a topic with a star", SLUG, "guard*", "topic"), ("a slug with a dot", "fan.settings", TOPIC, "slug|step"))
+                ("a topic with a star", SLUG, "guard*", "topic"), ("a slug with a dot", "fan.settings", TOPIC, "slug|step"),
+                ("a slug with a trailing space", SLUG + " ", TOPIC, "slug"), ("a slug that starts with _", "_" + SLUG, TOPIC, "slug|step"))
         for name, slug, topic, wrong in rows:
             with self.subTest(name):
                 run = self.run_helper(slug, topic, GRANT, self.brief("Do the task.\n"), "--repo", OWNER_REPO)
@@ -423,6 +424,8 @@ class LaneStartHelper(unittest.TestCase):
                 self.assertRegex(run.stderr, r"\b(%s)\b" % wrong, "the refusal does not name the wrong input")
                 for allowed in ("letters", "digits"):
                     self.assertIn(allowed, run.stderr, "the refusal does not say which characters are allowed")
+                if slug.startswith("_"):
+                    self.assertIn("start no slug with `_`", run.stderr, "the refusal does not say that no slug starts with _")
         with self.subTest("control: every allowed character"):
             found = LANE_BRIEF_LINE.match(lane_brief_first_line(self.start("--repo", OWNER_REPO, topic="guard_a-1")))
             self.assertIsNotNone(found, "the printed prompt has no brief line that reads")
