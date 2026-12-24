@@ -48,8 +48,8 @@ action is the one home of that install: a repo adds no tool of its own.
 
 `simctl` cannot fold a simulator, and this Xcode has no Simulator app. Fold with
 `bin/duo-fold <udid> <folded|half|open>`. It folds with `hinge` (artemnovichkov/hinge, owner choice
-2026-10-25), reads the angle back, and refuses unless the angle is within 0.5 of 0 (folded), 90 (half) or
-180 (open). Exit 0 passes. Exit 1 is a refusal, with a `duo-fold:` line on stderr. Exit 64 means wrong
+2026-10-25), reads the angle back, and refuses unless the angle is within 0.5 of 0 (folded) or 180 (open),
+or within 10 of 90 (half). Exit 0 passes. Exit 1 is a refusal, with a `duo-fold:` line on stderr. Exit 64 means wrong
 arguments. A hinge move that exits non-zero is noted on stderr, and the angle is still read. No
 retry. The tool runs only on an arm64 Mac; on any other machine it exits 1 before any hinge call.
 With `HINGE` unset, it fetches hinge v0.3.0 at its pinned commit,

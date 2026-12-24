@@ -8,8 +8,9 @@
 # A hinge move that exits non-zero is unknown, not a refusal: its confirm can time out after the fold landed.
 # The script notes the failure on stderr, still reads the angle, and judges that alone. It does not retry.
 # Why the read-back: a reused Duo can sit open, and a cold boot can come up at another angle, so a fold that hinge reports as
-# done is not yet a fold that was checked. The check is one line, a plain decimal number, within hinge's own confirm tolerance
-# (kAngleTolerance in hinge v0.3.0 hinge_helper.m) of 0 (folded), 90 (half) or 180 (open).
+# done is not yet a fold that was checked. The check is one line, a plain decimal number, within the posture's tolerance of
+# 0 (folded), 90 (half) or 180 (open), inclusive. Folded and open take 0.5, hinge's own confirm tolerance (kAngleTolerance in
+# hinge v0.3.0 hinge_helper.m). Half takes 10: the half-open pose settles anywhere from 85 to 95 on a real Duo simulator.
 # This is the one home for the Duo fold. It stands alone and is bash 3.2-safe, for macOS /bin/bash.
 #
 # Env: HINGE (the hinge tool; unset = fetch the pinned hinge), DUO_FOLD_WORK (where the fetch clones; default
@@ -20,6 +21,7 @@
 DUO_FOLD_HINGE_REPO="https://github.com/artemnovichkov/hinge"
 DUO_FOLD_HINGE_SHA="afb8f0bd277cb12187f0844a79542cbac35e7385"
 DUO_FOLD_TOLERANCE="0.5"
+DUO_FOLD_HALF_TOLERANCE="10"
 # The whole reading: optional blanks around one plain decimal number (sign allowed), no other text.
 DUO_FOLD_ANGLE_RE='^[[:blank:]]*(-?[0-9]+(\.[0-9]+)?)[[:blank:]]*$'
 # The last refusal's reason, for a caller that wants it in its own failure line.
@@ -55,16 +57,17 @@ _duo_fold_move() {
 
 # duo_fold <udid> <folded|half|open>: returns 0 when the Duo reads the posture's angle, 1 on a refusal, 64 on wrong arguments.
 duo_fold() {
-  local udid posture move target angle num moved='' nl=$'\n'
+  local udid posture move target tol angle num moved='' nl=$'\n'
   if [[ $# -ne 2 || ( "$2" != folded && "$2" != half && "$2" != open ) ]]; then
     echo "usage: duo-fold <udid> <folded|half|open>" >&2
     return 64
   fi
   udid="$1"
   posture="$2"
+  tol="$DUO_FOLD_TOLERANCE"
   case "$posture" in
     folded) move=close target=0 ;;
-    half) move=half target=90 ;;
+    half) move=half target=90 tol="$DUO_FOLD_HALF_TOLERANCE" ;;
     *) move=open target=180 ;;
   esac
   # hinge's helper builds for arm64 only; refuse before any hinge call or fetch.
@@ -89,8 +92,8 @@ duo_fold() {
     return 1
   fi
   num="${BASH_REMATCH[1]}"
-  if ! awk -v a="$num" -v t="$target" -v tol="$DUO_FOLD_TOLERANCE" 'BEGIN { d = a - t; if (d < 0) d = -d; exit (d <= tol) ? 0 : 1 }'; then
-    _duo_fold_refuse "the angle of $udid reads '$angle', not $target within $DUO_FOLD_TOLERANCE; wanted $posture$moved"
+  if ! awk -v a="$num" -v t="$target" -v tol="$tol" 'BEGIN { d = a - t; if (d < 0) d = -d; exit (d <= tol) ? 0 : 1 }'; then
+    _duo_fold_refuse "the angle of $udid reads '$angle', not $target within $tol; wanted $posture$moved"
     return 1
   fi
 }
