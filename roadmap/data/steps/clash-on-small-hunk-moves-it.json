@@ -1,0 +1,12 @@
+{
+ "id": "clash-on-small-hunk-moves-it",
+ "title": "An open-PR clash on a few lines tells the session to move them to a follow-up",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "blockedBy": [],
+ "updatedAt": "2026-12-23T23:32:50-06:00",
+ "why": "PR 5564 (a busy Mac sends test-file runs to CI) was held about 70 minutes on Dec 23 by the merge tool's open-PR clash check on one clause in skills/ci-hygiene/SKILL.md that clashed with PR 5466. The lane waited for the other PR instead of moving its clause out (lane load-brake report, unchecked).",
+ "note": "Wanted: when the ready check refuses on an open-PR clash and this branch's side is a few lines in a docs or skill file, the refusal's remedy says to take that hunk out, land it in a follow-up, and names the hunk.",
+ "source": "Message from local_9e33becf-4e29-4348-888a-7b9b0a72b339 (load-brake lane), 23:32 CST Dec 23."
+}
