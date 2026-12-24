@@ -14,9 +14,12 @@
 //    so one PowerShell helper holds the job for the suite's life and lists and kills its members on
 //    request. If the watchdog is killed, the helper's pipe closes, the helper ends, and the job closes
 //    with every member in it. The child waits on a go-file until the helper has put it in the job, so
-//    on CI no test runs outside it: a run that cannot get a job fails by name. Off CI the child is
-//    released anyway, and leftovers are found by a walk of the process tree, with a printed note.
-//    A child whose go-file never appears fails by name (see waitForGo).
+//    on CI no test runs outside it: a run that cannot get a job fails by name. On CI neither the
+//    watchdog's wait for the helper nor the child's wait for the go-file has a limit, since the helper
+//    compiles C# first and a loaded runner makes that slow: the helper's answer or death ends the wait,
+//    and a stuck helper ends under the step's hang stop. Off CI both waits are bounded (see
+//    ASSIGN_WAIT_MS and waitForGo), the child is released with no job, and leftovers are found by a
+//    walk of the process tree, with a printed note.
 // An unreadable sweep is unknown, never "nothing found": on CI it exits 1 too.
 // Cost: one extra PowerShell process on Windows, for the suite's own run only.
 
@@ -32,16 +35,17 @@ export const START = "STAMP-START "; // the child prints it before each test, so
 const RUN = "STAMP_SUITE_RUN";
 const GO = "STAMP_SUITE_GO"; // Windows: the child starts its tests when this file exists
 const NO_JOB = "STAMP_SUITE_NO_JOB"; // "1": Windows: the watchdog makes no job object, as if it could not
-const GO_WAIT_MS = "STAMP_SUITE_GO_WAIT_MS"; // ms the child waits for the go file before it fails; default 40000
+const GO_WAIT_MS = "STAMP_SUITE_GO_WAIT_MS"; // ms the child waits for the go file before it fails; default 40000, on CI Infinity
 const GO_FAIL = "STAMP_SUITE_GO_FAIL"; // "1": Windows: the go-file write fails, as if the disk refused it
 // A seam for the wiring test, not a feature. A clean fixture leaves nothing, so no real run reaches
 // the "pid still alive after the kill" or "sweep could not read" results. "alive" or "unknown" makes
 // the sweep report that result on top of what it really found, and the real leftoverExit wiring then
 // decides the exit. It injects the result only: it kills and lists nothing differently.
 const SWEEP_FAULT = "STAMP_SUITE_SWEEP_FAULT";
+const GRACE_MS = "SUITE_GRACE_MS"; // ms: a test seam for LEFTOVER_GRACE_MS
 const LEFTOVER_GRACE_MS = 3000; // a process may still be exiting when the suite closes
-// The go file is written at most ASSIGN_WAIT_MS after the child spawns. The child's go wait (the
-// GO_WAIT_MS default in waitForGo) must stay above it: a longer assign would fail a healthy off-CI run.
+// Off CI only: the go file is written at most ASSIGN_WAIT_MS after the child spawns. The child's go wait
+// (the GO_WAIT_MS default in waitForGo) must stay above it: a longer assign would fail a healthy run.
 const ASSIGN_WAIT_MS = 25_000;
 const SWEEP_WAIT_MS = 20_000;
 
@@ -73,12 +77,14 @@ export function leftoverExit(code, { lines = [], alive = [], unknown = [] } = {}
 
 // The child calls it before its first test. Windows: it waits for the go file, which the watchdog
 // writes once this process is in its job, or, off CI with no job, once it has chosen the fallback.
-// A go file that never appears means the watchdog is dead or stuck, so no hang stop or sweep covers
-// this process. It waits GO_WAIT_MS (default 40 s), then exits 1 before any test rather than run
-// tests nothing watches.
+// Off CI a go file that never appears means the watchdog is dead or stuck, so no sweep covers this
+// process. It waits GO_WAIT_MS (default 40 s), then exits 1 before any test rather than run tests
+// nothing watches. On CI the watchdog sets GO_WAIT_MS to Infinity: the step's hang stop ends a stuck
+// wait, and the runner's own cleanup ends a child whose watchdog died.
 export function waitForGo(env = process.env) {
   if (!env[GO]) return;
   const waitMs = Number(env[GO_WAIT_MS]) || 40_000;
+  delete env[GO_WAIT_MS]; // this wait's only: a watchdog run that a test starts picks its own
   for (const t0 = Date.now(); !existsSync(env[GO]);) {
     if (Date.now() - t0 >= waitMs) {
       console.error(`FAIL - no go file at ${env[GO]} after ${waitMs} ms, so the watchdog is dead or stuck and no test ran`);
@@ -216,7 +222,8 @@ while ($true) {
 }
 `;
 
-// Starts the helper. ask(cmd, ms) resolves to the reply's lines, or null when it gave none in ms.
+// Starts the helper. ask(cmd, ms) resolves to the reply's lines, or null when it gave none: in ms, or,
+// with ms 0, before it died.
 function jobHelper() {
   const ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(JOB_PS, "utf16le").toString("base64")],
     { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -238,7 +245,7 @@ function jobHelper() {
   const ask = (cmd, ms) => new Promise((resolve) => {
     if (dead) return resolve(null);
     lines.length = 0;
-    const timer = setTimeout(() => { waiter = null; resolve(null); }, ms);
+    const timer = ms && setTimeout(() => { waiter = null; resolve(null); }, ms);
     waiter = () => {
       const end = lines.indexOf("END");
       if (end < 0 && !dead) return;
@@ -307,6 +314,7 @@ export async function watchdog({ self, ci, tempPrefix }) {
   const goFile = POSIX ? null : join(tmpdir(), `stamp-suite-go-${runId}`);
   const env = { ...process.env, [CHILD]: "1", [RUN]: runId };
   if (goFile) env[GO] = goFile; else delete env[GO];
+  if (goFile && ci) env[GO_WAIT_MS] ||= "Infinity"; // never shorter than the assign wait, which has no limit on CI
   const child = spawn(process.execPath, [self], { env, stdio: ["ignore", "pipe", "pipe"], detached: POSIX, windowsHide: true });
   let current = null, pending = "", over = false, closed = false, stopping = false;
   const forward = (line) => {
@@ -345,11 +353,12 @@ export async function watchdog({ self, ci, tempPrefix }) {
       return { lines: r.lines, alive: r.alive, unknown: r.unreadable ? [r.unreadable] : [], notes: [] };
     }
     if (jobOk) {
-      const r = await job.ask(`sweep ${graceMs}`, SWEEP_WAIT_MS);
+      const waitMs = graceMs + SWEEP_WAIT_MS; // the helper spends up to graceMs before it lists
+      const r = await job.ask(`sweep ${graceMs}`, waitMs);
       if (!r) {
         job.stop(); // closing the job ends every process in it
         return { lines: [], alive: [], notes: [],
-          unknown: [`the job sweep gave no answer in ${SWEEP_WAIT_MS / 1000} s; the job was closed, which ends every process in it`] };
+          unknown: [`the job sweep gave no answer in ${waitMs / 1000} s; the job was closed, which ends every process in it`] };
       }
       return {
         lines: r.filter((l) => l.startsWith("LEFT ")).map((l) => l.slice(5)),
@@ -391,6 +400,7 @@ export async function watchdog({ self, ci, tempPrefix }) {
     stopping = true;
     flush();
     console.error(why);
+    if (ci && !jobOk) job?.stop(); // ends an assign still waiting, which has no limit on CI
     if (POSIX) {
       const lines = posixTree(child.pid);
       console.error(lines.length ? lines.join("\n") : "(none)");
@@ -420,7 +430,7 @@ export async function watchdog({ self, ci, tempPrefix }) {
   child.on("close", async (code) => {
     if (over || stopping) return;
     closed = true;
-    const r = await sweep(LEFTOVER_GRACE_MS);
+    const r = await sweep(Number(process.env[GRACE_MS]) || LEFTOVER_GRACE_MS);
     flush();
     if (r.lines.length || r.alive.length) console.error(`FAIL - the suite left processes running:${r.lines.length ? "\n" + r.lines.join("\n") : ""}`);
     report(r);
@@ -438,7 +448,7 @@ export async function watchdog({ self, ci, tempPrefix }) {
     jobReady = (async () => {
       if (forceNoJob) noJob = `${NO_JOB}=1 asked for no job object`;
       else {
-        const r = await job.ask(`assign ${child.pid}`, ASSIGN_WAIT_MS);
+        const r = await job.ask(`assign ${child.pid}`, ci ? 0 : ASSIGN_WAIT_MS);
         jobOk = r?.[0] === "OK";
         if (!jobOk) {
           const why = job.why();
