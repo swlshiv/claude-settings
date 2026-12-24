@@ -370,7 +370,7 @@ def closes_guard_suite(wt, base_ref, head="HEAD"):
     return False
 
 
-def judge_close(wt,base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, hang):
+def judge_close(wt, base_ref, head, mb, tracked, debt, old, new, cited, run_state, isolate, hang):
     """The one judgment of a closed debt: a Finding, None when its Retire holds, or SKIP when the rename is no close."""
     slug = os.path.basename(old)[:-3]
     text = base_retire(wt, base_ref, mb, old)
