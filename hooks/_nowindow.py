@@ -425,7 +425,7 @@ def run_text(args, timeout=TOOL_TIMEOUT):
     try:
         return run(args, capture_output=True, text=True, errors="replace", timeout=timeout).stdout
     except Exception as exc:
-        return "(%s did not answer: %s)\n" % (args[0], type(exc).__name__)
+        return "(%s did not answer: %s)\n" % (os.path.basename(args[0]), type(exc).__name__)
 
 
 def cpu_seconds(text):
@@ -703,10 +703,13 @@ def job_cpu(proc):
 def proc_table(timeout=TOOL_TIMEOUT, runner=None):
     """(rows, kids, note) from one ps call: rows is {pid: [pid, ppid, stat, time]}, kids {ppid: [pid]}.
     note is the text of a ps that gave no answer, else ''. `runner(args, timeout)` stands in for run_text (a caller's own seam).
-    On Windows, with no runner, it comes from win_process_table: there is no ps there."""
+    On Windows, with no runner, it comes from win_process_table: there is no ps there. With no runner, a PATH with no ps takes /bin/ps."""
     if runner is None and os.name == "nt":
         return win_process_table()
-    out = (runner or run_text)(["ps", "-axo", "pid=,ppid=,stat=,time="], timeout)
+    args = ["ps", "-axo", "pid=,ppid=,stat=,time="]
+    if runner is None and not shutil.which("ps"):
+        args[0] = "/bin/ps"  # an unanswered ps switches every hang stop off
+    out = (runner or run_text)(args, timeout)
     if out.startswith(PS_DOWN):
         return {}, {}, out.strip()
     rows, kids = {}, {}

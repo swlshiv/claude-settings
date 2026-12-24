@@ -25,38 +25,38 @@ session transcripts, not a repo.
 
 | Group | Probe | In shape when |
 | --- | --- | --- |
-| Outcomes | Read the child `CLAUDE.md` and README first screen. Run `ste_lint` on both | rules name the person served; README passes `fresh-prose` |
-| Outcomes | `$PY $P/lint/compliance_probes.py restates .` reads the same child files for a unit that copies a claude-settings record (Restates, below); read each hit in its file | exit 0. A line names a record, such as claude-settings `standing-merge-grant`, and adds only what applies to this repo |
-| Outcomes | `grep -c "rule:" CLAUDE.md`; look for a check per local rule | each local rule has a hook, test, or CI step |
-| Outcomes | `$PY $P/lint/compliance_probes.py supersede .` reads the child's `CLAUDE.md` files, `AGENTS.md` and `.claude/**/*.md` for text that departs from a shared rule (Supersede, below); read each hit in its file | exit 0. A departure passes when its paragraph or list item says "known exemption" and names a live `rule:<id>` |
-| Roles | `git log --oneline -40 origin/main` and `git branch -r` | test commits or `tests/*` branches land before product commits |
-| Roles | `cat .claude/settings.local.json` | no stale model raise; any raise has `_agentCapUntil` in the future |
-| Parallelism | `git worktree list`; `grep -n worktrees .gitignore` | work runs in worktrees; `.claude/worktrees` is ignored |
-| Parallelism | `$PY $P/lint/compliance_probes.py lanecap .` reads each brief and plan for a lane cap (rule parallelism-no-guessed-lane-cap); read each hit in its file | exit 0. A cap the owner named passes: the probe passes a line that cites its source, `(owner, ...)` or the owner and a date, and a cap inside a pair of quotes |
-| Shared trees | `git stash list` | no output (0 entries) |
-| Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` |
-| Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"` |
-| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job | exit 0. Items `pull-request`, `draft-skip` and `queue-ready` pass, or wait for compliance |
-| Test-pick | `$PY $P/lint/compliance_probes.py test-pick .` runs the `ci-hygiene` test-pick check on the child (Test pick, below) | exit 0 |
-| Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a |
-| Git | `gh pr list --state merged --limit 20` and `git log --first-parent --no-merges --oneline -20 origin/main` | main moves only by PR |
-| Git | `gh api repos/{owner}/{repo}/branches/main/protection`, and `merge.requiredChecks` in `.github/stamp.json` | the answer is known. A 404 is a known answer: no protection. `"none"` is the right value on main (decision main-branch-protection): the merge tool reads no check, so no comparison. `"protection"` is also valid (the protection holds the list): no comparison. When `requiredChecks` is a list, the protection's `required_status_checks.contexts` equal it, else `merge` refuses. No `stamp.json`: no comparison |
-| Git | records folders, and `$PY $P/lint/compliance_probes.py slugs <child root>` | one file per record, one folder per kind, no added slug over 32 characters |
-| Git | a repo that keeps decision or debt records: `git ls-files docs/records.md`; `git check-ignore docs/records.md`; `grep -rn 'claude-settings/actions/pages@' .github/workflows`; `merge.keepBranches` and `merge.ignoreChecks` in `.github/stamp.json` | the records page is on the branch `pages`, not in the tree (decision records-index-at-merge): the page is untracked and ignored, a workflow named `pages` calls `actions/pages` on each push to the default branch, and, where `stamp.json` exists, both keys name `pages`. No record: n/a (a repo with no record needs only the ignore line). To fix a gap: Records page, below |
-| Git | `check_silent_undo.py --history` | no lost lines |
-| Verification | `ci-hygiene` skill on `.github/workflows/` | no top finding |
-| Verification | `grep -l -e labeled -e unlabeled .github/workflows/*.y*ml`; for each file it names, read its `concurrency:` group | a workflow whose `pull_request` types include `labeled` or `unlabeled`, with a workflow-level group and `cancel-in-progress: true`, passes when its group key sends label runs to `github.run_id` and every other event to the ref, or when its types leave both actions out (`skills/ci-hygiene/SKILL.md`, step 4). A key that splits other events by action fails. A group that is not workflow-level, or has no `cancel-in-progress: true`, and a file with neither word are `n/a` |
-| Verification | `$PY $P/lint/compliance_probes.py playwright .` reads workflows, actions, Makefiles, shell scripts, Dockerfiles, justfiles, Taskfiles, dev container files and package.json scripts | exit 0. No Playwright install runs apt (`--with-deps`, `install-deps`); a repo that does moves to `actions/playwright-setup` (decision one-browser-setup-no-apt, one shared Playwright setup) |
-| Verification | list the screens, if any, and the sizes and themes they ship in | a check per screen |
-| Verification | `git grep -n sleep`; read each hit in its file and judge it | no waiter loop. A loop that sleeps to wait on a condition is a waiter. A lone delay is not |
-| Tokens | none: session practice | `n/a (session)` |
-| Building | `git ls-files '*test*'` against product files | each product module has a test |
-| Building | designs in `docs/` or `plans/` with no record | each design has a record, or is marked abandoned |
-| Speak plainly | `` grep -rnE -e "\bD-?[0-9]+\b" -e "\b[Dd]ecision [a-z0-9]+(-[a-z0-9]+)+" -e "\brecord [a-z0-9]+(-[a-z0-9]+)+" -e "\bD ?\`[a-z0-9]+(-[a-z0-9]+)*\`" --include=*.md . `` finds numbered ids (D12, D-570), keyword cites (Decision draft-until-reviewed) and a D before a backtick slug. `grep -rnwF -f <(basename -s .md decisions/*.md) --include=*.md .` finds bare slugs. `grep -rnE -e "#[0-9]+\b" -e "\b[Ll]ane [0-9]+\b" -e "\b[0-9a-f]{7,40}\b" --include=*.md .` finds PR, issue, lane and commit ids (skip hex words with no digit). Run all from the records parent | each cited id has a short plain name beside it |
-| Output | `ste_lint` totals on the child's `*.md` | 0 errors |
-| Output | none: known gap. CI's STE step reads Markdown only, so UI copy gets no bloat or double-negative check (STE011, STE013). The Design probe counts the UI files | report the gap with its count; do not build a UI linter |
-| Style | none: `output-styles/shiv-stylisms.md` governs replies, a session act | `n/a (session)` |
-| Reports | none: `report_guard.py` covers it | `parent-covered` |
+| Outcomes | Read the child `CLAUDE.md` and README first screen. Run `ste_lint` on both | rules name the person served; README passes `fresh-prose` <!-- hand:readme-serves-person --> |
+| Outcomes | `$PY $P/lint/compliance_probes.py restates .` reads the same child files for a unit that copies a claude-settings record (Restates, below); read each hit in its file | exit 0. A line names a record, such as claude-settings `standing-merge-grant`, and adds only what applies to this repo <!-- probe:restates --> |
+| Outcomes | `grep -c "rule:" CLAUDE.md`; look for a check per local rule | each local rule has a hook, test, or CI step <!-- hand:local-rule-checks n/a --> |
+| Outcomes | `$PY $P/lint/compliance_probes.py supersede .` reads the child's `CLAUDE.md` files, `AGENTS.md` and `.claude/**/*.md` for text that departs from a shared rule (Supersede, below); read each hit in its file | exit 0. A departure passes when its paragraph or list item says "known exemption" and names a live `rule:<id>` <!-- probe:supersede --> |
+| Roles | `git log --oneline -40 origin/main` and `git branch -r` | test commits or `tests/*` branches land before product commits <!-- hand:tests-first --> |
+| Roles | `cat .claude/settings.local.json` | no stale model raise; any raise has `_agentCapUntil` in the future <!-- hand:model-raise n/a --> |
+| Parallelism | `git worktree list`; `grep -n worktrees .gitignore` | work runs in worktrees; `.claude/worktrees` is ignored <!-- hand:lane-worktrees --> |
+| Parallelism | `$PY $P/lint/compliance_probes.py lanecap .` reads each brief and plan for a lane cap (rule parallelism-no-guessed-lane-cap); read each hit in its file | exit 0. A cap the owner named passes: the probe passes a line that cites its source, `(owner, ...)` or the owner and a date, and a cap inside a pair of quotes <!-- probe:lanecap --> |
+| Shared trees | `git stash list` | no output (0 entries) <!-- hand:stash-empty --> |
+| Shared trees | `$PY $P/lint/compliance_probes.py hooks $P` prints the diff of the live `settings.json` hooks (`$CLAUDE_CONFIG_DIR/settings.json` when set and not empty, else `~/.claude/settings.json`) against the parent clone's (Hooks, below); a clone with no `settings.json` is n/a. For in shape and out, the line after the verdict names the trusted copy and the live file read: `trusts: clone (<root>/settings.json); live (~/.claude/settings.json) is the copy checked`, or `live (<dir>/settings.json)` when the variable is set | exit 0. The live hooks equal the clone's, less `SessionStart` <!-- probe:hooks --> |
+| Shared trees | `$PY $P/lint/compliance_probes.py hookpaths .` reads the child's tracked `.claude/settings.json` for a hook command that runs a repo script by a relative path | exit 0. Each repo script is anchored with `"$CLAUDE_PROJECT_DIR"` <!-- probe:hookpaths --> |
+| CI | `$PY $P/lint/compliance_probes.py ci .` reads the child's workflow with an `all-jobs-passed` job | exit 0. Items `pull-request`, `draft-skip` and `queue-ready` pass, or wait for compliance <!-- probe:ci --> |
+| Test-pick | `$PY $P/lint/compliance_probes.py test-pick .` runs the `ci-hygiene` test-pick check on the child (Test pick, below) | exit 0 <!-- probe:test-pick --> |
+| Shared trees | `.claude/launch.json`, dev scripts, `git ls-files '*playwright*.config.*'`, dev server config | each checkout can set its own port and data; each `webServer` has reuse off or absent, or on (any value that can be true, such as `!process.env.CI`) with a wired `globalSetup` that refuses another checkout; port strict (`--strictPort` or `strictPort: true`); no Playwright config: n/a <!-- hand:own-ports-data n/a --> |
+| Git | `gh pr list --state merged --limit 20` and `git log --first-parent --no-merges --oneline -20 origin/main` | main moves only by PR <!-- hand:main-by-pr --> |
+| Git | `gh api repos/{owner}/{repo}/branches/main/protection`, and `merge.requiredChecks` in `.github/stamp.json` | the answer is known. A 404 is a known answer: no protection. `"none"` is the right value on main (decision main-branch-protection): the merge tool reads no check, so no comparison. `"protection"` is also valid (the protection holds the list): no comparison. When `requiredChecks` is a list, the protection's `required_status_checks.contexts` equal it, else `merge` refuses. No `stamp.json`: no comparison <!-- hand:branch-protection --> |
+| Git | records folders, and `$PY $P/lint/compliance_probes.py slugs <child root>` | one file per record, one folder per kind, no added slug over 32 characters <!-- hand:record-files n/a --> |
+| Git | a repo that keeps decision or debt records: `git ls-files docs/records.md`; `git check-ignore docs/records.md`; `grep -rn 'claude-settings/actions/pages@' .github/workflows`; `merge.keepBranches` and `merge.ignoreChecks` in `.github/stamp.json` | the records page is on the branch `pages`, not in the tree (decision records-index-at-merge): the page is untracked and ignored, a workflow named `pages` calls `actions/pages` on each push to the default branch, and, where `stamp.json` exists, both keys name `pages`. No record: n/a (a repo with no record needs only the ignore line). To fix a gap: Records page, below <!-- hand:records-page n/a --> |
+| Git | `check_silent_undo.py --history` | no lost lines <!-- hand:silent-undo --> |
+| Verification | `ci-hygiene` skill on `.github/workflows/` | no top finding <!-- none --> |
+| Verification | `grep -l -e labeled -e unlabeled .github/workflows/*.y*ml`; for each file it names, read its `concurrency:` group | a workflow whose `pull_request` types include `labeled` or `unlabeled`, with a workflow-level group and `cancel-in-progress: true`, passes when its group key sends label runs to `github.run_id` and every other event to the ref, or when its types leave both actions out (`skills/ci-hygiene/SKILL.md`, step 4). A key that splits other events by action fails. A group that is not workflow-level, or has no `cancel-in-progress: true`, and a file with neither word are `n/a` <!-- hand:label-runs n/a --> |
+| Verification | `$PY $P/lint/compliance_probes.py playwright .` reads workflows, actions, Makefiles, shell scripts, Dockerfiles, justfiles, Taskfiles, dev container files and package.json scripts | exit 0. No Playwright install runs apt (`--with-deps`, `install-deps`); a repo that does moves to `actions/playwright-setup` (decision one-browser-setup-no-apt, one shared Playwright setup) <!-- probe:playwright --> |
+| Verification | list the screens, if any, and the sizes and themes they ship in | a check per screen <!-- hand:screen-checks n/a --> |
+| Verification | `git grep -n sleep`; read each hit in its file and judge it | no waiter loop. A loop that sleeps to wait on a condition is a waiter. A lone delay is not <!-- hand:waiter-loops --> |
+| Tokens | none: session practice | `n/a (session)` <!-- none --> |
+| Building | `git ls-files '*test*'` against product files | each product module has a test <!-- hand:module-tests n/a --> |
+| Building | designs in `docs/` or `plans/` with no record | each design has a record, or is marked abandoned <!-- hand:design-records n/a --> |
+| Speak plainly | `` grep -rnE -e "\bD-?[0-9]+\b" -e "\b[Dd]ecision [a-z0-9]+(-[a-z0-9]+)+" -e "\brecord [a-z0-9]+(-[a-z0-9]+)+" -e "\bD ?\`[a-z0-9]+(-[a-z0-9]+)*\`" --include=*.md . `` finds numbered ids (D12, D-570), keyword cites (Decision draft-until-reviewed) and a D before a backtick slug. `grep -rnwF -f <(basename -s .md decisions/*.md) --include=*.md .` finds bare slugs. `grep -rnE -e "#[0-9]+\b" -e "\b[Ll]ane [0-9]+\b" -e "\b[0-9a-f]{7,40}\b" --include=*.md .` finds PR, issue, lane and commit ids (skip hex words with no digit). Run all from the records parent | each cited id has a short plain name beside it <!-- hand:cited-id-names --> |
+| Output | `ste_lint` totals on the child's `*.md` | 0 errors <!-- hand:child-prose-ste --> |
+| Output | none: known gap. CI's STE step reads Markdown only, so UI copy gets no bloat or double-negative check (STE011, STE013). The Design probe counts the UI files | report the gap with its count; do not build a UI linter <!-- probe:design --> |
+| Style | none: `output-styles/shiv-stylisms.md` governs replies, a session act | `n/a (session)` <!-- none --> |
+| Reports | none: `report_guard.py` covers it | `parent-covered` <!-- none --> |
 
 Each probe prints its group line first, then its item lines, the order the scorecard step writes.
 
@@ -119,10 +119,10 @@ come from `$PY $P/skills/ci-hygiene/pick_check.py --root .`, and step 22 of `ci-
 
 | Score | When |
 | --- | --- |
-| out | a `missing-test` or `no-rule` line |
+| out | a `missing-test`, `no-rule` or `pick-miss` line |
 | partial | a `shared` line, or `skip-any: 0 of N` |
 | in shape | none of those |
-| unknown | the check cannot grade the repo: no profile, a stale or shallow checkout, a failed `select`, a hang. Do not fetch to fix it |
+| unknown | a `stale-case` line, or the check cannot grade the repo: no profile, a stale or shallow checkout, a failed `select`, a hang. Do not fetch to fix it |
 
 ## Records page
 
@@ -306,12 +306,24 @@ For in shape and out, the first line after the verdict is `  trusts: clone (<roo
 `$PY $P/lint/compliance_probes.py ci .` grades the jobs that `all-jobs-passed` needs, by skill `ci-hygiene`. The
 `pull_request` types hold `opened`, `synchronize`, `reopened` and `ready_for_review`. A job that tests or builds on a
 draft, or runs a script on macOS there, is a gap. A job is light when each step it runs on a draft is a bookkeeping
-action or a detect step: its script makes an output that gates other work, and each command in it is `git`, `echo`,
-`printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, or `bash` or `python3` running a script under
+action, the `queue-scope` action at `@stable`, or a detect step: its script makes an output that gates other work, and
+each command in it is `git`, `echo`, `printf`, `test`, `[`, `grep`, `sed`, `awk`, `jq`, `cut`, `cat`, `set`, `true`,
+`read`, or `bash` or `python3` running a script under
 `.github/scripts/` (not read), beside shell control words. Any other command, an unreadable script, or a `uses:` step
 whose action is not in the bookkeeping list is not excused. Any other job on a draft, such as a lint job, is
-unknown, and so is an `if:` whose answer depends on an output's value. For the merge queue, each needed job runs on `merge_group` unless the
-rollup's `scope-skips` names it. The module docstring holds the exact rules and what is not read.
+unknown, and so is an `if:` whose answer depends on the value of an output that is not known. An output is known
+in two cases. A skipped step or job leaves it empty. The `queue-scope` action at `@stable` gets its values from the
+action's own script, on a draft with and without a merge queue. An output of a child's own script stays unknown.
+
+For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. In a needed job
+that runs or may run there, a step whose `if:` is false or unreadable there is unknown, unless it is light: a
+bookkeeping or `queue-scope@stable` action, or a script of light commands with no `.github/scripts/` call. A step only
+for after `failure()` or `cancelled()` is excused. A diff base
+that is empty there passes when the step's own script reads it only behind a guard: `if [ -n "$BASE" ]`, a test that
+the event is another one, or an `&&` list after either. The variable is one of the step's `env:` or
+`GITHUB_BASE_REF`. Each command is light, not a script, each `git` command only reads and prints (`git -C dir` and
+`git --no-pager` are read; any other option before the subcommand is not), and the script writes no file and uses no `read`, `::set-` command or `${N:=}`.
+The module docstring holds the rest.
 
 | Exit | Group line |
 | --- | --- |

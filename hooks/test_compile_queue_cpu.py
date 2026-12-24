@@ -17,6 +17,7 @@ import datetime
 import functools
 import glob
 import importlib.util
+import io
 import json
 import os
 import re
@@ -97,9 +98,9 @@ class CompileCpuCase(unittest.TestCase):
     def setUp(self):
         self.config = tempfile.mkdtemp(prefix="config-", dir=RUN_FOLDER)
 
-    def run_queue(self, args, cmd, **extra):
+    def run_queue(self, args, cmd, cwd=None, **extra):
         """bin/compile-queue `run ARGS -- CMD` in a child process, with the caller's queue variables stripped."""
-        return subprocess.run([sys.executable, QUEUE_CMD, "run", *args, "--", *cmd], env=clean_env(self.config, **extra),
+        return subprocess.run([sys.executable, QUEUE_CMD, "run", *args, "--", *cmd], env=clean_env(self.config, **extra), cwd=cwd,
                               stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
 
     def last_line(self, label):
@@ -731,6 +732,203 @@ sys.exit(compile_queue.main(sys.argv[1:]))
 """ % HERE
 
 
+# The checkout a test-file run stands in. The test files are real names of this repo that the draft run takes when a pull request
+# edits them; their content here only marks that it ran.
+DRAFT_WORKFLOW = os.path.join(".github", "workflows", "lane-touched-tests.yml")
+DRAFT_PY = "hooks/test_lease.py"
+DRAFT_PY_2 = "lint/test_layout.py"
+DRAFT_SH = "hooks/test_cloud_setup.sh"
+UNEDITED_PY = "lint/test_verdict.py"  # the lane does not edit it, so the draft run of its pull request leaves it out
+LEFT_OUT_PY = "hooks/test_guard.py"  # HEAVY in .github/scripts/touched-tests.py: the draft run never runs it whole
+LEFT_OUT_SH = "lint/test_sim_test.sh"  # NEEDS_SETUP there, and `"draft": false` in .github/scripts/suite-seconds.json
+MARK_SH = ': > "$STUB_MARKER"\n'
+# A `git` that marks a call made in the checkout (CHECKOUT) and passes every call to the real git (argv[1] of the format). The
+# queue's slot store starts git too, in its own bare folder, so those calls leave no mark.
+GIT_STUB_SRC = """import os, sys
+if os.path.realpath(os.getcwd()) == os.path.realpath(os.environ.get('CHECKOUT') or os.devnull):
+    open(os.environ['GIT_MARKER'], 'a').write(' '.join(sys.argv[1:]) + '\\n')
+os.execv(%r, ['git'] + sys.argv[1:])
+"""
+
+
+def lane_checkout(folder, workflow=True):
+    """A lane's git checkout under `folder`: this repo's .github (the draft workflow left out with workflow=False), and a lane
+    branch ahead of origin/main that edits each test file above, so the draft run of its pull request would pick them."""
+    repo = os.path.join(folder, "lane")
+    shutil.copytree(os.path.join(ROOT, ".github"), os.path.join(repo, ".github"))
+    if not workflow:
+        os.remove(os.path.join(repo, DRAFT_WORKFLOW))
+    files = {name: MARK_SH if name.endswith(".sh") else MARK_SRC
+             for name in (DRAFT_PY, DRAFT_PY_2, DRAFT_SH, LEFT_OUT_PY, LEFT_OUT_SH)}
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                        "-c", "core.hooksPath=" + os.devnull, "-C", repo, *args], check=True, capture_output=True, timeout=HANG_S)
+
+    def write(tail):
+        for name, src in files.items():
+            path = os.path.join(repo, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(src + tail)
+        git("add", "-A")
+        git("commit", "-q", "-m", "files")
+
+    subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True, capture_output=True, timeout=HANG_S)
+    files[UNEDITED_PY] = MARK_SRC
+    write("")
+    del files[UNEDITED_PY]
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("checkout", "-q", "-b", "lane")
+    write("# edited on the lane\n")
+    return repo
+
+
+@unittest.skipUnless(sys.platform in ("darwin", "win32"), "the refusal is on the granted path; Linux takes the skip path")
+class BusyTestFileTest(CompileCpuCase):
+    """A run of one whole test file that would queue on a busy CPU is refused: push it, and the draft pull request's run takes
+    it (owner, 11:45 CST Dec 23 2026, "Stop and say push"; decision machine-load-brake, caller `queued-test`). Every other run
+    waits or runs as before. gh is a stub that marks, so a case sees a GitHub read; git is a stub that marks a read of the
+    checkout and passes through."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = lane_checkout(self.config)
+        self.bin = os.path.join(self.config, "stubs")
+        os.mkdir(self.bin)
+        for name, src in (("verdict", VERDICT_SRC), ("gh", "import os\nopen(os.environ['GH_MARKER'], 'w').close()\n"),
+                          ("git", GIT_STUB_SRC % shutil.which("git")),  # read here, before the stubs are on PATH
+                          ("red-run", MARK_SRC), ("swift", MARK_SRC), ("make", MARK_SRC), ("xcodebuild", MARK_SRC)):
+            path = os.path.join(self.bin, name)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("#!%s\n%s" % (sys.executable, src))
+            os.chmod(path, 0o755)
+
+    def run_in(self, cmd, per_cpu, repo=None, **extra):
+        """`run -- CMD` in the lane checkout under a darwin load of `per_cpu`. -> (process, whether CMD marked, whether gh ran)."""
+        marker, gh_marker = os.path.join(self.config, "ran"), os.path.join(self.config, "gh-ran")
+        self.git_marker = os.path.join(self.config, "git-ran")
+        for path in (marker, gh_marker, self.git_marker):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(path)
+        proc = self.run_queue([], cmd, cwd=repo or self.repo, COMPILE_QUEUE_LOAD_PER_CPU=per_cpu, COMPILE_QUEUE_WAIT_S="0.5",
+                              COMPILE_QUEUE_CPUS="4", COMPILE_SLOTS="3", STUB_MARKER=marker, GH_MARKER=gh_marker,
+                              GIT_MARKER=self.git_marker, CHECKOUT=repo or self.repo,
+                              PATH=self.bin + os.pathsep + os.environ.get("PATH", ""), **extra)
+        return proc, os.path.exists(marker), os.path.exists(gh_marker)
+
+    def test_a_whole_test_file_run_is_refused_and_says_push(self):
+        forms = {"python on a test file": [sys.executable, DRAFT_PY]}
+        if os.name != "nt":
+            forms.update({"through verdict": ["verdict", sys.executable, DRAFT_PY],
+                          "through env": ["env", "PROBE=1", sys.executable, DRAFT_PY],
+                          "a shell test file": ["sh", DRAFT_SH]})
+        for form, cmd in forms.items():
+            with self.subTest(form=form):
+                proc, ran, gh = self.run_in(cmd, BUSY_LOAD)
+                self.assertEqual(proc.returncode, 2, "%s: exit %s, want the refusal's 2: %s" % (form, proc.returncode,
+                                                                                              proc.stderr.strip()))
+                self.assertFalse(ran, "%s: the refused command ran" % form)
+                self.assertFalse(gh, "%s: the refusal called gh" % form)
+                lines = [line for line in proc.stderr.splitlines() if "refused:" in line]
+                self.assertEqual(len(lines), 1, "%s: want one `refused:` line: %s" % (form, proc.stderr.strip()))
+                for part in ("9.00 per CPU", "commit", "push", "draft run", "GitHub"):
+                    self.assertIn(part.lower(), lines[0].lower(), "%s: the refusal does not say %r: %s" % (form, part, lines[0]))
+                self.assertNotIn("waiting:", proc.stderr, "%s: the queue waited before it refused" % form)
+                self.assertEqual(self.last_run(form).get("slot"), "-", "%s: a refused run took a slot" % form)
+
+    def test_control_the_same_test_file_runs_under_the_limit_or_with_an_unread_load(self):
+        for form, per_cpu in (("under the limit", QUIET_LOAD), ("an unread load", "unread")):
+            with self.subTest(form=form):
+                proc, ran, gh = self.run_in([sys.executable, DRAFT_PY], per_cpu)
+                self.assertFalse(gh, "%s: the run called gh" % form)
+                self.assertTrue(ran, "%s: the test file did not run: %s" % (form, proc.stderr.strip()))
+                self.assert_exit(proc, 0)
+
+    def test_control_a_nested_run_runs_its_test_file_on_a_busy_cpu(self):
+        proc, ran, gh = self.run_in([sys.executable, DRAFT_PY], BUSY_LOAD, COMPILE_SLOT_HELD="compile-cpu-test-1")
+        self.assertFalse(gh, "a nested run called gh")
+        self.assertTrue(ran, "a nested run did not run its test file: %s" % proc.stderr.strip())
+        self.assert_exit(proc, 0)
+
+    def assert_waits(self, form, cmd, repo=None):
+        proc, ran, gh = self.run_in(cmd, BUSY_LOAD, repo=repo)
+        self.assertFalse(gh, "%s: the run called gh" % form)
+        self.assertNotIn("refused:", proc.stderr, "%s: refused, want the wait as before" % form)
+        self.assertFalse(ran, "%s: ran over the CPU limit" % form)
+        self.assertEqual(proc.returncode, 1, "%s: exit %s, want the wait's timeout 1: %s" % (form, proc.returncode,
+                                                                                          proc.stderr.strip()))
+        self.assertEqual(self.last_run(form).get("kind"), "timeout", "%s: not logged as a wait that timed out" % form)
+
+    def test_control_a_run_that_is_no_one_whole_draft_test_file_still_waits(self):
+        forms = {"two test files": [sys.executable, "-m", "pytest", DRAFT_PY, DRAFT_PY_2],
+                 "one named class, not the whole file": [sys.executable, DRAFT_PY, "SomeClass"],
+                 "a test file the lane did not edit": [sys.executable, UNEDITED_PY],
+                 "no file named": [sys.executable, "-m", "unittest"],
+                 "a file the draft run leaves out": [sys.executable, LEFT_OUT_PY]}
+        if os.name != "nt":
+            forms.update({"a shell file the draft run leaves out": ["bash", LEFT_OUT_SH],
+                          "sh -c text": ["sh", "-c", "%s %s" % (shlex.quote(sys.executable), DRAFT_PY)],
+                          "red-run": ["red-run", "abc1234", "--", sys.executable, DRAFT_PY],
+                          "swift build": ["swift", "build"], "make": ["make", "test"], "xcodebuild": ["xcodebuild", "build"]})
+        for form, cmd in forms.items():
+            with self.subTest(form=form):
+                self.assert_waits(form, cmd)
+
+    def test_control_a_checkout_with_no_draft_workflow_still_waits(self):
+        repo = lane_checkout(tempfile.mkdtemp(prefix="bare-", dir=self.config), workflow=False)
+        self.assert_waits("no lane-touched-tests.yml", [sys.executable, DRAFT_PY], repo=repo)
+
+    def switch(self, *args):
+        subprocess.run(["git", "-C", self.repo, "checkout", "-q", *args], check=True, capture_output=True, timeout=HANG_S)
+
+    def test_an_integration_branch_still_waits(self):
+        self.switch("-b", "batch-probe")  # lane-touched-tests.yml selects no tests for a `batch-` head branch
+        self.assert_waits("a batch- branch", [sys.executable, DRAFT_PY])
+
+    def test_a_detached_head_is_refused_like_a_branch(self):
+        self.switch("--detach")  # lanes work detached and push HEAD:<branch>, so the draft run takes their files too
+        proc, ran, _ = self.run_in([sys.executable, DRAFT_PY], BUSY_LOAD)
+        self.assertEqual(proc.returncode, 2, "exit %s, want the refusal's 2: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("refused:", proc.stderr, "a detached HEAD was not refused")
+        self.assertFalse(ran, "the refused command ran")
+
+    @unittest.skipIf(os.name == "nt", "a shebang stub is not found as git on Windows")
+    def test_under_the_limit_makes_no_git_call(self):
+        def reads(per_cpu):
+            proc, _, _ = self.run_in([sys.executable, DRAFT_PY], per_cpu)
+            if not os.path.exists(self.git_marker):
+                return proc, []
+            with open(self.git_marker, encoding="utf-8") as handle:
+                return proc, handle.read().splitlines()
+
+        proc, busy = reads(BUSY_LOAD)
+        self.assertTrue(busy, "scope: the stub saw no checkout read on the busy CPU: %s" % proc.stderr.strip())
+        proc, quiet = reads(QUIET_LOAD)
+        self.assert_exit(proc, 0)
+        self.assertEqual(quiet, [], "a run under the limit read the checkout with git")
+
+    def test_waits_counts_a_refused_run_apart_from_the_waits(self):
+        def waits():
+            done = subprocess.run([sys.executable, QUEUE_CMD, "waits"], env=clean_env(self.config), stdin=subprocess.DEVNULL,
+                                  capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+            return done.stdout.splitlines()
+
+        proc, ran, _ = self.run_in([sys.executable, DRAFT_PY], QUIET_LOAD)
+        self.assertTrue(ran, "scope: the quiet run did not run: %s" % proc.stderr.strip())
+        before = waits()
+        self.run_in([sys.executable, DRAFT_PY], BUSY_LOAD)
+        kind = self.last_run("the busy run").get("kind")
+        self.assertNotIn(kind, GRANT_KINDS, "kind=%s: a run refused to CI has no kind of its own" % kind)
+        after = waits()
+        counts = ("runs:", "runs that waited:")
+        self.assertEqual([line for line in after if line.startswith(counts)], [line for line in before if line.startswith(counts)],
+                         "the refused run is counted among the runs or the waits: %s" % after)
+        other = ("median wait:", "longest wait:", "work ", "prog ") + counts
+        new = [line for line in after if line not in before and not line.startswith(other)]
+        self.assertTrue(len(new) == 1 and re.search(r"\b1\b", new[0]), "waits has no line that counts the 1 refused run: %s" % after)
+
+
 class CloudCpuWaitTest(CompileCpuCase):
     """A queued run in a cloud session waits for the CPU by the row load-per-cpu-cloud and takes no slot (owner, 00:09 CST Dec 23
     2026; decision machine-load-brake). The mechanism cases inject a row of 3.0; the shipped cases read hooks/limits.json as it is,
@@ -1330,6 +1528,40 @@ class OverrideLiftTest(CpuWaitHarness):
                          "to load-brake" % (grant,))
         self.assertTrue(first.returned and second.returned, "control: a scoped timed grant did not lift every wait in its window: "
                         "first %s, second %s" % (first.returned, second.returned))
+
+
+class BusyTestFileLiftTest(CpuWaitHarness):
+    """The owner's `override load-brake` runs a refused test file here. In process, so the grant and the guard.log rows share
+    the harness's clock and session."""
+
+    def test_the_owners_load_brake_grant_runs_a_refused_test_file_here(self):
+        import override
+        if sys.platform not in ("darwin", "win32"):
+            self.skipTest("the refusal is on the granted path; Linux takes the skip path")
+        marker = os.path.join(self.config, "ran")
+        os.environ.update(COMPILE_QUEUE_LOAD_PER_CPU=BUSY_LOAD, COMPILE_QUEUE_WAIT_S="0.5", COMPILE_QUEUE_CPUS="4",
+                          COMPILE_SLOTS="3", STUB_MARKER=marker)
+        repo = lane_checkout(self.config)
+        queue = load_queue_module()
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(repo)
+        cmd = ["run", "--", sys.executable, DRAFT_PY]
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            first = queue.main(cmd)
+        self.assertEqual(first, 2, "exit %s with no grant, want the refusal's 2: %s" % (first, said.getvalue().strip()))
+        self.assertFalse(os.path.exists(marker), "the refused command ran")
+        override.grant(SESSION, "override load-brake", SYNTH_AT, defer=False)
+        with open(override._path(SESSION), encoding="utf-8") as handle:
+            grant = json.load(handle)
+        self.assertEqual((grant.get("kind"), grant.get("rule")), ("once-rule", "load-brake"),
+                         "scope: the typed override wrote %r, not a once grant scoped to load-brake" % grant)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            second = queue.main(cmd)
+        self.assertEqual(second, 0, "exit %s after the owner's override load-brake: %s" % (second, said.getvalue().strip()))
+        self.assertTrue(os.path.exists(marker), "the owner's override load-brake did not run the test file here")
 
 
 class DiskRefusalTest(unittest.TestCase):

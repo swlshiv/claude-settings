@@ -74,7 +74,7 @@ WORKFLOW = ".github/workflows/checks.yml"
 JOB = "checks"
 # The old checks job split into the lint family and the two suite jobs. The lint family is read from merge.lintJobs, so a job
 # that moves into it is covered here too.
-SPLIT_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2")
+SPLIT_JOBS = (*LINT_FAMILY, *ws.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2")
 PR_ONLY_IF = "${{ github.event_name == 'pull_request' }}"
 # The same if, narrowed by one lint flag that ci-scope.sh sets (step ci-skip-untouched-steps slice 1).
 PR_ONLY_LINT_IF = re.compile(r"^\$\{\{ github\.event_name == 'pull_request' && needs\.scope\.outputs\.lint_\w+ == 'true' \}\}$")
@@ -82,7 +82,7 @@ STE_LINT = "STE lint"
 DOC = "docs/decisions/x.md"
 # The Linux jobs whose steps a push run reads: the checks job and its split, and the guard and shoot jobs. The mutate-guard jobs and
 # mutation-report stay out: their job-level `if:` skips every push (`github.event_name != 'push'`), so no push run reads a step of theirs.
-LINUX_SUITE_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-hooks-2", "checks-rest", "checks-rest-2", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
+LINUX_SUITE_JOBS = (*LINT_FAMILY, *ws.LINUX_HOOK_JOBS, "checks-rest", "checks-rest-2", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
                     "checks-shoot", "checks-waiting-page")
 FALLBACK = "github.event_name != 'pull_request'"
 
@@ -716,7 +716,9 @@ CASE_PATTERN = re.compile(r"^\s*(?:[^\s()'\"$`;&|]+\|)*[^\s()'\"$`;&|]+\)")
 
 
 def read_repo(rel):
-    with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+    """The text of the repo file `rel`. CHECKS_YML names another checks.yml, for a red or green run on a scratch copy."""
+    path = os.environ.get("CHECKS_YML") if rel == WORKFLOW else None
+    with open(path or os.path.join(ROOT, rel), encoding="utf-8") as f:
         return f.read()
 
 
@@ -1571,6 +1573,13 @@ def family_job_steps(text, jobs=LINT_FAMILY):
     return pairs
 
 
+def stops_at_a_failure(steps):
+    """The labels of the steps a failed step skips: each one outside the exemption with no keep-running condition. A wait step takes no
+    `if:` and always runs."""
+    return [step_label(st) for st in steps
+            if step_label(st) not in KEEP_RUNNING_EXEMPT and not ws.is_wait_step(st) and not keeps_running(ws.step_key(st, "if"))]
+
+
 def family_steps(text):
     """The steps of each lint family job (LINT_FAMILY), job by job in family order (family_job_steps without the job)."""
     return [st for _, st in family_job_steps(text)]
@@ -1588,8 +1597,7 @@ class KeepRunningAfterFailure(unittest.TestCase):
 
     def test_each_step_after_setup_carries_the_keep_running_condition(self):
         # Named failure: a step with no `if:`, or an `if:` without `!cancelled()` as a top-level part, stops at the first failed step.
-        missing = [step_label(st) for st in self.steps()
-                   if step_label(st) not in KEEP_RUNNING_EXEMPT and not keeps_running(ws.step_key(st, "if"))]
+        missing = stops_at_a_failure(self.steps())
         self.assertEqual(missing, [], "%d step(s) of the lint family lack %s as a top-level part of their if:, so a failure stops them: %s"
                          % (len(missing), KEEP_RUNNING, missing))
 
@@ -1621,6 +1629,10 @@ class KeepRunningAfterFailure(unittest.TestCase):
         self.assertFalse(keeps_running("${{ x == '!cancelled()' }}"))
         self.assertFalse(keeps_running("${{ x == 'Don't' && !cancelled() }}"))
         self.assertFalse(keeps_running(None))
+        # A wait step is one by its `wait-all:` key and no `run:`, never by its name.
+        wait, run = "      - name: Wait for every suite\n        wait-all:\n", "        run: python3 lint/x.py\n"
+        self.assertEqual(stops_at_a_failure([wait, wait.replace("Wait for every suite", "Any name")]), [])
+        self.assertEqual(stops_at_a_failure([wait + run, "      - name: Wait for every suite\n" + run]), ["Wait for every suite"] * 2)
 
 
 class CodeCheckToolsKeepRunning(unittest.TestCase):
@@ -2350,10 +2362,12 @@ def pr_job_steps(text, jobs=None):
 
 def step_kind(st):
     """What a step of a checked job is: 'setup', 'install', 'output', 'marker', 'mutation', 'after-failure', 'off-pr' (its if: cannot be
-    true on a pull request) or 'suite', or None for a quick check, or 'unclear' for a test-file step whose name says neither suite nor
+    true on a pull request) 'suite' or 'wait' (a wait-all step with no run:), or None for a quick check, or 'unclear' for a test-file step whose name says neither suite nor
     check. A setup, install, output, marker, mutation or after-failure step is named by what its uses:, run: and if: do, and checks
     nothing. A step that runs a test file is a suite only when its name ends in suite or suites AND every command it runs is a test
     file (a version print aside); a suite-named step that also runs anything else is a quick check."""
+    if ws.is_wait_step(st):
+        return "wait"
     cmds = commands(st)
     uses = value(st, "uses") or ""
     if uses.startswith(SETUP_USES) or SETUP_LOCAL.search(uses):
@@ -2565,8 +2579,12 @@ class ReadyListRulesOnAMadeUpWorkflow(unittest.TestCase):
 
     def test_a_step_that_only_makes_a_folder_or_echoes_is_no_quick_check(self):
         plumbing = ("jobs:\n  checks:\n    steps:\n      - name: Made-up folder\n        run: mkdir -p \"$DIR\"\n"
-                    "      - name: Made-up marker\n        run: echo \"head is queued\"\n")
+                    "      - name: Made-up marker\n        run: echo \"head is queued\"\n"
+                    "      - name: Wait for every suite\n        wait-all:\n")
         self.assertEqual(ready_problems(plumbing, [], {}, MADE_UP_JOBS), [])
+        # A step only named like the wait step, with a run:, is still a quick check.
+        named = "jobs:\n  checks:\n    steps:\n      - name: Wait for every suite\n        run: python3 lint/check_x.py\n"
+        self.assertEqual(len(ready_problems(named, [], {}, MADE_UP_JOBS)), 1)
 
     def test_a_mutation_test_file_is_no_quick_check(self):
         mutation = "jobs:\n  checks:\n    steps:\n      - name: Made-up mutation check\n        run: python3 hooks/test_mutate_made_up.py\n"

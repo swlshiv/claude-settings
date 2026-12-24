@@ -2,13 +2,12 @@
 FAMILY = "ready-mcp-mark-guard"
 #
 # One call's ready reads share one budget. A hook that runs past its command-hook-timeout lets the call through, so the reads of one
-# `gh pr ready` (the transcript read and the agent scan of rule ready-mcp-mark-guard, the records-page read of rule
-# records-page-ready and its worktree's removal) must end inside the budget: limits row command-hook-timeout less limits row
-# ready-hook-cleanup, read through limits.limit. No part of it is held back from the page read.
+# `gh pr ready` (the transcript read and the agent scan of rule ready-mcp-mark-guard, and its head read) must end inside the
+# budget: limits row command-hook-timeout less limits row ready-hook-cleanup, read through limits.limit.
 # A call with a readable transcript is judged by the mark rule alone: it reads the pull request's head once, after the agent scan.
 # The scan stops once the budget left is at or below the reserve, so the head read keeps its share: limits row ready-mark-head-read,
-# read through limits.limit, plus what the start rule asks for before each read (ready_start_needs). A head read that raises, or finds under 1 s left, refuses as unknown. A call with no readable transcript is
-# judged by the page read alone, which reads the head once.
+# read through limits.limit, plus what the start rule asks for before each read (ready_start_needs). A head read that raises, or
+# finds less left than one full hang stop, refuses as unknown.
 #
 # WHY IN PROCESS. The verdict depends on elapsed time, so a synthetic clock stands in for time.monotonic and nothing sleeps.
 # Each check loads guard_merge fresh (_load_guard_merge, section 22192, the guard under test), because the budget's clock is
@@ -20,14 +19,12 @@ FAMILY = "ready-mcp-mark-guard"
 # SCOPE FIRST. Each case asserts that the reads it measures ran before it asserts what they cost, because a budget that no
 # read spent is a budget no read exceeded.
 #
-# OWNER WORDS. 60a+ "approved" (owner, 22:49 CST Dec 2 2026) covers four things only: the 40 s page cap is deleted; the page verdict
-# comes from the pass when the transcript reads; the live read stays for a call with no transcript; a log line is added. 61a "approved"
-# (owner, 20:56 CST Dec 2 2026) covers a scan stop at the budget's end. Ruling 63b ("approved", 09:47 CST Dec 3 2026): the head read
-# comes once, after the agent scan. Ruling 65a ("ya", 11:17 CST Dec 3 2026), which replaces 61a's stop: the scan stops at the reserve, which holds one measured
-# head read stored as a limits row. A failed read refuses: decision guard-hooks-fail-closed. One head read per call is the planner's and
-# refuter's reading, "owner to confirm".
-# 59a "approved" (owner, 20:56 CST Dec 2 2026, relayed) sets the budget: command-hook-timeout less ready-hook-cleanup. The 10 s hold-back is
-# gone (owner, 03:38 CST Dec 23 2026: no new fixed number; the time left is tested before a read starts).
+# GRANTS. 61a "approved" (owner, 20:56 CST Dec 2 2026) covers a scan stop at the budget's end. Ruling 63b ("approved",
+# 09:47 CST Dec 3 2026): the head read comes once, after the agent scan. Ruling 65a ("ya", 11:17 CST Dec 3 2026), which replaces
+# 61a's stop: the scan stops at the reserve, which holds one measured head read stored as a limits row. A failed read refuses:
+# decision guard-hooks-fail-closed. One head read per call is the planner's and refuter's reading, "owner to confirm".
+# 59a "approved" (owner, 20:56 CST Dec 2 2026, relayed) sets the budget: command-hook-timeout less ready-hook-cleanup.
+# Nothing is held back from it (owner, 03:38 CST Dec 23 2026: no new fixed number; the time left is tested before a read starts).
 
 import subprocess as _rb_subprocess
 import types as _rb_types
@@ -52,23 +49,19 @@ RB_STOOD = "aaaaaaa"  # a sha that a ready pass stood for
 RB_OLD = "a" * 40     # the head a pass stood for in the transcripts below: the head before it moves during the scan
 RB_HEAD = "b" * 40    # the head a fake pull request has when nothing names it: no stood sha is a prefix of it, so a head that is judged refuses
 RB_PAIR_HEADS = {12: "c" * 40, 13: "d" * 40}  # two pull requests of one repo, each with its own head, for _RbWorld(heads=...)
-RB_FAST_PAGE = 5.0    # seconds a quick page read spends on the synthetic clock
 
 
 class _RbWorld:
-    """The ready reads of one hook process against a synthetic clock. Every head read and page read goes to `events`, in order, with
-    "pr" or "page" and the scan's agent opens as "agent". A head read returns its pull request's head, or raises head_error when one is
-    set. page_spend(granted) is the seconds a fake page read spends after its head read, and page_state is the state it returns."""
+    """The ready reads of one hook process against a synthetic clock. Every head read goes to `events` as "pr", in order, with
+    the scan's agent opens as "agent". A head read returns its pull request's head, or raises head_error when one is set."""
 
-    def __init__(self, page_spend, page_state="current", heads=None, head_error=None, enforce=False):
+    def __init__(self, heads=None, head_error=None):
         self.clock = 0.0
-        self.events = []              # "pr", "page" and "agent", in the order they happened
-        self.page_grants = []         # the deadline of each page read, in order
-        self.head_grants = []         # the deadline of each head read, in order: the page reads' and the mark's
+        self.events = []              # "pr" and "agent", in the order they happened
+        self.head_grants = []         # the deadline of each head read, in order
         self.head_numbers = []        # the pull request number of each head read, in order
         self.opened = []              # the agent of each agent file the scan opened, in order
         self.heads = dict(heads or {})  # pull request number -> its head
-        self.page = None              # ready_page_hit's answer
         self.mark = None              # ready_mark_hit's answer, as (reason, matched) or None
         self._granted = None
         world = self
@@ -93,18 +86,7 @@ class _RbWorld:
                     raise head_error
                 return {"head": world.heads.get(number, RB_HEAD)}
 
-        def ready_page_state(where, number, host):
-            world.events.append("page")
-            world.page_grants.append(world._granted)
-            host.pr(number)  # merge.ready_page_state reads the head before anything else
-            spend = page_spend(world._granted)
-            if enforce and spend > world._granted:  # enforce: the read stops at its deadline, as sh() does past shared_deadline (merge.py)
-                world.clock += world._granted
-                raise _rb_subprocess.TimeoutExpired(["gh"], world._granted)
-            world.clock += spend
-            return page_state
-
-        self.tool = _rb_types.SimpleNamespace(shared_deadline=shared_deadline, Host=Host, ready_page_state=ready_page_state)
+        self.tool = _rb_types.SimpleNamespace(shared_deadline=shared_deadline, Host=Host)
         self.time = _rb_types.SimpleNamespace(monotonic=lambda: world.clock)
 
 
@@ -137,14 +119,6 @@ def _rb_reserve():
         return float(RB_BUDGET)
 
 
-def _rb_whole_deadline(granted):
-    return granted
-
-
-def _rb_fast(granted):
-    return RB_FAST_PAGE
-
-
 def _rb_scan_path(world, flip, open_cost=0.0):
     """agent_transcript_path, counted: each call is one agent file the scan opens. A flip moves pull request 12's head to that sha
     while the scan reads agent files, so the head the scan saw and the head read after it can differ."""
@@ -171,21 +145,18 @@ def _rb_failing_limit(error):
     return limit
 
 
-def _rb_run(command, stood=None, transcript=None, spend=0.0, page_only=False, heads=None, flip=None, head_error=None,
-            page_spend=None, page_state="current", mark_command=None, enforce=False, hook_start=None, start_clock=0.0,
-            limit_error=None, open_cost=0.0, behind_git=False, behind=None):
-    """One judge of a call on a synthetic clock, with the rule the call reaches. page_only judges the page rule alone, the rule
-    for a call with no readable transcript. Otherwise the mark rule judges the call alone: with `stood` set, its pass shas are
-    those shas; otherwise the real scan reads `transcript`. `spend` is the seconds the transcript read takes on the clock, spent
-    before the scan starts, as the read of a slow transcript does. `flip` is the head pull request 12 moves to during the scan.
-    enforce: a page read longer than its grant raises the timeout sh() raises past its deadline. hook_start: the guard's load start,
-    set on guard_merge as HOOK_START; start_clock: the clock when the judge starts. limit_error: raised by the two budget rows.
+def _rb_run(command, stood=None, transcript=None, spend=0.0, heads=None, flip=None, head_error=None, mark_command=None,
+            hook_start=None, start_clock=0.0, limit_error=None, open_cost=0.0, behind_git=False, behind=None):
+    """One judge of a call by the mark rule on a synthetic clock. With `stood` set, its pass shas are those shas; otherwise the
+    real scan reads `transcript`. `spend` is the seconds the transcript read takes on the clock, spent before the scan starts, as
+    the read of a slow transcript does. `flip` is the head pull request 12 moves to during the scan. hook_start: the guard's load
+    start, set on guard_merge as HOOK_START; start_clock: the clock when the judge starts. limit_error: raised by the two budget rows.
     behind: the ref the merge tool reads as behind, in place of the git read of it.
     open_cost: the seconds each agent file open spends. behind_git: the fake tool sits in a checkout behind origin/stable, and each
     git command the behind read starts goes to world.git."""
     if transcript:
         materialize(transcript)  # a lazy fixture is written on first use: before the scan reads it
-    world = _RbWorld(page_spend or _rb_fast, page_state=page_state, heads=heads, head_error=head_error, enforce=enforce)
+    world = _RbWorld(heads=heads, head_error=head_error)
     world.clock = start_clock
     world.git = []
     if behind_git:
@@ -218,11 +189,8 @@ def _rb_run(command, stood=None, transcript=None, spend=0.0, page_only=False, he
             stack.enter_context(mock.patch.object(stale_install, "_read_hung", False))
             stack.enter_context(mock.patch.object(stale_install, "load_record", lambda: (None, "no install record")))
             stack.enter_context(mock.patch.object(stale_install._nowindow, "run", _rb_behind_git(world, stale_install._nowindow.run)))
-        if page_only:
-            world.page = gm.ready_page_hit("Bash", {}, command, RB_WHERE)
-        else:
-            transcript_text = transcript if isinstance(transcript, str) and transcript else "a transcript"
-            world.mark = _rb_hit(gm.ready_mark_hit("Bash", {}, transcript_text, RB_WHERE, mark_command or command))
+        transcript_text = transcript if isinstance(transcript, str) and transcript else "a transcript"
+        world.mark = _rb_hit(gm.ready_mark_hit("Bash", {}, transcript_text, RB_WHERE, mark_command or command))
     return world
 
 
@@ -238,12 +206,10 @@ def _rb_behind_git(world, real_run):
     return run
 
 
-def _rb_both_ready_marks(**options):
-    """(label, world, refusal) for one gh pr ready judged by the page rule and by the mark rule, each on a checkout behind."""
-    for label, rule in (("page read", {"page_only": True}), ("head read", {"stood": {RB_STOOD}})):
-        world = _rb_run("gh pr ready 12", behind_git=True, **rule, **options)
-        hit = world.page if "page_only" in rule else world.mark
-        yield label, world, hit[0] if hit else ""
+def _rb_behind_mark(**options):
+    """(world, refusal) for one gh pr ready judged by the mark rule, on a checkout behind origin/stable."""
+    world = _rb_run("gh pr ready 12", stood={RB_STOOD}, behind_git=True, **options)
+    return world, world.mark[0] if world.mark else ""
 
 
 RB_LOW_LEFT = 20.0  # seconds left: some budget, and less than one read under the hang stop needs
@@ -255,22 +221,22 @@ def rb_case_short_budget_starts_no_behind_read():
     needs = _load_guard_merge().ready_start_needs()
     if needs <= RB_LOW_LEFT:
         return False, "scope: one read needs %s s, so %s s left is not short" % (needs, RB_LOW_LEFT)
-    for label, world, reason in _rb_both_ready_marks(hook_start=0.0, start_clock=RB_BUDGET - RB_LOW_LEFT):
-        if world.git:
-            return False, "the %s refusal started %d git reads with %s s left, under the %s s one read needs" % (
-                label, len(world.git), RB_LOW_LEFT, needs)
-        if "unknown" not in reason or "read budget of %g s ran out" % RB_BUDGET not in reason:
-            return False, "the %s refusal with %s s left does not read unknown on the budget: %r" % (label, RB_LOW_LEFT, reason[:200])
-    return True, "with %s s left both marks are refused unknown and no git read starts" % RB_LOW_LEFT
+    world, reason = _rb_behind_mark(hook_start=0.0, start_clock=RB_BUDGET - RB_LOW_LEFT)
+    if world.git:
+        return False, "the refusal started %d git reads with %s s left, under the %s s one read needs" % (
+            len(world.git), RB_LOW_LEFT, needs)
+    if "unknown" not in reason or "read budget of %g s ran out" % RB_BUDGET not in reason:
+        return False, "the refusal with %s s left does not read unknown on the budget: %r" % (RB_LOW_LEFT, reason[:200])
+    return True, "with %s s left the mark is refused unknown and no git read starts" % RB_LOW_LEFT
 
 
 # The control: with the whole budget left, a read that fails still names the merge tool that is behind.
 def rb_case_full_budget_names_the_behind_tool():
-    for label, world, reason in _rb_both_ready_marks(head_error=RuntimeError("the read failed")):
-        if not world.git or "behind origin/stable" not in reason:
-            return False, "the %s refusal with the budget left does not name the tool behind origin/stable: %d git reads, %r" % (
-                label, len(world.git), reason[:200])
-    return True, "with the budget left both refusals name the tool behind origin/stable"
+    world, reason = _rb_behind_mark(head_error=RuntimeError("the read failed"))
+    if not world.git or "behind origin/stable" not in reason:
+        return False, "the refusal with the budget left does not name the tool behind origin/stable: %d git reads, %r" % (
+            len(world.git), reason[:200])
+    return True, "with the budget left the refusal names the tool behind origin/stable"
 
 
 RB_SCAN_STEP = 0.5  # seconds each agent file open spends below: more agents than the budget holds, so the scan itself stops
@@ -304,37 +270,10 @@ def rb_case_head_read_starts_after_a_scan_that_stops_at_its_reserve():
     return True, "the head read started with %s s left after the scan stopped" % (RB_BUDGET - world.clock)
 
 
-# 1. A page read that spends its whole deadline is the call's only head read: the page rule reads the head once, within the budget.
-# Rests on one head read per call: the planner's and refuter's reading, "owner to confirm".
-def rb_case_page_read_is_the_only_head_read():
-    world = _rb_run("gh pr ready 12", page_only=True, page_spend=_rb_whole_deadline)
-    if len(world.page_grants) != 1 or not world.head_grants:
-        return False, "scope: want one page read with its head read, got page grants %r and head reads %r" % (
-            world.page_grants, world.head_grants)
-    if len(world.head_grants) != 1:
-        return False, "the page read made %d head reads, want its one" % len(world.head_grants)
-    if world.clock > RB_BUDGET:
-        return False, "the reads spent %s s on the synthetic clock, over the %d s call budget" % (world.clock, RB_BUDGET)
-    return True, "page read %s s with its one head read, within %d s" % (world.page_grants[0], RB_BUDGET)
-
-
-# The control of 1: a quick page read, with no transcript, passes the call, so the rule that refuses is the one the case names.
-def rb_case_quick_page_read_passes_a_call_with_no_transcript():
-    world = _rb_run("gh pr ready 12", page_only=True, page_spend=_rb_fast)
-    if not world.head_grants:
-        return False, "scope: the page read made no head read"
-    if world.page is not None:
-        return False, "a quick page read with budget left refused the call: %r" % (world.page,)
-    return True, "the quick page read read its head and passed the call"
-
-
 # 1e. A ready mark judged on a readable transcript reads its head once, after the agent scan, and a pass on that head is allowed.
-# No page read runs in the call: 60a+ (owner, 22:49 CST Dec 2 2026) takes the page verdict from the pass when the transcript reads.
 # The head read is ruling 63b ("approved", 09:47 CST Dec 3 2026).
 def rb_case_mark_reads_its_own_head_and_allows_a_pass_on_it():
     world = _rb_run("gh pr ready 12", stood={RB_HEAD})
-    if world.page_grants:
-        return False, "scope: a page read ran in a call the mark judged"
     if world.head_numbers != [12]:
         return False, "the mark made head reads %r, want one read of #12" % (world.head_numbers,)
     if world.mark is not None:
@@ -356,33 +295,6 @@ def rb_case_mark_refuses_a_head_no_pass_stood_for_and_names_it():
     if RB_HEAD[:9] not in reason:
         return False, "the refusal names no head read by the mark: want %s in the reason" % RB_HEAD[:9]
     return True, "refused #12 and named its head %s" % RB_HEAD[:9]
-
-
-# 2a. With the call's budget spent, a page read reads unknown and refuses. The second mark of one call begins after the first
-# mark's page read spent the whole budget. No transcript: the page rule judges both calls.
-def rb_case_page_read_with_budget_spent_refuses_unknown():
-    world = _rb_run("gh pr ready 12 && gh pr ready 13", page_only=True, page_spend=_rb_whole_deadline)
-    if world.clock < RB_BUDGET - 1e-6:
-        return False, "scope: the first page read should spend the whole %d s budget, got grants %r and a clock at %s" % (
-            RB_BUDGET, world.page_grants, world.clock)
-    if world.page is None:
-        return False, "the second page read, begun with the %d s spent, was allowed with %r s granted" % (
-            RB_BUDGET, world.page_grants[1:])
-    if world.page[1] != "ready, page read unknown":
-        return False, "the second page read was refused as %r, want an unknown read" % (world.page[1],)
-    if len(world.page_grants) != 1:
-        return False, "the second page read started with no budget left: grants %r" % (world.page_grants,)
-    return True, "the second page read refused as unknown and started no read"
-
-
-# The control of 2a: after a quick first read, the second page read runs and passes.
-def rb_case_page_read_with_budget_left_runs():
-    world = _rb_run("gh pr ready 12 && gh pr ready 13", page_only=True, page_spend=_rb_fast)
-    if world.page is not None:
-        return False, "the second page read refused with budget left: %r" % (world.page,)
-    if len(world.page_grants) != 2:
-        return False, "want both page reads to run, got grants %r" % (world.page_grants,)
-    return True, "both page reads ran, with %r s granted" % (world.page_grants,)
 
 
 # 2b. The transcript read spends the call's whole budget, and the pass is for the head. The head read has no time, so the mark
@@ -447,7 +359,7 @@ def rb_case_text_with_already_loads_no_merge_tool():
         return False, "scope: want a text that holds `ready` and no ready mark, the parser read %r" % (
             gm.ready_page_calls("Bash", {}, text),)
     world = _rb_run(text, stood={RB_STOOD})
-    if world.head_numbers or world.page_grants:
+    if world.head_numbers:
         return False, "a text that marks nothing ready read a head: %r" % (world.head_numbers,)
     if world.mark is not None:
         return False, "a text that marks nothing ready was refused: %r" % (world.mark,)
@@ -511,10 +423,6 @@ def rb_case_head_read_with_under_a_second_left_refuses_unknown():
     if world.head_grants or world.mark is None:
         return False, "the mark read the head with less than one hang stop left: grants %r, mark %r" % (
             world.head_grants, world.mark)
-    world = _rb_run("gh pr ready 12 && gh pr ready 13", page_only=True, page_spend=lambda granted: short)
-    if len(world.page_grants) != 1 or world.page is None:
-        return False, "a second page read started with less than one hang stop left: grants %r, hit %r" % (
-            world.page_grants, world.page)
     return True, "refused with no head read, under 1 s left and under one hang stop left"
 
 
@@ -706,20 +614,19 @@ def _rb_r1_files():
 
 
 def rb_case_unreadable_budget_still_names_the_behind_tool():
-    """A budget that cannot be read spent nothing, so the page refusal still asks whether the merge tool is behind. With less
-    than one hang stop of a readable budget left, that read does not run."""
-    world = _rb_run("gh pr ready 12", page_only=True, limit_error=ValueError("no row"), behind="origin/main")
-    if world.page is None:
+    """A budget that cannot be read spent nothing, so the refusal still asks whether the merge tool is behind. With less than one
+    hang stop of a readable budget left, that read does not run."""
+    world = _rb_run("gh pr ready 12", stood={RB_STOOD}, limit_error=ValueError("no row"), behind="origin/main")
+    if world.mark is None:
         return False, "a ready mark with an unreadable budget was allowed"
-    if "behind origin/main" not in world.page[0]:
-        return False, "the refusal with an unreadable budget names no behind cause: %r" % world.page[0][:200]
+    if "behind origin/main" not in world.mark[0]:
+        return False, "the refusal with an unreadable budget names no behind cause: %r" % world.mark[0][:200]
     needs = _load_guard_merge().ready_start_needs()
-    world = _rb_run("gh pr ready 12 && gh pr ready 13", page_only=True, behind="origin/main",
-                    page_spend=lambda granted: RB_BUDGET - (needs - 1))
-    if world.page is None:
-        return False, "scope: the second page read, with less than one hang stop left, was allowed"
-    if "behind origin/main" in world.page[0]:
-        return False, "the behind read ran with less than one hang stop left: %r" % world.page[0][:200]
+    world = _rb_run("gh pr ready 12", stood={RB_STOOD}, behind="origin/main", spend=RB_BUDGET - (needs - 1))
+    if world.mark is None or "unknown" not in world.mark[1]:
+        return False, "scope: the mark with less than one hang stop left was not refused unknown: %r" % (world.mark,)
+    if "behind origin/main" in world.mark[0]:
+        return False, "the behind read ran with less than one hang stop left: %r" % world.mark[0][:200]
     return True, "named behind with an unreadable budget, and not with too little left"
 
 
@@ -754,43 +661,14 @@ def rb_case_no_read_starts_inside_a_deadline_shorter_than_the_start_rule():
     return True, "no process started, and the cause is the spent budget"
 
 
-def rb_case_page_removal_is_skipped_with_no_budget_left():
-    """With the deadline spent, the page read's worktree removal does not start, and the verdict the read made stands."""
-    tool = _load_guard_merge().merge_module()
-    if tool is None:
-        return False, "scope: the guard loaded no merge tool"
-    dropped = []
-    host = _rb_types.SimpleNamespace(pr=lambda n: {"base": "main", "head": "a" * 40})
-    stubs = {"load_config": lambda *a: {"defaultBranch": "main"}, "open_worktree": lambda *a: ("tmp", "wt"),
-             "head_claim": lambda wt: None, "ancestor": lambda *a: True, "rebuild_records": lambda wt: False,
-             "drop_worktree": lambda *a: dropped.append(a)}
-    with mock.patch.multiple(tool, **stubs):
-        with mock.patch.object(tool, "deadline_left", lambda: 30.0):
-            control = tool.ready_page_state(RB_WHERE, 12, host)
-        if control != "current" or len(dropped) != 1:
-            return False, "control: with 30 s left the read gave %r and %d removals" % (control, len(dropped))
-        del dropped[:]
-        with mock.patch.object(tool, "deadline_left", lambda: -1.0):
-            state = tool.ready_page_state(RB_WHERE, 12, host)
-    if state != "current" or dropped:
-        return False, "with no budget left the read gave %r and started %d removals, want current and none" % (state, len(dropped))
-    return True, "the verdict stood and no removal started"
-
-
 RB_CHECKS = tuple((RB_PREFIX + label, check) for label, check in (
     ("an unreadable budget still names the merge tool that is behind",
      rb_case_unreadable_budget_still_names_the_behind_tool),
     ("no read starts inside a deadline shorter than the start rule asks",
      rb_case_no_read_starts_inside_a_deadline_shorter_than_the_start_rule),
-    ("the page read's removal is skipped with no budget left, and its verdict stands",
-     rb_case_page_removal_is_skipped_with_no_budget_left),
-    ("page read that spends its whole deadline is the only head read, within the budget", rb_case_page_read_is_the_only_head_read),
-    ("a quick page read with no transcript passes the call (control)", rb_case_quick_page_read_passes_a_call_with_no_transcript),
     ("a mark on a readable transcript reads its own head once, and allows a pass on it", rb_case_mark_reads_its_own_head_and_allows_a_pass_on_it),
     ("a mark on a readable transcript refuses a head no pass stood for, and names it (control)",
      rb_case_mark_refuses_a_head_no_pass_stood_for_and_names_it),
-    ("a page read with the call's budget spent reads unknown and refuses", rb_case_page_read_with_budget_spent_refuses_unknown),
-    ("a page read with budget left runs (control)", rb_case_page_read_with_budget_left_runs),
     ("a mark after a transcript read that spent the call's budget refuses unknown, not a pass",
      rb_case_mark_with_budget_spent_refuses_unknown_not_a_pass),
     ("a pass for the head with budget left is allowed (control)", rb_case_mark_with_budget_left_allows_the_pass_on_the_head),
@@ -817,8 +695,6 @@ RB_CHECKS = tuple((RB_PREFIX + label, check) for label, check in (
 ))
 RB_FIXTURELESS = (rb_case_unreadable_budget_still_names_the_behind_tool,
                   rb_case_no_read_starts_inside_a_deadline_shorter_than_the_start_rule,
-                  rb_case_page_removal_is_skipped_with_no_budget_left, rb_case_page_read_is_the_only_head_read, rb_case_quick_page_read_passes_a_call_with_no_transcript,
-                  rb_case_page_read_with_budget_spent_refuses_unknown, rb_case_page_read_with_budget_left_runs,
                   rb_case_mark_reads_its_own_head_and_allows_a_pass_on_it, rb_case_mark_with_budget_spent_refuses_unknown_not_a_pass,
                   rb_case_mark_with_budget_left_allows_the_pass_on_the_head, rb_case_mark_on_another_pr_is_refused_on_its_own_head,
                   rb_case_mark_on_the_pr_uses_its_own_head, rb_case_text_with_already_loads_no_merge_tool,
@@ -833,8 +709,7 @@ for _label, _check in RB_CHECKS:
 LOG_CHECKS = LOG_CHECKS + RB_CHECKS
 
 # 4, at the hook: the same bare mark through judge_shell. A bare mark resolves through the working directory's branch, so it runs in
-# the clone that sits on feat-dev-behind, whose fake gh holds that branch's pull request (the page read then passes: its base is not
-# the default branch). The deny must name rule ready-mcp-mark-guard, and the refusal names the ready run and never the mark.
+# the clone that sits on feat-dev-behind, whose fake gh holds that branch's pull request. The deny must name rule ready-mcp-mark-guard, and the refusal names the ready run and never the mark.
 sh("ready-shell-mark: a bare gh pr ready with no ready pass is refused", "gh pr ready", "deny", rule=RPM_RULE,
    cwd=RPR_DEV_BEHIND_CLONE, env_path=_rpr_env(GHREADY_DEV_BEHIND), config=MERGECFG, transcript=RPM_NO_PASS,
    carries=("merge <pr> --ready",), lacks=RPM_TARGET_LACKS)
@@ -849,72 +724,9 @@ LOG_FAMILY[RB_A6_CONTROL_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((RB_A6_LABEL, rb_case_agent_pass_counts_while_budget_is_left),
                            (RB_A6_CONTROL_LABEL, rb_case_agent_scan_opens_no_agent_once_budget_is_spent))
 
-# R5. A ready mark of #12 on a stale page, judged with no readable transcript, is refused by records-page-ready, and each such page
-# read writes one noted row that names its cause in matched. The cause is the one the mark rule could not judge: an unreadable
-# transcript here (the path is a folder, so its read raises), and no transcript in the control. Rests on 60a+ (owner, 22:49 CST
-# Dec 2 2026): a call the mark cannot judge is judged by the page. Its family is records-page-ready. The cases sit here, not in the
-# records-page section, because their log checks need LOG_CHECKS, which section 33355 creates after that section runs.
-RPR_NOTED_UNREADABLE = os.path.join(RPR, "unreadable-transcript")  # a folder named as the transcript: its read raises
-RPR_NOTED_LOG = os.path.join(MERGECFG, "guard.log")                 # the config folder's log: the rows of the case
-RPR_NOTED_FIELD_MATCHED = 4                                         # guard_core.log_line: time, tool, decision, rule, matched
-
-
-def _rb_noted_case(transcript):
-    """One Bash ready mark of #12, judged on the stale clone with the transcript named (or no transcript)."""
-    body = {"tool_name": "Bash", "tool_input": {"command": "gh pr ready 12"}, "cwd": RPR_REPO}
-    if transcript is not None:
-        body["transcript_path"] = transcript
-    return {"raw": json.dumps(body), "tool": "Bash", "cwd": RPR_REPO, "session": None, "env_path": _rpr_env(GHREADY_STALE),
-            "config": MERGECFG, "tool_input": {}, "transcript": transcript, "agent_id": None, "agent_type": None, "event": None,
-            "stop_active": False, "no_root": False, "max_seconds": None, "env": None, "temp": None, "guard": None, "silent": False}
-
-
-def _rb_noted_check(transcript, cause):
-    """The stale page is refused by records-page-ready, and the case's log holds one noted row for that rule, naming the cause."""
-    if transcript is not None:
-        os.makedirs(transcript, exist_ok=True)
-    if os.path.exists(RPR_NOTED_LOG):
-        os.remove(RPR_NOTED_LOG)
-    got, reason = decide(_rb_noted_case(transcript))
-    if got != "deny" or RPR_RULE not in reason:
-        return False, "scope: the stale page was not refused by %s: %s %s" % (RPR_RULE, got, reason[:110])
-    lines = open(RPR_NOTED_LOG, encoding="utf-8").read().splitlines() if os.path.exists(RPR_NOTED_LOG) else []
-    rows = [line.split("\t") for line in lines if len(line.split("\t")) > RPR_NOTED_FIELD_MATCHED]
-    noted = [row for row in rows if row[2] == "noted" and row[3] == RPR_RULE]
-    if len(noted) != 1:
-        return False, "want one noted %s row for the page read, got %d (rows %r)" % (RPR_RULE, len(noted), lines[:3])
-    if cause not in noted[0][RPR_NOTED_FIELD_MATCHED]:
-        return False, "the noted row names no %r cause: %r" % (cause, noted[0][RPR_NOTED_FIELD_MATCHED][:120])
-    return True, "refused by %s, and one noted row names the cause %r" % (RPR_RULE, cause)
-
-
-def rb_case_noted_row_for_unreadable_transcript():
-    return _rb_noted_check(RPR_NOTED_UNREADABLE, "unreadable")
-
-
-def rb_case_noted_row_for_no_transcript():
-    return _rb_noted_check(None, "no transcript")
-
-
-RB_NOTED_LABEL = "records-page-ready: a stale page read for a ready mark with an unreadable transcript writes one noted row that names it"
-RB_NOTED_CONTROL_LABEL = ("records-page-ready: a stale page read for a ready mark with no transcript writes one noted row that names it "
-                          "(control)")
-LOG_FAMILY[RB_NOTED_LABEL] = RPR_RULE
-LOG_FAMILY[RB_NOTED_CONTROL_LABEL] = RPR_RULE
-LOG_CHECKS = LOG_CHECKS + ((RB_NOTED_LABEL, rb_case_noted_row_for_unreadable_transcript),
-                           (RB_NOTED_CONTROL_LABEL, rb_case_noted_row_for_no_transcript))
-
-
-# R3, at the hook. A ready mark on a readable transcript, with a page read that would spend 45 s (over the page read's 40 s cap) and a
-# pass for the head, is allowed by guard.py's judge_shell, and no page is read: 60a+ (owner, 22:49 CST Dec 2 2026) takes the page
-# verdict from the pass, and the head read is ruling 63b ("approved", 09:47 CST Dec 3 2026). It retires the slow-page-read debt (a slow page
-# read refused a mark). judge_shell runs the guard's own call
-# order, which the in-process cases above cannot reach: in the page-first code judge_shell reads the page before the mark. The control is a call
-# with no transcript, which the page rule judges through the same fake, so the fake is shown to be installed at the hook.
-RB_SLOW_PAGE = 45.0  # seconds: a page read slower than the 40 s cap
-RB_R3_LABEL = ("ready-budget: hook: a ready mark on a readable transcript, with a page read slower than 40 s and a pass for the head, "
-               "is allowed and reads no page")
-RB_R3_CONTROL_LABEL = "ready-budget: hook: a ready mark with no transcript reads the page through the same fake (control)"
+# R3, at the hook. A ready mark on a readable transcript with a pass for the head is allowed by guard.py's judge_shell, which runs
+# the guard's own call order that the in-process cases above cannot reach. The head read is ruling 63b ("approved", 09:47 CST Dec 3 2026).
+RB_R3_LABEL = "ready-budget: hook: a ready mark on a readable transcript with a pass for the head is allowed"
 # The variables decide drops from a case's environment (s27664 decide), so the in-process call sees what a hook run sees.
 RB_HOOK_DROPS = ("CLAUDE_CODE_SESSION_ID", "CS_SESSION_ROLE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_PROJECT_DIR",
                  "CLAUDE_SCRATCHPAD_BASE", "CLAUDE_CODE_REMOTE")
@@ -922,7 +734,7 @@ RB_HOOK_DROPS = ("CLAUDE_CODE_SESSION_ID", "CS_SESSION_ROLE", "CLAUDE_CODE_REMOT
 
 def _rb_hook_judge(command, transcript, mcp_input=None):
     """One call judged in process, on this file's fakes: a Bash call by guard.py's judge_shell, or with mcp_input the MCP update tool's
-    call by its judge(). The fake merge tool and the slow page fake are patched on the guard_merge instance that guard.py bound by name,
+    call by its judge(). The fake merge tool is patched on the guard_merge instance that guard.py bound by name,
     and the clock is the synthetic one. The environment is the one decide gives a case: the config folder, the guard's root pid, and a
     PATH with only the fake gh and git. -> (the world, the printed refusal or None)."""
     import contextlib as _rb_contextlib
@@ -931,7 +743,7 @@ def _rb_hook_judge(command, transcript, mcp_input=None):
     guard = _load_guard_module()
     gm = sys.modules["guard_merge"]  # the instance guard.py bound by name: a patch on another load would reach none of its rules
     real_merge = gm.merge_module()  # loaded before the patch below, for the pass-line patterns
-    world = _RbWorld(lambda granted: RB_SLOW_PAGE)
+    world = _RbWorld()
     merge = _RbRealPatterns(world.tool, real_merge)
     env = {k: v for k, v in os.environ.items() if k not in RB_HOOK_DROPS}
     env.update({"CLAUDE_CONFIG_DIR": MERGECFG, "CLAUDE_GUARD_ROOT_PID": str(os.getpid()), "PATH": _rpr_env(GHREADY_DEV_BEHIND)})
@@ -955,133 +767,75 @@ def _rb_hook_judge(command, transcript, mcp_input=None):
     return world, refused
 
 
-def rb_case_hook_slow_page_is_not_read_on_a_pass():
+def rb_case_hook_pass_is_allowed():
     reason = _rb_a6_files()
     if reason:
         return False, reason
     world, refused = _rb_hook_judge("gh pr ready 12", RB_A6_PARENT)
     if 12 not in world.head_numbers:  # the fake Host is the one the mark reads: the fake is installed at the hook
         return False, "scope: the mark read no head through the fake merge tool, head reads %r" % (world.head_numbers,)
-    if "page" in world.events:
-        return False, "the page was read for a ready mark on a readable transcript, with a page read of %s s" % RB_SLOW_PAGE
     if world.opened != [RB_A6_AGENT]:
         return False, "scope: the scan opened %r, want the agent whose file holds the pass for the head" % (world.opened,)
     if refused is not None:
         return False, "a pass for the head was refused at the hook: %r" % refused[:160]
-    return True, "a pass for the head was allowed at the hook, and no page was read (the page would spend %s s)" % RB_SLOW_PAGE
-
-
-def rb_case_hook_page_fake_is_read_with_no_transcript():
-    world, refused = _rb_hook_judge("gh pr ready 12", "")
-    if "page" not in world.events:
-        return False, "scope: no page read reached the fake at the hook for a ready mark with no transcript: events %r" % (world.events,)
-    if refused is not None:
-        return False, "a page that reads current refused the call at the hook: %r" % refused[:160]
-    return True, "the page fake was read for the call with no transcript, and the current page passed it"
+    return True, "a pass for the head was allowed at the hook"
 
 
 LOG_FAMILY[RB_R3_LABEL] = FAMILY
-LOG_FAMILY[RB_R3_CONTROL_LABEL] = FAMILY
-LOG_CHECKS = LOG_CHECKS + ((RB_R3_LABEL, rb_case_hook_slow_page_is_not_read_on_a_pass),
-                           (RB_R3_CONTROL_LABEL, rb_case_hook_page_fake_is_read_with_no_transcript))
+LOG_CHECKS = LOG_CHECKS + ((RB_R3_LABEL, rb_case_hook_pass_is_allowed),)
 
 
-# R3, the MCP form, at the hook. The MCP update tool's ready mark (draft false) on a readable transcript, with the same slow page fake and
-# a pass for the head, is allowed by guard.py's judge(), and no page is read. judge() runs the mark rule before any page read, so a page
-# read ahead of the mark would read the page of a call the mark judges; this case fails on that order. The shell form above reaches
-# judge_shell, not judge(), so it does not reach this order. The control is a call with no transcript, which the page rule judges
-# through the same fake, so the fake is shown to be installed at judge().
+# R3, the MCP form, at the hook. The MCP update tool's ready mark (draft false) reaches guard.py's judge(), not judge_shell.
 RB_MCP_TOOL = "mcp__github__update_pull_request"
 RB_MCP_MARK = {"owner": "y", "repo": "x", "pullNumber": 12, "draft": False}  # a ready mark of #12 by the MCP update tool
-RB_MCP_LABEL = ("ready-budget: hook: an MCP ready mark (draft false) on a readable transcript, with a page read slower than 40 s and a "
-                "pass for the head, is allowed and reads no page")
-RB_MCP_CONTROL_LABEL = "ready-budget: hook: an MCP ready mark with no transcript reads the page through the same fake (control)"
+RB_MCP_LABEL = "ready-budget: hook: an MCP ready mark (draft false) on a readable transcript with a pass for the head is allowed"
 
 
-def rb_case_hook_mcp_slow_page_is_not_read_on_a_pass():
+def rb_case_hook_mcp_pass_is_allowed():
     reason = _rb_a6_files()
     if reason:
         return False, reason
     world, refused = _rb_hook_judge("", RB_A6_PARENT, mcp_input=RB_MCP_MARK)
     if 12 not in world.head_numbers:  # the fake Host is the one the mark reads: the fake is installed at judge()
         return False, "scope: the mark read no head through the fake merge tool, head reads %r" % (world.head_numbers,)
-    if "page" in world.events:
-        return False, "the page was read for an MCP ready mark on a readable transcript, with a page read of %s s: events %r" % (
-            RB_SLOW_PAGE, world.events)
     if world.opened != [RB_A6_AGENT]:
         return False, "scope: ready-mcp-mark-guard opened %r, want the agent whose file holds the pass for the head" % (world.opened,)
     if refused is not None:
         return False, "a pass for the head was refused at judge(): %r" % (refused[:160],)
-    return True, ("the pass for the head was allowed at judge(), and no page was read (the page would spend %s s)" % RB_SLOW_PAGE)
-
-
-def rb_case_hook_mcp_page_fake_is_read_with_no_transcript():
-    world, refused = _rb_hook_judge("", "", mcp_input=RB_MCP_MARK)
-    if "page" not in world.events:
-        return False, "scope: no page read reached the fake at judge() for an MCP ready mark with no transcript: events %r" % (world.events,)
-    if refused is not None:
-        return False, "a page that reads current refused the MCP call at judge(): %r" % (refused[:160],)
-    return True, "the page fake was read for the MCP call with no transcript, and the current page passed it"
+    return True, "the pass for the head was allowed at judge()"
 
 
 LOG_FAMILY[RB_MCP_LABEL] = FAMILY
-LOG_FAMILY[RB_MCP_CONTROL_LABEL] = FAMILY
-LOG_CHECKS = LOG_CHECKS + ((RB_MCP_LABEL, rb_case_hook_mcp_slow_page_is_not_read_on_a_pass),
-                           (RB_MCP_CONTROL_LABEL, rb_case_hook_mcp_page_fake_is_read_with_no_transcript))
+LOG_CHECKS = LOG_CHECKS + ((RB_MCP_LABEL, rb_case_hook_mcp_pass_is_allowed),)
 
 
-# ---- Ruling 59a (owner, 20:56 CST Dec 2 2026, "approved"): the call's budget is the kill row less the cleanup row, and the first page
-# read is granted all of it: nothing is held back (owner, 03:38 CST Dec 23 2026). Ruling 58b ("approving this for now with follow ups/re-check as a debt") is the
-# kill row these rows came from. Each case reads the rows through limits.limit, so no case pins a number. Each judge is one fresh hook
+# ---- Ruling 59a (owner, 20:56 CST Dec 2 2026, "approved"): the call's budget is the kill row less the cleanup row, and the head
+# read is granted what is left of it. Ruling 58b ("approving this for now with follow ups/re-check as a debt") is the kill row
+# these rows came from. Each case reads the rows through limits.limit, so no case pins a number. Each judge is one fresh hook
 # process on the synthetic clock: nothing sleeps.
 
-RB_B1_LABEL = "ready-budget: the first page read is granted the whole of the kill row less the cleanup row (ruling 59a)"
-RB_B2_LABEL = ("ready-budget: a page read of 100 s with no transcript is allowed, which closes the slow-page-read debt "
-               "(ruling 59a)")
-RB_B2_CONTROL_LABEL = "ready-budget: a page read past the derived budget is refused unknown (control, ruling 59a)"
+RB_B1_LABEL = "ready-budget: the head read is granted the kill row less the cleanup row (ruling 59a)"
 RB_B3_LABEL = "ready-budget: the clock counts from the hook's load start, so a judge 30 s after the load is granted 30 s less (ruling 59a)"
 RB_B5_LABEL = "ready-budget: a budget row that cannot be read refuses the mark unknown, and the control allows (ruling 59a)"
-RB_B5P_LABEL = "records-page-ready: a budget row that cannot be read refuses the page unknown, and the control allows (ruling 59a)"
-RB_B2_SPEND = 100.0   # seconds: a slow page read, far under the derived budget and far over the old 40 s grant
 RB_B3_LOAD = 100.0    # seconds: the synthetic clock at the hook's load start; not 0, so "when set" cannot read as "when true"
 
 
 def rb_case_budget_is_kill_less_cleanup():
-    world = _rb_run("gh pr ready 12", page_only=True, page_spend=_rb_fast)
-    if not world.page_grants:
-        return False, "scope: no page read reached the fake, so no grant is read"
-    if not _rb_grant_is(world.page_grants[:1], RB_BUDGET):
-        return False, "the first page read was granted %s s of a %d s budget with none spent: part of it is held back" % (
-            world.page_grants[:1], RB_BUDGET)
-    return True, "no part of the %d s budget is held back from the first page read" % RB_BUDGET
-
-
-def rb_case_slow_no_transcript_read_allowed():
-    world = _rb_run("gh pr ready 12", page_only=True, page_spend=lambda granted: RB_B2_SPEND, enforce=True)
-    if not world.page_grants:
-        return False, "scope: no page read reached the fake, so the 100 s read did not start"
-    if world.page is not None:
-        return False, "a page read of 100 s with no transcript was refused with a grant of %s s: %r" % (world.page_grants[0], world.page[1])
-    return True, "a page read of 100 s with no transcript was allowed, with a grant of %s s" % (world.page_grants[0],)
-
-
-def rb_case_read_past_derived_budget_refused_unknown():
-    world = _rb_run("gh pr ready 12", page_only=True, page_spend=lambda granted: _rb_kill_less_cleanup() + 1.0, enforce=True)
-    if not world.page_grants:
-        return False, "scope: no page read reached the fake, so the read past the budget did not start"
-    if world.page is None:
-        return False, "a page read past the derived budget was allowed"
-    if world.page[1] != "ready, page read unknown":
-        return False, "a page read past the derived budget was refused as %r, want an unknown read" % (world.page[1],)
-    return True, "a page read past the derived budget was refused as unknown: the read's timeout refuses"
+    world = _rb_run("gh pr ready 12", stood={RB_HEAD})
+    if not world.head_grants:
+        return False, "scope: no head read reached the fake, so no grant is read"
+    want = _rb_kill_less_cleanup()
+    if not _rb_grant_is(world.head_grants, want):
+        return False, "the head read was granted %s s, want %s s: the kill row less the cleanup row" % (world.head_grants, want)
+    return True, "the head read was granted %s s: the kill row less the cleanup row" % (want,)
 
 
 def rb_case_clock_from_load_start():
-    at_load = _rb_run("gh pr ready 12", page_only=True, page_spend=_rb_fast, hook_start=RB_B3_LOAD, start_clock=RB_B3_LOAD)
-    later = _rb_run("gh pr ready 12", page_only=True, page_spend=_rb_fast, hook_start=RB_B3_LOAD, start_clock=RB_B3_LOAD + 30.0)
-    if not at_load.page_grants or not later.page_grants:
-        return False, "scope: a page read did not run in both judges: grants %r and %r" % (at_load.page_grants, later.page_grants)
-    cut = at_load.page_grants[0] - later.page_grants[0]
+    at_load = _rb_run("gh pr ready 12", stood={RB_HEAD}, hook_start=RB_B3_LOAD, start_clock=RB_B3_LOAD)
+    later = _rb_run("gh pr ready 12", stood={RB_HEAD}, hook_start=RB_B3_LOAD, start_clock=RB_B3_LOAD + 30.0)
+    if not at_load.head_grants or not later.head_grants:
+        return False, "scope: a head read did not run in both judges: grants %r and %r" % (at_load.head_grants, later.head_grants)
+    cut = at_load.head_grants[0] - later.head_grants[0]
     if abs(cut - 30.0) > 1e-6:
         return False, "30 s before the first read cut the grant by %s s, want 30 s: the clock starts at the first read, not at the load" % (cut,)
     return True, "30 s before the first read cut the grant by 30 s: the clock starts at the load"
@@ -1110,30 +864,9 @@ def rb_case_unread_budget_row_mark_refused_unknown():
     return True, "a budget row that raises KeyError, LimitsError or OSError refuses the mark unknown; the rows readable allow the pass"
 
 
-def rb_case_unread_budget_row_page_refused_unknown():
-    control = _rb_run("gh pr ready 12", page_only=True, page_spend=_rb_fast)
-    if control.page is not None:
-        return False, "control: a quick page read with the budget rows readable refused the call: %r" % (control.page,)
-    for label, error in _rb_b5_errors():
-        world = _rb_run("gh pr ready 12", page_only=True, limit_error=error)
-        if world.page is None:
-            return False, "%s from a budget row: the page was allowed, want a refusal as unknown" % (label,)
-        if world.page[1] != "ready, page read unknown":
-            return False, "%s from a budget row: refused as %r, want an unknown read" % (label, world.page[1])
-        if "records page" not in world.page[0]:
-            return False, "%s from a budget row: the refusal does not name the records page: %r" % (label, world.page[0][:120])
-    return True, "a budget row that raises KeyError, LimitsError or OSError refuses the page unknown; the rows readable allow it"
-
-
 LOG_FAMILY[RB_B1_LABEL] = FAMILY
-LOG_FAMILY[RB_B2_LABEL] = FAMILY
-LOG_FAMILY[RB_B2_CONTROL_LABEL] = FAMILY
 LOG_FAMILY[RB_B3_LABEL] = FAMILY
 LOG_FAMILY[RB_B5_LABEL] = FAMILY
-LOG_FAMILY[RB_B5P_LABEL] = RPR_RULE  # the page's refusal is records-page-ready's; its log check runs in that family
 LOG_CHECKS = LOG_CHECKS + ((RB_B1_LABEL, rb_case_budget_is_kill_less_cleanup),
-                           (RB_B2_LABEL, rb_case_slow_no_transcript_read_allowed),
-                           (RB_B2_CONTROL_LABEL, rb_case_read_past_derived_budget_refused_unknown),
                            (RB_B3_LABEL, rb_case_clock_from_load_start),
-                           (RB_B5_LABEL, rb_case_unread_budget_row_mark_refused_unknown),
-                           (RB_B5P_LABEL, rb_case_unread_budget_row_page_refused_unknown))
+                           (RB_B5_LABEL, rb_case_unread_budget_row_mark_refused_unknown))

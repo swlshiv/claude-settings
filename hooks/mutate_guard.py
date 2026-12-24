@@ -3453,14 +3453,21 @@ MUTATIONS = [
      "a push two shells down, after a cd in the outer script, is judged by the folder it moved to"),
     ("record-reason: the folder refusal reads the generic record reason",
      '    if matched.startswith(RECORD_FOLDER_MATCH):', '    if False:', "guard", "naming the folder"),
-    ("trust-card-in-build: a set_session_tags call on another session voids the own proof",
+    ("trust-card-in-build: the guard lets the trust card through",
+     '    return tool if tool in TRUST_TOOLS else ""', '    return ""', "guard",
+     "in a session whose record has no cs-build tag is refused"),
+    ("load-brake: a set_session_tags call on another session voids the lane record",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if True:', "guard",
-     "after an untagged read and then a set_session_tags call on another session allows"),
-    ("trust-card-in-build: a set_session_tags call with no id list is ignored, so the proof stands",
+     "a lane session whose record is tagged on another session after it"),
+    ("load-brake: a set_session_tags call with no id list is ignored, so the lane record stands",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if isinstance(ids, list) and own_id in ids:', "guard",
-     "after an untagged read and a set_session_tags call that names no sessions is refused"),
+     "a lane whose record is followed by a tag call that names no sessions"),
+    ("load-brake: a newer own record does not clear an earlier set_session_tags call",
+     '                            newest, tagged_after, newest_ccr = ccr["tags"], False, ccr',
+     '                            newest, newest_ccr = ccr["tags"], ccr', "guard",
+     "a lane whose record is read again after its own tag call"),
     ("roadmap-one-writer: HEAD as a destination is not resolved to the current branch",
      '    if target in ("HEAD", "@"):\n        return _push_current_branch(cwd)',
      '    if False:\n        return _push_current_branch(cwd)', "guard",
@@ -3798,75 +3805,6 @@ MUTATIONS = [
      '    for _ in (0, 1):',
      '    for _ in (0,):',
      "guard", "after the group word"),
-    # records-page: a commit of MERGE_HEAD's page is allowed on origin/<base>'s first-parent line, or for a stacked
-    # lane (some best merge base of HEAD and MERGE_HEAD is off origin/<base>).
-    ("records-page: MERGE_HEAD is not read against origin/<base>, so another branch's page is allowed",
-     '    return ids[1] if line is not None and line.returncode == 0 and ids[0] in line.stdout.split() else ""',
-     '    return ids[1]',
-     "guard", "a test-author commit of a non-base merge's page, the feature branch's, origin/main moved on"),
-    ("records-page: the line is not first-parent only, so a branch merged into the base is allowed",
-     '"rev-list", "--first-parent", origin)',
-     '"rev-list", origin)',
-     "guard", "off its first-parent line"),
-    ("records-page: the page is not compared with MERGE_HEAD's, so a rebuilt page is allowed",
-     '            if not page_id or page_id != _merge_head_page(top, base):',
-     '            if not page_id or not _merge_head_page(top, base):',
-     "guard", "a test-author commit of a page rebuilt after the merge, origin/main moved on"),
-    ("records-page: MERGE_HEAD's page is never read, so the merge's own page is refused",
-     '            if not page_id or page_id != _merge_head_page(top, base):',
-     '            if True:',
-     "guard", "a test-author commit of the merge's own page, after origin/main moved on"),
-    # An absent page (a deletion staged in the index) is refused unless no merge brings one. Without the check, a
-    # deleted page with no merge in progress compares '' with '' and is allowed.
-    ("records-page: the absent-page check is dropped, so a commit that deletes the page is allowed with no merge",
-     '            if not page_id or page_id != _merge_head_page(top, base):',
-     '            if page_id != _merge_head_page(top, base):',
-     "guard", "a commit that deletes the page, with no merge in progress"),
-    # The stacked clause of `_merge_head_page` (guard_merge.py): a lane stacked on an unmerged base passes for
-    # MERGE_HEAD's page. Each label starts "records-page: stacked clause", so that prefix selects these three.
-    ("records-page: stacked clause, an is-ancestor exit of 0 or an error passes, so a failed read is a pass",
-     "if seen is not None and seen.returncode == 1:",
-     "if seen is not None and seen.returncode != 0:",
-     "guard", "so the is-ancestor read fails"),
-    ("records-page: stacked clause, merge-base without --all reads one best base, so a criss-cross base is missed",
-     '    meet = _git(top, "merge-base", "--all", "HEAD", "MERGE_HEAD")',
-     '    meet = _git(top, "merge-base", "HEAD", "MERGE_HEAD")',
-     "guard", "a lane's merge of a criss-cross stacked base, with the base's page staged"),
-    ("records-page: stacked clause, the page passes with no is-ancestor read, so a branch cut from main passes",
-     '        seen = _git(top, "merge-base", "--is-ancestor", best, origin)\n'
-     '        if seen is not None and seen.returncode == 1:   # 1 is "not an ancestor"; 0 is one, other is a failure\n'
-     '            return ids[1]',
-     '        return ids[1]',
-     "guard", "an unrelated unmerged branch, whose merge bases are both on origin/main"),
-    # records-page, the .gitignore a commit holds (`_commit_lists_page`, guard_merge.py): HEAD's for a path commit, the
-    # working copy's for `-a` of a tracked .gitignore, the index's for any other commit. Each row flips one of those
-    # choices, or the failed-read refusal (F6), and names the case that goes red.
-    ("records-page: a path commit reads the index's .gitignore, not HEAD's, so a line only the index lists is allowed",
-     '.gitignore") else "HEAD"',
-     '.gitignore") else "index"',
-     "guard", "a path commit that deletes the page while HEAD's .gitignore does not list it"),
-    ("records-page: a commit -a reads the index's .gitignore, not the working copy's, so an unlisted working copy is allowed",
-     'source = "working" if tracked.stdout.strip() else "index"',
-     'source = "index" if tracked.stdout.strip() else "index"',
-     "guard", "a commit -a that deletes the page while the working .gitignore no longer lists it"),
-    ("records-page: a commit -a reads HEAD's .gitignore, not the working copy's, so a line only the working copy lists is refused",
-     'source = "working" if tracked.stdout.strip() else "index"',
-     'source = "HEAD" if tracked.stdout.strip() else "index"',
-     "guard", "a commit -a that deletes the page and lists it in its own .gitignore"),
-    ("records-page: a plain commit reads the working .gitignore, not the index's, so a line only the index lists is refused",
-     '        else:\n            source = "index"',
-     '        else:\n            source = "working"',
-     "guard", "a plain commit of a deleted page, the index's .gitignore lists it and the working copy does not"),
-    # F6: a failed read of the working .gitignore under `-a` refuses. Falling through to the index's copy allows the delete.
-    ("records-page: a failed -a .gitignore read falls back to the index's copy, so a delete is allowed",
-     'if tracked is None or tracked.returncode != 0:',
-     'if tracked is None:',
-     "guard", "a commit -a whose .gitignore read fails, of a page deleted from disk"),
-    # F6, the other read: a failed read of the index's .gitignore refuses. Allowing it lets a delete through.
-    ("records-page: a failed read of the index's .gitignore is allowed, not refused",
-     '        return done is not None and done.returncode == 0 and hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)',
-     '        return done is None or done.returncode != 0 or hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)',
-     "guard", "a commit that deletes the page, with no merge in progress"),
     # Rule brief-destructive-git: the check reads no brief, so an ordered discard passes.
     ("brief-destructive-git: the check finds no ordered discard, so a brief that orders a reset passes",
      "                if match and match[1] not in BRIEF_DESTRUCTIVE_SKIP",
@@ -5289,9 +5227,10 @@ def _loads_module(source: str, stem: str, extension: str = ".py") -> bool:
     return _profile_loads(_load_profile(source), stem, extension)
 
 
-def _tracked_files():
-    """(tracked paths, None), or (None, the reason) when `git ls-files` fails, in the working folder's repository."""
-    done = _nowindow.run(["git", "ls-files", "-z"], capture_output=True, text=True,
+def _tracked_files(root=None):
+    """(tracked paths, None), or (None, the reason) when `git ls-files` fails, in the repository of `root` (the working
+    folder when None)."""
+    done = _nowindow.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, text=True,
                          encoding="utf-8", stdin=subprocess.DEVNULL)
     if done.returncode != 0:
         return None, "git ls-files failed: %s" % done.stderr.strip()
@@ -5345,7 +5284,7 @@ WHOLE_TREE_SUITES = (
     "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_merge_lane_mutate.py",
     "merge/test_merge_lane_pass.py", "merge/test_merge_lane_ready_checks.py", "merge/test_merge_lane_resume.py",
     "merge/test_merge_lane_touched.py", "merge/test_merge_lane_tree.py", "merge/test_review_tally.py",
-    "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
+    "skills/ci-hygiene/tests/test_test_pick_check.py", "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
     "skills/project-ops/tests/test_scaffold.py",
 )
 # The WHOLE_TREE_SUITES that no record under docs/ can turn red. testing/record_free.py keeps the list true, run daily by
@@ -5604,10 +5543,10 @@ def reached_test_classes(src: str, changed_lines: set) -> set:
             if name in classes and derives_testcase(name) and has_test_method(name)}
 
 
-def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None) -> set:
+def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None, root: str = os.curdir) -> set:
     """The suites that test any of `paths`. A listed file (REPORT_TARGETS) adds its listed suites; with `union` False it gets
     those only and no scan. Each other path gets the scan of `reading_suites`, with `chain` as that function takes it. `cache`
-    (optional) is the profile cache a caller shares with `scope_readers`."""
+    (optional) is the profile cache a caller shares with `scope_readers`. `root` is the folder the tracked paths open from."""
     listed = dict(REPORT_TARGETS)
     names = set()
     scan = [path for path in paths if union or path not in listed]
@@ -5615,7 +5554,7 @@ def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=Non
         if path in listed:
             names.update(listed[path])
     if scan:
-        names |= reading_suites(scan, tracked, chain, os.curdir, {} if cache is None else cache)
+        names |= reading_suites(scan, tracked, chain, root, {} if cache is None else cache)
     return names
 
 
@@ -5690,14 +5629,40 @@ def tests_for_main(argv) -> int:
     return 0
 
 
+def queue_pick(changes, root):
+    """The set of suites a queue run picks for `changes`, (status letter, repository path) pairs as `git diff --name-status
+    --no-renames` gives them, in the checkout at `root`. It is the one home of that pick: `--lint-suites` prints it, and
+    skills/ci-hygiene/pick_check.py replays stored red runs through it. A listed file also gets the suites its scan finds,
+    and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff adds (status A) also picks
+    each suite that reads the scope script (`scope_readers`), except an added `.md` under `docs/`, which is new and so is none
+    of the five records the script names. Raises ValueError when the file list cannot be read. Cost: when `changes` holds a
+    file, one `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for all of it."""
+    status = {path: letter for letter, path in changes}
+    changed = sorted(status)
+    added = [path for path in changed if status[path] == "A"]
+    tracked = []
+    if changed:
+        tracked, reason = _tracked_files(root)
+        if tracked is None:
+            raise ValueError(reason)
+    cache = {}  # one profile of each tracked file for both selectors
+    names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache, root=root)
+    if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
+        # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
+        # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
+        # script's own `*.py|docs/*.md` arm reads it as mapped: it picks no scope reader.
+        names |= scope_readers(tracked, root, cache)
+    # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
+    on_disk = set(tracked)
+    names.update(item for item in changed if item in on_disk
+                 and os.path.basename(item).startswith("test_") and item.endswith(".py"))
+    return names
+
+
 def lint_suites_main(argv) -> int:
-    """`--lint-suites BASE`: print the suites that test any file of `git diff BASE...HEAD`, a line each, sorted. It is the
-    one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Unlike `--tests-for`, a listed file also gets
-    the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff
-    adds (status A) also picks each suite that reads the scope script (`scope_readers`), except an added `.md` under `docs/`,
-    which is new and so is none of the five records the script names. Exit 2 with one
-    `ERROR` line when the diff or the file list cannot be read. Cost: one `git diff`, then, when the diff holds a file, one
-    `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for the whole diff."""
+    """`--lint-suites BASE`: print the suites that test any file of `git diff BASE...HEAD` (`queue_pick`), a line each,
+    sorted. It is the one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Exit 2 with one `ERROR`
+    line when the diff or the file list cannot be read. Cost: one `git diff`, then the cost of `queue_pick`."""
     import argparse
     parser = argparse.ArgumentParser(prog="mutate_guard.py --lint-suites")
     parser.add_argument("--lint-suites", required=True, metavar="BASE", help="a ref the diff BASE...HEAD starts from")
@@ -5709,25 +5674,11 @@ def lint_suites_main(argv) -> int:
         return 2
     fields = done.stdout.split("\0")  # status, path, status, path, ... (-z, no renames)
     status = {fields[index + 1].replace(os.sep, "/"): fields[index] for index in range(0, len(fields) - 1, 2) if fields[index + 1]}
-    changed = sorted(status)
-    added = [path for path in changed if status[path] == "A"]
-    tracked = []
-    if changed:
-        tracked, reason = _tracked_files()
-        if tracked is None:
-            print("ERROR %s" % reason)
-            return 2
-    cache = {}  # one profile of each tracked file for both selectors
-    names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
-    if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
-        # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
-        # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
-        # script's own `*.py|docs/*.md` arm reads it as mapped: it picks no scope reader.
-        names |= scope_readers(tracked, os.curdir, cache)
-    # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
-    on_disk = set(tracked)
-    names.update(item for item in changed if item in on_disk
-                 and os.path.basename(item).startswith("test_") and item.endswith(".py"))
+    try:
+        names = queue_pick([(letter, path) for path, letter in status.items()], os.curdir)
+    except ValueError as error:
+        print("ERROR %s" % error)
+        return 2
     for name in sorted(names):
         print(name)
     return 0

@@ -212,9 +212,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        dry run, unless the session's own get_session record (read
                        from the transcript) shows the tag cs-build:triage with no set_session_tags after
                        it. No record, no transcript or no env id is a refusal. An override lifts it.
-  trust-card-in-build  deny. A call to either tool that opens the owner's trust card, unless the session's own
-                       get_session record (read from the transcript) proves no cs-build tag. No record,
-                       no transcript or no env id is a refusal.
+  trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from every session. It reads
+                       no tag, transcript or env id. An override lifts it.
   lane-closes-after-records
                        deny. An archive_session, on the remote tool or the desktop tool, of a lane (newest
                        get_session record of the target, read from the transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
@@ -306,12 +305,6 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        or input flag and no method. Judged per segment from the command word. A read, `gh api` with an
                        explicit GET, the merge tool and a `gh api` POST that opens a draft pull request, read whole, with a
                        body that names the session, pass. A local session skips it. An override lifts it. (gh-write-cloud)
-  records-page-ready   deny. Marking a pull request ready (MCP update_pull_request with draft false, or the shell
-                       `gh pr ready` without --undo) while its head's records page is stale, or when that read cannot run, in
-                       a repo that uses the merge tool. A base that is not the default branch, a head holding a
-                       Record-claim, a head behind the base, and a current page pass. It reads only a call that rule
-                       ready-mcp-mark-guard could not judge (no transcript, an unreadable one); a call with a pass for the head reads no page.
-                       (records-index-at-merge)
   ready-pr-push        deny. A `git push` to the branch of an open ready pull request while its CI run is running, queued or
                        green, in a repo that uses the merge tool: a push cancels that run. A draft, a branch with no pull
                        request, a run with a red job, another branch, an archive push, a repo with no CI and the merge tool
@@ -327,18 +320,13 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        shell `gh pr ready` without --undo, when this session's transcript shows no `merge <pr> --ready` run that passed its ready checks on the
                        pull request's current head (the merge tool's own pass line in the output of any Bash or PowerShell call, a wrapper script included, counts; a line the call's own text carries does not), in a repo that uses the merge tool. The head is read after the agent scan; a head
                        that cannot be read refuses as unknown. A draft true or body-only update and a pass on the current head pass.
-                       A missing or unreadable transcript is not judged here: rule records-page-ready reads that page. (ready-mcp-mark-guard)
+                       A missing or unreadable transcript is not judged. (ready-mcp-mark-guard)
   pr-create-session-link
                        deny. A pull request whose body does not name this session, in any repo and folder: by the MCP create tool, or
                        by a desktop session's shell `gh pr create`. A cloud session's line is `Session: https://claude.ai/code/<id>`,
                        a desktop session's `Session: local_<uuid>` on a line of its own. The reason gives the line to add. A body
                        the guard cannot read holds no line. A body with the line, a session with no id and another tool pass.
                        An override lifts it. (pr-create-session-link)
-  records-page         deny. A `git commit` whose docs/records.md differs from the base's page.
-                       A merge's own page at MERGE_HEAD passes: MERGE_HEAD is on the base's first-parent
-                       line, or the lane is stacked on a base that main has not merged. A commit that
-                       deletes the page passes only when the .gitignore that commit holds lists it.
-                       (records-index-at-merge)
   conflict-markers     deny. A `git commit` that would hold a start, a lone mid and an end conflict marker
                        line in one file's added lines, read with `git diff --check`: the index, or the working
                        tree (untracked files too) when `-a`, a pathspec or an earlier add reaches the file; a
@@ -776,12 +764,12 @@ while True:
         from guard_merge import (
             gh_call_of, git_call_of,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BARE_MERGE_REASON, CONFLICT_MARKERS_CD_REASON, CONFLICT_MARKERS_CHAIN_REASON, CONFLICT_MARKERS_PUSH_REASON, CONFLICT_MARKERS_REASON,
-            DRAFT_PR_REASON, drops_lines_reason, gh_cloud_reason, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
+            DRAFT_PR_REASON, drops_lines_reason, gh_cloud_reason, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, case_reason, _push_calls, gh_write_of, gh_folders, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
-            records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
+            repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
             record_reason, TRUST_REASON, agent_send_hit, archive_hit, brief_hit, brief_roster_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
-            undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
+            undrafted_pr_create, uses_merge_tool, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
         _loading = "guard_run_cancel"
         import guard_run_cancel  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
@@ -1490,16 +1478,6 @@ LIFT_PASSED_REASON = (
 )
 
 
-def refuse_ready_page(tool: str, tool_input: dict, command: str, where: str, unjudged) -> None:
-    """Rule records-page-ready, the one refuse() for both forms of the ready mark: a shell call (judge_shell) and the MCP
-    update_pull_request (judge). Marking a pull request ready while its head holds a stale records page, or while that page
-    cannot be read, is refused. Only the calls rule ready-mcp-mark-guard could not judge are read (`unjudged`, the out-list it
-    fills, run first); a call it judged reads no page. A call that marks nothing ready starts no process."""
-    hit = ready_page_hit(tool, tool_input, command, where, unjudged)
-    if hit:
-        refuse(tool, "deny", "records-page-ready", hit[0], hit[1])
-
-
 INLINE_CRASH_REASON = (
     "Rule (guard-hooks-fail-closed): the guard failed while it read the code inside `python -c` or `node -e` in this "
     "command, so it cannot tell whether that code runs a refused command, and it refuses the call. Remedy: write "
@@ -2047,21 +2025,11 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if unlinked:
         refuse(tool, "deny", "pr-create-session-link", unlinked[0], unlinked[1])
 
-    # 6c. A lane commit of the generated records page (decision records-index-at-merge).
-    matched = records_page_hit(stripped, cwd)
-    if matched:
-        refuse(tool, "deny", "records-page", RECORDS_PAGE_REASON, matched)
-
     # 6c1. A ready mark by the shell form with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule
     # ready-mcp-mark-guard). Cost: a substring test per call; the parse of the call's ready text; a transcript read, the agent scan and a head read only on a `gh pr ready`.
-    unjudged = []
-    unproved = ready_mark_hit(tool, {}, transcript, cite_where, raw, unjudged=unjudged)
+    unproved = ready_mark_hit(tool, {}, transcript, cite_where, raw)
     if unproved:
         refuse(tool, "deny", "ready-mcp-mark-guard", unproved[0], unproved[1])
-
-    # 6c1a. A pull request marked ready while its head holds a stale records page (rule records-page-ready), for the calls rule 6c1 could not judge
-    # (no transcript, an unreadable one, no merge tool, an MCP selector that is no number): one page read each. A call 6c1 judged reads no page.
-    refuse_ready_page(tool, {}, raw, cite_where, unjudged)
 
     # 6c1b. A push to the branch of a ready pull request whose CI run is running, queued or green (rule ready-pr-push). Cost: GitHub
     # reads only for a call that holds a `git push` in a merge-tool repo (one list read, plus one check-runs read when a ready pull
@@ -2395,12 +2363,12 @@ def judge(payload) -> None:
 
     # 8a. The rules that own an outward claude-code-remote call judge it before agent-no-remote-tools (8b), so an agent's call to
     # one of these tools gets the specific remedy. Each reads only its own tools, so none reorders with the spawn rules below.
-    # A trust-card call from a session whose own record is not proved untagged (rule trust-card-in-build).
-    trust_transcript = payload.get("transcript_path")
-    matched = trust_card_hit(tool, trust_transcript if isinstance(trust_transcript, str) else "")
+    # A trust-card call, from any session (rule trust-card-in-build).
+    matched = trust_card_hit(tool)
     if matched:
         refuse(tool, "deny", "trust-card-in-build", TRUST_REASON, matched)
 
+    trust_transcript = payload.get("transcript_path")  # the transcript path that the rules below read
     # An archive of a lane whose records pull request is still open, or whose record is unread (rule lane-closes-after-records).
     archive_agent = payload.get("agent_id")
     archived = archive_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "",
@@ -2545,19 +2513,16 @@ def judge(payload) -> None:
             refuse(tool, "deny", "merge-checks", merge_check_reason(verdict, detail),
                    "merge tool " + verdict)
 
-    # The MCP update tool marks a pull request ready with draft false (rule records-page-ready).
+    # The MCP update tool marks a pull request ready with draft false (rule ready-mcp-mark-guard).
     if tool == "mcp__github__update_pull_request":
-        # A lane's own record never marks a pull request ready (rule merge-role-proof, as for `merge --ready`): judged before the page read.
+        # A lane's own record never marks a pull request ready (rule merge-role-proof, as for `merge --ready`): judged first.
         matched = lane_mcp_ready_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd)
         if matched:
             refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)
-        # A ready mark with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule ready-mcp-mark-guard), judged first.
-        unjudged = []
-        unproved = ready_mark_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd, unjudged=unjudged)
+        # A ready mark with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule ready-mcp-mark-guard).
+        unproved = ready_mark_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd)
         if unproved:
             refuse(tool, "deny", "ready-mcp-mark-guard", unproved[0], unproved[1])
-        # The page read, only for the calls that rule could not judge.
-        refuse_ready_page(tool, tool_input, "", cwd, unjudged)
 
     # The MCP create tool carries its own `draft` field.
     if tool == "mcp__github__create_pull_request" and tool_input.get("draft") is not True:

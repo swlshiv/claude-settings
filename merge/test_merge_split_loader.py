@@ -26,8 +26,8 @@ purpose, since reading them from their family file would check that file against
   (k) every name a family file binds, other than its view `_m`, is rebound on merge as `name = <handle>.name`, so merge.<name> exists;
   (l) merge.py binds each name it rebinds from the main-run handle `_mr` only that way, so no main-run name has a second bind.
   (m) merge.py loads the queue family through its handle `_q`, and binds each queue name only from `_q`.
-  (n) merge.py loads the ready pass family, merge/merge_ready_pass.py, as `_rp`; that file defines each of its 59 names; merge.py rebinds
-      exactly those 59 from `_rp` and binds none of them any other way.
+  (n) merge.py loads the ready pass family, merge/merge_ready_pass.py, as `_rp`; that file defines each of its 57 names; merge.py rebinds
+      exactly those 57 from `_rp` and binds none of them any other way.
   (o) merge.py loads the review log parser family as `_rl`, rebinds exactly its 18 names from it, and binds none of them any other way.
   (p) merge.py loads the review log reader family, merge/merge_review_read.py, as `_rr`, rebinds exactly its 34 names from it, and binds none
       of them any other way.
@@ -88,10 +88,10 @@ QUEUE_MOVED = ("queue_hint", "take_out_refusal", "take_out", "queue_section_clas
                "QUEUED_LINE")  # the names that family takes from merge.py: the move set is the claim kept here
 READY_PASS_FAMILY = "merge/merge_ready_pass.py"  # the seventh family: the ready pass, `merge N --ready` and the code only it calls (decision merge-split-by-family)
 READY_PASS_HANDLE = "_rp"  # the handle merge.py binds that family to: `_rp = load_family("merge_ready_pass.py")`
-READY_PASS_MOVE_SET = (  # the 59 names of the ready pass family: 57 of the 58 its cut moved out of merge.py (decision merge-split-by-family) and 2 added in the family file, in merge.py's rebind order
-    "DRAFT_CITE", "PRE_READY_CLASH_SCOPE", "PRE_READY_REPORT_LINES", "READY_CHECKS_CITE", "READY_PASS_FMT",
+READY_PASS_MOVE_SET = (  # the 57 names of the ready pass family: the 55 its cut moved out of merge.py that are left (decision merge-split-by-family) and 2 added in the family file, in merge.py's rebind order
+    "DRAFT_CITE", "PRE_READY_CLASH_SCOPE", "PRE_READY_REPORT_LINES", "READY_CHECKS_CITE", "READY_PASS_FMT", "READY_HEAD_FMT",
     "READY_PASS_SKIPPED_FMT", "READY_NO_CHECKS_LINE", "READY_DRY_FMT", "READY_UNCHECKED_FMT", "READY_RECORDS_CURRENT_FMT",
-    "READY_RECORDS_PUSHED_FMT", "READY_PAGE_FIRST_FMT", "READY_MERGED_FMT", "READY_CLAIM_STOP_FMT", "READY_LINE_FIELDS",
+    "READY_RECORDS_PUSHED_FMT", "READY_MERGED_FMT", "READY_CLAIM_STOP_FMT", "READY_LINE_FIELDS",
     "ready_line_pattern", "RECORDS_STEP", "READY_JOB_PREFIX", "ACTION_NOT_RUN_DETAIL", "SCOPE_SKIP_DETAIL", "READY_CHEAP_FLAGS",
     "READY_CHEAPER_FAILED_DETAIL", "READY_HELD_DETAIL", "CHEAP_UNSTARTED_LINE", "step_skip", "STEP_LINE", "step_verdicts",
     "debt_verdict", "CLASH_ROW_NAME", "clash_verdict", "ready_job_groups", "ready_diff_rows", "ready_list_at_head",
@@ -100,7 +100,7 @@ READY_PASS_MOVE_SET = (  # the 59 names of the ready pass family: 57 of the 58 i
     "records_body_covered", "draft_ready_read", "head_has_draft_workflow", "closes_a_debt",
     "queue_judges_close", "READY_CLOSE_QUEUED_LINE",
     "READY_WAITING_REMEDY", "READY_WAITING_PASS_FMT", "READY_BUSY_WAITING_FMT", "READY_BUSY_UNFINISHED_FMT",
-    "ready_checks_while_waiting", "draft_step", "READY_PAGE_CLEANUP_SECONDS", "ready_page_state",
+    "ready_checks_while_waiting", "draft_step",
 )
 
 
@@ -542,7 +542,7 @@ class MainRunFamilyBinds(unittest.TestCase):
 
 
 class ReadyPassFamilyMoveSet(unittest.TestCase):
-    # The 59 names are pinned here, not derived: the family file and merge.py cannot say which names belong to it.
+    # The 57 names are pinned here, not derived: the family file and merge.py cannot say which names belong to it.
     def test_merge_py_loads_the_ready_pass_family_as_rp(self):
         bound = family_handles(parse(MERGE_PY)).get(READY_PASS_HANDLE)
         self.assertEqual(bound, READY_PASS_FAMILY,
@@ -557,9 +557,9 @@ class ReadyPassFamilyMoveSet(unittest.TestCase):
 
     def test_merge_py_rebinds_exactly_the_moved_names_from_rp(self):
         # Exact equality, not a subset: a name merge.py rebinds that the cut did not move, or a moved name it drops, both fail here.
-        self.assertEqual(len(READY_PASS_MOVE_SET), 59, "the pinned set holds %d names, not the 59 of the ready pass family" % len(READY_PASS_MOVE_SET))
+        self.assertEqual(len(READY_PASS_MOVE_SET), 57, "the pinned set holds %d names, not the 57 of the ready pass family" % len(READY_PASS_MOVE_SET))
         self.assertEqual(sorted(rebound(parse(MERGE_PY), READY_PASS_HANDLE)), sorted(READY_PASS_MOVE_SET),
-                         "merge.py does not rebind exactly the 59 ready pass names from %s" % READY_PASS_HANDLE)
+                         "merge.py does not rebind exactly the 57 ready pass names from %s" % READY_PASS_HANDLE)
 
     def test_merge_py_binds_each_moved_name_only_from_rp(self):
         # Named failure: merge.py binds a ready pass name itself as well as from _rp, so the name has two binds and a patch reaches only one.
@@ -717,10 +717,9 @@ LATER_MOVE_SETS = {
         "drop_app_token",
     )),
     "_hl": ("merge/merge_heal.py", (
-        "merge_read", "holds_base", "off_main_pages", "page_conflict_only", "page_repair", "push_branch", "origin_head",
-        "revert_claim", "stale_page_remedy", "base_merge_message", "merge_base_in", "base_merge_commit", "heals_stale_page",
-        "proven_head", "relayed_head_holds", "merged_page_stale", "take_base_page", "drop_pages", "REPAIR_UNCHANGED", "heal_page",
-        "HEAL_BLOCKED", "HEAL_BLOCKED_LIST", "wait_healed_head",
+        "merge_read", "holds_base", "off_main_pages", "push_branch", "origin_head",
+        "revert_claim", "base_merge_message", "base_merge_commit", "heals_stale_page",
+        "proven_head", "relayed_head_holds",
     )),
     "_tr": ("merge/merge_trees.py", (
         "LANE_LINT_LOCK_MARK", "MERGE_LOCK", "RUN_FOLDER", "_descends_from", "RUN_COPY", "folder_owner", "PF_KTHREAD",
@@ -728,12 +727,8 @@ LATER_MOVE_SETS = {
         "add_worktree", "add_lane_lint_worktree", "other_lane_lint_pids", "drop_worktree",
     )),
     "_rc": ("merge/merge_records.py", (
-        "node_stamp", "stamp_stop", "base_stamp", "base_stamp_config", "head_claim", "claim_only", "PAGE_SUBJECT",
-        "GENERATOR_REL", "_GENERATOR", "_CLAIM_COMMAND", "VERIFIED_CLAIM", "VERIFIED_PAGE", "_CATALOG_GENERATOR",
-        "VERIFIED_PAGES", "VERIFIED_BASE_PAGE", "beyond_records", "page_only", "PAGE_CLEANUP_SECONDS", "committed_page",
-        "pages_generated", "concepts_generated", "page_is_generated", "head_under_claims", "claim_under_head", "own_claim",
-        "do_claim", "identity", "commit_claim", "rebuild_records", "tracked_pages", "pages_dropped_by_base", "head_generator",
-        "rebuild_pages", "run_records", "conflicted", "records_proof",
+        "node_stamp", "stamp_stop", "base_stamp", "base_stamp_config", "head_claim", "claim_only", "_CLAIM_COMMAND", "VERIFIED_CLAIM", "head_under_claims", "claim_under_head", "own_claim",
+        "do_claim", "identity", "commit_claim",
     )),
     "_cf": ("merge/merge_config.py", (
         "MERGE_DEFAULTS", "MERGE_FIELDS", "GIT_FOLDERS", "stamp_git", "head_none_stamp", "load_config", "base_config",

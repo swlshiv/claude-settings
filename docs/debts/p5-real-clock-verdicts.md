@@ -1,10 +1,9 @@
 # Guard cases read the real clock in verdicts
 
-- **What.** The guard verdicts at the four sites below read the real clock, date or time-zone offset, so a run can pass or fail on timing or on the day it runs. Two fixtures take their dates from the real clock.
+- **What.** The guard verdicts at the three sites below read the real clock, date or time-zone offset, so a run can pass or fail on timing or on the day it runs. Two fixtures take their dates from the real clock.
 - **Where.** Verdict sites, all under `tests/guard/`:
   - `s36081-fail-closed.py:238-241`: the real date and time-zone offset in the verdict.
   - `s35192-mask-script.py:160`: a 2.0 s wall-clock bound.
-  - `s16449-records-page-ready.py:126`: a 75 s delay in a fake.
   - `s00442-misc.py`: a fake `gh` that sleeps 3.5 s, two compare delays of 13 s, and 4 `time.time` reads.
   - Fixtures from the real clock: `s41900-simulator.py` (2) and `s25010-impeccable.py:313`.
   

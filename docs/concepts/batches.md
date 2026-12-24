@@ -5,7 +5,6 @@ Batches covers how lanes are batched and combined when the situation calls for a
 ## Members
 
 - record: batch-freeze-lane-set
-- record: express-batch
 - ruling: own-self-merge-and-combine
 - ruling: own-merge-or-combine-by-speed
 - ruling: own-merge-or-hand-off-by-speed
