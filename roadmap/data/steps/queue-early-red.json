@@ -1,0 +1,12 @@
+{
+  "id": "queue-early-red",
+  "title": "A red pull request leaves the merge queue at its first failed job",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T04:58:50-06:00",
+  "why": "A red entry holds its place until its whole run ends, so every entry behind it waits and is tested against a change that will not land.",
+  "note": "Ruled own-red-pr-leaves-queue-at-first-failed-job: the red pull request leaves at its first failed job and its own run finishes in the background. The queue speed lane builds a trial. Not built.",
+  "source": "Mail 95ec09419b11 from cloud/session_01CTP6d4c6ZjfvXYJM8CnuNm, 01:52 CST Dec 24."
+}
