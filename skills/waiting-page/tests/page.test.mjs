@@ -16815,6 +16815,176 @@ for (const c of OVERLAY.cases) {
   });
 }
 
+// ---------------------------------------------------------------- a read of the store fails (notes item 20 of replies-and-settled)
+const UNREAD_HEAD = "Part of this page could not be read";
+const UNREAD_SAYS = {
+  items: "Your questions are missing here.",
+  answers: "A question you already sent may show as open.",
+  receipts: "A sent answer may not show that it was read or filed.",
+  groups: "Questions that belong together may show apart.",
+  meta: "The list may be out of order.",
+};
+const unreadStrip = (page) => page.locator("section:visible").filter({ hasText: UNREAD_HEAD });
+// The one strip, with its heading, the sentence of each read in `down` and no other, and its Try again.
+async function assertUnread(page, down) {
+  const strip = unreadStrip(page);
+  assert.equal(await strip.count(), 1, "the page draws no one strip headed " + UNREAD_HEAD + " with " + down.join(" and ") + " unread");
+  assert.equal(await strip.getByRole("heading", { name: UNREAD_HEAD }).count(), 1, "the strip's title is not a heading");
+  const text = await strip.textContent();
+  for (const [name, says] of Object.entries(UNREAD_SAYS)) assert.equal(text.includes(says), down.includes(name), "with " + down.join(" and ") + " unread, the strip " + (down.includes(name) ? "lacks" : "holds") + " the sentence for " + name);
+  assert.equal(await strip.getByRole("button", { name: "Try again" }).count(), 1, "the strip has no Try again button");
+  return strip;
+}
+const recover = async (page, name) => { await page.evaluate((n) => window.__recoverRead(n), name); await frameWait(page, 3); };
+
+for (const name of Object.keys(UNREAD_SAYS)) test(`read failed: ${name} unread draws the strip with its sentence, Try again reloads, and it leaves when the read arrives`, async (t) => {
+  const page = await open(t, { failRead: [name] }); if (!page) return;
+  const strip = await assertUnread(page, [name]);
+  assert.equal(await strip.evaluate((e) => !!(e.closest("[role=status]") || e.querySelector("[role=status]"))), true, "the strip is not announced: no role=status");
+  assert.ok((await strip.boundingBox()).y < (await page.locator("#list").boundingBox()).y, "the strip does not sit above the list");
+  await page.evaluate(() => { window.__before = true; });
+  await Promise.all([page.waitForEvent("load"), strip.getByRole("button", { name: "Try again" }).click()]);
+  assert.equal(await page.evaluate(() => window.__before === true), false, "Try again did not reload the page");
+  await page.waitForFunction(() => window.__failed.length >= 1);
+  await frameWait(page, 3);
+  await assertUnread(page, [name]);
+  await recover(page, name);
+  assert.equal(await unreadStrip(page).count(), 0, "the strip stayed after the " + name + " snapshot arrived");
+});
+
+test("read failed: two reads unread draw one strip that stays the same node, and each sentence leaves as its read arrives", async (t) => {
+  const page = await open(t, { failRead: ["answers", "receipts"] }); if (!page) return;
+  const strip = await assertUnread(page, ["answers", "receipts"]), node = await strip.elementHandle();
+  // Another read's write redraws the page. A strip built anew would be announced again.
+  await page.evaluate(() => window.__putDoc("groups", "zz-group", { title: "A group" }));
+  await frameWait(page, 3);
+  assert.equal(await node.evaluate((e) => e.isConnected), true, "a redraw replaced the strip, so a screen reader hears it again");
+  await recover(page, "answers");
+  await assertUnread(page, ["receipts"]);
+  await recover(page, "receipts");
+  assert.equal(await unreadStrip(page).count(), 0, "the strip stayed after both reads arrived");
+});
+
+test("read failed: with the items unread the list says neither that it is loading nor that nothing waits", async (t) => {
+  const page = await open(t, { failRead: ["items"] }); if (!page) return;
+  const list = await page.locator("#list").textContent();
+  assert.doesNotMatch(list, /Loading the items/, "the list still says it is loading, with no end");
+  assert.doesNotMatch(list, /Nothing on this page waits on you/, "the list says nothing waits, which the page cannot know");
+});
+
+test("read failed: with no read failed, or only the asks, no strip is drawn", async (t) => {
+  for (const failRead of [[], ["asks"]]) {
+    const page = await open(t, { failRead }); if (!page) return;
+    await frameWait(page, 3);
+    assert.equal(await page.getByText(UNREAD_HEAD).count(), 0, "a strip is drawn " + (failRead.length ? "for the asks, which have their own words" : "with no read failed"));
+    if (failRead.length) await shownBox(page, "Your asks cannot be read in this view.");
+  }
+  // A meta read that is only slow ends the page's wait for it, and no read has failed.
+  const slow = await open(t, { holdRead: ["meta"], timers: true }); if (!slow) return;
+  await slow.clock.runFor(11000);
+  await slow.waitForSelector(`#item-${DECISION.id}`);
+  assert.equal(await slow.getByText(UNREAD_HEAD).count(), 0, "a strip is drawn for a meta read that did not fail");
+});
+
+// ---------------------------------------------------------------- Send while the answers are unread: each item's saved answer is read again first
+const NEW_QUESTION = mk("zz-open-question", 910, { added: at(28) });
+const sentDone = (page) => page.waitForFunction("!state.sending");
+// He picks Blue on a question whose saved answer, Red, the page has not read.
+async function pickOverSaved(t, how) {
+  const page = await open(t, { items: [DECISION, NEW_QUESTION], answers: SAVED_A, ...how }); if (!page) return null;
+  await choose(page, DECISION, "b");
+  return page;
+}
+async function assertKept(page) {
+  assert.deepEqual((await answers(page))[DECISION.id], SAVED_A[DECISION.id], "Send wrote over a saved answer the page had never shown");
+  assert.match(await page.locator("#barStatus").textContent(), /\b27\b/, "the bar does not say that No. 27 was not sent");
+}
+
+test("read failed: with the answers unread, the bar's Send leaves a saved answer alone, says so, and still sends the open question", async (t) => {
+  const page = await pickOverSaved(t, { failRead: ["answers"] }); if (!page) return;
+  await choose(page, NEW_QUESTION, "a");
+  await send(page); await sentDone(page);
+  await assertKept(page);
+  assert.equal((await answers(page))[NEW_QUESTION.id]?.choice, "a", "the open question was not sent");
+});
+
+test("read failed: with the answers unread, a card's own Send leaves a saved answer alone and says so", async (t) => {
+  const page = await pickOverSaved(t, { failRead: ["answers"] }); if (!page) return;
+  await card(page, DECISION).locator(".csend").click(); await sentDone(page);
+  await assertKept(page);
+});
+
+test("read failed: while the answers have not arrived, Send leaves a saved answer alone and says so", async (t) => {
+  const page = await pickOverSaved(t, { holdRead: ["answers"] }); if (!page) return;
+  await send(page); await sentDone(page);
+  await assertKept(page);
+});
+
+test("read failed: with the answers unread and the re-read refused, Send writes nothing, says Not saved and offers Copy answers", async (t) => {
+  const page = await pickOverSaved(t, { failRead: ["answers"], failGet: ["answers"] }); if (!page) return;
+  await send(page); await sentDone(page);
+  assert.deepEqual((await answers(page))[DECISION.id], SAVED_A[DECISION.id], "Send wrote over a saved answer it could not read");
+  assert.match(await page.locator("#barStatus").textContent(), /Not saved/, "the bar does not say Not saved");
+  assert.equal(await page.locator("#copy").isVisible(), true, "Copy answers does not show");
+});
+
+test("read failed: with the answers unread, an answer older than its question is sent over, and Undo puts the old record back", async (t) => {
+  const old = { [DECISION.id]: { ...SAVED_A[DECISION.id], at: "2026-10-25T01:00:00Z" } };
+  const page = await pickOverSaved(t, { failRead: ["answers"], answers: old }); if (!page) return;
+  await send(page); await sentDone(page);
+  assert.equal((await answers(page))[DECISION.id].choice, "b", "setup: a stale record blocked the Send");
+  await page.locator("#undoBtn").click();
+  await page.waitForFunction(() => window.__log.filter((l) => l[1] === "answers").length >= 2);
+  assert.deepEqual((await answers(page))[DECISION.id], old[DECISION.id], "Undo did not put back the record the Send wrote over");
+});
+
+test("read failed: with the answers unread, a Change of the answer he has just sent goes through", async (t) => {
+  const page = await open(t, { failRead: ["answers"] }); if (!page) return;
+  await choose(page, DECISION, "a"); await send(page); await sentDone(page);
+  await card(page, DECISION).getByRole("button", { name: "Change" }).click();
+  await choose(page, DECISION, "b"); await send(page); await sentDone(page);
+  assert.equal((await answers(page))[DECISION.id].choice, "b", "the Send took his own answer for one he had not seen");
+});
+
+// ---------------------------------------------------------------- presses that write or page: Mark read on a line in Sent, and Open items
+test("Mark read and Mark unread on a line in Sent write dismissed on the item with update", async (t) => {
+  const it = mk("zz-sent-line", 911, { added: at(5) });
+  const page = await open(t, { items: [NEW_QUESTION, it], answers: answerOf(it), receipts: { [it.id]: { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } }, keepItems: true }); if (!page) return;
+  const marks = () => page.evaluate((id) => window.__log.filter((l) => l[1] === "items" && l[2] === id).map((l) => [l[0], l[3]]), it.id);
+  await page.getByRole("button", { name: /^Mark read: No\. 911,/ }).click();
+  await page.waitForFunction(() => window.__log.length >= 1);
+  const [[verb, body], ...rest] = await marks();
+  assert.equal(rest.length, 0, "Mark read wrote more than once");
+  assert.equal(verb, "update", "Mark read did not write with update");
+  assert.deepEqual(Object.keys(body), ["dismissed"], "Mark read wrote more than dismissed");
+  assert.match(String(body.dismissed), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/, "Mark read did not write an ISO time");
+  // A reload puts the read line behind its fold, where its press is Mark unread.
+  await page.reload(); await page.waitForFunction("state.items.length > 0");
+  await page.locator("#readItems").click();
+  await page.getByRole("button", { name: /^Mark unread: No\. 911,/ }).click();
+  await page.waitForFunction(() => window.__log.length >= 1);
+  assert.deepEqual(await marks(), [["update", { dismissed: null }]], "Mark unread did not write dismissed null with update");
+});
+
+// 60 steps to do make two pages of Open items, 50 to a page.
+async function openItems(t) {
+  const steps = stepsOf(Array.from({ length: 60 }, (_, i) => [i ? "s" + i : "c1", "v2", i + 1]));
+  const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return null;
+  await openStatus(page);
+  return page;
+}
+const openRows = (page) => page.locator("#svOL li");
+
+test("Open items: Next and Previous turn the page", async (t) => {
+  const page = await openItems(t); if (!page) return;
+  const where = async () => [(await page.locator("#svOL .pager .pc").first().textContent()).match(/Page \d+ of \d+/)?.[0], await openRows(page).count()];
+  assert.deepEqual(await where(), ["Page 1 of 2", 50]);
+  await page.locator('#svOL [data-pg="next"]').first().click();
+  assert.deepEqual(await where(), ["Page 2 of 2", 10], "Next did not turn the page");
+  await page.locator('#svOL [data-pg="prev"]').first().click();
+  assert.deepEqual(await where(), ["Page 1 of 2", 50], "Previous did not turn the page back");
+});
+
 // ---------------------------------------------------------------- the hosted page: the page's writes go out as page mail
 
 // The sends of one kind, each with its parsed record. The store answers through the Worker's own route.
@@ -17636,174 +17806,4 @@ test("served page: one Send reaches the mailbox", async (t) => {
   await send(page);
   const [sent] = await mailed(store, "answer", 1, "Send on the served page wrote no answer mail");
   assert.deepEqual([sent.addr, sent.re, store.mail.length], [HOST_ADDR, DECISION.id, 1], "the mailbox does not hold the one answer for this address");
-});
-
-// ---------------------------------------------------------------- a read of the store fails (notes item 20 of replies-and-settled)
-const UNREAD_HEAD = "Part of this page could not be read";
-const UNREAD_SAYS = {
-  items: "Your questions are missing here.",
-  answers: "A question you already sent may show as open.",
-  receipts: "A sent answer may not show that it was read or filed.",
-  groups: "Questions that belong together may show apart.",
-  meta: "The list may be out of order.",
-};
-const unreadStrip = (page) => page.locator("section:visible").filter({ hasText: UNREAD_HEAD });
-// The one strip, with its heading, the sentence of each read in `down` and no other, and its Try again.
-async function assertUnread(page, down) {
-  const strip = unreadStrip(page);
-  assert.equal(await strip.count(), 1, "the page draws no one strip headed " + UNREAD_HEAD + " with " + down.join(" and ") + " unread");
-  assert.equal(await strip.getByRole("heading", { name: UNREAD_HEAD }).count(), 1, "the strip's title is not a heading");
-  const text = await strip.textContent();
-  for (const [name, says] of Object.entries(UNREAD_SAYS)) assert.equal(text.includes(says), down.includes(name), "with " + down.join(" and ") + " unread, the strip " + (down.includes(name) ? "lacks" : "holds") + " the sentence for " + name);
-  assert.equal(await strip.getByRole("button", { name: "Try again" }).count(), 1, "the strip has no Try again button");
-  return strip;
-}
-const recover = async (page, name) => { await page.evaluate((n) => window.__recoverRead(n), name); await frameWait(page, 3); };
-
-for (const name of Object.keys(UNREAD_SAYS)) test(`read failed: ${name} unread draws the strip with its sentence, Try again reloads, and it leaves when the read arrives`, async (t) => {
-  const page = await open(t, { failRead: [name] }); if (!page) return;
-  const strip = await assertUnread(page, [name]);
-  assert.equal(await strip.evaluate((e) => !!(e.closest("[role=status]") || e.querySelector("[role=status]"))), true, "the strip is not announced: no role=status");
-  assert.ok((await strip.boundingBox()).y < (await page.locator("#list").boundingBox()).y, "the strip does not sit above the list");
-  await page.evaluate(() => { window.__before = true; });
-  await Promise.all([page.waitForEvent("load"), strip.getByRole("button", { name: "Try again" }).click()]);
-  assert.equal(await page.evaluate(() => window.__before === true), false, "Try again did not reload the page");
-  await page.waitForFunction(() => window.__failed.length >= 1);
-  await frameWait(page, 3);
-  await assertUnread(page, [name]);
-  await recover(page, name);
-  assert.equal(await unreadStrip(page).count(), 0, "the strip stayed after the " + name + " snapshot arrived");
-});
-
-test("read failed: two reads unread draw one strip that stays the same node, and each sentence leaves as its read arrives", async (t) => {
-  const page = await open(t, { failRead: ["answers", "receipts"] }); if (!page) return;
-  const strip = await assertUnread(page, ["answers", "receipts"]), node = await strip.elementHandle();
-  // Another read's write redraws the page. A strip built anew would be announced again.
-  await page.evaluate(() => window.__putDoc("groups", "zz-group", { title: "A group" }));
-  await frameWait(page, 3);
-  assert.equal(await node.evaluate((e) => e.isConnected), true, "a redraw replaced the strip, so a screen reader hears it again");
-  await recover(page, "answers");
-  await assertUnread(page, ["receipts"]);
-  await recover(page, "receipts");
-  assert.equal(await unreadStrip(page).count(), 0, "the strip stayed after both reads arrived");
-});
-
-test("read failed: with the items unread the list says neither that it is loading nor that nothing waits", async (t) => {
-  const page = await open(t, { failRead: ["items"] }); if (!page) return;
-  const list = await page.locator("#list").textContent();
-  assert.doesNotMatch(list, /Loading the items/, "the list still says it is loading, with no end");
-  assert.doesNotMatch(list, /Nothing on this page waits on you/, "the list says nothing waits, which the page cannot know");
-});
-
-test("read failed: with no read failed, or only the asks, no strip is drawn", async (t) => {
-  for (const failRead of [[], ["asks"]]) {
-    const page = await open(t, { failRead }); if (!page) return;
-    await frameWait(page, 3);
-    assert.equal(await page.getByText(UNREAD_HEAD).count(), 0, "a strip is drawn " + (failRead.length ? "for the asks, which have their own words" : "with no read failed"));
-    if (failRead.length) await shownBox(page, "Your asks cannot be read in this view.");
-  }
-  // A meta read that is only slow ends the page's wait for it, and no read has failed.
-  const slow = await open(t, { holdRead: ["meta"], timers: true }); if (!slow) return;
-  await slow.clock.runFor(11000);
-  await slow.waitForSelector(`#item-${DECISION.id}`);
-  assert.equal(await slow.getByText(UNREAD_HEAD).count(), 0, "a strip is drawn for a meta read that did not fail");
-});
-
-// ---------------------------------------------------------------- Send while the answers are unread: each item's saved answer is read again first
-const NEW_QUESTION = mk("zz-open-question", 910, { added: at(28) });
-const sentDone = (page) => page.waitForFunction("!state.sending");
-// He picks Blue on a question whose saved answer, Red, the page has not read.
-async function pickOverSaved(t, how) {
-  const page = await open(t, { items: [DECISION, NEW_QUESTION], answers: SAVED_A, ...how }); if (!page) return null;
-  await choose(page, DECISION, "b");
-  return page;
-}
-async function assertKept(page) {
-  assert.deepEqual((await answers(page))[DECISION.id], SAVED_A[DECISION.id], "Send wrote over a saved answer the page had never shown");
-  assert.match(await page.locator("#barStatus").textContent(), /\b27\b/, "the bar does not say that No. 27 was not sent");
-}
-
-test("read failed: with the answers unread, the bar's Send leaves a saved answer alone, says so, and still sends the open question", async (t) => {
-  const page = await pickOverSaved(t, { failRead: ["answers"] }); if (!page) return;
-  await choose(page, NEW_QUESTION, "a");
-  await send(page); await sentDone(page);
-  await assertKept(page);
-  assert.equal((await answers(page))[NEW_QUESTION.id]?.choice, "a", "the open question was not sent");
-});
-
-test("read failed: with the answers unread, a card's own Send leaves a saved answer alone and says so", async (t) => {
-  const page = await pickOverSaved(t, { failRead: ["answers"] }); if (!page) return;
-  await card(page, DECISION).locator(".csend").click(); await sentDone(page);
-  await assertKept(page);
-});
-
-test("read failed: while the answers have not arrived, Send leaves a saved answer alone and says so", async (t) => {
-  const page = await pickOverSaved(t, { holdRead: ["answers"] }); if (!page) return;
-  await send(page); await sentDone(page);
-  await assertKept(page);
-});
-
-test("read failed: with the answers unread and the re-read refused, Send writes nothing, says Not saved and offers Copy answers", async (t) => {
-  const page = await pickOverSaved(t, { failRead: ["answers"], failGet: ["answers"] }); if (!page) return;
-  await send(page); await sentDone(page);
-  assert.deepEqual((await answers(page))[DECISION.id], SAVED_A[DECISION.id], "Send wrote over a saved answer it could not read");
-  assert.match(await page.locator("#barStatus").textContent(), /Not saved/, "the bar does not say Not saved");
-  assert.equal(await page.locator("#copy").isVisible(), true, "Copy answers does not show");
-});
-
-test("read failed: with the answers unread, an answer older than its question is sent over, and Undo puts the old record back", async (t) => {
-  const old = { [DECISION.id]: { ...SAVED_A[DECISION.id], at: "2026-10-25T01:00:00Z" } };
-  const page = await pickOverSaved(t, { failRead: ["answers"], answers: old }); if (!page) return;
-  await send(page); await sentDone(page);
-  assert.equal((await answers(page))[DECISION.id].choice, "b", "setup: a stale record blocked the Send");
-  await page.locator("#undoBtn").click();
-  await page.waitForFunction(() => window.__log.filter((l) => l[1] === "answers").length >= 2);
-  assert.deepEqual((await answers(page))[DECISION.id], old[DECISION.id], "Undo did not put back the record the Send wrote over");
-});
-
-test("read failed: with the answers unread, a Change of the answer he has just sent goes through", async (t) => {
-  const page = await open(t, { failRead: ["answers"] }); if (!page) return;
-  await choose(page, DECISION, "a"); await send(page); await sentDone(page);
-  await card(page, DECISION).getByRole("button", { name: "Change" }).click();
-  await choose(page, DECISION, "b"); await send(page); await sentDone(page);
-  assert.equal((await answers(page))[DECISION.id].choice, "b", "the Send took his own answer for one he had not seen");
-});
-
-// ---------------------------------------------------------------- presses that write or page: Mark read on a line in Sent, and Open items
-test("Mark read and Mark unread on a line in Sent write dismissed on the item with update", async (t) => {
-  const it = mk("zz-sent-line", 911, { added: at(5) });
-  const page = await open(t, { items: [NEW_QUESTION, it], answers: answerOf(it), receipts: { [it.id]: { read: "2026-10-26T02:00:00Z", filed: "2026-10-26T03:00:00Z" } }, keepItems: true }); if (!page) return;
-  const marks = () => page.evaluate((id) => window.__log.filter((l) => l[1] === "items" && l[2] === id).map((l) => [l[0], l[3]]), it.id);
-  await page.getByRole("button", { name: /^Mark read: No\. 911,/ }).click();
-  await page.waitForFunction(() => window.__log.length >= 1);
-  const [[verb, body], ...rest] = await marks();
-  assert.equal(rest.length, 0, "Mark read wrote more than once");
-  assert.equal(verb, "update", "Mark read did not write with update");
-  assert.deepEqual(Object.keys(body), ["dismissed"], "Mark read wrote more than dismissed");
-  assert.match(String(body.dismissed), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/, "Mark read did not write an ISO time");
-  // A reload puts the read line behind its fold, where its press is Mark unread.
-  await page.reload(); await page.waitForFunction("state.items.length > 0");
-  await page.locator("#readItems").click();
-  await page.getByRole("button", { name: /^Mark unread: No\. 911,/ }).click();
-  await page.waitForFunction(() => window.__log.length >= 1);
-  assert.deepEqual(await marks(), [["update", { dismissed: null }]], "Mark unread did not write dismissed null with update");
-});
-
-// 60 steps to do make two pages of Open items, 50 to a page.
-async function openItems(t) {
-  const steps = stepsOf(Array.from({ length: 60 }, (_, i) => [i ? "s" + i : "c1", "v2", i + 1]));
-  const page = await open(t, { pageHtml: phasePage(steps) }); if (!page) return null;
-  await openStatus(page);
-  return page;
-}
-const openRows = (page) => page.locator("#svOL li");
-
-test("Open items: Next and Previous turn the page", async (t) => {
-  const page = await openItems(t); if (!page) return;
-  const where = async () => [(await page.locator("#svOL .pager .pc").first().textContent()).match(/Page \d+ of \d+/)?.[0], await openRows(page).count()];
-  assert.deepEqual(await where(), ["Page 1 of 2", 50]);
-  await page.locator('#svOL [data-pg="next"]').first().click();
-  assert.deepEqual(await where(), ["Page 2 of 2", 10], "Next did not turn the page");
-  await page.locator('#svOL [data-pg="prev"]').first().click();
-  assert.deepEqual(await where(), ["Page 1 of 2", 50], "Previous did not turn the page back");
 });
