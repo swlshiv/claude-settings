@@ -202,18 +202,17 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
                        and a grep of it pass. Judged last, after every other family, so a call another rule refuses keeps
                        that rule's id. Text: hooks/guard_merge.py (BARE_CALL_REASON). (merge-bare-call)
-  merge-confirm-repo   deny. In a cloud session, a merge-tool call with --confirm whose checkout (the -C or
+  merge-confirm-repo   deny. In a cloud session, a merge-tool call with --confirm or --ready whose checkout (the -C or
                        --repo-dir value as the merge tool's own parser reads it, else the `cd X &&` directory, else
-                       the working directory) has a repo (`git_reads.github_repo`) that no cs-repo tag of the
-                       session's own newest get_session record names (`repo_tag_names`), or when a
-                       set_session_tags follows that record. No record, an unreadable checkout or unparseable
-                       flags is a refusal. --lane-lint is not judged. A local session is not judged here, and the
-                       merge tool reads no merge role for it. (merge-confirm-repo)
+                       the working directory) proves neither arm: its branch is a lane branch of the lane's step in
+                       a repo of the owner's (outside claude-settings, also the pull request's own head branch), or
+                       the session holds a live hat lease on its origin. No tag is read. An unreadable checkout or
+                       unparseable flags is a refusal. --lane-lint is not judged, nor is a local session.
+                       (merge-confirm-repo)
   roadmap-one-writer   deny. A `git push`, also one inside `bash -c`, `sh -c` or `eval`, whose destination is
                        the checkout's record branch (lint/layout.py record_branch) or `roadmap`, except a
-                       dry run, unless the session's own get_session record (read
-                       from the transcript) shows the tag cs-build:triage with no set_session_tags after
-                       it. No record, no transcript or no env id is a refusal. An override lifts it.
+                       dry run, unless the session holds the triage lease, or pushes its own lane's handoff file
+                       from that lane's branch. No tag is read. An override lifts it.
   trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from every session. It reads
                        no tag, transcript or env id. An override lifts it.
   lane-closes-after-records
@@ -241,31 +240,30 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
                        (shared_names.LANE_GRANT_MARKER), starts with the marker
-                       `Lane brief: <step>. Topic: <topic>.` (guard_merge.LANE_BRIEF_MARKER), when the target's newest
-                       record (get_session, or the create_session that made it, read from the transcript) is tagged
-                       cs-build:lane and its cs-topic tag differs from the brief's Topic, or the brief names none. A lane
-                       with no cs-topic is judged by its cs-step tags: the brief's step must be one. The marker matches
-                       without case, after optional markdown lead characters. With or without a lane tag, the target's live step
-                       leases on the checkout's origin are read too, when that origin is the target's cs-repo (or it has none): when
-                       they hold topics and the brief's Topic matches none, or the read fails, it is a refusal. A set_session_tags call on the target after
-                       its record, and a marker brief with no record of the target, are refusals. A `Grant:` line before the marker
-                       that holds a `<` or no letter or digit is a refusal. A sent `Grant:` line is also judged by relay-grant-words.
-                       A lane `create_session` whose prompt has the marker
-                       line is judged the same way against its own tags, with no transcript read. A message without the marker reads no transcript. An
-                       override lifts it.
-  lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` tagged `cs-step:<step>` while
-                       another live session, not the brief's target, carries that step and shares a cs-repo tag with the
-                       subject (the target's record, or the create's own tags), read from this transcript's
-                       list_sessions reads. A session whose newest row is archived is not live. The reason names the
-                       carrier. A brief to a target that carries the step needs no list read. A call is refused too while
-                       the step's lease on origin is live: a create whoever holds it, a brief when its target is not
-                       the holder (a record with no send id refuses no brief, and a checkout of another repo reads no lease). With no carrier found, no whole
-                       list_sessions read (a chain from no cursor, each next read's after_id the page before's last
-                       row id, the last has_more false, none filtered), a target with no current record, and a
-                       subject with no cs-repo tag are refusals. Steps and tags match without case. The same call is also
-                       refused while an open pull request of the cs-repo has the step's head (shared_names.lane_head_refs),
-                       and the reason names it, unless the brief or prompt says `continues #N` or `replaces #N`, or the
-                       target carries the step. A pull request read that fails is a refusal. An override lifts it.
+                       `Lane brief: <step>. Topic: <topic>.` (guard_merge.LANE_BRIEF_MARKER), when the brief's Topic is not
+                       the one the target's work names. The work is the target's live step leases on the checkout's origin;
+                       with none, this transcript's create_session call that started it, judged by its brief line's
+                       Topic, and with no topic there by its step. A lease with no topic gives no topic
+                       verdict. Record tags are not read. A target with no lease and no start call naming a step, and a
+                       failed read, are refusals. The marker matches without case, after optional markdown lead
+                       characters. A `Grant:` line before the marker that holds a `<` or no letter or digit is a refusal. A
+                       sent `Grant:` line is also judged by relay-grant-words. A lane `create_session` whose prompt has the
+                       marker line is refused unless that line is the first after the Grant line and names a step and a
+                       Topic, with no transcript read. A message without the marker
+                       reads no transcript. An override lifts it.
+  lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` naming a step while a session
+                       this transcript started on that step, not the brief's target, in a repo of the subject, is not
+                       archived (no archive_session call, no list_sessions row showing it archived). The subject is the
+                       create itself, or the brief target's work (its live step lease, else its start call). The reason
+                       names the carrier. No row's tags are read and no whole list read is asked for. A brief to a target
+                       that works on the step skips this check. A call is refused too while the step's lease on origin is
+                       live: a create whoever holds it, a brief when its target is not the holder (a record with no send id
+                       refuses no brief, and a checkout of another repo reads no lease). An unreadable transcript, a target
+                       with no readable work, and a subject with no repo are refusals. Steps match without case. The same
+                       call is also refused while an open pull request of the repo has the step's head
+                       (shared_names.lane_head_refs), and the reason names it, unless the brief or prompt says
+                       `continues #N` or `replaces #N`, or the target works on the step. A pull request read that fails is
+                       a refusal. An override lifts it.
   message-time-matches-clock
                        deny. A send tool's message, or a Bash or PowerShell `mail send` body, whose first non-blank line opens
                        with a header stamp: a label of 1 to 4 words, then `,` or `:` or a dash spaced on both sides or a
@@ -424,7 +422,7 @@ Other tools, in `judge` order:
   zsh-var-modifier     deny. Text: hooks/guard_zsh_var.py
   spawn-searches-existing-builds
                        deny. A Workflow `agent()` spawn of any role but a reviewer, Explore, refuter, design-reviewer,
-                       claude-code-guide, web-fetch or record-writer, a `create_session` tagged cs-build:lane and a lane
+                       claude-code-guide, web-fetch or record-writer, a lane `create_session` and a lane
                        brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text has no
                        `Prior work:` line that names something, outside a fence. An empty or placeholder line (nothing,
                        `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and only
@@ -486,35 +484,22 @@ Other tools, in `judge` order:
                        `Add a case:` before the span; a span with never, do not, don't or no in its own clause
                        (no `;`, `.` or `,` between) within 4 words before it. Prose with no span is not read. Any
                        role. An override lifts it. (brief-destructive-git)
-  lane-effort-pin      deny. A `create_session` call that is a lane start (tagged `cs-build:lane`, or its prompt's
-                       first non-blank line after the Grant line starts `Lane brief:`: `is_lane_create_session`) whose `effort` field is not
+  lane-effort-pin      deny. A `create_session` call that is a lane start (a line of its prompt starts
+                       `Lane brief:`, whatever its tags: `is_lane_create_session`) whose `effort` field is not
                        exactly `medium` (LANE_EFFORT), or whose prompt's first non-blank line does not
                        start `Grant: ` (LANE_GRANT_MARKER) with the owner's words after it: a letter or digit, and no `<`
                        (shared_names.grant_line_holds_words). The prompt is
-                       the whole brief, the Grant line first. A lane tag is
-                       any tag that, stripped and casefolded, is `cs-build:lane`; `tags` may be a
-                       string. A brief line is read from that one line only, never a later or fenced one
+                       the whole brief, the Grant line first. The step is read from the first line after it only
                        (`lane_brief_first_line`). A call that is no lane start passes. An override lifts it.
                        `session_home_keep` skips this tool. (agent-model-cap)
-  lane-repo-tag        deny. A `create_session` call that is a lane start (as for lane-effort-pin) and no tag
-                       that names the calling checkout's GitHub `owner/name` as the roadmap reads a repo tag
-                       (`repo_tag_names`): exact `cs-repo:` prefix, no strip, owner/name without case.
-                       The repo is `git_reads.github_repo`, shared with the roadmap build: the "github"
-                       key of the layout extras file's "roadmap" object first, else the last two
-                       segments of the origin's path (a scheme-less local path too), `.git` stripped;
-                       the host is never read. With no readable repo, any tag `cs-repo:<owner>/<name>`
-                       passes. A lane start with no tags at all is judged by the repo its `source_url` names
-                       (`LANE_SOURCE_HOST`, then owner/name; `lane_source_repo`) the same way; a start with tags
-                       is judged by its tags alone. The deny reason names the tag to add, and the source_url form.
-                       Runs after lane-effort-pin. An override lifts it. (agent-model-cap, session-tiers)
   lane-start-settings  deny. A `create_session` call that is a lane start (as for lane-effort-pin) whose input has no
                        `model` or no `source_url`; a value that is not text, or is empty or only whitespace once
                        stripped, counts as missing. A call that is no lane start passes. The deny reason names both
-                       fields. Runs after lane-repo-tag. An override lifts it. (agent-model-cap)
+                       fields. Runs after lane-effort-pin. An override lifts it. (agent-model-cap)
   lane start, one pass
                        A `create_session` call that is a lane start, from a session, is judged by every lane-start rule
                        at once, in this order: lane-one-topic, brief-ids-in-roster, agent-model-floor,
-                       lane-effort-pin, lane-repo-tag, lane-start-settings, then lane-step-dup
+                       lane-effort-pin, lane-start-settings, then lane-step-dup
                        part one (`lane_start_hits`). The open-pull-request part of lane-step-dup stays a rule of its own.
                        It is refused once, under the first broken rule's name. With two or more broken, the reason
                        opens with `N lane-start rules broken:` and lists each as `<rule>: <remedy>`, each remedy
@@ -1280,7 +1265,6 @@ while True:
             AGENT_NO_MCP_REASON,
             mcp_allow_entries,
             mcp_allow_covers,
-            FULL_REPO_TAG,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             MODEL_FLOOR_REASON,
             AGENT_CALL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             SCRIPT_PAIR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1476,7 +1460,7 @@ def __getattr__(name):
 
 
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
-    CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
+    CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
 
 
@@ -2386,7 +2370,7 @@ def judge(payload) -> None:
     if archived:
         refuse(tool, "deny", "lane-closes-after-records", archived[1], archived[0])
 
-    # A lane start (create_session tagged as a lane, made by a session) is judged by every lane-start rule at once and
+    # A lane start (a create_session with a Lane brief line, made by a session) is judged by every lane-start rule at once and
     # refused once, with each broken rule listed (lane_start_hits, refuse_lane_start). An agent's lane start is refused
     # by agent-no-remote-tools (8b) after the two brief rules, as every agent's create_session is.
     lane_start = is_lane_create_session(tool, tool_input) and not (payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS)
@@ -2405,7 +2389,7 @@ def judge(payload) -> None:
         doubled = step_dup_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd=cwd)
         if doubled:
             refuse(tool, "deny", "lane-step-dup", doubled[1], doubled[0])
-        held = step_pr_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")
+        held = step_pr_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd=cwd)
         if held:
             refuse(tool, "deny", "lane-step-dup", held[1], held[0])
         # A lane brief that names a bare session id (rule brief-ids-in-roster).

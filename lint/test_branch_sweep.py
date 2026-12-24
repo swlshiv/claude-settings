@@ -687,6 +687,17 @@ class Callers(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             return [line.split(" #")[0].rstrip() for line in f if not line.lstrip().startswith("#")]
 
+    def under(self, lines, key, strip=True):
+        """The non-blank lines indented deeper than `key`, up to the next line at its depth or above."""
+        depth = len(key) - len(key.lstrip())
+        block = []
+        for line in lines[lines.index(key) + 1:]:
+            if line and len(line) - len(line.lstrip()) <= depth:
+                break
+            if line:
+                block.append(line.strip() if strip else line)
+        return block
+
     def test_action_deletes_only_on_request(self):
         lines = self.read(ACTION)
         at = lines.index("  delete:") if "  delete:" in lines else -1
@@ -709,14 +720,13 @@ class Callers(unittest.TestCase):
         used = next(i for i, line in enumerate(lines) if "uses: ./actions/branch-sweep" in line)
         step = [line.strip().replace('"', "'") for line in lines[used + 1:] if line]
         self.assertEqual(step[:2], ["with:", "delete: 'true'"], "the call does not turn deletes on")
-        at = lines.index("permissions:")
-        granted = []
-        for line in lines[at + 1:]:
-            if not line.startswith("  "):
-                break
-            granted.append(line.strip())
-        self.assertEqual(sorted(granted), ["contents: write", "pull-requests: read"], "wrong permissions")
-        self.assertEqual(text.count("permissions:"), 1, "a second permissions block overrides the first")
+        self.assertIn("permissions:", lines, "no top-level permissions block")
+        self.assertEqual(self.under(lines, "permissions:"), ["contents: read"], "wrong top-level permissions")
+        job = self.under(lines, "  sweep:", strip=False)
+        self.assertIn("    permissions:", job, "the sweep job has no permissions block")
+        self.assertEqual(sorted(self.under(job, "    permissions:")), ["contents: write", "pull-requests: read"],
+                         "wrong sweep job permissions")
+        self.assertEqual(text.count("permissions:"), 2, "a permissions block beside the top level's and the sweep job's")
         self.assertNotIn("SWEEP_DELETE", text, "this caller sets the sweep's switch itself")
 
 

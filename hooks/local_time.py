@@ -354,15 +354,15 @@ def is_bash_input_echo(prompt):
     return _only_blocks("bash-input|bash-stdout|bash-stderr", prompt)
 
 
-def own_prompt_record(prompt, transcript, titles=None):
+def own_prompt_record(prompt, transcript, titles=None, checkins=None):
     """(the prompt's own record, whether it is the last user or assistant record in the transcript's tail), or
     (None, False) when none is found. The record is the last one in the transcript's tail whose words equal the prompt
     (override._own_record). Unknown is (None, False): no path, an unreadable transcript, no matching record, or any error.
     Cost: one read of the transcript's last MiB (override._tail_scan gives the records and the last conversation offset
-    from that one read, and a `titles` list takes the tail's custom titles)."""
+    from that one read, and the `titles` and `checkins` lists take the tail's custom titles and check-in texts)."""
     try:
         import override  # imported here, as grant_override does: the module loads only for an ordinary prompt
-        found, last = override._tail_scan(transcript, titles)
+        found, last = override._tail_scan(transcript, titles, checkins)
         at = override._own_record(found, override._typed(prompt))
         rec = next((r for pos, r in found if pos == at), None) if at is not None else None
         return rec, rec is not None and last == at
@@ -430,8 +430,8 @@ def _past_app_blocks(prompt):
 
 def capture(raw, stamp, titles=None):
     """Saves one owner prompt to the inbox. `raw` is the hook's stdin as bytes. -> True when a person typed the
-    prompt: it passed the inbox's skips and no app frame (shared_names.BEHIND_BLOCK_HEADS) is at its head. A `titles`
-    list takes the custom titles of the transcript tail that the capture reads."""
+    prompt: it passed the inbox's skips, no frame (shared_names.BEHIND_BLOCK_HEADS) is at its head, and it is not the
+    text of a check-in that the transcript tail sets. A `titles` list takes the custom titles of that tail."""
     hook = json.loads(raw.decode("utf-8"))
     prompt = hook.get("prompt")
     paths = inbox_paths(hook.get("session_id"))
@@ -452,12 +452,14 @@ def capture(raw, stamp, titles=None):
         return  # a notice is not an owner message
     if is_bash_input_echo(words):
         return
-    rec, is_last = own_prompt_record(prompt, hook.get("transcript_path"), titles)
+    checkins = []
+    rec, is_last = own_prompt_record(prompt, hook.get("transcript_path"), titles, checkins)
     if is_harness_record(rec, is_last):
         return  # a session's own timed check-in is no owner message
     try:
         from shared_names import BEHIND_BLOCK_HEADS
-        typed = not words.strip().startswith(BEHIND_BLOCK_HEADS)
+        import override
+        typed = not words.strip().startswith(BEHIND_BLOCK_HEADS) and not override.is_checkin_text(prompt, checkins)
     except ImportError:
         typed = False  # unknown: the title keeps its code
     err = save_message(paths[0], stamp, words)
