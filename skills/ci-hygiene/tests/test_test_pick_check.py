@@ -256,7 +256,7 @@ class CheckedElsewhere(ReportCase):
         read = ALWAYS_CHECKED + ZIZMOR_READS + [".code-check.json"]
         unread = [".github/other.json", ".github/scripts/ci-scope.sh", ".github/workflows/notes.txt",
                   ".github/zizmor.yml", ".gitignore", "src/bare.py", "sub/.code-check.json",
-                  "sub/.github/workflows/ci.yml"]
+                  "sub/.github/workflows/ci.yml", ".claude/other.json", "x/.claude/shoot.json"]
         fixture = self.with_workflow("checked", step(ZIZMOR + CODE_CHECK), read + unread)
         fixture.squash(TESTS[0])
         done = self.report(fixture, len(read + unread) + 1)
@@ -269,6 +269,14 @@ class CheckedElsewhere(ReportCase):
                 self.assertRegex(said[path], check, "%s names the wrong check:\n%s" % (path, done.stdout))
         self.assertEqual(lines(done, "skip-any"), ["1 of %d" % (len(read + unread) + 1)],
                          "a checked-by path still runs every test:\n" + done.stdout)
+
+    def test_the_shoot_config_is_checked_with_no_workflow_step(self):
+        config = ".claude/shoot.json"  # the design probe and bin/shoot read it; a session runs both
+        done = self.report(self.with_workflow("shoot", step("      - run: make\n"), [config]), 1)
+        said = checked(done)
+        self.assertEqual((sorted(said), lines(done, "no-rule")), ([config], []),
+                         "the shoot config is not checked-by:\n" + done.stdout)
+        self.assertRegex(said[config], "design|shoot", "%s names the wrong check:\n%s" % (config, done.stdout))
 
     def test_a_workflow_check_excuses_only_when_a_step_runs_it(self):
         zizmor, code_check = [DEPENDABOT], [CONFIG]
