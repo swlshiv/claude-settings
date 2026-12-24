@@ -1,15 +1,15 @@
 # section 43885
 FAMILY = "agent-full-lint"
 #
-# `agent-full-lint`. An agent's call that runs a full local check is refused. The full checks are every form of
-# bin/cheap-lints that has no --diff flag, `merge <N> --fast-checks`, and a foreground `bin/ci-job ... --lint`. A lane
-# runs only the suites its change touches (decision lanes-run-no-full-ci-job). The cheap diff-scoped run,
+# `agent-full-lint`. A call that runs a full local check is refused, from the session and from an agent alike (owner,
+# 15:42 CST Dec 24, 2026: "i do'nt want sessions exercising "their own caution" it should be mechanically disavowed for
+# this"; decision lanes-run-no-full-ci-job). The full checks are every form of bin/cheap-lints that has no --diff flag,
+# `merge <N> --fast-checks`, a whole `bin/ci-job <job>` (no --step, --plan or --help), a whole hooks/mutate_guard.py, and a
+# whole-file run of a HEAVY or LONG suite, behind a wrapper script too. A session runs only what its change touches. The cheap diff-scoped run,
 # `bin/cheap-lints --diff <base>`, stays allowed to an agent, and so does one check through bin/ci-job checks with
-# --step, --scoped and --base. The refusal names --diff and the PR's own base, and never a refused full form. The rule
-# judges an agent's call only, so the same call from the session itself passes.
+# --step, --scoped and --base. The refusal names --diff and the PR's own base, and never a refused full form.
 #
-# Judged: a call whose payload carries an agent_id or an agent_type, the two fields guard.py reads as an agent. A
-# background call is judged the same as a foreground one. Not judged: text that only names a command, since no command
+# Judged: every shell call. A background call is judged the same as a foreground one. Not judged: text that only names a command, since no command
 # word runs it (a quoted string, a heredoc body, a comment, a grep for the name).
 #
 # Block E: the same rule refuses an agent's whole-file run of a HEAVY suite (any path the HEAVY dict of
@@ -21,13 +21,13 @@ FAMILY = "agent-full-lint"
 # The refusal's reason may not name hooks/test_guard.py, since FORBIDDEN_IN_A_REASON holds guard.py. A section file under tests/guard/ has no case: it has
 # no main block and names fixtures that other sections define, so it cannot run alone.
 #
-# Fixtures: AGENTWT (section 00442), the agent's own linked worktree, as agent-tree-scratch uses it. Each refused case
-# and its session control name the same cwd and session id, so the agent_id is the only difference between them.
-# Red: each refused case is an allow on the old code, an assert and not a crash. Each control passes there too.
+# Fixtures: AGENTWT (section 00442), the agent's own linked worktree, as agent-tree-scratch uses it. A refused agent
+# case and its session case name the same cwd and session id, so the agent_id is the only difference between them.
 
 AL_RULE = "agent-full-lint"
 AL_CARRIES = ("--diff",)                      # the remedy names the diff-scoped flag
 AL_LACKS = ("--fast-checks", "--lint")       # the remedy never names a refused full form's flag
+AL_NO_OWN = ("add no check of your own",)    # what every refusal tells a session: the merge queue's run is the proof
 AL_CWD = AGENTWT
 # A LONG suite is judged only where .github/scripts/suite-seconds.json stands beside the folder the run is in (`_elsewhere`), so
 # a LONG case runs from this checkout, which holds the table. AGENTWT holds none, and a run from it passes.
@@ -83,7 +83,7 @@ AL_AGENT_ALLOWED = (
 )
 
 
-def al_add(name, expected, tool, command, background, agent_id=None, agent_type=None):
+def al_add(name, expected, tool, command, background, agent_id=None, agent_type=None, carries=AL_CARRIES, env=None):
     """One case on a shell call: the call's command, and `run_in_background` with an end note when it is backgrounded. A
     refused case carries the rule, the diff flag in its remedy and no refused full form's flag; an allowed case prints nothing."""
     fields = {"command": command}
@@ -91,10 +91,11 @@ def al_add(name, expected, tool, command, background, agent_id=None, agent_type=
         fields["run_in_background"] = True
         fields["description"] = AL_UNTIL
     if expected == "deny":
-        kind = {"rule": AL_RULE, "carries": AL_CARRIES, "lacks": AL_LACKS}
+        kind = {"rule": AL_RULE, "carries": carries, "lacks": AL_LACKS}
     else:
         kind = {"silent": True}
-    add(name, expected, tool=tool, cwd=AL_CWD, session=AL_SESSION, agent_id=agent_id, agent_type=agent_type, **kind, **fields)
+    add(name, expected, tool=tool, cwd=AL_CWD, session=AL_SESSION, agent_id=agent_id, agent_type=agent_type, env=env,
+        **kind, **fields)
 
 
 # ---- A. Refused: each full-check spelling, from a general-purpose agent with an agent_id.
@@ -107,9 +108,10 @@ for _shape, _id, _type in AL_SHAPES[1:]:
     al_add("agent-full-lint: a cheap-lints call by plain path from %s is refused" % _shape, "deny", "Bash",
            "~/.claude/bin/cheap-lints main", False, agent_id=_id, agent_type=_type)
 
-# ---- C. Allowed: each refused spelling from the session itself, with no agent_id or agent_type. The rule judges an agent only.
+# ---- C. Refused: each spelling from the session itself, with no agent_id or agent_type (owner, 15:42 CST Dec 24, 2026).
 for _label, _tool, _command, _background in AL_FORMS:
-    al_add("agent-full-lint: %s from the session itself is allowed" % _label, "allow", _tool, _command, _background)
+    al_add("agent-full-lint: %s from the session itself is refused" % _label, "deny", _tool, _command, _background,
+           carries=AL_CARRIES + AL_NO_OWN)
 
 # ---- D. Allowed: the diff-scoped run, a narrow form, or text that only names a command, from the agent.
 for _label, _tool, _command in AL_AGENT_ALLOWED:
@@ -268,11 +270,65 @@ for _label, _command in (("lint/test_ci_job.py narrowed to a class", "python3 li
                           "Steps.test_a_passing_step_passes_and_the_job_exits_zero")):
     al_suite_add("agent-full-lint: %s from an agent is allowed" % _label, "allow", "Bash", _command, False, cwd=AL_TABLE_CWD)
 
-# The session itself runs the whole suite: the rule judges an agent's call only.
-al_suite_add("agent-full-lint: a whole-file run of hooks/test_guard.py from the session itself is allowed", "allow", "Bash",
-             "python3 hooks/test_guard.py", False, agent=False)
-al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py from the session itself is allowed", "allow", "Bash",
-             "python3 lint/test_ci_job.py", False, agent=False, cwd=AL_TABLE_CWD)
+# The session itself is judged as an agent is (owner, 15:42 CST Dec 24, 2026), in PowerShell and in a cloud session too.
+al_suite_add("agent-full-lint: a whole-file run of hooks/test_guard.py from the session itself is refused", "deny", "Bash",
+             "python3 hooks/test_guard.py", False, carries=SUITE_GUARD + AL_NO_OWN, agent=False)
+al_suite_add("agent-full-lint: a whole-file run of lint/test_ci_job.py from the session itself is refused", "deny", "Bash",
+             "python3 lint/test_ci_job.py", False, carries=("<Class>",) + AL_NO_OWN, agent=False, cwd=AL_TABLE_CWD)
+al_suite_add("agent-full-lint: a PowerShell whole-file run of hooks/test_guard.py from the session is refused", "deny", "PowerShell",
+             "python3 hooks\\test_guard.py", False, carries=SUITE_GUARD + AL_NO_OWN, agent=False)
+al_suite_add("agent-full-lint: a cloud session's whole-file run of hooks/test_guard.py is refused", "deny", "Bash",
+             "python3 hooks/test_guard.py", False, carries=SUITE_GUARD, agent=False, env={"CLAUDE_CODE_REMOTE": "true"})
+# A file only the merge queue runs, which takes no case name: its refusal speaks to a session, which has no spawner.
+al_suite_add("agent-full-lint: the refusal of a merge-queue-only file sends a session to the queue, not to a spawner", "deny", "Bash",
+             "sh lint/test_sim_test.sh", False, carries=("override agent-full-lint",) + AL_NO_OWN, lacks=("spawner",), agent=False,
+             cwd=AL_TABLE_CWD)
+
+# ---- E1. Each new form, from the session and from an agent: (label, command, the fragments its reason must carry).
+AL_NEW_REFUSED = (
+    # A wrapper script that runs the command in its later words is read at the interpreter word.
+    ("a whole suite behind a python wrapper script, with a job count",
+     "GUARD_JOBS=4 verdict python3 /tmp/clean_suite.py python3 hooks/test_guard.py", SUITE_GUARD),
+    ("a whole suite behind a wrapper named as the command word",
+     "/tmp/clean_suite.py python3 hooks/test_guard.py", SUITE_GUARD),
+    ("a whole suite behind a shell wrapper", "sh /tmp/wrap.sh python3 hooks/test_guard.py", SUITE_GUARD),
+    ("a whole shell suite behind a shell wrapper", "bash /tmp/wrap.sh sh hooks/test_install_src.sh", SUITE_CASE),
+    ("a full cheap-lints run behind a wrapper script", "python3 /tmp/w.py python3 bin/cheap-lints", AL_CARRIES),
+    # A whole CI job, with no --lint.
+    ("a whole `bin/ci-job checks`", "bin/ci-job checks", AL_NO_OWN),
+    ("a whole `bin/ci-job checks` scoped to a base", "bin/ci-job checks --scoped --base origin/main", AL_NO_OWN),
+    ("a whole `bin/ci-job` job inside verdict", "verdict bin/ci-job checks", AL_NO_OWN),
+    ("a whole `bin/ci-job` job run by python3", "python3 bin/ci-job lane --pinned", AL_NO_OWN),
+    # The mutation test is a whole CI job.
+    ("a whole hooks/mutate_guard.py run", "python3 hooks/mutate_guard.py", AL_NO_OWN),
+    ("a whole hooks/mutate_guard.py run inside verdict", "verdict python3 hooks/mutate_guard.py", AL_NO_OWN),
+)
+for _label, _command, _carries in AL_NEW_REFUSED:
+    al_suite_add("agent-full-lint: %s from an agent is refused" % _label, "deny", "Bash", _command, False, carries=_carries)
+    al_suite_add("agent-full-lint: %s from the session is refused" % _label, "deny", "Bash", _command, False, carries=_carries,
+                 agent=False)
+
+# What still passes, from the session and from an agent. The env word before a runner or a wrapper narrows the run behind it.
+AL_STILL_ALLOWED = (
+    ("merge --lane-lint", "bin/merge 5 --lane-lint"),
+    ("the diff-scoped cheap-lints run of a PR's base", "~/.claude/bin/cheap-lints --diff origin/main"),
+    ("one ci-job step", 'bin/ci-job checks --step "Code check"'),
+    ("a ci-job plan", "bin/ci-job checks --plan"),
+    ("a ci-job lint plan", "bin/ci-job checks --lint --plan"),
+    ("a ci-job --help", "bin/ci-job checks --help"),
+    ("a ci-job -h", "bin/ci-job -h"),
+    ("a mutation run of one label", "MUTATE_ONLY=check-tail python3 hooks/mutate_guard.py"),
+    ("a family named before a wrapper script", "GUARD_FAMILY=stream verdict python3 /tmp/w.py python3 hooks/test_guard.py"),
+    ("a family named before compile-queue run", "GUARD_FAMILY=stream compile-queue run -- python3 hooks/test_guard.py"),
+    ("a script that takes a suite's path", "python3 lint/x.py hooks/test_guard.py"),
+    ("a grep for a whole run's words", "grep python3 hooks/test_guard.py"),
+    ("a quoted wrapper run", 'echo "python3 /tmp/w.py python3 hooks/test_guard.py"'),
+    ("a heredoc that holds a wrapper run", "cat <<'EOF'\npython3 /tmp/w.py python3 hooks/test_guard.py\nEOF"),
+    ("a comment that holds a whole ci-job", "# bin/ci-job checks\npython3 hooks/test_limits.py"),
+)
+for _label, _command in AL_STILL_ALLOWED:
+    al_suite_add("agent-full-lint: %s from an agent stays allowed" % _label, "allow", "Bash", _command, False)
+    al_suite_add("agent-full-lint: %s from the session stays allowed" % _label, "allow", "Bash", _command, False, agent=False)
 
 # ---- E2. The LONG table's own row forms: `cases` and `flags` (`_suite_narrowed`), and a runner's own form. Each runs from
 # AL_TABLE_CWD, where the table stands.
@@ -616,7 +672,24 @@ def al_long_bad_row_check():
     return True, "a row whose s is text is skipped alone: the HEAVY refusal and the row beside it stand, and that refusal names the unread table"
 
 
+def al_override_spends_check():
+    """The owner's `override agent-full-lint` lifts the session's next refused full run, once: the way out for a run he asks for."""
+    config = ov_config("al-override")
+    session = "al-override-session"
+
+    def run(seconds):
+        return ov_call("Bash", {"command": "python3 hooks/test_guard.py"}, AL_CWD, config, session, seconds)
+
+    ok, why = ov_story((("the run with no override", lambda: run(0), "deny", AL_RULE),))
+    if not ok:
+        return ok, why
+    note = ov_type(config, session, "override agent-full-lint", 1)
+    return ov_story((("the run after the owner's override", lambda: run(2), "allow", AL_RULE),
+                     ("the run after that, with the override spent", lambda: run(3), "deny", AL_RULE)), note)
+
+
 AL_LONG_CHECKS = (
+    ("agent-full-lint: `override agent-full-lint` lifts one full run of the session, and is spent", al_override_spends_check),
     ("agent-full-lint: the family's text names a LONG suite beside its HEAVY suites", al_long_family_text_check),
     ("agent-full-lint: an unreadable suite-seconds table adds no refusal and keeps the HEAVY refusals", al_long_unreadable_check),
     ("agent-full-lint: one suite-seconds row whose s is text is skipped alone, and the row beside it is still refused", al_long_bad_row_check),
