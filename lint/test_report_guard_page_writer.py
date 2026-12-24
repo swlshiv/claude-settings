@@ -1362,5 +1362,62 @@ class ClaudeArtifactsDbShape(unittest.TestCase):
         self.assertEqual(inp.get("writes") or [], [], "an empty ops list names writes %r" % (inp.get("writes"),))
 
 
+class UnlistedPageCallTests(trg.SameTurnWriter, unittest.TestCase):
+    """Rule page-call-unlisted (ruling own-tool-name-translator): settings.json lists exact tool names, so a page write
+    by any other name runs with no check before the call, and the Stop hook says so once. The Stop hook runs as its own
+    process on a transcript of the turn."""
+
+    UUID = "mcp__0f3a9c1e-5b7d-4e2a-9c11-7a2d4f6b8e90__"
+    WRITE = {"slug": "waitpage", "ops": [{"op": "set", "path": "answers/a-1", "data": {"note": "x"}}]}
+    UNLISTED = (("mcp__claude-artifacts__db_upsert", WRITE), (UUID + "db_write", WRITE))
+
+    def stop(self, calls, active=False, before=()):
+        """The Stop's output, or None, for a turn that makes `calls` and ends on a plain line. `before` holds the records
+        of earlier turns."""
+        folder = tempfile.mkdtemp(dir=trg._ISOLATION["dir"])
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        records = [*before, trg.human("write the answer"), *calls, trg.assistant_text("Noted.")]
+        hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, folder),
+                "stop_hook_active": active, "cwd": folder}
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=folder, HOME=folder)
+        env.pop(REMOTE_ENV, None)
+        run = trg.run_guard(trg.REPORT_GUARD, hook, env=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout) if run.stdout.strip() else None
+
+    def test_an_unlisted_page_write_is_named_at_stop(self):
+        for name, sent in self.UNLISTED:
+            with self.subTest(name=name):
+                out = self.stop(self.call(name, sent, result="ok")) or {}
+                self.assertEqual(out.get("decision"), "block", "the Stop did not name the unjudged write")
+                for part in ("page-call-unlisted", name, "db_write"):
+                    self.assertIn(part, out.get("reason", ""), "the refusal does not hold %r" % part)
+
+    def test_a_page_call_that_owes_no_note_passes_the_stop(self):
+        rows = [("a failed " + name, self.call(name, sent, result="no", is_error=True)) for name, sent in self.UNLISTED]
+        rows += [
+            ("a listed name", self.call("mcp__claude-artifacts__db_write", self.WRITE, result="ok")),
+            ("a known read on a renamed server",
+             self.call(self.UUID + "db_get", {"slug": "waitpage", "path": "answers/a-1"}, result="{}")),
+            ("a postgres db_write with no slug",
+             self.call("mcp__postgres__db_write", {"sql": "delete from t"}, result="ok"))]
+        for label, calls in rows:
+            with self.subTest(label):
+                self.assertIsNone(self.stop(calls), "%s was refused" % label)
+
+    def test_an_unlisted_write_before_the_last_owner_message_passes(self):
+        for name, sent in self.UNLISTED:
+            with self.subTest(name=name):
+                before = [trg.human("do the first one"), *self.call(name, sent, result="ok"),
+                          trg.assistant_text("Noted.")]
+                self.assertIsNone(self.stop([], before=before), "a write of an earlier turn was refused again")
+
+    def test_a_second_stop_does_not_refuse_again(self):
+        for name, sent in self.UNLISTED:
+            with self.subTest(name=name):
+                out = self.stop(self.call(name, sent, result="ok"), active=True) or {}
+                self.assertNotEqual(out.get("decision"), "block", "the rewrite was refused again: %s" % out)
+
+
 if __name__ == "__main__":
     unittest.main()
