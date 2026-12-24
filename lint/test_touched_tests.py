@@ -649,6 +649,26 @@ class Selector(SelectorBase):
             self.assertIn("touched merge/launch.py", stdout, "the selector did not read the change to merge/launch.py, so this case probes nothing")
             self.assertNotIn(loader, linux, f"a change to merge/launch.py lists {loader} on the Linux leg: {linux}")
 
+    def test_a_waiting_page_change_lists_the_view_suite_on_linux_not_windows(self):
+        """skills/waiting-page/view.py runs named lines of page.html, and its suite runs view.py on that page, so a change to either file
+        lists the suite on the Linux leg. A Windows job of the fixture runs the suite too, and its leg still leaves it to the merge queue."""
+        suite = "skills/waiting-page/test_view.py"
+        text = "def test_view():\n    assert True\n"
+        both = linux_checks([suite]) + f"  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python3 {suite}\n"
+        for path in ("skills/waiting-page/page.html", "skills/waiting-page/view.py"):
+            with self.subTest(path=path):
+                base = with_checks({suite: text, path: "old = 1\n"}, both)
+                windows, _, linux, stdout = self.placed(base, {path: "new = 1\n"})
+                self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
+                self.assertIn(suite, linux, f"a change to {path} does not list {suite} on the Linux leg: {linux}")
+                self.assertNotIn(suite, windows, f"a change to {path} lists {suite} on Windows: {windows}")
+        with self.subTest(path="skills/waiting-page/host/core.mjs"):  # control: green on the old code, since the suite never reads this file
+            worker = "skills/waiting-page/host/core.mjs"
+            base = with_checks({suite: text, worker: "old\n"}, linux_checks([suite]))
+            _, _, linux, stdout = self.placed(base, {worker: "new\n"})
+            self.assertIn(f"touched {worker}", stdout, f"the selector did not read the change to {worker}, so this case probes nothing")
+            self.assertNotIn(suite, linux, f"a change to {worker} lists {suite} on the Linux leg: {linux}")
+
     def test_linux_command_gives_a_command_or_the_reason_linux_cannot_run_the_file(self):
         """linux_command(path) is the one home of whether the Linux leg can run a whole file: (command, None) or (None, why)."""
         plain, heavy, setup, linux_setup, env_led, unnamed, windows_only = (
