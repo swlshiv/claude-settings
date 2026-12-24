@@ -318,7 +318,7 @@ action's own script, on a draft with and without a merge queue. An output of a c
 For the merge queue, each needed job runs on `merge_group` unless the rollup's `scope-skips` names it. A diff base
 that is empty there passes when the step's own script reads it only behind a guard: `if [ -n "$BASE" ]`, a test that
 the event is another one, or an `&&` list after either. The variable is one of the step's `env:` or
-`GITHUB_BASE_REF`. Each command is light, not a script, and the script names no `GITHUB_OUTPUT` or `GITHUB_ENV`.
+`GITHUB_BASE_REF`. Each command is light, not a script, and the script writes no file and uses no `read`, `::set-` command or `${N:=}`.
 The module docstring holds the rest.
 
 | Exit | Group line |
