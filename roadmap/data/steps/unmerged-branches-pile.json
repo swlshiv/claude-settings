@@ -1,0 +1,12 @@
+{
+  "id": "unmerged-branches-pile",
+  "title": "Unmerged branches stay on GitHub and the branch cleanup never lists them for deletion",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "later",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T07:00:26-06:00",
+  "why": "The cleanup list of 06:52 CST Dec 24 (run 51588973093) counts 2081 unmerged branches that stay; a branch is unmerged when its tip is on neither main nor an archive branch.",
+  "note": "First read: how many already have their work on main in another form (a squash or a rebase); unmeasured. A copy to archive/<branch> keeps the work under another name; a delete with no copy needs the owner's word. No work starts now.",
+  "source": "Mail c9f7af09b47b from cloud/session_01CTP6d5NntYVq8bmFdo6BZ5, 06:59 CST Dec 24."
+}
