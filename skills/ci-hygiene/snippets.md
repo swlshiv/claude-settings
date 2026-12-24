@@ -261,7 +261,7 @@ jobs:
 
 - This is a workflow file of its own. Its `types:` leave out `ready_for_review`, so they never replace those of the main CI file.
 - The job runs on a draft only, as `lane-touched-tests.yml` does. The edited tests belong to the draft stage, and a ready run would run them again.
-- The default checkout of a pull request is its merge commit. `fetch-depth: 2` keeps its two parents. A depth-1 checkout is red.
+- The default checkout of a pull request is its merge commit. `fetch-depth: 2` keeps its two parents. A depth-1 checkout is red. A repo whose tests read git history uses `fetch-depth: 0`, which keeps both parents too (swlshiv/mailaudit does).
 - No `secrets:` and no secret in `env:`.
 - A hosted runner. Never `pull_request_target`: it runs the pull request's code with the base repo's secrets.
 
