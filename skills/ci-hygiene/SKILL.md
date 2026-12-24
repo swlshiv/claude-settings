@@ -91,13 +91,9 @@ lint is owed.
    requests until the earlier run finishes. Put the PR draft state in the group, as `snippets.md`,
    section 4 shows. A draft run skips the heavy jobs (step 11), so it must never cancel a ready run.
    Runners with a low concurrency cap, such as hosted macOS, queue first.
-   With the draft state in the group, a return to draft cancels nothing, and neither does a close. Add a workflow
-   on `closed` and `converted_to_draft` that cancels that PR's unfinished runs, on the model of claude-settings'
-   `.github/workflows/cancel-on-close.yml` and `.github/scripts/cancel_closed_pr_runs.py` (decision
-   `ci-speed-no-time-targets`). Set your own workflow's name in the script. The script
-   also imports `merge/queue_runs.py` and `hooks/_nowindow.py`, so copy them too, or drop the part that reads queue runs.
-   The merge tool cancels a merge queue run
-   that the queue replaced. The guard refuses a session's cancel of a default-branch run, of a finished run, or of a
+   With the draft state in the group, a return to draft cancels nothing, and neither does a close. Add the
+   `cancel-on-close` workflow of `snippets.md`, section 4 (decision `ci-speed-no-time-targets`). It cancels that PR's
+   unfinished runs. The merge tool cancels a merge queue run that the queue replaced. The guard refuses a session's cancel of a default-branch run, of a finished run, or of a
    run that still finishes steps (decision `run-cancel`).
    A workflow whose `pull_request` types include `labeled` or `unlabeled` keeps label runs out of the
    push group. This applies to a workflow-level group with `cancel-in-progress: true`. Key label runs

@@ -60,8 +60,8 @@ no proof.
 ## Screenshots for a session with no Mac
 
 A workflow that a session starts by hand. It is not a required check, and `all-jobs-passed` does not need it. Home's
-`screen-check.yml` with `tools/screen-check.sh` is the model. A label may start it too, as in mailaudit, but a label's run
-marks the pull request's head, so a red one blocks the merge.
+`screen-check.yml` with `tools/screen-check.sh` is the model. Mailaudit also starts it by a label. A label's run
+marks the pull request's head, so a red one blocks the merge: prefer the start by hand.
 
 - Use fixture data, and no secret. Where a secret cannot be avoided, scan the images' folder before the upload, as Home does.
 - Open each screen by a debug launch argument. `simctl openurl` raises an alert over the app.

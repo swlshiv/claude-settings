@@ -161,6 +161,44 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
+Nothing in that block cancels the runs of a PR that closes or returns to draft. This workflow does. It runs claude-settings'
+own script from the copy that GitHub downloads for a claude-settings `uses:`, so you copy no script (the same way as the
+hang stop, next section):
+
+```yaml
+name: cancel-on-close
+on:
+  pull_request:
+    types: [closed, converted_to_draft]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  cancel:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Download claude-settings
+        if: false
+        uses: swlshiv/claude-settings/actions/push-skip@stable
+      - name: Cancel the PR's unfinished runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: python3 "$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings/stable/.github/scripts/cancel_closed_pr_runs.py" "$PR_NUMBER" "$REPO"
+```
+
+- Add the `defaults.run.shell` line of the next section.
+- On a return to draft, the script cancels only runs of a workflow whose `name:` is `checks` (`CHECKS_WORKFLOW`). Name your
+  main CI workflow so.
+- No child has run it yet. Read its first run's log: a path error there means the download lacks the script.
+
 ## Hang stop in a child repo
 
 A child has no `bin/hang-shell`. It runs the copy that GitHub downloads for a claude-settings `uses:` at `@stable`

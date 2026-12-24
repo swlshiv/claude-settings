@@ -46,7 +46,8 @@ For any Apple build or test, also read `../ios-apps/ci.md`.
    ```
 
    The `pr_full` clause keeps the job off a draft, and off a ready PR whose base has a queue (`snippets.md`, "Child form on
-   a merge queue"). So the rollup names the job in `scope-skips`: `'{"app":["pr_full"]}'`. The app's own flag needs no entry
+   a merge queue"). Where your `scope` job does not run `actions/queue-scope`, that output is empty and the clause is true, so
+   add `!github.event.pull_request.draft &&` too. The rollup names the job in `scope-skips`: `'{"app":["pr_full"]}'`. The app's own flag needs no entry
    there. Under a `push-skip` job, add `needs.scope.result != 'skipped' &&` before the `pr_full` clause. Any check that
    reads this job as proof must read the app flag too, because a job whose steps all skipped reads green.
 2. A job-level `if:` on the flag, with the job named in `scope-skips` (`snippets.md`, section 19).
