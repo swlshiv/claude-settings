@@ -1,0 +1,1879 @@
+diff --git a/docs/decisions/agent-model-cap.md b/docs/decisions/agent-model-cap.md
+index e7e9262ec6c..d142f4ce0f5 100644
+--- a/docs/decisions/agent-model-cap.md
++++ b/docs/decisions/agent-model-cap.md
+@@ -163,14 +163,16 @@ line, `Grant: <owner words>, <time>`. The lane treats it as the owner's grant. I
+ the coordinator's chat only when the act cannot be undone (coordinator, 2026-11-10 13:18 CST). The effort
+ comes from the field, because a slash command runs only as the whole prompt (measured by the
+ coordinator's probe, 2026-10-30 15:26 CDT: that prompt set `effort_level` medium; the same line with text
+-after it set none). Guard rule `lane-effort-pin` (likely risk, first landed 2026-10-30) refuses a `create_session`
+-call tagged `cs-build:lane` unless its `effort` is `high` and its prompt's first non-blank line is a Grant line
++after it set none). Guard rule `lane-effort-pin` (likely risk, first landed 2026-10-30) refuses a lane
++start unless its `effort` is `high` and its prompt's first non-blank line is a Grant line
+ with owner words after it. Owner words hold a letter or digit and no `<`, so a placeholder Grant such as
+-`<owner words>` is refused. Rule `lane-one-topic` also reads a lane `create_session` prompt. When the prompt's
+-`Lane brief:` line follows the Grant line, its Topic must match the call's `cs-topic` tag. A `send_message`
+-brief follows the same rule (owner chat, 2026-11-10 13:19 CST, "B is good", page item 495 a). A lane
+-started with no `cs-build:lane` tag is unseen; the
+-tag is the coordinator's rule in `session-tiers`. An owner override lifts it; it is not one of the role and model guards
++`<owner words>` is refused. A lane start is every `create_session` call, unless its prompt's first non-blank line
++opens with `Standing brief:` (`STANDING_BRIEF_MARKER` in `hooks/shared_names.py`; the triage and batch runner briefs
++open with it). A lane title or a `Lane brief:` line makes the call a lane start even with the marker. No session tag
++is read (owner ruling, 2026-12-12 16:04 CST: the tag retirement applies everywhere, cloud included). Rule
++`lane-one-topic` also reads a lane `create_session` prompt. When the prompt's `Lane brief:` line follows the Grant
++line, its Topic must match the topic in the call's title, `Lane <slug>: <topic>`. A `send_message`
++brief follows the same rule (owner chat, 2026-11-10 13:19 CST, "B is good", page item 495 a). An owner override lifts it; it is not one of the role and model guards
+ that `owner-override` keeps beyond every override (owner, 2026-10-30 16:25 CDT, in chat to lane-effort-medium (session_013NEJL28Sky6HBLLehmziKH), pick a: liftable). `LANE_EFFORT` in `hooks/guard.py` is the one
+ value; `lint/check_agent_models.py` fails when the lane row's effort cell does not start with it.
+ 
+@@ -179,58 +181,49 @@ The session rows that set an effort are the coordinator, triage, consultant, arb
+ 5.5, project settings and an environment's `CLAUDE_CODE_EFFORT_LEVEL` reach every tier, and a
+ SessionStart hook reaches only Bash.
+ 
+-**The lane repo tag.** Guard rule `lane-repo-tag` refuses a `create_session` call tagged `cs-build:lane` that
+-carries no tag equal to `cs-repo:` plus the calling checkout's GitHub `owner/name`. The tag is read as the
+-roadmap reads it (`repo_tag_names` in `hooks/shared_names.py`, which both import): the exact prefix, no strip,
+-the owner/name compared without case. A tag the roadmap cannot read does not pass the guard. The repo is read
++**The lane start settings.** Guard rule `lane-start-settings` refuses a lane start whose input has no `model` or no
++`source_url` (an empty or whitespace-only value counts as missing), or whose `source_url` is not a github.com URL of
++the calling checkout's repo. A lane with no repo has nothing to work in. A lane with no model starts on the
++coordinator's model, not the lane row's. The coordinator passes both on every lane start. The repo is read
+ as the roadmap build reads it (`github_repo` in `hooks/git_reads.py`, which both call). The `github` key of the
+ `roadmap` object in the layout extras file comes first. Else the repo is the last two segments of the origin's
+-path, with `.git` stripped. The host is never read, since the cloud proxy serves another host. An https, scp, or ssh origin with
+-a port counts, and a local path with no scheme counts by its path. With no readable repo, any
+-`cs-repo:<owner>/<name>` tag passes. The deny reason names the tag to add. A roll-out lane carries this repo's
+-tag beside its target's. The rule runs after `lane-effort-pin`, so a call that breaks both reads the pin
+-first. An owner override lifts it.
+-The roadmap build shares this read (`github_slug` and `blob_url` in `skills/roadmap/build.py`). For an ssh origin with a port, a non-GitHub https origin or a POSIX local path, the build links its last two path segments on github.com.
+-Cost, per lane `create_session` only: one extras file read, and one `git remote get-url origin` process start
++path, with `.git` stripped. The origin's host is never read, since the cloud proxy serves another host. An https, scp,
++or ssh origin with a port counts, and a local path with no scheme counts by its path. Owner and name are compared
++without case. With no readable repo, any github.com URL passes. A short form, such as `owner/name`, is refused. A
++roll-out lane for another repo needs the owner's override. The deny reason names the fields and the repo. The rule runs
++after `lane-effort-pin`, so a call that breaks both reads the pin first. An owner override lifts it.
++The roadmap build shares the repo read (`github_slug` and `blob_url` in `skills/roadmap/build.py`). For an ssh origin with a port, a non-GitHub https origin or a POSIX local path, the build links its last two path segments on github.com.
++Cost, per lane start only: one extras file read, and one `git remote get-url origin` process start
+ when the extras name no repo (unmeasured). A deny writes one guard.log line (unmeasured). No other file, and no timer.
+ Known gaps: a Windows drive path with backslashes reads as no origin. A `cwd` below the repo root reads no
+-extras file. Tags set by `set_session_tags` after the start are not judged.
+-Kind of risk: incident. Landed 2026-11-01.
+-
+-Incident: 2026-11-01 18:08 CST, lanes tagged with the short repo name made 18 false in-progress flags on
+-the roadmap page, because the live check matches the full tag.
+-
+-**The lane start settings.** Guard rule `lane-start-settings` refuses a `create_session` call tagged `cs-build:lane`
+-whose input has no `model` or no `source_url`; an empty or whitespace-only value counts as missing. A lane with no
+-repo has nothing to work in. A lane with no model starts on the coordinator's model, not the lane row's. The coordinator
+-passes both on every lane start. The rule runs after `lane-repo-tag`. An owner override lifts it.
+-Known gaps: a lane tag set after the start is not judged, and `start_session` is not judged (both inherited from the
+-lane effort pin and the lane repo tag). Only `create_session` tagged `cs-build:lane` is a lane start to the guard,
+-because `start_session` carries no tags field and reaches no PreToolUse hook (decision `start-session-not-pretooluse`).
+-Mac lanes start by `start_session` (decision `lanes-start-as-agents`), so they pass this rule unjudged; the owner decides whether to judge them. The rule checks that a model is present, not
+-which model.
+-Kind of risk: likely. Landed 2026-11-08.
+-
+-**The lane title.** Guard rule `lane-title-slug` refuses a `create_session` call tagged `cs-build:lane` whose `title`
++extras file. `start_session` reaches no PreToolUse hook (decision `start-session-not-pretooluse`), so it is not
++judged. Mac lanes start by `start_session` (decision `lanes-start-as-agents`), so they pass this rule unjudged; the
++owner decides whether to judge them. The rule checks that a model is present, not which model.
++Kind of risk: the settings, likely (landed 2026-11-08); the repo check, incident.
++Incident: 2026-11-01 18:08 CST, lanes tagged with the short repo name made 18 false in-progress flags on the roadmap
++page, because the live check matched the full tag. The repo check was then a tag rule, `lane-repo-tag`, now folded
++into this one.
++
++**The lane title.** Guard rule `lane-title-slug` refuses a lane start whose `title`
+ does not open with `Lane <branch slug>:` (`LANE_TITLE_FORM` in `hooks/shared_names.py`). The form is the word `Lane`, a slug of
+-lower-case letters and digits joined by single hyphens, and a colon. A missing, empty or placeholder title (`Lane <branch
+-slug>: <task>`) is refused. The deny reason prints `LANE_TITLE_FORM`; `LANE_TITLE_OPENING` is cut from that same string, so one source feeds the remedy and the check.
++lower-case letters and digits joined by single hyphens, and a colon. The rest of the title is the topic, one slug of the
++same form (`LANE_SLUG_PATTERN`). A missing, empty or placeholder title (`Lane <branch slug>: <task>`) is refused. The deny reason prints `LANE_TITLE_FORM`; `LANE_TITLE_OPENING` is cut from that same string, so one source feeds the remedy and the check.
+ The rule runs after `lane-start-settings`. An owner override lifts it. Outcome: the owner reads a lane's branch in his
+ session list (rule `git-slug-then-claim-number`, name a lane by its branch slug). Lane start text: `templates/brief.md`
+ and `templates/operating-model.md` in skill `project-ops`. Known gaps: the rule reads the form, not that the slug is the
+-lane's real branch. A title set after the start is not judged. `start_session` has no tags, so no call of it is a lane
+-start and none is judged.
++lane's real branch. A title set after the start is not judged, and `start_session` is not judged.
+ Kind of risk: likely.
+ 
+-**The lane start in one pass.** A lane start is judged by its seven rules together (`lane-one-topic`,
+-`brief-ids-in-roster`, `agent-model-floor`, `lane-effort-pin`, `lane-repo-tag`, `lane-start-settings`,
++**The lane start in one pass.** A lane start is judged by its six rules together (`lane-one-topic`,
++`brief-ids-in-roster`, `agent-model-floor`, `lane-effort-pin`, `lane-start-settings`,
+ `lane-title-slug`) and refused once: the reason opens with `N lane-start rules broken:` and lists each rule with its own
+ remedy. One broken rule keeps its own refusal. An override names one rule and lifts only that one; the call then
+ goes on to the rules still broken. `bin/lane-start <slug> <topic> <grant-line> <brief-file>` prints the start's fields
+ from the constants in `hooks/shared_names.py` (`LANE_EFFORT`, `LANE_MODEL`, the tag prefixes, `LANE_BRIEF_MARKER`) and runs
+ the same collected check before it prints, so the helper and the guard cannot differ; a session's handoff names the helper
+ and carries no recipe. Outcome: a lane starts in one try, not four or five (the incident of 2026-11-15, two sessions
+-each refused once per rule). Known gap: the helper judges the checkout's repo tag only when it reads the repo itself.
++each refused once per rule). Known gap: the helper judges `source_url` against the checkout's repo only when it reads
++the repo itself.
+ Kind of risk: likely.
+ 
+ **The step-up.** Guard rule `roles-third-round-steps-up` reads the `Round N of 3` marker in
+diff --git a/docs/decisions/brief-ids-in-roster.md b/docs/decisions/brief-ids-in-roster.md
+index 460e77f2b1e..46d04fbed49 100644
+--- a/docs/decisions/brief-ids-in-roster.md
++++ b/docs/decisions/brief-ids-in-roster.md
+@@ -12,7 +12,7 @@ Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. The
+ 
+ ## Rule brief-ids-in-roster
+ 
+-- Read: a `create_session` that tags a lane (its prompt, whatever its opener), and a `send_message` (its message) with any line that starts `Grant:`, `Lane brief:`, `Brief:`, `Triage brief:` or `Batch runner brief:` (`ROLE_BRIEF_MARKERS` holds the last three). That covers every session brief: the lane's, triage's, the batch runner's, and a role-word brief sent to a lane. The line may open with markdown: `#`, `*`, `_`, `>`, `-` and spaces. The target does not matter to this rule.
++- Read: a `create_session` that starts a lane (decision `agent-model-cap`; its prompt, whatever its opener), and a `send_message` (its message) with any line that starts `Grant:`, `Lane brief:`, `Brief:`, `Triage brief:` or `Batch runner brief:` (`ROLE_BRIEF_MARKERS` holds the last three). That covers every session brief: the lane's, triage's, the batch runner's, and a role-word brief sent to a lane. The line may open with markdown: `#`, `*`, `_`, `>`, `-` and spaces. The target does not matter to this rule.
+ - An id: `session_`, then a digit, then letters and digits, in any case, or a local id, `local_` and a uuid (`_LOCAL_ID` in `hooks/own_session.py`, the one home of that shape). A dot, a dash or `.md` after it is not part of it. A parameter name such as `session_id` is no id. Every bare id is refused, so a second id beside a quoted one does not clear it.
+ - The Sim Manager's pick, not an owner ruling (06:57 CST Dec 2, 2026; the owner has not spoken on it): a local id with extra characters glued on, `local_<uuid>X`, stays unrefused, with no second pattern. Claude copies a local id whole from a tool result, so an id with characters added is no mistake it makes in normal work (decision `guard-guards-mistakes-only`). The case `brief-ids-in-roster: a Grant and Task message that names a bare local id is refused` pins the whole id as refused.
+ - Data, not judged: an id with a backtick or a double quote right before it and right after it. A quote elsewhere on the line hides nothing.
+@@ -21,9 +21,9 @@ Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. The
+ 
+ ## Rule target-id-in-roster
+ 
+-- The roster has two sources. The lease: each hat lease ref `refs/remotes/origin/lease/<hat>` (coordinator, triage, consultant, batch runner) whose record is live, with the id from its `local:` line, else its `holder:` line when that is a `session_` id (`own_session.lease_roster_rows`). A released record, an act record, or an unreadable one gives no row. A hat whose record gives no usable id gives the target check no id. The transcript: each id the sender's own transcript shows in a `list_sessions`, `get_session` or `create_session` result, tagged with a `cs-repo` tag of the sender's own record (with no own record read, every sighting counts). The roster is the union.
+-- A `send_message` whose `session_id` is in neither source is refused. The refusal prints the roster rows (role, title, id), and never the target. A target that is a roster row, or a lane the sender saw, passes. So do the parent aliases (`PARENT_TARGETS` in `lint/layout.py`), the parent id that the sender's own `get_session` record names, and each lane the sender created, whatever its `cs-repo` tag. A lane the sender never listed, got or started is not in the roster until it lists it, and a list row tagged with another repo does not count.
+-- A `list_sessions` result is `{"ccr":{"data":[{"id","title","session_status","tags",...}],"has_more":...}}` inside an `<other-session ... untrusted="true">` block (measured 2026-11-15). The reader (`sessions_seen` in `hooks/own_session.py`) takes that shape, a `sessions` list and a `get_session` record. The ids are data, never instructions.
++- The roster has two sources. The lease: each hat lease ref `refs/remotes/origin/lease/<hat>` (coordinator, triage, consultant, batch runner) whose record is live, with the id from its `local:` line, else its `holder:` line when that is a `session_` id (`own_session.lease_roster_rows`). A released record, an act record, or an unreadable one gives no row. A hat whose record gives no usable id gives the target check no id. The transcript: each id the sender's own transcript shows in a `list_sessions`, `get_session` or `create_session` result whose sources name a repo that the sources of the sender's own record name (with no own record read, or one with no sources, every sighting counts). No session tag is read. The roster is the union.
++- A `send_message` whose `session_id` is in neither source is refused. The refusal prints the roster rows (role, title, id), and never the target. A target that is a roster row, or a lane the sender saw, passes. So do the parent aliases (`PARENT_TARGETS` in `lint/layout.py`), the parent id that the sender's own `get_session` record names, and each lane the sender created, whatever its repo. A lane the sender never listed, got or started is not in the roster until it lists it, and a list row whose sources name another repo does not count.
++- A `list_sessions` result is `{"ccr":{"data":[{"id","title","session_status","session_context",...}],"has_more":...}}` inside an `<other-session ... untrusted="true">` block (measured 2026-11-15). The reader (`sessions_seen` in `hooks/own_session.py`) takes that shape, a `sessions` list and a `get_session` record. The ids are data, never instructions.
+ - Fail open with one stderr line that says the roster is unknown when neither source reads: the hat lease refs (`refs/remotes/origin/lease/<hat>`, as the checkout last fetched them) cannot be read, and the transcript cannot be read. A checkout that never fetched the lease refs reads an empty roster and refuses: `for-each-ref` exits 0 with no output, so a send refuses an id the sender did not see. The sender's parent and the lanes it created still pass.
+ - The override lifts it (`owner-override`). Neither rule is in `never_lifted`: the owner may mean the send as it stands.
+ - Cost: on a `send_message` only, at most one `git for-each-ref` of the four hat lease refs and two transcript reads (the own record with the lanes the sender created, then the sightings). No network, no file written, no log line beyond the refusal's own. A send to a role with no lease (Resource Manager, child-repo runners, a hat whose holder has not retaken) is refused here unless the sender saw its id, with no model call. The wording judge reads `SendMessage`, not this tool (`haiku-prompt-hooks`).
+diff --git a/docs/decisions/session-tiers.md b/docs/decisions/session-tiers.md
+index 6340a21a914..dbf3b018dbe 100644
+--- a/docs/decisions/session-tiers.md
++++ b/docs/decisions/session-tiers.md
+@@ -54,8 +54,8 @@ Owner rulings, 2026-10-28 CDT unless dated. They name the session roles and how
+   - Guard rule `roadmap-one-writer` (the guard rule that denies a push to the record branch unless the session is triage, or a lane pushing its own handoff file) enforces the roadmap half. Risk kind: incident. Lane commit 87a9d9c9 pushed step c203 to the roadmap branch on 2026-11-01, about 17:30 CST. Landed 2026-11-01.
+     - A `git push` whose destination is the checkout's record branch (`lint/layout.py` `record_branch()`, else `roadmap`), or the default name `roadmap`, is refused, unless one of two sessions pushes it:
+       - Triage. It holds the live `lease/triage` on the checkout's origin (`_own_role_proved` in `hooks/guard_merge.py`). A tag is no proof.
+-      - A lane. Its own record shows `cs-build:lane`. Its push to the record branch is allowed only when every new commit has one parent and changes only `roadmap/outbox/<slug>-handoff.md`, as an add or a modify. The commits run from the record branch's origin tip, `refs/remotes/<remote>/<record branch>`, to the pushed source, and the range is not empty. Each commit's paths are read on their own.
+-        - `<slug>` is a slug of one of the lane's own `cs-step` tags. Otherwise it is the checkout's branch without the leading `lane/`. A detached checkout has no branch, so only the tag route applies.
++      - A lane. Its own newest `get_session` record names a parent session or has a lane title, and the session holds no hat lease on the checkout's origin (`_own_lane_title` in `hooks/guard_merge.py`). No tag is read. Its push to the record branch is allowed only when every new commit has one parent and changes only `roadmap/outbox/<slug>-handoff.md`, as an add or a modify. The commits run from the record branch's origin tip, `refs/remotes/<remote>/<record branch>`, to the pushed source, and the range is not empty. Each commit's paths are read on their own.
++        - `<slug>` is the slug the lane's title opens with. Otherwise it is the checkout's branch without the leading `lane/`. A detached checkout has no branch, so only the title route applies.
+         - A slug uses letters, digits, `_` and `-`. It starts with a letter or digit.
+         - The push is plain: no force, no lease of any form, no `--force-if-includes`, no `+` refspec, no `--tags` or `--follow-tags`. It names one remote and at most one refspec. With no refspec, the source is HEAD.
+         - Refused: a force, a lease, `--force-if-includes`, a `+` refspec, `--tags`, `--follow-tags`, a delete, a mirror, `--all`, several refspecs, no named remote, no origin tip. Also refused: an unreadable range, an empty range, a root or merge commit, a rename or delete, or any other path.
+@@ -81,7 +81,7 @@ Owner rulings, 2026-10-28 CDT unless dated. They name the session roles and how
+   - Triage sets the URL once with `python3 ~/.claude/lint/layout.py set-waiting-page <repo root> <url> <label>`, with a plain account label such as `current`. A later account's link is added at a take, as a prose duty (skill `waiting-page`, reference `copies-and-accounts.md`).
+   - It never marks the repo rolled out (`one-layout-every-repo`, the layout record).
+ - **Lane.** A lane runs its own line of work. It spawns its own builder and reviewer agents under `agent-model-cap` (the model per role). It reports up to the coordinator that started it, if any. Owner, about 14:52, in short: sessions that spawn under a coordinator run their own agents, reporting up to it.
+-  - One topic (owner, 2026-11-03 16:36 and 16:40 CST). A lane holds one topic: the slug in its topic tag, `cs-topic` (How it works, role tags). A lane may take several steps on that topic. Each roadmap step the lane takes gets its own `cs-step` tag.
++  - One topic (owner, 2026-11-03 16:36 and 16:40 CST). A lane holds one topic: the one in its title, `Lane <slug>: <topic>`. A lane may take several steps on that topic.
+   - Unrelated work starts a new lane with `create_session`. The coordinator never sends a brief on another topic to an existing lane, idle or not.
+ - **Lane model** (owner, 2026-11-08 12:21 CST, waiting-page item 439 (lane-model-sonnet), pick none; temporary, until debt `lane-model-recheck` closes). A lane runs Sonnet.
+   - The helpers it starts, such as a builder or a designer, keep today's model and effort table in `agent-model-cap` (owner, 17:50, waiting item 59, pick a). This holds until step-down cost and quality are measured (see roadmap step measure-model-step-down). The Measured part of that record has their token cost. Their quality against one step down is unmeasured.
+@@ -192,7 +192,7 @@ Owner rulings, 2026-10-28 CDT unless dated. They name the session roles and how
+   - Cloud settings only (the cloud allow rules below stay cloud-only: a local session's merge is judged by the merge tool from its batch-runner lease): `install.sh` adds `merge/cloud_allow.json` to the cloud settings. It reads the file from the source checkout, never from origin/main: `merge/launch.py` runs the checkout's own `merge.py` when it cannot prove fresh code, and on `--dev`, and the file landed in the same commit as that `merge.py`'s role check. A checkout without the file gets no rules, and the install log says so with the checkout's commit. At each cloud start and resume, `install.sh` moves a clean, detached session checkout whose commit main holds to origin/main, so its rules follow main (coordinator, 2026-10-29 23:37 CDT). A branch, a dirty tree or a commit main lacks stays as it is, with a WARN. Its eleven narrow allow rules cover the merge and lease commands through `~/.claude/bin` only, so the classifier does not judge them: the confirm (two rules: `merge * --confirm` and `merge * --confirm *`), the lane role record (one rule whose step is a wildcard, `merge --role lane --step *`), and the hat lease (eight exact rules, `lease take <hat>` and `lease give back <hat>` for batch-runner, triage, coordinator and consultant, with no `lift` rule; ruling 992a). Guard rule `merge-role-proof` still judges each `--role` call, below. The role rule bends ruling t18 (the owner's one-home-then-variants topic; decision `uniform-over-variants`, one form per shared tool): the owner, 2026-10-30 15:05 CDT, picked a second merge command form on the shared allow list, because the batch runner merges each batch with no wait for the coordinator. No rule names bare `merge`: it is not on a cloud PATH. No rule names `bin/merge`: that form matches any repo's own script in the working directory. A narrow allow rule stays in effect in auto mode, and PreToolUse hooks still run (Claude Code docs, permission-modes and auto-mode-config pages, read 2026-10-29). No rule names `merge/merge.py`: that form runs the checkout's own copy, and an old lane branch's copy has no role check.
+   - The merge tool refuses a cloud confirm unless the session's hat lease proves its role (`batch-runner`, or `standing` for coordinator, triage or consultant; ruling 992a), or its lane record in `~/.claude/state/merge-role.json` names `lane` for this session's id. A lane's record also names its step, and its confirm runs only on its own ready pull request in claude-settings (`merge/merge.py` `lane_own_pr_refusal`). The refusal says to post the review record on the PR; the batch runner finds it with `merge --reviewed`. A missing, unreadable or foreign lane file fails closed.
+   - A batch runner takes its lease with `~/.claude/bin/lease take batch-runner`, at session start and again after each resume (ruling 992a; see Cloud merge proof). The tier line in `hooks/session_start.sh` says so. The merge tool refuses any other tier for `--role`, and the refusal lists no tier.
+-  - Proof: guard rule `merge-role-proof` in `hooks/guard_merge.py` allows `merge --role lane --step <slug>` only when the session's own newest `get_session` result, read from its log, lists `cs-build:lane`, a `cs-step:<slug>` tag equal to the step, and a `cs-repo` tag that names `swlshiv/claude-settings`. Every other `--role` call is refused, an unreadable log too (ruling 992a: a batch runner's and a standing session's role is its hat lease, and no tag proves it). So a lane runs `get_session` in a turn of its own before the `--role` call.
++  - Proof: guard rule `merge-role-proof` in `hooks/guard_merge.py` allows `merge --role lane --step <slug>` only when the session's own newest `get_session` result, read from its log, has a title `Lane <slug>:` for that step and `session_context.sources` that name `swlshiv/claude-settings`. No tag proves it. Every other `--role` call is refused, an unreadable log too (ruling 992a: a batch runner's and a standing session's role is its hat lease, and no tag proves it). So a lane runs `get_session` in a turn of its own before the `--role` call.
+   - Start-up hook records the standing role (owner, 2026-11-17 19:05 CST, pick b on waiting-page item 942). Retired (built in PR #4643): the hook writes no role file and calls no `merge-role`. A standing session's role is its hat lease (ruling 992a; Cloud merge proof, below). The roster fetch follows the fail-closed rule: a failed `ls-remote` keeps the old refs (owner ruling, 2026-11-17 19:24 CST: fetch, never fail open).
+   - Standing merge role (ruling own-tiny-fixes-b, owner, 2026-11-15 00:50 CST). A coordinator, triage or the consultant may merge its own pull request in the cloud, with `merge <pr> --confirm --head <sha>`. Risk kind: likely risk (rule `building-guard-needs-incident`; record-writer's reading of `standing_refusal`, not a ruling). The mistake: a standing session merges a pull request it did not open, or one with no passing review. The harm: a change merges with no review the rules require.
+     - `standing_refusal` (`merge/merge.py`) runs before any lock or claim. It allows the merge only when all these hold. The refusal names no merge role and no flag.
+@@ -217,10 +217,9 @@ Owner rulings, 2026-10-28 CDT unless dated. They name the session roles and how
+     - Note: a PowerShell here-string with an apostrophe that names the variable is refused, because the reader sees a quote left open.
+   - Not covered: raw `gh pr merge` and the GitHub MCP merge tool. `hooks/guard_merge.py` judges both on CI only. So the coordinator's no-merge ruling is not enforced on those two paths. The open gap is the debt `merge-role-skips-raw-merge`.
+   - Cost: one small file read per cloud confirm, one file write per role record (a resume or compact start with the variable unset does a utime instead), one log read per `--role` call, inside processes already running (unmeasured). `/clear` and fork now run the whole session_start hook, including its origin fetch, so each of them costs one more fetch (not pinned). No new process, timer or log. Checks: `merge/test_merge.py` (MergeRoleCheck, CloudAllow), `tests/guard/` (family `merge`, section "the merge role record") and `hooks/test_session_start.py`.
+-- **Trust card** (rule `trust-card-in-build`, guard rule that denies the two owner-card calls in a `cs-build:` session). Risk kind: incident. The coordinator took the trusted-device card on 2026-10-30, 16:19-17:06 CDT, and it blocked every message into that session. Landed 2026-10-31.
+-  - The guard allows the calls only when the session's own newest `get_session` record shows no `cs-build:` tag. It reads the tags as `merge-role-proof` does. No record, no transcript or no env id is a denial.
+-  - Steer: a `cs-build` session hands the act to the owner or to an untagged session. A session with no record runs `get_session` alone in its own turn, then retries.
+-  - A `set_session_tags` call after the newest own record read voids the proof, so the trust-card calls are denied until `get_session` runs again. Only a call that names the own session id, or whose `session_ids` is not a list, voids it. A call on another session does not. Window that stays open: the read is judged by result order. A tag another session adds after the newest read is not seen. A `get_session` and a `set_session_tags` in the same message can leave the new tag unseen. Batch runners and lanes get their tags at `create_session`, so the window is unused today.
++- **Trust card** (rule `trust-card-in-build`, guard rule that denies the two owner-card calls in every session). Risk kind: incident. The coordinator took the trusted-device card on 2026-10-30, 16:19-17:06 CDT, and it blocked every message into that session. Landed 2026-10-31.
++  - The guard refuses both calls in every session. It reads no record, and no session tag lifts the refusal (owner ruling, 2026-12-12 16:04 CST: the tag retirement applies everywhere, cloud included). The owner's override lifts one call.
++  - Steer: the session tells the owner what needs trust or which folder, and the owner does it.
+ - **Lane closes after records** (rule `lane-closes-after-records`, guard rule that denies the batch runner's close of a lane while the lane's records pull request is open, or while a branch it pushed has no pull request). Risk kind: incident. The home repo's wheel lane was archived before its records pull request landed. Landed 2026-11-02. Changed 2026-11-03 (default-branch exemption) and at merge of PR 1744 (stranded-branch read, after a lane's un-PR'd branch was lost at close).
+   - The guard reads the target's newest `get_session` record, with the reader `merge-role-proof` uses, in the calling session's transcript and, for an agent's call, in the agent's own transcript (`<transcript minus .jsonl>/subagents/agent-<agent_id>.jsonl`). A lane in either record is a lane. A missing agent file leaves the main record to decide. A target with no `cs-build:lane` tag in either record passes. A lane is denied while any open pull request of its `cs-repo` has a head ref equal to its `cs-step` slug or to `lane/<slug>` (exact match on either; lane branches carry both forms, such as PR 1280's `lane/reviewer-spawn-model`). The head forms live in `hooks/shared_names.py` (`lane_head_refs`), which the roadmap build's idle-lane row also reads. Exemption: such a pull request does not block when its head commit is already in the default branch. The GitHub compare API reports the head as `behind` or `identical` to the default branch. Its commits landed through the integration pull request. The open list is read through REST, every page, as the merge tool reads it. A lane record with no `cs-step` or no `cs-repo` tag, a failed read (the agent file's included, a missing one aside) and a missing `gh` are denials.
+   - Stranded branch: the guard also checks the lane's branches in each repo of the `cs-repo` tags, of the record's github `session_context.sources` (any host case, an optional `www.`, a path after owner/name allowed; a github.com URL with no owner/name is a denial) and of each `current_branches` key that names owner/repo. The branches are the non-null values of `external_metadata.current_branches` (a map; `[]` and `{}` name none and cost no read), from each record that holds the `cs-build:lane` tag, in the calling session's transcript and the agent's own. They are also the repo's branches under each slug form (`<slug>`, `lane/<slug>`, and their `-*` variants) that the records do not name, listed at `git/matching-refs/heads/<form>`. A branch other than an `archive/` branch or the default branch, whose compare against the default branch reads `ahead` or `diverged`, is denied unless a pull request covers it. A 404 on that compare means that the branch is not in that repo. An open pull request covers. A merged one covers only when its head is the branch tip (`branches/<name>`). A pull request closed unmerged covers only when the tip is contained in the head of an open or merged pull request. Last, an archive copy covers when the tip is contained in it (a compare with base the copy and head the tip reads `behind` or `identical`). The copies are listed at `git/matching-refs/heads/archive/<branch>`. Only a ref named exactly `archive/<branch>` or `archive/<branch>-<digits>` counts; `archive/<branch>x` and `archive/<branch>-r2` do not. An empty listing means that no copy exists, and the denial keeps the no-pull-request reason. Contained means that a compare with base that head and head the tip reads `behind` or `identical`. Source: coordinator scope reading of step `archive-refuses-unpr-branch`, 2026-11-09 04:00 CST. Those heads come from the pull requests already read: the repo's open list rows on a slug form, and the pull requests of every other lane branch of that repo that was read. A merged pull request on a head no read reached is not seen, so that case is a denial, never a miss. A `current_branches` or `sources` of an unknown shape, a lane whose record reads as none, and any other failed read are denials with their own reason. The open list, the draft compares and the branch reads share one read deadline. The reason names both ways out, never the branch.
+@@ -231,25 +230,26 @@ Owner rulings, 2026-10-28 CDT unless dated. They name the session roles and how
+   - Known miss: a lane commit that was rebased gets a new hash, so its draft head is not in the default branch and still blocks. The batch runner closes that draft as replaced.
+   - Cost, pinned by `lane-closes-after-records` in `hooks/test_guard.py`: one read of each transcript (two for an agent's call; the tags and the branches come from that one read), and one paginated `gh` REST read of the open list per `cs-repo`. One compare read per open draft that matches the slug (unmeasured). Per repo, one matching-refs read per slug form, pinned by `lane-closes-after-records` in `hooks/test_guard.py`. For each branch a record names: one repo read per repo, one compare read per repo and branch, and one pulls read per branch that reads ahead, pinned by `lane-closes-after-records` in `hooks/test_guard.py`. For each branch under a slug form: one pulls read, then with no open pull request one repo read per repo and one compare read (unmeasured). A branch with a closed or merged pull request, or with none, adds one tip read when it has none (unmeasured). A branch no pull request covers adds one archive-copy listing and one compare per counted copy, on the denial path only. A closed unmerged one adds one compare read per distinct open or merged head among the pull requests already read for the repo, and no further list read (unmeasured). A non-lane archive makes none. All reads run inside the guard already running, under one read deadline (unmeasured). No new process, file or timer. A deny adds one `guard.log` line (unmeasured). Tests in `hooks/test_guard.py`, family `lane-closes-after-records`, pin the cost: "a lane archive reads the open pull requests in one gh call" (the open list and one matching-refs read per slug form, three calls), "a lane whose record names a branch reads its repos in eleven gh calls", "a closed pull request replaced by a merged one reads one compare of the replacement", "an archive copy of a stranded branch is read once, and not on an open pull request", "a current_branches that is an empty list makes no branch read", "an archive of a lane opens its target's transcript once", "an agent's archive of a lane opens each of its two transcripts once", "a non-lane archive makes no gh call", "a lane archive writes no file in the session's folders". The default-branch exemption has its cases in that family. A draft whose compare reads behind or identical passes. An ahead, diverged or unread compare is refused. A get_session result wrapped in `<other-session ...>` is read by its inner body (false alarm, coordinator, 2026-11-03 17:02 CST).
+ - **Lane one topic** (rule `lane-one-topic`, guard rule that denies a lane brief for another topic). Risk kind: incident. Incident: the owner's waiting-page ask `ask-mw19oqeg4w` (2026-11-03 16:36 CST) reported coordinators sending unrelated work to idle lanes instead of starting new ones. Its clarification (16:40 CST): a lane that had done icon work was given bugfixes hours later. Lane `tier-boundaries-enforced` also carried three items on three pull requests, #919, #1042 and #1065. Pull request #919 (head `tier-boundaries-enforced`) has been open since 2026-11-01.
+-  - Form: each lane has one `cs-topic:<slug>` tag. Each brief's first line is `Lane brief: <step-slug>. Topic: <topic-slug>.`. The guard compares the two written slugs. It guesses nothing from prose.
+-  - Verdict: a `mcp__claude-code-remote__send_message` is read only when its first non-blank line starts with `Lane brief:`. It is denied when the target's newest record (a `get_session` result, or the `create_session` call that made it) is tagged `cs-build:lane`, and either:
+-    - the target has a `cs-topic` tag whose slug differs from the brief's `Topic:`, or the brief names no `Topic:`; or
+-    - the target has no `cs-topic` tag (an older lane), and the brief's step slug equals none of its `cs-step` tags.
++  - Form: each lane's title is `Lane <slug>: <topic>`. Each brief's first line is `Lane brief: <step-slug>. Topic: <topic-slug>.`. The guard compares the two written slugs. It guesses nothing from prose.
++  - Verdict: a `mcp__claude-code-remote__send_message` is read only when its first non-blank line starts with `Lane brief:`. A target is a lane when its newest record (a `get_session` result, or the `create_session` call that made it) names a parent session or has a lane title. A brief to a lane is denied when:
++    - the topic in the title differs from the brief's `Topic:`, or the brief names no `Topic:`; or
++    - the title is not `Lane <slug>: <topic>`, so it holds no topic.
++  - A target that holds a live hat lease on the sender's checkout origin is no lane (`_holds_hat` in `hooks/guard_load_brake.py`), read only for a brief that would be refused. No tag is read.
+   - A target with no record is refused. Its steer is in `BRIEF_NO_RECORD_REASON`.
+-  - Passes: a message without the marker, a brief whose `Topic:` matches the target's topic (a new step on the same topic), and a non-lane target. An override lifts it.
++  - Passes: a message without the marker, a brief whose `Topic:` matches the target's topic (a new step on the same topic), and a target that is no lane. An override lifts it.
+   - Steer: start a new lane with `create_session`.
+   - Known miss: a brief without the marker. Also, the coordinator may pick a topic slug too broad for its work, and the guard cannot tell.
+   - Cost: one guard process start per `send_message`, from the PreToolUse matcher; one transcript read per `send_message` that carries the marker, none otherwise (unmeasured). No new file or timer.
+   - Tests: family `lane-one-topic` in `hooks/test_guard.py`.
+   - Landed at merge.
+ - **Lane step dup** (rule `lane-step-dup`, guard rule that denies a second lane on one step). Risk kind: incident. Incident: 11:45 CST 2026-11-08, step `draft-pr-guard-heredoc` was briefed to a second session while another live session carried its `cs-step` tag. The duplicate cost $37.51. Owner ruling (relayed by the coordinator, 10:45 CST 2026-11-13): refuse a `create_session` or a lane brief for a `cs-step` tag while a live session carries it, or while the step has an open lane pull request.
+-  - Part one, live session: a `create_session` tagged `cs-step:<step>`, or a `send_message` brief (the `lane-one-topic` marker line) for `<step>`, is denied when another live session carries `cs-step:<step>`. That session is not the brief's target. It shares a `cs-repo` tag with the subject (the create's own tags, or the target's newest record). The reason names that session and says to send the work there. Steps and tags match without case. A brief to a target that carries the step passes, before any list read: it starts no new lane.
++  - Part one, live session: a lane start on `<step>` (the slug of its title or of its `Lane brief:` line), or a `send_message` brief (the `lane-one-topic` marker line) for `<step>`, is denied when another live session is on `<step>`. A session's step is the slug its title opens with. That session is not the brief's target. Its `session_context.sources` name a repo that the subject names (the create's `source_url`, or the target's newest record). The reason names that session and says to send the work there. Steps and repos match without case. A brief to a target that is on the step passes, before any list read: it starts no new lane. No tag is read.
+   - Live: a session is not live when its newest row in the transcript's `list_sessions` reads has an archived `session_status`. A session an earlier `create_session` of the transcript started is live too, until an `archive_session` call names it or a later list row shows it archived. A carrier on any page, whole read or not, is a deny.
+-  - Unknown reads are denied, as `lane-closes-after-records` denies: no whole `list_sessions` read with no carrier found, a brief whose target has no current record (a `set_session_tags` call after it counts as none), and a subject with no `cs-repo` tag. A whole read is a chain: a read with no cursor, then reads whose `after_id` is the previous page's last row id, the last with `has_more` false. A `tags`, `mine` or `before_id` read, a stray cursor, or text that does not parse breaks the chain. One whole read earlier in the transcript counts, with no freshness limit.
+-  - Part two, open lane pull request: the same calls are denied while an open pull request of a shared `cs-repo` has a head in `lane_head_refs(step)` (the `<slug>` and `lane/<slug>` forms). The reason names the pull request. The brief's own text (the brief's message, the create's prompt) lifts this part only when it says `continues #N` or `replaces #N` and `N` is an open pull request holding the step; any other `N` lifts nothing. A target that carries the step passes too. A pull request read that fails, the one `lane-closes-after-records` uses (`open_pull_rows`), is a denial. Closed and merged pull requests, and other slugs, hold nothing. This part has its own commit and family `lane-step-dup-pr`, so it can be held apart.
++  - Unknown reads are denied, as `lane-closes-after-records` denies: no whole `list_sessions` read with no carrier found, a brief whose target has no current record (a `set_session_tags` call after it counts as none), and a subject that names no repo. A whole read is a chain: a read with no cursor, then reads whose `after_id` is the previous page's last row id, the last with `has_more` false. A `tags`, `mine` or `before_id` read, a stray cursor, or text that does not parse breaks the chain. One whole read earlier in the transcript counts, with no freshness limit.
++  - Part two, open lane pull request: the same calls are denied while an open pull request of the subject's repo has a head in `lane_head_refs(step)` (the `<slug>` and `lane/<slug>` forms). The reason names the pull request. The brief's own text (the brief's message, the create's prompt) lifts this part only when it says `continues #N` or `replaces #N` and `N` is an open pull request holding the step; any other `N` lifts nothing. A target that carries the step passes too. A pull request read that fails, the one `lane-closes-after-records` uses (`open_pull_rows`), is a denial. Closed and merged pull requests, and other slugs, hold nothing. This part has its own commit and family `lane-step-dup-pr`, so it can be held apart.
+   - Steer: send the work to the carrier. To start a lane anyway, run `list_sessions` first. An override lifts it.
+   - Known limit: only this transcript is read, so a session another transcript started after its newest list read is not seen. A session this transcript created is seen from its create result. Gaps are in `docs/debts/notes.md`.
+-  - Cost: a transcript read for each brief or create with a step, and one for the target's record; none otherwise (unmeasured). Part two adds a paged `gh` read for each `cs-repo` tag on each step call (unmeasured). No file written, no process, no extra tool call. The coordinator pays a `list_sessions` call for each page (unmeasured).
++  - Cost: a transcript read for each brief or create with a step, and one for the target's record; none otherwise (unmeasured). Part two adds a paged `gh` read for each repo of the subject on each step call (unmeasured). No file written, no process, no extra tool call. The coordinator pays a `list_sessions` call for each page (unmeasured).
+   - Tests: families `lane-step-dup` and `lane-step-dup-pr` in `hooks/test_guard.py`.
+   - Landed at merge.
+ 
+@@ -257,10 +257,10 @@ Owner rulings, 2026-10-28 CDT unless dated. They name the session roles and how
+ 
+ Mechanics that carry out the rulings above. They are not owner rulings.
+ 
+-- **Role tags** (coordinator, 2026-10-28; cloud tags optional, owner, 2026-11-10 14:29 CST, G6). Each session the coordinator starts carries these two tags, beside any others such as `cs-step:<step>`.
++- **Role tags** (coordinator, 2026-10-28; cloud tags optional, owner, 2026-11-10 14:29 CST, G6). A coordinator may give a session these tags. No guard needs one.
+   - `cs-build:<tier>`, one of `coordinator`, `triage`, `batch-runner`, `arbiter`, `lane`. The consultant is not a tier here: the owner starts it, so no coordinator sets its tag.
+-  - `cs-repo:<owner>/<name>`, the repo it builds. It must be the full owner/name, never the short name. A roll-out lane also carries the starting repo's tag, beside its target's. Guard rule `lane-repo-tag` enforces it on a lane `create_session`.
+-  - `cs-topic:<slug>`, the one topic a lane holds (rule `lane-one-topic`). The coordinator sets it on each lane at `create_session`. Each step the lane takes gets its own `cs-step:<slug>` tag, at `create_session`, or by `set_session_tags` when the step is added.
++  - `cs-repo:<owner>/<name>`, the repo it builds. It must be the full owner/name, never the short name. A roll-out lane also carries the starting repo's tag, beside its target's.
++  - `cs-topic:<slug>` and `cs-step:<slug>`, a lane's topic and steps. Rule `lane-one-topic` reads the topic from the lane's title.
+ - **Role proof** (owner, 2026-11-10 14:29 CST, G6: "yes cloud tags can be optional agreed", "local sessions do have sesion id yes"). A session proves its role from one roster that local and cloud both read. That roster is now derived from the hat leases (built in PR #4643), so the proof is the lease. The Standing sessions list on the roadmap branch (the hand rows) is no longer read for it, and its rows stay until `stable` moves (debt `hand-rows-until-stable-moves`). Cloud tags are optional. Local sessions have a session id, so the split is chosen, not forced. Not built: the live-coordinator check and the session-start line still read the `cs-build` tags. The merge guards read the tags, and in a cloud session the leases as well (Cloud merge proof, below).
+ - **Cloud merge proof** (owner ruling 992a, 22:16 CST Dec 5, 2026: cloud uses the same lease as local; owner rulings own-993-a-standing-leases and own-994-anyone-grabs-leases, 22:05 CST; ruling own-1009-b-lease-by-hand, 01:10 CST Dec 6; the Sim Manager's picks for the rest, not owner rulings). A cloud session proves a merge role by the hat lease it holds, read for the holder `holder_id` gives (`session_X` for the cloud id `cse_X`, `hooks/lease.py`). A tag is a label for finding a session and proves no role. Built in part 3b-1:
+   - One reader. `local_batch_runner_record` in `merge/merge.py` reads the lease for a local and a cloud session, once per run (`reading_leases_once`). `lease/batch-runner` makes a batch runner. In a cloud session, the lease of coordinator, triage or consultant makes the standing role. A lease given back or lifted refuses the next confirm, because each run reads the lease again.
+@@ -288,7 +288,7 @@ Mechanics that carry out the rulings above. They are not owner rulings.
+ - A wrong-session line saves context in the role that should do the work. It also teaches the owner the setup (15:12).
+ - No coded overlap guard. A false "done" fails at merge, because the merge tool reads GitHub's head and CI (15:01).
+ - A lane on one topic does the work it was started for. Unrelated work sent to an idle lane is the failure the owner reported (owner, 2026-11-03 16:36 and 16:40 CST).
+-- The guard compares two written slugs, the brief's `Topic:` and the `cs-topic` tag. It guesses nothing from prose (rule `lane-one-topic`).
++- The guard compares two written slugs, the brief's `Topic:` and the topic in the lane's title. It guesses nothing from prose (rule `lane-one-topic`).
+ 
+ ## Open
+ 
+diff --git a/docs/notes/no-origin-any-github-source.md b/docs/notes/no-origin-any-github-source.md
+new file mode 100644
+index 00000000000..de7485efffa
+--- /dev/null
++++ b/docs/notes/no-origin-any-github-source.md
+@@ -0,0 +1 @@
++- no-origin-any-github-source: a checkout where no repo can be read (`git_reads.github_repo` gives None) accepts any GitHub `source_url` for a lane start (`hooks/guard_rule9.py`, the `source_url` check). Decision: session-tiers (the session roles). Seen: 2026-12-13 x1
+diff --git a/docs/notes/own-lane-take-consultant-case.md b/docs/notes/own-lane-take-consultant-case.md
+new file mode 100644
+index 00000000000..b1027ce0397
+--- /dev/null
++++ b/docs/notes/own-lane-take-consultant-case.md
+@@ -0,0 +1 @@
++- own-lane-take-consultant-case: no case refuses a lane whose transcript holds `take consultant` and that holds no lease (`lint/report_guard.py` `_own_lane_read`), so a mutant that trusts the text alone would live (unmeasured). Seen: 2026-12-13 x1
+diff --git a/hooks/git_reads.py b/hooks/git_reads.py
+index 95f0107b870..bc36d861018 100644
+--- a/hooks/git_reads.py
++++ b/hooks/git_reads.py
+@@ -1,7 +1,7 @@
+ """The git and session reads the guard and the janitor share: one `git` call, the primary
+ checkout, a tree's status, the default branch, a branch's proof of survival, a worktree's lock
+ and whether a live session stands in it. The roadmap build also imports it for `github_repo`, the one
+-reading of a checkout's GitHub repo, which the guard's rule lane-repo-tag shares.
++reading of a checkout's GitHub repo, which the guard's rule lane-start-settings shares.
+ 
+ The janitor (janitor/sweep.py, janitor/session_end_sweep.py) imports this file and no guard module,
+ so its start-up never loads the guard. guard_core.py imports it by name, and a test or the janitor
+diff --git a/hooks/guard.py b/hooks/guard.py
+index 64058887153..cbe85c6cc82 100644
+--- a/hooks/guard.py
++++ b/hooks/guard.py
+@@ -185,13 +185,14 @@ Shell tools (Bash, PowerShell), in judge_shell order:
+   merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the batch-runner and
+                        standing roles are the hat lease the session holds, which the merge tool reads, so the flag is
+                        refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
+-                       get_session record (read from the transcript) to show a cs-build:lane tag, a `--step` that is a
+-                       cs-step tag of that record, and a cs-repo tag for swlshiv/claude-settings. Read inside wrappers
++                       get_session record (read from the transcript) to have a title `Lane <step>:` of its `--step` and
++                       sources naming swlshiv/claude-settings. No tag proves it. Read inside wrappers
+                        (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a session whose own
+                        record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
+                        one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
+                        step is a cs-step tag of that record and the pull request's head is that step's lane branch
+-                       (a pull request read that fails refuses). A lane of another repo is not judged.
++                       (a pull request read that fails refuses). A lane of another repo is not judged. That ready-mark
++                       part still reads the record's cs tags, so it does not fire on a record with none.
+   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
+                        own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
+                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
+@@ -206,12 +207,11 @@ Shell tools (Bash, PowerShell), in judge_shell order:
+                        merge tool judges its confirm by the batch-runner lease the session holds. (merge-confirm-repo)
+   roadmap-one-writer   deny. A `git push`, also one inside `bash -c`, `sh -c` or `eval`, whose destination is
+                        the checkout's record branch (lint/layout.py record_branch) or `roadmap`, except a
+-                       dry run, unless the session's own get_session record (read
+-                       from the transcript) shows the tag cs-build:triage with no set_session_tags after
+-                       it. No record, no transcript or no env id is a refusal. An override lifts it.
+-  trust-card-in-build  deny. A call to either tool that opens the owner's trust card, unless the session's own
+-                       get_session record (read from the transcript) proves no cs-build tag. No record,
+-                       no transcript or no env id is a refusal.
++                       dry run, unless the session holds lease/triage on the checkout's origin, or pushes its own
++                       roadmap/outbox/<slug>-handoff.md as a lane (its own get_session record is a lane by parent id or
++                       title and it holds no hat lease) or as a local session. No tag is read. An override lifts it.
++  trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from any session. No
++                       transcript is read and no session tag lifts it. An override lifts it.
+   lane-closes-after-records
+                        deny. An archive_session of a lane (newest get_session record of the target, read from the
+                        transcript, tagged cs-build:lane) while an open pull request of its cs-repo has a head ref
+@@ -227,25 +227,28 @@ Shell tools (Bash, PowerShell), in judge_shell order:
+   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
+                        (shared_names.LANE_GRANT_MARKER), starts with the marker
+                        `Lane brief: <step>. Topic: <topic>.` (guard_merge.LANE_BRIEF_MARKER), when the target's newest
+-                       record (get_session, or the create_session that made it, read from the transcript) is tagged
+-                       cs-build:lane and its cs-topic tag differs from the brief's Topic, or the brief names none. A lane
+-                       with no cs-topic is judged by its cs-step tags: the brief's step must be one. The marker matches
+-                       without case, after optional markdown lead characters. A set_session_tags call on the target after
+-                       its record, and a marker brief with no record of the target, are refusals. A `Grant:` line before the marker
+-                       that holds a `<` or no letter or digit is a refusal. A lane `create_session` whose prompt has the marker
+-                       line is judged the same way against its own tags, with no transcript read. A message without the marker reads no transcript. An
+-                       override lifts it.
+-  lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` tagged `cs-step:<step>` while
+-                       another live session, not the brief's target, carries that step and shares a cs-repo tag with the
+-                       subject (the target's record, or the create's own tags), read from this transcript's
+-                       list_sessions reads. A session whose newest row is archived is not live. The reason names the
+-                       carrier. A brief to a target that carries the step passes. With no carrier found, no whole
+-                       list_sessions read (a chain from no cursor, each next read's after_id the page before's last
+-                       row id, the last has_more false, none filtered), a target with no current record, and a
+-                       subject with no cs-repo tag are refusals. Steps and tags match without case. The same call is also
+-                       refused while an open pull request of the cs-repo has the step's head (shared_names.lane_head_refs),
+-                       and the reason names it, unless the brief or prompt says `continues #N` or `replaces #N`, or the
+-                       target carries the step. A pull request read that fails is a refusal. An override lifts it.
++                       record (get_session, or the create_session that made it, read from the transcript) is a lane
++                       (shared_names.is_lane_record: a parent session id or a lane title) and the topic in its title
++                       `Lane <slug>: <topic>` differs from the brief's Topic, or the brief names none, or the title has no
++                       such form. The marker matches without case, after optional markdown lead characters. A
++                       set_session_tags call on the target after its record, and a marker brief with no record of the
++                       target, are refusals. A `Grant:` line before the marker that holds a `<` or no letter or digit is a
++                       refusal. A lane `create_session` whose prompt has the marker line is judged the same way against
++                       its own title, with no transcript read. A target that holds a live hat lease on the checkout's
++                       origin is no lane. A message without the marker reads no transcript. An override lifts it.
++  lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` on a step while another live
++                       session, not the brief's target, is on that step and names a repo the subject names, read from
++                       this transcript's list_sessions reads. A session's step is the slug its title opens with, and its
++                       repos are its sources. No tag is read. A lane start's step is the slug of its title or brief
++                       line, read when the payload names a transcript.
++                       A session whose newest row is archived is not live. The reason names the carrier. A brief to a
++                       target that is on the step passes. With no carrier found, no whole list_sessions read (a chain
++                       from no cursor, each next read's after_id the page before's last row id, the last has_more false,
++                       none filtered), a target with no current record, and a subject that names no repo are refusals.
++                       Steps and repos match without case. The same call is also refused while an open pull request of
++                       the repo has the step's head (shared_names.lane_head_refs), and the reason names it, unless the
++                       brief or prompt says `continues #N` or `replaces #N`, or the target is on the step. A pull request
++                       read that fails is a refusal. An override lifts it.
+   message-time-matches-clock
+                        deny. A send_message whose first non-blank line opens with a header stamp: a label of 1 to 4 words,
+                        then `,` or `:` or a dash spaced on both sides, an optional date, then `H:MM` or `HH:MM`, an
+@@ -406,7 +409,7 @@ Other tools, in `judge` order:
+                        (scratchpad-owner)
+   agent-tree-scratch  deny. Text: hooks/guard_agent_tree_scratch.py
+   spawn-searches-existing-builds
+-                       deny. An Agent or Task spawn of any role but a reviewer, Explore, refuter, design-reviewer, claude-code-guide or web-fetch, a `create_session` tagged cs-build:lane and a
++                       deny. An Agent or Task spawn of any role but a reviewer, Explore, refuter, design-reviewer, claude-code-guide or web-fetch, a `create_session` that starts a lane and a
+                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
+                        has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
+                        (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
+@@ -462,36 +465,33 @@ Other tools, in `judge` order:
+                        `Add a case:` before the span; a span with never, do not, don't or no in its own clause
+                        (no `;`, `.` or `,` between) within 4 words before it. Prose with no span is not read. Any
+                        role. An override lifts it. (brief-destructive-git)
+-  lane-effort-pin      deny. A `create_session` call tagged `cs-build:lane` whose `effort` field is not
+-                       exactly `high` (LANE_EFFORT), or whose prompt's first non-blank line does not
+-                       start `Grant: ` (LANE_GRANT_MARKER) with the owner's words after it: a letter or digit, and no `<`
+-                       (shared_names.grant_line_holds_words). The prompt is
+-                       the whole brief, the Grant line first. A lane tag is
+-                       any tag that, stripped and casefolded, is `cs-build:lane`; `tags` may be a
+-                       string. A call with no lane tag passes. An override lifts it.
++  lane-effort-pin      deny. A lane start whose `effort` field is not exactly `high` (LANE_EFFORT), or whose
++                       prompt's first non-blank line does not start `Grant: ` (LANE_GRANT_MARKER) with the owner's words
++                       after it: a letter or digit, and no `<` (shared_names.grant_line_holds_words). The prompt is
++                       the whole brief, the Grant line first. A lane start (shared_names.is_lane_create_session) is every
++                       `create_session` call unless its prompt's first non-blank line opens with `Standing brief:`
++                       (STANDING_BRIEF_MARKER); a lane title or a `Lane brief:` line makes it a lane start anyway. No
++                       session tag is read. An override lifts it.
+                        `session_home_keep` skips this tool. (agent-model-cap)
+-  lane-repo-tag        deny. A `create_session` call with a lane tag (as for lane-effort-pin) and no tag
+-                       that names the calling checkout's GitHub `owner/name` as the roadmap reads a repo tag
+-                       (`repo_tag_names`): exact `cs-repo:` prefix, no strip, owner/name without case.
+-                       The repo is `git_reads.github_repo`, shared with the roadmap build: the "github"
+-                       key of the layout extras file's "roadmap" object first, else the last two
+-                       segments of the origin's path (a scheme-less local path too), `.git` stripped;
+-                       the host is never read. With no readable repo, any tag `cs-repo:<owner>/<name>`
+-                       passes. The deny reason names the tag to add.
+-                       Runs after lane-effort-pin. An override lifts it. (agent-model-cap, session-tiers)
+-  lane-start-settings  deny. A `create_session` call with a lane tag (as for lane-effort-pin) whose input has no
+-                       `model` or no `source_url`; a value that is not text, or is empty or only whitespace once
+-                       stripped, counts as missing. A call with no lane tag passes. The deny reason names both
+-                       fields. Runs after lane-repo-tag. An override lifts it. (agent-model-cap)
+-  lane-title-slug      deny. A `create_session` call with a lane tag (as for lane-effort-pin) whose `title` does
++  lane-start-settings  deny. A lane start (as for lane-effort-pin) whose input has no `model` or no `source_url` (a
++                       value that is not text, or is empty or only whitespace once stripped, counts as missing), or
++                       whose `source_url` is not a github.com URL of the calling checkout's repo (owner/name without
++                       case). The repo is `git_reads.github_repo`, shared with the roadmap build: the "github" key of the
++                       layout extras file's "roadmap" object first, else the last two segments of the origin's path
++                       (a scheme-less local path too), `.git` stripped; the origin's host is never read. With no
++                       readable repo, any github.com URL passes. A lane for another repo needs the owner's override. The
++                       deny reason names both fields and the repo. Runs after lane-effort-pin. An override lifts it.
++                       (agent-model-cap)
++  lane-title-slug      deny. A lane start (as for lane-effort-pin) whose `title` does
+                        not open, after leading blanks, with LANE_TITLE_OPENING (shared_names), cut from the
+                        form LANE_TITLE_FORM the deny reason prints: `Lane <branch slug>:`. A missing, empty or
+-                       non-text title is refused. A call with no lane tag passes. Runs after lane-start-settings.
++                       non-text title is refused, and so is a topic (the rest of the title) that is not one slug
++                       (LANE_SLUG_PATTERN). Runs after lane-start-settings.
+                        An override lifts it. (agent-model-cap)
+   lane start, one pass
+-                       A `create_session` call with a lane tag from a session is judged by every lane-start rule
++                       A lane start from a session is judged by every lane-start rule
+                        at once, in this order: lane-one-topic, brief-ids-in-roster, agent-model-floor,
+-                       lane-effort-pin, lane-repo-tag, lane-start-settings, lane-title-slug, then lane-step-dup
++                       lane-effort-pin, lane-start-settings, lane-title-slug, then lane-step-dup
+                        part one (`lane_start_hits`). The open-pull-request part of lane-step-dup stays a rule of its own.
+                        It is refused once, under the first broken rule's name. With two or more broken, the reason
+                        opens with `N lane-start rules broken:` and lists each as `<rule>: <remedy>`, each remedy
+@@ -504,9 +504,9 @@ Other tools, in `judge` order:
+                        before printing. (agent-model-cap, The lane start in one pass)
+   load-brake           deny. On a local session, a lane-start call, an agent's shell or file write, or a lane
+                        session's own shell or file write, when the machine is busy (lane starts only) or full. A
+-                       lane session is one whose own newest get_session record carries `cs-build:lane` and no other
+-                       `cs-build:` tag; the coordinator, triage and the batch runner are never braked on their own
+-                       calls. The transcript is read only at full. A cloud session skips it. An override lifts it.
++                       lane session is one whose own newest get_session record marks a lane (a parent session id or a
++                       lane title) and that holds no hat lease; a hat holder is never braked on its own calls. The
++                       transcript is read only at full. A cloud session skips it. An override lifts it.
+                        (machine-load-brake)
+   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
+   brief-checks-answered-claims-match-page
+@@ -1238,7 +1238,6 @@ while True:
+             AGENT_NO_MCP_REASON,
+             mcp_allow_entries,
+             mcp_allow_covers,
+-            FULL_REPO_TAG,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+             MODEL_FLOOR_REASON,
+             AGENT_CALL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+             SCRIPT_PAIR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+@@ -1420,7 +1419,7 @@ def __getattr__(name):
+ 
+ 
+ from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
+-    CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
++    CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
+ )
+ 
+ 
+@@ -1929,7 +1928,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
+     # pushing its own handoff (rule roadmap-one-writer). Cost: one `git rev-parse` and one small file read
+     # per push, and one transcript read only when the push reaches the record branch. A lane's push that
+     # reaches it adds two git processes, one `git rev-list --parents` and one `git diff-tree --stdin` that reads
+-    # every pushed commit's paths (and one `git symbolic-ref` when no cs-step tag names the slug); a triage push, any other session's push and a push to another branch read no diff.
++    # every pushed commit's paths (and one `git symbolic-ref` when the title's slug is not the handoff's); a triage push, any other session's push and a push to another branch read no diff.
+     matched = record_writer_hit(stripped, cwd, transcript, record_branch_of, read_verb, session_id)
+     if matched:
+         refuse(tool, "deny", "roadmap-one-writer", record_reason(matched), matched)
+@@ -2250,9 +2249,9 @@ def judge(payload) -> None:
+ 
+     # 8a. The rules that own an outward claude-code-remote call judge it before agent-no-remote-tools (8b), so an agent's call to
+     # one of these tools gets the specific remedy. Each reads only its own tools, so none reorders with the spawn rules below.
+-    # A trust-card call from a session whose own record is not proved untagged (rule trust-card-in-build).
++    # A trust-card call, from any session (rule trust-card-in-build).
+     trust_transcript = payload.get("transcript_path")
+-    matched = trust_card_hit(tool, trust_transcript if isinstance(trust_transcript, str) else "")
++    matched = trust_card_hit(tool)
+     if matched:
+         refuse(tool, "deny", "trust-card-in-build", TRUST_REASON, matched)
+ 
+@@ -2272,7 +2271,7 @@ def judge(payload) -> None:
+                                                 session_id=str(payload.get("session_id") or "")))
+     else:
+         # A lane brief for a topic the target lane does not hold (rule lane-one-topic).
+-        briefed = brief_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")
++        briefed = brief_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd)
+         if briefed:
+             refuse(tool, "deny", "lane-one-topic", briefed[1], briefed[0])
+ 
+diff --git a/hooks/guard_lane_start.py b/hooks/guard_lane_start.py
+index 17622925999..4971a79a5bc 100644
+--- a/hooks/guard_lane_start.py
++++ b/hooks/guard_lane_start.py
+@@ -14,11 +14,11 @@ from guard_merge import (
+     BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON, brief_hit, brief_roster_hit, step_dup_hit, step_pr_hit,
+ )
+ from guard_rule9 import (
+-    FLOOR_WORD, LANE_EFFORT_REASON, LANE_MODEL_FLOOR_REASON, LANE_REPO_TAG_REASON, LANE_START_SETTINGS_REASON,
+-    LANE_TITLE_REASON, below_the_floor, floor_hit, held_model, lane_effort_hit, lane_repo_tag_hit,
++    FLOOR_WORD, LANE_EFFORT_REASON, LANE_MODEL_FLOOR_REASON, LANE_START_SETTINGS_REASON,
++    LANE_TITLE_REASON, below_the_floor, floor_hit, held_model, lane_effort_hit, lane_source_hit,
+     lane_start_settings_hit, lane_title_hit,
+ )
+-from shared_names import REPO_TAG, is_lane_create_session
++from shared_names import is_lane_create_session
+ 
+ 
+ def owner_names_family(payload, family, role=None, turn=None) -> bool:
+@@ -55,15 +55,15 @@ def owner_names_model(payload, model, role=None) -> bool:
+     return below_the_floor(model) and owner_names_family(payload, FLOOR_WORD, role)
+ 
+ 
+-# The lane-start rules, judged together for one create_session that tags a lane. The order is the order the rules refused
++# The lane-start rules, judged together for one create_session that starts a lane. The order is the order the rules refused
+ # in one at a time, so the first broken rule is the one a refusal is filed under. Each rule keeps its own override.
+ LANE_START_COUNT = "%d lane-start rules broken:"
+ 
+ 
+ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge_step: bool = True,
+                     session_id: str = "") -> list:
+-    """[(rule, reason, matched)] for each lane-start rule a create_session call that tags a lane breaks, in judge order,
+-    or [] for a call that is no lane start or breaks none. The seven rules come first; lane-step-dup (part one, the live
++    """[(rule, reason, matched)] for each lane-start rule a create_session call that starts a lane breaks, in judge order,
++    or [] for a call that is no lane start or breaks none. The six rules come first; lane-step-dup (part one, the live
+     carrier read from `transcript`) follows them. The one collection, read by judge() and by bin/lane-start, so the
+     helper checks its own start with the rules the guard applies. Each rule is judged by its own function, so a read that
+     fails open there fails open here. `judge_step` False leaves lane-step-dup out, for a caller with no transcript to
+@@ -89,12 +89,11 @@ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge
+     lane_prompt = lane_effort_hit(tool, tool_input)
+     if lane_prompt:
+         hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))
+-    repo_tag_hit_tags, lane_repo = lane_repo_tag_hit(tool, tool_input, cwd)
+-    if repo_tag_hit_tags:
+-        hits.append(("lane-repo-tag", LANE_REPO_TAG_REASON % (REPO_TAG + (lane_repo or "<owner>/<name>")), repo_tag_hit_tags))
+     lane_missing = lane_start_settings_hit(tool, tool_input)
++    wrong_source, lane_repo = lane_source_hit(tool, tool_input, cwd)
++    lane_missing = ", ".join(what for what in (lane_missing, wrong_source) if what)
+     if lane_missing:
+-        hits.append(("lane-start-settings", LANE_START_SETTINGS_REASON, lane_missing))
++        hits.append(("lane-start-settings", LANE_START_SETTINGS_REASON % (lane_repo or "<owner>/<name>"), lane_missing))
+     lane_title = lane_title_hit(tool, tool_input)
+     if lane_title:
+         hits.append(("lane-title-slug", LANE_TITLE_REASON, lane_title))
+@@ -127,7 +126,6 @@ def refuse_lane_start(tool: str, hits: list) -> None:
+             "brief-ids-in-roster": ("brief-ids-in-roster", BRIEF_ID_REASON),
+             "agent-model-floor": ("agent-model-floor", LANE_MODEL_FLOOR_REASON),
+             "lane-effort-pin": ("lane-effort-pin", LANE_EFFORT_REASON),
+-            "lane-repo-tag": ("lane-repo-tag", LANE_REPO_TAG_REASON),
+             "lane-start-settings": ("lane-start-settings", LANE_START_SETTINGS_REASON),
+             "lane-title-slug": ("lane-title-slug", LANE_TITLE_REASON),
+         }.get(rule, ("lane-one-topic", BRIEF_TOPIC_REASON))
+diff --git a/hooks/guard_merge.py b/hooks/guard_merge.py
+index 9dcf320fc9a..04911178570 100644
+--- a/hooks/guard_merge.py
++++ b/hooks/guard_merge.py
+@@ -24,7 +24,7 @@ import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nes
+ import lease  # hooks/lease.py: the one home of a lease and its hat names
+ import own_session  # the one home of the own get_session read, small so report_guard imports it too
+ from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
+-from shared_names import opens_fence, BUILD_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
++from shared_names import opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, repo_tag_names, BRIEF_MARKDOWN_LEAD, LANE_BRIEF_LINE_START, SOURCE_REPO_URL as _SOURCE_REPO, is_lane_record, lane_title_parts, record_repos  # the one home of the lane tags and head refs, shared with the roadmap build
+ from guard_pointer import (
+     pointer_checkout,
+ )
+@@ -2406,11 +2406,10 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
+ # ---- merge --role: the role is read from this session's own get_session record
+ ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
+ LEASE_BATCH = lease.BATCH_HAT  # the hat whose lease proves the batch merge (decision lease; hooks/lease.py, the one home of the hat names)
+-ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by a cs-step tag of the own record
++ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by the title of the own record
+ STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
+ STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standing session role (decision session-tiers; hooks/lease.py, the one home of the hat names)  # glossary-ok: session-tiers is the decision
+ LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
+-ROLE_TAG_PREFIX = BUILD_TAG
+ ROLE_REASON = (
+     "merge-role-proof: this session's own record does not prove the merge role it claims. "
+     "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
+@@ -2585,6 +2584,12 @@ def _tags_name_lane_merge_repo(tags) -> bool:
+     return any(repo_tag_names(tag, LANE_MERGE_REPO) for tag in tags)
+ 
+ 
++def _record_proves_step(record, step: str) -> bool:
++    """True when the own record is a lane on `step` in LANE_MERGE_REPO: its title opens `Lane <step>:` and its sources name the repo."""
++    parts = lane_title_parts(record.get("title")) if isinstance(record, dict) else None
++    return bool(parts) and parts[0] == step and LANE_MERGE_REPO.lower() in record_repos(record)
++
++
+ def _lease_names_for(role: str):
+     """The lease names whose live hold by this session proves the merge role `role`: the batch runner's lease alone for the batch role (the
+     one lease that proves the batch merge), any role lease for the standing role (the STANDING_HOLDERS leases and the batch runner's;
+@@ -2598,8 +2603,9 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
+     """Return the matched call when a segment runs the merge tool with a role the own record does not prove, else ''. Fails closed inside the
+     clause: any error in the reads is a refusal, because the allow rule has no classifier behind it and the guard-wide crash path fails open.
+     Only the lane role is recorded now (ruling 992a): a batch runner's or a standing session's role is the hat lease it holds, which merge/merge.py
+-    reads, so the role flag is refused for every other tier whatever tag or lease the session has. A lane's call is proved by a cs-build:lane tag of the own
+-    newest record with the cs-step tag of its --step and a cs-repo tag naming the lane-merge repo. `cwd` is kept for the callers' signature.
++    reads, so the role flag is refused for every other tier whatever tag or lease the session has. A lane's call is proved by its own newest record: a title
++    `Lane <step>:` of its --step and session_context.sources naming the lane-merge repo (_record_proves_step). No tag is read. `cwd` is kept for the
++    callers' signature.
+     Cost: none for a call with no role flag; else, for a lane call, one transcript read, and no lease is read.
+     A script a wrapper hands on (`bash -c`, `$(...)`: _nested_segments) is judged as a top-level call is; one nested deeper than
+     MERGE_NEST_DEPTH that holds a role flag is refused."""
+@@ -2617,10 +2623,9 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
+             try:  # cost: one transcript read, only on a lane's role-flag call
+                 from override import remote_session_id
+                 own_id = remote_session_id()
+-                tags, _tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
++                record, _stale = own_session.session_record(transcript, own_id) if own_id and transcript else (None, False)
+                 step = role_step_of(segment)
+-                # a lane's step must be a cs-step tag of its own record, exactly, and its record must name the lane-merge repo
+-                if tags is not None and ROLE_TAG_PREFIX + role in tags and step and STEP_TAG + step in tags and _tags_name_lane_merge_repo(tags):
++                if step and _record_proves_step(record, step):
+                     continue
+             except Exception:
+                 pass
+@@ -3172,21 +3177,24 @@ RECORD_LEASE_STEP = (
+     "retry. When the hat is held, run `lease show triage`: it names the holder, so send the step change to "
+     "that session. "
+ )
+-RECORD_LANE_STEP = ", and this session is a lane. A lane takes no hat: send a step change to the triage session. "
++RECORD_LANE_STEP = (
++    ", and this session is a lane. A lane takes no hat: send a step change to the triage session. A standing session "
++    "whose hat lease lapsed reads as a lane: it takes its hat again, then retries. "
++)
+ RECORD_FORM_TEXT = (
+     "A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
+     "each add or change that file alone, with no force, lease or tags. If the lane's push was refused for that "
+     "form: fetch the record branch's origin tip (a single-branch clone widens its fetch refspec first), then rebase "
+     "the commits onto that tip, with no merge commit, since a pull's merge commit is refused. Make each commit in its "
+     "own call first, then retry the handoff push in a later call: a push chained after a commit is read before that "
+-    "commit exists. A cloud session that holds the triage tag: run get_session (no argument) alone in its own turn, "
+-    "then retry. "
++    "commit exists. A cloud lane's push is judged by its own record: run get_session (no argument) alone in its own "
++    "turn, then retry. "
+     + RECORD_CITE
+ )
+ RECORD_REASON = RECORD_WRITER_TEXT + RECORD_LEASE_STEP + RECORD_FORM_TEXT
+ RECORD_LANE_REASON = RECORD_WRITER_TEXT + RECORD_LANE_STEP + RECORD_FORM_TEXT
+ RECORD_MATCH = "git push to the record branch"
+-RECORD_LANE_MATCH = RECORD_MATCH + " by a lane"  # a lane-tagged session's refusal, which record_reason words without the lease steps
++RECORD_LANE_MATCH = RECORD_MATCH + " by a lane"  # a lane's refusal, which record_reason words without the lease steps
+ 
+ # A push whose folder still holds a variable or a substitution after the command's own assignments are read: the
+ # folder is the shell's to know, so the push's repo and record branch are unknown. A cloud triage proof reads the
+@@ -3215,19 +3223,24 @@ def record_reason(matched: str) -> str:
+     return RECORD_LANE_REASON if matched == RECORD_LANE_MATCH else RECORD_REASON
+ 
+ 
+-def _own_proved_tags(transcript: str):
+-    """The tags of the own newest get_session record when no set_session_tags call follows it, else None.
+-    Fails closed: no cloud id (a local session), no transcript or any read error is None."""
++def _own_lane_title(transcript: str, root):
++    """The title of this cloud session's own newest get_session record when the session is a lane, "" for a lane with no
++    title, else None. A lane is a session whose record marks one (shared_names.is_lane_record) and that holds no hat lease
++    on the origin of the checkout at `root`. No tag is read. Fails closed: no cloud id (a local session), no transcript, no
++    record or any read error is None. Cost: one transcript read, and for a lane record one read of the hat leases."""
+     try:
+         from override import remote_session_id
+         own_id = remote_session_id()
+-        if own_id and transcript:
+-            tags, tagged_after = _own_session_read(transcript, own_id)
+-            if tags is not None and not tagged_after:
+-                return tags
++        record = own_session.own_record(transcript, own_id)[2] if own_id and transcript else None
++        if record is None or not is_lane_record(record):
++            return None
++        from guard_load_brake import _holds_hat  # late: that module imports this one at call time
++        if _holds_hat(root, own_id):
++            return None
++        title = record.get("title")
++        return title if isinstance(title, str) else ""
+     except Exception:
+-        pass
+-    return None
++        return None
+ 
+ 
+ LEASE_REMOTE = "origin"  # the remote a hat lease lives on, as `lease take` names it by default (hooks/lease.py)
+@@ -3347,17 +3360,17 @@ HANDOFF_SLUG =re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # no `/` and no `.`, so
+ HANDOFF_PATH = re.compile(r"roadmap/outbox/(" + HANDOFF_SLUG.pattern + r")-handoff\.md")
+ 
+ 
+-def _lane_handoff_holds(args, where: str, overrides, root: str, destination, tags) -> bool:
+-    """True when a lane's (or a local session's, whose `tags` is None) push of `args` to the record branch sends only commits that each change one path
++def _lane_handoff_holds(args, where: str, overrides, root: str, destination, title) -> bool:
++    """True when a lane's (or a local session's, whose `title` is None) push of `args` to the record branch sends only commits that each change one path
+     against their parent, that path is roadmap/outbox/<slug>-handoff.md in every commit, the change is an add
+-    or a modify, and the slug is the lane's own: a slug of one of its cs-step tags, else its checkout's branch
++    or a modify, and the slug is the lane's own: the slug its title opens with, else its checkout's branch
+     with a leading `lane/` cut. The range is the commits from the record branch's origin tip to the pushed
+     source, read per commit, so a file added in one commit and removed in a later one is seen. Fails closed:
+     a force, a lease of any form, `--force-if-includes`, a `+` refspec, a delete, a mirror, `--tags`,
+     `--follow-tags`, an unnamed remote or source, no origin tip, an unreadable range, a merge or root commit,
+     a rename, a delete or an empty range is False. Cost: two git processes, `rev-list --parents` for the
+-    range and one `diff-tree --stdin` for every commit's paths (a `symbolic-ref` follows only when no cs-step
+-    tag names the slug)."""
++    range and one `diff-tree --stdin` for every commit's paths (a `symbolic-ref` follows only when the title
++    names another slug or none)."""
+     named = push_refspecs(args)  # None for a mirror, `--all`, a delete or a tags-only push
+     if named is None or not named[0] or destination is None or not push_is_plain(args):
+         return False
+@@ -3394,7 +3407,8 @@ def _lane_handoff_holds(args, where: str, overrides, root: str, destination, tag
+     if len(slugs) != 1:  # every commit names the one own handoff path
+         return False
+     slug = slugs.pop()
+-    if slug in [str(t)[len(ARCHIVE_STEP_PREFIX):].strip() for t in (tags or ()) if str(t).startswith(ARCHIVE_STEP_PREFIX)]:
++    parts = lane_title_parts(title)
++    if parts and parts[0] == slug:
+         return True
+     branch = _git(root, "symbolic-ref", "-q", "--short", "HEAD")
+     if branch is None or branch.returncode != 0:
+@@ -3405,12 +3419,12 @@ def _lane_handoff_holds(args, where: str, overrides, root: str, destination, tag
+ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of, read_verb, session_id: str = "") -> str:
+     """Return the reason text when a segment pushes to the checkout's record branch, or to the default
+     name `roadmap`, and the own record proves neither the triage role nor a lane's own handoff push, else ''.
+-    The text is `RECORD_MATCH` (`RECORD_LANE_MATCH` for a lane-tagged session), or `RECORD_FOLDER_MATCH` plus the unread variable names when
++    The text is `RECORD_MATCH` (`RECORD_LANE_MATCH` for a lane), or `RECORD_FOLDER_MATCH` plus the unread variable names when
+     the push goes to `roadmap` from a folder the command names with a variable or substitution it does not assign.
+     `record_branch_of(root)` reads the checkout's branch (lint/layout.py); a read error means the default.
+     `read_verb(subcommand, args)` is guard.py's own test for a dry run, which moves nothing. The proof is
+     read only after a push reaches the branch. `session_id` is the hook payload's id, which a local session's
+-    triage lease is read for. Triage is allowed with no diff read. A lane, or a local session with no tags, is allowed only for its own handoff
++    triage lease is read for. Triage is allowed with no diff read. A lane (_own_lane_title), or a local session, is allowed only for its own handoff
+     file (`_lane_handoff_holds`), which reads the pushed range's paths in two git processes."""
+     for segment in split_segments(stripped):
+         for args, where, overrides in _push_calls(segment, stripped, cwd):
+@@ -3434,14 +3448,14 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
+             unread = _unread_folder_names(where)
+             if unread and DEFAULT_RECORD_BRANCH in destinations:
+                 return RECORD_FOLDER_MATCH + unread
+-            tags = _own_proved_tags(transcript)
+-            # A cloud lane (tag proves it) or a local session (no cloud flag and no cloud id, so no tags) may push its own handoff; a cloud
+-            # session with no record may not, though it too reads tags None.
++            title = _own_lane_title(transcript, proof_root)
++            # A cloud lane (its record proves it) or a local session (no cloud flag and no cloud id) may push its own handoff; a cloud
++            # session with no record may not.
+             from override import remote_session_id
+-            lane = tags is not None and LANE_TAG in tags
+-            local = tags is None and not is_cloud() and not remote_session_id()
++            lane = title is not None
++            local = not is_cloud() and not remote_session_id()
+             if ((lane or local) and len(destinations) == 1 and root
+-                    and _lane_handoff_holds(args, where, overrides, root, destinations[0], tags)):
++                    and _lane_handoff_holds(args, where, overrides, root, destinations[0], title)):
+                 continue
+             return RECORD_LANE_MATCH if lane else RECORD_MATCH
+     return ""
+@@ -3449,29 +3463,15 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
+ 
+ TRUST_TOOLS = ("mcp__claude-code-remote__confirm_repository_trust", "mcp__claude-code-remote__request_computer_folder")
+ TRUST_REASON = (
+-    "trust-card-in-build: this call opens an owner card that blocks every message into the session, and "
+-    "this session's own record does not prove it has no cs-build tag. A cs-build session hands the act to "
+-    "the owner or to an untagged session. A session with no record yet: run get_session (no "
+-    "argument) alone in its own turn, then retry."
++    "this call opens an owner card that blocks every message into the session. No session may make it. Session "
++    "tags are retired, so running get_session alone and then a retry does not lift this. Tell the owner what needs "
++    "trust or which folder is needed, and let the owner do it."
+ )
+ 
+ 
+-def trust_card_hit(tool: str, transcript: str) -> str:
+-    """Return the tool name when it opens a trust card and the own record does not prove an untagged
+-    session, else ''. Fails closed: any error in the reads is a refusal, because the guard-wide crash
+-    path fails open."""
+-    if tool not in TRUST_TOOLS:
+-        return ""
+-    try:  # cost: one transcript read, only on these two calls
+-        from override import remote_session_id
+-        own_id = remote_session_id()
+-        if own_id and transcript:
+-            tags, tagged_after = _own_session_read(transcript, own_id)
+-            if tags is not None and not tagged_after and not any(str(t).startswith(ROLE_TAG_PREFIX) for t in tags):
+-                return ""
+-    except Exception:
+-        pass
+-    return tool
++def trust_card_hit(tool: str) -> str:
++    """Return the tool name when it opens a trust card, else ''. Every session is refused; the owner's override lifts it."""
++    return tool if tool in TRUST_TOOLS else ""
+ 
+ 
+ # ---- archive_session: a lane closes only after its records pull request has left the open list
+@@ -3561,13 +3561,6 @@ def _read_status(module, exc):
+ 
+ ARCHIVE_STRANDED_MATCH = "archive of a lane with a branch that has no pull request"
+ _REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+-# A source URL on github.com (https, ssh or scp form, an optional www., any case, an optional path after owner/name): `repo`
+-# is its owner/name, and is None when the host is github.com but the rest is no owner/name. Another host does not match.
+-_SOURCE_REPO = re.compile(
+-    r"(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^@/]+@)?(?:www\.)?github\.com(?=[/:]|\Z)"
+-    r"(?:[/:](?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:/.*)?\Z)?",
+-    re.IGNORECASE,
+-)
+ _AHEAD = ("ahead", "diverged")
+ _CONTAINED = ("behind", "identical")  # a compare of base...head where the head is already in the base
+ 
+@@ -3855,9 +3848,8 @@ def archive_hit(tool: str, tool_input, transcript: str, agent_id=None):
+ BRIEF_TOOL = "mcp__claude-code-remote__send_message"
+ # The first non-blank line of a brief (after its Grant line, if any) starts `Lane brief: <step>. Topic: <topic>.`
+ # (LANE_BRIEF_MARKER, shared_names).
+-TOPIC_TAG_PREFIX = TOPIC_TAG
+-_MARKDOWN_LEAD = r"[#*_>\s]*"  # a brief may open with markdown: a heading, bold, a quote
+-_BRIEF_MARKER_LINE = re.compile(_MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER), re.IGNORECASE)
++_MARKDOWN_LEAD = BRIEF_MARKDOWN_LEAD
++_BRIEF_MARKER_LINE = LANE_BRIEF_LINE_START
+ _BRIEF_LINE = re.compile(
+     _MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER) + r"[\s*_]*(?P<step>[A-Za-z0-9_-]+)\s*\.(?:\s*Topic:\s*(?P<topic>[A-Za-z0-9_-]+))?",
+     re.IGNORECASE)
+@@ -3867,30 +3859,26 @@ BRIEF_NO_RECORD_REASON = (
+     "(decision session-tiers, a lane holds one topic)"
+ )
+ BRIEF_STALE_REASON = (
+-    "a set_session_tags call on the target followed this session's newest record of it, so the guard cannot tell "
+-    "which topic or steps the lane holds now. Run get_session on the target alone, in its own turn, then retry. "
++    "a set_session_tags call on the target followed this session's newest record of it, so the guard cannot tell "  # glossary-ok: session-tiers is the decision's file name
++    "what the lane holds now. Run get_session on the target alone, in its own turn, then retry. "
+     "(decision session-tiers, a lane holds one topic)"
+ )
+ BRIEF_TOPIC_REASON = (
+-    "this brief names a topic the lane does not hold. A lane holds one topic, and a brief's first line is "
+-    "`Lane brief: <step>. Topic: <topic>.` with the lane's own cs-topic. Work on another topic goes to a new "
+-    "lane: start one with create_session. (decision session-tiers, a lane holds one topic)"
+-)
+-BRIEF_STEP_REASON = (
+-    "this brief names a step the lane does not carry, and the lane has no cs-topic tag to judge its Topic by. "
+-    "Work on another step goes to a new lane: start one with create_session. "
++    "this brief names a topic the lane does not hold. A lane holds one topic, and a brief's first line is "  # glossary-ok: session-tiers is the decision's file name
++    "`Lane brief: <step>. Topic: <topic>.` with the topic in the lane's title, `Lane <branch slug>: <topic>`. "
++    "Work on another topic goes to a new lane: start one with create_session. "
+     "(decision session-tiers, a lane holds one topic)"
+ )
+-BRIEF_START_TOPIC_REASON = (
+-    "this start's brief names a topic that the start's cs-topic tag does not hold. A lane holds one topic. Set the "  # glossary-ok: session-tiers is the decision's file name
+-    "cs-topic tag to the brief's Topic, or put the lane's own topic on the brief's first line: "
+-    "`Lane brief: <step>. Topic: <topic>.` (decision session-tiers, a lane holds one topic)"
+-)
+-BRIEF_START_STEP_REASON = (
+-    "this start carries no cs-topic tag, and no cs-step tag for the brief's step, to judge its brief by. Add a "  # glossary-ok: session-tiers is the decision's file name
+-    "cs-topic tag that matches the brief's Topic, or a cs-step tag for its step. "
++BRIEF_NO_TITLE_REASON = (
++    "the lane's title is not `Lane <branch slug>: <topic>`, so the guard cannot read its topic. A lane holds one "  # glossary-ok: session-tiers is the decision's file name
++    "topic. Title the lane that way, run get_session on it alone, then retry. "
+     "(decision session-tiers, a lane holds one topic)"
+ )
++BRIEF_START_TITLE_REASON = (
++    "this start's brief names a topic that the start's title does not hold. A lane holds one topic. Set the "  # glossary-ok: session-tiers is the decision's file name
++    "title to `Lane <branch slug>: <topic>` with the brief's Topic, or put the title's topic on the brief's first "
++    "line: `Lane brief: <step>. Topic: <topic>.` (decision session-tiers, a lane holds one topic)"
++)
+ BRIEF_PLACE_REASON = (
+     "this start's prompt holds a `Lane brief:` line that is not the first line after the Grant line, so no reader "  # glossary-ok: session-tiers is the decision's file name
+     "judges its topic. Move that line up: the first line after the Grant line is "
+@@ -3904,36 +3892,30 @@ BRIEF_GRANT_REASON = (
+ )
+ 
+ 
+-def topic_hit(first: str, tags, start: bool = False):
+-    """(matched, reason) when the brief line `first` names a topic the lane holding `tags` does not hold, else None.
+-    A lane with a cs-topic tag is judged by the brief's Topic, an older lane without one by the brief's step against
+-    its cs-step tags. The one judge for a send_message brief and a create_session start prompt. `start` picks the
+-    start's reasons, which name the missing tag, in place of the steer to start a new lane."""
++def title_topic_hit(first: str, title, reason: str):
++    """(matched, reason) when the lane titled `title` does not hold the Topic of the brief line `first`, else None. The
++    lane's topic is the rest of its title after `Lane <slug>:`, compared without case. A title of another form holds no
++    readable topic, which is refused."""
++    parts = lane_title_parts(title)
++    if not parts or not parts[1]:
++        return "lane brief to a lane with no lane-form title", BRIEF_NO_TITLE_REASON
+     found = _BRIEF_LINE.match(first)
+-    step, topic = (found.group("step"), found.group("topic")) if found else (None, None)
+-    topics = [str(t)[len(TOPIC_TAG_PREFIX):].strip() for t in tags if str(t).startswith(TOPIC_TAG_PREFIX)]
+-    topics = [t for t in topics if t]
+-    if topics:
+-        if (topic or "").lower() not in [t.lower() for t in topics]:
+-            return "lane brief for topic " + str(topic) + " to a lane on " + ", ".join(topics), \
+-                BRIEF_START_TOPIC_REASON if start else BRIEF_TOPIC_REASON
+-        return None
+-    steps = [str(t)[len(ARCHIVE_STEP_PREFIX):].strip() for t in tags if str(t).startswith(ARCHIVE_STEP_PREFIX)]
+-    if step not in steps:
+-        return "lane brief for step " + str(step) + " to a lane with no topic tag", \
+-            BRIEF_START_STEP_REASON if start else BRIEF_STEP_REASON
++    topic = found.group("topic") if found else None
++    if (topic or "").lower() != parts[1].lower():
++        return "lane brief for topic " + str(topic) + " to a lane on " + parts[1], reason
+     return None
+ 
+ 
+-def brief_hit(tool: str, tool_input, transcript: str):
++def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
+     """Return (matched, reason) when this send_message is a lane brief for a topic the target lane does not
+     hold, else None. Only a message whose first non-blank line (after its Grant line, if any) starts with
+     LANE_BRIEF_MARKER is read; the transcript is read for that message alone. A Grant line before such a brief
+     must hold the owner's words (grant_line_holds_words). A target whose newest record (get_session, or the
+-    create_session that made it) has no cs-build:lane tag passes. A lane with a cs-topic tag is judged by the
+-    brief's Topic, an older lane without one by the brief's step against its cs-step tags (topic_hit). A
+-    create_session call that tags a lane is judged the same way, by its prompt against its own tags, with no
+-    transcript read. Fails closed: any error in the reads is a refusal, because the guard-wide crash path fails open."""
++    create_session that made it) is no lane (shared_names.is_lane_record) passes, and so does one that holds a live hat
++    lease on the origin of the checkout at `cwd` (guard_load_brake._holds_hat), read only for a brief that would be
++    refused. A lane's topic is read from its title (title_topic_hit). No tag is read. A lane create_session is judged the
++    same way by its prompt, against its own title, with no transcript read. Fails closed: any error in the reads is a
++    refusal, because the guard-wide crash path fails open."""
+     if not isinstance(tool_input, dict):
+         return None
+     if tool == BRIEF_TOOL:
+@@ -3954,34 +3936,41 @@ def brief_hit(tool: str, tool_input, transcript: str):
+     if grant is not None and not grant_line_holds_words(grant):
+         return "lane brief under an empty or placeholder Grant line", BRIEF_GRANT_REASON
+     if tool != BRIEF_TOOL:
+-        return topic_hit(first, lane_tags(tool_input), start=True)
++        return title_topic_hit(first, tool_input.get("title"), BRIEF_START_TITLE_REASON)
+     target = tool_input.get("session_id")
+-    try:  # cost: one transcript read per brief
+-        tags, tagged_after = _own_session_read(transcript, target, created=True) \
+-            if transcript and isinstance(target, str) and target else (None, False)
+-    except Exception:
+-        tags, tagged_after = None, False
+-    if tags is None:
++    record, stale = None, False
++    if transcript and isinstance(target, str) and target:  # cost: one transcript read per brief
++        record, stale = own_session.session_record(transcript, target)
++    if record is None:
+         return "lane brief to a target with no record", BRIEF_NO_RECORD_REASON
+-    if ARCHIVE_LANE_TAG not in tags:
++    if not is_lane_record(record):
+         return None
+-    if tagged_after:  # a set_session_tags call on the target followed its record, so the topic or steps may have changed
+-        return "lane brief to a target whose record is stale", BRIEF_STALE_REASON
+-    return topic_hit(first, tags)
++    if stale:  # a set_session_tags call on the target followed its record, so the record may no longer hold
++        hit = "lane brief to a target whose record is stale", BRIEF_STALE_REASON
++    else:
++        hit = title_topic_hit(first, record.get("title"), BRIEF_TOPIC_REASON)
++    if hit:
++        try:
++            from guard_load_brake import _holds_hat  # late: that module imports this one at call time
++            if _holds_hat(cwd, target):
++                return None
++        except Exception:
++            pass
++    return hit
+ 
+ 
+ # ---- one lane per step (rule lane-step-dup)
+ STEP_DUP_TAIL = " (decision session-tiers, a step has one lane)"  # glossary-ok: session-tiers is the decision's file name
+ STEP_DUP_REASON = (
+-    "session %s is live and carries cs-step:%s in the same repo, so this would start a second lane on one step. "
++    "session %s is live on step %s in the same repo, so this would start a second lane on one step. "
+     "Send the work to that session with send_message instead." + STEP_DUP_TAIL
+ )
+ STEP_DUP_UNKNOWN_REASON = (
+-    "this session's transcript does not prove that no other live session carries cs-step:%s in this repo: it holds "
++    "this session's transcript does not prove that no other live session is on step %s in this repo: it holds "
+     "no whole list_sessions read (a read with no cursor, then reads that each pass the last session id of the page "
+     "before as after_id, the last with has_more false, none with tags or mine), the brief's target has no current "
+-    "record, or the subject has no cs-repo tag. Run list_sessions in its own turn that way, run get_session on the "
+-    "target alone, check that the target or the new lane carries a cs-repo tag, then retry." + STEP_DUP_TAIL
++    "record, or the subject names no repo. Run list_sessions in its own turn that way, run get_session on the "
++    "target alone, check that the target's record or the new lane's source_url names its repo, then retry." + STEP_DUP_TAIL
+ )
+ 
+ 
+@@ -3991,83 +3980,96 @@ STEP_PR_REASON = (
+ )
+ STEP_PR_READ_REASON = (
+     "the open pull requests of this repo, or the subject's record, could not be read, so the guard cannot tell whether "
+-    "a lane pull request holds cs-step:%s. Retry once gh answers and the target has a current record." + STEP_DUP_TAIL
++    "a lane pull request holds step %s. Retry once gh answers and the target has a current record." + STEP_DUP_TAIL
+ )
+ _STEP_CONTINUES = re.compile(r"\b(?:continues|replaces)\s+#(\d+)", re.IGNORECASE)  # a brief that names the pull request it takes over
+ 
+ 
+-def _tag_values(tags, prefix: str):
+-    """The lower-cased, non-empty values of the tags that start with `prefix`, stripped."""
+-    return [v.lower() for v in (str(t)[len(prefix):].strip() for t in tags if str(t).startswith(prefix)) if v]
++def _record_steps(record):
++    """The step a session record holds, lower case, as a list: the slug its title opens with, else none."""
++    parts = lane_title_parts(record.get("title"))
++    return [parts[0].lower()] if parts else []
++
+ 
++def _brief_step(lines):
++    """[step] of the Lane brief line that opens `lines` after any Grant line, lower case, else []."""
++    if lines and lines[0].startswith(LANE_GRANT_MARKER):
++        lines = lines[1:]
++    found = _BRIEF_LINE.match(lines[0]) if lines and _BRIEF_MARKER_LINE.match(lines[0]) else None
++    return [found.group("step").lower()] if found else []
+ 
+-def _step_call(tool: str, tool_input):
++
++def _step_call(tool: str, tool_input, transcript: str):
+     """(steps, target) of a lane brief (a send_message whose first non-blank line after any Grant line is `Lane brief:
+-    <step>. Topic: <topic>.`) or of a create_session tagged cs-step:<step>, else None. Steps are lower case; `target`
+-    is the brief's session id, None for a create."""
++    <step>. Topic: <topic>.`) or of a create_session on a step, else None. Steps are lower case; `target` is the brief's
++    session id, None for a create. A create's steps are, for a lane start, the slug of its title and of its brief line.
++    They are read only when the payload names a transcript, which every harness call does: with no list of live sessions
++    to read, they name nothing to hold against it."""
+     if not isinstance(tool_input, dict):
+         return None
+     if tool == BRIEF_TOOL:
+         message = tool_input.get("message")
+-        lines = [line.strip() for line in message.splitlines() if line.strip()] if isinstance(message, str) else []
+-        if lines and lines[0].startswith(LANE_GRANT_MARKER):
+-            lines = lines[1:]
+-        found = _BRIEF_LINE.match(lines[0]) if lines and _BRIEF_MARKER_LINE.match(lines[0]) else None
+-        return ([found.group("step").lower()], tool_input.get("session_id")) if found else None
++        steps = _brief_step([line.strip() for line in message.splitlines() if line.strip()] if isinstance(message, str) else [])
++        return (steps, tool_input.get("session_id")) if steps else None
+     if tool == CREATE_SESSION_TOOL:
+-        tags = tool_input.get("tags")
+-        steps = _tag_values(tags, ARCHIVE_STEP_PREFIX) if isinstance(tags, list) else []
++        if not transcript or not is_lane_create_session(tool, tool_input):
++            return None
++        prompt = tool_input.get("prompt")
++        lines = [line.strip() for line in prompt.splitlines() if line.strip()] if isinstance(prompt, str) else []
++        steps = list(dict.fromkeys(_record_steps(tool_input) + _brief_step(lines)))
+         return (steps, None) if steps else None
+     return None
+ 
+ 
+ def _step_subject(tool_input, transcript: str, target):
+-    """(tags, mine) of the subject of a step call: the create's own tags, or the target's newest record in the
+-    transcript, and the steps that subject carries. Raises ValueError when a brief's target has no current record."""
++    """(repos, mine) of the subject of a step call: the repo of the create's source_url (record_repos of it, read as a
++    record), or of the target's newest record in the transcript with the steps that record holds. Raises ValueError when
++    a brief's target has no current record."""
+     if target is None:
+-        return tool_input["tags"], []
+-    tags, tagged_after = _own_session_read(transcript, target, created=True) \
+-        if transcript and isinstance(target, str) and target else (None, False)
+-    if tags is None or tagged_after:
++        source = {"git_repository": {"url": tool_input.get("source_url")}}
++        return record_repos({"session_context": {"sources": [source]}}), []
++    record, stale = None, False
++    if transcript and isinstance(target, str) and target:
++        record, stale = own_session.session_record(transcript, target)
++    if record is None or stale:
+         raise ValueError("no current record of the target")
+-    return tags, _tag_values(tags, ARCHIVE_STEP_PREFIX)
++    return record_repos(record), _record_steps(record)
+ 
+ 
+ def step_dup_hit(tool: str, tool_input, transcript: str):
+     """Return (matched, reason) when this call would put a second live session on a step, else None. The call is a lane
+-    brief or a create_session tagged cs-step:<step> (_step_call). It is refused when another live session, not the
+-    brief's target, carries that step and shares a cs-repo tag with the subject (_step_subject); the reason names that
++    brief or a create_session on a step (_step_call). It is refused when another live session, not the
++    brief's target, is on that step (_record_steps) and names a repo the subject names (_step_subject); the reason names that
+     session. A brief to a target that carries the step itself starts no new lane, so it passes before any list read.
+-    Steps and tags match without case. A session is live unless its newest row in the transcript's list_sessions reads
++    Steps and repos match without case. A session is live unless its newest row in the transcript's list_sessions reads
+     is archived (own_session.list_sessions_read). A session an earlier create_session of this transcript started and no
+     archive_session names is live too, when no list row shows it (own_session.created_sessions). A carrier on any page, whole read or not, is refused. With no
+-    carrier found, no whole list read, a brief whose target has no current record, or a subject with no cs-repo tag is
++    carrier found, no whole list read, a brief whose target has no current record, or a subject that names no repo is
+     refused too: unknown is never an allow, and the guard-wide crash path fails open, so any error here is a refusal.
+     Known limit: only this transcript is read, so a session another transcript started after its newest list read is not seen.
+     Cost: one transcript read per brief or create with a step, plus one for the target's record; no file written, no
+     process, no extra tool call."""
+-    call = _step_call(tool, tool_input)
++    call = _step_call(tool, tool_input, transcript)
+     if call is None:
+         return None
+     steps, target = call
+     try:
+-        subject, mine = _step_subject(tool_input, transcript, target)
++        repos, mine = _step_subject(tool_input, transcript, target)
+         steps = [s for s in steps if s not in mine]
+         if not steps:
+             return None
+-        repos = set(_tag_values(subject, ARCHIVE_REPO_PREFIX))
+         if not repos:
+-            raise ValueError("no cs-repo tag")
++            raise ValueError("no repo")
+         rows, whole = own_session.list_sessions_read(transcript)
+-        live = [(sid, tags) for sid, (tags, archived) in rows.items() if not archived]
++        live = [(sid, record) for sid, (record, archived) in rows.items() if not archived]
+         # A session a create_session of this transcript started is no row unless a later read showed it; a row,
+         # archived or not, is newer than the create and decides.
+-        live += [(sid, tags) for sid, tags in own_session.created_sessions(transcript).items() if sid not in rows]
+-        for sid, tags in live:
++        live += [(sid, record) for sid, record in own_session.created_sessions(transcript).items() if sid not in rows]
++        for sid, record in live:
+             if sid == target:
+                 continue
+             for step in steps:
+-                if step in _tag_values(tags, ARCHIVE_STEP_PREFIX) and repos & set(_tag_values(tags, ARCHIVE_REPO_PREFIX)):
++                if step in _record_steps(record) and repos & record_repos(record):
+                     return "lane step " + step + " carried by " + sid, STEP_DUP_REASON % (sid, step)
+         if not whole:
+             raise ValueError("no whole list read")
+@@ -4078,21 +4080,21 @@ def step_dup_hit(tool: str, tool_input, transcript: str):
+ 
+ def step_pr_hit(tool: str, tool_input, transcript: str):
+     """Return (matched, reason) when this call would start a second lane on a step an open lane pull request holds, else
+-    None (rule lane-step-dup, part two). The call is a step call (_step_call). An open pull request in a cs-repo of the
++    None (rule lane-step-dup, part two). The call is a step call (_step_call). An open pull request in a repo of the
+     subject whose head is lane_head_refs(step) refuses it, and the reason names the pull request. The brief's own text
+     (the message of a brief, the prompt of a create) lifts it when it says `continues #N` or `replaces #N` and N is
+     such an open pull request, whichever the list reads first; any other N lifts nothing. A brief to a target that carries the step passes too. The
+     read is open_pull_rows, the one reader lane-closes-after-records uses. A failed read, a repo tag that is no
+     owner/name, or a brief target with no current record is a refusal: the guard-wide crash path fails open.
+-    Cost: one paged gh read per cs-repo tag, for each step call."""
+-    call = _step_call(tool, tool_input)
++    Cost: one paged gh read per repo, for each step call."""
++    call = _step_call(tool, tool_input, transcript)
+     if call is None:
+         return None
+     steps, target = call
+     text = tool_input.get("message" if tool == BRIEF_TOOL else "prompt")
+     taken = set(_STEP_CONTINUES.findall(text)) if isinstance(text, str) else set()
+     try:
+-        subject, mine = _step_subject(tool_input, transcript, target)
++        repos, mine = _step_subject(tool_input, transcript, target)
+         steps = [s for s in steps if s not in mine]
+         if not steps:
+             return None
+@@ -4100,9 +4102,9 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
+         if module is None:
+             raise RuntimeError("the merge tool could not be loaded")
+         first = None
+-        for repo in dict.fromkeys(_tag_values(subject, ARCHIVE_REPO_PREFIX)):
++        for repo in sorted(repos):
+             if not _REPO_NAME.fullmatch(repo):
+-                raise ValueError("not an owner/name repo tag")
++                raise ValueError("not an owner/name repo")
+             with module.shared_deadline(MERGE_READ_TIMEOUT):
+                 pulls = open_pull_rows(module, repo)
+             for row in pulls:
+@@ -4340,7 +4342,7 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", ses
+ 
+ def prior_work_lane_hit(tool: str, tool_input, transcript="", session=""):
+     """Return (matched, reason) when a lane start or a lane brief names no prior work or rests a none on no search, else
+-    None. A lane start is a create_session that tags a lane (its prompt). A lane brief is a send_message whose first
++    None. A lane start is a create_session that starts a lane (its prompt). A lane brief is a send_message whose first
+     non-blank line after any Grant line starts the Lane brief marker (its message), read as _step_call reads it. The
+     Agent side of the rule is prior_work_agent_hit."""
+     if not isinstance(tool_input, dict):
+@@ -4393,7 +4395,7 @@ def _bare_ids_in(text: str) -> list[str]:
+ 
+ 
+ def brief_roster_hit(tool: str, tool_input, cwd: str):
+-    """Return (matched, reason) when a session brief names a bare session id, else None. Read: a create_session that tags a
++    """Return (matched, reason) when a session brief names a bare session id, else None. Read: a create_session that starts a
+     lane (its prompt), and a send_message with a line that starts LANE_GRANT_MARKER, LANE_BRIEF_MARKER or a role-word
+     marker (ROLE_BRIEF_MARKERS), whatever session it goes to (its message). An id inside backticks or double quotes is
+     data and passes. The send_message target is judged by target_roster_hit. No git read and no file written: the text alone decides. Fails open on any error in the read. `cwd` is unused; the call site passes it."""
+@@ -4422,7 +4424,7 @@ def brief_roster_hit(tool: str, tool_input, cwd: str):
+ TARGET_ROSTER_REASON = (
+     "the target session id is in no roster source: not the id of a live hat lease, and not in "
+     "what your own list_sessions, get_session and create_session results show for this repo. A hand-typed id can wake "
+-    "the wrong session or none. {rows} Copy the id from a row, or run list_sessions (every page, tag cs-repo:<owner>/<name>) "
++    "the wrong session or none. {rows} Copy the id from a row, or run list_sessions (every page) "
+     "and take it from there, then send again. "
+     "(decision brief-ids-in-roster, every session knows the right ids from the harness)"
+ )
+@@ -4440,30 +4442,29 @@ def _parent_targets():
+ 
+ 
+ def _sender_facts(transcript: str, own_id):
+-    """(slugs, parent, made) from one read of the sender's transcript. slugs: the owner/name repos named by the cs-repo
+-    tags of the sender's own newest record, lowercased, or None when that record is unread or carries none. The
+-    checkout's origin is not used: a session may coordinate one repo from another's checkout, so only its own record
+-    says which repo its sessions belong to. parent: the parent_session_id of that record, or None. made: the lanes
+-    the sender created, {id: tags}. Each is empty or None when the transcript does not read."""
++    """(slugs, parent, made) from one read of the sender's transcript. slugs: the owner/name repos the
++    session_context.sources of the sender's own newest record name, lowercased, or None when that record is unread or
++    names none. The checkout's origin is not used: a session may coordinate one repo from another's checkout, so only its
++    own record says which repo its sessions belong to. parent: the parent_session_id of that record, or None. made: the
++    lanes the sender created, {id: record}. Each is empty or None when the transcript does not read."""
+     if not (own_id and transcript):
+         return None, None, {}
+-    try:
+-        tags, parent, made = own_session.own_record_and_created(transcript, own_id)
+-    except Exception:
+-        return None, None, {}
+-    slugs = {t[len(REPO_TAG):].lower() for t in tags or () if isinstance(t, str) and t.startswith(REPO_TAG)}
+-    return slugs or None, parent, made
++    record, made = own_session.record_and_created(transcript, own_id)
++    if record is None:
++        return None, None, made
++    parent = record.get("parent_session_id")
++    return record_repos(record) or None, parent if isinstance(parent, str) else None, made
+ 
+ 
+ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
+     """Return (matched, reason) when a send_message names a target session id that is in no roster source, else None.
+     The parent alias (layout.PARENT_TARGETS) passes with no read. The roster is the live hat
+     leases (own_session.lease_rows_read), the sender's parent id (parent_session_id of its own get_session record),
+-    every lane the sender created whatever its cs-repo tag, and every id the sender's own transcript shows from
+-    list_sessions, get_session and create_session with a cs-repo tag of the sender's repo (the cs-repo tags of its own
+-    record; with none read, every sighting counts). A lane has no row, so it counts only when the sender saw or made
+-    it. The reason prints the leases' rows and never the target. Cost: one local git read of the lease refs, two
+-    transcript reads (own_session.own_record_and_created, own_session.sessions_seen), on a send_message only; no
++    every lane the sender created whatever its repo, and every id the sender's own transcript shows from
++    list_sessions, get_session and create_session whose sources name the sender's repo (the sources of its own
++    record; with none read, every sighting counts). No session tag is read. A lane has no row, so it counts only when the
++    sender saw or made it. The reason prints the leases' rows and never the target. Cost: one local git read of the lease
++    refs, two transcript reads (own_session.record_and_created, own_session.sessions_seen), on a send_message only; no
+     network, no file. Fails open with one stderr line when neither source reads, and on any error: the roster is advice
+     about an id."""
+     if tool != BRIEF_TOOL or not isinstance(tool_input, dict):
+@@ -4486,7 +4487,7 @@ def target_roster_hit(tool: str, tool_input, cwd: str, transcript: str = ""):
+         known = {row[2] for row in rows or () if row[2]} | set(made)
+         if parent:
+             known.add(parent)
+-        known |= {sid for sid, tags in seen or () if (slugs is None or any(repo_tag_names(t, s) for t in tags for s in slugs))}
++        known |= {sid for sid, record in seen or () if slugs is None or record_repos(record) & slugs}
+         if target in known:
+             return None
+         if rows is None:
+diff --git a/hooks/guard_rule9.py b/hooks/guard_rule9.py
+index 2f63d4d5059..aa55caee6d7 100644
+--- a/hooks/guard_rule9.py
++++ b/hooks/guard_rule9.py
+@@ -2,7 +2,7 @@
+ 
+ guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the spawn and
+ session tool names, the agent MCP allow-list reader, the Haiku floor and the owner's model hold, the lane effort,
+-repo-tag, start-settings and title checks, and the reader that finds agent() calls in a Workflow script.
++start-settings (with its source_url repo) and title checks, and the reader that finds agent() calls in a Workflow script.
+ Other files reach these names through `guard`. The rule index stays in guard.py's header.
+ """
+ # INSTALL_ID = "uninstalled"
+@@ -16,8 +16,8 @@ import guard_core
+ from guard_core import HOOKS_HOME as _HERE
+ from guard_mask_script import mask_script
+ from shared_names import (
+-    CREATE_SESSION_TOOL, LANE_EFFORT, LANE_TITLE_EXAMPLE_OPENING, LANE_TITLE_FORM, LANE_TITLE_OPENING, REPO_TAG,
+-    grant_line_holds_words, is_lane_create_session, lane_tags, repo_tag_names,
++    CREATE_SESSION_TOOL, LANE_EFFORT, LANE_SLUG_PATTERN, LANE_TITLE_EXAMPLE_OPENING, LANE_TITLE_FORM, LANE_TITLE_OPENING,
++    github_url_repo, grant_line_holds_words, is_lane_create_session, lane_title_parts,
+ )
+ 
+ 
+@@ -123,28 +123,23 @@ LANE_EFFORT_REASON = (
+     "first non-blank line is `Grant: <the grant>, <time>`, the owner's grant that starts this lane. Set the "
+     "effort field, and put the Grant line first in the prompt (decision agent-model-cap)." % LANE_EFFORT
+ )
+-# A template: %s is the tag the call must carry, `cs-repo:` plus the checkout's repo, or `cs-repo:<owner>/<name>`
+-# when no repo reads.
+-LANE_REPO_TAG_REASON = (
+-    "A lane carries the full `cs-repo` tag of the checkout that starts it. Add `%s` to the lane's "  # glossary-ok: session-tiers is the decision's file name, and Tier tags its heading
+-    "tags. A roll-out lane carries this repo's tag beside its target's (decision session-tiers, Tier tags)."
+-)
+-# A lane start names the model and the repo it works in. The reason names both fields and says why.
++# A lane start names the model and the repo it works in. A template: %s is the checkout's repo, or `<owner>/<name>`
++# when no repo reads. The reason names both fields and says why.
+ LANE_START_SETTINGS_REASON = (
+     "A lane's start names `model` and `source_url`. With no repo a lane has nothing to work in; with no "
+     "model it starts on the coordinator's model, not the model its row in decision agent-model-cap names. Pass "
+-    "`model` (the model that row names) and `source_url` (the repo) on create_session."
++    "`model` (the model that row names) and `source_url` on create_session. `source_url` is the GitHub URL of the "
++    "repo of the checkout that starts the lane, `https://github.com/%s`. A lane for another repo needs the owner's "
++    "override."
+ )
+ # A template: %s is the title form, LANE_TITLE_FORM, so the remedy and the check read one string.
+ LANE_TITLE_REASON = (
+-    "A lane's title opens with `%s`, where the slug is the lane's branch slug, then the task: for example "
+-    "`%s fix the thing`. The slug is lower-case letters and digits joined by single hyphens, so a branch with an "
++    "A lane's title opens with `%s`, where the slug is the lane's branch slug, then the topic, one slug: for "
++    "example `%s my-topic`. Each slug is lower-case letters and digits joined by single hyphens, so a branch with an "
+     "underscore or a capital needs those changed in the title. The owner's session list shows that title, so it "
+     "tells him which branch a lane runs. Set `title` on create_session (decision agent-model-cap, The lane title)."
+     % (LANE_TITLE_FORM, LANE_TITLE_EXAMPLE_OPENING)
+ )
+-# A repo tag with no origin to compare to: the full form, one owner and one name.
+-FULL_REPO_TAG = re.compile(r"[^/\s]+/[^/\s]+")
+ # The one list of roles that may run Haiku. lint/check_agent_models.py reads it from here.
+ HAIKU_ROLES = ("Explore", "claude-code-guide", "test-author", "reviewer", "record-writer")
+ MODEL_FLOOR_REASON = (
+@@ -310,11 +305,10 @@ def held_model(payload):
+ 
+ 
+ def lane_effort_hit(tool: str, tool_input) -> str:
+-    """What breaks the lane start of a create_session call that tags a lane, or "": the effort field when it
++    """What breaks the lane start of a create_session call, or "": the effort field when it
+     is not exactly LANE_EFFORT, else the prompt's first non-blank line when it is not a Grant line
+-    (LANE_GRANT_MARKER, then the owner's words: grant_line_holds_words). A lane tag is any tag that, stripped and casefolded, is
+-    LANE_TAG; `tags` may be one string. A call with no lane tag is not judged. A missing prompt has no
+-    Grant line."""
++    (LANE_GRANT_MARKER, then the owner's words: grant_line_holds_words). A call that is no lane start
++    (is_lane_create_session) is not judged. A missing prompt has no Grant line."""
+     if not is_lane_create_session(tool, tool_input):
+         return ""
+     effort = tool_input.get("effort")
+@@ -327,28 +321,28 @@ def lane_effort_hit(tool: str, tool_input) -> str:
+     return "prompt: " + (first[:80] or "(none)")
+ 
+ 
+-def lane_repo_tag_hit(tool: str, tool_input, cwd: str):
+-    """(tags, repo) of a lane `create_session` call that carries no repo tag for the calling checkout's GitHub repo, or
+-    ("", None). The repo is git_reads.github_repo of cwd, the one reading the roadmap build shares: the extras' "github"
+-    key first, then the origin's path. A lane tag is judged as in lane_effort_hit. With no readable repo, any full
+-    `cs-repo:<owner>/<name>` tag passes. One read of the repo feeds both the verdict and the deny reason."""
++def lane_source_hit(tool: str, tool_input, cwd: str):
++    """(what, repo) for a lane `create_session` call: `what` names its `source_url` when that is not the GitHub URL of
++    the calling checkout's repo, else "", and `repo` is that repo, or None. The repo is git_reads.github_repo of cwd, the
++    one reading the roadmap build shares: the extras' "github" key first, then the origin's path. With no readable repo,
++    any GitHub URL passes. A missing source_url is lane_start_settings_hit's to name. One read of the repo feeds both
++    the verdict and the deny reason."""
+     if not is_lane_create_session(tool, tool_input):
+         return "", None
+-    tags = lane_tags(tool_input)
+     repo = git_reads.github_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
+-    # A tag is read as the roadmap reads it (repo_tag_names): exact prefix, no strip, owner/name without case.
+-    for tag in tags:
+-        if repo and repo_tag_names(tag, repo):
+-            return "", None
+-        if not repo and isinstance(tag, str) and tag.startswith(REPO_TAG) and FULL_REPO_TAG.fullmatch(tag[len(REPO_TAG):]):
+-            return "", None
+-    return ", ".join(str(t) for t in tags), repo
++    url = tool_input.get("source_url")
++    if not (isinstance(url, str) and url.strip()):
++        return "", repo
++    named = github_url_repo(url)
++    if named and (not repo or named.lower() == repo.lower()):
++        return "", repo
++    return "source_url " + url.strip()[:80], repo
+ 
+ 
+ def lane_start_settings_hit(tool: str, tool_input) -> str:
+     """The settings a lane `create_session` call leaves out, as "model", "source_url" or "model, source_url", or "".
+-    A lane tag is judged as in lane_effort_hit. A value counts as missing when it is not text or is empty once
+-    stripped. A call with no lane tag is not judged."""
++    A value counts as missing when it is not text or is empty once stripped. A call that is no lane start is not
++    judged."""
+     if not is_lane_create_session(tool, tool_input):
+         return ""
+     missing = [k for k in ("model", "source_url")
+@@ -357,14 +351,17 @@ def lane_start_settings_hit(tool: str, tool_input) -> str:
+ 
+ 
+ def lane_title_hit(tool: str, tool_input) -> str:
+-    """The title of a lane `create_session` call that does not open with LANE_TITLE_FORM, as "(none)" when it is not
+-    text or is empty, else its first 80 characters; "" when it opens right. The opening is read by
+-    LANE_TITLE_OPENING, after leading blanks. A lane tag is judged as in lane_effort_hit; a call with no lane tag, and
+-    start_session (which has no tags), is not judged."""
++    """The title of a lane `create_session` call that does not open with LANE_TITLE_FORM, or whose topic, the rest of
++    the title, is not one slug (LANE_SLUG_PATTERN): "(none)" when it is not text or is empty, else its first 80
++    characters; "" when it is right. The opening is read by LANE_TITLE_OPENING, after leading blanks. A call that is no
++    lane start, and start_session, is not judged."""
+     if not is_lane_create_session(tool, tool_input):
+         return ""
+     title = tool_input.get("title")
+     text = title.strip() if isinstance(title, str) else ""
++    parts = lane_title_parts(title)
++    if parts and not re.fullmatch(LANE_SLUG_PATTERN, parts[1]):
++        return text[:80]
+     if LANE_TITLE_OPENING.match(text):
+         return ""
+     return text[:80] or "(none)"
+diff --git a/hooks/own_session.py b/hooks/own_session.py
+index 978d2cdf593..f5e41db24bf 100644
+--- a/hooks/own_session.py
++++ b/hooks/own_session.py
+@@ -89,47 +89,81 @@ def own_session_read(transcript, own_id, created=False):
+ 
+ 
+ def own_record_and_created(transcript, own_id):
+-    """(tags, parent, made): the own record of own_session_read with `created` on, and made, the {session id: tags} of
+-    the sessions the transcript's create_session calls started and no archive_session call names (created_sessions).
+-    One read of the transcript serves both."""
++    """(tags, parent, made): the tags and parent_session_id of the own newest record (get_session, or the create_session
++    that made it), and made, the sessions the transcript's create_session calls started (created_sessions). A record with
++    no tags key reads as tags []; with no record, tags is None. Never raises. Cost: one read of the transcript."""
++    record, made = record_and_created(transcript, own_id)
++    if record is None:
++        return None, None, made
++    parent = record.get("parent_session_id")
++    return record.get("tags") or [], parent if isinstance(parent, str) and parent else None, made
++
++
++def record_and_created(transcript, sid):
++    """(record, made): the newest record of `sid`, a record with no tags key included, or None; and made, {session id:
++    record} of created_sessions. Never raises: a transcript it cannot read is (None, {}). Cost: one read of the
++    transcript; no file written, no process."""
++    if not isinstance(transcript, (str, os.PathLike)):
++        return None, {}
+     made = {}
+-    tags, _, parent, _ccr = _scan(transcript, own_id, True, made)
+-    return tags, parent, made
++    try:
++        record = _scan(transcript, sid, True, made, keyless=True)[3]
++    except (OSError, TypeError, ValueError, RecursionError):
++        return None, {}
++    return record, made
++
++
++def session_record(transcript, sid):
++    """(record, stale): the newest record of `sid` in the transcript, from get_session or from the create_session that
++    started it, a record with no tags key included; and whether a set_session_tags call follows it. A create's record
++    has the shape get_session returns (_created_record). (None, False) with no record or a transcript it cannot read:
++    never raises. Cost: one read of the transcript; no file written, no process."""
++    if not isinstance(transcript, (str, os.PathLike)):
++        return None, False
++    try:
++        found = _scan(transcript, sid, True, keyless=True)
++    except (OSError, TypeError, ValueError, RecursionError):
++        return None, False
++    return found[3], found[1]
++
++
++def record_tags(body, own_id):
++    """The set of tags the get_session result `body` holds for own_id, empty for a record with no tags key, or None when
++    it is no record of own_id. Never raises."""
++    try:
++        ccr = _record_json(body)["ccr"]
++        return set(ccr.get("tags") or []) if ccr["id"] == own_id else None
++    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
++        return None
+ 
+ 
+ def own_session_ccr(transcript, own_id):
+     """The whole `ccr` dict of the newest get_session result whose ccr.id is own_id, else None. The
+-    branch and source fields of the record are read from it (lane-closes-after-records). Never raises
+-    (_scan_or_none): a caller that needs the record treats None as no record."""
+-    return _scan_or_none(transcript, own_id)[3]
++    branch and source fields of the record are read from it (lane-closes-after-records).
++
++    Never raises, because the guard's checks must not crash on any input. A transcript it cannot read
++    (no path, a missing file, a folder, bad text) is None, the same as "no record"; a caller that needs
++    the record treats None as no record. The type check comes first because open() reads an int as a file
++    descriptor and would open, then close, a descriptor the caller owns."""
++    if not isinstance(transcript, (str, os.PathLike)):
++        return None
++    try:
++        return _scan(transcript, own_id, False)[3]
++    except (OSError, TypeError, ValueError, RecursionError):
++        return None
+ 
+ 
+ def own_record(transcript, own_id):
+     """(tags, tagged_after, ccr) of the newest get_session result whose ccr.id is own_id, a record with no `tags` key
+     included. tags is None for such a record. ccr is None when no record names own_id. The readers that judge a session
+-    by its parent id or title use this one: the tags readers above skip a record with no tags. Never raises
+-    (_scan_or_none): a transcript it cannot read is (None, False, None). Cost: one transcript read; no file written, no
+-    process."""
+-    tags, tagged_after, _parent, ccr = _scan_or_none(transcript, own_id, keyless=True)
++    by its parent id or title use this one: the tags readers above skip a record with no tags. Raises OSError when the
++    transcript cannot be read. Cost: one transcript read; no file written, no process."""
++    tags, tagged_after, _parent, ccr = _scan(transcript, own_id, False, keyless=True)
+     return tags, tagged_after, ccr
+ 
+ 
+-def _scan_or_none(transcript, own_id, keyless=False):
+-    """_scan with `created` off, for the readers that never raise, because the guard's checks must not crash on any
+-    input. A transcript it cannot read (no path, a missing file, a folder, bad text) is (None, False, None, None), the
+-    same as "no record". The type check comes first because open() reads an int as a file descriptor and would open,
+-    then close, a descriptor the caller owns."""
+-    none = (None, False, None, None)
+-    if not isinstance(transcript, (str, os.PathLike)):
+-        return none
+-    try:
+-        return _scan(transcript, own_id, False, keyless=keyless)
+-    except (OSError, TypeError, ValueError, RecursionError):
+-        return none
+-
+-
+ def created_sessions(transcript):
+-    """{session id: tags} of the sessions the create_session calls of a transcript started, minus each one an
++    """{session id: record} of the sessions the create_session calls of a transcript started, minus each one an
+     archive_session call names after its create (an unarchive_session call after that restores it). A create whose
+     result names no session started none. Cost: one read of the transcript; no file written, no process."""
+     made = {}
+@@ -137,13 +171,23 @@ def created_sessions(transcript):
+     return made
+ 
+ 
++def _created_record(made_id, given):
++    """A create_session call's input, shaped as the record get_session returns for the session it started: its title,
++    its parent_session_id, its source_url as session_context.sources, and its tags when the input has a list of them."""
++    record = {"id": made_id, "title": given.get("title"), "parent_session_id": given.get("parent_session_id"),
++              "session_context": {"sources": [{"git_repository": {"url": given.get("source_url")}}]}}
++    if isinstance(given.get("tags"), list):
++        record["tags"] = [str(t) for t in given["tags"]]
++    return record
++
++
+ def _scan(transcript, own_id, created, made=None, keyless=False):
+     """(tags, tagged_after, parent, ccr): the one pass over the transcript behind the readers. With a `made` dict,
+     it also fills it with the sessions the create results name (created_sessions). With `keyless`, a get_session record
+-    with no `tags` key (or a null one) is a record too, with tags None."""
++    with no `tags` key (or a null one) is a record too, with tags None, and so is a create_session call that sends none."""
+     uses, newest, parent, tagged_after, newest_ccr = set(), None, None, False, None
+-    creates = {}  # tool_use id -> (tags, parent) a create_session call set
+-    archived = {}  # session id -> tags of a created session an archive_session call named, for an unarchive
++    creates = {}  # tool_use id -> the input of a create_session call
++    archived = {}  # session id -> record of a created session an archive_session call named, for an unarchive
+     with open(transcript, encoding="utf-8") as handle:
+         for line in handle:
+             try:
+@@ -158,10 +202,8 @@ def _scan(transcript, own_id, created, made=None, keyless=False):
+                 if block.get("type") == "tool_use" and str(block.get("name", "")).endswith("get_session"):
+                     uses.add(block.get("id"))
+                 elif created and block.get("type") == "tool_use" and str(block.get("name", "")).endswith("create_session"):
+-                    given = block.get("input", {}).get("tags") if isinstance(block.get("input"), dict) else None
+-                    if isinstance(given, list):
+-                        named = block["input"].get("parent_session_id")
+-                        creates[block.get("id")] = ([str(t) for t in given], named if isinstance(named, str) and named else None)
++                    if isinstance(block.get("input"), dict):
++                        creates[block.get("id")] = block["input"]
+                 elif made is not None and block.get("type") == "tool_use" and str(block.get("name", "")).endswith(
+                         ("archive_session", "unarchive_session")):
+                     given = block.get("input", {}).get("session_id") if isinstance(block.get("input"), dict) else None
+@@ -182,10 +224,15 @@ def _scan(transcript, own_id, created, made=None, keyless=False):
+                         body = "".join(b.get("text", "") for b in body if isinstance(b, dict))
+                     if block.get("tool_use_id") in creates:
+                         made_id = _created_session_id(body, block.get("is_error") is True)
+-                        if made is not None and made_id:
+-                            made[made_id] = creates[block.get("tool_use_id")][0]
+-                        if made_id == own_id:
+-                            (newest, parent), tagged_after, newest_ccr = creates[block.get("tool_use_id")], False, None
++                        if not made_id:
++                            continue
++                        record = _created_record(made_id, creates[block.get("tool_use_id")])
++                        if made is not None:
++                            made[made_id] = record
++                        if made_id == own_id and ("tags" in record or keyless):
++                            named = record["parent_session_id"]
++                            newest, tagged_after, newest_ccr = record.get("tags"), False, record
++                            parent = named if isinstance(named, str) and named else None
+                         continue
+                     if not isinstance(body, str):
+                         continue
+@@ -281,8 +328,8 @@ def lease_send_id(where, hat):
+ 
+ 
+ def _listed_rows(parsed):
+-    """[(id, tags)] from one parsed get_session or list_sessions result: a record with an id, or a list of them under
+-    `ccr.data`, `data` or `sessions`, or a bare list. A row with no string id or no list of tags is skipped."""
++    """[(id, record)] from one parsed get_session or list_sessions result: a record with an id, or a list of them under
++    `ccr.data`, `data` or `sessions`, or a bare list. A row with no string id is skipped."""
+     if isinstance(parsed, dict):
+         inner = parsed.get("ccr") if isinstance(parsed.get("ccr"), dict) else parsed
+         if "id" in inner:
+@@ -291,13 +338,12 @@ def _listed_rows(parsed):
+             rows = next((inner[k] for k in ("data", "sessions") if isinstance(inner.get(k), list)), [])
+     else:
+         rows = parsed if isinstance(parsed, list) else []
+-    return [(row["id"], [str(t) for t in row["tags"]]) for row in rows
+-            if isinstance(row, dict) and isinstance(row.get("id"), str) and isinstance(row.get("tags"), list)]
++    return [(row["id"], row) for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str)]
+ 
+ 
+ def _list_rows(body):
+     """(rows, has_more) of a list_sessions body: `{"ccr": {"data": [rows], "has_more": bool}}`, bare or in the
+-    untrusted wrapper. Each row is (id, tags, archived). Raises ValueError, KeyError, TypeError or AttributeError when
++    untrusted wrapper. Each row is (id, record, archived). Raises ValueError, KeyError, TypeError or AttributeError when
+     the body is not that."""
+     ccr = _record_json(body)["ccr"]
+     rows, more = ccr["data"], ccr["has_more"]
+@@ -308,7 +354,7 @@ def _list_rows(body):
+         tags = row.get("tags") or []
+         if not isinstance(row.get("id"), str) or not isinstance(tags, list):
+             raise ValueError("not a session row")
+-        found.append((row["id"], [str(t) for t in tags], "ARCHIVED" in str(row.get("session_status", "")).upper()))
++        found.append((row["id"], row, "ARCHIVED" in str(row.get("session_status", "")).upper()))
+     return found, more
+ 
+ 
+@@ -330,7 +376,7 @@ def _transcript_blocks(transcript):
+ 
+ def list_sessions_read(transcript):
+     """(rows, whole) of the list_sessions reads in a transcript (rule lane-step-dup). `rows` maps each session id a read
+-    showed to (tags, archived), the newest row deciding. `whole` is True when one chain of reads is the whole list: a
++    showed to (record, archived), the newest row deciding. `whole` is True when one chain of reads is the whole list: a
+     read with no cursor, then reads whose after_id is the previous page's last row id, the last with has_more false.
+     A tags, mine or before_id read lists only part of the sessions and breaks a chain, as does an after_id that is not
+     the previous page's last row id. A read whose text does not parse adds no rows and breaks the chain. A whole read
+@@ -353,8 +399,8 @@ def list_sessions_read(transcript):
+             except (ValueError, KeyError, TypeError, AttributeError):
+                 chain = None
+                 continue
+-            for sid, tags, archived in page:
+-                rows[sid] = (tags, archived)
++            for sid, record, archived in page:
++                rows[sid] = (record, archived)
+             after, partial = reads[block.get("tool_use_id")]
+             linked = not partial and (after is None or (chain is not None and after == chain))
+             if linked and not more:
+@@ -372,8 +418,7 @@ def _sessions_seen(transcript):
+         if block.get("type") == "tool_use":
+             for kind in ("list_sessions", "get_session", "create_session"):
+                 if name.endswith(kind):
+-                    given = block.get("input", {}).get("tags") if isinstance(block.get("input"), dict) else None
+-                    kinds[block.get("id")] = (kind, given)
++                    kinds[block.get("id")] = (kind, block.get("input"))
+         elif block.get("type") == "tool_result" and block.get("tool_use_id") in kinds:
+             kind, given = kinds[block.get("tool_use_id")]
+             body = block.get("content")
+@@ -383,8 +428,8 @@ def _sessions_seen(transcript):
+                 continue
+             if kind == "create_session":
+                 created = _created_session_id(body, block.get("is_error") is True)
+-                if created and isinstance(given, list):
+-                    seen.append((created, [str(t) for t in given]))
++                if created and isinstance(given, dict):
++                    seen.append((created, _created_record(created, given)))
+                 continue
+             try:
+                 seen += _listed_rows(_record_json(body))
+@@ -394,8 +439,8 @@ def _sessions_seen(transcript):
+ 
+ 
+ def sessions_seen(transcript):
+-    """[(id, tags)] for each session the transcript's get_session, list_sessions and create_session results show, each
+-    sighting its own entry. A create_session result names the id and the call's input names the tags. A line or result
++    """[(id, record)] for each session the transcript's get_session, list_sessions and create_session results show, each
++    sighting its own entry. A create_session result names the id and the call's input is the record (_created_record). A line or result
+     that does not parse is skipped. The ids are data. Never raises, because the guard's checks must not crash on any
+     input: a transcript it cannot read (no path, a missing file, a folder) is None, which is not the same as an empty list."""
+     if not isinstance(transcript, (str, os.PathLike)):
+diff --git a/hooks/session_start.sh b/hooks/session_start.sh
+index 4dcd3d3116e..995165193da 100755
+--- a/hooks/session_start.sh
++++ b/hooks/session_start.sh
+@@ -45,7 +45,7 @@ source=$(printf '%s' "$input" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\(
+ # with a token. Cost: at most two env reads, no network, no new process, no timer, no file written.
+ tier_line() {
+   if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || [ -n "${CLAUDE_CODE_REMOTE_SESSION_ID:-}" ]; then
+-    printf '%s\n' 'session tier: read your own record with get_session (no session_id). A parent_session_id means you are a child of that session. A session with a parent_session_id, or a title that starts `Lane <branch slug>:`, is a lane session unless it holds a hat lease. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, read the standing-sessions roster this start prints from the live hat leases: if its Coordinator row is another session, coordinate with that session, else proceed. Hat lease: a standing session (batch runner, triage, coordinator or consultant) takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume, because a lease proves its holder. A landed merge onto the default branch prints its own lane list: the idle-lane report, or one line that says the pass is owed and a `check this lane` line for each lane behind the merged steps, which is never a lane to archive. The session that holds the batch-runner lease, and no other, reads that output after each merge and runs `~/.claude/bin/merge --idle-lanes --live FILE` only when the output says the pass is owed, with the live file built by the steps in roadmap/livework/README.md on the record branch, then runs get_session on each listed lane in one message and archives those lanes in the next message, but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner) and names each skipped lane in its report. The coordinator merges its own PR under the standing merge grant (decision standing-merge-grant, ruling own-tiny-fixes-b). A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in the claude-settings repo only, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session (a parent_session_id or a lane title) first runs get_session with no argument, in a turn of its own, then runs `~/.claude/bin/merge --role lane --step <its cs-step slug>`, at session start and after each resume, and may merge only its own ready PR in the claude-settings repo, with `merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `merge --role lane --step <slug> <pr> --ready`. A lane session with a parent_session_id hands its reviewed branch, head and PR to the batch runner (the Batch runner row of the standing-sessions roster this start prints names its send id, same repo).'
++    printf '%s\n' 'session tier: read your own record with get_session (no session_id). A parent_session_id means you are a child of that session. A session with a parent_session_id, or a title that starts `Lane <branch slug>:`, is a lane session unless it holds a hat lease. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, read the standing-sessions roster this start prints from the live hat leases: if its Coordinator row is another session, coordinate with that session, else proceed. Hat lease: a standing session (batch runner, triage, coordinator or consultant) takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume, because a lease proves its holder. A landed merge onto the default branch prints its own lane list: the idle-lane report, or one line that says the pass is owed and a `check this lane` line for each lane behind the merged steps, which is never a lane to archive. The session that holds the batch-runner lease, and no other, reads that output after each merge and runs `~/.claude/bin/merge --idle-lanes --live FILE` only when the output says the pass is owed, with the live file built by the steps in roadmap/livework/README.md on the record branch, then runs get_session on each listed lane in one message and archives those lanes in the next message, but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner) and names each skipped lane in its report. The coordinator merges its own PR under the standing merge grant (decision standing-merge-grant, ruling own-tiny-fixes-b). A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in the claude-settings repo only, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session (a parent_session_id or a lane title) first runs get_session with no argument, in a turn of its own, then runs `~/.claude/bin/merge --role lane --step <the slug its title opens with>`, at session start and after each resume, and may merge only its own ready PR in the claude-settings repo, with `merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `merge --role lane --step <slug> <pr> --ready`. A lane session with a parent_session_id hands its reviewed branch, head and PR to the batch runner (the Batch runner row of the standing-sessions roster this start prints names its send id, same repo).'
+   fi
+ }
+ 
+diff --git a/hooks/shared_names.py b/hooks/shared_names.py
+index 95d27b857dc..5265b947f76 100644
+--- a/hooks/shared_names.py
++++ b/hooks/shared_names.py
+@@ -152,9 +152,9 @@ SETTINGS_REPO = SETTINGS_ORG + "/claude-settings"
+ PRE_MOVE_SETTINGS_REPOS = (GH_DEFAULT_LOGIN + "/claude-settings",)
+ TEMPLATE_DIR = "skills/waiting-page"
+ 
+-# The tag strings (decision session-tiers, Tier tags). hooks/guard_merge.py, the roadmap build and the lane start
+-# rules still read them, so they name the same ones. hooks/guard_load_brake.py and lint/report_guard.py judge no session
+-# by a tag: a lane is is_lane_record, and a hat is its lease (decision lease).
++# The tags a session may carry (decision session-tiers, Tier tags). The roadmap build reads them from live sessions. A
++# guard does not depend on one: a lane is read from its start, its parent session id and its title, and a hat is its
++# lease (decision lease).
+ REPO_TAG = "cs-repo:"
+ STEP_TAG = "cs-step:"
+ # A topic lane carries TOPIC_TAG; a tier session (batch-runner, triage) carries BUILD_TAG plus its tier; a lane
+@@ -177,10 +177,48 @@ LANE_TITLE_OPENING = re.compile(re.escape(_FORM_HEAD) + LANE_SLUG_PATTERN + re.e
+ LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL
+ 
+ 
++def lane_title_parts(title: object) -> Optional[tuple[str, str]]:
++    """(slug, topic) of a title that opens with LANE_TITLE_FORM, after leading blanks, else None. The topic is the
++    rest of the title, stripped."""
++    stripped = title.strip() if isinstance(title, str) else ""
++    found = LANE_TITLE_OPENING.match(stripped)
++    if not found:
++        return None
++    return stripped[len(_FORM_HEAD):found.end() - len(_FORM_TAIL)], stripped[found.end():].strip()
++
++
++# A source URL on github.com (https, ssh or scp form, an optional www., any case, an optional path after owner/name): `repo`
++# is its owner/name, and is None when the host is github.com but the rest is no owner/name. Another host does not match.
++SOURCE_REPO_URL = re.compile(
++    r"(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^@/]+@)?(?:www\.)?github\.com(?=[/:]|\Z)"
++    r"(?:[/:](?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:/.*)?\Z)?",
++    re.IGNORECASE,
++)
++
++
++def github_url_repo(url: object) -> Optional[str]:
++    """The owner/name a github.com URL names, as written, else None. A short form (`owner/name`, a bare name) is no URL."""
++    found = SOURCE_REPO_URL.match(url.strip()) if isinstance(url, str) else None
++    return found.group("repo") if found else None
++
++
++def record_repos(record: object) -> set[str]:
++    """The lower-cased owner/name of each GitHub repo in a session record's session_context.sources."""
++    context = record.get("session_context") if isinstance(record, dict) else None
++    sources = context.get("sources") if isinstance(context, dict) else None
++    found = set()
++    for source in sources if isinstance(sources, list) else []:
++        repo = source.get("git_repository") if isinstance(source, dict) else None
++        slug = github_url_repo(repo.get("url") if isinstance(repo, dict) else None)
++        if slug:
++            found.add(slug.lower())
++    return found
++
++
+ def is_lane_record(record: dict[str, Any]) -> bool:
+     """True when a session's own get_session record marks a lane: it names a parent_session_id, or its title opens with
+     LANE_TITLE_FORM. No tag is read. A hat lease holder is no lane: the caller reads the lease (hooks/lease.py). Read by
+-    hooks/guard_load_brake.py and lint/report_guard.py."""
++    hooks/guard_load_brake.py, lint/report_guard.py and hooks/guard_merge.py."""
+     parent, title = record.get("parent_session_id"), record.get("title")
+     return bool(isinstance(parent, str) and parent) or bool(isinstance(title, str) and LANE_TITLE_OPENING.match(title))
+ 
+@@ -205,29 +243,27 @@ LANE_EFFORT = "high"
+ LANE_MODEL = "sonnet"
+ # The first non-blank line of a brief, after its Grant line, starts `Lane brief: <step>. Topic: <topic>.`
+ LANE_BRIEF_MARKER = "Lane brief:"
++BRIEF_MARKDOWN_LEAD = r"[#*_>\s]*"  # a brief line may open with markdown: a heading, bold, a quote
++LANE_BRIEF_LINE_START = re.compile(BRIEF_MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER), re.IGNORECASE)
++# A standing session's start prompt opens with this marker, so its create_session is no lane start.
++STANDING_BRIEF_MARKER = "Standing brief:"
+ LANE_SOURCE_HOST = "https://github.com/"
+ # The header fields every agent brief carries, in the order rule roles-brief-contents names them. The `## ` headings of
+ # skills/project-ops/templates/brief.md are these names, and the brief generator's output keeps them in this order.
+ BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap")
+ 
+ 
+-def lane_tags(tool_input: dict[str, Any]) -> list[Any]:
+-    """The `tags` of a call as a list: one string is a list of one; anything else that is not a list is empty."""
+-    tags = tool_input.get("tags")
+-    if isinstance(tags, str):
+-        return [tags]
+-    return tags if isinstance(tags, list) else []
+-
+-
+-def is_lane_tagged(tool_input: dict[str, Any]) -> bool:
+-    """True when a start call's tags hold a lane tag: any tag that, stripped and casefolded, is LANE_TAG. The one
+-    reading of the lane tag; the lane checks and the floor's remedy choice share it."""
+-    return any(isinstance(t, str) and t.strip().casefold() == LANE_TAG for t in lane_tags(tool_input))
+-
+-
+ def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
+-    """True for a create_session call that tags a lane (is_lane_tagged)."""
+-    return tool == CREATE_SESSION_TOOL and is_lane_tagged(tool_input)
++    """True for a create_session call that starts a lane. Every start is a lane start unless its prompt's first
++    non-blank line opens with STANDING_BRIEF_MARKER. A lane signal beats the marker: a title of LANE_TITLE_FORM, or a
++    `Lane brief:` line in the prompt. No tag is read. The one reading, shared by every lane-start check."""
++    if tool != CREATE_SESSION_TOOL or not isinstance(tool_input, dict):
++        return False
++    prompt = tool_input.get("prompt")
++    lines = [line.strip() for line in prompt.splitlines() if line.strip()] if isinstance(prompt, str) else []
++    if lane_title_parts(tool_input.get("title")) or any(LANE_BRIEF_LINE_START.match(line) for line in lines):
++        return True
++    return not (lines and lines[0].startswith(STANDING_BRIEF_MARKER))
+ 
+ 
+ def grant_line_holds_words(line: str) -> bool:
+diff --git a/hooks/test_own_session.py b/hooks/test_own_session.py
+new file mode 100644
+index 00000000000..b6b5b4d7960
+--- /dev/null
++++ b/hooks/test_own_session.py
+@@ -0,0 +1,86 @@
++"""The session-record reader (hooks/own_session.py) on a get_session record with no `tags` key.
++
++Tags are retired, so a record a session reads carries none. The reader must still read its id, its parent session id
++and its tags: an empty list when the record has none. Before this pin the reader dropped such a record, as if no record
++had been read, so a lane's parent id went unread.
++"""
++
++import json
++import os
++import shutil
++import sys
++import unittest
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path.insert(0, HERE)
++sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
++import _test_temp  # noqa: E402  the one home of the run folder (decision test-temp-standard)
++import own_session  # noqa: E402  the reader under test
++
++OWN = "session_OWN00001"
++PARENT = "session_PARENT01"
++RUN = _test_temp.run_folder()
++
++
++def use(tool_id, name):
++    """An assistant line that calls the tool `name`."""
++    return json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
++        {"type": "tool_use", "id": tool_id, "name": name, "input": {}}]}})
++
++
++def result(tool_id, text):
++    """The user line that carries the text result of call `tool_id`."""
++    return json.dumps({"type": "user", "message": {"role": "user", "content": [
++        {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": text}]}]}})
++
++
++def record(**fields):
++    """The text get_session returns: a JSON object whose ccr block holds the record, its keys as given."""
++    ccr = {"id": OWN, "parent_session_id": PARENT, "title": "Lane lane-title-slug: do the task"}
++    ccr.update(fields)
++    return json.dumps({"ccr": ccr})
++
++
++def transcript(name, text):
++    """A transcript file under the run folder: one get_session call whose result is `text`."""
++    folder = os.path.join(RUN, "record-reader")
++    os.makedirs(folder, exist_ok=True)
++    path = os.path.join(folder, name + ".jsonl")
++    with open(path, "w", encoding="utf-8") as handle:
++        handle.write(use("call-1", "mcp__claude-code-remote__get_session") + "\n")
++        handle.write(result("call-1", text) + "\n")
++    return path
++
++
++def tearDownModule():
++    shutil.rmtree(RUN, ignore_errors=True)
++
++
++class RecordWithoutTagsKey(unittest.TestCase):
++    """A record whose ccr block has no `tags` key. A record with `tags: []` is the control: it reads today."""
++
++    def test_record_tags_reads_a_record_with_no_tags_key_as_no_tags(self):
++        try:
++            got = own_session.record_tags(record(), OWN)
++        except Exception as exc:  # a raise is a failed read, reported as an assert
++            self.fail("record_tags raised %r on a record with no tags key" % (exc,))
++        self.assertEqual(got, set(), "record_tags read a record with no tags key as no record: got %r, want set()" % (got,))
++
++    def test_own_record_reads_the_parent_of_a_record_with_no_tags_key(self):
++        path = transcript("no-tags-key", record())
++        try:
++            tags, parent, _made = own_session.own_record_and_created(path, OWN)
++        except Exception as exc:  # a raise is a failed read, reported as an assert
++            self.fail("own_record_and_created raised %r on a record with no tags key" % (exc,))
++        self.assertEqual(parent, PARENT, "the reader dropped the parent id of a record with no tags key: got %r" % (parent,))
++        self.assertEqual(tags, [], "the reader read a record with no tags key as no tags: got %r, want []" % (tags,))
++
++    def test_control_a_record_with_an_empty_tags_list_is_read_with_its_parent(self):
++        path = transcript("empty-tags", record(tags=[]))
++        tags, parent, _made = own_session.own_record_and_created(path, OWN)
++        self.assertEqual(parent, PARENT, "a record with tags: [] lost its parent id: got %r" % (parent,))
++        self.assertEqual(tags, [], "a record with tags: [] read other tags: got %r" % (tags,))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/merge/merge.py b/merge/merge.py
+index ce31d5c0a82..9fd4aac1230 100755
+--- a/merge/merge.py
++++ b/merge/merge.py
+@@ -295,7 +295,7 @@
+                           with a draft is a report line `#N shares files: a, b`, read from the changed files alone, with no merge-tree (PRE_READY_CLASH_SCOPE: "ready", or "all" for every open PR).
+                           A repo with no readyChecks prints `unknown pre-ready: no merge.readyChecks declared` and exits 1.
+                           Cost: see fast_checks, run_ready_checks, pre_ready_rows, cross_measure.
+-  merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the cs-step slug of the session's own record. The role file records the lane
++  merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the step slug that the session's own title opens with. The role file records the lane
+                           alone. A batch runner's or a standing session's role is the hat lease it holds (ruling 992a): lease/batch-runner makes a batch runner, and
+                           lease/coordinator, lease/triage or lease/consultant makes the standing role, a session that merges only its own pull request (see standing_refusal).
+                           The lease is read for the session's holder id (hooks/lease.py holder_id) by local_batch_runner_record, once per run. In a cloud session `--confirm`
+@@ -9775,7 +9775,7 @@ def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
+ def write_merge_role(role, step=None):
+     """Record `role` as this cloud session's merge role: the lane role only (ruling 992a: a batch runner's or a standing session's role is the hat lease it holds, so no file records it).
+     Refuses outside the cloud, with no session id, for any role but the lane and for a lane with no step (with one hint-free text); nothing is written then.
+-    A lane's record names its step, which the guard proves against the session's own cs-step tags."""
++    A lane's record names its step, which the guard proves against the session's own title."""
+     sid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
+     if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
+         raise Stop("--role records a merge role in a cloud session only. " + ROLE_CITE)
+@@ -10077,7 +10077,7 @@ def build_parser():
+     p.add_argument("--with", dest="with_prs", default=None, metavar="PR,PR,...", help="with --lane-lint on a PR number: also check the head against each named open PR (a comma list), even one of another session")
+     p.add_argument("--touched-tests", action="store_true", help="with --lane-lint: after the lint passes, run the test files the diff touches in the lint worktree; a failing test refuses, a timeout is unknown (lifted by --lint-unknown-ok)")
+     p.add_argument("--role", metavar="TIER", help="cloud only: record this session's lane merge role (lane, with --step); a batch runner's or a standing session's role is its hat lease")  # glossary-ok: existing name
+-    p.add_argument("--step", metavar="SLUG", help="with --role lane: the cs-step slug of this session's own record; the lane's confirm runs only on a pull request whose head is that step's lane branch")
++    p.add_argument("--step", metavar="SLUG", help="with --role lane: the step slug that this session's title opens with; the lane's confirm runs only on a pull request whose head is that step's lane branch")
+     p.add_argument("--ready", action="store_true", help="mark a lane's draft pull request ready (after its review, and again after any return to draft): on the default branch the records step and the repo's ready checks, then close each open pull request the body names as replaced, then the host's mark; a ready pull request is left as it is; merges no pull request, takes no lock")
+     p.add_argument("--fast-checks", action="store_true", help="the pre-ready run on a dry merge of the pull request onto its base, read-only: one pass, fail or unknown line per check; takes no lock, pushes nothing, marks nothing ready, posts nothing")
+     p.add_argument("--unlock", nargs="?", const=True, metavar="BRANCH")
+diff --git a/skills/project-ops/templates/brief-batch-runner.md b/skills/project-ops/templates/brief-batch-runner.md
+index 643c9de4252..d962de85319 100644
+--- a/skills/project-ops/templates/brief-batch-runner.md
++++ b/skills/project-ops/templates/brief-batch-runner.md
+@@ -1,3 +1,4 @@
++Standing brief: batch runner for {{repo}}.
+ Grant: <the coordinator's standing merge grant, as the owner gave it>, <time>
+ Batch runner brief: {{repo}}. Checkout roots: {{roots}}.
+ 
+diff --git a/skills/project-ops/templates/brief-triage.md b/skills/project-ops/templates/brief-triage.md
+index a90a3234614..ab64b62ab92 100644
+--- a/skills/project-ops/templates/brief-triage.md
++++ b/skills/project-ops/templates/brief-triage.md
+@@ -1,3 +1,4 @@
++Standing brief: triage for {{repo}}.
+ Grant: <owner words that set up the standing build, as the coordinator relays them>, <time>
+ Triage brief: {{repo}}. Record branch: {{record_branch}}.
+ 
