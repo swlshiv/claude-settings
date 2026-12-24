@@ -36,7 +36,8 @@ OWNER_CLEARS = ("!!", "??")  # the codes the owner's message ends
 COMES_BACK = ("held", "rev", "mq", "wait")  # the codes that show again once a code above them is removed
 TOOL = "mcp__ccd_session_mgmt__set_session_title"
 _TITLE_LINE = re.compile(rb'"custom-title"')
-_CODE_LIST = "Codes, highest first: %s. No code means working." % ", ".join(CODES)
+_KEEP_ENDING = "Keep an ending such as ` - C1`."
+_CODE_LIST ="Codes, highest first: %s. No code means working." % ", ".join(CODES)
 
 
 def code_of(title):
@@ -55,14 +56,14 @@ def reminder(code, rest="<rest of the title>", when="", otherwise=""):
     the session judges, and `otherwise` what to do when it fails."""
     title = code + SEP + rest if code else rest
     return ("Title code: %sset this session's title to `%s` (%s).\n"
-            "%sIf the rest no longer says what this session is doing, rewrite it too. %s"
-            % (when, title, TOOL, otherwise, _CODE_LIST))
+            "%sIf the rest no longer says what this session is doing, rewrite it too. %s %s"
+            % (when, title, TOOL, otherwise, _KEEP_ENDING, _CODE_LIST))
 
 
 def check_line(title):
     """The line that asks a session to check its whole title, code and words, when no code change is known."""
     return ("Title check: this session's title reads `%s`. If it no longer says what this session is doing now, or its "
-            "code is no longer true, set one that does (%s). Keep an ending such as ` - C1`. %s" % (title, TOOL, _CODE_LIST))
+            "code is no longer true, set one that does (%s). %s %s" % (title, TOOL, _KEEP_ENDING, _CODE_LIST))
 
 
 def _titles(transcript):
@@ -74,16 +75,17 @@ def _titles(transcript):
 
 
 def _title_without_ask(rest, transcript):
-    """The title to show once `!!` or `??` leaves `rest`: the code under it, read from the earlier titles of `rest`,
-    else `rest` alone. None when the transcript cannot be read, so the code under it is unknown."""
+    """The title to show once `!!` or `??` leaves `rest`: the code under it, read from the newest earlier title that
+    carries neither, whatever its words, else `rest` alone. None when the transcript cannot be read, so the code under
+    it is unknown."""
     try:
         with open(transcript, "rb"):
             pass
     except (OSError, TypeError, ValueError):
         return None
     for title in _titles(transcript):
-        code, other = code_of(title)
-        if other == rest and code not in OWNER_CLEARS:
+        code = code_of(title)[0]
+        if code not in OWNER_CLEARS:
             return code + SEP + rest if code in COMES_BACK else rest
     return rest
 

@@ -35,7 +35,7 @@ A title is `<code> - <title>`. A title with no code means the session is working
 | `wait` | waiting on another session, an agent, a usage limit or a busy machine |
 | `fin` | done, safe to archive |
 
-The words after the code say what the session is doing now, and change when that changes. The one home of the codes and the separator is `hooks/title_status.py`.
+The words after the code say what the session is doing now, and change when that changes. An ending such as ` - C1` stays (`check_line` in `hooks/title_status.py`). The one home of the codes and the separator is `hooks/title_status.py`.
 
 ## When a title changes
 
@@ -67,4 +67,4 @@ No rules file carries the codes. A printed line does:
 
 ## Cost
 
-Per owner message: no new process and no file written (`hooks/test_title_status.py`), and no further read of the transcript: the title is the one the hook is given, else the one in the transcript's end that the message hook already reads (`hooks/test_feedback_inbox.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per code change: at most one rename call by the session. Each next-step box of a titled desktop session also puts a line in its context (`hooks/test_title_status.py`).
+Per owner message: no new process and no file written (`hooks/test_title_status.py`), and no further read of the transcript: the title is the one the hook is given, else the one in the transcript's end that the message hook already reads (`hooks/test_feedback_inbox.py`). Under a `!!` or `??` it also reads back through the transcript, for a check-in the session set and for the code underneath. Per shell call whose text holds `create`: one hook process and no child process, in every kind of session; it speaks only when the call opened a pull request in a desktop session (`hooks/test_title_status.py`). Per next-step box: at most one process, which reads the end of the transcript and writes no file (`hooks/test_title_status.py`). Per title change: at most one rename call by the session. Each next-step box of a titled desktop session also puts a line in its context (`hooks/test_title_status.py`).
