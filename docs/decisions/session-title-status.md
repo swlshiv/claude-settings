@@ -73,9 +73,10 @@ No rules file carries the codes. A printed line does:
 - A cloud session writes no custom-title record. Its title is the one its own rename call gave (`title_in` in
   `hooks/title_status.py`). One that never renamed itself has no title to read, so its box line asks it to read its own.
 - The hooks send an agent no line: the session it runs in renames itself.
-- A title check can print for a check-in the session set, when its record is not on disk yet: telling it apart would need a further read of the transcript.
+- A title check can print for a check-in the session set, when its record is not on disk yet and the call that set it is before the transcript's last 1 MiB: telling it apart would need a further read of the transcript.
+- The shapes of the cloud event frames (`CLOUD_EVENT_HEADS` in `hooks/shared_names.py`) come from a probe, not from a seen transcript.
 - A desktop session with no title to read gets no title check on a message.
-- A check-in the session set, with a text under 20 characters, can still end `!!` or `??`: it is too short to match.
+- A check-in the session set, with a text under 20 characters, can still end `!!` or `??`, or print a title check: it is too short to match.
 - When the hook is given no title and the transcript's last 1 MiB holds none, the code stays.
 
 ## Cost
