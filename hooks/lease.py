@@ -712,7 +712,7 @@ def _show(record, name):
     if not live(record, name):
         return "lease %s is free (its act ended)" % name
     f = record.fields
-    extra = "".join(", %s %s" % (key, f[key]) for key in ("roster", "topic") if key in f)
+    extra = "".join(", %s %s" % (key, f[key]) for key in ("local", "roster", "topic") if key in f)
     return "lease %s is held by %s (taken %s, repo %s%s)" % (name, f.get("holder", "unknown"), f.get("taken", "?"), f.get("repo", "?"), extra)
 
 
