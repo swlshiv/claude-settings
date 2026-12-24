@@ -4,8 +4,8 @@
     python3 .github/scripts/pending-red-runs.py --base <ref>
 
 For each line that check_red_run.pending_runs keeps, it runs the file at that commit with bin/red-run and wants the class `assert`.
-When later commits of the range change a path that is no test and no Markdown, the same command must pass at HEAD: a test that fails
-because of the copy or the runner is red at both, so it proves nothing.
+When later commits of the range change a path that is no test and no Markdown, the command must also be green with those commits in: a
+test that fails because of the copy or the runner is red either way, so it proves nothing.
 
 One line per pending line. Exit 0: every run red (or nothing pending). Exit 1: any other result. Exit 2: the range is unread.
 Cost: with nothing pending, the git reads of the range and no test. Else one export and one test run per pending line, and one more

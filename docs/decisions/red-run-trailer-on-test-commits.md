@@ -28,7 +28,7 @@ A later commit of the range corrects a wrong `Case: extended` cite with the line
 - **The line.** `Red-run: ci-pending: <file> [<Class or Class.test>]` on a commit that holds the test and no product change. `<file>` is any test file the Linux job can run. Case names follow a Python file only, and any other word after the file is a FAIL.
 - **The proof.** In a repo whose HEAD holds `.github/scripts/pending-red-runs.py`, the `checks` step "Pending red run check" runs each pending line's file at its own commit through `bin/red-run`, and wants the class `assert`. A pass or a crash fails the step, and so does a file the commit adds no test line to. It runs on pull requests only. `check_red_run.py` then prints one OBSERVE line and wants no second commit. The changed-check read (item 11) counts the line.
 - **The control.** When a later commit of the range changes a path that is no test and no Markdown, the same command must pass at HEAD. A test that fails because of the copy or the runner is red at both, so it proves nothing.
-- **What Linux can run.** `linux_command` in `.github/scripts/touched-tests.py` is the one home. For a file it refuses, the step fails and says to make the red run locally, or to use the two-commit form for a file the long-file table lists.
+- **What Linux can run.** `linux_command` in `.github/scripts/touched-tests.py` is the one home. For a file it refuses, the step fails and says to make the red run locally, or to use the two-commit form for a file the long-file table lists (`pending-red-runs.py` `judge`).
 - **The two-commit form.** `Red-run: ci <run id> -> <N> failed on <the test commit's sha>` on a later commit resolves a pending line only for a file `.github/scripts/suite-seconds.json` lists (decision `lanes-run-no-full-ci-job`). The step does not run a line resolved that way. It stays for a file Linux cannot run, such as `install.test.ps1` and `install-set.test.ps1`.
 - **A repo without the script** keeps the older rule. The CLI fails a pending commit that no `ci` line resolves, and a pending line for a file the table does not list. The push check and the commit-time check read a pending line as a valid trailer in every repo.
 - **The queue.** On a Mac over the CPU limit, the compile queue refuses a red run that the step can make and prints the line to write (`ci_proves_red` in `hooks/compile_queue.py`, decision `machine-load-brake`).
@@ -43,7 +43,7 @@ Pick: the check and item 10 stay. Item 3 gains the mutant red run sentence. Sour
 
 Known limits:
 
-- The check reads that a run is claimed, not that it ran, except a `ci-pending` line that the step runs. A reviewer re-runs a claim only when the claim is in doubt (`roles-each-layer-proves-once`).
+- The check reads that a run is claimed, not that it ran, except a `ci-pending` line that the step runs (`pending-red-runs.py` `judge`). A reviewer re-runs a claim only when the claim is in doubt (`roles-each-layer-proves-once`).
 - A typed `ci` line still clears a file the long-file table lists, and nothing reads the run it names.
 - The step does not run a file at the commit's parent, so a test that was red for an old reason passes. Naming the case narrows this, and the reviewer reads the cause.
 - A case that Linux skips reads as green, so the step fails and the lane needs a local run.
