@@ -1004,9 +1004,9 @@ class UndoCapture(MailSide):
                             self.mailbox.without(PAGE_ADDR, mid), self.mailbox.tip()))
         os.chmod(hook, 0o755)
 
-    def take_undone(self, mid, rerun=False):
+    def take_undone(self, mid, rerun=False, between=None):
         """Take `mid` while the page takes it back: between the two pushes, or, with `rerun`, after a take whose mail
-        push failed. -> the store tip the capture left."""
+        push failed; `between()` runs after the page's delete and before that rerun. -> the store tip the capture left."""
         if rerun:
             hook = self.refuse_pushes(self.mailbox.path)
             self.assertNotEqual(self.take(mid).returncode, 0, "setup: a take the mail ref refused exited 0")
@@ -1023,6 +1023,8 @@ class UndoCapture(MailSide):
         if not rerun:
             return captured[-1]
         self.assertEqual(self.tip(), captured[-1], "setup: the store moved past the capture")
+        if between:
+            between()
         done = self.take(mid)
         self.assertNotEqual(done.returncode, 0, "the rerun of an undone mail exited 0: " + done.stdout)
         return captured[-1]
@@ -1073,6 +1075,28 @@ class UndoCapture(MailSide):
             self.assertNotEqual(self.take(mid).returncode, 0, "the rerun of an undone mail exited 0")
             self.assertEqual(self.tip(), at, "the rerun wrote over a newer answer")
             self.assertEqual(self.doc("answers/item-0003"), newer)
+        # the owner sends the identical answer again: that take writes nothing, and the record is now the new mail's
+        with self.subTest("the-same-answer-sent-again"):
+            sent = answer(1, T1, choice="b")
+            self.take_undone(self.mail("rer-sent", "answer", sent, re="item-0001"), rerun=True,
+                             between=lambda: self.give("rer-resent", sent, "item-0001"))
+            self.assertEqual(self.doc("answers/item-0001"), sent, "the rerun took back an answer a later take holds")
+        # the owner withdraws again: that take writes nothing, and the old Withdraw's rerun must not put the answer back
+        with self.subTest("a-second-withdraw-since"):
+            body = undo("item-0002", T1, act="withdraw")
+            self.take_undone(self.mail("rer-withdraw", "undo", body), rerun=True,
+                             between=lambda: self.give("rer-withdraw-again", body, "-", kind="undo"))
+            self.assertIsNone(self.doc("answers/item-0002"), "the rerun restored an answer a later Withdraw took")
+        # a Withdraw already taken back stays so: after a later Withdraw, another rerun of it writes nothing
+        with self.subTest("already-taken-back"):
+            body = undo("item-0003", T3, act="withdraw")
+            mid = self.mail("rer-undone", "undo", body)
+            self.take_undone(mid, rerun=True)
+            self.assertEqual(self.doc("answers/item-0003"), newer, "setup: the Withdraw was not taken back")
+            self.give("rer-undone-again", body, "-", kind="undo")
+            at = self.tip()
+            self.assertNotEqual(self.take(mid).returncode, 0, "a third take of an undone mail exited 0")
+            self.assertEqual(self.tip(), at, "a second rerun of a taken-back Withdraw wrote to the store")
 
     def test_take_undone_writes_nothing_while_an_open_withdraw_names_the_record(self):
         sent = answer(1, T1, choice="b")
