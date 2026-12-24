@@ -271,6 +271,7 @@ ARGV_RUNNER_REFUSED = (
     "python3 bin/compile-queue run -- ps aux",
     "python3 bin/red-run abc1234 -- ps aux", "red-run.cmd abc1234 -- ps aux", "verdict.cmd ps aux",
     "sim-test --device pro --hold --for 60 -- ps aux", "uv run ps aux",
+    "uv.exe run ps aux", "bash bin/sim-test --hold -- ps aux",
 )
 for _cmd in ARGV_RUNNER_REFUSED:
     sh("argv: deny, " + _cmd, _cmd, "deny", "process-args", cwd=NOGIT)

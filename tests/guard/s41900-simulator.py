@@ -397,6 +397,10 @@ def register_simulator_boot_cases():
        "xcodebuild -scheme App -destination 'platform=iOS Simulator,id=" + SIM_UC + "' -only-testing:AppTests test",
        "deny", rule="simulator-boot-route", env_path=one_path, config=one_cfg, carries="Run `sim-test")
 
+    sh("route: a test of a shut-down simulator on the device sim-test holds is allowed",
+       "sim-test --hold -- xcodebuild test -scheme App -destination 'platform=iOS Simulator,id=" + SIM_UC + "'",
+       "allow", env_path=one_path, config=one_cfg)
+
     # The remedy names sim-test with the xcodebuild arguments only. The shell's redirects are not arguments of
     # xcodebuild, so the remedy holds none of them. A background `&` is refused by detached-launch before this
     # rule reads the command, so no row here reaches the remedy with a `&`.
@@ -570,6 +574,7 @@ def register_simulator_bypass_cases():
         ("open -b the simulator bundle id", "open -b com.apple.iphonesimulator"),
         ("bash -c wraps the boot", "bash -c '" + raw + "'"),
         ("a cd before the boot", "cd x && " + raw),
+        ("compile-queue runs the boot", "compile-queue run -- " + raw),
         ("a comment opener in a string before the boot", 'echo "# note" && ' + raw),
         ("a lone quote in text before a bare boot", 'echo "it\'s up" && simctl boot ' + SIM_UC),
         ("xargs of a list into a boot", "xcrun simctl list | grep X | xargs xcrun simctl boot"),
@@ -585,6 +590,8 @@ def register_simulator_bypass_cases():
            cwd=NOGIT, carries="sim-test")
     allowed = (
         ("sim-test with a scheme", "sim-test -scheme X"),
+        # The command after `sim-test --hold --` runs on the held device, so no simulator rule reads it.
+        ("a boot on the device sim-test holds", "sim-test --hold -- " + raw),
         ("simctl shutdown", "xcrun simctl shutdown " + SIM_UC),
         ("simctl list devices", "xcrun simctl list devices"),
         ("grep for the boot text", "grep 'simctl boot' f"),
