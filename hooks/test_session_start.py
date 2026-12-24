@@ -32,6 +32,7 @@ RUN_FOLDER = _test_temp.run_folder()
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the repo's lint folder into the pointer clone (testing/tracked_tree.py)
 import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
+from shards import shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 sys.path.insert(0, os.path.join(HERE, "..", "janitor"))
 import sweep  # noqa: E402  the home of the agent worktree name test (janitor/sweep.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
@@ -4978,5 +4979,21 @@ class SessionStartSharedCapCountTests(unittest.TestCase):
         self.assertEqual([kind for kind, _ in share_steps(text)], ["start", "call"])
 
 
+class ShardWiring(unittest.TestCase):
+    """SESSION_START_SHARD=<i>/<n> is read by this file's entry point, so two Windows jobs each run half. The split itself is
+    testing/shards.py's; a bad value fails loudly and runs nothing."""
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores SESSION_START_SHARD, so 2/1 runs the file and prints a "Ran " line. The child names no
+        # case, so the loader reads the variable.
+        if os.environ.get("SESSION_START_SHARD") == "2/1":  # the child of this case: a file that ignores the variable must not recurse
+            self.skipTest("this run is the child of this case")
+        env = {**os.environ, "SESSION_START_SHARD": "2/1"}
+        r = subprocess.run([sys.executable, os.path.abspath(__file__)], capture_output=True, text=True, env=env)
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "SESSION_START_SHARD=2/1 ran tests")
+        self.assertNotEqual(r.returncode, 0, "SESSION_START_SHARD=2/1 exited 0")
+        self.assertIn("SESSION_START_SHARD", r.stdout + r.stderr, "the shard error does not name SESSION_START_SHARD")
+
+
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    unittest.main(verbosity=2, testLoader=shard_loader("SESSION_START_SHARD"))
