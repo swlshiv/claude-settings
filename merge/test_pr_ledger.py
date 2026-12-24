@@ -277,6 +277,17 @@ class NextActShapes(LedgerCase):
         act, _red = self.next_act(out, 7)
         self.assertEqual(act, "new pull request", f"#7's record fails rounds 1 to 3, so no round is left and its act is a new pull request:\n{out}")
 
+    def test_a_failed_fix_verifier_after_a_passed_round_two_reads_new_pull_request(self):
+        # owner, page item 1334 b
+        for label, steps in tm.NEW_PR_CHAINS.items():
+            with self.subTest(chain=label):
+                bodies = tm.fix_chain(steps, head=LIVE)
+                comments = [tm.review_comment(1000 + i, 7, body, created=iso(10 - i)) for i, body in enumerate(bodies)]
+                out = self.reviewed(LedgerHost([pull(7)], comments=comments))
+                self.assertRegex(self.line_of(out, 7), rf"^#7 feat7 {LIVE[:9]} open: ", "control: #7's record does not read open at the live head")
+                act, _red = self.next_act(out, 7)
+                self.assertEqual(act, "new pull request", f"#7's fix check failed after a passed review, so no round 3 is owed:\n{out}")
+
     def test_a_stale_record_with_a_failed_fix_verifier_reads_fresh_full_review(self):
         fix = tm.fix_verifier_line("FAIL", head=OTHER)
         host = LedgerHost([pull(7)], comments=[record(7, 10, head=OLD, fix=(fix,))], commits={LIVE: [OLD]})
