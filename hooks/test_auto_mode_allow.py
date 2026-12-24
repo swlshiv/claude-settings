@@ -321,7 +321,7 @@ def merge_rules():
     """The --confirm merge rules in merge/cloud_allow.json, as written there.
 
     The trailing-flag rule `Bash(~/.claude/bin/merge * --confirm *)` is left out on purpose. Its extra
-    arguments take the reason flags, which the Lane Own Merge entry's Never covers names, so an entry
+    arguments take the reason flag, which the Lane Own Merge entry's Never covers names, so an entry
     quotes only the bare rule's command.
     """
     with open(MERGE_CLOUD_ALLOW, encoding="utf-8") as handle:
