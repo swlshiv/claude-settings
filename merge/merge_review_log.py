@@ -12,8 +12,8 @@ REVIEW_KIND_READ = {"normal": "normal", "delete-only": "normal", "docs-only": "d
 REVIEW_NETS = ("not owed", "zero", "positive", "negative")
 REVIEW_MODEL = r"[A-Za-z0-9][A-Za-z0-9._-]*"
 REVIEW_ROUND_LINE = rf"Round (\d+): ({'|'.join(_m.REVIEW_ROLES)}), ({REVIEW_MODEL}), ({'|'.join(_m.REVIEW_VERDICTS)})"  # the one form of a Round line, read by parse_review and unparsed_cause
-REVIEW_GRANT = r"item \d+ [a-z], owner, \d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:CST|CDT)"  # the owner's grant of one round past REVIEW_LAST_ROUND
-REVIEW_GRANT_RULING = r"own-(\d+)-[a-z]+"  # the other form of a grant's cite: an open ruling of the pull request (grant_pr binds the number, ruling_cite_unproven reads the store)
+REVIEW_GRANT = r"item \d+ [a-z], owner, \d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:CST|CDT)"  # the cite of an old record's Grant line, read as history only
+REVIEW_GRANT_RULING = r"own-(\d+)-[a-z]+"  # the other form of that cite: a ruling id of the pull request (grant_pr binds the number)
 REVIEW_FIX_VERDICTS = _m.REVIEW_VERDICTS[:2]  # a fix verifier is PASS or FAIL, never PARTIAL (decision hold-unsafe-after-round-3)
 
 def time_real(stamp):
@@ -30,7 +30,7 @@ def grant_valid(cite):
 
 def grant_pr(text):
     """-> (pr, cite) of a Grant text `#<pr>, <cite>` whose cite is one grant_valid accepts, or an own-<pr>-<letters> ruling id with the same pr, or
-    None. The PR binds the grant to one pull request. Whether the ruling id names an open ruling is a read of the store (ruling_cite_unproven), not of the text."""
+    None. Read only for old records: no new record holds a Grant line."""
     m = _m.re.fullmatch(r"#(\d+), (.*)", text, _m.re.ASCII)
     if not m:
         return None
@@ -39,14 +39,12 @@ def grant_pr(text):
         return (int(m.group(1)), m.group(2)) if int(ruling.group(1)) == int(m.group(1)) else None
     return (int(m.group(1)), m.group(2)) if grant_valid(m.group(2)) else None
 
-def review_body(n, head, rounds, net, fix=None, grant=None, kind="normal"):
+def review_body(n, head, rounds, net, fix=None, kind="normal"):
     """-> the record text, one field per line, in the order of the form. `rounds` is a list of (number, role, model, verdict). `kind` is printed as a
     `Kind: docs-only` line directly after Head, and only for docs-only. `fix` is None or the
-    fix verifier (reviewed head, role, model, verdict), printed after the rounds and before Net value. `grant` is None or the Grant text
-    `#<pr>, <cite>`, printed directly after Head (after the Kind line)."""
+    fix verifier (reviewed head, role, model, verdict), printed after the rounds and before Net value."""
     return "\n".join([_m.REVIEW_MARKER, f"PR: #{n}", f"Head: {head}",
                       *(["Kind: docs-only"] if kind == "docs-only" else []),
-                      *([f"Grant: {grant}"] if grant else []),
                       *(f"Round {i}: {role}, {model}, {verdict}" for i, role, model, verdict in rounds),
                       *([f"Fix check: {', '.join(fix)}"] if fix else []),
                       f"Net value: {net}", REVIEW_CI_LINE]) + "\n"
@@ -65,9 +63,9 @@ def header_end(lines):
 
 def parse_review(text):
     """-> {n, head, kind, rounds, net, fix, grant}, or None when `text` is not a well-formed record: the marker is not the exact first line, a field is
-    malformed or out of order, round numbers skip or open at neither 1 nor REVIEW_LAST_ROUND, or a round is above REVIEW_LAST_ROUND. `grant` is None, or the text of the one
-    optional `Grant: #<pr>, <REVIEW_GRANT>` line directly after Head (and its Kind line), whose PR is the record's own; with it the rounds must reach round REVIEW_LAST_ROUND + 1, and without it
-    they stop at REVIEW_LAST_ROUND. The rounds open at 1, or at REVIEW_LAST_ROUND. `fix` is None, or the one optional
+    malformed or out of order, round numbers skip or open at neither 1 nor REVIEW_LAST_ROUND, or a round is above REVIEW_LAST_ROUND. One old form still parses, so that a reader of history reads it:
+    a `Grant: #<pr>, <cite>` line directly after Head (and its Kind line), whose PR is the record's own, with a round REVIEW_LAST_ROUND + 1. No new record holds it: no round
+    follows the last one (decision hold-unsafe-after-round-3). review_state never reads it done, and the review-log guard refuses a post of it. `grant` is None or that line's text. The rounds open at 1, or at REVIEW_LAST_ROUND. `fix` is None, or the one optional
     `Fix check: <40-hex reviewed head>, reviewer, <model>, PASS|FAIL` line (after the rounds, before Net value) as a (head, role, model, verdict)
     tuple; a malformed line, a second one, a round after it, or a reviewed head equal to Head is None. A line `Owner accepted: ...` (an old record's lift of a
     negative net value, which nothing lifts now) is no line of the form, so the record is None. Trailing blank lines are allowed. The
@@ -171,7 +169,7 @@ def last_design_line(recs):
 
 def review_next_round(rec, earlier, last):
     """-> the round a record that is not done owes next: one past the highest round any of this pull request's records holds (`rec`, and `earlier`, the earlier
-    parsed records, None entries skipped), or None when no round is left: `last` is the review row's last round, and a granted round on `rec` is one past it.
+    parsed records, None entries skipped), or None when no round is left: `last` is the review row's last round.
     The one home of "which round is next": review_state, pr_next_round and restart_remedies read it. A record with only a Fix check line stands on the rounds of the earlier ones."""
     seen = max([0, *(i for e in (rec, *earlier) if e for i, *_ in e["rounds"])])
-    return seen + 1 if seen < last + bool(rec.get("grant")) else None
+    return seen + 1 if seen < last else None

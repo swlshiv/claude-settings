@@ -14,5 +14,5 @@ The hooks under `hooks/`. The pilot map covers five files here. What each hook d
 - `hooks/guard.py` — The guard that runs before each matched tool call, and it loads its rule modules first. A load that meets a half-installed set waits and tries again.
   - The load keeps trying for 5.0 seconds, and then it fails closed. — `_LOAD_WAIT_SECONDS = 5.0`
   - The load waits 0.25 seconds between two tries. — `_LOAD_STEP_SECONDS = 0.25`
-- `hooks/lease.py` — Takes, gives back, lifts and shows a named lease held in git, one ref per lease on the remote. A read that fails or hangs is unknown, and it refuses, never free.
+- `hooks/lease.py` — Takes, gives back, lifts and shows a named lease held in git, one ref per lease on the remote. A read has no total time: each of its git calls stops only on a hang. A read that fails or hangs is unknown, and it refuses, never free.
   - A push waits at most 30 seconds. — `PUSH_TIMEOUT_S = 30`

@@ -46,6 +46,8 @@ def _until_hang(args, hang, env):
 def _temp_file_failed(done):
     """True when the hang stop's temp file may have failed the read, not git: a 128 with no `fatal:` line, or a full disk."""
     err = done.stderr or ""
+    if isinstance(err, bytes):
+        err = err.decode("utf-8", "replace")
     return (done.returncode == 128 and not err.strip()) or (done.returncode != 0 and "No space left on device" in err)
 
 
@@ -88,12 +90,13 @@ def silence_window():
     return _nowindow.hang_seconds_default() if hang is None else hang
 
 
-def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=None, capped=True):
+def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=None, capped=True, binary=False):
     """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `env` is the child's
     environment; None inherits ours. `why` is a list: a read that raised appends the exception to it, so a caller can name
     the cause. `hang`: N seconds of no output and no CPU that end the read (0: no stop); it takes the place of `timeout`.
     `timeout`: the seconds the read may run in all. A read that names neither takes `_default_bound` (decision hang-stop).
     `capped=False`: where no default bound applies, the read runs uncapped instead of on the 10 s cap.
+    `binary=True`: `stdin`, stdout and stderr are bytes.
     A read that is stopped is None. An install with no _nowindow has no hang stop, and a read with `hang` runs uncapped.
     The hang stop writes to temp files. The read runs on pipes instead where one cannot be made (a full disk) or there is no
     bin/verdict, and once more on pipes where `_temp_file_failed`. A pipe read takes `timeout`, else the 10 s cap, else
@@ -110,6 +113,8 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
     if env is not None:
         extra["env"] = env
     def read(timeout, extra):  # one call for both reads, so a mutant of it reaches both
+        if binary:
+            return _nowindow.run(["git", "-C", where, *args], capture_output=True, timeout=timeout, **extra)
         return _nowindow.run(
             ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra
         )
@@ -120,7 +125,7 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
             verdict = getattr(_nowindow, "VERDICT_PATH", None)
             if verdict is None or os.path.isfile(verdict):
                 try:
-                    if named and stdin is None:
+                    if named and stdin is None and not binary:
                         got = _until_hang(["git", "-C", where, *args], hang, env)
                     else:
                         got = read(None, {**extra, "hang": hang})  # no time limit
@@ -144,6 +149,22 @@ def rev_input(revs, excluded=()):
     32,767-character Windows command line once a clone holds some 800 of them, and git never starts. Any git call whose
     revision count grows with the repo takes this input and `--stdin`, never the list as arguments."""
     return "".join(["%s\n" % rev for rev in revs] + ["^%s\n" % rev for rev in excluded])
+
+
+FETCH_LOCK_LOSS = "cannot lock ref"  # git's text when another fetch into the same checkout moved a ref between this fetch's read and its write
+FETCH_LOCK_PAUSE = 2  # seconds before the one retry of a fetch that lost the ref lock
+
+
+def retry_lock_loss(args, run):
+    """-> run(), a tuple (exit code, *output texts) of the git call whose words are `args`. A fetch that fails with "cannot lock ref" (another session
+    fetching into the same checkout) runs once more after FETCH_LOCK_PAUSE seconds. No other git call does: a push that says the same is not safe to
+    repeat. Any other failure, and a second lock loss, return as they are. The one home of that retry.
+    Cost: none on a run that loses no lock; else one more `git fetch` start and one pause."""
+    result = run()
+    if args[:1] == ("fetch",) and result[0] and FETCH_LOCK_LOSS in "".join(result[1:]):
+        time.sleep(FETCH_LOCK_PAUSE)
+        result = run()
+    return result
 
 
 # Flags that keep the fetch to tracking refs only: no tags, no FETCH_HEAD, no background gc. All three need git 2.29.
