@@ -40,9 +40,11 @@ sys.path.insert(0, os.path.join(ROOT, "lint"))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
+import _transcript  # noqa: E402  store_writes, the reader of the printed write lines (lint/_transcript.py)
 import export_page  # noqa: E402  the store's canonical text
 import layout  # noqa: E402  the one home of the record branch's name
 import mail  # noqa: E402  the one home of a checkout's repo slug
+import store_proof_test as SP  # noqa: E402  the printed lines' contract (hooks/store_proof_test.py)
 import store_write  # noqa: E402
 import test_mail  # noqa: E402  the one home of the fixture mailbox (hooks/test_mail.py, Store)
 import view  # noqa: E402  the one home of the view's bytes
@@ -202,6 +204,20 @@ class StoreCase(unittest.TestCase):
         os.chmod(hook, 0o755)
         return hook
 
+    def assertPrinted(self, done, new, writes):
+        """`done` printed the lines of `writes`, (op, doc, n) each, as hooks/store_proof_test.py states them, and
+        _transcript.store_writes reads them back from a transcript of that run."""
+        said = done.stdout.splitlines()
+        self.assertEqual(said, [*(SP.line(doc, n, op) for op, doc, n in writes), "wrote %s on %s" % (new, STORE)],
+                         "the printed lines are not the contract's")
+        records = [{"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "s1", "name": "Bash", "input": {"command": SP.COMMAND}}]}},
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "s1", "content": done.stdout}]}}]
+        parsed = [write(op, doc, None if n is None else {"n": n}) for op, doc, n in writes]
+        self.assertEqual(_transcript.store_writes(records), {"s1": {"action": "batch", "writes": parsed}},
+                         "store_writes does not read the printed lines")
+
     def assertViewMatches(self, new):
         copy = os.path.join(self.base, "copy")
         shutil.rmtree(copy, ignore_errors=True)
@@ -251,7 +267,7 @@ class Writes(StoreCase):
         self.assertViewMatches(new)
 
     def test_set_update_field_delete_and_str_replace_apply(self):
-        new = self.assertWrote(self.store([
+        done = self.store([
             write("set", "items/item-0003", item(3)),
             write("update", "items/item-0001", {"reply": "Done that.", "replied": WHEN}),
             write("update", "items/item-0002", {"added": {"__delete__": True}}),
@@ -259,7 +275,11 @@ class Writes(StoreCase):
             write("str_replace", "asks/ask-1", field="reply", old_str="next", new_str="due"),
             write("update", "asks/ask-1", {"owner": ME, "read": WHEN, "answered": WHEN, "home": "a debt record",
                                            "filed": WHEN}),
-        ]))
+        ])
+        new = self.assertWrote(done)
+        self.assertPrinted(done, new, [("set", "items/item-0003", 3), ("update", "items/item-0001", 1),
+                                       ("update", "items/item-0002", 2), ("update", "asks/ask-1", None),
+                                       ("str_replace", "asks/ask-1", None), ("update", "asks/ask-1", None)])
         ask = self.doc("asks/ask-1")
         self.assertEqual([ask.get(field) for field in ("owner", "read", "answered", "home", "filed")],
                          [ME, WHEN, WHEN, "a debt record", WHEN])
@@ -271,6 +291,8 @@ class Writes(StoreCase):
                          export_page.canonical(item(3)))
         self.assertFalse(self.git(self.bare, "log", "-1", "--format=%s", new).startswith("DELETE:"),
                          "a commit that deletes nothing starts DELETE:")
+        gone = self.store([write("delete", "items/item-0003")], tip=new)
+        self.assertPrinted(gone, self.assertWrote(gone, parent=new), [("delete", "items/item-0003", 3)])
 
     def test_str_replace_needs_exactly_one_match(self):
         for old in ("absent words", "u"):

@@ -37,6 +37,7 @@ import report_guard as RG  # noqa: E402  session_wording, the one detector for a
 import limits  # noqa: E402  the fixed limits and the judge margin rows (hooks/limits.json)
 import _transcript as TR  # noqa: E402  the transcript reads; the unit cases below call inactive_tool_use_ids (lint/_transcript.py)
 import test_call_judge as tcj  # noqa: E402  the model stub and git fixtures (one home)
+import store_proof_test as SP  # noqa: E402  the one fixture of a store_write.py run (hooks/store_proof_test.py)
 import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
@@ -5308,12 +5309,33 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
             with self.subTest(write=label):
                 out = self.stop([human("decide"), *turn, assistant_text(self.reply(self.PICK))])
                 assert_on_the_page(self, out, OPTIONS_FORM)
+        # The hosted page: a store_write.py run that printed an item's line is the items write.
+        def store(command, content, is_error=False):
+            return self.call("Bash", {"command": command}, result=content, is_error=is_error)
+
+        item = SP.output(SP.line("items/q1", 1))
+        with self.subTest(write="store write"):
+            out = self.stop([human("decide"), *store(SP.COMMAND, item), assistant_text(self.reply(self.PICK))])
+            assert_on_the_page(self, out, OPTIONS_FORM)
+        not_sends = [("errored run", SP.COMMAND, item, True),
+                     ("meta write", SP.COMMAND, SP.output(SP.line("meta/page", None, "update")), False),
+                     ("item delete", SP.COMMAND, SP.output(SP.line("items/q1", 1, "delete")), False)]
+        not_sends += [(label, command, item, False) for label, command in SP.NOT_RUNS]
+        for label, command, content, is_error in not_sends:
+            with self.subTest(not_a_send=label):
+                out = self.stop([human("decide"), *store(command, content, is_error),
+                                 assistant_text(self.reply(self.PICK))])
+                self.assert_blocked(out, "Pick guard")
 
     def test_qm_green_page_form_after_an_items_write_needs_no_refuter(self):
         # Catches: the consult rule blocking the page form once the items write put the question on the page. The turn
         # holds no refuter run and no consultant send. The send's twin is test_qm_green_chat_form_after_the_send_passes.
-        out = self.stop([human("decide"), *self.items_write("set"), assistant_text(self.reply(self.form_reply()))])
-        self.assertIsNone(out, "the page form after an items write was refused: %r" % out)
+        # A store_write.py run that printed an item's line is such a write too.
+        stored = self.call("Bash", {"command": SP.COMMAND}, result=SP.output(SP.line("items/q1", 1)))
+        for label, write in (("ArtifactData", self.items_write("set")), ("store write", stored)):
+            with self.subTest(write=label):
+                out = self.stop([human("decide"), *write, assistant_text(self.reply(self.form_reply()))])
+                self.assertIsNone(out, "the page form after an items write was refused: %r" % out)
 
     def test_qm_red_items_read_or_other_collection_does_not_count(self):
         # Catches: a read, or a write to another collection, passing as the send.

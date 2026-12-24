@@ -243,7 +243,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
-    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, tool_verb, undelivered_tool_use_ids,
+    ARTIFACT_DATA, SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, store_writes, tool_verb, undelivered_tool_use_ids,
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -2825,6 +2825,8 @@ def consult_problem(records, turn, text, hook):
     if writes:
         if not root or any(layout.is_waiting_page_url(root, str(u["input"].get("url", ""))) for u in writes):
             return ""
+    if _stored_item(records, uses):
+        return ""
     if any(t & ({page_writer_id(records)} - {None, ""} | PARENT_TARGETS) for t in sends):
         return ""
     _hooks_on_path()
@@ -3064,6 +3066,13 @@ def question_problem(records, turn, text, hook, relayed=False):
     return _question_route(records, turn, hook, text)
 
 
+def _stored_item(records, uses):
+    """True when one of `uses` is a store writer run that wrote an item (_transcript.store_writes): the question is on the
+    page, as after an ArtifactData items write."""
+    stored = store_writes(records)
+    return any(u.get("id") in stored and items_write(stored[u.get("id")]) for u in uses)
+
+
 def box_problem(records, hook):
     """The refusal for an AskUserQuestion box about to run, or "" to pass: the box is the question, so it takes
     question_problem's route with no text gate (step question-reaches-writer). `records` hold the transcript before the
@@ -3141,6 +3150,8 @@ def _question_route(records, turn, hook, text=None):
         if (str(u.get("name", "")).startswith(ARTIFACT_DATA) and isinstance(inp, dict) and items_write(inp, tool_verb(u.get("name")))
                 and (here is None or layout.is_waiting_page_url(root, str(inp.get("url", ""))))):
             return ("" if here is None else chat_form()), ""
+    if _stored_item(records, uses):
+        return ("" if here is None else chat_form()), ""
     if here is None:
         # No page: the question is asked in the reply or the box, so the box counts.
         return "", ("" if any(u.get("name") == ASK_TOOL for u in uses) else NO_PAGE_NOTE)

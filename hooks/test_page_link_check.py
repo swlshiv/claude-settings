@@ -30,6 +30,7 @@ from shared_names import MACHINE_TAGS, TASK_NOTIFICATION_TAG  # noqa: E402  the 
 import layout  # noqa: E402  the registry and the waiting page id (lint/layout.py)
 import report_guard as RG  # noqa: E402  the one home of the correction tail, CORRECTION_TAIL (lint/report_guard.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+import store_proof_test  # noqa: E402  the one fixture of a store_write.py run (hooks/store_proof_test.py)
 
 LINK = "https://claude.ai/artifact/"  # the link form the reason names
 CODE_URL = "https://claude.ai/code/artifact/" + twe.PAGE_ID  # the same artifact, the other URL form
@@ -76,6 +77,14 @@ def no_page_repo(name):
 def page_turn(reply, when=19, **write):
     """One turn: the owner's message, a page write at `when`:00, and one reply text. `write` goes to page_write."""
     return [twe.owner(twe.at(18, 50))] + twe.page_write(twe.at(when), **write) + [twe.say(twe.at(when, 2), reply)]
+
+
+def store_turn(reply, command=store_proof_test.COMMAND, lines=None, is_error=False):
+    """One turn: the owner's message, a shell call at 21:00 (after the copy's newest commit, so no export is owed) that
+    prints `lines`, a store write of item q98 by default, and one reply text. It holds no ArtifactData call."""
+    content = store_proof_test.output(*([store_proof_test.line()] if lines is None else lines))
+    return [twe.owner(twe.at(20, 50)), twe.call(twe.at(21), "s1", "Bash", {"command": command}),
+            twe.result(twe.at(21, 1), "s1", content, is_error), twe.say(twe.at(21, 2), reply)]
 
 
 # --------------------------------------------------------------------------- expectations
@@ -197,6 +206,25 @@ def case_h01_write_to_the_hosted_address_is_a_page_write():
     twe.expect_pass("H01 other addr", twe.run_stop("h01a", hosted_repo("h01a"), page_turn("Done.", url=other)))
     twe.expect_pass("H01 no origin key", twe.run_stop("h01n", hosted_repo("h01n", hosted=False),
                                                       page_turn("Done.", url=HOSTED_URL)))
+
+
+def case_p13_store_write_reply_lacks_link_blocks():
+    """A run of store_write.py that printed a written doc is a page write, so the reply owes the registered link. No
+    meta/page read names the writer: the script itself refuses a session without lease/triage."""
+    root = page_repo("p13")
+
+    def stop(label, reply="Done.", **turn):
+        return twe.run_stop(label, root, store_turn(reply, **turn), writer=None)
+
+    for label, lines in (("p13", None), ("p13-delete", [store_proof_test.line(op="delete")]),
+                         ("p13-receipt", [store_proof_test.line("receipts/q98", None)])):
+        expect_link_block(label, stop(label, lines=lines), LINK + twe.PAGE_ID)
+    twe.expect_pass("p13 control: the reply names the link", stop("p13-linked", reply="Page: " + twe.PAGE_URL))
+    for number, (label, command) in enumerate(store_proof_test.NOT_RUNS):
+        twe.expect_pass("p13 control: %s" % label, stop("p13-not-run-%d" % number, command=command))
+    twe.expect_pass("p13 control: an errored run", stop("p13-errored", is_error=True))
+    twe.expect_pass("p13 control: a meta write alone",
+                    stop("p13-meta", lines=[store_proof_test.line("meta/page", None, "update")]))
 
 
 # --------------------------------------------------------------------------- pass cases (green on the old code)
@@ -450,6 +478,7 @@ CASES = (
     case_p11_full_size_turn_with_no_link_blocks,
     case_p12_link_refusal_ends_with_the_correction_tail,
     case_h01_write_to_the_hosted_address_is_a_page_write,
+    case_p13_store_write_reply_lacks_link_blocks,
     case_g01_reply_with_the_link_passes,
     case_g02_code_form_link_passes,
     case_g03_queue_page_reply_with_its_own_link_passes,

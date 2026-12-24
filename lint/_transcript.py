@@ -813,6 +813,39 @@ def items_write(node, verb=None):
     return isinstance(node, list) and any(items_write(c) for c in node)
 
 
+# A shell command that runs the store writer: an interpreter, then a path whose last part is store_write.py. An echo, a
+# grep or cat of a file, and test_store_write.py are no run.
+STORE_WRITE_RUN = re.compile(r"(?:^|[\s;&|(])(?:python3?|py)(?:\.exe)?\s+(?:-\S+\s+)*[\"']?(?:\S*[/\\])?"
+                             r"store_write\.py(?=[\"'\s]|$)")
+_STORE_PREFIX = getattr(_SHARED_NAMES, "STORE_WRITE_PREFIX", None)  # None with an older shared_names: no line is read
+STORE_WRITE_LINE = _STORE_PREFIX and re.compile(
+    "^" + re.escape(_STORE_PREFIX) + r"(set|update|str_replace|delete) ([^/\s]+)/(\S+)(?: n=(\d+))?[ \t\r]*$", re.M)
+
+
+def store_writes(records):
+    """{tool_use id: the ArtifactData batch input it stands for} of each successful run of the store writer in the main
+    session, read from the write lines it printed. A run that failed, or has no result yet, writes nothing. The input
+    names no page url: the writer writes the page of the checkout it runs in."""
+    runs, found = set(), {}
+    for rec in records:
+        if rec.get("isSidechain") or not STORE_WRITE_LINE:
+            continue
+        for use in tool_uses(rec):
+            inp = use.get("input")
+            if isinstance(inp, dict) and STORE_WRITE_RUN.search(str(inp.get("command", ""))):
+                runs.add(use.get("id"))
+        for block in tool_results(rec):
+            use_id = block.get("tool_use_id")
+            if use_id not in runs or block.get("is_error"):
+                continue
+            writes = [dict({"op": op, "collection": collection, "doc_id": doc_id},
+                           **({"data": {"n": int(n)}} if n else {}))
+                      for op, collection, doc_id, n in STORE_WRITE_LINE.findall(result_text(block))]
+            if writes:
+                found[use_id] = {"action": "batch", "writes": writes}
+    return found
+
+
 def send_targets(use):
     """The ids a send_message / SendMessage tool_use names (session_id and to), else an empty set."""
     inp = use.get("input")
