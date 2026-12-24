@@ -28,14 +28,14 @@ For any Apple build or test, also read `../ios-apps/ci.md`.
 
 **Never let a step-level skip start a Mac.** The runner still starts, and still bills. Three forms work:
 
-1. The label follows the scope flag. The job then passes on Linux with every step skipped, and needs no `scope-skips`.
+1. The label follows the scope flag. A change that does not touch the app then passes on Linux with every step skipped.
    Pick Linux only when scope passed and the flag is exactly `'false'`. A form that tests `== 'true'` picks Linux when
    the scope job fails, and the tests are skipped green.
 
    ```yaml
    app:
      needs: scope
-     if: ${{ !cancelled() }}
+     if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
      runs-on: ${{ needs.scope.result == 'success' && needs.scope.outputs.app == 'false' && 'ubuntu-latest' || 'macos-26' }}
      env:
        WORK: ${{ needs.scope.result != 'success' || needs.scope.outputs.app != 'false' }}
@@ -45,8 +45,10 @@ For any Apple build or test, also read `../ios-apps/ci.md`.
          run: make app-build
    ```
 
-   Add your draft guard to the `if:`. Any check that reads this job as proof must read the flag too: a skipped job reads
-   green.
+   The `pr_full` clause keeps the job off a draft, and off a ready PR whose base has a queue (`snippets.md`, "Child form on
+   a merge queue"). So the rollup names the job in `scope-skips`: `'{"app":["pr_full"]}'`. The app's own flag needs no entry
+   there. Under a `push-skip` job, add `needs.scope.result != 'skipped' &&` before the `pr_full` clause. Any check that
+   reads this job as proof must read the app flag too, because a job whose steps all skipped reads green.
 2. A job-level `if:` on the flag, with the job named in `scope-skips` (`snippets.md`, section 19).
 3. For a matrix, a cheap job prints the list of legs, and the matrix reads it with `fromJSON`. A leg that is not on the
    list never starts. An empty matrix is an error, so keep one cheap leg.
@@ -81,7 +83,8 @@ contributor's run wait for approval (`all_external_contributors`; decision `mac-
 
 ## Packages and caches
 
-- **Who can read a cache.** A run reads the caches of its own branch and of the default branch. A cache that a PR run
+- **Who can read a cache.** A run reads the caches of its own branch and of the default branch. A pull request's run also
+  reads its base branch's. A cache that a PR run
   saves is seen by that PR only. So a cache helps the next PR only when a run on main saved it. Where `push-skip` skips the
   suites on main, save the cache in the daily run or in a small job on main. GitHub does not document what a merge queue run
   can read.
@@ -106,14 +109,16 @@ separate uses.
 - Pin the image by digest. Match production's version and its extensions.
 - Add a health check, or the first step can reach a server that is not ready.
 - Pull Docker Hub images through `mirror.gcr.io`: Docker Hub limits pulls with no login.
-- Use the image's no-password mode on the runner's own loopback. Then no password exists to leak.
+- Use the image's no-password mode, with the port bound to `127.0.0.1`. Then no password exists to leak, and no other
+  machine can reach it.
 
 **2. The job inside an image** (`container:`). Use it only where the measured pull costs less than the setup it
 replaces, over 10 or more runs (the same decision, leg L2). Try a setup action plus a cache first. When it passes:
 
 - Pin the image by tag and digest. Fail the build when a tool in it, such as Playwright, differs from the lockfile's.
 - Add what the image lacks: `make`, fonts.
-- Name `bash` in the shell line. The default shell in a container is `sh`.
+- Name `bash` in the shell line. The default shell in a container is `sh`. The hang-stop line also needs `python3` in the
+  image.
 - For a browser, pass `--ipc=host`.
 - A job whose steps all skip still pulls the image. Only a job-level `if:`, or a leg that never starts, saves the pull.
 

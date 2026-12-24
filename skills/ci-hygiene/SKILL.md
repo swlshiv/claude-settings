@@ -94,7 +94,9 @@ lint is owed.
    With the draft state in the group, a return to draft cancels nothing, and neither does a close. Add a workflow
    on `closed` and `converted_to_draft` that cancels that PR's unfinished runs, on the model of claude-settings'
    `.github/workflows/cancel-on-close.yml` and `.github/scripts/cancel_closed_pr_runs.py` (decision
-   `ci-speed-no-time-targets`). Set your own workflow's name in the script. The merge tool cancels a merge queue run
+   `ci-speed-no-time-targets`). Set your own workflow's name in the script. The script
+   also imports `merge/queue_runs.py` and `hooks/_nowindow.py`, so copy them too, or drop the part that reads queue runs.
+   The merge tool cancels a merge queue run
    that the queue replaced. The guard refuses a session's cancel of a default-branch run, of a finished run, or of a
    run that still finishes steps (decision `run-cancel`).
    A workflow whose `pull_request` types include `labeled` or `unlabeled` keeps label runs out of the
@@ -174,7 +176,7 @@ lint is owed.
     Proof). A pipe hides a check's
     exit code. `lint | tail -1` exits 0 when lint fails. So a commit after it runs on a red check.
     Decide on the command's own exit code. See `snippets.md`, section 10.
-    Every suite exits 1 when it runs no case, split or not. A run whose cases all skip exits 0 (decision
+    Make every suite exit 1 when it runs no case, split or not. A run whose cases all skip exits 0 (decision
     `zero-cases-fail`).
 11. **No heavy CI on a draft.** Run the PR workflow on `opened`, `synchronize`, `reopened` and
     `ready_for_review`. Skip every heavy job while the PR is a draft. A child takes claude-settings' split: a draft
@@ -285,7 +287,7 @@ lint is owed.
 17. **Slice tests on a slow platform.** First move what needs no Mac or Windows to Linux: shell, Node and lint
     suites. When unsure, keep a suite on every system (decision `test-strategy-reset`). On PRs, run a
     platform-specific test slice. Run the full suite in the daily run. An iPhone or Mac app is different: its full
-    run is at milestones, not daily (decision `swift-tests-at-milestones`). Before a repo takes its full suites off
+    run is at milestones, not on every merge (decision `swift-tests-at-milestones`). Before a repo takes its full suites off
     the PR, it meets the bar in decision `ci-step2-bar`. A repo may name a platform as slice-only, or keep its slow jobs off push runs. A
     job kept off an event that way carries the guard in a job-level `if:`, because a step-level skip
     still starts the runner (step 13); step 19 says which jobs may do so. The repo's CI rule names its
@@ -433,8 +435,8 @@ The opt-in templates of that decision:
 
 - `all-jobs-passed`: fan-in check. Fails when a needed job failed, was cancelled or was skipped.
   The caller sets `needs: [...]`, `with: needs: ${{ toJSON(needs) }}`, and an `if:` that holds `always()` and the
-  draft guard (step 11). Copy the `if:` from `snippets.md`, section 5a or its merge queue form. Where the workflow
-  also has a `push:` trigger, that `if:` is false on a push.
+  draft guard (step 11). Copy the `if:` from the merge queue form of `snippets.md`, section 5a. It is false on a push, as a
+  workflow with a `push:` trigger needs. The shorter `if:` at the top of section 5a is true on a push.
 - `ci-done-comment`: posts one PR comment when a run ends with a failed or cancelled job. The caller
   is the last job. It sets `needs:` on every other job,
   `if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}`,
@@ -574,4 +576,4 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 21. Does a draft push run the test files that the pull request edits (`snippets.md`, "Child's edited-tests job")?
     The `ci` probe's `edited-tests` item reads each tracked workflow. A repo with no test file answers n/a. A repo with no replay profile is unknown. <!-- probe:ci -->
 22. Does a job run each test folder, and build each thing the repo ships (an app scheme, a Docker image)? List them,
-    and name the job for each. One with no job is a no. A record in the repo that calls it unproven makes it a yes. <!-- hand:ci-coverage -->
+    and name the job for each. One with no job is a no. <!-- hand:ci-coverage -->

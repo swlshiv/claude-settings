@@ -35,7 +35,7 @@ A lane-lint PASS counts for nothing here. Only CI proves the head.
 4. Once the PR reads MERGED, run `merge <pr> --confirm` again. That call does the after-merge steps.
 
 **To push to a queued PR**, run `merge <pr> --take-out`. It takes only your own PR out. It refuses a PR that is being
-built, and a batch integration PR. Then return the PR to draft, push, pass review, run `merge <pr> --ready`, and
+built, and a batch integration PR: then wait until the PR merges or drops, and do not push. After a take-out, return the PR to draft, push, pass review, run `merge <pr> --ready`, and
 confirm again.
 
 ### A red queue run
@@ -82,7 +82,7 @@ one, it merges by the section above.
 
 - `merge --ready`, `--confirm` and `--take-out` work by REST. There is no GraphQL.
 - Return a PR to draft by the MCP call `update_pull_request` with `draft: true`.
-- Cancel a run of your own PR by MCP. `gh` refuses that call.
+- Cancel a run of your own PR by MCP. Auto mode refused the same act by `gh api`.
 - Whether `gh run rerun` or `gh workflow run` works there is unknown.
 - Wait as `SKILL.md`, step 9, says.
 
@@ -178,7 +178,7 @@ and print the lane's name on the line before its hits. Each hit then names exact
 the whole range, such as `git log -p -S<text> main..<integration>`, and never run two searches in one command: their
 output joins and the hits blame the wrong lane. A hit in two lanes is two names, so read each lane's diff before you
 drop either. Example: the failing job reads `lint/foo.py`. Lane A's own search lists `lint/foo.py` and lane B's lists
-nothing. Blame A.
+nothing. Blame A. (At 17:10 CST on Nov 8 two searches printed together, and lane B was blamed for lane A's red.)
 
 - Push the drop of the blamed lane, or its fix, at once. Put the fix on the lane branch, never on the integration
   branch. Run CI again, once, and merge the rest.

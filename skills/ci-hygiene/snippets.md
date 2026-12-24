@@ -773,7 +773,8 @@ beside them. A red suite turns the wait step red. A step after the wait needs `!
 
 ## 22. A service beside the tests
 
-For a suite that needs a database (`platforms.md`, Containers). The job runs on Linux.
+For a suite that needs a database (`platforms.md`, Containers). The job runs on Linux. Put your steps in, and name the job
+in the rollup's `scope-skips` with `["pr_full"]`.
 
 ```yaml
   store-tests:
@@ -785,7 +786,7 @@ For a suite that needs a database (`platforms.md`, Containers). The job runs on 
         image: mirror.gcr.io/library/postgres:<version>@sha256:<digest>  # production's version; an image that holds its extensions
         env:
           POSTGRES_HOST_AUTH_METHOD: trust  # loopback only, so no password exists
-        ports: ["5432:5432"]
+        ports: ["127.0.0.1:5432:5432"]
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -807,4 +808,5 @@ For a suite that needs a database (`platforms.md`, Containers). The job runs on 
 ```
 
 Set the runner to record a trace on failure (Playwright: `trace: 'retain-on-failure'`). Where the job holds a secret, scan the
-folder first, and upload only when the scan step passed (`platforms.md`, Releases and secrets).
+folder in a step with `id: scan` and `if: ${{ failure() }}`, and give the upload
+`if: ${{ failure() && steps.scan.outcome == 'success' }}` (`platforms.md`, Releases and secrets).

@@ -8,7 +8,7 @@ a Mac from starting (`platforms.md`, Mac runners), and the hang stop. The owner'
 
 | Check | Where |
 | --- | --- |
-| Package tests, and a compile of every app | CI, on each ready pull request that changes the app |
+| Package tests, and a compile of every app | CI, for each pull request that changes the app: on the ready run, or in the merge queue run where the base has a queue |
 | UI tests | the owner's Mac, once per batch, through `make native-check` |
 | The full suite, UI tests included | a GitHub Mac, at a milestone (decision `swift-tests-at-milestones`) |
 | Screenshots for a session with no Mac | a capture workflow, started by hand (below) |
@@ -59,10 +59,11 @@ no proof.
 
 ## Screenshots for a session with no Mac
 
-A workflow that a session starts by hand, or one label starts. It is never part of the pull request's checks. Home's
-`screen-check.yml` with `tools/screen-check.sh` is the model.
+A workflow that a session starts by hand. It is not a required check, and `all-jobs-passed` does not need it. Home's
+`screen-check.yml` with `tools/screen-check.sh` is the model. A label may start it too, as in mailaudit, but a label's run
+marks the pull request's head, so a red one blocks the merge.
 
-- Use fixture data, and no secret.
+- Use fixture data, and no secret. Where a secret cannot be avoided, scan the images' folder before the upload, as Home does.
 - Open each screen by a debug launch argument. `simctl openurl` raises an alert over the app.
 - Fix the status bar's time and battery with `xcrun simctl status_bar`.
 - Fail when two screens have the same hash: a screen that did not open shows the first one. Fail when there are fewer images
@@ -77,6 +78,7 @@ A workflow that a session starts by hand, or one label starts. It is never part 
   on each run. Apple caps how many a team may hold. At the cap, releases stop.
 - Import one stored `.p12` into a throwaway keychain. Fail when the secret is empty. Count the signing identities before
   and after the build, and fail when there is a new one. Delete the keychain in a step with `if: always()`.
-- Home's `testflight.yml`, "Import the signing identity", is the model. Skill `ci-hygiene`, `platforms.md`, "Releases and
+- Home's `testflight.yml`, "Import the signing identity", is the model, with one change: on an empty secret it goes on and lets
+  Xcode make a certificate. Your copy must fail there. Skill `ci-hygiene`, `platforms.md`, "Releases and
   secrets", holds the rest.
 - To put a build on the phone from CI, use `actions/phone-install` (`SKILL.md`, "The make targets").
