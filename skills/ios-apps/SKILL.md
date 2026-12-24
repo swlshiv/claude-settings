@@ -47,9 +47,9 @@ action is the one home of that install: a repo adds no tool of its own.
 ## Folding the iPhone Duo simulator
 
 `simctl` cannot fold a simulator, and this Xcode has no Simulator app. Fold with
-`bin/duo-fold <udid> <folded|open>`. It folds with `hinge` (artemnovichkov/hinge, owner choice
-2026-10-25), reads the angle back, and refuses unless the angle is within 0.5 of 0 (folded) or 180
-(open). Exit 0 passes. Exit 1 is a refusal, with a `duo-fold:` line on stderr. Exit 64 means wrong
+`bin/duo-fold <udid> <folded|half|open>` (`get` reads the angle and moves nothing). It folds with `hinge` (artemnovichkov/hinge, owner choice
+2026-10-25), reads the angle back, and refuses unless the angle is within 0.5 of 0 (folded), 90 (half) or
+180 (open). Exit 0 passes. Exit 1 is a refusal, with a `duo-fold:` line on stderr. Exit 64 means wrong
 arguments. A hinge move that exits non-zero is noted on stderr, and the angle is still read. No
 retry. The tool runs only on an arm64 Mac; on any other machine it exits 1 before any hinge call.
 With `HINGE` unset, it fetches hinge v0.3.0 at its pinned commit,
@@ -67,6 +67,15 @@ Hub to fold.
   coordinates land on the dark outer screen.
 - `hinge` uses private Apple APIs, so an Xcode update can break it. Then the owner folds by hand:
   Xcode > Open Developer Tool > Device Hub has Closed, Partial and Open buttons.
+
+## Checking an app's screens
+
+`bin/screen-check`, run in the repo on a Mac, takes a picture of each screen at every size and theme: the iPhone 18
+Pro, and the iPhone Duo closed, half open and open, each light and dark. A repo names its build, app and screens in
+`.claude/screens-ios.json`; the header of `bin/screen-check` gives the form. `--list` prints the pictures and starts
+nothing. The script fails on a missing picture and on two screens that look the same. It judges nothing else: open each
+picture and give a verdict per screen. No repo keeps a screen-check script of its own (decision shared-screen-check,
+one shared screen check).
 
 ## Sharing the Mac
 
