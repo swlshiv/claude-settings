@@ -10384,7 +10384,7 @@ class StrictWorktreeTests(unittest.TestCase):
         with mock.patch.object(sweep, "worktree_idle_seconds", return_value=None):
             decision = self.decide(self.merged)
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject")
+        self.assertEqual(decision["reason"], "unreadable-subject: the idle time could not be read")
         self.assertIsNone(sweep.worktree_idle_seconds(os.path.join(ROOT, "no-such-tree")))
 
     def test_an_unmerged_tree_whose_idle_time_cannot_be_read_is_unreadable_not_unmerged(self):
@@ -10393,7 +10393,8 @@ class StrictWorktreeTests(unittest.TestCase):
         with mock.patch.object(sweep, "worktree_idle_seconds", return_value=None):
             decision = self.decide(self.unmerged)
         self.assertEqual(decision["action"], "keep")
-        self.assertEqual(decision["reason"], "unreadable-subject", decision["reason"])
+        self.assertEqual(decision["reason"], "unreadable-subject: the idle time could not be read",
+                         decision["reason"])
 
     def test_a_persons_run_removes_an_unmerged_active_tree_as_before(self):
         self.age(self.unmerged, 60)
@@ -10560,7 +10561,8 @@ class RemoteLivenessTests(unittest.TestCase):
         finally:
             run_vcs(self.root, "remote", "set-url", "origin", self.bare)
         self.assertEqual(decision["action"], "keep", decision)
-        self.assertEqual(decision["reason"], "unreadable-subject", decision["reason"])
+        self.assertEqual(decision["reason"], "unreadable-subject: the pushed check could not be read",
+                         decision["reason"])
         # At SessionEnd the fetch keeps min(10, time left): 10 with no deadline, 4 with 4 s left.
         done = subprocess.CompletedProcess([], 1, "", "")
         for deadline, want in ((None, 10), (1004.0, 4.0)):
@@ -13779,7 +13781,7 @@ class FastSweepOneMergedReadTests(unittest.TestCase):
         self.assertIsNone(refused, REFUSED % refused)
         self.assertEqual([c for c in calls if _git_command(c) == "cherry"], [])
         self.assertEqual({_norm_path(d["path"]): d["reason"] for d in results[0]["worktrees"]},
-                         {_norm_path(t): "unreadable-subject" for t in trees})
+                         {_norm_path(t): "unreadable-subject: the merged check could not be read" for t in trees})
         self.assertTrue(all(os.path.isdir(t) for t in trees))
 
     def test_a_primary_checkout_on_unmerged_work_gets_no_decision(self):
