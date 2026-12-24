@@ -1096,26 +1096,38 @@ class LaneOwnMerge(tm.CloudSession):
         self.assertTrue(self.host.merged, "a lane's confirm in swlshiv/claude-settings did not merge: " + out + err)
         self.assertNotIn("Traceback", err)
 
-    def test_a_lane_confirm_under_a_queue_rule_prints_the_auto_merge_call_and_sends_no_put(self):
-        # c53 and build C item 9: a cloud session has no GraphQL, so under a merge_queue rule its confirm finishes the checks and prints the MCP
-        # auto-merge call for pull request 7. It sends no PUT and enqueues nothing through the host.
+    def test_a_lane_confirm_under_a_queue_rule_enqueues_by_the_cloud_route_and_sends_no_put(self):
+        # A cloud session has no GraphQL: under a merge_queue rule its confirm joins the queue by the REST route (Host.cloud_enqueue), at the
+        # proven head, and prints the same QUEUED_LINE as a computer. It sends no PUT and no GraphQL enqueue.
         self.assert_role_file()
         self.host.queue = tm.QUEUE_RULE
-        rc, out, err = self.run_main("7", "--confirm", "--head", self.head())
+        head = self.head()
+        rc, out, err = self.run_main("7", "--confirm", "--head", head)
         self.assertFalse(getattr(self.host, "merged", False), "a cloud confirm under a merge_queue rule sent the PUT:\n" + out + err)
-        self.assertEqual(self.host.enqueued, [], "a cloud confirm enqueued through the host, which has no GraphQL in a cloud session")
+        self.assertEqual(self.host.enqueued, [], "a cloud confirm enqueued by GraphQL, which a cloud session does not have")
+        proven = self.head()  # the fixture owes a record claim: the first confirm pushes it, and the second enqueues that commit
+        self.assertEqual(self.host.cloud_enqueued, [(7, proven)], "the cloud confirm did not join the queue by the cloud route at the proven head:\n" + out + err)
         self.assertEqual(rc, 0, out + err)
-        self.assertIn(tm.AUTO_MERGE_CALL, out + err, "the cloud confirm did not print the auto-merge call:\n" + out + err)
-        self.assertRegex(out + err, tm.AUTO_MERGE_CALL + r"[^\n]*\b7\b", "the auto-merge call does not name pull request 7")
+        self.assertIn(merge.QUEUED_LINE, out + err, "the cloud enqueue was not reported with the queued line:\n" + out + err)
+        self.assertNotIn("mcp__", out + err, "the cloud confirm still hands the enqueue to an MCP call:\n" + out + err)
 
-    def test_a_lane_confirm_under_a_queue_rule_reads_no_queue(self):
-        # A cloud session has no GraphQL: under a merge_queue rule enqueue_step prints the MCP call before the clash check, so no queue is read.
+    def test_a_lane_confirm_under_a_queue_rule_reads_the_queue(self):
+        # A cloud confirm runs the same clash read as a computer, once, under the merge lock.
         self.assert_role_file()
         self.host.queue = tm.QUEUE_RULE
         rc, out, err = self.run_main("7", "--confirm", "--head", self.head())
         self.assertEqual(rc, 0, out + err)
-        self.assertIn(tm.AUTO_MERGE_CALL, out + err, "scope: the cloud confirm did not take the auto-merge path:\n" + out + err)
-        self.assertEqual(self.host.queue_snapshots, [], "a cloud confirm read the merge queue, which has no GraphQL in a cloud session")
+        self.assertEqual(self.host.queue_lock, [True], "a cloud confirm did not read the merge queue once, under the merge lock:\n" + out + err)
+
+    def test_a_refused_cloud_enqueue_prints_the_reason_and_hands_it_to_a_computer(self):
+        self.assert_role_file()
+        self.host.queue = tm.QUEUE_RULE
+        self.host.cloud_answer = (False, "HTTP 422: cloud-refusal-marker")
+        rc, out, err = self.run_main("7", "--confirm", "--head", self.head())
+        self.assertNotEqual(rc, 0, "a refused cloud enqueue exits 0:\n" + out + err)
+        self.assertIn("cloud-refusal-marker", out + err, "the refusal does not print GitHub's reason:\n" + out + err)
+        self.assertIn("owner's computer", out + err, "the refusal does not leave the enqueue to a session on the owner's computer:\n" + out + err)
+        self.assertNotIn(merge.QUEUED_LINE, out + err, "a refused cloud enqueue is reported as queued:\n" + out + err)
 
     def test_a_lane_merges_a_pull_request_whose_head_is_its_lane_branch(self):
         self.assert_role_file()

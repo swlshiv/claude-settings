@@ -3666,9 +3666,9 @@ class RecordsOnlyEveryJob(unittest.TestCase):
                         self.assertTrue(job_runs(expr, got, event),
                                         f"{job} does not start on a comment-only {event} run, so its lint steps do not run; its job-level if is {expr}")
 
-    # `checks`, each hook job and `checks-rest`. A comment-only run starts `checks` (its lint steps read the text); the cases below
+    # `checks`, `checks-9`, each hook job and `checks-rest`. A comment-only run starts `checks` (its lint steps read the text); the cases below
     # check every suite step in each of these jobs.
-    SUITE_JOBS = ("checks", *workflow_steps.LINUX_HOOK_JOBS, "checks-rest")
+    SUITE_JOBS = ("checks", "checks-9", *workflow_steps.LINUX_HOOK_JOBS, "checks-rest")
 
     # One suite file per runner form the lint jobs run. The case reads each form's command lines from checks.yml, so a form that
     # leaves the workflow fails it, and the case holds no copy of those command lines.
