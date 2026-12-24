@@ -213,7 +213,7 @@ add("lane-one-topic: a brief to a desktop lane is refused while the step lease n
 step_allow("a brief for topic icons to a lane whose step lease holds topic icons is allowed",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: icons.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_HELD,
            env_path=LEASE_BRIEF_PATH)
-# Passes: a bare uuid holder names no send id. The lease is read, and the send-id compare finds no target in it, so the record's tags decide.
+# Passes: a bare uuid holder names no send id. The lease is read, and the send-id compare finds no target in it, so the start call decides.
 step_allow("a brief for topic colors to a lane whose step lease a bare uuid holds is allowed: no send id, the record decides",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_BARE_HELD, env_path=LEASE_BRIEF_PATH)
 # Refused, under lane-step-dup: the step lease is held by another session, so the step is that session's. The target's record
@@ -222,7 +222,7 @@ add("lane-one-topic: a brief to a lane whose step lease another session holds is
     "deny", rule="lane-step-dup", tool=SEND_MESSAGE, cwd=LEASE_BRIEF_OTHER_HELD, transcript=role_path("lease-old-lane"),
     env=ROLE_ENV, session_id=LEASE_BRIEF_LANE, message="Lane brief: icon-a. Topic: icons.",
     carries=("lease show " + LEASE_BRIEF_STEP,), lacks=("lease lift",), env_path=LEASE_BRIEF_PATH)
-# Passes: a given-back lease holds nothing, so the record's tags decide.
+# Passes: a given-back lease holds nothing, so the start call decides.
 step_allow("a brief for topic colors to a lane whose step lease was given back is allowed: the record decides",
            role_path("lease-old-lane"), "Lane brief: icon-a. Topic: colors.", target=LEASE_BRIEF_LANE, cwd=LEASE_BRIEF_GIVEN, env_path=LEASE_BRIEF_PATH)
 # Refused: the lease of this checkout's origin names the target, so it judges the topic, whatever repo the start call names.

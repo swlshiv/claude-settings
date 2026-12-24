@@ -160,7 +160,7 @@ def _lsp_round_trip_check():
         fields = json.loads(run.stdout)
     except ValueError as err:
         return False, "bin/lane-start printed no JSON object (%s): %s" % (err, run.stdout[:90])
-    # The start tags its step, so lane-step-dup reads this session's transcript: section 30130's lane-start-listed, a whole
+    # The start's brief line names its step, so lane-step-dup reads this session's transcript: section 30130's lane-start-listed, a whole
     # list read with no carrier, proves no other lane holds the step. Its stand-in pull request tool answers for this repo.
     got, reason = ov_call(LANE_TOOL, fields, LANE_REPO, ov_config("lane-start-round-trip"), "session_LSPRT01", 0,
                           env_path=LANE_START_PATH, transcript=backed_transcript(role_path("lane-start-listed"), "Do the task in the brief file."))

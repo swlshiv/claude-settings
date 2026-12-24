@@ -4554,7 +4554,7 @@ BRIEF_START_TOPIC_REASON = (
 BRIEF_PLACE_REASON = (
     "this start's prompt holds a `Lane brief:` line that is not the first line after the Grant line, so no reader "  # glossary-ok: session-tiers is the decision's file name
     "judges its topic. Move that line up: the first line after the Grant line is "
-    "`Lane brief: <step>. Topic: <topic>.`. If this is not a lane start, take the line out or wrap it in backticks. "
+    "`Lane brief: <step>. Topic: <topic>.`. If this is not a lane start, take the line out or put it in inline backticks, not a fence. "
     "(decision session-tiers, a lane holds one topic)"
 )
 

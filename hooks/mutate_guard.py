@@ -3309,7 +3309,7 @@ MUTATIONS = [
      "calljudge", "spawn scope: a builder spawn makes 0 model calls"),
 
     # ---- lane-start-settings. Each mutant breaks one clause of the rule in guard.py: the model and source_url
-    # reads, the empty and whitespace-only reads, the lane tag condition, or the refusal itself.
+    # reads, the empty and whitespace-only reads, the lane start condition, or the refusal itself.
     ("lane-start-settings: the model is not checked, so a lane with no model is allowed",
      'missing = [k for k in ("model", "source_url")',
      'missing = [k for k in ("source_url",)',
@@ -3326,7 +3326,7 @@ MUTATIONS = [
      'if not (isinstance(tool_input.get(k), str) and tool_input[k].strip())]',
      'if not (isinstance(tool_input.get(k), str) and tool_input[k])]',
      "guard", "lane-start-settings: lane start with a whitespace-only model is denied"),
-    ("lane-start-settings: the lane tag condition is dropped, so every create_session with no model or source_url is refused",
+    ("lane-start-settings: the lane start condition is dropped, so every create_session with no model or source_url is refused",
      '    if not is_lane_create_session(tool, tool_input):\n'
      '        return ""\n'
      '    missing = [k for k in ("model", "source_url")',

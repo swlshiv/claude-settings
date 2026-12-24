@@ -198,19 +198,23 @@ The guard refuses: a `Lane brief:` line that is not the first line after the Gra
 too (`BRIEF_PLACE_REASON`); a brief line that names no step or no Topic, whatever the tags say
 (`BRIEF_START_TOPIC_REASON`). Both come from `brief_hit` in `hooks/guard_merge.py`.
 
-A session whose start had no `Lane brief:` line has no step, topic or repo for the guard, whatever tags the start
-carried (`_start_work` in `hooks/own_session.py`). With no live step lease and no tags in its record:
+A session whose start had no `Lane brief:` line shows the guard no work, whatever tags the start carried
+(`_target_work` in `hooks/guard_merge.py`). With no live step lease:
 - A brief to it is refused, because nothing shows its work.
 - A second start on its step is not refused by lane-step-dup, unless the step has an open lane pull request.
-- The archive guard does not learn its step from the start. It judges only the branches its record names.
+- The archive guard does not learn its step from the start. When its record holds no tags, only the branches the
+  record names are judged.
 
-A start gives one step. A brief for a second step that only a tag of the start names is refused.
+A start gives one step. A tag of the start gives no second one. A brief for another step on the lane's Topic passes,
+with three exceptions, each refused by lane-step-dup: an open lane pull request on that step (unless the brief says `continues #N`
+or `replaces #N`), another session this transcript started on it, and a lease that another session holds on it. When the
+start names no Topic, a brief for any step but the start's is refused.
 
 Each fact has one reader: the brief line gives the step and Topic, and `source_url` gives the repo. A start is
 judged on the text its lane reads, so no copy can disagree with it.
 
 `bin/lane-start` passes its checkout to the guard on every call (`bin/lane-start` `main`). Without `--transcript`, the guard runs no
-lane-step-dup rule, so a short `--repo` is caught only at the real call.
+lane-step-dup rule. The helper exits 2 on a `--repo` that is not `owner/name`.
 
 A start's tags stay in its transcript. No lane-start rule reads them.
 
