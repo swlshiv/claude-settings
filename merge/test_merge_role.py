@@ -1871,7 +1871,7 @@ WHERE_AND_ROUTE = tuple((where, route) for where in ("computer", "cloud") for ro
 
 
 class PrOwnerLease(tm.CloudSession):
-    """A pull request has one owner (decision lease): lease/pr-<N>. `--ready` and `--confirm` refuse while another session holds it live,
+    """A pull request has one holder (decision lease): lease/pr-<N>. `--ready` and `--confirm` refuse while another session holds it live,
     on a computer and in the cloud, and a landed merge gives it back when this session holds it. Every case drives merge.main."""
 
     # ---- helpers
