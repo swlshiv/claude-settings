@@ -2021,6 +2021,20 @@ class GuardShardParts(unittest.TestCase):
         self.assertEqual((split.rc, last_line(split)), (0, last_line(single)),
                          "the parent's summary is not the one-process summary")
 
+    def test_one_part_alone_builds_all_fixtures(self):
+        # Four log checks in a row that need the full build: a plain round-robin gives one to each of the four parts.
+        head = 'def materialize_all():\n    say("tiny full build")\n' + "".join(
+            'LOG_CHECKS_EXTRA.append(("tiny build check %d", lambda: (True, "ok")))\n' % n for n in range(4))
+        folder = tiny_folder("builder", head)
+        single = local_run(folder)
+        split = local_run(folder, GUARD_JOBS="4")
+        self.assertEqual(parts_of(split), ["1/4", "2/4", "3/4", "4/4"], "GUARD_JOBS=4 did not run four parts")
+        self.assert_same_case_lines(split, single)
+        self.assertEqual(split.out.splitlines().count("tiny full build"), 1,
+                         "the full fixture build did not run in exactly one part")
+        self.assertEqual((split.rc, last_line(split)), (0, last_line(single)),
+                         "the parent's summary is not the one-process summary")
+
     def test_each_log_check_starts_the_hook_clock_anew(self):
         # A stand-in guard_merge holds a load start an hour old, and each check puts it back there.
         head = ('import types\n'
