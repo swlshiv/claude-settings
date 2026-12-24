@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 7a67680eb813cb5929666951fcbe12115e687e0a
+Built from commit bfc932d7f7e9b6c5f9a6aaa97ebab9c7df064538
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -749,7 +749,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `owner-answer-word-in-slug` | Two steps on `origin/roadmap` hold the owner's answer only in a slug, `owner-decisions`: `owner-gh-admin-grant` and `b7-1-count-source-answered-12-22`. | [`docs/debts/owner-answer-word-in-slug.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/owner-answer-word-in-slug.md) |
 | `owner-ask-has-no-tracked-home` | An owner ask is something the owner asks for in chat that is neither an answer to a question nor a grant. | [`docs/debts/owner-ask-has-no-tracked-home.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/owner-ask-has-no-tracked-home.md) |
 | `owner-quote-reused-off-topic` | On 2026-12-23, from about 05:53 to 07:18 CST, a session took a line the owner typed on 2026-12-21 at 17:17 CST, about the compliance recall test on a copy of banchi, as his yes to a CI change in banchi. | [`docs/debts/owner-quote-reused-off-topic.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/owner-quote-reused-off-topic.md) |
-| `p5-real-clock-verdicts` | Six guard verdicts read the real clock, date or time-zone offset, so a run can pass or fail on timing or on the day it runs. | [`docs/debts/p5-real-clock-verdicts.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/p5-real-clock-verdicts.md) |
+| `p5-real-clock-verdicts` | The guard verdicts at the four sites below read the real clock, date or time-zone offset, so a run can pass or fail on timing or on the day it runs. | [`docs/debts/p5-real-clock-verdicts.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/p5-real-clock-verdicts.md) |
 | `page-answer-second-click` | One waiting-page answer needed a second approval. | [`docs/debts/page-answer-second-click.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/page-answer-second-click.md) |
 | `page-copy-lags-the-page` | A waiting-page item or answer that a lane or the owner writes lands in the page's database at once. | [`docs/debts/page-copy-lags-the-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/page-copy-lags-the-page.md) |
 | `page-only-copy-of-mockup` | A mockup lives only inside the `designData` block of the waiting page. | [`docs/debts/page-only-copy-of-mockup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/page-only-copy-of-mockup.md) |
