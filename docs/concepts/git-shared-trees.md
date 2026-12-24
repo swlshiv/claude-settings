@@ -1,6 +1,6 @@
 # Concept: git-shared-trees
 
-Built from commit c98653d2cda0a2a4c883aec42df018794c8ef258
+Built from commit 26c290811598bae5c5fb0390a18b6eea92c8dd18
 
 Git shared trees covers branches, worktrees, pushes, deletes and archive branches. A member implements a shared-trees rule (no destructive git, archive then delete, kill only yours, own ports and data, delete names an absolute path), or governs a branch, worktree, push or branch delete. Each ruling or record that does so is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -41,13 +41,14 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 - ruling: push-batch-held-is-a-refusal
 - ruling: own-agent-owned-processes
 - record: readonly-agent-moves-no-checkout
+- record: cloud-branch-delete
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
 Built from store commit 5d6983febbc84804894396089de8a9872e6a9788
 
-Built from records commit c98653d2cda0a2a4c883aec42df018794c8ef258
+Built from records commit 26c290811598bae5c5fb0390a18b6eea92c8dd18
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -115,4 +116,5 @@ Built from records commit c98653d2cda0a2a4c883aec42df018794c8ef258
 - record, no date: "Proof." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Other tiers have their own records." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not… `` — readonly-agent-moves-no-checkout, no step
+- record, 2026-11-11: A workflow deletes the merged and archived branches the cloud cannot, ruling text: `The cloud relay refuses a branch delete (ruling r45, how cloud sessions delete branches).` — cloud-branch-delete, no step
 <!-- concept-rulings:end -->
