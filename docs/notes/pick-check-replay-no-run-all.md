@@ -1,0 +1,1 @@
+- pick-check-replay-no-run-all: the replay in skills/ci-hygiene/pick_check.py does not model the "run every test" fallback of the edited-tests runner (pull request 5641), so it may report a pick-miss that CI does not have. Read from the code, not run. Seen: 2026-12-24 x1
