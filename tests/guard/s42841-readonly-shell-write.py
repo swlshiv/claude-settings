@@ -456,6 +456,21 @@ e7_refuse("conflict-markers: shared checkout, mkdir of one folder then cd into a
           "mkdir -p %s; cd %s; git switch main" % (RO_NEW, RO_ELSE), rule="conflict-markers")
 e7_refuse("readonly-shell-write: shared checkout, mkdir of one folder then cd into another missing one; gh pr checkout is refused",
           "mkdir -p %s; cd %s; gh pr checkout 1" % (RO_NEW, RO_ELSE))
+# The call makes the folder, but the cd may still fail, and only `&&` all the way to the switch stops it there.
+for _label, _command in (
+        ("mkdir; cd into it; gh pr checkout", "mkdir -p %s; cd %s; gh pr checkout 1"),
+        ("mkdir && cd into it || true && gh pr checkout", "mkdir -p %s && cd %s || true && gh pr checkout 1"),
+        ("mkdir && cd into it && true; gh pr checkout", "mkdir -p %s && cd %s && true; gh pr checkout 1")):
+    e7_refuse("readonly-shell-write: shared checkout, %s is refused" % _label, _command % (RO_NEW, RO_NEW))
+# Wrapped text after a cd into an unnamed folder is in no named folder, even when the call's cwd is a throwaway the
+# agent may switch. Nested, because the guard reads one level of wrapped text a second time.
+e7_refuse('readonly-shell-write: an Explore in a temp repo runs cd "$D" && a nested bash -c gh pr checkout, refused',
+          "cd \"$D\" && bash -c \"bash -c 'gh pr checkout 1'\"", cwd=E7_TEMP_REPO)
+# A worktree add is not counted as making its folder. The cwd is in no repo, where hand-made-worktree does not speak.
+ro_refuse("readonly-shell-write: git worktree add && cd into it && gh pr checkout is refused",
+          "git worktree add %s && cd %s && gh pr checkout 1" % (RO_NEW, RO_NEW))
+ro_refuse("readonly-shell-write: known false alarm, debt readonly-cd-join-remedy, a commit after `;` in a new temp repo",
+          "mkdir -p %s; cd %s && git init -q; git commit --allow-empty -m x" % (RO_NEW, RO_NEW))
 e7_allow("readonly-shell-write: throwaway, mkdir; then cd into it && git init is allowed",
          "mkdir -p %s; cd %s && git init -q" % (RO_NEW, RO_NEW))
 e7_allow("readonly-shell-write: throwaway, git clone into a new temp folder then cd and git log is allowed",
