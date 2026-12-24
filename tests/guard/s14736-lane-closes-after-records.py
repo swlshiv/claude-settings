@@ -75,27 +75,27 @@ def agent_archive_refuse(name, transcript, env_path, agent_id):
 
 
 # A lane whose open pull request has a head exactly equal to its step slug is its own pull request: refused.
-archive_refuse("a lane whose open head is exactly its slug is refused", role_path("archive-lane"),
+archive_refuse("a lane whose open head is exactly its slug is refused", role_path("arch-lane"),
                fake_gh_path(ARCHOPEN))
 # A lane whose slug pull request was closed as replaced, or merged, has no open one: the archive is allowed.
-archive_allow("a lane whose slug pull request was closed as replaced is allowed", role_path("archive-lane"),
+archive_allow("a lane whose slug pull request was closed as replaced is allowed", role_path("arch-lane"),
               fake_gh_path(ARCHCLOSED))
-archive_allow("a lane whose slug pull request was merged is allowed", role_path("archive-lane"),
+archive_allow("a lane whose slug pull request was merged is allowed", role_path("arch-lane"),
               fake_gh_path(ARCHMERGED))
 # The match is exact: an open head that only contains the lane's step id is another pull request, not the lane's.
-archive_allow("a lane c1 with an open head c10 is allowed: c10 is not c1", role_path("archive-lane-c1"),
+archive_allow("a lane c1 with an open head c10 is allowed: c10 is not c1", role_path("arch-lane-c1"),
               fake_gh_path(ARCHNEAR_C10))
-archive_allow("a lane c1 with an open head claude/c10-x1 is allowed: that head is not c1", role_path("archive-lane-c1"),
+archive_allow("a lane c1 with an open head claude/c10-x1 is allowed: that head is not c1", role_path("arch-lane-c1"),
               fake_gh_path(ARCHNEAR_C10X))
 archive_allow("a lane ci with an open head claude/fix-ci-retry-x1 is allowed: that head is not ci",
-              role_path("archive-lane-ci"), fake_gh_path(ARCHNEAR_CI))
+              role_path("arch-lane-ci"), fake_gh_path(ARCHNEAR_CI))
 # A target whose record names no lane is not judged, even with an open pull request on the slug.
 archive_allow("a target tagged cs-build:triage is allowed, though a slug pull request is open",
               role_path("archive-triage"), fake_gh_path(ARCHOPEN))
-# The same target, its record wrapped as another session's untrusted text. The record still decides: a triage target
-# is allowed. A reader that json-parses the whole body finds no record, and refuses.
-archive_allow("a wrapped record of a non-lane target (cs-build:triage) is allowed: the record is read inside its wrapper",
-              role_path("archive-wrapped-triage"), fake_gh_path(ARCHOPEN))
+# A wrapped record of a target whose work is covered, as another session's untrusted text. A reader that json-parses the
+# whole body finds no record, and refuses.
+archive_allow("a wrapped record of a target with covered work is allowed: the record is read inside its wrapper",
+              role_path("arch-wrapped-done"), fake_gh_path(ARCHOPEN))
 # No record of the target: the guard cannot tell it is no lane, so it refuses and steers to get_session. The
 # gh here has no open slug pull request, so a guard that skips the record and reads gh alone would allow.
 archive_refuse("no record of the target in the transcript is refused, and the remedy steers to get_session",
@@ -111,7 +111,8 @@ archive_refuse("an own lane record with no record of the target is refused, and 
 ARCH_SELF_DIR = os.path.join(ROOT, "archself")  # the self transcripts, one folder of their own
 ARCH_SELF_FIXTURES = {
     # The own record is a lane on the slug: the lane archives itself, so its own open pull request decides.
-    "archive-self-lane": role_call("r0", ARCH_LANE_TAGS),
+    "archive-self-lane": arch_work_lines(session=ROLE_OWN),
+    "archive-self-done": arch_work_lines(session=ROLE_OWN, step=ARCH_DONE_STEP),
     # The session sent a message and never read its own record: the probe's shape.
     "archive-self-no-record": [role_use("m0", "Bash"), role_result("m0", "ok")],
 }
@@ -152,9 +153,9 @@ self_archive("a self archive on the desktop tool, by a session with no get_sessi
 self_archive("a self archive on the desktop tool, by a lane whose records pull request is open, is refused for that pull request",
              "deny", self_archive_path("archive-self-lane"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN,
              lacks=ARCHIVE_NO_RECORD_PIN)
-# The own record is a batch runner, no lane: the self archive is allowed, as an archive of any non-lane session is.
-self_archive("a self archive on the desktop tool, by a session whose own record is no lane, is allowed",
-             "allow", role_path("archive-no-target"), fake_gh_path(ARCHCLOSED))
+# The own work is covered: the self archive is allowed.
+self_archive("a self archive on the desktop tool, by a session whose own work is covered, is allowed",
+             "allow", self_archive_path("archive-self-done"), fake_gh_path(ARCHCLOSED))
 # No calling-session id in the env: self cannot be resolved. The refusal names why, and is never a pass. The reason must
 # name the self id, not the target's missing record. (The harness judges deny only; an ask is the other allowed shape.)
 self_archive("a self archive on the desktop tool, whose calling session id cannot be resolved, is refused and names why",
@@ -177,10 +178,18 @@ def one_message(lines):
 
 
 def arch_result_text(target, wrapped):
-    """The lane record of `target` as its get_session result holds it: bare, or inside the nonce wrapper that a read of
+    """The record of `target` as its get_session result holds it: bare, or inside the nonce wrapper that a read of
     another session's text comes back in."""
-    body = role_record(ARCH_LANE_TAGS, target)
+    body = arch_record(None, ARCH_MAIN, session=target)
     return role_wrapped(body) if wrapped else body
+
+
+def arch_batch_head():
+    """The batch runner's own record, then its start call of each of the three targets for the step ARCHIVE_SLUG."""
+    lines = role_call("r0", RUNNER_TAGS)
+    for i, target in enumerate(ARCH_BATCH_TARGETS, 1):
+        lines += role_create_call("c%d" % i, None, session=target, brief_step=ARCHIVE_SLUG, repo="o/r")
+    return lines
 
 
 def arch_batch_transcript(count, one_line, wrapped=False):
@@ -190,7 +199,7 @@ def arch_batch_transcript(count, one_line, wrapped=False):
     gets = [role_use("b%d" % i, GET_SESSION, {"session_id": t}) for i, t in enumerate(ARCH_BATCH_TARGETS[:count], 1)]
     results = [role_result("b%d" % i, arch_result_text(t, wrapped)) for i, t in enumerate(ARCH_BATCH_TARGETS[:count], 1)]
     archives = [role_use("a%d" % i, ARCHIVE_TOOL, {"session_id": t}) for i, t in enumerate(ARCH_BATCH_TARGETS, 1)]
-    lines = role_call("r0", RUNNER_TAGS)
+    lines = arch_batch_head()
     for message in (gets, results, archives):
         lines += [one_message(message)] if one_line else message
     return lines
@@ -204,7 +213,7 @@ def arch_same_message_transcript(one_line):
     results = [role_result("b%d" % i, arch_result_text(t, True)) for i, t in enumerate(ARCH_BATCH_TARGETS[:2], 1)]
     last = [role_use("b3", GET_SESSION, {"session_id": ARCH_BATCH_TARGETS[2]}),
             role_use("a3", ARCHIVE_TOOL, {"session_id": ARCH_BATCH_TARGETS[2]})]
-    lines = role_call("r0", RUNNER_TAGS)
+    lines = arch_batch_head()
     for message in (gets, results, last):
         lines += [one_message(message)] if one_line else message
     return lines
@@ -339,16 +348,16 @@ archive_refuse("a lane whose record has no cs-repo tag is refused, and the remed
                archive_steer_path("archive-tags-no-repo"), fake_gh_path(ARCHCLOSED),
                carries=ARCHIVE_STEER + ("no cs-step tag or no cs-repo tag",), lacks=ARCHIVE_OLD_STEER)
 # A read that cannot run refuses: a broken gh, and a missing gh.
-archive_refuse("a lane whose open pull requests cannot be read is refused", role_path("archive-lane"),
+archive_refuse("a lane whose open pull requests cannot be read is refused", role_path("arch-lane"),
                fake_gh_path(GHBROKEN))
 archive_refuse("a lane with no gh on the path is refused, and says retry: no act to add a repo",
-               role_path("archive-lane"), GHNONE_PATH, carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN, lacks=ARCHIVE_NO_ACT)
+               role_path("arch-lane"), GHNONE_PATH, carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN, lacks=ARCHIVE_NO_ACT)
 # Every page of the open list is read: the slug's pull request sits on page two.
 archive_refuse("a lane whose slug pull request is on page two of the open list is refused",
-               role_path("archive-lane"), fake_gh_path(ARCHPAGE))
-# The newest record of the target counts. A read untagged, then a read tagged lane, is a lane.
-archive_refuse("a target read untagged, then tagged lane, is refused: the newest record counts",
-               role_path("archive-stale-then-lane"), fake_gh_path(ARCHOPEN))
+               role_path("arch-lane"), fake_gh_path(ARCHPAGE))
+# The newest record of the target counts.
+archive_refuse("a target read with a covered branch, then with a branch on an open pull request, is refused: the newest record counts",
+               role_path("arch-stale-then-lane"), fake_gh_path(ARCHOPEN))
 # No transcript at all: no record can be read, so the target's tags are unknown, and the call is refused.
 archive_refuse("a payload with no transcript_path is refused", None, fake_gh_path(ARCHOPEN))
 # The containment read. An open draft lane pull request whose head is already in main has landed through the integration
@@ -366,7 +375,7 @@ def add_repo_pin(repo):
 # Only a 403 or 404 on a repo's read names add_repo for that repo. Every other failure (a 500, a timeout, a refused
 # connection, no gh, text that is not JSON, a shape the read does not know) says to retry, and names no act.
 archive_refuse("a lane whose open pull requests answer non-JSON names no add_repo, and says retry",
-               role_path("archive-lane"), fake_gh_path(GHBROKEN), carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN,
+               role_path("arch-lane"), fake_gh_path(GHBROKEN), carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN,
                lacks=ARCHIVE_NO_ACT)
 # The branch arm: q_max's pull request list for the branch is a server error, and the refusal names no act.
 archive_refuse("a lane whose branch pull request list in q_max is a server error names no add_repo, and says retry",
@@ -444,8 +453,8 @@ ARCHREPO_UNATTACHED = os.path.join(ROOT, "archrepo-unattached")  # o/r, unattach
 
 def build_token_read_fixtures():
     """The two token reads. An attached repo lists no open pull request; an unattached one answers 403 through the proxy."""
-    make_fake_gh(ARCHREPO_ATTACHED, "main", need=["o/r"], repos={"o/r": {}})
-    make_fake_gh(ARCHREPO_UNATTACHED, "main", need=["o/r"], repos={"o/r": {"pulls_error": ["open", "forbidden"]}})
+    make_fake_gh(ARCHREPO_ATTACHED, "main", repos={"o/r": {}})
+    make_fake_gh(ARCHREPO_UNATTACHED, "main", repos={"o/r": {"pulls_error": ["open", "forbidden"]}})
 
 
 lazy_fixture([ARCHREPO_ATTACHED, ARCHREPO_UNATTACHED], build_token_read_fixtures)
@@ -459,10 +468,10 @@ def token_case(name, expected, env_path, carries=(), lacks=()):
         label = "lane-closes-after-records: " + archive_case_name(name, tool)
         if expected == "allow":
             add(label, "allow", tool=tool, cwd=NOGIT, silent=True,
-                transcript=role_path("archive-lane"), env=ANON_ENV, env_path=env_path, session_id=ROLE_OTHER)
+                transcript=role_path("arch-lane"), env=ANON_ENV, env_path=env_path, session_id=ROLE_OTHER)
             continue
         add(label, "deny", rule=ARCHIVE_RULE, tool=tool, cwd=NOGIT,
-            lacks=ARCHIVE_NAMED + more, carries=carries, transcript=role_path("archive-lane"), env=ANON_ENV,
+            lacks=ARCHIVE_NAMED + more, carries=carries, transcript=role_path("arch-lane"), env=ANON_ENV,
             env_path=env_path, session_id=ROLE_OTHER)
 
 
@@ -477,12 +486,10 @@ token_case("an unattached repo whose token read answers 403 names add_repo for i
            lacks=ARCHIVE_OPEN_PIN + OLD_READ_PIN)
 
 # The refusals that are not an unreadable read name no repo to add: an open pull request, no record, no cs-repo tag.
-archive_refuse("a lane with an open pull request names no add_repo", role_path("archive-lane"), fake_gh_path(ARCHOPEN),
+archive_refuse("a lane with an open pull request names no add_repo", role_path("arch-lane"), fake_gh_path(ARCHOPEN),
                carries=ARCHIVE_OPEN_PIN, lacks=("add_repo",))
 archive_refuse("a target with no record names no add_repo", role_path("archive-no-target"), fake_gh_path(ARCHCLOSED),
                carries=ARCHIVE_STEER, lacks=("add_repo",))
-archive_refuse("a lane with no cs-repo tag names no add_repo: it has no repo to add", role_path("archive-lane-no-repo"),
-               fake_gh_path(ARCHOPEN), carries=("no cs-step tag or no cs-repo tag",), lacks=("add_repo",))
 # The merge tool does not load. The guard copy has no merge/ beside it, and its config directory has no rules file, so neither
 # place the tool is looked for holds it. This is the copy merge_tool_missing_case (s30130) builds. The lane has two cs-repo tags,
 # so a refusal that named every tag would show both: the refusal says retry, and names no act and no tag.
@@ -507,58 +514,58 @@ for tool in ARCHIVE_TOOLS:
         carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN, transcript=role_path("archive-inc"), env=ROLE_ENV,
         env_path=fake_gh_path(ARCHOPEN), session_id=ROLE_OTHER, guard=ARCHIVE_NOTOOL_GUARD, config=ARCHIVE_NOTOOL_CFG)
 archive_allow("an open draft lane pull request whose head is behind main is allowed: its commits have landed",
-              role_path("archive-lane"), fake_gh_path(ARCHDRAFT_BEHIND))
+              role_path("arch-lane"), fake_gh_path(ARCHDRAFT_BEHIND))
 archive_allow("an open draft lane pull request whose head is identical to main is allowed: its commits have landed",
-              role_path("archive-lane"), fake_gh_path(ARCHDRAFT_IDENT))
+              role_path("arch-lane"), fake_gh_path(ARCHDRAFT_IDENT))
 # The same release on the lane/<slug> head form: the draft's head is behind main, so the lane's commits have landed.
 archive_allow("an open draft on head lane/<slug> whose head is behind main is allowed: the lane/ head form releases too",
-              role_path("archive-lane"), fake_gh_path(ARCHDRAFT_LANE_BEHIND))
+              role_path("arch-lane"), fake_gh_path(ARCHDRAFT_LANE_BEHIND))
 archive_refuse("an open draft lane pull request whose head is ahead of main is refused: its commits have not landed",
-               role_path("archive-lane"), fake_gh_path(ARCHDRAFT_AHEAD), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
+               role_path("arch-lane"), fake_gh_path(ARCHDRAFT_AHEAD), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
 archive_refuse("an open draft lane pull request whose head diverged from main is refused",
-               role_path("archive-lane"), fake_gh_path(ARCHDRAFT_DIVERGED), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
+               role_path("arch-lane"), fake_gh_path(ARCHDRAFT_DIVERGED), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
 archive_refuse("an open ready lane pull request whose head is behind main is refused: only a draft is released",
-               role_path("archive-lane"), fake_gh_path(ARCHREADY_BEHIND), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
+               role_path("arch-lane"), fake_gh_path(ARCHREADY_BEHIND), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
 archive_refuse("an open draft lane pull request whose containment read fails is refused, and the reason says the read failed",
-               role_path("archive-lane"), fake_gh_path(ARCHDRAFT_READFAIL), carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN,
+               role_path("arch-lane"), fake_gh_path(ARCHDRAFT_READFAIL), carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN,
                lacks=ARCHIVE_OPEN_PIN + ARCHIVE_NO_ACT)
 # A draft whose base is not the repo's default branch is not released, though its head is behind main. The default
 # branch is read from the row (base.repo.default_branch, main); the draft based on main above is the release case.
 # This refusal also holds on main, which refuses every open lane pull request. It pins the base check for the release.
 archive_refuse("an open draft lane pull request based on integration/b1, not the default branch, is refused though its head is behind main",
-               role_path("archive-lane"), fake_gh_path(ARCHDRAFT_INTEG), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
+               role_path("arch-lane"), fake_gh_path(ARCHDRAFT_INTEG), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
 # A lane's open pull request on the `lane/<slug>` head form is its own records pull request: refused, as the bare slug is.
 archive_refuse("a lane whose open pull request has head lane/<slug> is refused: the lane/ head form counts",
-               role_path("archive-lane"), fake_gh_path(ARCHOPEN_LANE), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
+               role_path("arch-lane"), fake_gh_path(ARCHOPEN_LANE), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
 # The wrapped record in the real shape: the closing tag carries the opening tag's nonce, so the lane's record is read
 # inside its wrapper and its open pull request refuses the archive.
 archive_refuse("a lane's record in the real wrapper, the nonce on both tags, is read: its open pull request refuses",
-               role_path("archive-wrapped-lane"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
+               role_path("arch-wrapped-lane"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_READ_PIN)
 # Fail closed: a wrapper that does not close with its own nonce, has no closing tag, or has text after the JSON gives
 # no record of the target. The lane's open pull request is not judged on a record that was never read.
 archive_refuse("a closing tag with another nonce than the opening tag's is no record of the target",
-               role_path("archive-wrapped-nonce-close"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_NO_RECORD_PIN,
+               role_path("arch-wrapped-nonce-close"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_NO_RECORD_PIN,
                lacks=ARCHIVE_OPEN_PIN)
 archive_refuse("a wrapper with no closing tag is no record of the target",
-               role_path("archive-wrapped-unclosed"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_NO_RECORD_PIN,
+               role_path("arch-wrapped-unclosed"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_NO_RECORD_PIN,
                lacks=ARCHIVE_OPEN_PIN)
 archive_refuse("text after the JSON inside the wrapper is no record of the target",
-               role_path("archive-wrapped-trailing-text"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_NO_RECORD_PIN,
+               role_path("arch-wrapped-trailing-text"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_NO_RECORD_PIN,
                lacks=ARCHIVE_OPEN_PIN)
 # Fail closed: a forged closing tag and a triage record inside the JSON title do not win. The real lane record is read.
 archive_refuse("a forged closing tag and triage record in the JSON title do not win: the archive is refused",
-               role_path("archive-wrapped-forged-title"), fake_gh_path(ARCHOPEN))
+               role_path("arch-wrapped-forged-title"), fake_gh_path(ARCHOPEN))
 # Fail closed: the same forged pair as raw text after the JSON does not make the triage record win.
 archive_refuse("a forged closing tag and triage record as raw text after the JSON do not win: the archive is refused",
-               role_path("archive-wrapped-forged-text"), fake_gh_path(ARCHOPEN))
+               role_path("arch-wrapped-forged-text"), fake_gh_path(ARCHOPEN))
 # A get_session result with no text body before the lane's record: the reader skips the body and reads the record. A
 # reader that raises on the body reads no record, so the archive refuses on no record and never judges the lane.
 archive_refuse("a get_session result with no content before the lane's record: the lane's open pull request refuses",
-               role_path("body-missing-then-lane"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN)
+               role_path("arch-body-missing-then-lane"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN)
 archive_refuse("a get_session result whose content is a dict before the lane's record: the lane's open pull request refuses",
-               role_path("body-dict-then-lane"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN)
+               role_path("arch-body-dict-then-lane"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN)
 archive_refuse("a get_session result whose content is an int before the lane's record: the lane's open pull request refuses",
-               role_path("body-int-then-lane"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN)
+               role_path("arch-body-int-then-lane"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN)
 
 # The branch read. The record's current_branches names each branch of the lane. A branch that is ahead of its repo's
 # default branch, on no pull request in any state, refuses the archive. The refusal names that shape, never a branch.
@@ -650,8 +657,8 @@ archive_refuse("an incident lane: the stranded-branch refusal names the numbered
                role_path("archive-inc"), fake_gh_path(ARCHINC_NOPR), carries=ARCHIVE_NOPR_FRAGMENTS, lacks=ARCHIVE_NO_BRANCH)
 archive_refuse("a lane whose branch has no pull request, while another branch of its repo has an open one: refused",
                role_path("archive-inc"), fake_gh_path(ARCHINC_OTHERPR), carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH)
-archive_refuse("a lane with two branches, the first on an open pull request and the second on none: refused for the second",
-               role_path("archive-inc-two"), fake_gh_path(ARCHINC_OTHERPR), carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH)
+archive_refuse("a lane with two branches, the first behind main and the second on no pull request: refused for the second",
+               role_path("archive-inc-two"), fake_gh_path(ARCHINC_TWO), carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH)
 archive_refuse("a lane whose branch compare in q_max is a server error: refused, and the reason says the branch read failed, not the open list",
                role_path("archive-inc"), fake_gh_path(ARCHINC_COMPARE500), carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN,
                lacks=ARCHIVE_READ_LACKS + ("open pull requests",) + ARCHIVE_NO_ACT)
@@ -672,8 +679,6 @@ archive_allow("an incident lane whose branch has a merged pull request is allowe
               role_path("archive-inc"), fake_gh_path(ARCHINC_MERGED))
 archive_allow("an incident lane whose branch has a closed, unmerged pull request is allowed: it was closed as replaced",
               role_path("archive-inc"), fake_gh_path(ARCHINC_CLOSED))
-archive_allow("an incident lane whose branch has an open pull request is allowed",
-              role_path("archive-inc"), fake_gh_path(ARCHINC_OPEN))
 archive_allow("a branch named archive/... is skipped, though it is ahead with no pull request",
               role_path("archive-inc-archive"), fake_gh_path(ARCHINC_ARCHIVE))
 archive_allow("a branch behind main with no pull request is allowed",
@@ -682,16 +687,10 @@ archive_allow("a branch identical to main with no pull request is allowed",
               role_path("archive-inc"), fake_gh_path(ARCHINC_IDENT))
 archive_allow("a branch equal to its repo's default branch is skipped, though the compare would read it diverged",
               role_path("archive-inc-default"), fake_gh_path(ARCHINC_DEFAULT))
-archive_allow("a branch the compare reads as a 404 in every repo is in none of them: allowed",
-              role_path("archive-inc"), fake_gh_path(ARCHINC_404ALL))
-archive_allow("a null branch value is no branch: allowed, though a read of the null as a branch would find one ahead",
-              role_path("archive-inc-null"), fake_gh_path(ARCHINC_NOPR))
-archive_allow("an empty current_branches names no branch: allowed, and reading it does not fail the archive",
-              role_path("archive-inc-empty"), fake_gh_path(ARCHINC_NOPR))
-archive_allow("a record with no external_metadata is judged as before the branch read: allowed",
-              role_path("archive-inc-nometa"), fake_gh_path(ARCHINC_NOPR))
+archive_allow("a null branch value beside a covered branch is no branch: allowed",
+              role_path("archive-inc-null"), fake_gh_path(ARCHINC_BEHIND))
 # A repo the record names only through session_context.sources is read too: a branch ahead there, on no pull request, refuses.
-archive_refuse("a lane whose branch lives only in a repo its record names through sources, not a cs-repo tag: refused",
+archive_refuse("a lane whose branch lives only in a repo its record names through sources, not its start call: refused",
                role_path("archive-inc-source-only"), fake_gh_path(ARCHINC_NOPR), carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH)
 # A compare that reads diverged is a branch off main that is not in it: ahead of main for the rule, so no pull request refuses.
 archive_refuse("a branch whose compare in q_max is diverged, on no pull request: refused",
@@ -735,9 +734,10 @@ archive_refuse("a github.com source with a trailing /tree/main path is read as i
 archive_refuse("a github.com source that names no owner and repo is refused, and says retry: no add_repo",
                role_path("archive-inc-source-bare"), fake_gh_path(ARCHINC_BEHIND), carries=ARCHIVE_READ_PIN + ARCHIVE_RETRY_PIN,
                lacks=ARCHIVE_BRANCH_READ_LACKS + ARCHIVE_NO_ACT)
-# current_branches [] names no branch: allowed, and the branch read makes no call (see the call case below).
-archive_allow("a current_branches that is an empty list names no branch: allowed",
-              role_path("archive-inc-list-empty"), fake_gh_path(ARCHINC_NOPR))
+# current_branches [] names no branch: refused, and the branch read makes no call (see the call case below).
+archive_refuse("a current_branches that is an empty list names no branch: refused as naming none",
+               role_path("archive-inc-list-empty"), fake_gh_path(ARCHINC_NOPR), carries=("names no branch",),
+               lacks=ARCHIVE_READ_PIN)
 # A current_branches key that names owner/repo adds that repo to the repos read: its branch, ahead there on no pull request, refuses.
 archive_refuse("a current_branches key that names owner/repo reads that repo: its branch ahead there on no pull request is refused",
                role_path("archive-inc-key-repo"), fake_gh_path(ARCHINC_NOPR), carries=ARCHIVE_NOPR_PIN, lacks=ARCHIVE_NO_BRANCH)
@@ -753,19 +753,19 @@ archive_refuse("a lane whose only pull request is closed unmerged, with no repla
 # A left branch: one of the repo's branches under the lane's slug forms (`<slug>` and `lane/<slug>`, and their `-*` variants),
 # ahead of main, on no pull request, and not named by current_branches. The lane's own record names no branch here.
 archive_refuse("a left branch under the lane's lane/<slug>-r2 form, ahead of main on no pull request, is refused",
-               role_path("archive-lane"), fake_gh_path(ARCHLEFT_NOPR), carries=ARCHIVE_NOPR_PIN,
+               role_path("arch-lane"), fake_gh_path(ARCHLEFT_NOPR), carries=ARCHIVE_NOPR_PIN,
                lacks=("lane/" + ARCHIVE_SLUG + "-r2", "could not be read"))
 archive_allow("a left branch under the slug form that has an open pull request is allowed",
-              role_path("archive-lane"), fake_gh_path(ARCHLEFT_PR))
+              role_path("arch-lane"), fake_gh_path(ARCHLEFT_PR))
 archive_allow("a branch named <slug>x, no -* variant of the slug, is not read: allowed though ahead on no pull request",
-              role_path("archive-lane"), fake_gh_path(ARCHLEFT_NEAR))
+              role_path("arch-lane"), fake_gh_path(ARCHLEFT_NEAR))
 # A closed pull request on lane/<slug> is covered by its merged replacement on lane/<slug>-r2 when the replacing head holds the
 # lane branch's tip (the compare of that head with the tip reads behind). The ruling: a closed pull request counts as cover only
 # when the branch tip is contained in an open or merged pull request's head. Its control reads ahead, so the tip is not contained.
 archive_allow("a lane branch closed unmerged, replaced by a merged pull request on its lane/<slug>-r2 form that holds the tip, is allowed",
-              role_path("archive-lane"), fake_gh_path(ARCHLEFT_REPLACED))
+              role_path("arch-lane"), fake_gh_path(ARCHLEFT_REPLACED))
 archive_refuse("a lane branch closed unmerged, replaced by a merged pull request whose head does not hold the tip, is refused",
-               role_path("archive-lane"), fake_gh_path(ARCHLEFT_REPLACED_AHEAD), carries=("open a pull request", "push an archive copy"),
+               role_path("arch-lane"), fake_gh_path(ARCHLEFT_REPLACED_AHEAD), carries=("open a pull request", "push an archive copy"),
                lacks=("could not be read",))
 # A lane branch ahead of main on no pull request is covered by its archive/ copy when the copy holds the tip. The copy is
 # listed by the prefix read of archive/<branch>, then compared with the tip. The two cases differ in one value: that compare.
@@ -818,26 +818,28 @@ AGENT_OWN_ID = "ab12cd34ef56a7890"  # an agent id as the harness sends it: 17 he
 AGENT_QUIET = [role_use("m0", "Bash"), role_result("m0", "ok")]  # a transcript with no get_session call
 # name -> (the main transcript's lines, [(agent_id, the agent file's lines), ...]). An agent id that the guard
 # must refuse still gets its file written at the raw path it names, so a reader that skipped the check would read it.
+ARCH_AGENT_LANE = arch_work_lines()  # the lane on ARCHIVE_SLUG
+ARCH_AGENT_DONE = arch_work_lines(step=ARCH_DONE_STEP)  # a target whose work is covered
+ARCH_AGENT_RECORD = arch_work_lines(step=None)  # a record on the default branch with no start call beside it
 AGENT_FIXTURES = {
-    "agent-own-triage": (AGENT_QUIET, [(AGENT_OWN_ID, role_target_call("g1", ARCH_TRIAGE_TAGS))]),
-    "agent-own-lane": (AGENT_QUIET, [(AGENT_OWN_ID, role_target_call("g1", ARCH_LANE_TAGS))]),
+    "agent-own-triage": (AGENT_QUIET, [(AGENT_OWN_ID, ARCH_AGENT_DONE)]),
+    "agent-own-lane": (AGENT_QUIET, [(AGENT_OWN_ID, ARCH_AGENT_LANE)]),
     "agent-no-record": (AGENT_QUIET, [(AGENT_OWN_ID, AGENT_QUIET)]),
-    "agent-quiet-main-triage": (role_target_call("g1", ARCH_TRIAGE_TAGS), [(AGENT_OWN_ID, AGENT_QUIET)]),
-    "orchestrator-agent-file": (role_target_call("g1", ARCH_TRIAGE_TAGS),
-                                [(AGENT_OWN_ID, role_target_call("g1", ARCH_LANE_TAGS))]),
-    "main-triage-agent-lane": (role_target_call("g1", ARCH_TRIAGE_TAGS),
-                               [(AGENT_OWN_ID, role_target_call("g1", ARCH_LANE_TAGS))]),
-    "main-lane-agent-triage": (role_target_call("g1", ARCH_LANE_TAGS),
-                               [(AGENT_OWN_ID, role_target_call("g1", ARCH_TRIAGE_TAGS))]),
-    "agent-malformed-id": (AGENT_QUIET, [("x.y", role_target_call("g1", ARCH_TRIAGE_TAGS))]),
+    "agent-quiet-main-triage": (ARCH_AGENT_DONE, [(AGENT_OWN_ID, AGENT_QUIET)]),
+    "orchestrator-agent-file": (ARCH_AGENT_DONE, [(AGENT_OWN_ID, ARCH_AGENT_LANE)]),
+    "main-triage-agent-lane": (ARCH_AGENT_RECORD, [(AGENT_OWN_ID, ARCH_AGENT_LANE)]),
+    "main-lane-agent-triage": (ARCH_AGENT_LANE, [(AGENT_OWN_ID, ARCH_AGENT_RECORD)]),
+    "agent-malformed-id": (AGENT_QUIET, [("x.y", ARCH_AGENT_DONE)]),
     "agent-own-triage-slug": (AGENT_QUIET, [(AGENT_OWN_ID, role_target_call("g1", ARCH_TRIAGE_SLUG_TAGS))]),
-    "agent-file-absent": (role_target_call("g1", ARCH_TRIAGE_TAGS), []),
-    "agent-dir-at-file": (role_target_call("g1", ARCH_TRIAGE_TAGS), [(AGENT_OWN_ID, None)]),
-    "main-lane-agent-second-step": (role_target_call("g1", ARCH_LANE_TAGS),
-                                    [(AGENT_OWN_ID, role_target_call("g1", ARCH_AGENT_LANE_TAGS))]),
+    "agent-file-absent": (ARCH_AGENT_DONE, []),
+    "agent-dir-at-file": (ARCH_AGENT_DONE, [(AGENT_OWN_ID, None)]),
+    # Each record names one branch of its own, and no start call names a step.
+    "main-lane-agent-second-step": (
+        role_target_raw("g1", arch_record(None, {"o/r": ARCHIVE_SLUG})),
+        [(AGENT_OWN_ID, role_target_raw("g1", arch_record(None, {"o/r": ARCH_AGENT_SLUG})))]),
     # The main transcript holds no record of the target: the lane's record is only in the agent's own file, with a branch.
     "agent-own-branch-lane": (AGENT_QUIET, [(AGENT_OWN_ID, role_target_raw("g1", role_wrapped(arch_record(
-        ARCH_INC_TAGS, {"": ARCH_BRANCH}, [ARCH_QMAX_SOURCE]))))]),
+        None, {"": ARCH_BRANCH}, [ARCH_QMAX_SOURCE]))))]),
 }
 
 
@@ -880,7 +882,7 @@ archive_refuse("an agent with no record in its own transcript or the main one is
                carries=ARCHIVE_NO_RECORD_PIN, lacks=ARCHIVE_OPEN_PIN)
 # An orchestrator call (no agent_id) reads the main transcript only: its lane record refuses for the open pull request.
 archive_refuse("an orchestrator call with a lane record in the main transcript is refused, for the open pull request",
-               role_path("archive-lane"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_NO_RECORD_PIN)
+               role_path("arch-lane"), fake_gh_path(ARCHOPEN), carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_NO_RECORD_PIN)
 # An agent whose main record is non-lane, and whose own file reads clean but holds no record of the target: lane-closes
 # allows it, so the refusal is the agent rule's. A lane reader that refused for no record would fail this case.
 agent_archive_refuse("an agent whose main record is non-lane is refused by agent-no-remote-tools, though its own file holds no record",
@@ -911,15 +913,14 @@ agent_archive_refuse("an agent with no file at its agent path is refused by agen
 archive_refuse("an agent whose file path is a folder is refused, for no record: a read error is not a missing agent file",
                role_path("agent-dir-at-file"), fake_gh_path(ARCHOPEN), agent_id=AGENT_OWN_ID,
                carries=ARCHIVE_NO_RECORD_PIN, lacks=ARCHIVE_OPEN_PIN)
-# Both records are lanes on different steps of the same repo. The open pull request is on the agent record's step only, so
-# the archive is refused for it only when the agent record's step is read too. A reader that kept only the main record's
-# step would allow it.
-archive_refuse("a lane in both records, with the open pull request on the agent record's step only, is refused for that pull request",
+# The two records name different branches of the same repo. The open pull request is on the agent record's branch only, so
+# the archive is refused for it only when the agent record's branch is read too.
+archive_refuse("a lane in both records, with the open pull request on the agent record's branch only, is refused for that pull request",
                role_path("main-lane-agent-second-step"), fake_gh_path(ARCHOPEN_AGENT), agent_id=AGENT_OWN_ID,
                carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_READ_PIN)
-# The mirror: the open pull request is on the main record's step only. A reader that kept only the agent record's step
-# would allow it. Together with the case above, each record's step alone fails, whichever record comes first.
-archive_refuse("a lane in both records, with the open pull request on the main record's step only, is refused for that pull request",
+# The mirror: the open pull request is on the main record's branch only. Together with the case above, each record's
+# branch alone fails, whichever record comes first.
+archive_refuse("a lane in both records, with the open pull request on the main record's branch only, is refused for that pull request",
                role_path("main-lane-agent-second-step"), fake_gh_path(ARCHOPEN), agent_id=AGENT_OWN_ID,
                carries=ARCHIVE_OPEN_PIN, lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_READ_PIN)
 # The branch read takes the target's record from the main transcript only. Here the lane's record, with a branch
@@ -942,7 +943,8 @@ ARCH_LEASE_GONE = lt_lease_clone("arch-lease-unreachable", holder=ARCH_LEASE_LAN
 ARCH_LEASE_GIVEN = lt_lease_clone("arch-lease-given", holder=ARCH_LEASE_LANE, given=True, lease=ARCH_LEASE_STEP)
 ARCH_LEASE_OTHER_HELD = lt_lease_clone("arch-lease-other", holder=ARCH_LEASE_OTHER, lease=ARCH_LEASE_STEP, topic="arch-topic")
 ARCH_LEASE_LINES = {
-    "archive-lease-lane": role_target_call("t1", ["cs-repo:o/r"], target=ARCH_LEASE_LANE),
+    "archive-lease-lane": role_target_raw("t1", arch_record(None, {"o/r": ARCH_DONE_BRANCH}, session=ARCH_LEASE_LANE),
+                                          target=ARCH_LEASE_LANE),
 }
 
 
@@ -1055,7 +1057,7 @@ archive_refuse(ARCH_NO_TAGS + " whose live step lease names it is refused while 
 # No repo: no lease, no start call, no source, and a current_branches key that names none.
 archive_refuse(ARCH_NO_TAGS + " whose repo cannot be found is refused, not read as no record",
                role_path("arch-notags-no-repo"), fake_gh_path(ARCHINC_MERGED), carries=("no repo is known",),
-               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_TAGS_PIN)
+               lacks=ARCHIVE_NO_RECORD_PIN + ARCHIVE_TAGS_PIN + ARCHIVE_NO_ACT)
 # No step is known, so each named branch needs evidence that its work landed.
 ARCH_NO_EVIDENCE_LACKS = ARCHIVE_NO_RECORD_PIN + ARCHIVE_READ_PIN
 archive_refuse(ARCH_NO_TAGS + " whose named branch was never pushed and has no pull request is refused",
