@@ -14,6 +14,7 @@ import glob
 import hashlib
 import importlib.util
 import inspect
+import itertools
 import json
 import math
 import os
@@ -25,12 +26,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
+import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 
 try:
@@ -62,7 +65,7 @@ RUN_FOLDER = _test_temp.run_folder()
 
 # Shims: a `git` on PATH that runs the real git after one extra step. Each is a POSIX shell script, so its cases skip on Windows.
 # RACE_SHIM runs one take by another holder on the first push of the take under test. That take read the ref absent, and it
-# loses its push. SLOW_SHIM is `exec sleep`, so the process a budget kills is the sleep itself, with no orphan holding a pipe.
+# loses its push. SILENT_SHIM says nothing on `ls-remote` for 6 s, then runs the real git: a read that waits gets a good answer.
 RACE_SHIM = r'''#!/bin/sh
 case " $* " in
   *" push "*)
@@ -75,7 +78,9 @@ esac
 exec "$REAL_GIT" "$@"
 '''
 COUNT_SHIM = '#!/bin/sh\necho start >> "$COUNT_LOG"\nexec "$REAL_GIT" "$@"\n'
-SLOW_SHIM = "#!/bin/sh\nexec sleep 20\n"
+SILENT_SHIM = '#!/bin/sh\nif [ "$1" = ls-remote ]; then sleep 6; fi\nexec "$REAL_GIT" "$@"\n'
+SILENCE_ROW = "hook-read-silence-seconds"  # the row of hooks/limits.json that holds a hook read's silence window
+SHORT_WINDOW_S = 2  # the case's window: under the shim's 6 s of silence
 # FLAKY_FETCH_SHIM logs each git start as `start SUBCOMMAND`. It fails the fetches up to the FAIL_FETCHES-th with git's own
 # ref-lock message, so FAIL_FETCHES=1 is one lost race and FAIL_FETCHES=99 is a dead remote. Each failed fetch logs `failed fetch`.
 FLAKY_FETCH_SHIM = r'''#!/bin/sh
@@ -622,23 +627,37 @@ class LeaseReadUnknownTest(LeaseCase):
         self.assertLessEqual(fetches, 2, "a read whose every fetch failed started fetch %d times: more than one extra fetch" % fetches)
 
 
-class LeaseReadBudgetTest(LeaseCase):
-    def test_the_default_budget_is_a_number_at_most_fifteen_seconds(self):
-        self.need()
-        budget = lease.READ_BUDGET_S
-        self.assertIsInstance(budget, (int, float), "READ_BUDGET_S is not a number")
-        self.assertTrue(0 < budget <= 15, "READ_BUDGET_S is %r, outside (0, 15]" % (budget,))
+class LeaseReadStopTest(LeaseCase):
+    """A lease read has no total time. Each of its git calls stops only on a hang: the silence window of the limits row
+    hook-read-silence-seconds."""
 
-    @unittest.skipIf(os.name == "nt", "the slow git is a POSIX shell shim on PATH")
-    def test_holds_raises_unknown_when_a_git_call_outlasts_the_budget(self):
+    @unittest.skipIf(os.name == "nt", "the silent git is a POSIX shell shim on PATH")
+    def test_holds_raises_unknown_when_a_git_call_is_silent_past_the_window(self):
         self.need()
         lease.take(self.repo, "origin", NAME, ALPHA)
-        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA, budget_s=30),
-                        "control: a holds read inside a generous budget did not hold")
-        folder = write_shim(os.path.join(self.base, "slow"), SLOW_SHIM)
-        with mock.patch.dict(os.environ, {"PATH": folder + os.pathsep + os.environ.get("PATH", "")}):
-            with self.assertRaises(lease.Unknown, msg="a read that outlasted its budget did not raise Unknown"):
-                lease.holds(self.repo, "origin", NAME, ALPHA, budget_s=0.5)
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "control: the holder does not hold on a quick git")
+        folder = write_shim(os.path.join(self.base, "silent"), SILENT_SHIM)
+        real = limits.limit
+        short = lambda row, *a: SHORT_WINDOW_S if row == SILENCE_ROW else real(row, *a)
+        real(SILENCE_ROW)  # scope: a renamed row raises here, so the case cannot pass on the real window
+        env = {"PATH": folder + os.pathsep + os.environ.get("PATH", ""), "REAL_GIT": REAL_GIT}
+        with mock.patch.dict(os.environ, env), mock.patch.object(limits, "limit", short):
+            with self.assertRaises(lease.Unknown, msg="a git call silent for longer than the window was waited for, not stopped"):
+                lease.holds(self.repo, "origin", NAME, ALPHA)
+
+    def test_a_read_is_not_cut_by_the_time_its_git_calls_take_together(self):
+        self.need()
+        lease.take(self.repo, "origin", NAME, ALPHA)
+        clock = itertools.count(0, 100)  # each look at the clock is 100 s later than the last: no wait, and every total is past
+        slow = types.SimpleNamespace(monotonic=lambda: next(clock), time=time.time, sleep=time.sleep)
+        record = unknown = None
+        with mock.patch.object(lease, "time", slow, create=True):
+            try:
+                record = lease.read(self.repo, "origin", NAME)
+            except lease.Unknown as err:
+                unknown = err
+        self.assertIsNone(unknown, "a read whose git calls all answered was cut on total time: %s" % unknown)
+        self.assertEqual(record.fields.get("holder"), ALPHA, "the read did not return the record")
 
 
 class LeaseHolderIdTest(LeaseBase):
@@ -879,11 +898,11 @@ class LeaseRefsWrittenTest(LeaseCase):
         self.get_url_hits = []
         hits = self.get_url_hits
 
-        def fail_get_url(repo, args, timeout, input=None):
+        def fail_get_url(repo, args, *rest, **kwargs):
             if list(args[:2]) == ["remote", "get-url"]:
                 hits.append(repo)
                 return 2, "", "forced failure: get-url is off for this case"
-            return real(repo, args, timeout, input)
+            return real(repo, args, *rest, **kwargs)
 
         return mock.patch.object(lease, "_git", new=fail_get_url)
 
@@ -1516,10 +1535,10 @@ SUBCOMMAND = ("def _subcommand(args):\n"
               "    return ''\n")
 # REFUSED_PUSH_BODY refuses every push with a plain rejection, not a `cannot lock ref` (that one reads as unread, not refused).
 REFUSED_PUSH_BODY = (SUBCOMMAND + "_real_git = lease._git\n"
-                     "def _refuse(repo, args, timeout, input=None):\n"
+                     "def _refuse(repo, args, *rest, **kwargs):\n"
                      "    if _subcommand(args) == 'push':\n"
                      "        return 1, '', 'fixture: push refused'\n"
-                     "    return _real_git(repo, args, timeout, input)\n"
+                     "    return _real_git(repo, args, *rest, **kwargs)\n"
                      "lease._git = _refuse\n")
 # CLOCK_BODY gives the queue a synthetic monotonic clock that moves only when the queue sleeps. A verdict that depends on the wait's
 # elapsed time (the `waiting:` line before the deadline, `waited=`) then reads no real clock.
@@ -1629,10 +1648,10 @@ def run_options(args):
 def count_body(path):
     """A patch of lease._git that appends each git start's subcommand to `path`: the run's git starts, counted with no shim."""
     return SUBCOMMAND + ("_real_git = lease._git\n"
-                         "def _counted(repo, args, timeout, input=None):\n"
+                         "def _counted(repo, args, *rest, **kwargs):\n"
                          "    with open(%r, 'a', encoding='utf-8') as handle:\n"
                          "        handle.write(_subcommand(args) + '\\n')\n"
-                         "    return _real_git(repo, args, timeout, input)\n"
+                         "    return _real_git(repo, args, *rest, **kwargs)\n"
                          "lease._git = _counted\n") % (path,)
 
 
@@ -1645,14 +1664,14 @@ def moving_body(bare):
     """A patch that moves every compile cell of `bare` to a fresh commit before each fetch or push, so no take lands on the sha it read."""
     return SUBCOMMAND + ("_real_git = lease._git\n"
             "_moves = [0]\n"
-            "def _move(repo, args, timeout, input=None):\n"
+            "def _move(repo, args, *rest, **kwargs):\n"
             "    if _subcommand(args) in ('push', 'fetch'):\n"
             "        _moves[0] += 1\n"
             "        tree = _real_git(%(bare)r, ['mktree'], 30, input='')[1]\n"
             "        commit = _real_git(%(bare)r, ['-c', 'user.name=shim', '-c', 'user.email=shim@localhost', 'commit-tree', tree, '-m', 'moved ' + str(_moves[0])], 30)[1]\n"
             "        for ref in _real_git(%(bare)r, ['for-each-ref', '--format=%%(refname)', 'refs/heads/lease/compile-*'], 30)[1].split():\n"
             "            _real_git(%(bare)r, ['update-ref', ref, commit], 30)\n"
-            "    return _real_git(repo, args, timeout, input)\n"
+            "    return _real_git(repo, args, *rest, **kwargs)\n"
             "lease._git = _move\n") % {"bare": bare}
 
 
@@ -3408,12 +3427,12 @@ class CompileLocalStoreTest(CompileCase):
         mark = os.path.join(self.base, "ran")
         body = ("real = lease._git\n"
                 "refused = []\n"
-                "def refuse_first_push(repo, args, timeout, input=None):\n"
+                "def refuse_first_push(repo, args, *rest, **kwargs):\n"
                 "    if 'push' in args and not refused:\n"
                 "        refused.append(1)\n"
                 "        open(%r, 'w').close()\n"
                 "        return 1, '', \"error: cannot lock ref 'refs/heads/lease/x': Unable to create the lock: File exists.\"\n"
-                "    return real(repo, args, timeout, input)\n"
+                "    return real(repo, args, *rest, **kwargs)\n"
                 "lease._git = refuse_first_push\n") % lock
         proc = self.child(body, self.queued_call(self.remote, ".", self.py_touch_cmd(mark)), **self.queue_env())
         self.assertEqual(proc.returncode, 0, "exit %s: a `cannot lock ref` push with the ref unmoved refused the run: %s"

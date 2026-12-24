@@ -4368,19 +4368,19 @@ def case_owner_waits_prose_line_names_no_act():
 # timeout each read is given (GOAL_TEST_GH_LOG), so no case reads the real clock and none sleeps. The cases need a POSIX `ps`, so they do not run on Windows.
 GOAL_NOW = 1800000000.0
 GOAL_TTL = 300  # the TTL the decision names, not read from the code under test
-GOAL_BOUND = 5.0  # the seconds the decision bounds each gh read at
+GOAL_WINDOW = limits.limit("hook-read-silence-seconds")  # the silence window each gh read stops on; no total
+GOAL_PS_BOUND = 5.0  # the seconds `ps` keeps: the hang stop reads `ps` itself, so it cannot stop a stuck one
 GOAL_FOREVER = 10 * 365 * 24 * 3600  # an age no TTL reaches
 GOAL_DEFAULT = "Merge in order: #101, then #102, then #103 (owner, 2026-11-22).\n"
 GOAL_OPEN = {101: "open", 102: "open", 103: "open"}
 GOAL_LINT_101 = "python3 /home/u/.claude/bin/merge --lane-lint 101"
-GOAL_BUDGET = 10.0  # the seconds the decision gives every read of one Stop together
 # The head branch and sha each of the three default PRs has, with no two sharing a ref or a 7-digit sha prefix.
 GOAL_HEADS = {101: ("lane-101", "a1b2c3d" + "0" * 33), 102: ("lane-102", "b2c3d4e" + "0" * 33),
               103: ("lane-103", "c3d4e5f" + "0" * 33)}
 # The hook runs under this wrapper, which fixes time.time() and gives time.monotonic() a synthetic clock: it
 # starts at 0 and moves only when a read costs time. A gh read costs fixture["read_costs"][i] seconds (the last
 # cost repeats) and the `ps` fixture["ps_cost"]. A read longer than the timeout it was given ends at the timeout
-# and fails as a timeout does. When the clock reaches fixture["kill_at"], the hook is dead, as the harness kills a
+# and fails as a timeout does. A read given `hang=` has no timeout: its cost never cuts it. When the clock reaches fixture["kill_at"], the hook is dead, as the harness kills a
 # Stop hook at its timeout: no output, exit 137. Each read logs its kind, its start and its timeout; the first
 # read also logs the nudge state file as it stood then (GOAL_TEST_STATE).
 CLOCK_WRAPPER = "\n".join([
@@ -4398,7 +4398,7 @@ CLOCK_WRAPPER = "\n".join([
     "def note(line):",
     "    with open(log, 'a', encoding='utf-8') as f:",
     "        f.write(line + '\\n')",
-    "def begin(kind, timeout):",
+    "def begin(kind, timeout, hang=None):",
     "    if not seen['first']:",
     "        seen['first'] = True",
     "        try:",
@@ -4406,20 +4406,22 @@ CLOCK_WRAPPER = "\n".join([
     "                note('state ' + f.read().replace('\\n', ' '))",
     "        except OSError:",
     "            note('state -')",
-    "    note('%s %r %r' % (kind, clock[0], timeout))",
+    "    note('%s %r %r %r' % (kind, clock[0], timeout, hang))",
     "def end(cost, timeout):",
     "    clock[0] += min(cost, timeout)",
     "    if clock[0] >= fx['kill_at']:",
     "        os._exit(137)",
     "    return cost > timeout",
     "real_gh = ci_wake.gh",
-    "def gh(args, cwd, timeout=ci_wake.READ_TIMEOUT):",
-    "    begin('gh', timeout)",
-    "    out = real_gh(args, cwd, timeout)",
+    "def gh(args, cwd, timeout=ci_wake.READ_TIMEOUT, hang=None):",
+    "    if hang is not None:",
+    "        timeout = None",
+    "    begin('gh', timeout, hang)",
+    "    out = real_gh(args, cwd, timeout) if hang is None else real_gh(args, cwd, hang=hang)",
     "    costs = fx.get('read_costs') or [0]",
     "    cost = costs[min(seen['gh'], len(costs) - 1)]",
     "    seen['gh'] += 1",
-    "    if end(cost, timeout):",
+    "    if end(cost, float('inf') if timeout is None else timeout):",
     "        raise ci_wake.Unknown('gh %s timed out' % ' '.join(args[:2]))",
     "    return out",
     "ci_wake.gh = gh",
@@ -4427,7 +4429,7 @@ CLOCK_WRAPPER = "\n".join([
     "def run(cmd, *a, **kw):",
     "    if not (isinstance(cmd, list) and cmd[:2] == ['ps', '-axo']):",
     "        return real_run(cmd, *a, **kw)",
-    "    begin('ps', kw['timeout'])",
+    "    begin('ps', kw.get('timeout'), kw.get('hang'))",
     "    out = real_run(cmd, *a, **kw)",
     "    if end(fx.get('ps_cost', 0), kw['timeout']):",
     "        raise subprocess.TimeoutExpired(cmd, kw['timeout'])",
@@ -4550,18 +4552,19 @@ def goal_named(proc):
 
 
 def goal_spans(c):
-    """Each read the Stop started, in order, as (kind, start, timeout): kind gh or ps, start the synthetic clock
-    when it began, timeout the seconds it was given."""
+    """Each read the Stop started, in order, as (kind, start, timeout, hang): kind gh or ps, start the synthetic clock
+    when it began, timeout the total seconds it was given, hang the silence window it was given; None for neither."""
     if not os.path.isfile(c.timeouts):
         return []
     with open(c.timeouts, "r", encoding="utf-8") as f:
         rows = [ln.split() for ln in f if ln.split()[:1] in (["gh"], ["ps"])]
-    return [(kind, float(start), float(timeout)) for kind, start, timeout in rows]
+    return [(kind, float(start), *(None if v == "None" else float(v) for v in (timeout, hang)))
+            for kind, start, timeout, hang in rows]
 
 
-def goal_timeouts(c):
-    """The timeouts the Stop's gh reads were given, in order."""
-    return [timeout for kind, _start, timeout in goal_spans(c) if kind == "gh"]
+def goal_bounds(c, kind="gh"):
+    """(timeout, hang) of each read of this kind the Stop started, in order."""
+    return [(timeout, hang) for found, _start, timeout, hang in goal_spans(c) if found == kind]
 
 
 def goal_state_at_first_read(c):
@@ -4708,10 +4711,12 @@ def case_goal_order_bounds_each_gh_read():
     goal_scope()
     c = goal_case("goal_bound")
     try:
-        proc = goal_stop(c, {101: "merged", 102: "merged", 103: "open"})
-        got = goal_timeouts(c)
-        check("goal order bound: three gh reads, each given the decision's 5 s timeout",
-              goal_named(proc) == [103] and got == [GOAL_BOUND] * 3, "named: %r, timeouts: %r" % (goal_named(proc), got))
+        proc = goal_stop(c, {101: "merged", 102: "merged", 103: "open"}, read_costs=[7.0])
+        got = goal_bounds(c)
+        check("goal order bound: three gh reads that each take 7 s are all used: the line names #103",
+              goal_named(proc) == [103], "named: %r, (timeout, hang): %r" % (goal_named(proc), got))
+        check("goal order bound: each gh read gets the hook's silence window and no total time",
+              got == [(None, GOAL_WINDOW)] * 3, "(timeout, hang): %r" % (got,))
     finally:
         c.cleanup()
 
@@ -4855,8 +4860,8 @@ def case_goal_order_reads_at_most_ten_prs():
         proc = goal_stop(c, prs, handoff=goal_handoff("Merge " + ", ".join("#%d" % n for n in cites) + ".\n"))
         check("goal order cap: twelve cites make ten gh reads, and no more", goal_calls(c, "gh") == 10,
               "gh reads: %d" % goal_calls(c, "gh"))
-        check("goal order cap: each of the ten reads has the 5 s timeout", goal_timeouts(c) == [GOAL_BOUND] * 10,
-              "timeouts: %r" % goal_timeouts(c))
+        check("goal order cap: each of the ten reads has the silence window and no total time",
+              goal_bounds(c) == [(None, GOAL_WINDOW)] * 10, "(timeout, hang): %r" % (goal_bounds(c),))
         goal_silent("cap (the first ten are merged)", proc)
         check("goal order cap: no open PR is found, so no ps start", goal_calls(c, "ps") == 0,
               "ps calls: %d" % goal_calls(c, "ps"))
@@ -4910,78 +4915,46 @@ def case_goal_order_caches_a_cite_no_pr_has():
         c.cleanup()
 
 
-def goal_budget_check(label, c):
-    """No read of the Stop began with more time than the shared budget had left."""
-    spans = goal_spans(c)
-    over = [s for s in spans if s[1] + s[2] > GOAL_BUDGET]
-    check("goal order budget (%s): no read is given more time than the %d s budget has left" % (label, GOAL_BUDGET),
-          not over, "reads that could end past the budget (kind, start, timeout): %r of %r" % (over, spans))
-
-
-def case_goal_order_shares_one_budget():
+def case_goal_order_reads_share_no_total():
     goal_scope()
     cites = list(range(301, 307))
     goal = "Merge " + ", ".join("#%d" % n for n in cites) + ".\n"
     prs = {n: "merged" for n in cites[:-1]}
     prs[cites[-1]] = "open"
-    c = goal_case("goal_budget_fast")
+    c = goal_case("goal_no_total")
     try:
-        proc = goal_stop(c, prs, handoff=goal_handoff(goal))
-        check("goal order budget (control): five merged cites and #306 open, each read instant: the line names #306 "
-              "after six reads", goal_named(proc) == [306] and len(goal_timeouts(c)) == 6,
-              "named: %r, gh timeouts: %r" % (goal_named(proc), goal_timeouts(c)))
-    finally:
-        c.cleanup()
-    c = goal_case("goal_budget_spent")
-    try:
-        proc = goal_stop(c, prs, handoff=goal_handoff(goal), read_costs=[2.5])  # four reads use the 10 s
-        goal_budget_check("six cites at 2.5 s a read", c)
-        goal_silent("budget (the four reads that fit spend all 10 s, and #306 is open behind them)", proc)
-    finally:
-        c.cleanup()
-    full = list(range(321, 331))  # ten cites: the cap
-    c = goal_case("goal_budget_full")
-    try:
-        proc = goal_stop(c, {n: "merged" for n in full}, read_costs=[1.0],
-                         handoff=goal_handoff("Merge " + ", ".join("#%d" % n for n in full) + ".\n"))
-        goal_budget_check("ten cites at 1 s a read", c)
-        check("goal order budget (ten cites at 1 s a read): the budget just fits them, so all ten are read",
-              len(goal_timeouts(c)) == 10, "gh timeouts: %r" % goal_timeouts(c))
-        goal_silent("budget (every one of ten cites is merged)", proc)
+        proc = goal_stop(c, prs, handoff=goal_handoff(goal), read_costs=[2.5])  # six reads, 15 s in all
+        check("goal order total: five merged cites at 2.5 s a read and #306 open behind them: the line names #306 "
+              "after six reads", goal_named(proc) == [306] and len(goal_bounds(c)) == 6,
+              "named: %r, gh reads: %r" % (goal_named(proc), goal_bounds(c)))
     finally:
         c.cleanup()
 
 
-def case_goal_order_budget_covers_the_ps():
+def case_goal_order_ps_keeps_its_own_bound():
     goal_scope()
     handoff = goal_handoff("Merge #311, then #312.\n")
-    prs = {311: "merged", 312: "open"}
-    for label, costs, want, ps_starts in (
-            ("instant reads (control)", [0], [312], 1),
-            ("two 4 s reads leave the ps 2 s", [4, 4], [312], 1),
-            ("two 5 s reads leave the ps nothing", [5, 5], None, 0)):
-        c = goal_case("goal_budget_ps")
-        try:
-            proc = goal_stop(c, prs, handoff=handoff, read_costs=costs)
-            goal_budget_check(label, c)
-            check("goal order budget (%s): the line names %r" % (label, want), goal_named(proc) == want,
-                  "named: %r, stdout: %r" % (goal_named(proc), proc.stdout[:200]))
-            check("goal order budget (%s): the ps starts %d time(s)" % (label, ps_starts),
-                  goal_calls(c, "ps") == ps_starts, "ps calls: %d" % goal_calls(c, "ps"))
-        finally:
-            c.cleanup()
+    c = goal_case("goal_ps")
+    try:
+        proc = goal_stop(c, {311: "merged", 312: "open"}, handoff=handoff, read_costs=[5.0, 5.0])
+        check("goal order ps: after two 5 s gh reads the ps still starts, with its own 5 s",
+              goal_bounds(c, "ps") == [(GOAL_PS_BOUND, None)], "ps (timeout, hang): %r" % (goal_bounds(c, "ps"),))
+        check("goal order ps: the line names #312", goal_named(proc) == [312],
+              "named: %r, stdout: %r" % (goal_named(proc), proc.stdout[:200]))
+    finally:
+        c.cleanup()
 
 
 def case_goal_order_slow_reads_never_cost_a_block():
     goal_scope()
     hook = nudge_hook_timeout()
-    cost = 4.0  # each read; the twelve outlast the budget, which stops the walk after three
-    ok = isinstance(hook, (int, float)) and hook > GOAL_BUDGET and 12 * cost > GOAL_BUDGET
-    check("goal order blocks (scope): the nudge Stop hook gets more time than the 10 s budget, which twelve 4 s reads "
-          "outlast", ok, "timeout: %r" % (hook,))
+    cost = 4.0  # each read
+    ok = isinstance(hook, (int, float)) and hook > 10 * cost
+    check("goal order blocks (scope): the nudge Stop hook gets more time than ten 4 s reads", ok,
+          "timeout: %r" % (hook,))
     if not ok:
         return
-    cites = list(range(401, 413))  # twelve cites, all merged: the walk reads on until something stops it
+    cites = list(range(401, 413))  # twelve cites, all merged: the walk reads on to its cap of ten
     handoff = goal_handoff("Merge " + ", ".join("#%d" % n for n in cites) + ".\n")
     prs = {n: "merged" for n in cites}
     rows = (
@@ -5000,11 +4973,11 @@ def case_goal_order_slow_reads_never_cost_a_block():
         try:
             proc = goal_stop(c, prs, handoff=handoff, read_costs=[cost], **kw(c))
             reason = stop_reason(proc)
-            check("goal order blocks (%s): with 4 s reads the reminder's budget runs out, and the Stop still "
-                  "blocks and names it" % label, reason is not None and text in reason and proc.returncode == 0,
+            check("goal order blocks (%s): with 4 s reads the Stop still blocks and names it" % label,
+                  reason is not None and text in reason and proc.returncode == 0,
                   "rc=%r, reason: %r, stderr: %r" % (proc.returncode, reason, proc.stderr[-200:]))
-            check("goal order blocks (%s): the spent budget leaves the reminder line out" % label,
-                  goal_message(proc) is None, "message: %r" % (goal_message(proc),))
+            check("goal order blocks (%s): no total cuts the walk: all ten reads are made" % label,
+                  len(goal_bounds(c)) == 10, "gh reads: %r" % (goal_bounds(c),))
             if label == "the checkpoint block":
                 check("goal order blocks (%s): the checkpoint is recorded, so the next Stop does not repeat it" % label,
                       stored_bucket(c) == 0, "stored bucket: %r" % (stored_bucket(c),))
@@ -5042,8 +5015,8 @@ def run_goal_order_cases():
     case_goal_order_reads_at_most_ten_prs()
     case_goal_order_rides_a_block_and_never_blocks_alone()
     case_goal_order_caches_a_cite_no_pr_has()
-    case_goal_order_shares_one_budget()
-    case_goal_order_budget_covers_the_ps()
+    case_goal_order_reads_share_no_total()
+    case_goal_order_ps_keeps_its_own_bound()
     case_goal_order_slow_reads_never_cost_a_block()
     case_goal_order_writes_state_before_its_reads()
 
@@ -5316,6 +5289,61 @@ def case_cut_file_keeps_every_row_past_the_size_limit():
                   "wrote %d, stored %d" % (wrote, len(rows)))
             check("cut cap: no count of rows left out is written", not any(isinstance(v, dict) for v in values),
                   "the file ends %r" % values[-1:])
+    finally:
+        c.cleanup()
+
+
+def case_find_transcript_takes_the_latest_record():
+    """A session that moved into a worktree has a copy of its transcript in two project folders. find_transcript takes the
+    copy whose records are latest, not the file written last: Claude Code appends title and cost records, which carry no
+    `timestamp`, to an old copy too. Read through --audit-brief with no transcript_path."""
+    def rec(hhmm):
+        return {"type": "user", "timestamp": "2026-12-01T%s:00.000Z" % hhmm, "message": {"content": "go"}}
+    title = {"type": "custom-title", "customTitle": "t"}
+    c = Case("copies")
+
+    def put_copy(sid, folder, records, mtime):
+        path = os.path.join(c.cfg, "projects", folder, sid + ".jsonl")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write_transcript(path, [r if isinstance(r, str) else json.dumps(r) for r in records])
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def takes(name, sid, want):
+        p = c.run(["--audit-brief"], {"session_id": sid, "cwd": c.repo})
+        got = [x[len("Transcript: "):] for x in p.stdout.splitlines() if x.startswith("Transcript: ")]
+        check(name, p.returncode == 0 and got == [want],
+              "rc=%r want=%r got=%r err=%r" % (p.returncode, want, got, p.stderr[-300:]))
+
+    old, new = 1000000000, 1000003600
+    try:
+        folders = ("repo", "repo--claude-worktrees-lane")
+        for n, (a, b) in enumerate((folders, folders[::-1])):
+            sid = "stale-%d" % n
+            want = put_copy(sid, a, [rec("16:00"), rec("18:00")], old)
+            put_copy(sid, b, [rec("16:00"), rec("17:00"), title, title], new)
+            takes("copies %d: the copy with the latest record wins over a stale copy written later" % n, sid, want)
+
+            sid = "bare-%d" % n
+            want = put_copy(sid, a, [rec("16:00")], old)
+            put_copy(sid, b, ["not json", title], new)
+            takes("copies %d: a copy with no readable timestamp loses to one that has one" % n, sid, want)
+
+            sid = "tie-%d" % n
+            put_copy(sid, a, [rec("16:00")], old)
+            want = put_copy(sid, b, [rec("16:00")], new)
+            takes("copies %d: equal timestamps fall back to the file time" % n, sid, want)
+
+        takes("copies: one copy alone is taken, with no timestamp in it", "alone",
+              put_copy("alone", folders[0], [title], old))
+
+        want = put_copy("locked", folders[0], [rec("16:00")], new)
+        locked = put_copy("locked", folders[1], [title], old)
+        os.chmod(locked, 0)  # Windows and root still read it: the pick is the same there
+        try:
+            takes("copies: a copy that cannot be opened does not raise", "locked", want)
+        finally:
+            os.chmod(locked, 0o600)
     finally:
         c.cleanup()
 
@@ -5899,6 +5927,7 @@ def main() -> int:
     case_restamped_premise_is_not_dropped()
     case_unreadable_handoff_carries_dropped_forward()
     case_cut_file_keeps_every_row_past_the_size_limit()
+    case_find_transcript_takes_the_latest_record()
     case_audit_brief_names_extract_and_the_rules()
     case_extract_keeps_an_ask_typed_before_an_earlier_boundary()
     case_extract_keeps_long_and_mid_turn_messages_whole()

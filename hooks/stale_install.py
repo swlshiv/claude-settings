@@ -76,12 +76,10 @@ RECORD_NAME = ".claude-settings-install.json"
 SEEN_NAME = ".claude-settings-refresh-seen"
 SEEN_KEEP = 20
 SHORT = 7
-# Seconds for one local git read.
-GIT_TIMEOUT = 10
 # The bound of one installer run is the limits row INSTALL_ROW, read in install_timeout; CLAUDE_SETTINGS_REINSTALL_TIMEOUT
-# replaces it. Budget: that bound, plus up to 9 local git reads of GIT_TIMEOUT each (a read takes milliseconds unless git
-# hangs), plus TERM_GRACE, must stay under the hook's own timeout in settings.json, the command-hook-timeout row. The harness
-# ends the advisory hook past it.
+# replaces it. Each local git read stops on silence, not on a total time (git_reads.silence_window), and the first hung one
+# ends the reads. That bound, plus one silence window, plus TERM_GRACE, must stay under the hook's own timeout in
+# settings.json, the command-hook-timeout row. The harness ends the advisory hook past it.
 INSTALL_ROW = "stale-install-run-seconds"
 # The cause in a failure line: the last line a known script prefix starts, within the last CAUSE_WINDOW bytes of the output,
 # cut to CAUSE_MAX characters. The window is 256 KiB: far more than any install's few lines of ERROR/WARN, so the cause is
@@ -160,12 +158,25 @@ def install_timeout():
     return value if value > 0 else default
 
 
+_read_hung = False  # set by the first git read the hang stop ends; no later read starts
+
+
 def git_run(source, *args):
     """The finished git command in the clone, or None when it did not run. git -C follows a linked worktree to its
     common dir, so a pin's refs read like a clone's."""
+    global _read_hung
+    if _read_hung:
+        return None
     try:
-        return _nowindow.run(["git", "-C", source, *args], capture_output=True, text=True, timeout=GIT_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired):
+        stop = {}
+        if _nowindow is not subprocess:  # the stand-in module has no hang stop
+            import git_reads  # the one home of a hook read's silence window
+            stop["hang"] = git_reads.silence_window()
+        return _nowindow.run(["git", "-C", source, *args], capture_output=True, text=True, **stop)
+    except subprocess.TimeoutExpired:  # _nowindow.ChildHung
+        _read_hung = True
+        return None
+    except OSError:
         return None
 
 
@@ -289,7 +300,7 @@ def stop_tree(proc):
     a leader that will not end is left, and the hook still prints its timeout line."""
     taskkill_tree = getattr(_nowindow, "taskkill_tree", None)  # the stand-in module has none
     if taskkill_tree is not None:
-        taskkill_tree(proc.pid, GIT_TIMEOUT)
+        taskkill_tree(proc.pid)
     for stop in (proc.terminate, proc.kill):
         if proc.poll() is not None:
             return
@@ -525,11 +536,14 @@ def shared_lines(record, seen):
 
 @functools.lru_cache(maxsize=None)
 def is_pin(source):
-    """True when the source is a detached checkout that holds the pin's refresh script."""
+    """True when the source is a detached checkout that holds the pin's refresh script. When git gives no answer (a hung
+    read, or an earlier one that ended the reads), HEAD is read from its file: "not read" is never "not the pin"."""
     if not os.path.isfile(os.path.join(source, PIN_SCRIPT)):
         return False
     done = git_run(source, "symbolic-ref", "-q", "HEAD")
-    return done is not None and done.returncode == 1
+    if done is None:
+        return head_sha_by_file(source) is not None
+    return done.returncode == 1
 
 
 def pin_record():
