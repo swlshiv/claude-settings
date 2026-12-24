@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 54a1afbdff322fa5187d73c96949b36ce610de8a
+Built from commit 24f0412e367e58fc72aea8550df21c0380ece279
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -553,6 +553,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ci-wake-dies-on-restart` | An app restart ends the CI watch, and the Stop hook sees no reliable restart marker in the transcript, so no check-in is asked for. | [`docs/debts/ci-wake-dies-on-restart.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-dies-on-restart.md) |
 | `ci-wake-gh-host-bare-repo` | For a github.com PR, ci_wake passes a bare -R owner/repo. | [`docs/debts/ci-wake-gh-host-bare-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-gh-host-bare-repo.md) |
 | `ci-wake-lists-runs-once` | `ci_wake.wait_for` lists the head's CI runs once more, at once, after the first settled run, and judges any run that shows there. | [`docs/debts/ci-wake-lists-runs-once.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-lists-runs-once.md) |
+| `ci-wake-merge-ignores-folder` | `ci_wake.merge_calls` keeps only the number of a `merge <N> --confirm` call and drops its `-C <folder>`. | [`docs/debts/ci-wake-merge-ignores-folder.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-merge-ignores-folder.md) |
 | `ci-wake-misses-background-push` | `hooks/ci_wake.py` watches a `git push` with `run_in_background` to an open draft PR, but the Stop hook does not see it, since its result holds no pushed head. | [`docs/debts/ci-wake-misses-background-push.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-wake-misses-background-push.md) |
 | `cite-name-before-path-unread` | A cite that puts the name before the path, `read NAME in PATH` or `read NAME and NAME in PATH`, gives the prose judge the top of the file, not the named definition. | [`docs/debts/cite-name-before-path-unread.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cite-name-before-path-unread.md) |
 | `classic-readers-miss-rulesets` | Three prose and audit readers look only at classic branch protection. | [`docs/debts/classic-readers-miss-rulesets.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/classic-readers-miss-rulesets.md) |
@@ -864,6 +865,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `silent-undo-history-no-finish` | The compliance `Git` probe runs `check_silent_undo.py --history`. | [`docs/debts/silent-undo-history-no-finish.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/silent-undo-history-no-finish.md) |
 | `silent-undo-rebase-no-merge` | `revived_notes` replays the branch's own commits and flags a note that a merge put back. | [`docs/debts/silent-undo-rebase-no-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/silent-undo-rebase-no-merge.md) |
 | `silent-write-gh-repo-flag-first` | `silent_write_hit` reads the raw first two words after `gh` (`rest[:2] == ["pr", "merge"]`), not `gh_call_of`. | [`docs/debts/silent-write-gh-repo-flag-first.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/silent-write-gh-repo-flag-first.md) |
+| `sim-hold-case-red-in-queue` | On 2026-12-24 the merge queue dropped pull request 5624. | [`docs/debts/sim-hold-case-red-in-queue.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sim-hold-case-red-in-queue.md) |
 | `sim-reuse-takes-no-lease` | The sim-test reuse path takes no lease for a phone that is already booted. | [`docs/debts/sim-reuse-takes-no-lease.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sim-reuse-takes-no-lease.md) |
 | `skill-copy-no-typescript` | A copy of the skill folder outside the clone finds no `node_modules`, so `map-check.mjs` and `map-picture.mjs` cannot load `typescript` there. | [`docs/debts/skill-copy-no-typescript.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/skill-copy-no-typescript.md) |
 | `spawn-judge-carries-reason` | A refusal of a spawn by the judge (rule `spawn-judge`, an `Agent` call) carries the judge's reason as written, then `SPAWN_CITE`. | [`docs/debts/spawn-judge-carries-reason.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/spawn-judge-carries-reason.md) |
