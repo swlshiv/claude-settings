@@ -2035,13 +2035,13 @@ class ChildCi(unittest.TestCase):
 
     def test_a_step_the_queue_skips_that_may_hold_the_tests_is_unknown(self):
         pr_only = "      - if: github.event_name == 'pull_request'\n        %s\n"
-        gate = "      - id: gate\n        run: bash .github/scripts/gate.sh\n"
+        own_step = "      - id: gate\n        run: bash .github/scripts/gate.sh\n"
         for case, step in (
                 ("a script not shown to be light", pr_only % "run: ./run-suite"),
                 ("a test command", pr_only % "run: npm test"),
                 ("an action of unknown weight", pr_only % "uses: example/check@v1"),
                 ("an `if:` on the output of the child's own script",
-                 gate + "      - if: steps.gate.outputs.run == 'true'\n        run: npm test\n")):
+                 own_step + "      - if: steps.gate.outputs.run == 'true'\n        run: npm test\n")):
             with self.subTest(case=case):
                 self.judge(self.repo(self.step(self.green(), step)), 2, "unknown", queue_ready="unknown")
         for case, step in (
