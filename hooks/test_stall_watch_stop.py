@@ -6869,7 +6869,9 @@ def CI260_redirected_numbered_wait_still_names_the_number():
     """CI260. Guard for CI258: a redirect after `gh pr ready <number>` leaves the ask naming that number. A redirect
     glued to a word leaves that word, as bash reads `5&>log` as `5` and then the redirect: the ready call names PR 5, a
     merge of PR 5 is no bare merge (it leaves a wait on PR 6 open, and closes one on PR 5), and a draft create with
-    `--draft&>log` opens a draft's wait, as the plain draft create does"""
+    `--draft&>log` or `--draft>log` opens a draft's wait, as the plain draft create does. A `>` glued to a word that is
+    not all digits also ends the word: a failed `merge --ready>&2` that marked the PR leaves its wait open. `5>log` alone
+    names no PR, since bash reads that 5 as the file descriptor, and a quoted or escaped `>` stays in its word"""
     command = "gh pr ready %s 2>&1" % CI_PR
     records, _ = unnumbered_wait("open", "bare", command=command)
     out, log = stop_reading(records, "open")
@@ -6880,8 +6882,16 @@ def CI260_redirected_numbered_wait_still_names_the_number():
     problems += ["`%s`, PR 6 waits: " % merge + p
                  for p in expect_block([ready("6"), shell(merge)], pr="6", not_named=["5"])]
     problems += ["`%s`, PR 5 waits: " % merge + p for p in expect_silent([ready("5"), shell(merge)])]
-    for create in ("gh pr create --draft", "gh pr create --draft&>log"):
+    for create in ("gh pr create --draft", "gh pr create --draft&>log", "gh pr create --draft>log"):
         problems += ["`%s`: " % create + p for p in expect_block(opened("gh", command=create, check_in=False))]
+    marked = "merge %s --ready>&2 && false" % CI_PR
+    problems += ["`%s`: " % marked + p for p in expect_block(failed_ready(marked, READY_NOW + "Exit code 1"))]
+    for word in ('"--ready>&2"', "--ready\\>log"):   # one word to bash, and it is not --ready
+        other = "merge %s %s && false" % (CI_PR, word)
+        problems += ["`%s`: " % other + p for p in expect_silent(failed_ready(other, "Exit code 1"))]
+    descriptor = "gh pr ready 5>log"
+    problems += ["`%s`: " % descriptor + p
+                 for p in expect_block([ready(command=descriptor)], pr=None, not_named=["5"])]
     return problems
 
 

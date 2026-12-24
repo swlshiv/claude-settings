@@ -1475,6 +1475,7 @@ REDIRECTED_READY = [
     ("gh pr ready --undo 2>&1", "gh pr ready --undo"),
     ("gh pr ready 2>&1 --undo", "gh pr ready --undo"),
     ("gh pr ready 5>log", "gh pr ready"),   # here bash reads 5 as the file descriptor
+    ("gh pr ready 5 2>log", "gh pr ready 5"),
 ]
 # A real separator beside a redirect, or `|&`, still ends a command: the ready call after it is read.
 SEPARATED_BESIDE_REDIRECT = [
@@ -1491,11 +1492,15 @@ REDIRECTED_MERGE_READY = [
     ("merge 2>&1 5 --ready", "merge 5 --ready"),
     ("merge 5 --ready&>log", "merge 5 --ready"),
     ("merge --ready 5&>log", "merge --ready 5"),
+    ("merge 5 --ready>log", "merge 5 --ready"),   # a word that is not all digits ends before the redirect
+    ("merge 5 --ready>>log", "merge 5 --ready"),
+    ("merge 5 --ready>&2", "merge 5 --ready"),
 ]
 REDIRECTED_DRAFT_CREATE = [
     ("gh pr create --draft 2>&1", "gh pr create --draft"),
     ("gh pr create 2>&1 --draft", "gh pr create --draft"),
     ("gh pr create --draft&>log", "gh pr create --draft"),
+    ("gh pr create --draft>log", "gh pr create --draft"),
 ]
 # Read at launch from the command and a local repo, so these run against a tip_checkout with a github.com origin.
 REDIRECTED_BACKGROUND_PUSH = [
@@ -1533,6 +1538,9 @@ def case_background_separator_starts_each_watch():
     same_as_plain(REDIRECTED_READY[:1], lambda c: mod.triggers(c, True))   # the PowerShell tool
     check("a quoted > is part of the branch name, no redirect", mod.triggers("gh pr ready 'a>b'", False) == [("a>b", "")],
           "got=%r" % (mod.triggers("gh pr ready 'a>b'", False),))
+    for command in ('gh pr ready "a>b"', "gh pr ready a\\>b"):
+        got = mod.triggers(command, False)
+        check("%s: a quoted or escaped > stays in the branch name" % command, got == [("a>b", "")], "got=%r" % (got,))
     for command in SEPARATED_BESIDE_REDIRECT:
         got = mod.triggers(command, False)
         check("%s: the ready call after the separator is read" % command, got == [("5", "")], "got=%r" % (got,))
@@ -1542,6 +1550,9 @@ def case_background_separator_starts_each_watch():
     same_as_plain(REDIRECTED_MERGE_READY, lambda c: mod.merge_ready_calls(c, folder))
     same_as_plain(REDIRECTED_DRAFT_CREATE, lambda c: mod.draft_calls(c, False, {"stdout": url}, folder))
     same_as_plain(REDIRECTED_BACKGROUND_PUSH, lambda c: mod.background_pushes(c, False, folder))
+    for command in ('merge 5 "--ready>log"', "merge 5 --ready\\>log"):   # one word to bash, and it is not --ready
+        got = mod.merge_ready_calls(command, folder)
+        check("%s: a quoted or escaped > starts no watch" % command, got == [], "got=%r" % (got,))
     # A plain call that reads as nothing would make its row's equality empty.
     for rows, read in ((REDIRECTED_MERGE_READY, lambda c: mod.merge_ready_calls(c, folder)),
                        (REDIRECTED_DRAFT_CREATE, lambda c: mod.draft_calls(c, False, {"stdout": url}, folder)),
