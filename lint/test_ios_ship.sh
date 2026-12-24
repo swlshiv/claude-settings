@@ -1128,6 +1128,52 @@ for job in testflight install; do
   end_case "$job: no CONFIG outside a git repo: the notice names no git toplevel and no /tools/ios-ship.json"
 done
 
+# ===================== the tool's own process cleans up (lint/_test_forked.sh) =====================
+# A child the tool has forked holds testflight's traps until it resets them, and a TERM in that gap runs tf_cleanup in the
+# child. The gap cannot be timed from outside, so the harness takes the tool's own functions and trap line and sets up what
+# a run holds: a copy_in file, a copy_in app's .ipa and the scratch dir.
+. "$root/lint/_test_forked.sh"
+forked=$work/forked
+forked_world() {
+  rm -rf "$forked"; mkdir -p "$forked/scratch" "$forked/export"
+  : > "$forked/copy"; : > "$forked/export/App.ipa"
+  forked_read "$tool" "$forked" 'trap tf_cleanup EXIT'
+  cat > "$forked/harness" <<'SH'
+. "$H"
+. "$F/functions"
+COPIED=("$F/copy") SCRUB=("$F/export") SCRATCH=$F/scratch STEP_PID=
+if [[ -n $CHILD ]]; then
+  forked_child "$F"
+  [[ ! -e $F/copy ]] || : > "$F/copy_after_child"
+  [[ ! -e $F/export/App.ipa ]] || : > "$F/ipa_after_child"
+  [[ ! -d $F/scratch ]] || : > "$F/scratch_after_child"
+fi
+eval "$(cat "$F/traps")"
+exit 0
+SH
+}
+# forked_tool CHILD: run the tool's own process. With CHILD not empty, a forked child ends by TERM first.
+forked_tool() { F=$forked H=$root/lint/_test_forked.sh CHILD=$1 /bin/bash "$forked/harness" > "$forked/out" 2>&1; }
+
+forked_world; forked_tool child
+need "scope: the tool's tf_cleanup function was read" grep -q '^tf_cleanup() {' "$forked/functions"
+need "scope: testflight's trap line was read" grep -q 'trap tf_cleanup EXIT' "$forked/traps"
+need "scope: TERM ran the inherited trap in the child, which exited 143: $(cat "$forked/out")" grep -Fxq 143 "$forked/child_rc"
+need "the forked child left the copy_in file" test -e "$forked/copy_after_child"
+need "the forked child left the .ipa" test -e "$forked/ipa_after_child"
+need "the forked child left the scratch dir" test -e "$forked/scratch_after_child"
+need "control: the tool's own exit removes the copy_in file" test ! -e "$forked/copy"
+need "control: the tool's own exit removes the .ipa" test ! -e "$forked/export/App.ipa"
+need "control: the tool's own exit removes the scratch dir" test ! -e "$forked/scratch"
+end_case "tf: a forked child that ends by TERM with the tool's traps removes no copied file, no .ipa and no scratch dir"
+
+forked_world; forked_no_pid_read "$forked"; forked_tool ''
+need "scope: the cleanup's pid read ran and printed nothing" test -e "$forked/no_pid_ran"
+need "with no pid read, the tool's own exit removes the copy_in file" test ! -e "$forked/copy"
+need "with no pid read, the tool's own exit removes the .ipa" test ! -e "$forked/export/App.ipa"
+need "with no pid read, the tool's own exit removes the scratch dir" test ! -e "$forked/scratch"
+end_case "tf: the pid read gives nothing: the tool's own exit still removes the copied file, the .ipa and the scratch dir"
+
 # ===================== run folder: sweep and teardown (decisions/test-temp-standard.md) =====================
 # The probe child sweeps the same temp root on its first request, prints its folder, and exits.
 old=$tmp_root/999991-$(uuidgen | tr 'A-Z' 'a-z'); new=$tmp_root/999992-$(uuidgen | tr 'A-Z' 'a-z'); keep=$tmp_root/keep-me

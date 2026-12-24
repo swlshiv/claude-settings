@@ -66,7 +66,8 @@ text's first line, so it adds no line. A read with `out_dir` returns file paths 
 `<url>|<doc_id>|<at>` in `<session_id>.inbox.pagenotes`, and a key already there saves nothing. A failed
 save prints a PostToolUse `additionalContext` saying the note was not saved. Cost: one process start
 per ArtifactData call. Files are written only when a read of `answers` returns a new note: the inbox
-and the pagenotes file.
+and the pagenotes file. `bin/mail take` saves a captured answer's note through the same function (save_page_notes),
+with the mail's address in the key.
 
 Each UserPromptSubmit in a repo with a waiting page also prints the page-behind or freshness-unknown line, once per session
 per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). A checkout with no extras file reads the
@@ -545,17 +546,30 @@ def page_note(raw):
     if (hook.get("tool_name") != "ArtifactData" or not isinstance(inp, dict)
             or inp.get("action") != "get" or inp.get("collection") != "answers"):
         return
-    paths = inbox_paths(hook.get("session_id"))
+    failures = save_page_notes(hook.get("session_id"), inp.get("url"), _documents(hook.get("tool_response")))
+    if failures:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PostToolUse",
+            "additionalContext": page_note_failure_text(failures)}}))
+
+
+def save_page_notes(session_id, source, documents):
+    """Saves each new owner message of each (doc_id, answer data) in `documents` to the session's inbox, once per
+    `source|doc_id|at` key: `--page-note` and `bin/mail take` call it. `source` is the page's url or the mail's address.
+    Returns the error text of each note that was not saved, or None when there are notes and no inbox for `session_id`."""
+    paths = inbox_paths(session_id)
     notes = []
-    for doc_id, data in _documents(hook.get("tool_response")):
+    for doc_id, data in documents:
         if data.get("parked") is True:
             continue  # a parked act's note is the entry's own text, not the owner's words
         for note, at in _owner_messages(data):
             if isinstance(note, str) and note.strip() and note.strip() != "accepted pick":
                 notes.append((doc_id, dict(data, note=note, at=at)))
-    if paths is None or not notes:
-        return
-    keys_path = page_notes_path(hook.get("session_id"))
+    if not notes:
+        return []
+    if paths is None:
+        return None
+    keys_path = page_notes_path(session_id)
     try:
         with open(keys_path, "rb") as f:  # bytes, split on "\n" only: a key may hold U+2028 or "\r"
             seen = set(f.read().decode("utf-8", "replace").split("\n"))
@@ -564,7 +578,7 @@ def page_note(raw):
     failures = []
     for doc_id, data in notes:
         at = data.get("at")
-        key = "%s|%s|%s" % (inp.get("url"), doc_id, at)
+        key = "%s|%s|%s" % (source, doc_id, at)
         if "\n" in key or key in seen:
             continue
         stamp = line(lambda: _at_clock(at))[len("Local time: "):]
@@ -578,10 +592,7 @@ def page_note(raw):
                 f.write((key + "\n").encode("utf-8", "replace"))
         except OSError as e:
             print("local_time: page note key: %s" % e, file=sys.stderr)
-    if failures:
-        print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PostToolUse",
-            "additionalContext": page_note_failure_text(failures)}}))
+    return failures
 
 
 def grant_override(raw, at):

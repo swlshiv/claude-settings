@@ -56,7 +56,7 @@ Contract the page cases assume (the builder builds to it):
     collection (or a --collections name), a live page with no designData block (when the copy has designs), or nothing
     left to write. The COPY needs no marker. --collections works as with --rebuild. A usage error, exit 2: --merge without
     --live or --batches.
-  --from-session --out WAITING_DIR [--page FILE] [--account LABEL] [--allow-empty C] [--no-commit], the waiting page. It
+  --from-session --out WAITING_DIR --page FILE [--account LABEL] [--allow-empty C] [--no-commit], the waiting page. It
     reads <CLAUDE_CONFIG_DIR>/projects/*/<CLAUDE_CODE_SESSION_ID>.jsonl (the copy with the latest record) and takes, for each
     of the six collections, the newest chain of `mcp__claude-artifacts__db_list` results: a call with no `cursor`, then each
     call that passes the last nextCursor, to an empty nextCursor. A result is a JSON summary (count, nextCursor) followed by
@@ -71,7 +71,8 @@ Contract the page cases assume (the builder builds to it):
     key names has no label, so it takes the --account label as given.
     It also refuses, with a `refused - ` line: `older`, a set whose first list is older than this session's newest write
     (db_write, db_write_files, db_str_replace, db_delete), its own or a readable agent's, to an exported collection of
-    that page, a failed write aside; and `agent`, a set that an agent listed after the session's own set.
+    that page, a failed write aside; `agent`, a set that an agent listed after the session's own set; and `--page`, a run
+    with no page file.
   --fetched with --out, one export of the waiting page: refused (the line names --from-session) when this session's transcript
     can be read; with no transcript it runs and prints a line holding `unproven` ahead of a `changed` or `same` verdict, and
     on no other run. --all, --check and --merge keep the folder form.
@@ -4938,8 +4939,13 @@ class FromSession(RecordBranch):
             env["CLAUDE_CODE_SESSION_ID"] = sid
         return env
 
+    def page_file(self):
+        return write_bytes(os.path.join(self.tmp.name, "page.html"), PAGE_BYTES)
+
     def from_session(self, clone, session, *extra):
-        return self.run_cmd("--from-session", "--out", os.path.join(clone, COPY_FOLDER), *extra, env=self.env_of(session))
+        """One run with the page file it needs. A `--page` in `extra` comes last, so it wins."""
+        return self.run_cmd("--from-session", "--out", os.path.join(clone, COPY_FOLDER), "--page", self.page_file(),
+                            *extra, env=self.env_of(session))
 
     def copy_of(self, clone):
         """{<collection>/<doc id>.json: text} of the copy's collection folders."""
@@ -4998,6 +5004,18 @@ class FromSession(RecordBranch):
         self.assertCopyIs(r, clone, page_docs())
         self.assertEqual(read_bytes(os.path.join(clone, COPY_FOLDER, "page", "page.html")), PAGE_BYTES, shown(r))
         self.assertEqual(len(self.new_commits(clone, before)), 1, "the export made no one commit. Output:\n" + shown(r))
+
+    def test_a_run_with_no_page_file_is_refused(self):
+        """A run without --page copies the docs and leaves the page's own code in git as it was, so git lags the page."""
+        clone, session = self.clone(), self.session()
+        session.whole(page_docs())
+        before = self.state(clone)
+        for label, extra in (("a commit", ()), ("no commit", ("--no-commit",)), ("an empty path", ("--page", ""))):
+            with self.subTest(label):
+                r = self.run_cmd("--from-session", "--out", os.path.join(clone, COPY_FOLDER), *extra,
+                                 env=self.env_of(session))
+                self.assertRefusal(r, clone, before, "refused - ", "--page")
+        self.assertCopyIs(self.from_session(clone, session), clone, page_docs())
 
     def test_the_newest_of_two_sets_wins(self):
         for label, agent in (("both listed by the session", None), ("the older one listed by an agent", "a1")):
@@ -5159,7 +5177,7 @@ class FromSession(RecordBranch):
             before = self.state(clone)
             env = dict(self.env_of(session), EXPORT_PAGE_FAILS_GIT="--format=%ct%n%B")
             r = subprocess.run([sys.executable, RUNNER, CMD, "--from-session", "--out",
-                                os.path.join(clone, COPY_FOLDER)], capture_output=True, text=True, timeout=60, env=env)
+                                os.path.join(clone, COPY_FOLDER), "--page", self.page_file()], capture_output=True, text=True, timeout=60, env=env)
             self.assertRefusal(r, clone, before, "unknown - ", "last commit on the copy folder")
 
     def test_a_set_whose_first_list_alone_is_older_than_the_last_copy_commit_refuses(self):
