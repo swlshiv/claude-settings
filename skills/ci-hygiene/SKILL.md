@@ -199,7 +199,7 @@ any, bumps them is set per repo.
    computer, `gh pr ready`). A cloud lane never marks by MCP: the guard refuses it (`lane_mcp_ready_hit` in `hooks/guard_merge.py`, reason `LANE_READY_REASON`; rule `merge-role-proof`). Never mark
    before `--ready` has run. Then run `merge <pr> --confirm`. The tool's
    printed hint gives those last steps (decision `records-index-at-merge`). The same CI-wake notice is meant to follow (decision
-   `ci-wait-reads-run-status`; in cloud seen for ready runs, one sample per PR listed in debt `ci-wake-cloud-unproven`, unproven for a draft run), so
+   `ci-wait-reads-run-status`; seen in cloud for draft and ready runs, but a machine restart ends the watch), so
    also wait on the PR subscription and a check-in. Never run `gh run watch`. One watch made 131 API calls in one minute (decision
    `ci-wait-reads-run-status`, CI waits read the run status). Never poll with a sleep loop. Repeated
    `gh run view` or `gh pr checks` calls are a poll. To wait for any other condition, use the
