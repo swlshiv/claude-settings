@@ -1,12 +1,12 @@
 {
  "id": "cloud-mods-before-launch",
  "title": "Cloud sessions load the mods before Claude starts",
- "status": "todo",
+ "status": "doing",
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-24T16:08:46-06:00",
+ "updatedAt": "2026-12-24T17:12:03-06:00",
  "why": "The owner asked at 16:06 CST Dec 24 to load the mods into a running cloud session, and it could not be done (relayed by the CI speed lane).",
- "note": "Measured by that lane: Claude started 12:11:48 CST and the five mods were installed at 12:12:11, so nothing loaded. Proposed, not tried: cloud-setup.sh adds the marketplace and installs the mods before Claude starts. Proof: a new cloud session where /board opens or frontend-design is listed. Card 1281 (closed) leaves the same install to do.",
+ "note": "Measured by that lane: Claude started 12:11:48 CST and the five mods were installed at 12:12:11, so nothing loaded. Proposed, not tried: cloud-setup.sh adds the marketplace and installs the mods before Claude starts. Proof: a new cloud session where /board opens or frontend-design is listed. Card 1281 (closed) leaves the same install to do.\nDec 24 17:11: PR 5751 merged (8d768cbbe). The lane still owes a test in a real new cloud session; mods load once an environment rebuilds its snapshot, about two days.",
  "source": "mail cd335685f36a"
 }
