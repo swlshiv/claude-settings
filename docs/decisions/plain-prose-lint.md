@@ -27,7 +27,7 @@ STE018 (a gendered pronoun) is deleted outright. STE006 (a semicolon) is prose-o
 - Config key `max_words` is a removed key. The lint ignores it and says so on stderr. Mode decides only whether STE015 runs.
 - `actions/ste-lint` reports an advisory finding as a `::warning` and never fails the step.
 - Rule `output-write-in-ste` has a `ci` row in `lint/rule_mechanisms.json`, at the `STE lint` CI step of `checks.yml`.
-- No renames yet. Child repos pin `actions/ste-lint` at `@stable` (decision `action-pins-follow-sessions`), so a rename reaches them at once. The pins in q_max and banchi are unmeasured here.
+- No renames yet. Child repos pin `actions/ste-lint` at `@stable` (decision `action-pins-follow-sessions`), so a rename reaches them all at once.
 
 Reason: safer outcome first, smaller diff second. A rewrite that changes meaning costs more than a nudge.
 A guard that goes red on prose the project already lives with finds no defect and is spent (`verification-cry-wolf-guard-is-spent`).
