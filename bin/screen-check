@@ -5,13 +5,13 @@ Usage, from inside a repo, on a Mac:  screen-check [--list] [--screen NAME] [--p
 
 It reads .claude/screens-ios.json at the repo's root:
 
-    {"build": ["xcodebuild", "build", ...],    the build command, run at the root under compile-queue
+    {"build": "xcodebuild build ...",          a shell command, run by /bin/sh at the root under compile-queue
      "app": "build/.../Name.app",              the .app it leaves, from the root
-     "id": "dev.example.name",                 the bundle id
+     "bundle": "dev.example.name",             the bundle id
      "screens": [{"name": "blockers", "args": ["-StartTab", "blockers"]},
-                 {"name": "dns-error", "url": "name://dns", "once": true}]}
+                 {"name": "dns-error", "link": "name://dns", "once": true}]}
 
-A screen has a name, and launch arguments (`args`), a deep link (`url`), or both. A `once` screen gets one picture: the
+A screen has a name, and launch arguments (`args`), a deep link (`link`), or both. A `once` screen gets one picture: the
 first pose and theme the run has, in the order of POSES and THEMES. iOS can answer a deep link with a confirm alert, so
 prefer `args`. The sizes and themes are POSES and THEMES below (skill ios-apps); a repo gives none.
 
@@ -21,7 +21,8 @@ TMPDIR, named on the last line. It fails on a missing picture, on two screens th
 theme, and when the Duo's outer screen does not show the app after its second close. It judges nothing else: the session
 opens the pictures and gives a verdict per screen.
 
-SCREEN_CHECK_WAIT is the seconds between a launch or a fold and its picture (default 6).
+Before it moves the Duo, a run reads its angle with `"$HINGE" -d <udid> get` (HINGE unset: the hinge duo-fold pins),
+so it can put the posture back.
 
 Cost per run: the build, one sim-test hold per device, per fold one duo-fold, per picture a terminate, a launch and a
 screenshot (and one openurl for a deep link). It writes the pictures and one plan file in the new folder, and no log.
@@ -34,7 +35,6 @@ import shutil
 import signal
 import sys
 import tempfile
-import time
 
 SELF = os.path.realpath(__file__)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(SELF)), "hooks"))
@@ -52,6 +52,7 @@ POSES = {
 }
 ANGLES = {"folded": 0, "half": 90, "open": 180}
 HOLD = 900  # sim-test's longest hold
+WAIT = "6"  # seconds between a launch or a fold and its picture: the app finishes drawing
 STATUS_BAR = ("--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3",
               "--cellularBars", "4")  # a fixed clock, so one screen shot twice is one picture
 
@@ -92,9 +93,7 @@ def read_config(root):
 
     if not isinstance(config, dict):
         raise Stop("%s is not an object" % CONFIG)
-    if not (words(config.get("build")) and config["build"]):
-        raise Stop("%s: `build` is a list of words" % CONFIG)
-    for key in ("app", "id"):
+    for key in ("build", "app", "bundle"):
         if not (isinstance(config.get(key), str) and config[key]):
             raise Stop("%s: `%s` is a string" % (CONFIG, key))
     screens = config.get("screens")
@@ -106,8 +105,8 @@ def read_config(root):
         if not (isinstance(name, str) and name) or "/" in name or "\\" in name or name in seen:
             raise Stop("%s: each screen has its own `name`, with no slash" % CONFIG)
         seen.add(name)
-        if not words(screen.get("args", [])) or not isinstance(screen.get("url", ""), str):
-            raise Stop("%s: screen %s: `args` is a list of words and `url` a string" % (CONFIG, name))
+        if not words(screen.get("args", [])) or not isinstance(screen.get("link", ""), str):
+            raise Stop("%s: screen %s: `args` is a list of words and `link` a string" % (CONFIG, name))
     return config
 
 
@@ -140,12 +139,20 @@ def command(args):
     return r.returncode == 0, r.stdout or ""
 
 
+def pinned_hinge():
+    """The hinge duo-fold pins and fetches (bin/duo-fold, the one home of the pin)."""
+    ok, text = command(["/bin/bash", "-c", 'source "$1" && duo_fold_fetch_hinge && printf %s "$HINGE"', "bash",
+                        tool("duo-fold")])
+    if not ok or not text:
+        raise Stop("could not fetch hinge")
+    return text
+
+
 class Device:
     """One held simulator: the app on it, its pictures, and its state before the run."""
 
     def __init__(self, udid, app, bundle, out):
         self.udid, self.app, self.bundle, self.out = udid, app, bundle, out
-        self.wait = float(os.environ.get("SCREEN_CHECK_WAIT") or 6)
         self.failed = []
         self.appearance = None
         self.angle_before = None
@@ -156,15 +163,15 @@ class Device:
 
     def fold(self, posture):
         ok = command([tool("duo-fold"), self.udid, posture])[0]
-        time.sleep(self.wait)
+        command(["sleep", WAIT])
         return ok
 
     def launch(self, screen):
         self.simctl("terminate", self.bundle)  # fails when the app is not running
         ok = self.simctl("launch", self.bundle, *screen.get("args", []))[0]
-        if ok and screen.get("url"):
-            ok = self.simctl("openurl", screen["url"])[0]
-        time.sleep(self.wait)
+        if ok and screen.get("link"):
+            ok = self.simctl("openurl", screen["link"])[0]
+        command(["sleep", WAIT])
         return ok
 
     def capture(self, path, display):
@@ -190,7 +197,8 @@ class Device:
         ok, text = self.simctl("ui", "appearance")
         self.appearance = text.strip() if ok and text.strip() in THEMES else THEMES[0]
         if duo:
-            ok, text = command([tool("duo-fold"), self.udid, "get"])
+            hinge = os.environ.get("HINGE") or pinned_hinge()
+            ok, text = command([hinge, "-d", self.udid, "get"])
             try:
                 angle = float(text.strip()) if ok else None
             except ValueError:
@@ -253,7 +261,7 @@ def worker(plan_path, role):
         raise Stop("SIM_TEST_UDID is not set: the worker runs under `sim-test --hold`")
     with open(plan_path, encoding="utf-8") as f:
         job = json.load(f)
-    device = Device(udid, job["app"], job["id"], os.path.dirname(plan_path))
+    device = Device(udid, job["app"], job["bundle"], os.path.dirname(plan_path))
     for name in ("SIGTERM", "SIGINT", "SIGHUP"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), on_signal)
@@ -285,7 +293,7 @@ def judge(out, shots):
 
 
 def run(root, config, shots):
-    if _nowindow.run([tool("compile-queue"), "run", "--"] + config["build"], cwd=root).returncode != 0:
+    if _nowindow.run([tool("compile-queue"), "run", "--", "/bin/sh", "-c", config["build"]], cwd=root).returncode != 0:
         raise Stop("the build failed")
     app = os.path.join(root, config["app"])
     if not os.path.exists(app):
@@ -293,7 +301,7 @@ def run(root, config, shots):
     out = tempfile.mkdtemp(prefix="screen-check-%s-" % os.path.basename(root))
     plan_path = os.path.join(out, "plan.json")
     with open(plan_path, "w", encoding="utf-8") as f:
-        json.dump({"app": app, "id": config["id"], "shots": shots}, f)
+        json.dump({"app": app, "bundle": config["bundle"], "shots": shots}, f)
     failed = []
     for role in ("pro", "duo"):
         if any(POSES[s["pose"]][0] == role for s in shots):

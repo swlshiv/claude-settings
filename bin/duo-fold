@@ -2,7 +2,6 @@
 # Fold, half open or open the iPhone Duo simulator through hinge, then read the angle back and check it.
 #
 #   duo-fold <udid> <folded|half|open>
-#   duo-fold <udid> get                 prints the angle hinge reads, and moves nothing
 #
 # The shared tool in bin/, called by every repo that uses the iPhone Duo.
 # Exit 0: the Duo reads the posture's angle. Exit 1: a refusal, with a `duo-fold:` line on stderr saying why. Exit 64: wrong arguments.
@@ -54,11 +53,11 @@ _duo_fold_move() {
   fi
 }
 
-# duo_fold <udid> <folded|half|open|get>: returns 0 when the Duo reads the posture's angle, 1 on a refusal, 64 on wrong arguments.
+# duo_fold <udid> <folded|half|open>: returns 0 when the Duo reads the posture's angle, 1 on a refusal, 64 on wrong arguments.
 duo_fold() {
   local udid posture move target angle num moved='' nl=$'\n'
-  if [[ $# -ne 2 || ( "$2" != folded && "$2" != half && "$2" != open && "$2" != get ) ]]; then
-    echo "usage: duo-fold <udid> <folded|half|open|get>" >&2
+  if [[ $# -ne 2 || ( "$2" != folded && "$2" != half && "$2" != open ) ]]; then
+    echo "usage: duo-fold <udid> <folded|half|open>" >&2
     return 64
   fi
   udid="$1"
@@ -75,10 +74,6 @@ duo_fold() {
   fi
   if [[ -z "${HINGE:-}" ]]; then
     duo_fold_fetch_hinge || { _duo_fold_refuse "could not fetch hinge at $DUO_FOLD_HINGE_SHA; $udid was not set $posture"; return 1; }
-  fi
-  if [[ "$posture" == get ]]; then
-    "$HINGE" -d "$udid" get
-    return
   fi
   if ! _duo_fold_move "$udid" "$move"; then
     moved=" (hinge $move had failed)"
