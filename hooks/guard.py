@@ -240,31 +240,29 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        a self it cannot resolve is a refusal. An override lifts it.
   lane-one-topic      deny. A send_message whose first non-blank line, or the first after a leading `Grant:` line
                        (shared_names.LANE_GRANT_MARKER), starts with the marker
-                       `Lane brief: <step>. Topic: <topic>.` (guard_merge.LANE_BRIEF_MARKER), when the target's newest
-                       record (get_session, or the create_session that made it, read from the transcript) is tagged
-                       cs-build:lane and its cs-topic tag differs from the brief's Topic, or the brief names none. A lane
-                       with no cs-topic is judged by its cs-step tags: the brief's step must be one. The marker matches
-                       without case, after optional markdown lead characters. With or without a lane tag, the target's live step
-                       leases on the checkout's origin are read too, when that origin is the target's cs-repo (or it has none): when
-                       they hold topics and the brief's Topic matches none, or the read fails, it is a refusal. A set_session_tags call on the target after
-                       its record, and a marker brief with no record of the target, are refusals. A `Grant:` line before the marker
-                       that holds a `<` or no letter or digit is a refusal. A sent `Grant:` line is also judged by relay-grant-words.
-                       A lane `create_session` whose prompt has the marker
-                       line is judged the same way against its own tags, with no transcript read. A message without the marker reads no transcript. An
-                       override lifts it.
-  lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` tagged `cs-step:<step>` while
-                       another live session, not the brief's target, carries that step and shares a cs-repo tag with the
-                       subject (the target's record, or the create's own tags), read from this transcript's
-                       list_sessions reads. A session whose newest row is archived is not live. The reason names the
-                       carrier. A brief to a target that carries the step needs no list read. A call is refused too while
-                       the step's lease on origin is live: a create whoever holds it, a brief when its target is not
-                       the holder (a record with no send id refuses no brief, and a checkout of another repo reads no lease). With no carrier found, no whole
-                       list_sessions read (a chain from no cursor, each next read's after_id the page before's last
-                       row id, the last has_more false, none filtered), a target with no current record, and a
-                       subject with no cs-repo tag are refusals. Steps and tags match without case. The same call is also
-                       refused while an open pull request of the cs-repo has the step's head (shared_names.lane_head_refs),
-                       and the reason names it, unless the brief or prompt says `continues #N` or `replaces #N`, or the
-                       target carries the step. A pull request read that fails is a refusal. An override lifts it.
+                       `Lane brief: <step>. Topic: <topic>.` (guard_merge.LANE_BRIEF_MARKER), when the brief's Topic is not
+                       the one the target's work names. The work is the target's live step leases on the checkout's origin;
+                       with none, this transcript's create_session call that started it, judged by its cs-topic (or its
+                       brief line's Topic), and with no topic there by its steps. A lease with no topic gives no topic
+                       verdict. Record tags are not read. A target with no lease and no start call naming a step, and a
+                       failed read, are refusals. The marker matches without case, after optional markdown lead
+                       characters. A `Grant:` line before the marker that holds a `<` or no letter or digit is a refusal. A
+                       sent `Grant:` line is also judged by relay-grant-words. A lane `create_session` whose prompt has the
+                       marker line is judged against its own tags, with no transcript read. A message without the marker
+                       reads no transcript. An override lifts it.
+  lane-step-dup       deny. A lane brief (the lane-one-topic marker) or a `create_session` naming a step while a session
+                       this transcript started on that step, not the brief's target, in a repo of the subject, is not
+                       archived (no archive_session call, no list_sessions row showing it archived). The subject is the
+                       create itself, or the brief target's work (its live step lease, else its start call). The reason
+                       names the carrier. No row's tags are read and no whole list read is asked for. A brief to a target
+                       that works on the step skips this check. A call is refused too while the step's lease on origin is
+                       live: a create whoever holds it, a brief when its target is not the holder (a record with no send id
+                       refuses no brief, and a checkout of another repo reads no lease). An unreadable transcript, a target
+                       with no readable work, and a subject with no repo are refusals. Steps match without case. The same
+                       call is also refused while an open pull request of the repo has the step's head
+                       (shared_names.lane_head_refs), and the reason names it, unless the brief or prompt says
+                       `continues #N` or `replaces #N`, or the target works on the step. A pull request read that fails is
+                       a refusal. An override lifts it.
   message-time-matches-clock
                        deny. A send tool's message, or a Bash or PowerShell `mail send` body, whose first non-blank line opens
                        with a header stamp: a label of 1 to 4 words, then `,` or `:` or a dash spaced on both sides or a
@@ -2403,7 +2401,7 @@ def judge(payload) -> None:
         doubled = step_dup_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd=cwd)
         if doubled:
             refuse(tool, "deny", "lane-step-dup", doubled[1], doubled[0])
-        held = step_pr_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")
+        held = step_pr_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd=cwd)
         if held:
             refuse(tool, "deny", "lane-step-dup", held[1], held[0])
         # A lane brief that names a bare session id (rule brief-ids-in-roster).

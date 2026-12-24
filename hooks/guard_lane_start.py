@@ -77,7 +77,7 @@ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge
         hits.append(("lane-one-topic", briefed[1], briefed[0]))
     # lane-step-dup part two sits where main judged it, right after lane-one-topic and ahead of the rest, so a start that
     # breaks another rule and holds a step an open pull request holds is still filed under it and names the pull request.
-    held = step_pr_hit(tool, tool_input, transcript) if judge_step else None
+    held = step_pr_hit(tool, tool_input, transcript, cwd=cwd) if judge_step else None
     if held:
         hits.append(("lane-step-dup", held[1], held[0]))
     named_id = brief_roster_hit(tool, tool_input, cwd)

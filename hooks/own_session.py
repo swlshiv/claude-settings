@@ -140,17 +140,15 @@ def move_tags(tags, call_input):
             op(tag_name(t) for t in given)
 
 
-def own_session_read(transcript, own_id, created=False):
+def own_session_read(transcript, own_id):
     """(tags, tagged_after, parent): the tags and parent_session_id of the newest get_session result
     whose ccr.id is own_id, else None for each, and whether a set_session_tags call follows that
-    result. With `created`, a create_session call whose result names own_id is a record too: its tags
-    are the call's input.tags, its parent is None unless the input names parent_session_id. The newest
-    record of either kind decides. Without it, only get_session counts."""
-    return _scan(transcript, own_id, created)[:3]
+    result. Only get_session counts."""
+    return _scan(transcript, own_id, False)[:3]
 
 
 def own_record_and_created(transcript, own_id):
-    """(tags, parent, made): the own record of own_session_read with `created` on, and made, the {session id: tags} of
+    """(tags, parent, made): the own record of own_session_read, a create_session call whose result names own_id counting too, and made, the {session id: tags} of
     the sessions the transcript's create_session calls started and no archive_session call archived (created_sessions).
     One read of the transcript serves both."""
     made = {}
@@ -437,7 +435,7 @@ def lease_send_id(where, hat):
 
 def _listed_rows(parsed):
     """[(id, tags)] from one parsed get_session or list_sessions result: a record with an id, or a list of them under
-    `ccr.data`, `data` or `sessions`, or a bare list. A row with no string id or no list of tags is skipped."""
+    `ccr.data`, `data` or `sessions`, or a bare list. A row with no string id is skipped; one with no list of tags holds none."""
     if isinstance(parsed, dict):
         inner = parsed.get("ccr") if isinstance(parsed.get("ccr"), dict) else parsed
         if "id" in inner:
@@ -446,25 +444,17 @@ def _listed_rows(parsed):
             rows = next((inner[k] for k in ("data", "sessions") if isinstance(inner.get(k), list)), [])
     else:
         rows = parsed if isinstance(parsed, list) else []
-    return [(row["id"], [str(t) for t in row["tags"]]) for row in rows
-            if isinstance(row, dict) and isinstance(row.get("id"), str) and isinstance(row.get("tags"), list)]
+    return [(row["id"], [str(t) for t in row["tags"]] if isinstance(row.get("tags"), list) else []) for row in rows
+            if isinstance(row, dict) and isinstance(row.get("id"), str)]
 
 
 def _list_rows(body):
-    """(rows, has_more) of a list_sessions body: `{"ccr": {"data": [rows], "has_more": bool}}`, bare or in the
-    untrusted wrapper. Each row is (id, tags, archived). Raises ValueError, KeyError, TypeError or AttributeError when
-    the body is not that."""
-    ccr = _record_json(body)["ccr"]
-    rows, more = ccr["data"], ccr["has_more"]
-    if not isinstance(rows, list) or not isinstance(more, bool):
+    """[(id, archived)] of a list_sessions body: `{"ccr": {"data": [rows], "has_more": bool}}`, bare or in the
+    untrusted wrapper. Raises ValueError, KeyError, TypeError or AttributeError when the body is not that."""
+    rows = _record_json(body)["ccr"]["data"]
+    if not isinstance(rows, list) or not all(isinstance(row.get("id"), str) for row in rows):
         raise ValueError("not a list page")
-    found = []
-    for row in rows:
-        tags = row.get("tags") or []
-        if not isinstance(row.get("id"), str) or not isinstance(tags, list):
-            raise ValueError("not a session row")
-        found.append((row["id"], [str(t) for t in tags], "ARCHIVED" in str(row.get("session_status", "")).upper()))
-    return found, more
+    return [(row["id"], "ARCHIVED" in str(row.get("session_status", "")).upper()) for row in rows]
 
 
 def _peer_sender_ids(record):
@@ -511,39 +501,22 @@ def _transcript_blocks(transcript, senders=None):
 
 
 def list_sessions_read(transcript):
-    """(rows, whole) of the list_sessions reads in a transcript (rule lane-step-dup). `rows` maps each session id a read
-    showed to (tags, archived), the newest row deciding. `whole` is True when one chain of reads is the whole list: a
-    read with no cursor, then reads whose after_id is the previous page's last row id, the last with has_more false.
-    A tags, mine or before_id read lists only part of the sessions and breaks a chain, as does an after_id that is not
-    the previous page's last row id. A read whose text does not parse adds no rows and breaks the chain. A whole read
-    stays whole after later reads, because every session they show is a row here.
+    """{session id: archived} of the list_sessions reads in a transcript (rule lane-step-dup): every id a read showed, the
+    newest row deciding. A read whose text does not parse adds no rows.
     Cost: one read of the transcript; no file written, no process."""
-    rows, whole, chain = {}, False, None  # chain: the last row id of the newest page of an unbroken chain, else None
-    reads = {}  # tool_use id -> (after_id, partial) of a list_sessions call
+    rows, reads = {}, set()  # reads: the tool_use ids of list_sessions calls
     for block in _transcript_blocks(transcript):
-        given = block.get("input")
         if block.get("type") == "tool_use" and str(block.get("name", "")).endswith("list_sessions"):
-            partial = not isinstance(given, dict) or bool(given.get("before_id") or given.get("tags") or given.get("mine"))
-            after = given.get("after_id") if isinstance(given, dict) and not partial else None
-            reads[block.get("id")] = (after if isinstance(after, str) and after else None, partial)
+            reads.add(block.get("id"))
         elif block.get("type") == "tool_result" and block.get("tool_use_id") in reads:
             body = block.get("content")
             if isinstance(body, list):
                 body = "".join(b.get("text", "") for b in body if isinstance(b, dict))
             try:
-                page, more = _list_rows(body)
+                rows.update(_list_rows(body))
             except (ValueError, KeyError, TypeError, AttributeError):
-                chain = None
                 continue
-            for sid, tags, archived in page:
-                rows[sid] = (tags, archived)
-            after, partial = reads[block.get("tool_use_id")]
-            linked = not partial and (after is None or (chain is not None and after == chain))
-            if linked and not more:
-                whole, chain = True, None
-            else:
-                chain = page[-1][0] if linked and page else None
-    return rows, whole
+    return rows
 
 
 def _sessions_seen(transcript, senders):
