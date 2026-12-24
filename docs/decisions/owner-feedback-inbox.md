@@ -31,6 +31,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   A page answer that arrives as mail is saved by `bin/mail take --store-branch`, through the same function
   (`save_page_notes`): the same skips and block, in the inbox of the session that runs the take. Its key holds the
   mail's address in place of the url. A failed save, or no session id, is named on stderr.
+  Cite: `bin/mail` `save_note` and `capture`; `hooks/local_time.py` `save_page_notes`; `skills/waiting-page/test_store_write.py`
+  `NoteToInbox` and `NoteWithNoSessionId`.
   A prompt that is only a bash-input echo (`<bash-input>`, `<bash-stdout>` and `<bash-stderr>` records,
   the trace a `!` command leaves) is not saved: it holds no word of the owner's own (owner, pick 983 a,
   saved 19:16 CST Nov 18). The pick covers bash-input turns only. A paste-only prompt is saved. A tag

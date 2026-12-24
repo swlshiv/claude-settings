@@ -56,7 +56,7 @@ const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
 // noStore: the page gets no database (a view that cannot reach the store), so use("db") gives null.
 // failSetText: a write to asks whose text holds it is refused with code denied, so one ask of a batch fails and the rest save.
 // hold: { set: n } or { delete: n }. An asks write or delete after the first n waits at the hold until window.__release() runs; window.__held counts the calls waiting.
-// hold: { answer: n } does the same for a write of an answer.
+// hold: { answer: n } does the same for a write of an answer, and hold: { answerDelete: n } for a delete of one.
 // window.__failAnswers = true, set by a case after load: every write of an answer is refused with denied, so the Send's write fails.
 // window.__failAnswerIds = [id, ...], set by a case after load: only the answers of those ids are refused, so a Send of two answers saves one and refuses the other.
 // A case disarms it with window.__hold = null, since the init script arms it again on every load (a reload).
@@ -69,7 +69,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
   window.__reads = []; window.__uses = [];
   window.__hold = hold; window.__held = 0;
   let openLatch; const latch = new Promise((r) => { openLatch = r; }); window.__release = () => openLatch();
-  const seen = { set: 0, delete: 0, answer: 0 };
+  const seen = { set: 0, delete: 0, answer: 0, answerDelete: 0 };
   const holdFor = async (op) => { const h = window.__hold; if (!h || h[op] === undefined || ++seen[op] <= h[op]) return; window.__held++; await latch; };
   // The asks are kept in the page's localStorage, so a reload finds them as the store held them.
   try { const kept = JSON.parse(localStorage.getItem("__stub.asks")); if (kept) data.asks = kept; } catch (e) {}
@@ -114,7 +114,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
         // A merge write, as the runtime's update: the fields given are set, the rest of the record stays. It is refused when the record is gone.
         // failUpdate refuses every asks update with permission-denied, as a store that cannot write does.
         update: async (body) => { if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
-        delete: async () => { if (name === "asks") await holdFor("delete"); if (failDelete || failDeleteIn === name) throw { code: "denied" }; window.__log.push(["delete", name, id]); delete (data[name] || {})[id]; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
+        delete: async () => { if (name === "asks") await holdFor("delete"); if (name === "answers" && window.__hold && window.__hold.answerDelete !== undefined) await holdFor("answerDelete"); if (failDelete || failDeleteIn === name) throw { code: "denied" }; window.__log.push(["delete", name, id]); delete (data[name] || {})[id]; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
         onSnapshot: (cb, eb) => { window.__reads.push([name, id]); (docSubs[name + "/" + id] = docSubs[name + "/" + id] || []).push(cb); if (down.has(name)) tell(name, eb); else setTimeout(() => cb(dsnap(name, id)), 0); return () => {}; },
       }),
     }),
@@ -9172,8 +9172,7 @@ test("replies strip: control: with no unread reply the page draws no strip and n
 });
 
 // ---------------------------------------------------------------- reply from the strip (step strip-reply)
-// Contract: docs/design/strip-reply-notes.md, choices 1 to 6 and 8 to 10, and its table. Choice 7 (a row with unsent words) waits on the owner and no case
-// here reads it. The strip's controls are found by their words inside the row, never by an id, since the builder gives the strip's boxes ids of their own.
+// Contract: docs/design/strip-reply-notes.md, choices 1 to 10, and its table. The cases of choice 7 (a row with unsent words) are named "strip unsent:". The strip's controls are found by their words inside the row, never by an id, since the builder gives the strip's boxes ids of their own.
 const SR_WHO = "cs triage", SR_META = { writer: SR_WHO };
 const SR_WORDS = "Does it also name the pull request that went ahead?";
 const SR_ITEM = mk("sr-item", 61, { added: at(5), owner: SR_WHO, reply: "Red, not grey.", replied: REPLIED_AT });
@@ -9632,6 +9631,167 @@ for (const [kind, over, answers] of [
     assert.match(await srRowText(row), /Not saved \(denied\)\. Your reply is still in the box/, "the row does not tell the refused save");
     assert.equal(await row.getByRole("button", { name: "Copy reply" }).count(), 1, "the row offers no Copy reply");
     assert.equal(await srBox(row).inputValue(), SR_WORDS, "the refused save lost his words");
+  });
+}
+
+// ---------------------------------------------------------------- words not sent keep their row (step strip-unsent-reply-row)
+// Choice 7: a row whose words he typed in the strip stays after a fold, a Close or a reload, reads "Not sent:" with the words, and the strip's head says so.
+// It leaves once he sends or clears the words. Words typed on a card or in the Ask area bring no row back.
+const SU_HEAD = "It leaves once you close it, unless a reply is not sent.";
+const SU_ROUTES = [
+  { route: "add", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page) => srBarUndo(page), card: async (page) => { const box = page.locator(`#add-${SR_ITEM.id}`); if (!(await box.count())) await page.click(`#keptreply-${SR_ITEM.id}`); return box; }, load: (t, o) => srOpen(t, { answers: SR_KEPT, ...o }) },
+  { route: "draft", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page) => srBarUndo(page), card: async (page) => page.locator(`#n-${SR_ITEM.id}`), load: (t, o) => srOpen(t, o) },
+  { route: "about", words: `No. ${SR_ITEM.n}`, lead: "Red, not grey.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), load: (t, o) => srOpen(t, { over: { waits: { repo: "swlshiv/claude-settings", run: 123 }, lastAnswer: { choice: "a", note: "", at: ANSWERED_AT } }, ...o }) },
+  { route: "ask", words: "Your ask", lead: "No, not by itself.", undo: (page, row) => row.getByRole("button", { name: /^Undo send/ }), card: async (page) => { await page.click("#askFab"); await srUnfold(page); await page.click(`#reply-${SR_ASK.id}`); return page.locator(`#rt-${SR_ASK.id}`); }, load: (t, o) => srAsk(t, o) },
+];
+const suStrip = async (page) => ((await stripOf(page).count()) ? flat(await stripOf(page).innerText()) : "");
+// Waits up to 3 s for the row, so a redraw or a reload has drawn it, then asserts it by name.
+async function suMustRow(page, words, when) {
+  const row = stripRow(page, words);
+  await row.waitFor({ state: "attached", timeout: 3000 }).catch(() => {});
+  assert.equal(await row.count(), 1, `the row with unsent words is gone ${when}`);
+  return row;
+}
+// The folded row's second line and the strip's head.
+async function suMustSay(page, row, lead, when) {
+  const line = flat(await headOf(row).innerText());
+  assert.ok(line.includes(`Not sent: ${SR_WORDS}`), `the row's second line does not read "Not sent:" with his words ${when}: "${line}"`);
+  assert.ok(!line.includes(lead), `the row's second line still shows the reply ${when}: "${line}"`);
+  assert.ok((await suStrip(page)).includes(SU_HEAD), `the strip's head does not add "unless a reply is not sent" ${when}`);
+}
+const suOpen = async (row) => { if ((await headOf(row).getAttribute("aria-expanded")) !== "true") await headOf(row).click(); };
+// The row's Close. An open box has a Close of its own, which shuts the box only.
+async function suClose(row) {
+  await suOpen(row);
+  const close = row.getByRole("button", { name: "Close", exact: true });
+  if (await srBox(row).count()) await close.click();
+  await close.click();
+}
+async function suGone(page, words, when) {
+  await holds(page, (w) => ![...document.querySelectorAll("section li.rs-row")].some((li) => li.textContent.includes(w)), words);
+  assert.equal(await stripRow(page, words).count(), 0, `the row stays ${when}`);
+}
+// After a reload the strip draws only once the store has delivered, so a row that should be gone is read after it has.
+async function suReload(page) {
+  await page.reload();
+  await page.waitForFunction("state.items.length > 0");
+  await frameWait(page, 3);
+}
+
+for (const k of SU_ROUTES) {
+  test(`strip unsent: ${k.route}: typed words keep the row through a fold, a Close, a card edit, a reload and an Undo, and it leaves once they are sent`, async (t) => {
+    const page = await k.load(t, { keepItems: true }); if (!page) return;
+    let row = await srRow(page, k.words);
+    assert.ok(!(await suStrip(page)).includes("unless a reply is not sent"), "the head speaks of an unsent reply before any word is typed");
+    await srType(row);
+    await headOf(row).click();
+    await suMustSay(page, row, k.lead, "after a fold");
+    await suClose(row);
+    row = await suMustRow(page, k.words, "after Close");
+    await suMustSay(page, row, k.lead, "after Close");
+    if (k.card) { // the about route has no card box for its draft
+      const box = await k.card(page), edited = "Edited on its card.";
+      await box.fill(edited);
+      assert.ok(await holds(page, (w) => [...document.querySelectorAll(".rstrip li.rs-row .uns")].some((e) => e.textContent.includes(w)), edited), `words edited on the card did not reach the row's line: "${flat(await headOf(row).innerText())}"`);
+      await box.fill(SR_WORDS);
+    }
+    await suReload(page);
+    row = await suMustRow(page, k.words, "after a reload");
+    await suMustSay(page, row, k.lead, "after a reload");
+    await suOpen(row);
+    await srStart(row);
+    assert.equal(await srBox(row).inputValue(), SR_WORDS, "the box does not hold the unsent words after a reload");
+    const sendWords = async () => {
+      await srSend(row).click();
+      assert.ok(await holds(page, (w) => !document.querySelector(".rstrip textarea") && document.querySelector(".rstrip").innerText.includes("Waiting for") && document.body.innerText.includes(w), SR_WORDS), "Send reply did not send the words");
+    };
+    await sendWords();
+    const undo = k.undo(page, row);
+    await need(undo, "no Undo send after Send reply");
+    await undo.click();
+    await srBox(row).waitFor({ timeout: 3000 }).catch(() => {});
+    await need(srBox(row), "Undo did not open the row's box again");
+    await suClose(row);
+    row = await suMustRow(page, k.words, "after Undo and Close");
+    await suMustSay(page, row, k.lead, "after Undo and Close");
+    await suOpen(row);
+    await srStart(row);
+    await sendWords();
+    await suClose(row);
+    await suGone(page, k.words, "after its words were sent and Close");
+  });
+
+  test(`strip unsent: ${k.route}: the row leaves once he clears the words`, async (t) => {
+    const page = await k.load(t, { keepItems: true }); if (!page) return;
+    let row = await srRow(page, k.words);
+    await srType(row);
+    await suClose(row);
+    row = await suMustRow(page, k.words, "after Close");
+    await suOpen(row);
+    await srStart(row);
+    await srBox(row).fill("");
+    await suClose(row);
+    await suGone(page, k.words, "after its words were cleared and Close");
+    await suReload(page);
+    await suGone(page, k.words, "after its words were cleared and a reload");
+  });
+}
+
+// The other three items' rows are read and closed, then words go in each one's card box, or the Ask area's box for the ask.
+const SU_CARD = mk("su-card", 63, { added: at(5), owner: SR_WHO, reply: "Card reply.", replied: REPLIED_AT });
+const SU_KEPT = mk("su-kept", 64, { added: at(5), owner: SR_WHO, reply: "Kept reply.", replied: REPLIED_AT });
+test("strip unsent: words typed on a card or in the Ask area bring no row back, while the row typed in the strip stays", async (t) => {
+  const page = await srOpen(t, { items: [SR_OTHER, SR_ITEM, SU_CARD, SU_KEPT], answers: answerOf(SU_KEPT, "a", { note: "Kept it.", followup: true }), dbExtra: { asks: { [SR_ASK.id]: SR_ASK } }, keepItems: true, clock: null }); if (!page) return;
+  const others = [`No. ${SU_CARD.n}`, `No. ${SU_KEPT.n}`, "Your ask"];
+  for (const words of others) {
+    await suClose(await srRow(page, words));
+    await suGone(page, words, "after Close with no words typed");
+  }
+  const mine = await srItemRow(page);
+  await srType(mine);
+  await suClose(mine);
+  await suMustRow(page, `No. ${SR_ITEM.n}`, "after Close");
+  await page.locator(`#n-${SU_CARD.id}`).fill("Typed on the card.");
+  await page.click(`#keptreply-${SU_KEPT.id}`);
+  await page.locator(`#add-${SU_KEPT.id}`).fill("Typed on the kept card.");
+  await page.click("#askFab");
+  await srUnfold(page);
+  await page.click(`#reply-${SR_ASK.id}`);
+  await page.locator(`#rt-${SR_ASK.id}`).fill("Typed in the Ask area.");
+  const only = async (when) => {
+    for (const words of others) assert.equal(await stripRow(page, words).count(), 0, `words typed outside the strip brought back the row of ${words} ${when}`);
+  };
+  await only("at once");
+  await suReload(page);
+  await suMustRow(page, `No. ${SR_ITEM.n}`, "after a reload");
+  await only("after a reload");
+  assert.equal(await page.locator(`#n-${SU_CARD.id}`).inputValue(), "Typed on the card.", "the card's words did not survive the reload, so the case proves nothing about them");
+});
+
+// The route changes under a write of another card, so the words cannot move until that write ends. The row keeps its mark until they do.
+const SU_HELD = [
+  { during: "a Send of another card", hold: { answer: 0 }, start: (page) => page.click(`#b-send-${SR_OTHER.id}`) },
+  { during: "an Undo of another card's send", hold: { answerDelete: 0 }, start: async (page) => { await page.click(`#b-send-${SR_OTHER.id}`); await page.click(`#undo-${SR_OTHER.id}`); } },
+];
+for (const k of SU_HELD) {
+  test(`strip unsent: a route that changes during ${k.during} keeps the row's mark and words`, async (t) => {
+    const page = await srOpen(t, { hold: k.hold }); if (!page) return;
+    let row = await srItemRow(page);
+    await srType(row);
+    await choose(page, SR_OTHER, "b");
+    await k.start(page);
+    assert.ok(await holds(page, () => window.__held === 1), "no write is held, so the case proves nothing");
+    await page.evaluate((it) => window.__putItem(it), { ...SR_ITEM, waits: SR_WAITS });
+    assert.ok(await holds(page, (id) => !!state.items.find((i) => i.id === id && "waits" in i), SR_ITEM.id), "the push did not reach the page");
+    await frameWait(page, 3);
+    await page.evaluate(() => window.__release());
+    assert.ok(await holds(page, ([key, w]) => (localStorage.getItem("waiting.replyDraft." + key) || "").includes(w) && document.querySelector(".rstrip textarea") && document.querySelector(".rstrip").innerText.includes("as an ask about"), ["i-" + SR_ITEM.id, SR_WORDS]), "the words did not move to the ask route after the write ended");
+    await suClose(row);
+    row = await suMustRow(page, `No. ${SR_ITEM.n}`, "after the route changed and Close");
+    await suMustSay(page, row, "Red, not grey.", "after the route changed and Close");
+    await suOpen(row);
+    await srStart(row);
+    assert.equal(await srBox(row).inputValue(), SR_WORDS, "the box does not hold the words after the route changed");
   });
 }
 

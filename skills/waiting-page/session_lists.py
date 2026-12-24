@@ -2,6 +2,8 @@
 """The waiting page's database as this session's own `db_list` results hold it: the one reader of those results, for
 `export_page.py --from-session` (decision page-moves-off-claude-artifacts). The session picks and types no record.
 
+`page_read` gives the sha256 of the page as the session last read it, which `--page` must match.
+
 It reads this session's transcript from the end, until it holds a call with no `cursor` for each collection, and takes
 for each the chain that call starts: each later call that passes the last nextCursor, to an empty one. That is the newest
 list of each, so a relist of one collection gives a mixed set, which its first list dates. A chain that does not end, a
@@ -13,8 +15,8 @@ session or an agent of it, or older than an agent's list of the page. A failed w
 Only the results of `db_list` calls hold documents, and only the block after a result's summary, so a document whose text
 looks like a result stays data.
 
-Cost: one read of the transcript from its end, one read of each saved list file, and one read of each transcript of the
-session's agents. It starts no process; layout.py starts up to two `git show` for a checkout with no extras file. It
+Cost: two reads of the transcript from its end (the lists, then back to the newest read of the page), one read of each
+saved list file, and two reads of each transcript of the session's agents. It starts no process; layout.py starts up to two `git show` for a checkout with no extras file. It
 writes nothing.
 """
 import glob
@@ -38,6 +40,10 @@ SAVED = re.compile(r"\[Resource from claude-artifacts at artifact-db://[^\s\]]+\
                    r"saved to ([^\r\n]+?)\s*")
 FENCE = "<untrusted-document-"
 AGAIN = "list it again from its first page with db_list and as_file: true"
+PAGE_FILE = "index.html"  # the published page's own file in its artifact
+PUBLISH_VERBS = ("publish_files", "publish_version", "edit_version")  # each names the page by `slug`
+READ_AGAIN = ('read the page with mcp__claude-artifacts__read_file, paths ["%s"], and pass the file that read saved as '
+              "--page" % PAGE_FILE)
 
 
 class NoSet(Exception):
@@ -46,10 +52,10 @@ class NoSet(Exception):
 
 class ListSet:
     """`docs` {collection: {doc id: data}}, `first` the epoch of the set's earliest list, `digest` of the lists' times and
-    documents, `accounts` the labels of the listed page's links."""
+    documents, `accounts` the labels of the listed page's links, `page` its artifact id."""
 
-    def __init__(self, docs, first, digest, accounts):
-        self.docs, self.first, self.digest, self.accounts = docs, first, digest, accounts
+    def __init__(self, docs, first, digest, accounts, page):
+        self.docs, self.first, self.digest, self.accounts, self.page = docs, first, digest, accounts, page
 
 
 def transcript_path():
@@ -110,13 +116,18 @@ def _events(path, collections):
                 yield verb, tool_input, record.get("timestamp"), bool(record.get("isSidechain")), texts
 
 
-def _agent_events(path, collections):
-    """The _events of each agent transcript of the session at `path`, a workflow's agents among them, under each project
-    folder the session ran in. A transcript that cannot be read gives none."""
+def _agent_transcripts(path):
+    """Each agent transcript of the session at `path`, a workflow's agents among them, under each project folder the
+    session ran in."""
     session = os.path.splitext(os.path.basename(path))[0]
     pattern = os.path.join(glob.escape(os.path.dirname(os.path.dirname(path))), "*", glob.escape(session), "subagents",
                            "**", "*.jsonl")
-    for name in glob.glob(pattern, recursive=True):
+    return glob.glob(pattern, recursive=True)
+
+
+def _agent_events(path, collections):
+    """The _events of each agent transcript. A transcript that cannot be read gives none."""
+    for name in _agent_transcripts(path):
         try:
             yield from list(_events(name, collections))
         except OSError:
@@ -246,6 +257,90 @@ def _docs(name, pages):
     return docs
 
 
+def _page_calls(path, page):
+    """(timestamp, sidechain, sha256) of each call of the transcript at `path` on the artifact `page`, the last first: a
+    publish that did not fail, with sha256 None, or a successful read_file that gave PAGE_FILE with its sha256."""
+    import _transcript
+    import layout
+    from guard_pages import PAGE_TOOL  # the desktop tool, whose publish names the page by `url`
+    tools = _transcript.CLAUDE_ARTIFACTS_DB.removesuffix("db_")
+    reader, publishers = tools + "read_file", tuple(tools + verb for verb in PUBLISH_VERBS)
+    # a read's result holds `sha256`, and a call the tool's name
+    marks = (b"sha256", b'"%s"' % PAGE_TOOL.encode()) + FAILED + tuple(n.encode() for n in (reader,) + publishers)
+    results = {}
+    with open(path, "rb") as handle:
+        for line in _transcript.lines_backwards_of(handle):
+            if not any(mark in line for mark in marks):
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(record, dict):
+                continue
+            for block in _transcript.tool_results(record):
+                results.setdefault(block.get("tool_use_id"), block)
+            for use in reversed(list(_transcript.tool_uses(record))):
+                name, tool_input = use.get("name"), use.get("input")
+                if not isinstance(tool_input, dict):
+                    continue
+                result = results.get(use.get("id"))
+                if result and result.get("is_error"):
+                    continue
+                if name == PAGE_TOOL:  # the same calls hooks/guard_pages.py `page_stale_hit` reads as a publish
+                    if tool_input.get("action") not in (None, "", "publish") or tool_input.get("asset") is True:
+                        continue
+                    link, sha = tool_input.get("url"), None
+                elif name in publishers:
+                    link, sha = tool_input.get("slug"), None
+                elif name == reader and result:
+                    link, sha = tool_input.get("slug"), _read_sha(_result_texts(result))
+                    if sha is None:
+                        continue
+                else:
+                    continue
+                if layout.artifact_id(link) == page:
+                    yield record.get("timestamp"), bool(record.get("isSidechain")), sha
+
+
+def _read_sha(texts):
+    """The sha256 of PAGE_FILE in a read_file result, from its summary block; None when it gives none."""
+    for text in texts:
+        summary = _object(text)
+        if summary is not None and isinstance(summary.get("files"), list):
+            for entry in summary["files"]:
+                if isinstance(entry, dict) and entry.get("path") == PAGE_FILE and isinstance(entry.get("sha256"), str):
+                    return entry["sha256"]
+            return None
+    return None
+
+
+def page_read(page):
+    """The sha256 of PAGE_FILE of the artifact `page` as the newest successful read_file of this session's own transcript
+    gave it. NoSet when there is none, or when the session or an agent of it published the page after that read: an
+    agent's read saves a file the session did not see, so it does not count."""
+    import _transcript
+    path = transcript_path()
+    published = NoSet("refused - the page was published after this session's newest read of its %s: %s"
+                      % (PAGE_FILE, READ_AGAIN))
+    for when, sidechain, sha in _page_calls(path, page):
+        if sha is None:
+            raise published
+        if not sidechain:
+            break
+    else:
+        raise NoSet("refused - this session's transcript holds no read of the page's %s: %s" % (PAGE_FILE, READ_AGAIN))
+    since = _transcript.parse_utc_timestamp(when) or 0
+    for name in _agent_transcripts(path):
+        try:
+            calls = list(_page_calls(name, page))
+        except OSError:
+            continue
+        if any(other is None and (_transcript.parse_utc_timestamp(at) or 0) >= since for at, _side, other in calls):
+            raise published
+    return sha
+
+
 def read_set(top, collections):
     """The ListSet of the newest chains in this session's transcript, for the checkout `top`. NoSet when there is none."""
     import _transcript
@@ -288,4 +383,4 @@ def read_set(top, collections):
         raise NoSet("refused - an agent listed this page after this session's own set began, and its results sit in the "
                     "agent's transcript: list all six collections again yourself, then run again")
     digest = hashlib.sha256(json.dumps([times, docs], sort_keys=True).encode("utf-8")).hexdigest()[:16]
-    return ListSet(docs, times[0], digest, registered[page])
+    return ListSet(docs, times[0], digest, registered[page], page)

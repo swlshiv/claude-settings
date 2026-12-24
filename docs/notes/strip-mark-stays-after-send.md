@@ -1,0 +1,1 @@
+- strip-mark-stays-after-send: After a Send from a New replies row, the row's unsent mark can stay until the strip next redraws, because no redraw runs after the write ends unless words moved. It was not seen on screen. Source: fix check of the unsent-row lane, F2, probed in a test copy. Seen: 2026-12-24 x1

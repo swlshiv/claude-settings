@@ -7,7 +7,7 @@ judge() in hooks/guard.py registers finds an act no override lifts (decision own
 
 An override is the file <config dir>/state/override/<session_id>.json, {"kind": "once"|"timed",
 "until": ISO-8601 UTC}. It covers the session that typed it, and the session that receives a relay whose quote equals one
-whole record the owner typed in the sender's chat (grant_relayed). state/ is frozen against Claude's
+whole record the owner typed in the sender's chat, carried by an open roadmap step (grant_relayed). state/ is frozen against Claude's
 writes, so a session cannot grant itself an override. It is valid only while now < until.
   once   `override`, or `override <reason>`: the next refused act, or 10 minutes. An agent's call
          never spends it. The reason, on one line, goes to guard.log.
@@ -1150,8 +1150,15 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
 #
 # A relay (decision owner-override, ruling own-relayed-override-checked-quote, owner 21:35 CST Dec 16, 2026, and his 08:58 CST Dec 17
 # pick "Whole-record quote") is a peer message that opens with a peer frame and holds one RELAY_LINE. Its words count only when
-# they equal ONE WHOLE record the owner typed in the sender's chat. Everything else fails closed: an unknown read, a cloud
-# session that receives, two chat files for one id, a record the quote only cuts, a record already used once. There is no clock or age limit.
+# they equal ONE WHOLE record the owner typed in the sender's chat, and a roadmap step carries them as a relayed yes (ruling
+# own-relayed-yes-lasts-until-step-closes, owner 01:27 CST Dec 24, 2026): the yes counts while that step and its PR are open.
+# Everything else fails closed: an unknown read, a cloud session that receives, two chat files for one id, a record the quote
+# only cuts. There is no clock or age limit.
+RELAY_NO_STEP, RELAY_CLOSED = "relay-no-step", "relay-closed"
+RELAY_FIELD = "relayed_yes"  # the step's list of {"words", "by"}, written by triage (skill roadmap, "Lane and grants")
+STEP_OPEN = ("open", "ready", "todo", "doing", "blocked")  # the step statuses a relayed yes counts under, any case
+STEP_CLOSED = ("done", "dropped", "folded")  # the ones that end it; any other status is unknown and grants nothing
+RELAY_REFUSED_KEY = "declined"  # a key file's text once a judge said no to its record; a step id is never this
 RELAY_RULE = "owner-override"  # the rule column of the relay's guard.log lines
 RELAY_UNREAD, RELAY_UNMATCHED, RELAY_SPENT = "relay-unread", "relay-unmatched", "relay-spent"
 RELAY_SCHEDULED = "relay-scheduled"  # the prompt is text a session scheduled or the harness wrote (session_wrote)
@@ -1160,7 +1167,7 @@ RELAY_SELF = "relay-self"  # the sender's chats hold the receiving session's own
 RELAY_DECLINED = "relay-declined"  # the grants took the matched words and granted nothing (a judge no, an unreadable ask)
 RELAY_SOURCE = OPUS_ASK_SOURCES[1]  # the `source` the matched words carry into the grant chain: "user", what the owner's own typed turn carries
 RELAY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")  # a desktop session's or a chat's id as a file name: no separator, no dot
-RELAY_KEY_FOLDER = ("state", "relay")  # the spend-once keys, one file per matched record
+RELAY_KEY_FOLDER = ("state", "relay")  # one file per matched record: the step it is bound to, or RELAY_REFUSED_KEY
 DESKTOP_PREFIX = "local_"  # a desktop session's id in a peer frame's `from`, ahead of its uuid
 
 
@@ -1223,7 +1230,7 @@ def transcript_for(chat_id):
 
 
 def _record_key(chat_id, rec):
-    """The spend-once key of one owner record: its chat id and its own uuid, else a digest of the record's text."""
+    """The key of one owner record: its chat id and its own uuid, else a digest of the record's text."""
     ident = rec.get("uuid") if isinstance(rec.get("uuid"), str) else json.dumps(rec, sort_keys=True)
     return hashlib.sha256(("%s|%s" % (chat_id, ident)).encode("utf-8", "replace")).hexdigest()[:40]
 
@@ -1263,26 +1270,91 @@ def _relay_refused(session_id, decision, why):
     return None
 
 
-def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcript=None):
+def _relay_pr_state(repo, number, folder=None):
+    """'open', 'merged' or 'closed' for a step's PR: stall_watch.pr_state, the one `gh api` read of it. Raises when unknown."""
+    import stall_watch  # lazy: only a relay that a step with a PR carries reads GitHub
+    return stall_watch.pr_state(repo, number, folder)
+
+
+def _relay_steps(cwd, wanted):
+    """({slug: record} of the steps whose RELAY_FIELD holds `wanted` whole (whitespace folded, case kept), None), or
+    (None, why) when the steps cannot be read. The steps are those of `cwd`'s repo at the local ref of origin's record
+    branch, never fetched (ruled_store.step_records), so a step closed since the last fetch still reads open."""
+    if not isinstance(cwd, str) or not cwd:
+        return None, "the prompt names no folder to read the roadmap steps from"
+    from guard_core import lint_dir  # lazy: only a matched relay needs the step reader
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    import ruled_store
+    records, state, bad = ruled_store.step_records(cwd)
+    if state != "ok":
+        return None, "the roadmap steps cannot be read (%s)" % state
+    carry = {}
+    for slug, step in records.items():
+        entries = step.get(RELAY_FIELD)
+        if isinstance(entries, list) and any(isinstance(entry, dict) and isinstance(entry.get("words"), str)
+                                             and " ".join(entry["words"].split()) == wanted for entry in entries):
+            carry[slug] = step
+    if not carry and bad:
+        return None, "a roadmap step file cannot be read"
+    return carry, None
+
+
+def _relay_step_live(step, cwd):
+    """(None, "") while `step` and its PR are open, else (RELAY_CLOSED or RELAY_UNREAD, why). A step with no `pr` has no PR
+    to end it. A PR is read from GitHub at each use: one `gh api` call."""
+    status = step.get("status")
+    if not isinstance(status, str):
+        return RELAY_UNREAD, "the step names no status"
+    if status.lower() in STEP_CLOSED:
+        return RELAY_CLOSED, "the step that carries these words is %s" % status
+    if status.lower() not in STEP_OPEN:
+        return RELAY_UNREAD, "the step's status %s is not a known one" % status
+    number = step.get("pr")
+    if number in (None, ""):
+        return None, ""
+    try:
+        state = _relay_pr_state(step.get("repo") or None, str(number).removeprefix("#"), cwd)
+    except Exception as exc:
+        return RELAY_UNREAD, "the step's PR cannot be read (%s)" % " ".join(str(exc).split())
+    if state != "open":
+        return RELAY_CLOSED, "the PR of the step that carries these words is %s" % state
+    return None, ""
+
+
+def _is_end_word(words):
+    """True when `words`, the owner's whole record, is one plain line that ends a grant: `override off`, `no <model>` or
+    `<model> off`. Any other form (two lines, a reply marker, a quote line) takes the step route, since `grant` can read a
+    bare `override` line out of it and start one."""
+    said = words.strip()
+    return "\n" not in said and bool(END_WORD.fullmatch(said) or " ".join(said.lower().split()) == "override off")
+
+
+def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcript=None, cwd=None):
     """A relayed override or held model (decision owner-override). The prompt opens with a peer frame and holds one RELAY_LINE
     (shared_names): `Grant: "<words>" (owner, <time>) covers <act>`, alone on its line. The act text and the time are never
     read. The sender is the frame's own `from="local_<uuid>"`, never text the relayer typed. A `from="uds:..."` frame (a
     socket peer, whose `from-session` is text the relayer chose) names no desktop record, so it is RELAY_UNREAD: no live
     desktop frame is measured to carry anything but `local_<uuid>`. The words count when they equal one whole record the
-    owner typed in the sender's chat or one of its prior chats (desktop_chats, _chat_files, _whole_records). Then they go
-    to grant, grant_model_ask and grant_override_ask as the owner's typed turn (source RELAY_SOURCE), with the receiving session's own
+    owner typed in the sender's chat or one of its prior chats (desktop_chats, _chat_files, _whole_records), and a roadmap
+    step of `cwd`'s repo carries them in RELAY_FIELD (_relay_steps) while that step and its PR are open (_relay_step_live).
+    The first use binds the record to that step, so no other step revives it; while the step stays open the record counts
+    any number of times. An end word (_is_end_word) skips the step and the key. Then they go to grant, grant_model_ask and grant_override_ask as the owner's typed turn (source RELAY_SOURCE), with the receiving session's own
     session id and no transcript: that is the whole route. No in service or brake line goes this way, and a refusal no
     override lifts stays: a relay writes only an override or a held model. Returns what the first of the three returns.
     Fails closed, each a guard.log line under RELAY_RULE and one line to the session that receives. RELAY_UNREAD: UNKNOWN (cloud session that receives,
-    sender or chat not found, an unreadable copy of a chat, a key store that cannot be written, a grant whose write failed).
+    sender or chat not found, an unreadable copy of a chat, a step or PR that cannot be read, a key store that cannot be read
+    or written, a grant whose write failed). RELAY_NO_STEP: no step carries the words. RELAY_CLOSED: the step or its PR is closed.
     RELAY_SELF: the sender's chats hold the receiving session's own id. RELAY_UNREAD's line says which cause, one reason each.
-    RELAY_UNMATCHED: no whole record equals the quote, or the message holds two Grant lines. RELAY_SPENT: every matching record was used once before.
+    RELAY_UNMATCHED: no whole record equals the quote, or the message holds two Grant lines. RELAY_SPENT: a judge said no to every matching record.
     RELAY_SCHEDULED: session_wrote reads the whole relayed prompt against the receiving session's `transcript` and each chat of the
     sender, so a prompt a session scheduled (CronCreate, ScheduleWakeup) or the harness wrote grants nothing, whatever it
-    quotes. RELAY_MISPLACED: a Grant line that shares its line. RELAY_DECLINED: the grants granted nothing. The use is
-    spent before the grant, as a file in state/relay/, and stays spent on a judge no or a judge error, so the same record
-    cannot be asked again; it is given back only when the grant itself raised (a read or write failed). Every chat of the
-    sender must read: one unknown chat is RELAY_UNREAD. No clock. Cost: no read for a prompt with no peer frame."""
+    quotes. RELAY_MISPLACED: a Grant line that shares its line. RELAY_DECLINED: the grants granted nothing. The binding is
+    written before the grant, as a file in state/relay/; a judge no or a judge error marks it refused, so the same record
+    cannot be asked again; a new binding is removed when the grant itself raised (a read or write failed). Every chat of the
+    sender must read: one unknown chat is RELAY_UNREAD. No clock. Cost: no read for a prompt with no peer frame; for a matched
+    record, the two git starts of the step read and one `gh api` call for each step tried that has a PR."""
     if relay_line_re is None or not PEER_FRAME_TAGS or _path(session_id) is None or not isinstance(prompt, str):
         return None
     text = _typed(prompt).lstrip()
@@ -1318,33 +1390,77 @@ def grant_relayed(session_id, prompt, at, judge=None, scope_judge=None, transcri
     chat_records = [(chat_id, records) for chat_id, records, _ in chat_reads]
     if any(session_wrote(prompt, path) for path in [transcript] + [path for chat_id in chats for path in _chat_files(chat_id)[0] or ()]):
         return _relay_refused(session_id, RELAY_SCHEDULED, "the prompt is text a session scheduled or the harness wrote")
-    spent = False
-    for chat_id, records in chat_records:
-        for key, words in records:
-            folder = os.path.join(config_dir(), *RELAY_KEY_FOLDER)
-            keyfile = os.path.join(folder, key + ".key")
+    matched = [(key, words) for chat_id, records in chat_records for key, words in records]
+    if not matched:
+        return _relay_refused(session_id, RELAY_UNMATCHED, "no whole record the owner typed equals the quote")
+    if _is_end_word(matched[0][1]):  # ending a grant is no yes: it needs no step, and may be relayed again
+        try:
+            return grant(session_id, matched[0][1], at, transcript=None, source=RELAY_SOURCE)  # never a judge, which could grant
+        except Exception as exc:
+            return _relay_refused(session_id, RELAY_UNREAD, "the grant could not end (%s)" % " ".join(str(exc).split()))
+    steps, why = _relay_steps(cwd, wanted)
+    if steps is None:
+        return _relay_refused(session_id, RELAY_UNREAD, why)
+    if not steps:
+        return _relay_refused(session_id, RELAY_NO_STEP, "no roadmap step carries these words as a relayed yes")
+    folder = os.path.join(config_dir(), *RELAY_KEY_FOLDER)
+    refusal = (RELAY_SPENT, "a judge said no to that record of the owner already")
+    live = {}
+    for key, words in matched:
+        keyfile = os.path.join(folder, key + ".key")
+        try:
+            with open(keyfile, encoding="utf-8") as handle:
+                bound = handle.read()
+        except FileNotFoundError:
+            bound = None
+        except (OSError, ValueError):
+            return _relay_refused(session_id, RELAY_UNREAD, "the relay key store cannot be read")
+        if bound in ("", RELAY_REFUSED_KEY):  # an empty file is a use written before steps bound a record
+            continue
+        if bound is not None and bound not in steps:
+            refusal = (RELAY_NO_STEP, "the step this record is bound to no longer carries these words")
+            continue
+        chosen = None
+        for slug in [bound] if bound is not None else sorted(steps):
+            if slug not in live:
+                live[slug] = _relay_step_live(steps[slug], cwd)
+            if live[slug][0] is None:
+                chosen = slug
+                break
+            refusal = live[slug]
+        if chosen is None:
+            continue
+        if bound is None:
             try:
                 os.makedirs(folder, exist_ok=True)
-                os.close(os.open(keyfile, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-            except FileExistsError:
-                spent = True
-                continue
-            except OSError:
-                return _relay_refused(session_id, RELAY_UNREAD, "the spend-once key store cannot be written")
-            try:
-                result = _relay_chain(session_id, words, at, judge, scope_judge)
-            except Exception as exc:  # a read or write of the grant failed: nothing was granted, so the record is not used up
+                with open(keyfile, "x", encoding="utf-8") as handle:
+                    handle.write(chosen)
+            except OSError:  # a racing relay of the same record wrote it first, or the store cannot be written
+                return _relay_refused(session_id, RELAY_UNREAD, "the relay key store cannot be written")
+        try:
+            result = _relay_chain(session_id, words, at, judge, scope_judge)
+        except Exception as exc:  # a read or write of the grant failed: nothing was granted, so a new binding is undone
+            if bound is None:
                 try:
                     os.remove(keyfile)
                 except OSError:
                     pass
-                return _relay_refused(session_id, RELAY_UNREAD, "the grant could not run (%s)" % " ".join(str(exc).split()))
-            if result is None:  # a judge no or error that ended no hold: the record stays spent
-                return _relay_refused(session_id, RELAY_DECLINED, "the owner's words, quoted whole, granted nothing")
-            return result
-    if spent:
-        return _relay_refused(session_id, RELAY_SPENT, "that record of the owner was used once already")
-    return _relay_refused(session_id, RELAY_UNMATCHED, "no whole record the owner typed equals the quote")
+            return _relay_refused(session_id, RELAY_UNREAD, "the grant could not run (%s)" % " ".join(str(exc).split()))
+        if result is None and bound is not None:  # it granted before: a later judge no or error keeps the binding
+            return _relay_refused(session_id, RELAY_DECLINED, "the owner's words, quoted whole, granted nothing")
+        if result is None:  # a judge no or error that ended no hold: the record is never asked again
+            try:
+                _write_text(keyfile, RELAY_REFUSED_KEY)
+            except OSError:
+                return _relay_refused(session_id, RELAY_UNREAD, "the relay key store cannot be written")
+            return _relay_refused(session_id, RELAY_DECLINED, "the owner's words, quoted whole, granted nothing")
+        return result
+    return _relay_refused(session_id, *refusal)
+
+
+def _write_text(path, text):
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
 
 
 def _cloud():
@@ -1354,7 +1470,7 @@ def _cloud():
 
 def _relay_chain(session_id, words, at, judge, scope_judge):
     """The matched words through the three grants, in local_time.grant_override's order, as the owner's typed turn. An
-    exception goes to the caller, which gives the use back."""
+    exception goes to the caller, which removes a new binding."""
     return (grant(session_id, words, at, transcript=None, source=RELAY_SOURCE)
             or grant_model_ask(session_id, words, at, judge=judge, transcript=None, source=RELAY_SOURCE, scope_judge=scope_judge)
             or grant_override_ask(session_id, words, at, transcript=None, source=RELAY_SOURCE))

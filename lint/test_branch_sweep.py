@@ -533,7 +533,8 @@ class Sweep(unittest.TestCase):
 
     def test_a_change_after_the_survey_keeps_that_branch(self):
         """Each change lands after the survey listed the branch: before the first batch, or between the first and the second."""
-        for change in ("pull request head", "pull request base", "step lease", "archive deleted", "archive moved off", "default moved off"):
+        for change in ("pull request head", "pull request base", "step lease", "archive deleted", "archive moved off", "default moved off",
+                       "archive moved past the clone"):
             for when in ("first", "later"):
                 with self.subTest(change=change, batch=when):
                     fx = Fixture(self)
@@ -542,7 +543,11 @@ class Sweep(unittest.TestCase):
                     work = fx.commit("work held by an archive", fx.m1)
                     if change.startswith("archive"):
                         fx.branch("archive/old", work)
-                    tip = {"archive deleted": work, "archive moved off": work, "default moved off": fx.m2}.get(change, fx.m1)
+                    # made on origin alone, on top of `work`, so only a clone that fetched it would see that it holds `work`
+                    unseen = fx.git(fx.bare, "commit-tree", work + "^{tree}", "-p", work, "-m", "pushed after the fetch") \
+                        if change == "archive moved past the clone" else None
+                    tip = {"archive deleted": work, "archive moved off": work, "archive moved past the clone": work,
+                           "default moved off": fx.m2}.get(change, fx.m1)
                     fx.branch(victim, tip)
                     fx.many([control, *fill])
                     commands = {
@@ -552,8 +557,13 @@ class Sweep(unittest.TestCase):
                         "archive deleted": [[REAL_GIT, "-C", fx.bare, "update-ref", "-d", "refs/heads/archive/old"]],
                         "archive moved off": [[REAL_GIT, "-C", fx.bare, "update-ref", "refs/heads/archive/old", fx.m2]],
                         "default moved off": [[REAL_GIT, "-C", fx.bare, "update-ref", "refs/heads/main", fx.m1]],
+                        "archive moved past the clone": [[REAL_GIT, "-C", fx.bare, "update-ref", "refs/heads/archive/old", unseen]],
                     }[change]
                     done = fx.hooked(when, commands)
+                    if unseen:
+                        self.assertEqual(fx.refs().get("archive/old"), unseen, "scope: the archive did not move:\n" + done.said)
+                        with self.assertRaises(RuntimeError, msg="scope: the clone holds the new tip"):
+                            fx.git(fx.clone, "cat-file", "-e", unseen)
                     self.assertIn(victim, done.deletes, "the survey did not list the branch:\n" + done.said)
                     if when == "later":
                         self.assertNotIn(victim, fx.pushes()[0], "scope: the branch was in the first batch:\n" + done.said)
