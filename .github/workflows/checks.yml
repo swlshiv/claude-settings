@@ -290,7 +290,7 @@ jobs:
         run: python3 actions/test_ruling_kind_records_dir.py
 
       # Pull requests only: the range is base..HEAD, and a push has no base. The checkout is full-depth (fetch-depth 0).
-      # Each of the four pull-request lint steps (this one, Plan refuter line, Ruling kind check, Comment narration check) also needs its
+      # Each of the four pull-request lint steps (this one, whose flag the Kept growth suite and the Pending red run check share, Plan refuter line, Ruling kind check, Comment narration check) also needs its
       # scope flag (.github/scripts/ci-scope.sh), so it runs only when a file it reads changed. Red-run trailer reads every non-.md
       # path and a .md path under a test folder, and Kept growth suite takes its flag. Plan refuter line reads docs/plans/ and the files check_plan_refuter.py imports.
       # Ruling kind check reads docs/decisions/, CLAUDE.md and output-styles/shiv-stylisms.md. Comment narration check reads every non-.md path.
