@@ -81,6 +81,7 @@ RUN_FOLDER = tcj.ROOT
 os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(RUN_FOLDER, "config")
 check, FAILED = tcj.check, tcj.FAILED
 
+import _nowindow  # noqa: E402
 import guard  # noqa: E402
 # The pointer is patched by name, not imported: an import line here lists this suite for hooks/guard_pointer.py.
 POINTER_CHECKOUT = "guard_pointer.pointer_checkout"  # the ruled-store cases' patch target
@@ -4621,9 +4622,12 @@ def guard_process(repo, tool_name, tool_input):
                "tool_input": tool_input}
     env = dict(os.environ, CLAUDE_CONFIG_DIR=repo + "-config")
     env.pop(LANE_ENV, None)
-    done = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard.py")],
-                          input=json.dumps(payload), capture_output=True, text=True, env=env, cwd=repo, timeout=120)
-    text = done.stdout.strip()
+    with _nowindow.temp_file(json.dumps(payload).encode("utf-8")) as feed:
+        _, out, stopped = _nowindow.run_until_hang(
+            [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard.py")],
+            env=env, cwd=repo, stdin=feed)
+    check("guard.py ends with no hang on a %s call" % tool_name, not stopped, stopped)
+    text = out.strip()
     if not text:
         return None
     found = json.loads(text.splitlines()[-1]).get("hookSpecificOutput", {})

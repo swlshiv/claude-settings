@@ -467,11 +467,15 @@ UUID_A = "00000000-0000-4000-8000-00000000000a"  # a fake account UUID; the labe
 UUID_B = "00000000-0000-4000-8000-00000000000b"  # a fake account UUID; the labels file maps it to acct-b
 
 
-def two_link_repo(name):
-    """A repo whose page has two account links: acct-a holds LINK_A and acct-b holds LINK_B."""
+def two_link_repo(name, origin=None):
+    """A repo whose page has two account links: acct-a holds LINK_A and acct-b holds LINK_B. `origin`, when given, is
+    the waiting entry's "hosted-origin"."""
     links = [{"account": "acct-a", "url": LINK_A}, {"account": "acct-b", "url": LINK_B}]
+    data = json.loads(twe.registry(links=links))
+    if origin is not None:
+        next(a for a in data["artifacts"] if a["role"] == layout.WAITING_ROLE)["hosted-origin"] = origin
     return twe.roadmap_repo(name, [(twe.at(17), twe.item(twe.FOLDER, 1)), (twe.at(20), twe.item(twe.FOLDER, 2))],
-                            extras=twe.registry(links=links))
+                            extras=json.dumps(data))
 
 
 def two_link_env():
@@ -558,6 +562,21 @@ def case_m06_reply_in_the_other_url_form_of_the_written_link_passes():
                                         extra_env=two_link_env()))
 
 
+def case_m07_with_a_hosted_origin_a_newer_link_answers_no_older_write():
+    """The turn writes to LINK_A, then to LINK_B, and the reply names LINK_B alone. While a hosted address also serves
+    the page, each claude.ai write needs its own link, so the refusal names LINK_A. Control: with no "hosted-origin"
+    key, the newer write's link answers both writes."""
+    writes = (twe.page_write(twe.at(19), tid="w1", url=LINK_A)
+              + twe.page_write(twe.at(19, 3), tid="w2", url=LINK_B, doc_id="fb-2"))
+    records = [twe.owner(twe.at(18, 50))] + writes + [twe.say(twe.at(19, 5), "Link: " + LINK_B)]
+    root = two_link_repo("m07", origin=HOSTED)
+    two_link_scope("M07", root)
+    twe.check("M07 scope: the hosted origin is read", layout.hosted_origin(root) == HOSTED, layout.hosted_origin(root))
+    expect_link_block("M07", twe.run_stop("m07", root, records, extra_env=two_link_env()), named=LINK_A)
+    twe.expect_pass("M07 no origin key", twe.run_stop("m07n", two_link_repo("m07n"), records,
+                                                      extra_env=two_link_env()))
+
+
 CASES = (
     case_p01_writes_page_reply_lacks_id_blocks,
     case_p02_update_of_the_page_blocks,
@@ -599,6 +618,7 @@ CASES = (
     case_m04_reply_naming_another_accounts_link_blocks,
     case_m05_two_unanswered_writes_name_both_links_newest_first,
     case_m06_reply_in_the_other_url_form_of_the_written_link_passes,
+    case_m07_with_a_hosted_origin_a_newer_link_answers_no_older_write,
 )
 
 
