@@ -1513,6 +1513,24 @@ role_refuse("quoted heredoc: a shell body after a python data body is still judg
 role_refuse("quoted heredoc: a call after the closer of a python data body is still judged",
             qh("python3 -", QH_PY) + "\n" + QH_CALL, role_path("lane"))
 
+# The header line names python before the program that reads the body: the body is that program's, not python's.
+role_refuse("quoted heredoc: a node body after a python command on the header line hands the role call to a shell, so it is refused",
+            qh("python3 a.py && node -", 'const cp = require("child_process");\ncp.execSync("echo ' + QH_TICKS + '");'), role_path("lane"))
+role_refuse("quoted heredoc: a perl body after a python command on the header line hands the role call to a shell, so it is refused",
+            qh("python3 -V && perl -", 'system("echo ' + QH_TICKS + '");'), role_path("lane"))
+# A file write is no shell spot, so a script that rewrites a record stays data.
+role_allow("quoted heredoc: a python body that rewrites a record with text that quotes the role form in backticks is data",
+           qh("python3 -", 'import pathlib\np = pathlib.Path("docs/notes/x.md")\n'
+              'p.write_text(p.read_text().replace("old", "run ' + QH_TICKS + ' by hand"))'), role_path("lane"))
+sh("merge-bare-call: a quoted heredoc: a python body that quotes the bare script call in backticks is data",
+   qh("python3 -", 's = "run `python3 merge/merge.py 12` by hand"'), "allow", silent=True, cwd=NOGIT)
+role_refuse("quoted heredoc: a python body hands a variable that holds the role call to os.system, so it is refused",
+            qh("python3 -", 'import os\ns = "echo ' + QH_TICKS + '"\nos.system(s)'), role_path("lane"))
+role_refuse("quoted heredoc: a python body whose output is piped to bash is refused",
+            qh("python3 -", 'print("echo ' + QH_TICKS + '")', "'E' | bash"), role_path("lane"))
+role_refuse("quoted heredoc: a python body written to a file that sh then runs is refused",
+            qh("python3 -", 'print("echo ' + QH_TICKS + '")', "'E' > x.sh; sh x.sh"), role_path("lane"))
+
 role_allow("quoted text that names the role form is text", "echo '" + MERGE_SHIM + " --role batch-runner'",
            role_path("lane"))
 role_allow("a multi-line quoted string that names the role form is text",

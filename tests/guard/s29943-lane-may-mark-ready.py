@@ -171,3 +171,10 @@ sh("merge-role-proof: quoted heredoc: a lane's bash body that holds a bare ready
 sh("merge-role-proof: quoted heredoc: a lane's python body hands the backticked ready mark to os.system, so it is refused",
    'python3 - <<\'E\'\nimport os\nos.system("echo `' + SL_READY + '`")\nE', "deny", rule=ROLE_RULE, cwd=LANE_BR_FORM,
    env=LANE_READY_ENV, transcript=SL_TX, env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
+for _ready_name, _ready_header, _ready_body in (
+    ("a node body", "python3 a.py && node -", 'const cp = require("child_process");\ncp.execSync("echo `' + SL_READY + '`");'),
+    ("a perl body", "python3 -V && perl -", 'system("echo `' + SL_READY + '`");'),
+):
+    sh("merge-role-proof: quoted heredoc: %s after a python command on the header line hands the ready mark to a shell, "
+       "so it is refused" % _ready_name, _ready_header + " <<'E'\n" + _ready_body + "\nE", "deny", rule=ROLE_RULE,
+       cwd=LANE_BR_FORM, env=LANE_READY_ENV, transcript=SL_TX, env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
