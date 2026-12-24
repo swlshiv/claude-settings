@@ -3367,7 +3367,7 @@ jobs:
           job: checks-guard-progress
 
   # The fixtureless family of the guard suite: each member runs fresh, in its own process, with only its
-  # named fixtures built. It is opt-in, so no shard runs it.
+  # named fixtures built. It is opt-in, so no GUARD_SHARD job runs it.
   checks-fixtureless:
     name: "Linux: guard fixtureless family (1 of 2)"
     runs-on: ubuntu-latest
@@ -3492,7 +3492,7 @@ jobs:
         with:
           job: checks-shoot
 
-  # The waiting page suite, split from checks-shoot after it ran 9.5 min there. Same install as checks-shoot. Every step waits on the shoot flag alone.
+  # The page suite, split from checks-shoot after it ran 9.5 min there. Same install as checks-shoot. Every step waits on the shoot flag alone.
   checks-waiting-page:
     name: "Linux: waiting page suite (1 of 2)"
     runs-on: ubuntu-latest
