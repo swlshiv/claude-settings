@@ -2998,11 +2998,13 @@ tools_playwright6() {
 }
 
 # npm_tree_stub DIR: replaces npm_stub_bin's stubs with ones that leave what the real tools leave, so a later install can
-# find it. npm records its arguments in DIR/npm.calls. `npm ci` removes node_modules, then writes each locked package, a
-# chromium-headless-shell revision in playwright-core/browsers.json, and npm's own node_modules/.package-lock.json (the
-# lock's packages without the root entry). With NPM_STUB_FAIL=1 it writes the packages only and exits 1. npx records its
-# arguments in DIR/npx.calls; `playwright install` writes the wanted build, with its INSTALLATION_COMPLETE marker, where
-# playwright puts it, and --dry-run only prints that folder. Both read browsers.json as playwright does.
+# find it. npm records its arguments in DIR/npm.calls. `npm ci` removes node_modules, then writes each locked package, the
+# chromium-headless-shell and ffmpeg revisions in playwright-core/browsers.json, and npm's own
+# node_modules/.package-lock.json (the lock's installed packages without the root entry). As npm does, it leaves an
+# optional package of another platform out of both. With NPM_STUB_FAIL=1 it writes the packages only and exits 1. npx
+# records its arguments in DIR/npx.calls; `playwright install chromium-headless-shell` writes that build and ffmpeg, which
+# playwright fetches with it, each with its INSTALLATION_COMPLETE marker, where playwright puts them, and --dry-run only
+# prints those folders. Both read browsers.json as playwright does.
 npm_tree_stub() {
   cat > "$1/npm" <<'STUB'
 #!/usr/bin/env python3
@@ -3014,13 +3016,15 @@ if sys.argv[1:2] != ["ci"]:
 lock = json.load(open("package-lock.json"))
 shutil.rmtree("node_modules", ignore_errors=True)
 os.makedirs("node_modules")
-packages = {k: v for k, v in lock["packages"].items() if k}
+packages = {k: v for k, v in lock["packages"].items()
+            if k and not (v.get("optional") and "os" in v and sys.platform not in v["os"])}
 for path, meta in packages.items():
     os.makedirs(path)
     with open(os.path.join(path, "package.json"), "w") as f:
         json.dump({"name": path.split("node_modules/")[-1], "version": meta["version"]}, f)
 with open("node_modules/playwright-core/browsers.json", "w") as f:
-    json.dump({"browsers": [{"name": "chromium-headless-shell", "revision": "1248", "installByDefault": True}]}, f)
+    json.dump({"browsers": [{"name": "chromium-headless-shell", "revision": "1248", "installByDefault": True},
+                            {"name": "ffmpeg", "revision": "1013", "installByDefault": True}]}, f)
 if os.environ.get("NPM_STUB_FAIL") == "1":
     sys.exit(1)
 lock["packages"] = packages
@@ -3034,7 +3038,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "npx.calls"),
     f.write(" ".join(sys.argv[1:]) + "\n")
 if sys.argv[1:3] != ["playwright", "install"]:
     sys.exit(0)
-rev = json.load(open("node_modules/playwright-core/browsers.json"))["browsers"][0]["revision"]
+revs = {b["name"]: b["revision"] for b in json.load(open("node_modules/playwright-core/browsers.json"))["browsers"]}
 var = os.environ.get
 root = var("PLAYWRIGHT_BROWSERS_PATH")
 if root == "0":
@@ -3048,12 +3052,13 @@ elif not root:
     else:
         cache = var("LOCALAPPDATA")
     root = os.path.join(cache, "ms-playwright")
-build = os.path.join(root, "chromium_headless_shell-" + rev)
-if "--dry-run" in sys.argv:
-    print("browser: chromium-headless-shell\n  Install location:    " + build)
-    sys.exit(0)
-os.makedirs(build, exist_ok=True)
-open(os.path.join(build, "INSTALLATION_COMPLETE"), "w").close()
+for name in ("chromium-headless-shell", "ffmpeg"):
+    build = os.path.join(root, name.replace("-", "_") + "-" + revs[name])
+    if "--dry-run" in sys.argv:
+        print("browser: " + name + "\n  Install location:    " + build)
+        continue
+    os.makedirs(build, exist_ok=True)
+    open(os.path.join(build, "INSTALLATION_COMPLETE"), "w").close()
 STUB
   chmod +x "$1/npm" "$1/npx"
 }
@@ -3074,7 +3079,8 @@ npmskip_setup() {
   }
 }
 LOCK
-  git -C "$co" commit -q -am packages
+  printf '{"name": "claude-settings", "dependencies": {"playwright-core": "1.64.1", "typescript": "5.9.3"}}\n' > "$co/package.json"
+  git -C "$co" add package.json package-lock.json && git -C "$co" commit -q -m packages
 }
 # npmskip_bump: the checkout's lock now wants another typescript.
 npmskip_bump() { sed 's/5\.9\.3/5.9.4/g' "$co/package-lock.json" > "$co/lock.new" && mv "$co/lock.new" "$co/package-lock.json"; }
@@ -3222,6 +3228,85 @@ npmskip6() {
       if npmskip_want 0 1 "PLAYWRIGHT_BROWSERS_PATH=0 and no build in node_modules"; then
         npmskip_run PLAYWRIGHT_BROWSERS_PATH=0
         npmskip_want 0 0 "PLAYWRIGHT_BROWSERS_PATH=0 and the build in node_modules" && ok "$name"
+      fi
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip7: node_modules emptied of everything but dot files runs npm ci again ----
+npmskip7() {
+  name="npmskip7: after rm -rf node_modules/*, which leaves the dot files, npm ci runs"
+  npmskip_setup npmskip7
+  if npmskip_primed; then
+    rm -rf "$co/node_modules"/*
+    npmskip_run
+    npmskip_want 1 1 "node_modules holds only its dot files" && ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip8: one installed package gone runs npm ci again ----
+npmskip8() {
+  name="npmskip8: with one installed package's folder gone and the rest in place, npm ci runs"
+  npmskip_setup npmskip8
+  if npmskip_primed; then
+    if [ ! -f "$co/node_modules/typescript/package.json" ]; then
+      bad "$name" "FIXTURE no installed typescript in $co/node_modules"
+    else
+      rm -rf "$co/node_modules/typescript"
+      npmskip_run
+      npmskip_want 1 1 "node_modules/typescript is gone" && ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip9: an optional package of another platform, absent as npm leaves it, keeps the skip ----
+npmskip9() {
+  name="npmskip9: (green control): a locked optional package of another platform is not installed, and the next install still skips"
+  npmskip_setup npmskip9
+  sed 's|"node_modules/typescript": {"version": "5.9.3"}|&,\
+    "node_modules/other-os": {"version": "1.0.0", "optional": true, "os": ["aix"]}|' "$co/package-lock.json" > "$co/lock.new" &&
+    mv "$co/lock.new" "$co/package-lock.json"
+  git -C "$co" commit -q -am optional
+  if npmskip_primed; then
+    if ! grep -q 'node_modules/other-os' "$co/package-lock.json" || [ -e "$co/node_modules/other-os" ]; then
+      bad "$name" "FIXTURE the lock does not name other-os, or npm installed it"
+    else
+      ok "$name"
+    fi
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip10: a changed package.json runs npm ci, though the lock is unchanged ----
+npmskip10() {
+  name="npmskip10: after package.json changes with package-lock.json unchanged, npm ci runs"
+  npmskip_setup npmskip10
+  if npmskip_primed; then
+    printf '{"name": "claude-settings", "dependencies": {"playwright-core": "1.64.1", "typescript": "5.9.3", "left-pad": "1.3.0"}}\n' > "$co/package.json"
+    npmskip_run
+    npmskip_want 1 1 "package.json changed and the lock did not" && ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# ---- npmskip11: ffmpeg, which the same browser install fetches, is checked too ----
+npmskip11() {
+  name="npmskip11: with npm ci skipped and the headless shell whole, a missing or unmarked ffmpeg build runs the browser install"
+  npmskip_setup npmskip11
+  if npmskip_primed; then
+    build="$h/.cache/ms-playwright/ffmpeg-1013"
+    if [ ! -f "$build/INSTALLATION_COMPLETE" ]; then
+      bad "$name" "FIXTURE no build at $build"
+    else
+      rm -rf "$build"
+      npmskip_run
+      if npmskip_want 0 1 "the ffmpeg build is gone and the headless shell is whole"; then
+        rm -f "$build/INSTALLATION_COMPLETE"
+        npmskip_run
+        npmskip_want 0 1 "the ffmpeg build has no INSTALLATION_COMPLETE marker" && ok "$name"
       fi
     fi
   fi
@@ -10895,6 +10980,11 @@ run npmskip3
 run npmskip4
 run npmskip5
 run npmskip6
+run npmskip7
+run npmskip8
+run npmskip9
+run npmskip10
+run npmskip11
 run readlink1
 run relink1
 run skills_bak1
