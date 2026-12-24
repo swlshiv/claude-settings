@@ -782,7 +782,9 @@ class Scope(FlagAsserts, unittest.TestCase):
         for event in ("pull_request", "merge_group"):
             for path in ("zz-unmapped/blob.bin", ".github/scripts/zz-new.py", "skills/roadmap/build.py"):
                 with self.subTest(event=event, path=path):
-                    got = run([path], event=event)
+                    # A suite beside the path covers it, so no uncovered path turns the flags on: only the table's `*)` row does.
+                    beside = f"{os.path.dirname(path)}/test_{os.path.basename(path).rsplit('.', 1)[0]}.py"
+                    got = run([path], event=event, existing=[beside])
                     self.assertFlags(got, want_true=ALL)
                     self.assertSuitesAll(got)  # fail-safe: a path no table row names runs every suite
 
@@ -2903,6 +2905,24 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
             paths = [covered, other]
             return self.suites_of(run(paths, event=event, base="auto", existing=paths + [suite], base_texts=texts, **mode))
 
+        # A suite that only globs a folder is picked for its files and covers none of them: it need not test each one.
+        lists, module, tool = "lint/test_zz_lists.py", "hooks/zz_new_module.py", "bin/zz-tool"
+        texts[lists] = ('import glob\nimport os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\ndef listing():\n'
+                        '    return [open(p) for folder in ("hooks", "bin") for p in glob.glob(os.path.join(HERE, "..", folder, "*"))]\n')
+        texts[tool] = "#!/usr/bin/env python3\nimport zz_behind_tool\n"
+
+        def listed(other, **mode):
+            return self.suites_of(run([other], event=mode.pop("event", "merge_group"), base="auto", base_texts=texts,
+                                      existing=[other, covered, suite, lists, tool], **mode))
+
+        self.assertIn(f" {lists} ", listed(covered), "the scope: the glob suite is picked for a module that another suite covers")
+        draft = listed(module, event="pull_request", draft=True)
+        self.assertNotEqual(draft, "all", "a draft run keeps its pick beside a glob suite")
+        self.assertIn(f" {lists} ", draft, "a draft run still picks the glob suite")
+        self.assertNotEqual(listed(lists), "all", "a changed suite covers itself")
+        for changed in (module, "hooks/zz_behind_tool.py"):
+            with self.subTest(glob_only=changed):
+                self.assertEqual(listed(changed), "all", f"only a glob reaches {changed}, so the queue run must run every suite")
         self.assertNotEqual(picked(section), "all", "a guard section file is left out of the rule")
         self.assertNotEqual(picked(orphan, event="pull_request", draft=True), "all", "a draft run keeps its pick")
         self.assertEqual(picked(orphan), "all", f"{orphan} has no suite, so the queue run must run every suite")
@@ -3304,9 +3324,10 @@ def shoot_step():
             "        run: |\n          node --test lint/test_added.mjs\n\n")
 
 
-def workflow_run(base, head, event="merge_group", more=(), **kw):
-    """run() on a diff that turns the workflow text `base` into `head`, beside the paths of `more` that change too."""
-    return run([WORKFLOW_REL, *more], event=event, existing=[WORKFLOW_REL, *more], base_texts={WORKFLOW_REL: base},
+def workflow_run(base, head, event="merge_group", more=(), beside=(), **kw):
+    """run() on a diff that turns the workflow text `base` into `head`, beside the paths of `more` that change too. The paths of
+    `beside` are in the base and do not change."""
+    return run([WORKFLOW_REL, *more], event=event, existing=[WORKFLOW_REL, *more, *beside], base_texts={WORKFLOW_REL: base},
                contents={WORKFLOW_REL: head}, **kw)
 
 
@@ -3394,14 +3415,16 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
         base = real_workflow()
         head = swapped(base, "\njobs:\n", "\njobs:\n  # A new comment line.\n")
         with self.subTest(case="the diff also changes lint/workflow_steps.py"):
-            self.assertEveryFlag(workflow_run(base, head, more=["lint/workflow_steps.py"]))
+            # A suite beside the reader covers it, so no uncovered path turns the flags on: only the reader's arm does.
+            self.assertEveryFlag(workflow_run(base, head, more=["lint/workflow_steps.py"], beside=["lint/test_workflow_steps.py"]))
         with self.subTest(case="the reader exits 1"):
             script = successor_tree("narrow_failed_reader", "print('')\n", "import sys\nsys.exit(1)\n")
             self.assertEveryFlag(workflow_run(base, head, script=script))
 
     def test_a_changed_selector_import_beside_the_scope_script_keeps_every_flag(self):
         paths = [SCOPE_REL, "lint/rule_audit.py"]
-        self.assertEveryFlag(run(paths, event="merge_group", existing=paths))
+        # A suite beside the import covers it, so no uncovered path turns the flags on: only the closure arm does.
+        self.assertEveryFlag(run(paths, event="merge_group", existing=paths + ["lint/test_rule_audit.py"]))
 
     def test_an_edit_the_reader_cannot_follow_keeps_every_flag(self):
         real = real_workflow()

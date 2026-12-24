@@ -5402,7 +5402,8 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict, tools: b
     is the folder the tracked paths open from, and `cache` maps each tracked path to its profile, so each file is read and
     parsed once. A file that cannot be read has an empty profile. With `tools` True a suite also tests a `.py` path that a
     Python tool with no extension imports itself (one import deep), when the suite reads or loads that tool's path. `covered`
-    (optional) is a set that gets each of `paths` that has a suite, its own or its loader's."""
+    (optional) is a set that gets each of `paths` that has a suite, its own or its loader's. A suite that only globs or lists
+    the folder of a path is picked for it and is not its suite."""
     import re
     by_stem = _by_stem(tracked)
 
@@ -5434,12 +5435,16 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict, tools: b
 
     read_sets = {}  # a suite -> (literal basenames, glob reads with their folders) it reads, worked out once
 
-    def reads_match(item, path: str) -> bool:
+    def reads_of_once(item):
         if item not in read_sets:
-            literal, globs = reads_of(item)
-            read_sets[item] = (literal, globs)
-        literal, globs = read_sets[item]
-        return posixpath.basename(path) in literal or any(_glob_hit(path, reader, record) for reader, record in globs)
+            read_sets[item] = reads_of(item)
+        return read_sets[item]
+
+    def names_file(item, path: str) -> bool:
+        return posixpath.basename(path) in reads_of_once(item)[0]
+
+    def globs_file(item, path: str) -> bool:
+        return any(_glob_hit(path, reader, record) for reader, record in reads_of_once(item)[1])
 
     suites = [item for item in tracked if os.path.basename(item).startswith("test_") and item.endswith(".py")]
     reached = {}  # a suite -> the tracked .py files its loads lead to
@@ -5478,16 +5483,19 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict, tools: b
         linked = [tool for tool, stems in tool_stems.items() if extension == ".py" and stem in stems]
         found = False
         for item in suites:
-            if (os.path.dirname(item) == folder and wanted.fullmatch(os.path.basename(item))) \
-                    or _profile_loads(profile_of(item), stem, extension) \
-                    or reads_match(item, path) \
-                    or path in reached.get(item, ()) \
-                    or (extension == ".py" and stem in reached_stems.get(item, ())) \
-                    or (extension == ".py" and _family_suite(item, path, by_stem, profile_of)) \
-                    or any(reads_match(item, tool) or _profile_loads(profile_of(item), posixpath.basename(tool), "")
-                           for tool in linked):
+            # A suite that tests the path by name: it covers it. A glob or a folder listing picks its suite and covers nothing,
+            # since a suite that lists a folder need not test each file of it.
+            by_name = (os.path.dirname(item) == folder and wanted.fullmatch(os.path.basename(item))) \
+                or _profile_loads(profile_of(item), stem, extension) \
+                or names_file(item, path) \
+                or path in reached.get(item, ()) \
+                or (extension == ".py" and stem in reached_stems.get(item, ())) \
+                or (extension == ".py" and _family_suite(item, path, by_stem, profile_of)) \
+                or any(names_file(item, tool) or _profile_loads(profile_of(item), posixpath.basename(tool), "")
+                       for tool in linked)
+            if by_name or globs_file(item, path) or any(globs_file(item, tool) for tool in linked):
                 names.add(item)
-                found = True
+            found = found or bool(by_name)
         if covered is not None and (found or _family_loaders(path, by_stem, profile_of) & covered):
             covered.add(path)
     return names
