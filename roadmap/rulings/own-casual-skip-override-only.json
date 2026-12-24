@@ -1,0 +1,11 @@
+{
+ "id": "own-casual-skip-override-only",
+ "at": "2026-12-24T16:19:00-06:00",
+ "title": "Skipping checks in casual repos stays override-only, if the override works",
+ "ruling": "Owner, 16:19 CST Dec 24, typed in the grants-and-fences review chat (relayed by git mail 748dbb5af505): for skipping checks in casual repos, typing override is enough, as long as the override works. No plain-words route is built. Whether the override does lift the merge-check refusal is not yet run.",
+ "quote": "override only should be okay as long as the override will work",
+ "source": "mail 748dbb5af505 from the grants-and-fences review, a relay",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "grants-list-rulings-dec21"
+}
