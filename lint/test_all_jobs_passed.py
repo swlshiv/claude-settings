@@ -1588,7 +1588,7 @@ class InstallCheckoutJobs(unittest.TestCase):
                 self.assertEqual(got, {name: False for name in INSTALL_JOBS}, f"{label} on a queued base starts the install jobs: {got}")
 
     # Named failure: a ready run on a queued base leaves the view suite to the queue, so a page change that the view builder cannot read
-    # goes red there first and is dropped (PR 5665).
+    # goes red there first and the queue drops the pull request.
     def test_the_view_suite_runs_on_a_ready_pull_request_that_changes_the_page_or_its_view_builder_and_not_on_a_draft(self):
         command = "python3 skills/waiting-page/test_view.py"
         for path in ("skills/waiting-page/page.html", "skills/waiting-page/view.py"):
