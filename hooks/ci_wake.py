@@ -395,24 +395,29 @@ def prefix_repo(tokens, exported=""):
 
 def shell_segments(command, powershell):
     """The simple commands of a shell command line. A heredoc body and text after `#` are none, quoted text stays whole
-    (split_segments), a lone apostrophe in a word opens no quote, and a lone `&` ends a command (guard_env)."""
+    (split_segments), a lone apostrophe in a word opens no quote, and a lone `&` ends a command (guard_env). The `&` of a
+    redirect (guard_core REDIRECT_JOINT) ends none: it is hidden from the split and put back, so each segment stays the
+    command's own text (push_target finds a segment by it)."""
     import guard_core
     from guard_env import _ampersand_split
     guard_core.POWERSHELL_CALL[0] = powershell
     text = APOSTROPHE.sub("\x01", guard_core.strip_heredoc_bodies(command))
-    return [p for s in guard_core.split_segments(text) for p in _ampersand_split(s)]
+    hide = lambda m: "\x02" if m.group() == "&" else m.group()
+    return [p.replace("\x02", "&") for s in guard_core.split_segments(text)
+            for p in _ampersand_split(guard_core.REDIRECT_JOINT.sub(hide, s))]
 
 
 def triggers(command, powershell):
     """-> [(selector, repo)], one per `gh pr ready` in the command. Reads the text only. A heredoc
     body, quoted text and text after `#` is no command (split_segments drops comments and keeps
     quotes whole); a lone apostrophe in a word opens no quote. A lone `&` ends a command too
-    (guard_env's quote-aware split); the `&` of `2>&1` leaves the call whole."""
-    from guard_core import segment_tokens
+    (shell_segments). A redirect and its target are no argument (guard_core strip_redirections)."""
+    from guard_core import segment_tokens, strip_redirections
     from guard_merge import gh_call_of
     found = []
     exported = ""   # GH_REPO set earlier in the command text, for every later gh call
     for segment in shell_segments(command, powershell):
+        segment = strip_redirections(segment)
         rest = gh_call_of(segment)
         tokens = segment_tokens(segment) or []
         call = None
@@ -478,7 +483,7 @@ def draft_calls(command, powershell, reply, cwd):
     """-> [(selector, repo, (branch, pushed sha, folder))], the draft watches a shell call may start: one per ref a `git push`
     moved (selector ""), and one per PR URL a `gh pr create --draft` printed (the other three ""). A dry run is no push, and
     output with no moved ref or URL names nothing. folder is where the last push ran (its `git -C`), for `pushed_head`."""
-    from guard_core import _segment_git_c_target, segment_tokens
+    from guard_core import _segment_git_c_target, segment_tokens, strip_redirections
     from guard_merge import gh_call_of, git_call_of
     import stall_watch
     out, err = streams(reply)
@@ -487,7 +492,7 @@ def draft_calls(command, powershell, reply, cwd):
         git = git_call_of(segment)
         if git and git[0] == PUSH_WORD and not {"-n", "--dry-run"} & set(git[1]):
             folders.append(_segment_git_c_target(segment_tokens(segment)))
-        rest = gh_call_of(segment)
+        rest = gh_call_of(strip_redirections(segment))   # `--draft&>log` is --draft, then a redirect
         if rest and rest[:2] == ["pr", CREATE_WORD] and stall_watch.draft_flag(rest[2:]):
             creates += 1
     calls = []

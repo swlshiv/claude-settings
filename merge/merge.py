@@ -28,7 +28,7 @@
                           A confirm in the cloud, or under a base stamp merge.requiredChecks "none", needs a lane-lint PASS for the head's sha. Any pull request skips it, a lane PR included, when the all-jobs-passed rollup is green on that exact head:
                           then it skips the lint and prints one `merge: lane lint skipped ...` line naming the rollup and the head's first 9 characters.
   merge <pr> --confirm, after a merge that changes skills/waiting-page/page.html: one report-only line says that each repo's page writer republishes its own page (UNKNOWN when the changed paths could not be read). The exit code is unchanged.
-  merge <pr> --confirm, on a ready pull request (a draft's confirm, --ready and a batch integration PR print none): before the lock, one hint line from one read of the
+  merge <pr> --confirm, on a ready pull request (a draft's confirm, --ready, a batch integration PR and a base with a merge queue print none): before the lock, one hint line from one read of the
                           CI queue (`GET actions/runs`, status queued, per_page 1, total_count). An empty queue says the PR goes alone and reads no ready list. A queue that is not empty
                           reads the ready, reviewed PRs (reviewed_read) and names the ready set (the ready rows but the front PR, the lowest number), with the queue depth. When the minutes verdict (combine_train.batch_verdict) folds them, the line prints
                           the `combine_train.py --build --own` command, which batches only the session's own pull requests; otherwise they merge alone. Each line gives the verdict's reason. A member whose head
@@ -860,10 +860,10 @@ def say(*lines):
     print("\n".join(lines), flush=True)  # one line each: the preview is a list of indented lines, never one long line
 
 def say_title_line(code):
-    """In a desktop session, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
+    """Where the session can rename itself, ask for the title code `code` (hooks/title_status.py). Advisory: a failure prints nothing."""
     try:
         import title_status
-        if title_status.desktop():
+        if title_status.rename_tool():
             when, otherwise = "at the end of this turn, if this pull request is this session's work, ", ""
             if code == "fin":  # a merge does not show that the session has nothing left to do
                 when = "at the end of this turn, if this pull request is this session's work and no work is left, "

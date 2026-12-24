@@ -303,6 +303,7 @@ LINUX_SUITES = {
     "python3 lint/test_check_hook_dup_names.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_check_record_slugs.py": (None, None),
     "python3 lint/test_check_red_run.py": (None, None),
+    "python3 lint/test_branch_sweep.py": (None, None),
     "python3 lint/test_find_copies.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_find_time_pinned.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_check_mod_versions.py": (None, None),

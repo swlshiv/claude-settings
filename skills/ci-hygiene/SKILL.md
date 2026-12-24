@@ -90,7 +90,7 @@ any, bumps them is set per repo.
    ready. Each lane PR stays a draft until the integration PR merges. A cloud session runs no lane lint where CI
    can prove the head: it reads its pull request's CI run (decision `cloud-lint-goes-to-ci`). On a computer whose main has a merge
    queue, no routine lint is owed (same decision). Elsewhere a lane runs `~/.claude/bin/merge --lane-lint <pr>` before it merges, and a session that batches its own PRs runs it again on
-   each head before the build starts, once per lane, all lanes at once (decision `lanes-run-no-full-ci-job`; owner, 2026-11-18 19:32 CST). Each `merge --lane-lint`, each `merge --ready`, each `bin/ci-job --lint` and each full `bin/cheap-lints` waits inside itself on the load brake. `bin/cheap-lints --diff` waits for no CPU and refuses only at a full disk. Where the compile queue is on, a test run or a build is refused at any load unless it runs through `compile-queue run -- <command>`, background calls and agents' calls too. The queued run waits as long as it needs (decision `machine-load-brake`). A red lane does not join. The session that batches
+   each head before the build starts, once per lane, all lanes at once (decision `lanes-run-no-full-ci-job`; owner, 2026-11-18 19:32 CST). Each `merge --lane-lint`, each `merge --ready`, each `bin/ci-job --lint` and each full `bin/cheap-lints` waits inside itself on the load brake. `bin/cheap-lints --diff` waits for no CPU and refuses only at a full disk. Where the compile queue is on, a test run or a build is refused at any load unless it runs through `compile-queue run -- <command>`, background calls and agents' calls too. The queued run waits as long as it needs. While the CPU is at its busy limit, the queue may refuse one whole test-file run that the draft run on GitHub takes. It tells the session to commit, push and read that run on GitHub (decision `machine-load-brake`). A test file the draft run does not take, and every other run, still waits its turn here. A red lane does not join. The session that batches
    marks the integration PR ready after its last review, and again after any return to draft. The PR merges on whichever proof of its live head arrives first: a green `all-jobs-passed` rollup, or, where main has no merge queue, a `~/.claude/bin/merge --lane-lint <PR number>` PASS on the head. The ready route (`merge <pr> --ready`) runs the repo's ready checks (`merge.readyChecks`).
    Start each run with no load read of your own: the run waits on the load brake (decision `machine-load-brake`), and refuses at a full disk. Each `merge --lane-lint` run goes through `verdict` in the background, in its own command, with no Bash `timeout`
    (the check-timeout guard rule refuses any `timeout` on it, a pick of the Sim Manager, decision `background-check-through-verdict`); only a hang stops it (decision `hang-stop`). When the disk refuses one, free space first, then retry (decision `lanes-run-no-full-ci-job`).
@@ -365,6 +365,10 @@ any, bumps them is set per repo.
     Only a printed test clears `no-rule`. The check has no "needs no test" answer. Find the cause:
 
     - A test reads the path and `select` cannot see it. Teach `select` that link.
+    - A test runs a script with no file extension, and that script imports the path. `select` must read
+      such a script as code, by its first line. When a changed code file has no test, a queue run that picks
+      by changed file runs every test. A test that only globs or lists the
+      file's folder is not its test.
     - Every test reads it, such as a config file. Print every test. The line then shows as `shared`.
     - No test covers it. A test-author extends or writes one, or you record the gap.
     - Never print an unrelated test to clear the line.

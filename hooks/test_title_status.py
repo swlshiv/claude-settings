@@ -36,7 +36,8 @@ ROOT = _test_temp.run_folder()
 MODULE = os.path.join(HERE, "title_status.py")
 LOCAL_TIME = os.path.join(HERE, "local_time.py")
 SESSION = "title-status-case"
-CLEARED = {"MAILBOX_REPO": "", "MAILBOX_CACHE": "", "LOCAL_TIME_NOW": "2026-12-22T18:00:00+00:00", "GH_REPO": ""}
+CLEARED = {"MAILBOX_REPO": "", "MAILBOX_CACHE": "", "LOCAL_TIME_NOW": "2026-12-22T18:00:00+00:00", "GH_REPO": "",
+           "CLAUDE_CODE_REMOTE": "", "CLAUDE_CODE_REMOTE_SESSION_ID": ""}
 
 
 def folder():
@@ -258,8 +259,8 @@ class WrapUp(unittest.TestCase):
     def test_settings_runs_it_after_the_next_step_box(self):
         with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as f:
             groups = json.load(f)["hooks"]["PostToolUse"]
-        commands = [h["command"] for g in groups if g.get("matcher") == "mcp__ccd_turn__wrap_up" for h in g["hooks"]]
-        self.assertEqual(len(commands), 1, "settings.json has no single PostToolUse hook for mcp__ccd_turn__wrap_up")
+        commands = [h["command"] for g in groups if g.get("matcher") == "mcp__ccd_turn__wrap_up|WrapUp" for h in g["hooks"]]
+        self.assertEqual(len(commands), 1, "settings.json has no single PostToolUse hook for the next-step box")
         if os.name == "nt":
             return  # the row's shell form runs under Git Bash in the app; a Windows child cannot name that bash safely
         where = folder()
@@ -270,6 +271,57 @@ class WrapUp(unittest.TestCase):
                              capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("?? - X", run.stdout, "the wired command printed no rename line: " + run.stderr)
+
+
+CLOUD_TOOL = "mcp__claude-code-remote__set_session_title"
+
+
+def renamed(title, session="session_abc"):
+    """A transcript record of a cloud session's own rename call."""
+    return {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "t", "name": CLOUD_TOOL, "input": {"session_id": session, "title": title}}]}}
+
+
+def cloud_env(where):
+    return dict(env_for(where, "remote_desktop"), CLAUDE_CODE_REMOTE="true", CLAUDE_CODE_REMOTE_SESSION_ID="cse_abc")
+
+
+class Cloud(unittest.TestCase):
+    """A cloud session writes no custom-title record. Its title is the one its own rename call gave."""
+
+    def box(self, tool_input, records):
+        where = folder()
+        path = transcript(where, records)
+        raw = json.dumps({"session_id": SESSION, "tool_name": "WrapUp", "tool_input": tool_input, "transcript_path": path})
+        run = cost_probe.run_hook(MODULE, raw, where, env=cloud_env(where), args=("--wrap-up",))
+        return output_of(run).get("additionalContext", "")
+
+    def test_the_box_names_the_cloud_tool_and_this_session(self):
+        rows = [("never renamed, a question", {"ask": "q"}, [], "`?? - <rest of the title>`"),
+                ("never renamed, no question", {"recap": "r"}, [], "Title check: read this session's title"),
+                ("renamed, a question", {"ask": "q"}, [renamed("held - X")], "`?? - X`"),
+                ("renamed, no question", {"recap": "r"}, [renamed("held - X")], "title reads `held - X`"),
+                ("another session's rename is not this title", {"recap": "r"},
+                 [renamed("fin - Y", "session_other")], "Title check: read this session's title")]
+        for name, tool_input, records, want in rows:
+            with self.subTest(name):
+                text = self.box(tool_input, records)
+                self.assertIn(want, text)
+                self.assertIn("%s, session_id `session_abc`" % CLOUD_TOOL, text)
+
+    def test_a_typed_message_ends_a_cloud_code(self):
+        where = folder()
+        path = transcript(where, [renamed("?? - X"), user_record("yes")])
+        payload = {"session_id": SESSION, "prompt": "yes", "transcript_path": path, "cwd": where}
+        run = cost_probe.run_hook(LOCAL_TIME, json.dumps(payload), where, env=cloud_env(where))
+        self.assertIn("set this session's title to `X` (%s" % CLOUD_TOOL, run["out"], run["err"])
+
+    def test_settings_runs_it_after_the_cloud_box(self):
+        with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as f:
+            groups = json.load(f)["hooks"]["PostToolUse"]
+        matched = [g for g in groups if "WrapUp" in g.get("matcher", "").split("|")
+                   and any("--wrap-up" in h.get("command", "") for h in g["hooks"])]
+        self.assertEqual(len(matched), 1)
 
 
 URL = "https://github.com/o/r/pull/7"

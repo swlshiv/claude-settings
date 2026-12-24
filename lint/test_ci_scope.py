@@ -788,7 +788,9 @@ class Scope(FlagAsserts, unittest.TestCase):
         for event in ("pull_request", "merge_group"):
             for path in ("zz-unmapped/blob.bin", ".github/scripts/zz-new.py", "skills/roadmap/build.py"):
                 with self.subTest(event=event, path=path):
-                    got = run([path], event=event)
+                    # A suite beside the path covers it, so no uncovered path turns the flags on: only the table's `*)` row does.
+                    beside = f"{os.path.dirname(path)}/test_{os.path.basename(path).rsplit('.', 1)[0]}.py"
+                    got = run([path], event=event, existing=[beside])
                     self.assertFlags(got, want_true=ALL)
                     self.assertSuitesAll(got)  # fail-safe: a path no table row names runs every suite
 
@@ -2876,6 +2878,70 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
                 self.assertEqual(sorted(self.suites_of(got).split()), sorted(STUB_WHOLE),
                                  f"RECORD_FREE_SUITES {label}: the list is what it was without one")
 
+    def test_the_queue_pick_on_this_repository_follows_bin_wait_until_to_its_suite(self):
+        # Named failure: a queue run on hooks/wait_common.py leaves out lint/test_wait_until.py, which runs bin/wait-until, and that
+        # tool imports the module. The file list is the walk, not git ls-files: a red run's copy has no .git.
+        module, tool, suite = "hooks/wait_common.py", "bin/wait-until", "lint/test_wait_until.py"
+        files = repo_files()
+        with open(os.path.join(REPO, tool), encoding="utf-8") as f:
+            self.assertIn("wait_common", mutate_guard._load_profile(f.read())[0], f"the scope: {tool} imports {module}")
+        with open(os.path.join(REPO, suite), encoding="utf-8") as f:
+            self.assertIn("wait-until", mutate_guard._load_profile(f.read())[2], f"the scope: {suite} names {tool}")
+        with mock.patch.object(mutate_guard, "_tracked_files", return_value=(files, None)):
+            picked = mutate_guard.queue_pick([("M", module)], REPO)
+        self.assertIn(suite, picked, f"the queue pick for {module} lacks {suite}")
+
+    def test_the_suite_of_a_tool_is_picked_on_push_and_merge_group_and_not_on_a_pull_request(self):
+        # Named failure: the queue leaves out the suite that runs a tool which imports the changed module, or a draft or ready run
+        # of the same diff picks more than it did.
+        module, tool, suite = "hooks/zz_leaf.py", "bin/zz-tool", "lint/test_zz_tool.py"
+        texts = {module: "V = 1\n", tool: "#!/usr/bin/env python3\nimport zz_leaf\n",
+                 suite: 'import os\n\nTOOL = os.path.join("..", "bin", "zz-tool")\nopen(TOOL)\n'}
+        got = {name: run([module], existing=list(texts), base_texts=texts, base="auto", **mode) for name, mode in (
+            ("push", {"event": "push", "proven": True}), ("merge_group", {"event": "merge_group"}),
+            ("draft", {"draft": True}), ("ready", {}))}
+        for name in ("push", "merge_group"):
+            with self.subTest(event=name):
+                self.assertNotEqual(self.suites_of(got[name]), "all", f"the scope: a {name} run of this diff picks its suites")
+                self.assertIn(f" {suite} ", self.suites_of(got[name]), f"a {name} run leaves out the suite that runs {tool}")
+        self.assertEqual(sorted(self.suites_of(got["draft"]).split()),
+                         sorted(set(self.suites_of(got["merge_group"]).split()) - {suite}), "a draft run keeps its pick")
+        self.assertSuitesAll(got["ready"])
+
+    def test_a_python_path_that_no_suite_covers_runs_every_suite_on_the_queue(self):
+        # Named failure: a queue run narrows although no suite covers one of its changed .py paths, so nothing tests that path there.
+        # The guard's own section files have no suite by name and are left out of the rule. The changed paths are edits, and the
+        # covered one beside them shows that one uncovered path is enough.
+        covered, suite = "hooks/limits.py", "hooks/test_limits.py"
+        orphan, section = "lint/zz_orphan.py", "tests/guard/s99999-zz-probe.py"
+        texts = {suite: "import limits\n"}
+
+        def picked(other, event="merge_group", **mode):
+            paths = [covered, other]
+            return self.suites_of(run(paths, event=event, base="auto", existing=paths + [suite], base_texts=texts, **mode))
+
+        # A suite that only globs a folder is picked for its files and covers none of them: it need not test each one.
+        lists, module, tool = "lint/test_zz_lists.py", "hooks/zz_new_module.py", "bin/zz-tool"
+        texts[lists] = ('import glob\nimport os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\ndef listing():\n'
+                        '    return [open(p) for folder in ("hooks", "bin") for p in glob.glob(os.path.join(HERE, "..", folder, "*"))]\n')
+        texts[tool] = "#!/usr/bin/env python3\nimport zz_behind_tool\n"
+
+        def listed(other, **mode):
+            return self.suites_of(run([other], event=mode.pop("event", "merge_group"), base="auto", base_texts=texts,
+                                      existing=[other, covered, suite, lists, tool], **mode))
+
+        self.assertIn(f" {lists} ", listed(covered), "the scope: the glob suite is picked for a module that another suite covers")
+        draft = listed(module, event="pull_request", draft=True)
+        self.assertNotEqual(draft, "all", "a draft run keeps its pick beside a glob suite")
+        self.assertIn(f" {lists} ", draft, "a draft run still picks the glob suite")
+        self.assertNotEqual(listed(lists), "all", "a changed suite covers itself")
+        for changed in (module, "hooks/zz_behind_tool.py"):
+            with self.subTest(glob_only=changed):
+                self.assertEqual(listed(changed), "all", f"only a glob reaches {changed}, so the queue run must run every suite")
+        self.assertNotEqual(picked(section), "all", "a guard section file is left out of the rule")
+        self.assertNotEqual(picked(orphan, event="pull_request", draft=True), "all", "a draft run keeps its pick")
+        self.assertEqual(picked(orphan), "all", f"{orphan} has no suite, so the queue run must run every suite")
+
     def test_a_change_to_a_mapped_test_helper_picks_the_suite_that_reads_it(self):
         # Named failure: a queue run on hooks/limits.py picks no suite, so hooks/test_limits.py, which imports it, never runs there.
         # The padding pin: the first and the last suite are each written with a space either side.
@@ -2888,7 +2954,8 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
 
     def test_the_same_change_with_no_test_reading_it_picks_no_suite_by_name(self):
         # Green control beside the case above: the change is the same, but no test imports it, so no suite of that name is picked.
-        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py", "hooks/test_limits_beside.py"])
+        self.assertIn(" hooks/test_limits_beside.py ", self.suites_of(got), "precondition: a suite beside the path covers it")
         self.assertNotIn(" hooks/test_limits.py ", self.suites_of(got), "a suite is named only when a test reads the changed path")
 
     def test_an_unreadable_selector_exit_gives_all(self):
@@ -2943,10 +3010,13 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         self.assertGreater(len(closure), 1, "the selector imports at least one module of its own")
         for p in sorted(closure):
             with self.subTest(changed=p):
-                got = run([p], event="merge_group", base="auto", existing=[p])
+                # A suite beside the path covers it, so no uncovered path gives the `all`: only the closure arm does.
+                beside = f"{os.path.dirname(p)}/test_{os.path.basename(p)}"
+                got = run([p], event="merge_group", base="auto", existing=[p, beside])
                 self.assertSuitesAll(got)
         # Green control: hooks/limits.py is outside the closure, so its change does not force `all`.
-        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py"])
+        got = run(["hooks/limits.py"], event="merge_group", base="auto", existing=["hooks/limits.py", "hooks/test_limits.py"],
+                  base_texts={"hooks/test_limits.py": "import limits\n"})
         self.assertNotEqual(self.suites_of(got), "all", "control: a hooks module outside the selector's imports is not `all`")
 
     def test_a_data_or_doc_change_beside_a_code_change_gives_all(self):
@@ -2957,12 +3027,15 @@ class SuitesOutput(FlagAsserts, unittest.TestCase):
         # the same paths. The README and the five records of ci-scope.sh's unmapped arm are paths no suite reads by name.
         paths = ("lint/layout.json", "hooks/limits.json", "agents/builder.md", "skills/project-ops/templates/brief.md", "README.md",
                  *UNMAPPED_RECORDS)
+        suite = "hooks/test_limits.py"
+        texts = {suite: "import limits\n"}
         for event, mode in (("merge_group", {}), ("pull_request", {"draft": True})):
             for data in paths:
                 with self.subTest(event=event, data=data):
-                    got = run(["hooks/limits.py", data], event=event, base="auto", existing=["hooks/limits.py", data], **mode)
+                    got = run(["hooks/limits.py", data], event=event, base="auto", existing=["hooks/limits.py", data, suite],
+                              base_texts=texts, **mode)
                     self.assertEqual(self.suites_of(got), "all", f"a changed path that product code may read and no suite names makes a code run run every suite on {event}: {self.suites_of(got)!r}")
-            got = run(["hooks/limits.py"], event=event, base="auto", existing=["hooks/limits.py"], **mode)
+            got = run(["hooks/limits.py"], event=event, base="auto", existing=["hooks/limits.py", suite], base_texts=texts, **mode)
             self.assertNotEqual(self.suites_of(got), "all", f"control on {event}: a .py change alone narrows the run, so the `all` above is the data path's doing")
 
     def test_a_picked_suite_whose_step_is_gated_on_code_turns_code_on(self):
@@ -3266,9 +3339,10 @@ def shoot_step():
             "        run: |\n          node --test lint/test_added.mjs\n\n")
 
 
-def workflow_run(base, head, event="merge_group", more=(), **kw):
-    """run() on a diff that turns the workflow text `base` into `head`, beside the paths of `more` that change too."""
-    return run([WORKFLOW_REL, *more], event=event, existing=[WORKFLOW_REL, *more], base_texts={WORKFLOW_REL: base},
+def workflow_run(base, head, event="merge_group", more=(), beside=(), **kw):
+    """run() on a diff that turns the workflow text `base` into `head`, beside the paths of `more` that change too. The paths of
+    `beside` are in the base and do not change."""
+    return run([WORKFLOW_REL, *more], event=event, existing=[WORKFLOW_REL, *more, *beside], base_texts={WORKFLOW_REL: base},
                contents={WORKFLOW_REL: head}, **kw)
 
 
@@ -3356,14 +3430,16 @@ class NarrowedScopeArms(FlagAsserts, unittest.TestCase):
         base = real_workflow()
         head = swapped(base, "\njobs:\n", "\njobs:\n  # A new comment line.\n")
         with self.subTest(case="the diff also changes lint/workflow_steps.py"):
-            self.assertEveryFlag(workflow_run(base, head, more=["lint/workflow_steps.py"]))
+            # A suite beside the reader covers it, so no uncovered path turns the flags on: only the reader's arm does.
+            self.assertEveryFlag(workflow_run(base, head, more=["lint/workflow_steps.py"], beside=["lint/test_workflow_steps.py"]))
         with self.subTest(case="the reader exits 1"):
             script = successor_tree("narrow_failed_reader", "print('')\n", "import sys\nsys.exit(1)\n")
             self.assertEveryFlag(workflow_run(base, head, script=script))
 
     def test_a_changed_selector_import_beside_the_scope_script_keeps_every_flag(self):
         paths = [SCOPE_REL, "lint/rule_audit.py"]
-        self.assertEveryFlag(run(paths, event="merge_group", existing=paths))
+        # A suite beside the import covers it, so no uncovered path turns the flags on: only the closure arm does.
+        self.assertEveryFlag(run(paths, event="merge_group", existing=paths + ["lint/test_rule_audit.py"]))
 
     def test_an_edit_the_reader_cannot_follow_keeps_every_flag(self):
         real = real_workflow()
@@ -4508,6 +4584,8 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     DOCS = ["docs/notes/a-note.md"]  # a docs path: no job flag, no code, the doc_other and doc_any flags
     CODE = ["merge/merge.py"]  # a merge path: checks_windows, checks_windows_merge, checks_macos, code, guard, no other suite flag
     RECORDS = ["docs/records.md"]
+    # A suite that imports CODE's module covers it, so the queue pick stays narrow. With no suite, every flag is on.
+    COVERED = {"existing": ["merge/test_merge.py"], "base_texts": {"merge/test_merge.py": "import merge\n"}}
 
     def test_a_docs_only_diff_from_a_proven_base_turns_code_off_and_the_doc_flags_on(self):
         for event in ("push", "merge_group"):
@@ -4520,7 +4598,7 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     def test_a_code_diff_from_a_proven_base_turns_its_mapped_suites_on_and_the_rest_off(self):
         for event in ("push", "merge_group"):
             with self.subTest(event=event):
-                got = run(self.CODE, event=event, proven=True)
+                got = run(self.CODE, event=event, proven=True, **self.COVERED)
                 self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
                                  want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
 
@@ -4560,7 +4638,7 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     def test_a_merge_commit_whose_side_branch_changed_a_code_file_flags_that_files_suites_from_a_proven_base(self):
         # HEAD is a merge commit: the side branch changed merge/merge.py and the head changed docs only. The proven base is the commit
         # the side branch leaves from, so base..HEAD holds the side's code file. Without the side's change the same push is docs-only.
-        got = run(self.RECORDS, merged=self.CODE, base="pre", event="push")
+        got = run(self.RECORDS, merged=self.CODE, base="pre", event="push", **self.COVERED)
         self.assertFlags(got, want_true=["checks_windows", "checks_windows_merge", "checks_macos", "code", "guard"],
                          want_false=["checks_windows_rest", "pointer_windows", "shell_macos", "sweep", "mods", "shoot"])
         twin = run(self.RECORDS, base="pre", event="push")
