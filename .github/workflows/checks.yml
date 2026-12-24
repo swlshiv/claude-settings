@@ -5848,8 +5848,9 @@ jobs:
 
   # Split in two by R62 (step ci-linux-windows-once): the job took 30.1 to 31.7 min on the batch PR runs 43234925158 and 43288661492, and
   # the cost is Windows process start, so a split is a bandaid. checks-windows-rest-2 split again into -2 and -3 for wall time (ruling 70a, owner,
-  # 11:46 CST Dec 3, 2026). Each suite runs in exactly one of checks-windows-rest and -2 to -9 (lint/test_windows_rest_split.py).
-  # The longest suites sit in different jobs, so a merge queue run waits for one of them, not their sum.
+  # 11:46 CST Dec 3, 2026). Each suite runs in exactly one of checks-windows-rest and -2 to -9, save the Stop-hook guard and session
+  # start suites, which run as shards in -5, -6 and -7 (lint/test_windows_rest_split.py; PLACED_SHARDS in lint/test_windows_split.py).
+  # No two whole long suites share a job, and no two shards of one suite do, so a merge queue run does not wait for their sum.
   checks-windows-rest:
     name: "Windows: hook and judge suites"
     runs-on: windows-latest
@@ -6102,9 +6103,9 @@ jobs:
         with:
           job: checks-windows-rest-3
 
-  # The fourth part of the Windows rest suites: CI wake, lease and session setup, under checks-windows-rest's scope flag.
+  # The fourth part of the Windows rest suites: CI wake and lease, under checks-windows-rest's scope flag.
   checks-windows-rest-4:
-    name: "Windows: CI wake/lease/session setup suites"
+    name: "Windows: CI wake and lease suites"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -6135,10 +6136,6 @@ jobs:
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python hooks/test_lease.py
 
-      - name: Session setup suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python hooks/test_session_setup.py
-
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
@@ -6146,9 +6143,9 @@ jobs:
         with:
           job: checks-windows-rest-4
 
-  # The Stop-hook guard fixture suite on Windows, in a job of its own, split off checks-windows-rest-3 under the same scope flag.
+  # Shard 1 of 3 of the Stop-hook guard fixture suite and shard 1 of 2 of the session start suite, under checks-windows-rest-2's scope flag.
   checks-windows-rest-5:
-    name: "Windows: Stop-hook guard suite"
+    name: "Windows: Stop-hook guard 1/3 and session start 1/2 suites"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -6173,7 +6170,15 @@ jobs:
 
       - name: Stop-hook guard fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          REPORT_GUARD_SHARD: 1/3
         run: python lint/test_report_guard.py
+
+      - name: Session start notice suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          SESSION_START_SHARD: 1/2
+        run: python hooks/test_session_start.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -6182,9 +6187,9 @@ jobs:
         with:
           job: checks-windows-rest-5
 
-  # The wrappers suite, split off checks-windows-rest-2 under the same scope flag.
+  # Shard 2 of 3 of the Stop-hook guard fixture suite and shard 2 of 2 of the session start suite, under the same scope flag.
   checks-windows-rest-6:
-    name: "Windows: guard wrappers suite"
+    name: "Windows: Stop-hook guard 2/3 and session start 2/2 suites"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -6207,9 +6212,17 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Guard wrappers fixture suite
+      - name: Stop-hook guard fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python hooks/test_wrappers.py
+        env:
+          REPORT_GUARD_SHARD: 2/3
+        run: python lint/test_report_guard.py
+
+      - name: Session start notice suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          SESSION_START_SHARD: 2/2
+        run: python hooks/test_session_start.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -6218,9 +6231,10 @@ jobs:
         with:
           job: checks-windows-rest-6
 
-  # The session start suite, split off checks-windows-rest-3 under the same scope flag.
+  # Shard 3 of 3 of the Stop-hook guard fixture suite, with the wrappers, stall watch stop and session setup suites. The job holds
+  # steps of both rest flags: stall watch stop and session setup read checks_windows_rest, which checks_windows_rest_2 repeats.
   checks-windows-rest-7:
-    name: "Windows: session start suite"
+    name: "Windows: Stop-hook guard 3/3, wrappers, stall watch and session setup suites"
     runs-on: windows-latest
     needs: scope
     if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' && needs.scope.outputs.records_only_short_run != 'true' && needs.scope.outputs.pr_full != 'false' }}
@@ -6243,9 +6257,23 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Session start notice suite
+      - name: Stop-hook guard fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python hooks/test_session_start.py
+        env:
+          REPORT_GUARD_SHARD: 3/3
+        run: python lint/test_report_guard.py
+
+      - name: Guard wrappers fixture suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python hooks/test_wrappers.py
+
+      - name: Stall watch stop suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python hooks/test_stall_watch_stop.py
+
+      - name: Session setup suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python hooks/test_session_setup.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the watching session (red job)
@@ -6306,10 +6334,6 @@ jobs:
       - name: Guard probe helper fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python hooks/test_probe.py
-
-      - name: Stall watch stop suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python hooks/test_stall_watch_stop.py
 
       - name: Waiting export check suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || (github.event_name != 'pull_request' && github.event_name != 'merge_group'))) && needs.scope.outputs.records_only_skip != 'true' }}
