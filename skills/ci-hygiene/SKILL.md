@@ -56,9 +56,10 @@ when a session reads a file it matches, so read the repo's rule by hand before y
    the draft-run rule above assumes that it does. That assumption is unmeasured.
 5. **Give no job or step a time cap.** No job or step in `.github/workflows` or `actions/` sets `timeout-minutes`
    (owner, 2026-12-13 23:30 CST: remove all time caps and give every CI step the same hang detection;
-   decision `hang-stop`). Each workflow sets `defaults.run.shell` to `bin/hang-shell`. It stops a
+   decision `hang-stop`). Each workflow sets `defaults.run.shell` to a line that runs `bin/hang-shell`. A child repo
+   takes that line from `snippets.md`, "Hang stop in a child repo". The hang shell stops a
    step that has no output and no CPU, or only repeated lines, for 600 s, and the run reads red. A composite action's run step
-   gets the same stop. A third-party `uses:` step gets none. A repo without `bin/hang-shell` gets a
+   gets the same stop. A third-party `uses:` step gets none. A step whose line finds no `bin/hang-shell` gets a
    `::warning::` and no stop. A silent loop that keeps starting short processes is not stopped. It runs
    to GitHub's 360-minute job limit, which `merge.deadlineMinutes` in `.github/stamp.json` matches.
    Decision `ci-job-caps` holds what each cap was. The merge tool's `warn` mode and `job_caps` read a
@@ -494,10 +495,9 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 5. Does every heavy job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`. <!-- hand:ci-heavy-on-draft -->
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a default-branch
    run? Read the block. Compare it with `snippets.md`, section 4. <!-- hand:ci-run-groups -->
-7. Does no job or step set `timeout-minutes`, and does each workflow set `defaults.run.shell` to
-   `bin/hang-shell` (decision `hang-stop`)? Run `grep -n -E "^[[:space:]]*timeout-minutes:"
-   .github/workflows/*.yml actions/*/action.yml`: any hit is a finding. Run `grep -L "bin/hang-shell"
-   .github/workflows/*.yml`: each file it lists is a finding. <!-- hand:ci-hang-shell -->
+7. Does no job or step set `timeout-minutes`, and does each `run:` step run under a hang-shell line
+   (decision `hang-stop`)? The `ci` probe's `hang-stop` item reads each tracked workflow and each local action
+   that a job uses. Item 20 holds what it does not read. <!-- probe:ci -->
 8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and every
    `swlshiv/claude-settings/actions/<name>`, which pins the literal `@stable`? A SHA pin of a claude-settings
    action is a finding, unless the repo has a known exemption with the owner's grant (decision `compliance-defined`).
@@ -541,3 +541,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     from the repo's past runs first, also when its CI is off now. A job that plainly does little needs
     no clock. If a job's commands changed since those runs, say what the change adds. A longest job
     with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->
+20. Does each of these keep item 7: a remote reusable workflow that a job calls, and a tracked action that no
+    job uses? Read its jobs or steps. n/a with neither. A third-party action has no hang stop, and that is no
+    finding (decision `hang-stop`). <!-- hand:ci-hang-unread n/a -->
+21. Does a draft push run the test files that the pull request edits (`snippets.md`, "Child's edited-tests job")?
+    The `ci` probe's `edited-tests` item reads each tracked workflow. A repo with no test file answers n/a. A repo with no replay profile is unknown. <!-- probe:ci -->
