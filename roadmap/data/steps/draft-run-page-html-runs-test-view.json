@@ -1,0 +1,12 @@
+{
+ "id": "draft-run-page-html-runs-test-view",
+ "title": "A change to page.html runs the view tests in the draft run",
+ "status": "todo",
+ "phase": "now",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T13:36:19-06:00",
+ "why": "It happened: PR 5665 split a line the view builder reads by name. Draft and ready runs were green; the merge queue run went red at 13:32 CST Dec 24, dropped it and cancelled five runs behind it.",
+ "note": ".github/scripts/touched-tests.py picks a suite that names the touched file. test_view.py names view.py only, so nothing maps skills/waiting-page/page.html to it. Done when a draft run on a diff of page.html alone lists and runs skills/waiting-page/test_view.py, with a case in lint/test_touched_tests.py. About 8 s on Linux.",
+ "source": "mail 91f3ddb3c37c"
+}
