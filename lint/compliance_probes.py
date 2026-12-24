@@ -176,9 +176,9 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   reads itself, rulesets and branch protection.
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
   of that check, on the child and grades its report. It runs the child's own `select` command. Out: a
-  `missing-test` line or a `no-rule` line. Partial: a `shared` line, or no judged change that skips a test.
-  Unknown: any other non-zero exit, a failed `select`, a hang, or no report, such as a repo with no profile or
-  a stale checkout. A `whole-tree` line is shown and not graded. Each item line holds one kind: three of its
+  `missing-test`, `no-rule` or `pick-miss` line. Partial: a `shared` line, or no judged change that skips a test.
+  Unknown: a `stale-case` line, any other non-zero exit, a failed `select`, a hang, or no report, such as a repo
+  with no profile or a stale checkout. A `whole-tree` line is shown and not graded. Each item line holds one kind: three of its
   lines and their total. pick_check.py prints them all.
 scorecard: not a probe. It reads the group lines from stdin and rewrites the layout's scorecard kind file in
   the child, in place: one table, columns Group, Score, Gold standard, Gap, Source. For a child with a UI file
@@ -2888,21 +2888,24 @@ def probe_test_pick(root):
         kind, colon, rest = line.partition(": ")
         if colon:
             found.setdefault(kind, []).append(rest)
-    # A missing test or a no-rule line is a finding even beside a failed select.
+    # A missing test, a no-rule line or a stored run's miss or stale line is a finding even beside a failed select.
     # A Python traceback also exits 1, so 1 alone is no report.
-    if not found.keys() & {"missing-test", "no-rule"} and (code != 0 or "changes" not in found):
+    if not found.keys() & {"missing-test", "no-rule", "pick-miss", "stale-case"} and (code != 0 or "changes" not in found):
         errors = [line for line in output.splitlines() if line.startswith(("ERROR ", "select-failed: "))]
         raise CannotRun("pick_check.py exited %d: %s" % (code, cut_list.joined(errors, 3) if errors else "no report"))
     skips = found.get("skip-any", [""])[0]
     lines = []
     for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),
+                        ("pick-miss", "gap"), ("stale-case", "unknown"),
                         ("shared", "partial"), ("whole-tree", None)):
         hits = [hit for hit in found.get(kind, []) if not hit.startswith("none known")]  # a profile with no whole-tree list
         if hits:
             detail = "%s (pick_check.py)" % cut_list.joined(hits, 3)
             lines.append("  %s: %s%s" % (kind, grade + " - " if grade else "", detail))
-    if "missing-test" in found or "no-rule" in found:
+    if found.keys() & {"missing-test", "no-rule", "pick-miss"}:
         verdict, code = "out", 1
+    elif "stale-case" in found:  # a stored run that was not judged proves nothing about the pick
+        verdict, code = "unknown", 2
     elif "shared" in found or skips.startswith("0 of "):
         verdict, code = "partial", 1
     else:

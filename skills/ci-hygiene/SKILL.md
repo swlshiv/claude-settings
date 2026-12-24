@@ -320,8 +320,11 @@ any, bumps them is set per repo.
     `python3 ~/.claude/skills/ci-hygiene/pick_check.py --root <repo>`, on a checkout at
     `origin/HEAD`. For a repo with no profile, write one and pass `--profile-file <json>`. The run of
     the skill is not complete without its output. Fix each finding or record it. Wire the pick into CI
-    only where it pays. A non-zero exit is never a pass. A `missing-test` line is a real finding.
-    Any other non-zero exit is unknown. Fix each finding by its line:
+    only where it pays. A non-zero exit is never a pass. A `missing-test` or `pick-miss` line is a
+    real finding. Any other non-zero exit is unknown, a `select-failed`, `stale-case` or `ERROR` line
+    too. The check also replays the stored red runs of the repo's profile. The replay judges the
+    picker, not the whole CI run, and only failures that the run's change caused are stored. With
+    `--profile-file` it replays none. Fix each finding by its line:
 
     | Line | Means | Fix |
     | --- | --- | --- |
@@ -331,6 +334,8 @@ any, bumps them is set per repo.
     | `whole-tree: <suite>` | the suite runs on every change | Move each check that reads named files to a suite those files pick. Record the rest |
     | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
     | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |
+    | `pick-miss: <run>: <test>` | today's pick of a stored red run's changes leaves out a test that failed it | Fix `select`, or the queue's pick, until the stored run replays clean |
+    | `stale-case: <run>: <path or test>` | a stored test or changed path is gone, so the run is not proven | Re-point the name in `skills/ci-hygiene/red_runs/<run>.json` in the checked repo's own checkout, never under `~/.claude`, or delete the file |
     | `ERROR no profile named <name>` | the repo has no profile | Pass `--profile-file` with `tests` (a pattern of test paths) and `select` (an argument list that holds `{path}`), or add the profile to `REPLAY_PROFILES` in `hooks/mutate_guard.py` |
     | `ERROR ... stale` or `... shallow` | the checkout lacks commits | Run it on a checkout at `origin/HEAD` with full history |
     | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |

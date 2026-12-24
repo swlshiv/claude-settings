@@ -5227,9 +5227,10 @@ def _loads_module(source: str, stem: str, extension: str = ".py") -> bool:
     return _profile_loads(_load_profile(source), stem, extension)
 
 
-def _tracked_files():
-    """(tracked paths, None), or (None, the reason) when `git ls-files` fails, in the working folder's repository."""
-    done = _nowindow.run(["git", "ls-files", "-z"], capture_output=True, text=True,
+def _tracked_files(root=None):
+    """(tracked paths, None), or (None, the reason) when `git ls-files` fails, in the repository of `root` (the working
+    folder when None)."""
+    done = _nowindow.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, text=True,
                          encoding="utf-8", stdin=subprocess.DEVNULL)
     if done.returncode != 0:
         return None, "git ls-files failed: %s" % done.stderr.strip()
@@ -5283,7 +5284,7 @@ WHOLE_TREE_SUITES = (
     "merge/test_lost_work.py", "merge/test_merge.py", "merge/test_merge_beat.py", "merge/test_merge_lane_mutate.py",
     "merge/test_merge_lane_pass.py", "merge/test_merge_lane_ready_checks.py", "merge/test_merge_lane_resume.py",
     "merge/test_merge_lane_touched.py", "merge/test_merge_lane_tree.py", "merge/test_review_tally.py",
-    "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
+    "skills/ci-hygiene/tests/test_test_pick_check.py", "skills/ios-apps/tests/test_new_app.py", "skills/project-ops/tests/test_brief_from_step.py",
     "skills/project-ops/tests/test_scaffold.py",
 )
 # The WHOLE_TREE_SUITES that no record under docs/ can turn red. testing/record_free.py keeps the list true, run daily by
@@ -5542,10 +5543,10 @@ def reached_test_classes(src: str, changed_lines: set) -> set:
             if name in classes and derives_testcase(name) and has_test_method(name)}
 
 
-def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None) -> set:
+def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None, root: str = os.curdir) -> set:
     """The suites that test any of `paths`. A listed file (REPORT_TARGETS) adds its listed suites; with `union` False it gets
     those only and no scan. Each other path gets the scan of `reading_suites`, with `chain` as that function takes it. `cache`
-    (optional) is the profile cache a caller shares with `scope_readers`."""
+    (optional) is the profile cache a caller shares with `scope_readers`. `root` is the folder the tracked paths open from."""
     listed = dict(REPORT_TARGETS)
     names = set()
     scan = [path for path in paths if union or path not in listed]
@@ -5553,7 +5554,7 @@ def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=Non
         if path in listed:
             names.update(listed[path])
     if scan:
-        names |= reading_suites(scan, tracked, chain, os.curdir, {} if cache is None else cache)
+        names |= reading_suites(scan, tracked, chain, root, {} if cache is None else cache)
     return names
 
 
@@ -5628,14 +5629,40 @@ def tests_for_main(argv) -> int:
     return 0
 
 
+def queue_pick(changes, root):
+    """The set of suites a queue run picks for `changes`, (status letter, repository path) pairs as `git diff --name-status
+    --no-renames` gives them, in the checkout at `root`. It is the one home of that pick: `--lint-suites` prints it, and
+    skills/ci-hygiene/pick_check.py replays stored red runs through it. A listed file also gets the suites its scan finds,
+    and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff adds (status A) also picks
+    each suite that reads the scope script (`scope_readers`), except an added `.md` under `docs/`, which is new and so is none
+    of the five records the script names. Raises ValueError when the file list cannot be read. Cost: when `changes` holds a
+    file, one `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for all of it."""
+    status = {path: letter for letter, path in changes}
+    changed = sorted(status)
+    added = [path for path in changed if status[path] == "A"]
+    tracked = []
+    if changed:
+        tracked, reason = _tracked_files(root)
+        if tracked is None:
+            raise ValueError(reason)
+    cache = {}  # one profile of each tracked file for both selectors
+    names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache, root=root)
+    if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
+        # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
+        # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
+        # script's own `*.py|docs/*.md` arm reads it as mapped: it picks no scope reader.
+        names |= scope_readers(tracked, root, cache)
+    # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
+    on_disk = set(tracked)
+    names.update(item for item in changed if item in on_disk
+                 and os.path.basename(item).startswith("test_") and item.endswith(".py"))
+    return names
+
+
 def lint_suites_main(argv) -> int:
-    """`--lint-suites BASE`: print the suites that test any file of `git diff BASE...HEAD`, a line each, sorted. It is the
-    one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Unlike `--tests-for`, a listed file also gets
-    the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff
-    adds (status A) also picks each suite that reads the scope script (`scope_readers`), except an added `.md` under `docs/`,
-    which is new and so is none of the five records the script names. Exit 2 with one
-    `ERROR` line when the diff or the file list cannot be read. Cost: one `git diff`, then, when the diff holds a file, one
-    `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for the whole diff."""
+    """`--lint-suites BASE`: print the suites that test any file of `git diff BASE...HEAD` (`queue_pick`), a line each,
+    sorted. It is the one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Exit 2 with one `ERROR`
+    line when the diff or the file list cannot be read. Cost: one `git diff`, then the cost of `queue_pick`."""
     import argparse
     parser = argparse.ArgumentParser(prog="mutate_guard.py --lint-suites")
     parser.add_argument("--lint-suites", required=True, metavar="BASE", help="a ref the diff BASE...HEAD starts from")
@@ -5647,25 +5674,11 @@ def lint_suites_main(argv) -> int:
         return 2
     fields = done.stdout.split("\0")  # status, path, status, path, ... (-z, no renames)
     status = {fields[index + 1].replace(os.sep, "/"): fields[index] for index in range(0, len(fields) - 1, 2) if fields[index + 1]}
-    changed = sorted(status)
-    added = [path for path in changed if status[path] == "A"]
-    tracked = []
-    if changed:
-        tracked, reason = _tracked_files()
-        if tracked is None:
-            print("ERROR %s" % reason)
-            return 2
-    cache = {}  # one profile of each tracked file for both selectors
-    names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
-    if any(not (path.startswith("docs/") and path.endswith(".md")) for path in added):
-        # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
-        # An added `.md` under docs/ is new, so it is none of the five records that ci-scope.sh's case arm names as unmapped, and that
-        # script's own `*.py|docs/*.md` arm reads it as mapped: it picks no scope reader.
-        names |= scope_readers(tracked, os.curdir, cache)
-    # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
-    on_disk = set(tracked)
-    names.update(item for item in changed if item in on_disk
-                 and os.path.basename(item).startswith("test_") and item.endswith(".py"))
+    try:
+        names = queue_pick([(letter, path) for path, letter in status.items()], os.curdir)
+    except ValueError as error:
+        print("ERROR %s" % error)
+        return 2
     for name in sorted(names):
         print(name)
     return 0
