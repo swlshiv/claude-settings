@@ -50,6 +50,7 @@ Times are CST. Each quote is the owner's text as written, typos included, except
 - Dec 5 18:16 and 18:17, two messages: "oh great idea, yes it should be if we're in a child repo it should see shared benefits and even suggest that the creation of the concept be in claude-settings itself with the shared savings identified" and "agreed, even claude-settings itself may have built silos that are to be broken down yanno so it should be both internal+external"
 - Dec 12 14:21 CST: "I thought it's build something once, and not only let every repo benefit, but every sort of other concept / module benefit, like when we learned that decision records ought to be split by files rather than just one markdown, we applied that same logic to tests/guards etc, etc, are you understanding the concept more now? is that not made clear?"
 - Dec 12 14:28 CST, on the rewrite of this record: "Yes it's extremely importnat"
+- Dec 23 23:56, in the CI-speed lane's chat: "Note all the imrpovements u find ought to be distilled into our /ci-hygiene that we give our child repos". So a lane that finds a CI improvement writes it into skill `ci-hygiene` in the same work.
 
 ## What exists
 

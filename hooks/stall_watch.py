@@ -177,10 +177,11 @@ Stop: stall_watch.py --stop
   does not block. It lists no check-in that names a PR not known merged, and none that names an open agent and no PR. A gh
   pr close, a return to draft, a bin/merge with no --confirm, a merge call that enqueued or ran in the background, and a PR
   closed by hand print none (a later merge of an enqueued or backgrounded PR prints it);
-  a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files written. A
+  a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files kept. A
   wait left open with a PR number and a check-in not yet fired, or with a desktop Auto-fix ask, costs one `gh api` read of the
-  PR's state (for an ask, a bare or branch ready wait has the number of the PR this session opened on that branch), and a ready wait that a draft wait replaced and that holds a check-in or owes its ask costs one more. Each takes at most
-  PR_STATE_TIMEOUT (2 s), a bound of our own: settings.json gives the Stop entry no timeout, so the app's command-hook limit applies; any other Stop starts no process
+  PR's state (for an ask, a bare or branch ready wait has the number of the PR this session opened on that branch), and a ready wait that a draft wait replaced and that holds a check-in or owes its ask costs one more. A read has no
+  total time: it stops only on a hang (decision hang-stop). It writes its answer to one unnamed temp file, and while it is
+  quiet it reads the process table (bin/verdict QUIET_TICK says how often). Any other Stop starts no process
   and makes no network call. Any error prints nothing.
   A shell job about to be listed is dropped when a process under it burns CPU, the watcher's rule (posix with
   lsof only). The job has no pid at Stop, so its processes are the ones that hold its output file as stdout or
@@ -2613,16 +2614,14 @@ def cancel_line(cancels, now):
 
 
 # settings.json gives the Stop entry no timeout, so the app's command-hook limit applies, not a short cut. The busy
-# check's lsof read stops only on a hang (decision hang-stop). The gh calls (at most two, the open wait's PR and a parked wait's)
-# keep PR_STATE_TIMEOUT each.
-PR_STATE_TIMEOUT = 2  # seconds the one gh call may take
+# check's lsof read and each gh read stop only on a hang (decision hang-stop).
 SESSION_CWD = None  # the Stop payload's cwd: where pr_state runs gh for a PR with no named repo and no call folder
 
 
 def pr_state(repo, number, folder=None):
     """'open', 'merged' or 'closed' for a PR, read from GitHub REST with one `gh api` call (a read by number, never a
     search). repo is owner/name, or None for the repo of folder, the folder a ready call ran in, else of the session's cwd.
-    Raises when the read fails: no gh, a folder that is gone, a timeout, a non-zero exit or an answer that is none of the
+    Raises when the read fails: no gh, a folder that is gone, a hang, a non-zero exit or an answer that is none of the
     three. stop() calls it only for a CI wait with a PR number that has an unfired check-in to cancel or a desktop Auto-fix
     ask to print, and at most twice per Stop: for the open wait's PR and for the PR of a ready wait that a draft wait
     replaced."""
@@ -2631,12 +2630,16 @@ def pr_state(repo, number, folder=None):
     if folder and not os.path.isdir(folder):
         raise OSError("the folder of the call is gone")  # another folder's repo may hold another PR of that number
     cwd = folder or (SESSION_CWD if SESSION_CWD and os.path.isdir(SESSION_CWD) else None)
-    proc = _nowindow.run([_nowindow.resolve_program("gh"), "api", "repos/%s/pulls/%s" % (repo or "{owner}/{repo}", number), "--jq",
-                         '[.state, (.merged_at // "")] | join(" ")'],
-                         capture_output=True, text=True, timeout=PR_STATE_TIMEOUT, cwd=cwd, stdin=subprocess.DEVNULL)
-    if proc.returncode != 0:
-        raise OSError("gh api exited %d" % proc.returncode)
-    words = proc.stdout.split()
+    import git_reads  # the one home of the silence window
+    code, out, stopped = _nowindow.run_until_hang(
+        [_nowindow.resolve_program("gh"), "api", "repos/%s/pulls/%s" % (repo or "{owner}/{repo}", number), "--jq",
+         '[.state, (.merged_at // "")] | join(" ")'],
+        hang=git_reads.silence_window(), cwd=cwd, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if stopped:
+        raise OSError("gh api stopped on a hang")
+    if code != 0:
+        raise OSError("gh api exited %d" % code)
+    words = out.split()
     if words[:1] == ["open"]:
         return "open"
     if words[:1] == ["closed"]:

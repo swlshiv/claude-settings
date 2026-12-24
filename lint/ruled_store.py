@@ -46,7 +46,7 @@ no process: it lists its folder once and reads each `*.json` file in it. has_ste
 start no git, so a call here with no ref reads that file first; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_path, step_slug and ruling_path read
 nothing. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
-commit is missing, at most one `git fetch origin <record branch>` per process (stopped only on a hang, output kept on stderr).
+commit is missing, at most one `git fetch origin <record branch>` per process, run once more on a lost ref lock (hooks/git_reads.py retry_lock_loss; stopped only on a hang, output kept on stderr).
 
 An unchecked entry (`supersedes_none` starts with "unread": triage has not read what it supersedes) informs a session
 and is marked "(unchecked, not law)" in the past-ruling search. It never governs a guard: ruling_for_guard and
@@ -369,7 +369,7 @@ def uncommitted_paths(repo_dir, paths):
 
 
 def _fetch_store_ref(repo_dir):
-    """One `git fetch origin <store branch>` in repo_dir, no force, no other ref. Its output goes to stderr, never dropped.
+    """One `git fetch origin <store branch>` in repo_dir, no force, no other ref, run once more on a lost ref lock (git_reads.retry_lock_loss). Its output goes to stderr, never dropped.
     Returns True when the fetch exited 0. At most one runs per process: a later call returns False. A record branch key
     that gives no store ref starts no fetch, says why on stderr and returns False."""
     global _fetched
@@ -382,15 +382,28 @@ def _fetch_store_ref(repo_dir):
     _fetched = True
     remote, _, branch = ref.partition("/")
     env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
-    try:
+
+    def fetch():
         done = _nowindow.run(["git", "-C", repo_dir, "fetch", remote, branch], capture_output=True, env=env,
-                              hang=_nowindow.hang_seconds_default())
+                             hang=_nowindow.hang_seconds_default())
+        said = (done.stdout + done.stderr).decode("utf-8", "replace")
+        sys.stderr.write(said)  # each try writes its own, so a retry drops nothing
+        sys.stderr.flush()
+        return done.returncode, said
+
+    try:
+        import git_reads
+    except ImportError:  # a fixture tree holds no git_reads: one try
+        run = fetch
+    else:
+        def run():
+            return git_reads.retry_lock_loss(("fetch",), fetch)
+    try:
+        code = run()[0]
     except (OSError, subprocess.SubprocessError, ValueError) as err:
         sys.stderr.write("ruled_store: git fetch %s %s did not run: %s\n" % (remote, branch, err))
         return False
-    sys.stderr.write((done.stdout + done.stderr).decode("utf-8", "replace"))
-    sys.stderr.flush()
-    return done.returncode == 0
+    return code == 0
 
 
 def fetch_store_tip(repo_dir, fetch_branch):
