@@ -43,15 +43,16 @@ session_id=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:spac
 source=$(printf '%s' "$input" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
 
 # tier_line: a cloud session (the CLAUDE_CODE_REMOTE read install.sh makes) or a session with a
-# CLAUDE_CODE_REMOTE_SESSION_ID tells the session how to find its tier (decision session-tiers). A local
+# CLAUDE_CODE_REMOTE_SESSION_ID tells the session how to find its tier (decision session-tiers) and what proves its
+# role: a lane's branch (_lane_branch_proves in guard_merge.py) or a hat lease, never a tag. A local
 # session with a remote session id also reads its own record, so lane_session_hit (decision
 # machine-load-brake) can find its tags. One call runs per run: at the no-git or no-toplevel exit,
 # or right after the checkout line, so a cloud session gets it in any folder. The hook cannot read the
-# tier itself: get_session and list_sessions are MCP tools only, and a hook never calls the sessions API
+# tier itself: get_session is an MCP tool only, and a hook never calls the sessions API
 # with a token. Cost: at most two env reads, no network, no new process, no timer, no file written.
 tier_line() {
   if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || [ -n "${CLAUDE_CODE_REMOTE_SESSION_ID:-}" ]; then
-    printf '%s\n' 'session tier: read your own record with get_session (no session_id). A parent_session_id means you are a child of that session, and your cs-build:<tier> tag is your tier. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, read every page of list_sessions for a session tagged both cs-build:coordinator and cs-repo:<owner>/<name> for this repo whose session_status is not archived; if one is found, coordinate with it, else proceed. Hat lease: a standing session (triage, coordinator or consultant) takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume, because a lease proves its holder and a tag only names a session for finding it. A landed merge prints no lane list. A session that merges or closes a pull request of a lane runs get_session on that lane in one message and archives it in the next message, never its own session (`~/.claude/bin/merge --idle-lanes --live FILE` lists more finished lanes when a fresh live file is built by the steps in roadmap/livework/README.md on the record branch), but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner, a lane that keepSessions names in roadmap/live/live.json on the record branch) and names each skipped lane in its report. A coordinator the owner started tags itself cs-build:coordinator with set_session_tags on its own id at start. The coordinator merges its own PR under the standing merge grant (decision standing-merge-grant, ruling own-tiny-fixes-b). A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in the claude-settings repo only, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session (tag cs-build:lane) first runs get_session with no argument, in a turn of its own, then runs `~/.claude/bin/merge --role lane --step <its cs-step slug>`, at session start and after each resume, and may merge a ready PR in the claude-settings repo, whichever session opened it, with `~/.claude/bin/merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `~/.claude/bin/merge --role lane --step <slug> <pr> --ready`. A lane session (tag cs-build:lane, with a parent_session_id) that may not merge its own reviewed pull request leaves the merge to the session that started it, or to a local session.'
+    printf '%s\n' 'session tier: no tag proves a role: a checkout on the branch `lane/<slug>` proves a lane, and a held hat lease proves a standing session (triage, coordinator or consultant). Read your own record with get_session (no session_id). A parent_session_id means you are a child of that session. No parent: pick coordinator for a standing build, else lane. Before you act as coordinator, run `~/.claude/bin/lease show coordinator`; if another session holds it, coordinate with that session, else proceed. Hat lease: a standing session takes the lease of its hat with `~/.claude/bin/lease take <hat>` at session start and again after each resume. A landed merge prints no lane list. A session that merges or closes a pull request of a lane runs get_session on that lane in one message and archives it in the next message, never its own session (`~/.claude/bin/merge --idle-lanes --live FILE` lists more finished lanes when a fresh live file is built by the steps in roadmap/livework/README.md on the record branch), but skips any lane that shows a HOLD marker or needs judgment (unpushed work, records on another head, a lane waiting on the owner, a lane that keepSessions names in roadmap/live/live.json on the record branch) and names each skipped lane in its report. A coordinator the owner started tags itself cs-build:coordinator with set_session_tags on its own id at start, which only helps others to find it. The coordinator merges its own PR under the standing merge grant (decision standing-merge-grant, ruling own-tiny-fixes-b). A session the owner started, with no parent_session_id, is a coordinator for a standing build, else a lane. A lane the owner started merges its own PR, in the claude-settings repo only, under the repo merge grant, by the lane role in the next sentence and no other way. A lane session first stands on its branch `lane/<slug>`, in a worktree of its own, then runs `~/.claude/bin/merge --role lane --step <slug>`, at session start and after each resume, and may merge a ready PR in the claude-settings repo, whichever session opened it, with `~/.claude/bin/merge <pr> --confirm --head <sha>`; it marks its own draft PR ready once, after its review passes, with `~/.claude/bin/merge --role lane --step <slug> <pr> --ready`. A lane session with a parent_session_id that may not merge its own reviewed pull request leaves the merge to the session that started it, or to a local session.'
   fi
 }
 
@@ -64,6 +65,24 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   grep -qxF "$path_line" "$CLAUDE_ENV_FILE" 2>/dev/null || { command printf '\n%s\n' "$path_line" >>"$CLAUDE_ENV_FILE"; } 2>/dev/null \
     || printf '%s\n' 'cloud PATH: could not write CLAUDE_ENV_FILE, so call an installed tool as ~/.claude/bin/<tool>'
 fi
+
+# lane_route_line: a cloud session in the one repo whose lanes merge their own work, on no `lane/` branch, learns how to become such a
+# lane (decision session-tiers, "Lane role"). A session the owner opens starts on another branch, and none of the tier line's words tells it the
+# way. $1: the checkout's top folder. $2: its branch, or `detached`. Printed only inside a git tree, after the self line.
+# lane_merge_repo is a copy of LANE_MERGE_REPO in guard_merge.py, since a shell hook cannot import it: a case in test_session_start.py keeps them equal.
+# Cost per cloud start off a lane branch: one origin read and one `tr`; no network, no file. None for any other start.
+lane_merge_repo='swlshiv/claude-settings'
+lane_route_line() {
+  [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || return 0
+  case "$2" in lane/*) return 0 ;; esac
+  lr_url=$(cd "$1" 2>/dev/null && git remote get-url origin 2>/dev/null | tr '[:upper:]' '[:lower:]')
+  lr_url=${lr_url%/}
+  case "${lr_url%.git}" in
+    */"$lane_merge_repo" | *:"$lane_merge_repo") ;;
+    *) return 0 ;;
+  esac
+  printf 'how to merge from here: this cloud session is on %s, and the merge tool takes a cloud lane only on its lane branch. Any cloud session here, one the owner opened too, becomes a lane that merges its own work, with no tag and no parent: 1) in a worktree of its own, `git switch -c lane/<slug>`, then commit and push that branch. When your start rules name another branch, ask the owner to allow this one. 2) Open a draft pull request from it (`gh api`, draft=true). 3) Start one fresh reviewer agent when the change needs a review. 4) On its PASS and green CI, `~/.claude/bin/merge --role lane --step <slug> <pr> --ready`. 5) On the green ready run, `~/.claude/bin/merge <pr> --confirm --head <sha>`, and again after it reads MERGED.\n' "$2"
+}
 
 # self_line: every session, how to address itself (decision session-self-line). Its own function, so no change to
 # the session role line's condition can drop it. No raw id: the payload's session_id is not shown to be the desktop's id.
@@ -342,6 +361,7 @@ n=$(cd "$cwd" 2>/dev/null && git status --porcelain 2>/dev/null | wc -l | tr -d 
 printf 'checkout %s on %s, %s dirty files\n' "$toplevel" "$branch" "$n"
 tier_line
 self_line
+lane_route_line "$toplevel" "$branch"
 
 # main_ref_line: one line when the main-ref hook copy is missing or behind main, taken from the installer's own --check
 # (githooks/main-ref/install.sh). It installs nothing and sets no core.hooksPath. Only an installer that carries the
