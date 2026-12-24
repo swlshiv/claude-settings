@@ -4520,7 +4520,7 @@ _BRIEF_MARKER_LINE = LANE_BRIEF_MARKER_LINE  # the patterns live in shared_names
 _BRIEF_LINE = LANE_BRIEF_LINE
 BRIEF_NO_RECORD_REASON = (
     "the target holds no live step lease on this checkout's origin, and no create_session call in this session's "
-    "transcript started it on a step, so the guard cannot tell which topic it holds. Send the brief to the lane that "
+    "transcript started it on a step, or that work could not be read, so the guard cannot tell which topic it holds. Send the brief to the lane that "
     "holds the step's lease (`lease show step-<step>` names it) or to the session this session started on the step. New "
     "work goes to a new lane: start it with create_session, with `Lane brief: <step>. Topic: <topic>.` in its prompt. "
     "(decision session-tiers, a lane holds one topic)"  # glossary-ok: the message cites decision session-tiers by its slug
