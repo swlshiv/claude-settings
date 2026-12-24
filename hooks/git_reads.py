@@ -1,7 +1,7 @@
 """The git and session reads the guard and the janitor share: one `git` call, the primary
 checkout, a tree's status, the default branch, a branch's proof of survival, a worktree's lock
 and whether a live session stands in it. The roadmap build also imports it for `github_repo`, the one
-reading of a checkout's GitHub repo, which the guard's rule lane-repo-tag shares.
+reading of a checkout's GitHub repo, which the guard's rule lane-start-settings shares.
 
 The janitor (janitor/sweep.py, janitor/session_end_sweep.py) imports this file and no guard module,
 so its start-up never loads the guard. guard_core.py imports it by name, and a test or the janitor

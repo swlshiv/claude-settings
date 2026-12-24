@@ -295,7 +295,7 @@
                           with a draft is a report line `#N shares files: a, b`, read from the changed files alone, with no merge-tree (PRE_READY_CLASH_SCOPE: "ready", or "all" for every open PR).
                           A repo with no readyChecks prints `unknown pre-ready: no merge.readyChecks declared` and exits 1.
                           Cost: see fast_checks, run_ready_checks, pre_ready_rows, cross_measure.
-  merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the cs-step slug of the session's own record. The role file records the lane
+  merge --role lane --step SLUG  cloud only: record this session's lane merge role, with the step slug that the session's own title opens with. The role file records the lane
                           alone. A batch runner's or a standing session's role is the hat lease it holds (ruling 992a): lease/batch-runner makes a batch runner, and
                           lease/coordinator, lease/triage or lease/consultant makes the standing role, a session that merges only its own pull request (see standing_refusal).
                           The lease is read for the session's holder id (hooks/lease.py holder_id) by local_batch_runner_record, once per run. In a cloud session `--confirm`
@@ -9775,7 +9775,7 @@ def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
 def write_merge_role(role, step=None):
     """Record `role` as this cloud session's merge role: the lane role only (ruling 992a: a batch runner's or a standing session's role is the hat lease it holds, so no file records it).
     Refuses outside the cloud, with no session id, for any role but the lane and for a lane with no step (with one hint-free text); nothing is written then.
-    A lane's record names its step, which the guard proves against the session's own cs-step tags."""
+    A lane's record names its step, which the guard proves against the session's own title."""
     sid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if os.environ.get("CLAUDE_CODE_REMOTE") != "true":
         raise Stop("--role records a merge role in a cloud session only. " + ROLE_CITE)
@@ -10077,7 +10077,7 @@ def build_parser():
     p.add_argument("--with", dest="with_prs", default=None, metavar="PR,PR,...", help="with --lane-lint on a PR number: also check the head against each named open PR (a comma list), even one of another session")
     p.add_argument("--touched-tests", action="store_true", help="with --lane-lint: after the lint passes, run the test files the diff touches in the lint worktree; a failing test refuses, a timeout is unknown (lifted by --lint-unknown-ok)")
     p.add_argument("--role", metavar="TIER", help="cloud only: record this session's lane merge role (lane, with --step); a batch runner's or a standing session's role is its hat lease")  # glossary-ok: existing name
-    p.add_argument("--step", metavar="SLUG", help="with --role lane: the cs-step slug of this session's own record; the lane's confirm runs only on a pull request whose head is that step's lane branch")
+    p.add_argument("--step", metavar="SLUG", help="with --role lane: the step slug that this session's title opens with; the lane's confirm runs only on a pull request whose head is that step's lane branch")
     p.add_argument("--ready", action="store_true", help="mark a lane's draft pull request ready (after its review, and again after any return to draft): on the default branch the records step and the repo's ready checks, then close each open pull request the body names as replaced, then the host's mark; a ready pull request is left as it is; merges no pull request, takes no lock")
     p.add_argument("--fast-checks", action="store_true", help="the pre-ready run on a dry merge of the pull request onto its base, read-only: one pass, fail or unknown line per check; takes no lock, pushes nothing, marks nothing ready, posts nothing")
     p.add_argument("--unlock", nargs="?", const=True, metavar="BRANCH")

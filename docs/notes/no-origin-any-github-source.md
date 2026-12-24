@@ -1,0 +1,1 @@
+- no-origin-any-github-source: a checkout where no repo can be read (`git_reads.github_repo` gives None) accepts any GitHub `source_url` for a lane start (`hooks/guard_rule9.py`, the `source_url` check). Decision: session-tiers (the session roles). Seen: 2026-12-13 x1

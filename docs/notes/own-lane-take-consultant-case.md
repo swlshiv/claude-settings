@@ -1,0 +1,1 @@
+- own-lane-take-consultant-case: no case refuses a lane whose transcript holds `take consultant` and that holds no lease (`lint/report_guard.py` `_own_lane_read`), so a mutant that trusts the text alone would live (unmeasured). Seen: 2026-12-13 x1
