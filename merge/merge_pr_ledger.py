@@ -166,7 +166,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                     why = f"{why}; lint skipped: {_m.ROLLUP_JOB} is green on {sha[:9]}, so CI already proved this head"
                 elif lint != "pass":  # a done record is not ready without the lane's lint at this head (decision lanes-run-no-full-ci-job)
                     row["lint"], lint_words[n] = False, lint
-                    state, why = _m.LINT_NOT_READY[lint][0], f"{_m.LINT_NOT_READY[lint][1]}. Run `merge --lane-lint {n}`"
+                    state, why = _m.LINT_NOT_READY[lint][0], f"{_m.LINT_NOT_READY[lint][1]}. {_m.PROOF_WAYS.format(n=n)}"
             ci = "draft, no run" if d.get("draft") else "not read" if getattr(h, "hint_days", None) else h.head_state(n, sha=sha)  # the queue hint prints no line, so it reads no CI
             if facts is not None and bodies:
                 facts[n] = (log_state, rows[n][-1][1])

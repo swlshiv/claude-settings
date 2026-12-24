@@ -673,9 +673,31 @@ class Host:
         c, out = self.gh(["api", "graphql", "-f", f"query={mutation}", "-f", f"id={node}", *fields], self.cwd)
         return (False, out) if c else (True, "")
 
+    def queue_branch_prs(self, base):
+        """-> the numbers of the pull requests that have a queue branch (gh-readonly-queue/<base>/pr-<n>-<sha>), lowest first, every page, never the memo. GitHub makes a branch only for an entry in the
+        build window, so a later entry is not in the list. A failed read, or a name of another form, is a Stop."""
+        prefix = f"heads/gh-readonly-queue/{base}/pr-"
+        refs = self.pages(f"git/matching-refs/{prefix}", memo=False)
+        try:
+            return sorted({int(_m.re.fullmatch(_m.re.escape(f"refs/{prefix}") + r"(\d+)-[0-9a-f]+", r["ref"]).group(1)) for r in refs})
+        except (KeyError, TypeError, AttributeError):
+            raise _m.Stop(f"the queue branch list of {base} cannot be read {_m.READ_CITE}: {refs}") from None
+
+    def cloud_queue_entries(self):
+        """queue_entries for a cloud session, by REST: the queue branches, then one read of each entry's pull request for its head. The order is by number, since a branch tells no position."""
+        entries = []
+        for m in self.queue_branch_prs(self.base):
+            try:
+                entries.append((m, self.read_pr(m)["head"]))
+            except (ValueError, KeyError, TypeError) as e:
+                raise _m.Stop(f"the pull request #{m} of the merge queue of {self.base} cannot be read {_m.READ_CITE}: {type(e).__name__}: {e}") from None
+        return entries
+
     def queue_entries(self):
-        """-> [(number, head sha)] of the base's merge-queue entries in queue order, an entry GitHub marks UNMERGEABLE (QUEUE_ENTRY_GONE) left out; [] when the base has no queue. One GraphQL read
-        (a cloud session has none: HTTP 403, so confirm never calls it there). A failed read, or a queue of more than 100 entries, raises Stop."""
+        """-> [(number, head sha)] of the base's merge-queue entries in queue order, an entry GitHub marks UNMERGEABLE (QUEUE_ENTRY_GONE) left out; [] when the base has no queue. One GraphQL read.
+        A cloud session has no GraphQL (HTTP 403), so it reads the entries in the build window by REST (cloud_queue_entries). A failed read, or a queue of more than 100 entries, raises Stop."""
+        if _m.os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+            return self.cloud_queue_entries()
         owner, _, name = (self.repo or "").partition("/")
         who = ["-F", f"owner={owner}", "-F", f"name={name}"] if name else ["-F", "owner={owner}", "-F", "name={repo}"]  # gh fills {owner} and {repo} from the working directory's repository
         c, out = self.gh(["api", "graphql", *who, "-F", f"branch={self.base}", "-f", f"query={_m.QUEUE_ENTRIES_QUERY}"], self.cwd)
@@ -1284,6 +1306,74 @@ class Host:
             return True, ""
         what = "the REST ready mark was refused or did not finish" if failed else "the pull request still reads as a draft after the REST ready mark"
         return False, f"{what}. {answer}. {hand}"
+
+    def cloud_queue_state(self, n):
+        """-> {head, merged, live} of pull request n, fresh. live: auto-merge is armed, or the pull request has a queue branch. The pull request is read before the branches: one that joins the
+        queue between the two reads then shows its branch, where the other order would miss both. A failed read is a Stop."""
+        c, out = self.api(f"pulls/{n}", memo=False)
+        try:
+            if c:
+                raise ValueError(out)
+            d = _m.json.loads(out)
+            head, base, merged, armed = d["head"]["sha"], d["base"]["ref"], bool(d.get("merged")), bool(d["auto_merge"])
+        except (ValueError, KeyError, TypeError) as e:
+            raise _m.Stop(f"the pull request could not be read {_m.READ_CITE}: {type(e).__name__}: {e}") from None
+        return {"head": head, "merged": merged, "live": n in self.queue_branch_prs(base) or armed}
+
+    def cloud_enqueue(self, n, sha):
+        """PUT pulls/<n>/ccr/auto_merge from a cloud session, which has no GraphQL, then read the state back. -> (True, "") only when the pull request reads at the proven head `sha` with auto-merge
+        armed or a queue branch: a green pull request joins the queue at once. (False, why) only when nothing is armed or queued, since the caller then reverts its claim. All else is an UnknownStop.
+        The route takes no expected head, so the head is read before the PUT and after it. A head that moved in between is unproven: one DELETE on the route takes the call back, and both reads must
+        then show nothing. That DELETE is unmeasured, and so is whether it removes a queue entry.
+        A PUT that GitHub accepted with nothing to see is unknown, not refused: a new entry's branch can lag, so the read repeats after a pause, and an entry past the build window has no branch.
+        The PUT is sent once: a repeat could arm a head that moved. Not covered: a push after the last read, to a pull request that is armed and not yet queued."""
+        route = f"pulls/{n}/ccr/auto_merge"
+
+        def unknown(why):
+            return _m.UnknownStop(f"UNKNOWN: whether #{n} is in the merge queue is not known: {why} Nothing was reverted. Read #{n} on GitHub before you run again. {_m.UNKNOWN_CITE}")
+
+        def write(method):  # -> (GitHub accepted the call, the reply was lost, the answer's text)
+            try:
+                c, out = self.api(route, method=method)
+            except _m.Stop as e:
+                return False, True, f"The {method} call did not finish: {e}"
+            return not c, False, f"GitHub answered the {method} call: {out}"
+
+        def state(answer):
+            try:
+                return self.cloud_queue_state(n)
+            except _m.Stop as e:
+                raise unknown(f"the read after the call failed: {e}. {answer}") from None
+
+        try:
+            before = self.read_pr(n)["head"]
+        except (_m.Stop, ValueError, KeyError, TypeError) as e:
+            raise unknown(f"the read before the call failed, so nothing was sent: {e}.") from None
+        if before != sha:
+            return False, f"the head moved from {sha[:9]} to {before[:9]}, which this run did not prove. Nothing was sent."
+        accepted, lost, answer = write("PUT")
+        now = state(answer)
+        for _ in range(2):
+            if now["head"] != sha or now["live"] or now["merged"] or not accepted:
+                break
+            self.pause(_m.NET_PAUSE)
+            now = state(answer)
+        if now["head"] != sha:
+            moved = f"the head moved from {sha[:9]} to {now['head'][:9]} during the call, and this run did not prove the new head."
+            undone, _, undo = write("DELETE")
+            left = state(f"{answer} {undo}")
+            if undone and not left["live"] and not left["merged"]:
+                return False, f"{moved} The call was taken back, and nothing is armed or queued."
+            raise unknown(f"{moved} The call may still stand. {answer} {undo}")
+        if now["merged"]:
+            raise unknown(f"it reads MERGED after the call. {answer}")
+        if lost:
+            raise unknown(f"{answer}. It reads as {'armed or queued' if now['live'] else 'not armed, with no queue branch'}.")
+        if now["live"]:
+            return True, ""
+        if accepted:
+            raise unknown(f"nothing is armed and no queue branch shows. An entry past the build window has no branch. {answer}")
+        return False, answer
 
     def to_draft(self, n):
         """Return pull request n to draft. -> (ok, why). Locally `gh pr ready <n> --undo`. A cloud session gets HTTP 403 on that GraphQL call, so

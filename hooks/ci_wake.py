@@ -615,8 +615,13 @@ def checkout_root(cwd):
 
 
 def defines_job(cwd, name):
-    """True when a workflow file under the checkout root of `cwd` (checkout_root) in .github/workflows defines a job called `name` (its key under `jobs:`, or its
-    `name:` property), or when that cannot be told (an unreadable folder or file): the stricter rule then holds. False
+    """True when job_defined reads true, or cannot tell: the stricter rule then holds for the watch."""
+    return job_defined(cwd, name) is not False
+
+
+def job_defined(cwd, name):
+    """-> True when a workflow file under the checkout root of `cwd` (checkout_root) in .github/workflows defines a job called `name` (its key under `jobs:`, or its
+    `name:` property), None when no file read defines it and a folder or file cannot be read, so that cannot be told. False
     for a checkout with no such folder, or with files that define no such job. A local read, no GitHub call. A line
     scan, stdlib only: lint/workflow_steps.py is the repo's step parser, but a hook imports nothing from lint/. A key
     counts only at the job indent under a column-0 `jobs:` line, so a comment, a string or a script body holding the
@@ -627,16 +632,18 @@ def defines_job(cwd, name):
     except FileNotFoundError:
         return False
     except OSError:
-        return True
+        return None
+    unread = False
     for n in names:
         try:
             with open(os.path.join(folder, n), encoding="utf-8") as f:
                 text = f.read()
         except (OSError, UnicodeError):
-            return True
+            unread = True
+            continue
         if job_named(text, name):
             return True
-    return False
+    return None if unread else False
 
 
 def job_named(text, name):

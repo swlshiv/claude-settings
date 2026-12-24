@@ -109,14 +109,15 @@ def stamp_git(root, *a):
     program = _m.resolve_program("git")
     if program == "git":  # resolve_program names the bare word when PATH holds no git
         program = next((f for d in GIT_FOLDERS if (f := _m.shutil.which("git", path=d))), "git")
-    return _m.sh([program, "-C", root, *a])
+    import git_reads  # hooks/git_reads.py, on sys.path from the top of merge.py
+    return git_reads.retry_lock_loss(a, lambda: _m.sh([program, "-C", root, *a]))
 
 def head_none_stamp(root, head, path, branch=None, base="main"):
     """-> the stamp object at commit `head` when that stamp sets merge.requiredChecks "none" and the PR changes requiredChecks against its merge-base with origin/`base` (the local `base` when that ref is missing), else None.
     A setup PR's own stamp is the source of requiredChecks that main reads (decision private-repos-no-ci), and a "none" the PR left as the base had it is not a
     change, so main's stamp decides. A stamp missing at the merge-base reads as the default, "protection". Any other head stamp, a missing file, a commit this checkout lacks (`branch`,
     when given, is fetched once for it), an unreadable file, and a merge-base or a base stamp that cannot be read read as None: the base's stamp decides then.
-    Cost: one `git cat-file`, one `git show`, one or two `git merge-base`, one more `git show`, and one fetch when the head is not local."""
+    Cost: one `git cat-file`, one `git show`, one or two `git merge-base`, one more `git show`, and one fetch when the head is not local (two on a ref-lock loss)."""
     if not head:
         return None
     try:

@@ -8,7 +8,7 @@ owner, 2026-12-13 18:49 CST: the merge queue stays. It is no longer a trial.
 - While the queue is on, only a green run of the live head counts. A lane-lint PASS does not count, and neither does a carried proof. The enqueue takes no lane-lint lift (`enqueue_step`, `merge/merge_queue.py`).
 - Based on (ruling): owner, 2026-12-14 00:53 CST. The edit is the root rule text that lets a lane-lint PASS merge only where main has no merge queue (rules `git-integration-branch-merge` and `roles-each-layer-proves-once`). To "Keep the edit (my pick). Gain: queue repos stop being told of a route that does not work. Lose: the rule gets a little longer in every repo." he answered: "correct".
 - A session merges. It never runs `gh pr merge` and never arms auto-merge by hand.
-- The tool still prints an MCP call that arms the queue for a cloud session (`enqueue_step`).
+- A cloud session has no GraphQL, so there the tool enqueues by REST: `PUT pulls/N/ccr/auto_merge`, then a read of the pull request and of the queue branches (`Host.cloud_enqueue`). It reports the enqueue only at the proven head. The route is measured on a probe repo only (route `pr-enqueue-gh-api-cloud`).
 - Ruleset `29362865`, named `main-merge-queue-trial`, created 06:56 CST Dec 12, 2026. Its current values are the ruleset's own; the rulings below set them. Required check: `all-jobs-passed`.
 - Runbook and undo: plan `merge-queue-trial-day`.
 
@@ -16,7 +16,7 @@ owner, 2026-12-13 18:49 CST: the merge queue stays. It is no longer a trial.
 
 With no merge queue rule on main, the merge tool makes a direct merge call (PUT) under the rules below.
 
-Owner pick A for R42 part 2 (per-lane merge). Rule M3, per lane: the head must merge cleanly with the base tip. Its own run must be green, or still pending under a lane-lint PASS that names its live head, or the head sits on a green proof (below). Under the stamp value `"first-proof"` (CI live on the base) "green" means the `all-jobs-passed` rollup is green. A pending run with no lane-lint PASS refuses, and the refusal says to run `merge --lane-lint N` or wait for the run. `"first-proof"` is the consultant's pick of 13:58 CST, Nov 24 2026, undoable and not a ruling; the owner may reverse it. Under `"none"` no run is read. The head need not hold the tip.
+Owner pick A for R42 part 2 (per-lane merge). Rule M3, per lane: the head must merge cleanly with the base tip. Its own run must be green, or still pending under a lane-lint PASS that names its live head, or the head sits on a green proof (below). Under the stamp value `"first-proof"` (CI live on the base) "green" means the `all-jobs-passed` rollup is green. A pending run with no lane-lint PASS refuses, and the refusal says to wait for the run. It names a green CI run of the head as the proof, and, with no merge queue and on a computer, `merge --lane-lint N` as another way. `"first-proof"` is the consultant's pick of 13:58 CST, Nov 24 2026, undoable and not a ruling; the owner may reverse it. Under `"none"` no run is read. The head need not hold the tip.
 
 Owner ruling `own-merge-on-lint-pass` (owner, 2026-11-15 18:21 CST, typed "B for sure") added the pending case. Main's run after the merge is the check, and a red main gets a revert or a fix (ruling Q5 v).
 
