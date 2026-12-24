@@ -1652,6 +1652,42 @@ def _quote_end(text: str, i: int) -> int:
     return match.end() if match else i + 1
 
 
+def _template_end(text: str, i: int) -> int:
+    """Index after the template literal that opens at i."""
+    j = i + 1
+    while j < len(text) and text[j] != "`":
+        if text[j] == "\\":
+            j += 2
+        elif text.startswith("${", j):
+            j = _brace_end(text, j + 1)
+        else:
+            j += 1
+    return j + 1
+
+
+def _front_matter_end(text: str, i: int) -> int:
+    """Index after the `---` line that closes the front matter whose code starts at i. A `---` line inside a
+    string, a template literal or a block comment closes nothing."""
+    closing = re.compile(r"---[ \t]*\r?$", re.M)
+    j = i
+    while j < len(text):
+        if text[j - 1] == "\n" and closing.match(text, j):
+            return closing.match(text, j).end()
+        if text.startswith("/*", j):
+            end = text.find("*/", j + 2)
+            j = len(text) if end < 0 else end + 2
+        elif text.startswith("//", j):
+            end = text.find("\n", j)
+            j = len(text) if end < 0 else end
+        elif text[j] in "\"'":
+            j = _quote_end(text, j)
+        elif text[j] == "`":
+            j = _template_end(text, j)
+        else:
+            j += 1
+    raise ValueError("the front matter never closes")
+
+
 def _brace_end(text: str, i: int) -> int:
     """Index after the `}` that closes the `{` at i, reading the strings and comments of the code between them."""
     depth, j = 0, i
@@ -1666,15 +1702,7 @@ def _brace_end(text: str, i: int) -> int:
         elif c in "\"'" and not text[j - 1].isalnum():  # a quote after a letter is an apostrophe
             j = _quote_end(text, j)
         elif c == "`":
-            j += 1
-            while j < len(text) and text[j] != "`":
-                if text[j] == "\\":
-                    j += 2
-                elif text.startswith("${", j):
-                    j = _brace_end(text, j + 1)
-                else:
-                    j += 1
-            j += 1
+            j = _template_end(text, j)
         else:
             j += 1
             depth += {"{": 1, "}": -1}.get(c, 0)
@@ -1686,9 +1714,10 @@ def _brace_end(text: str, i: int) -> int:
 def _astro_template(text: str) -> str:
     """The template of an .astro file at its own offsets: the front matter and the script and style bodies blanked,
     and each brace expression filled with NUL."""
-    front = re.match(r"\ufeff?\s*---[ \t]*\r?\n.*?^---[ \t]*\r?$", text, re.S | re.M)
+    front = re.match(r"\ufeff?\s*---[ \t]*\r?\n", text)
     if front:
-        text = _blank(front.group(0)) + text[front.end():]
+        end = _front_matter_end(text, front.end())
+        text = _blank(text[:end]) + text[end:]
     text = re.sub(r"(<(script|style)\b(?:[^>{]|\{[^}]*\})*(?<!/)>)(.*?)(?=</\2\s*>)",
                   lambda m: m.group(1) + _blank(m.group(3)), text, flags=re.S)
     out, at, i, tag = [], 0, 0, False
