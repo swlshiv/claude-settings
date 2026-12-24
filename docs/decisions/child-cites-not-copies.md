@@ -14,7 +14,7 @@ Incident: on 2026-11-01, from 19:19 to 21:34 CST, the owner rewrote the merge gr
 
 Probe group `restates` in `lint/compliance_probes.py`: `python3 lint/compliance_probes.py restates <child root>`. Child CI runs it through the shared action `actions/claude-md-cites`, pinned like the other shared actions. The action runs six steps, in order: `restates` (step 1), `aligned` (step 2, on `pull_request` runs), `facts` (step 3), `supersede` (step 4, on the caller's checkout; a probe exit 1 fails the job), then `slugs` and `hookpaths` (steps 5 and 6, report-only). Step 4 is the probe of decision `compliance-defined`, where a claude-settings rule wins over a child repo's text.
 
-- It reads every rule file the child keeps: `CLAUDE.md` files, `.claude/**/*.md`, `docs/rules/**/*.md`, each shared rule file (`rule_audit.RULE_FILES`), the two ci-hygiene skill files (`CI_SKILL_FILES`) and the layout's rules folder, in the same paragraph and list-item units as probe group `supersede`. It never reads a fenced code block. A rule file it cannot read, or a layout it cannot read, makes the group unknown (exit 2), never clear.
+- It reads every rule file the child keeps: `CLAUDE.md` files, `.claude/**/*.md`, `docs/rules/**/*.md`, each shared rule file (`rule_audit.RULE_FILES`), the ci-hygiene skill files (`CI_SKILL_FILES`) and the layout's rules folder, in the same paragraph and list-item units as probe group `supersede`. It never reads a fenced code block. A rule file it cannot read, or a layout it cannot read, makes the group unknown (exit 2), never clear.
 - It reads the record text from the decisions folder of the claude-settings checkout it runs from, found through `lint/layout.py`. It keeps no copy (`building-allow-list-is-the-constant`).
 - Before it compares, it removes headings, `Kind:`, `Plan:` and `Home:` lines, HTML comments, code spans, numbers and time zones, from both sides. So a ruling time counts for nothing in this test.
 - A copy in double quotes, straight or curly, is still a copy (orchestrator, 2026-11-02 11:55 CST: the ruling says never copies and names no quote exemption).
@@ -61,7 +61,7 @@ Steps 5 and 6 run `compliance_probes.py slugs` and `hookpaths` on the caller's c
 - A copy inside a heading, an HTML comment or a code span.
 - A copy shorter than 12 words, such as a one-sentence grant line. See debt `short-copy-passes` (the gap for short copies).
 - A rule unit that restates a record with no citation of it. `aligned` follows citations only; `restates` flags copies of 12 or more words.
-- A rule sentence in `agents/`, `output-styles/` or `skills/` Markdown that cites or copies a record, outside the two ci-hygiene skill files (`CI_SKILL_FILES`). `aligned` reads rule files and those two only. See debt `aligned-skips-agents-skills` (the gap for those files).
+- A rule sentence in `agents/`, `output-styles/` or `skills/` Markdown that cites or copies a record, outside the ci-hygiene skill files (`CI_SKILL_FILES`). `aligned` reads rule files and those two only. See debt `aligned-skips-agents-skills` (the gap for those files).
 - A sentence whose new text matches another sentence of the file's base side. It counts as unchanged.
 - A citing sentence that the PR deletes. The check reads head sentences only, so the deletion demands nothing of the record it cited (`lint/compliance_probes.py` `probe_aligned`).
 - A `Rules checked:` line that is false. The check reads that the line is there, not that the author read the units (`lint/compliance_probes.py` `RULES_CHECKED`).
