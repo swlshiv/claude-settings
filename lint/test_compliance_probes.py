@@ -5791,10 +5791,15 @@ class TestPick(unittest.TestCase):
     TESTS = ["t/test_%s.py" % letter for letter in "abcd"]
     # An int in the map is the exit code of the select of that path.
     SELECT = ("import sys\n"
-              "answer = %r.get(sys.argv[-1], [])\n"
-              "if isinstance(answer, int):\n"
-              "    sys.exit(answer)\n"
-              "print('\\n'.join(answer))\n")
+              "PICKS = %r\n"
+              "WHOLE_TREE_SUITES = []\n"
+              "def queue_pick(changes, root):\n"
+              "    return sorted({test for status, path in changes for test in PICKS.get(path, [])})\n"
+              "if __name__ == '__main__':\n"
+              "    answer = PICKS.get(sys.argv[-1], [])\n"
+              "    if isinstance(answer, int):\n"
+              "        sys.exit(answer)\n"
+              "    print('\\n'.join(answer))\n")
 
     def child(self, picks, *changes, origin="claude-settings"):
         """A child whose first change holds TESTS and the select (it skips no test), then one commit for each of
@@ -5817,6 +5822,31 @@ class TestPick(unittest.TestCase):
         got, out, err = repo.probe("test-pick")
         self.assertEqual((got, head(out)), (code, head_line), out + err)
         return [line for line in out.splitlines()[1:] if not line.startswith("  whole-tree: ")]
+
+    def replayed(self, failed, ran_all=False):
+        """A child in shape with one stored red run (number 7) of src/one.py, whose pick is TESTS[0]."""
+        repo = self.child({"src/one.py": self.TESTS[:1]}, ["src/one.py"])
+        repo.write("skills/ci-hygiene/red_runs/7.json", json.dumps(
+            {"profile": "claude_settings", "run": 7, "event": "merge_group", "ran_all": ran_all,
+             "changes": [["M", "src/one.py"]], "failed": [failed]}))
+        return repo
+
+    def test_a_pick_miss_is_a_gap(self):
+        self.assertIn("  pick-miss: gap - 7: t/test_b.py; total: 1 (pick_check.py)",
+                      self.graded(self.replayed(self.TESTS[1]), 1, "test-pick: out - skip-any: 1 of 2 (pick_check.py)"))
+
+    def test_a_stale_case_is_unknown(self):
+        code, out = self.replayed("t/test_gone.py").run("test-pick")
+        self.assertEqual(code, 2, out)
+        self.assertTrue(head(out).startswith("test-pick: unknown - "), out)
+        self.assertIn("stale-case", out)
+
+    def test_a_pick_warning_is_shown_and_not_graded(self):
+        items = self.graded(self.replayed(self.TESTS[1], ran_all=True), 0,
+                            "test-pick: in shape - skip-any: 1 of 2 (pick_check.py)")
+        self.assertEqual(len(items), 1, items)
+        self.assertTrue(items[0].startswith("  pick-warning: "), items)
+        self.assertIsNone(load_probes().ITEM_LINE.match(items[0]), "a pick-warning line holds no grade: " + items[0])
 
     def unknown(self, out, code, *named):
         self.assertEqual(code, 2, out)
