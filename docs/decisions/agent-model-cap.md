@@ -185,8 +185,8 @@ SessionStart hook reaches only Bash.
 **What a lane start is, and what the guard reads.** A `create_session` call is a lane start when any line of
 its prompt opens with `Lane brief:` (`is_lane_create_session` in `hooks/shared_names.py`). No lane-start rule
 reads a start's tag. The step and Topic come from the brief line (`lane_brief_first_line`, `lane_brief_step`). The
-repo comes from the `source_url` owner and name (`lane_source_repo`). No rule compares that repo with the
-checkout's (`hooks/guard_lane_start.py` `lane_start_hits`). A `source_url` with no GitHub owner and name leaves
+repo comes from the `source_url` owner and name (`lane_source_repo`). No rule refuses a start because
+that repo differs from the checkout's. Lane-step-dup reads the step lease only when the two match (`_step_lease_hit` in `hooks/guard_merge.py`). A `source_url` with no GitHub owner and name leaves
 lane-step-dup no repo, so it refuses the start as unknown (`hooks/guard_merge.py` `step_dup_hit`). Tags are not read for a start's lane status (`session-tiers`, lane one topic).
 
 The guard does not refuse: a start with tags and no `Lane brief:` line, since it is no lane start
@@ -198,11 +198,26 @@ The guard refuses: a `Lane brief:` line that is not the first line after the Gra
 too (`BRIEF_PLACE_REASON`); a brief line that names no step or no Topic, whatever the tags say
 (`BRIEF_START_TOPIC_REASON`). Both come from `brief_hit` in `hooks/guard_merge.py`.
 
+A session whose start had no `Lane brief:` line shows the guard no work, whatever tags the start carried
+(`_target_work` in `hooks/guard_merge.py`). With no live step lease:
+- A brief to it is refused, because nothing shows its work.
+- A second start on its step is not refused by lane-step-dup, unless the step has an open lane pull request.
+- The archive guard does not learn its step from the start. When its record holds no tags, only the branches the
+  record names are judged.
+
+A start gives one step. A tag of the start gives no second one. A brief for another step on the lane's Topic passes,
+save for three cases that lane-step-dup refuses (`step_dup_hit`, `step_pr_hit` and `_step_lease_hit` in `hooks/guard_merge.py`):
+- The step has an open lane pull request. The words `continues #N` or `replaces #N` in the brief lift this.
+- Another live session that this transcript started is on that step, in the same repo.
+- Another session holds a live lease on that step. A brief is not refused when that lease records no id a send can name (`own_session.record_send_id`).
+
+A start with no Topic, to a lane with no live step lease, limits a brief to the start's own step (`topic_hit`).
+
 Each fact has one reader: the brief line gives the step and Topic, and `source_url` gives the repo. A start is
 judged on the text its lane reads, so no copy can disagree with it.
 
 `bin/lane-start` passes its checkout to the guard on every call (`bin/lane-start` `main`). Without `--transcript`, the guard runs no
-lane-step-dup rule, so a short `--repo` is caught only at the real call.
+lane-step-dup rule. The helper exits 2 on a `--repo` that gives no GitHub owner and name.
 
 A start's tags stay in its transcript. No lane-start rule reads them.
 

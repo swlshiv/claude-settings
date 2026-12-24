@@ -2369,7 +2369,7 @@ def judge(payload) -> None:
     if archived:
         refuse(tool, "deny", "lane-closes-after-records", archived[1], archived[0])
 
-    # A lane start (create_session tagged as a lane, made by a session) is judged by every lane-start rule at once and
+    # A lane start (a create_session with a Lane brief line, made by a session) is judged by every lane-start rule at once and
     # refused once, with each broken rule listed (lane_start_hits, refuse_lane_start). An agent's lane start is refused
     # by agent-no-remote-tools (8b) after the two brief rules, as every agent's create_session is.
     lane_start = is_lane_create_session(tool, tool_input) and not (payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS)

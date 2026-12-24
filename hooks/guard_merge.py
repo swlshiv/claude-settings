@@ -3969,7 +3969,7 @@ ARCHIVE_LEASE_READ_REASON = (
 
 def _lease_checkout(cwd):
     """(root, repo): the checkout `cwd` and the lower-case `owner/name` of its origin (git_reads.github_repo), the repo whose
-    step leases the checkout's origin holds. (None, None), so the tags decide, when `cwd` is no directory, no checkout (the
+    step leases the checkout's origin holds. (None, None), so no lease decides, when `cwd` is no directory, no checkout (the
     .git files above it answer none, git_reads._common_dir_from_files), or its origin names no GitHub repo (no origin remote,
     or one whose URL gives no owner/name). Raises lease.Unknown when `cwd` is a checkout and git gave no answer about its
     origin: a read that cannot finish is never read as "no origin". Cost: one file read, and at most two git starts (local)."""
@@ -4554,7 +4554,8 @@ BRIEF_START_TOPIC_REASON = (
 BRIEF_PLACE_REASON = (
     "this start's prompt holds a `Lane brief:` line that is not the first line after the Grant line, so no reader "  # glossary-ok: session-tiers is the decision's file name
     "judges its topic. Move that line up: the first line after the Grant line is "
-    "`Lane brief: <step>. Topic: <topic>.` (decision session-tiers, a lane holds one topic)"
+    "`Lane brief: <step>. Topic: <topic>.`. If this is not a lane start, take the line out or put it in inline backticks, not a fence. "
+    "(decision session-tiers, a lane holds one topic)"
 )
 
 BRIEF_GRANT_REASON = (
@@ -4712,10 +4713,10 @@ def _step_subject(tool_input, transcript: str, target, cwd: str = ""):
 def _step_lease_hit(steps, repos, cwd, target=None):
     """(matched, reason) when a live step lease of this checkout's origin holds one of `steps`, else None. Judged only when that origin
     is a repo of the subject (`repos`, lower case; a brief's target with none is judged by its lease alone); with no checkout, no origin
-    or another repo, the tags decide. With no `target` (a
+    or another repo, no lease is read. With no `target` (a
     create) there is no id compare: the lease of the caller itself refuses too. A brief's `target` is not refused when it is the holder
-    (its `session_X` holder line or its `local_` local line), or when the record has no send id (own_session.record_send_id): the tags
-    decide. A lease that cannot be read (lease.Unknown or any error) refuses. Cost: one lease read per step, at most 4 git starts each,
+    (its `session_X` holder line or its `local_` local line), or when the record has no send id (own_session.record_send_id).
+    A lease that cannot be read (lease.Unknown or any error) refuses. Cost: one lease read per step, at most 4 git starts each,
     and at most two local starts to name the checkout's repo."""
     try:
         root, here = _lease_checkout(cwd)

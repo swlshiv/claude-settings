@@ -422,6 +422,6 @@ STEPDUP_ELSEWHERE = lt_lease_clone("stepdup-elsewhere", holder=STEPDUP_HOLDER, l
                                    repo="other")
 stepdup_lease_send("a brief to a non-holder of a live step lease, sent from another repo's checkout, is allowed",
                    "allow", "stepdup-brief-empty", STEPDUP_NEW, STEPDUP_ELSEWHERE)
-# Allowed, the green control: no lease ref on the step, so the tags decide.
+# Allowed, the green control: no lease ref on the step, so the start calls decide.
 stepdup_lease_send("a brief to a lane with no step tag is allowed when no lease is taken on the step and the whole read holds no carrier",
                    "allow", "stepdup-brief-empty", STEPDUP_NEW, STEPDUP_FREE)

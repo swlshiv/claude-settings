@@ -3,8 +3,8 @@ FAMILY = "rule9"  # the family the cases below had before this section
 
 # ---- Lane effort pin. A lane runs Sonnet at medium effort. A create_session that starts a lane
 # names that effort in its `effort` field, and its prompt opens with the owner's grant: the first
-# non-blank line is `Grant: <owner words>, <time>`, and the brief follows it. A prompt that is only
-# the effort command is refused. A call whose prompt has no `Lane brief:` line is not judged by this rule.
+# non-blank line is `Grant: <the grant>, <time>`, and the brief follows it. An effort command in the
+# grant's place is refused. A call whose prompt has no `Lane brief:` line is not judged by this rule.
 LANE_TOOL = "mcp__claude-code-remote__create_session"
 # Each lane case names its checkout by `cwd`, never the runner's own checkout.
 LANE_REPO = os.path.join(ROOT, "lanerepo")      # a checkout whose origin is claude-settings on GitHub
@@ -102,55 +102,57 @@ def _build_lane_origins():
 
 
 lazy_fixture(list(LANE_ORIGINS), _build_lane_origins)
-lane_add("lane-effort-pin: lane tag with the effort command padded by space and a newline is denied",
+lane_add("lane-effort-pin: lane start with the effort command padded by space and a newline is denied",
     "deny", "lane-effort-pin", tool=LANE_TOOL, cwd=LANE_REPO, prompt="  /effort high\n")
-lane_add("lane-effort-pin: lane tag with the effort command and a trailing newline is denied", "deny",
+lane_add("lane-effort-pin: lane start with the effort command and a trailing newline is denied", "deny",
     "lane-effort-pin", tool=LANE_TOOL, cwd=LANE_REPO, prompt="/effort high\n")
-lane_add("lane-effort-pin: lane tag with a grant line first and effort medium is allowed", "allow",
+lane_add("lane-effort-pin: lane start with a grant line first and effort medium is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL)
-lane_add("lane-effort-pin: lane tag with blank lines before the grant line is allowed", "allow",
-    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="\n  \n" + LANE_PROMPT,
-    effort=LANE_EFFORT_FIELD, model="sonnet", source_url=LANE_SOURCE_URL)
-lane_add("lane-effort-pin: lane tag with the effort command alone is denied, even at effort medium", "deny",
+# A plain add: lane_start_prompt would strip the blank lines this case is about.
+add("lane-effort-pin: lane start with blank lines before the grant line is allowed", "allow",
+    tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="\n  \n" + LANE_GRANT + "\n" + LANE_BRIEF,
+    effort=LANE_EFFORT_FIELD, model="sonnet", source_url=LANE_SOURCE_URL,
+    transcript=role_path("lane-start-listed"), env_path=LANE_START_PATH)
+lane_add("lane-effort-pin: lane start with the effort command alone is denied, even at effort medium", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="/effort high",
     effort=LANE_EFFORT_FIELD, model="sonnet", source_url=LANE_SOURCE_URL)
-lane_add("lane-effort-pin: lane tag with a grant line that is not first is denied", "deny",
+lane_add("lane-effort-pin: lane start with a grant line that is not first is denied", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO,
     prompt="Do the task in the brief file.\n" + LANE_GRANT, effort=LANE_EFFORT_FIELD,
     carries="Grant", model="sonnet", source_url=LANE_SOURCE_URL)
-lane_add("lane-effort-pin: lane tag with a brief after the effort command is denied", "deny",
+lane_add("lane-effort-pin: lane start with a brief after the effort command is denied", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="/effort high\nbrief",
     effort=LANE_EFFORT_FIELD, carries="Grant")
-lane_add("lane-effort-pin: lane tag with a prompt that is not the effort command is denied", "deny",
+lane_add("lane-effort-pin: lane start with a prompt that is not the effort command is denied", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="do the task")
-lane_add("lane-effort-pin: lane tag with /effort medium is denied", "deny",
+lane_add("lane-effort-pin: lane start with /effort medium is denied", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="/effort medium")
-lane_add("lane-effort-pin: lane tag with no prompt is denied", "deny", "lane-effort-pin",
+lane_add("lane-effort-pin: lane start with no text but the brief line is denied", "deny", "lane-effort-pin",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO)
 # The refusal of a missing or other effort names the field, and never the old two-step start (the effort
 # command, then the brief by send_message), which the owner disowned.
-lane_add("lane-effort-pin: lane tag with no effort field is denied, even with the grant line first", "deny",
+lane_add("lane-effort-pin: lane start with no effort field is denied, even with the grant line first", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT,
     lacks="send_message", model="sonnet", source_url=LANE_SOURCE_URL)
-lane_add("lane-effort-pin: lane tag with effort high is denied, even with the grant line first", "deny",
+lane_add("lane-effort-pin: lane start with effort high is denied, even with the grant line first", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT,
     effort="high", lacks="send_message", model="sonnet", source_url=LANE_SOURCE_URL)
-lane_add("lane-effort-pin: lane tag with the effort command padded by space and a newline, and no grant, is denied",
+lane_add("lane-effort-pin: lane start with the effort command padded by space and a newline, and no grant, is denied",
     "deny", "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="  /effort high\n",
     effort=LANE_EFFORT_FIELD, carries="Grant")
-lane_add("lane-effort-pin: lane tag with the effort command and a trailing newline, and no grant, is denied", "deny",
+lane_add("lane-effort-pin: lane start with the effort command and a trailing newline, and no grant, is denied", "deny",
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="/effort high\n",
     effort=LANE_EFFORT_FIELD, carries="Grant")
 add("lane-effort-pin: triage tag with any prompt is allowed", "allow",
     tool=LANE_TOOL, tags=["cs-build:triage"], prompt="do the task")
-add("lane-effort-pin: a create_session with no lane tag passes unchanged, with the effort command alone", "allow",
+add("lane-effort-pin: a create_session with no brief line passes unchanged, with the effort command alone", "allow",
     tool=LANE_TOOL, tags=["cs-build:triage"], prompt="/effort high")
 add("lane-effort-pin: create_session with no tags is allowed", "allow",
     tool=LANE_TOOL, prompt="do the task")
 # Grant start. The owner ruled ("B is good"): a lane starts with the effort field at
-# medium and its whole brief as the prompt, opening with the Grant line. The brief's Topic must match the lane's cs-topic tag
-# at create_session, as it must at send_message (rule lane-one-topic). A Grant line with no owner words is no grant: a
+# medium and its whole brief as the prompt, opening with the Grant line. A start's brief line names its step and
+# Topic (rule lane-one-topic). A Grant line that holds nothing is no grant: a
 # template placeholder, or punctuation alone, is refused.
 # The marker must sit on the first line after the Grant line. Below a preamble line it still marks a lane start, and
 # the start is refused: no reader would judge its step or topic. A plain add, so the prompt stays as written.
@@ -158,13 +160,13 @@ add("lane-one-topic: a start whose brief marker is past a preamble line is denie
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO,
     prompt=LANE_GRANT + "\nRead the brief file first.\nLane brief: icon-a. Topic: colors.", effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL, transcript=role_path("lane-start-listed"), env_path=LANE_START_PATH,
-    carries="not the first line after the Grant line")
+    carries=("not the first line after the Grant line", "not a lane start", "backticks"))
 # The Grant line also breaks lane-one-topic, which is judged first: the refusal lists lane-effort-pin after it.
-lane_add("lane-effort-pin: lane tag with a grant line that holds a template placeholder is denied", "deny",
+lane_add("lane-effort-pin: lane start with a grant line that holds a template placeholder is denied", "deny",
     "lane-one-topic", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO,
     prompt="Grant: <owner words>, <time>\nDo the task in the brief file.", effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL, carries="lane-effort-pin: ")
-lane_add("lane-effort-pin: lane tag with a grant line that is only a comma is denied", "deny",
+lane_add("lane-effort-pin: lane start with a grant line that is only a comma is denied", "deny",
     "lane-one-topic", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO,
     prompt="Grant: ,\nDo the task in the brief file.", effort=LANE_EFFORT_FIELD,
     model="sonnet", source_url=LANE_SOURCE_URL, carries="lane-effort-pin: ")
