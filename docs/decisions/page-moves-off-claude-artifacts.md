@@ -15,6 +15,8 @@ Requirement, owner ruling own-1164-a (the every-write-reaches-git ruling; 19:04 
 - Store writer (slice 2). `store_write` commits each item and group write. Capture commits each page-answer mail it takes in (`mail take`). The store writer builds `waiting/view.json` in the same commit as the write it reflects. Each write is one commit.
 - The page, until slice 3. Its own writes still reach git only through `export_page.py`. That script retires at slice 3, with the export check. Until then the requirement does not hold for those writes.
 - Status file (roadmap build, PR 4649, merged). It writes `waiting/status.json`. Who commits it is unpinned (see Status tab).
+- Lockstep (ruling; owner, 19:11 CST Dec 23, 2026, lane chat): the page and its git copy are "in perpetaul lockstep/sync / one and the same especially once off artifacts lands". Neither outranks the other.
+- By machine (ruling; owner, 19:11 CST Dec 23, 2026, on an export whose records a session picked by hand): "it should just be mechanically correct". No session chooses which records reach git. He accepts a small lag until the move (19:12 CST): "ther's a bit of a lag cuz we're dependent on claude's artifacts system/setup as a hinderance". Until slice 3, `export_page.py` trusts a marker that the session makes by hand (debt `page-copy-lags-the-page`).
 - Transition order (the record's recommendation, not a ruling): the store writer and capture first (slice 2), cutover second (slice 3).
 
 ### The design

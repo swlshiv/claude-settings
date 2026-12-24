@@ -1,0 +1,1 @@
+- page-list-search: the waiting page's question list has no search box. Owner, 19:11 CST Dec 23, 2026, on a list of about 50 questions: "can you add some sorta searach bar here given how hard it is to look through this list". Until: the box is on main's `skills/waiting-page/page.html`. Seen: 2026-12-23 x1
