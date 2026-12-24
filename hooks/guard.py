@@ -190,7 +190,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a claude-settings lane, or an
                        MCP update_pull_request with draft false from one, except a lane's own:
                        `merge --role lane --step <its step> <pr> --ready`, where the pull request's head is that step's
-                       lane branch (a pull request read that fails refuses). A lane of another repo is not judged. A
+                       lane branch (a pull request read that fails refuses). That head check runs on every
+                       `--role lane --ready` call. A lane of another repo is not judged otherwise. A
                        session is a lane when the call's folder is a claude-settings checkout that is on
                        `lane/<x>`, or whose role file's step proves, or where the session holds a live step
                        lease (a lease read that fails refuses), never by its record's tags; the same judge
