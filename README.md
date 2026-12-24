@@ -244,7 +244,9 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   session the guard reads the checkout from the flag, else the `cd`, else the working directory
   (read `hooks/guard_merge.py` `_merge_target_dir`). It allows `--confirm` on two arms, and no
   tag proves either (read `hooks/guard_merge.py` `_unproved_confirm`). The lane arm: the checkout
-  is on one of its step's lane branches in `swlshiv/claude-settings` (`_lane_branch_proves`). The
+  is on one of its step's lane branches in claude-settings or another listed repo of the owner's
+  (`_lane_branch_proves`); outside claude-settings that branch is also the pull request's own head
+  (`_lane_pr_is_checkout`). The
   lease arm: the session holds a live hat lease on that checkout's origin. Guard rule
   `merge-confirm-repo` (read
   `hooks/guard.py` `judge_shell`) refuses a merge that fails the check. Decision
