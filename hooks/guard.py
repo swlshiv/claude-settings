@@ -510,9 +510,10 @@ Other tools, in `judge` order:
                        before printing. (agent-model-cap, The lane start in one pass)
   load-brake           deny. On a local session, a lane-start call or an agent's shell or file write, when the
                        machine is busy (lane starts only) or full. Of a main session's own shell and file writes,
-                       full stops only a background lint start. The record's bullet Cloud sessions says what a cloud
-                       session keeps. An override lifts it, and the later rules still judge the call. A shell
-                       or file write that `never_lifted` names skips it. (machine-load-brake)
+                       it stops a background lint start at full and a heavy shell command at a busy CPU. The record's
+                       bullet Cloud sessions says what a cloud session keeps. An override lifts it, and
+                       the later rules still judge the call. A shell or file write that `never_lifted` names skips it.
+                       (machine-load-brake)
   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
   brief-checks-answered-claims-match-page
                        deny. A claude-code-remote send_message or create_session, a ccd send_message, or a SendMessage, whose text
