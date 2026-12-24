@@ -2057,31 +2057,52 @@ test("a long link in the context never widens the page on a phone, and a long un
   const it = mk("price-history-link", 33, { context: GITHUB_FOLDER, options: LOOK_OPTS, pick: "a" });
   const page = await open(t, { items: [it], viewport: { width: 390, height: 900 } }); if (!page) return;
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the page scrolls sideways");
-  const word = "0123456789abcdef".repeat(6), option = (over) => ({ options: [{ key: "a", label: "Red", how: "h", gain: "g", lose: "l", ...over }, { key: "b", label: "Blue", how: "h", gain: "g", lose: "l" }] });
+  // Long enough to overrun the widest card, and under the length that clamps a context.
+  const word = "0123456789abcdef".repeat(12), option = (over) => ({ options: [{ key: "a", label: "Red", how: "h", gain: "g", lose: "l", ...over }, { key: "b", label: "Blue", how: "h", gain: "g", lose: "l" }] });
+  const links = [{ label: word, url: "https://example.test/page" }];
+  const drawn = (item) => ({ items: [item] }), answered = (item, over) => ({ items: [item], answers: answerOf(item, "a", over) });
+  const ruled = mk("long-ruling", 84, { status: "closed", arbiter: true, home: "D-901", pick: "a", why: word, ruled: "2026-10-30T17:40:00Z" });
+  const alone = mk("long-alone", 85, option({ label: word })), replied = mk("long-reply", 86, { title: word, reply: word, replied: "2026-10-28T09:00:00Z" });
+  const showNote = async (p) => { const b = p.getByRole("button", { name: /Show note/ }); if (await b.count()) await b.first().click(); };
   const causes = [];
-  for (const [what, item] of [
-    ["the title", mk("long-title", 71, { title: word })], ["the context", mk("long-context", 72, { context: word })], ["the reason", mk("long-why", 73, { why: word })],
-    ["an option label", mk("long-label", 74, option({ label: word }))], ["an option's how line", mk("long-how", 75, option({ how: word }))], ["an option's gain", mk("long-gain", 76, option({ gain: word }))],
-    ["an option's loss", mk("long-lose", 77, option({ lose: word }))], ["a task step", { ...TASK, id: "long-step", n: 78, steps: [word] }],
+  for (const [what, opts, act] of [
+    ["the title", drawn(mk("long-title", 71, { title: word }))], ["the context", drawn(mk("long-context", 72, { context: word }))], ["the reason", drawn(mk("long-why", 73, { why: word }))],
+    ["an option label", drawn(mk("long-label", 74, option({ label: word })))], ["an option's how line", drawn(mk("long-how", 75, option({ how: word })))], ["an option's gain", drawn(mk("long-gain", 76, option({ gain: word })))],
+    ["an option's loss", drawn(mk("long-lose", 77, option({ lose: word })))], ["a task step", drawn({ ...TASK, id: "long-step", n: 78, steps: [word] })],
+    ["a task's link label", drawn({ ...TASK, id: "long-task-link", n: 79, links })], ["an option's link label", drawn(mk("long-option-link", 80, option({ links })))],
+    ["a group's head", { items: [mk("long-g1", 81, { group: "long" }), mk("long-g2", 82, { group: "long" })], groups: { long: { title: word, why: word } } }],
+    ["a multi question's sent line", answered(mk("long-multi", 83, { multi: true, pick: null, ...option({ label: word }) }), { choice: ["a", "b"] })],
+    ["a sent note", answered(mk("long-note", 87), { note: word }), showNote],
+    ["a ruling's why", { items: [DECISION, ruled] }],
+    ["the Sent alone card", { items: [alone, mk("long-mate", 88)], timers: true }, async (p) => { await choose(p, alone, "a"); await p.getByRole("button", { name: `Send No. ${alone.n} only`, exact: true }).click(); await p.locator(".solo").waitFor(); }],
+    ["a reply row", { items: [TASK, replied], answers: answerOf(replied, "a", { note: word }) }, async (p) => { await p.locator(".rs-btn").first().click(); await p.locator(".rs-reply").waitFor(); }],
   ]) {
-    for (const width of [390, 1280]) {
-      const long = await open(t, { items: [item], viewport: { width, height: 844 } }); if (!long) return;
-      await need(card(long, item), `the card with ${what} is not drawn`);
+    const long = await open(t, { ...opts, viewport: { width: 390, height: 844 } }); if (!long) return;
+    if (act) await act(long);
+    for (const width of [390, 961, 1280]) {
+      await long.setViewportSize({ width, height: 844 });
       const over = await long.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (over > 0) causes.push(`${what} at ${width} wide: the page scrolls sideways by ${over} px`);
-      // A clip also stops the page scroll, so the drawn text of the word must end inside its option, or else its card. A clamp may cut it downwards.
-      const past = await card(long, item).evaluate((c, w) => {
-        const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
-        let most = 0;
+      // A clip also stops the page scroll, and a card may stretch with its text. So each drawn run of the word must end inside its own box and
+      // inside the list's column. Text cut by an ellipsis is meant to stay on one line, and a clamp may cut downwards.
+      const { hits, past } = await long.evaluate((w) => {
+        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), column = document.getElementById("list").getBoundingClientRect().right;
+        let hits = 0, past = 0;
         while (walk.nextNode()) {
           const at = walk.currentNode.data.indexOf(w), el = walk.currentNode.parentElement;
-          if (at < 0 || !el.checkVisibility() || el.getBoundingClientRect().width < 2) continue;
+          if (at < 0 || el.closest("#rail") || !el.checkVisibility() || el.getBoundingClientRect().width < 2) continue;
+          hits++;
+          let cut = false;
+          for (let e = el; e && !e.matches("article"); e = e.parentElement) cut = cut || getComputedStyle(e).textOverflow === "ellipsis" && getComputedStyle(e).overflowX !== "visible";
+          if (cut) continue;
           const range = document.createRange(); range.setStart(walk.currentNode, at); range.setEnd(walk.currentNode, at + w.length);
-          const edge = (el.closest(".opt") || c).getBoundingClientRect().right;
-          for (const r of range.getClientRects()) most = Math.max(most, r.right - edge);
+          const box = el.closest(".opt, .rs-row, .bundle > header, article.card, .bundle");
+          const edge = Math.min(box ? box.getBoundingClientRect().right : column, column, innerWidth);
+          for (const r of range.getClientRects()) past = Math.max(past, r.right - edge);
         }
-        return Math.round(most);
+        return { hits, past: Math.round(past) };
       }, word);
+      if (!hits) causes.push(`control: ${what} at ${width} wide: the word is not drawn, so nothing is measured`);
       if (past > 1) causes.push(`${what} at ${width} wide: the word runs ${past} px past its box`);
     }
   }
@@ -16642,6 +16663,24 @@ test("page-list-search: Escape empties the words and keeps a filter; Enter goes 
   assert.equal(await findBoxOf(page).inputValue(), "", "Escape leaves the words");
   assert.equal(await at(), "findq", "Escape takes the cursor out of the box");
   assert.deepEqual(await drawnIds(page), [LAMP.id, CAFE.id, FOUR.id].sort(), "Escape does not keep the Repo filter, or does not drop the words");
+  // With a filter on, the card he went to stays where it is: through a search, Escape and then Clear (design notes item 6).
+  const above = Array.from({ length: 6 }, (_, i) => FQ("above" + i, 200 + i, "Alpha question " + i + "?", { repo: "acme/alpha", holds: "A lane waits." }));
+  const below = Array.from({ length: 8 }, (_, i) => FQ("below" + i, 300 + i, "Beta question " + i + "?", { repo: "acme/beta" }));
+  const long = await open(t, { items: [...above, ...below], viewport: { width: 1280, height: 800 } }); if (!long) return;
+  let target; const top = () => card(long, target).evaluate((c) => Math.round(c.getBoundingClientRect().top));
+  const down = () => card(long, target).evaluate((c) => c.getBoundingClientRect().top + scrollY);
+  await pickFilter(filterOf(long, "Repo"), "beta");
+  // The first card drawn, so it is in view from the list's top.
+  target = { id: await long.locator("article.card").first().evaluate((c) => c.id.slice(5)) };
+  await card(long, target).locator("input").first().focus();
+  await find(long, "plain");
+  await findBoxOf(long).press("Escape");
+  const before = await top(), was = await down();
+  assert.ok(before > 0 && before < 800, `control: the card he went to is not in view after Escape (top ${before})`);
+  await long.getByRole("button", { name: "Clear", exact: true }).click();
+  assert.ok(await down() - was > 800, "control: Clear does not draw the hidden cards above the one he went to");
+  const now = await top();
+  assert.ok(Math.abs(now - before) <= 2, `after a search, Escape and Clear the card he went to moved from ${before} to ${now} px in the window`);
 });
 
 test("page-list-search: a ready answer that the search hides is counted by the send bar, and Send sends it", async (t) => {
