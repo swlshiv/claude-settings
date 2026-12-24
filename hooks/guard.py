@@ -196,7 +196,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        session is a lane when the call's folder is a claude-settings checkout that is on
                        `lane/<x>`, or whose role file's step proves, or where the session holds a live step
                        lease (a lease read that fails refuses), never by its record's tags; the same judge
-                       covers SendMessage to a bare agent id.
+                       covers SendMessage to a bare agent id. A shell `--ready` judges the checkout that the
+                       call acts in; where a cd or -C points the call at another checkout, that one shows a
+                       lane by the role file's step or a step lease, not by its `lane/` branch.
   merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
                        own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
                        `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
@@ -1994,8 +1996,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # 6a2. A push to the record branch from a session its own record does not prove triage, or a lane
     # pushing its own handoff (rule roadmap-one-writer). Cost: one `git rev-parse` and one small file read
     # per push, and one transcript read only when the push reaches the record branch. A lane's push that
-    # reaches it adds two git processes, one `git rev-list --parents` and one `git diff-tree --stdin` that reads
-    # every pushed commit's paths (and one `git symbolic-ref` when no cs-step tag names the slug); a triage push, any other session's push and a push to another branch read no diff.
+    # reaches it adds three git processes, one `git rev-list --parents`, one `git diff-tree --stdin` that reads
+    # every pushed commit's paths and one `git symbolic-ref` for the branch; a triage push, any other session's push and a push to another branch read no diff.
     matched = record_writer_hit(stripped, cwd, transcript, record_branch_of, read_verb, session_id)
     if matched:
         refuse(tool, "deny", "roadmap-one-writer", record_reason(matched), matched)
