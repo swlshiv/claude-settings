@@ -491,7 +491,7 @@ const FAULTS = {
   failed: () => ["The send was not confirmed.", MAYBE, "Try again"],
   stopped: () => ["You stopped the send.", MAYBE, "Try again"],
   busy: (d) => d.unsure ? ["The mailbox is busy.", MAYBE, "Try again"] : ["The mailbox is busy, so the message was not sent.", "Your text is kept. Try again in a moment.", "Try again"],
-  rejected: (d) => d.unsure ? ["The server refused this try.", MAYBE, "Try again"] : ["The server refused the message, so it was not sent.", "Your text is kept.", "Try again"],
+  rejected: (d) => d.unsure ? ["The server refused this try.", MAYBE, "Try again"] : ["The server refused the message, so it was not sent.", "Your text is kept. The reason is under \"What the server said\". Fix that, then try again.", "Try again"],
   /* The draft has a new id by now, so MAYBE's promise would be false here. */
   taken: (d) => d.unsure ? ["The server refused this try.", "An earlier try may have arrived. If you try again, it goes as a new message.", "Try again"]
     : ["The server refused the message, so it was not sent.", "Your text is kept.", "Try again"],
@@ -520,7 +520,7 @@ function drawSend() {
   }
   if (!writing) return;
   $("toWord").textContent = d.re ? "Reply to" : "Message to"; putAddr($("toAddr"), d.to);
-  $("quote").hidden = !d.re; $("quote").textContent = d.re ? `Answers: ${d.quote}` : "";
+  $("quote").hidden = !d.re; $("quote").textContent = d.re ? `Their message: ${d.quote}` : "";
   if ($("text").value !== d.text) $("text").value = d.text;
   $("text").readOnly = busy;
   $("text").toggleAttribute("aria-invalid", false);
@@ -542,9 +542,11 @@ function drawSend() {
 
 /* One POST /chat/send. The draft and its id stay until a 200. */
 async function post(d) {
-  const mine = d.stop = new AbortController(), key = stored(SEND_STORE);
+  const mine = d.stop = new AbortController(), key = stored(SEND_STORE), fromKey = document.activeElement === $("sendkey");
   Object.assign(d, { phase: "sending", keyFault: undefined, said: undefined });
   keep(d); render();
+  /* The key field is gone now. The focus goes to the text, not to Stop, where a held Enter would stop the send. */
+  if (fromKey) $("text").focus({ preventScroll: true });
   let status, said = "";
   try {
     const res = await fetch("/chat/send", {
