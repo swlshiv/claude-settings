@@ -2714,9 +2714,9 @@ def run_main(argv, host=None, lock=None, hosts=None):
                 if why:
                     raise Stop(why + " " + ROLE_CITE)
             if (a.confirm or a.ready) and not merged_by_queue:  # one owner per pull request, on a computer and in the cloud alike
-                why = pr_owner_refusal(root, a.pr)
-                if why:
-                    raise Stop(why + " (decision lease)")
+                owned = pr_owner_refusal(root, a.pr)
+                if owned:
+                    raise Stop(owned + " (decision lease, a pull request has one owner)")
         if a.confirm and a.head and not merged_by_queue and not relayed_head_holds(root, info["branch"], a.head, info["head"], info["base"], lambda: heals_stale_page(root, info["base"], a.config)):  # a relayed yes binds to the head at relay time (decision auto-mode-owner-acts): refused before the lock, a claim or any write
             raise Stop(HEAD_MOVED.format(n=a.pr))
         if not (a.reviewed and host):  # a test host brings its own checks, so --reviewed reads no config for it
