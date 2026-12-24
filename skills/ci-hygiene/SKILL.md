@@ -280,7 +280,7 @@ any, bumps them is set per repo.
     run that suite on its own: as a normal step before the first background step, or after the wait.
     actionlint 1.7.12 refuses both keys, so a repo that runs it waits for a version that takes them.
     claude-settings runs most of its lint jobs and its merge and install suites this way. The merge and install job took 1044 to 1201 s in a row
-    (3 queue runs) and 397 to 530 s side by side (5 queue runs), on Dec 23, 2026.
+    (3 queue runs, 51499989065 to 51501024971) and 397 to 530 s side by side (5 queue runs, 51504573747 to 51517345949), on Dec 23, 2026.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
