@@ -179,7 +179,7 @@ Stop: stall_watch.py --stop
   closed by hand print none (a later merge of an enqueued or backgrounded PR prints it);
   a CronDelete of the id ends it. Cost: one more read of the transcript at Stop, zero timers, zero files written. A
   wait left open with a PR number and a check-in not yet fired, or with a desktop Auto-fix ask, costs one `gh api` read of the
-  PR's state, and a ready wait that a draft wait replaced and that holds a check-in or owes its ask costs one more. Each takes at most
+  PR's state (for an ask, a bare or branch ready wait has the number of the PR this session opened on that branch), and a ready wait that a draft wait replaced and that holds a check-in or owes its ask costs one more. Each takes at most
   PR_STATE_TIMEOUT (2 s), a bound of our own: settings.json gives the Stop entry no timeout, so the app's command-hook limit applies; any other Stop starts no process
   and makes no network call. Any error prints nothing.
   A shell job about to be listed is dropped when a process under it burns CPU, the watcher's rule (posix with
@@ -1355,12 +1355,19 @@ def lookup_prefix(prefix):
     return False
 
 
-def flag_free(words, extra_flags=()):
-    """The words with each flag and the value it takes dropped. A flag in --name=value form is one word."""
+# The head of a redirect word: `>`, `2>`, `>>`, `>|`, `<`, or one with its target attached, `>/dev/null`.
+REDIRECT_WORD = re.compile(r"\d*[<>][<>|-]*")
+
+
+def flag_free(words, extra_flags=(), redirects=False):
+    """The words with each flag and the value it takes dropped, and each redirect with its target unless
+    redirects is true. A flag in --name=value form is one word."""
     skip = False
     for w in words:
         if skip:
             skip = False
+        elif not redirects and REDIRECT_WORD.match(w):
+            skip = bool(REDIRECT_WORD.fullmatch(w))  # a bare operator takes the next word as its target
         elif w.startswith("-"):
             skip = w in CI_VALUE_FLAGS or w in extra_flags
         else:
@@ -1478,7 +1485,8 @@ def git_sub(words):
 
 def variable_ready(command, powershell=False):
     """'gh' for each `gh pr ready` and 'merge' for each `merge --ready` that names its PR by a shell variable or
-    substitution: hooks/ci_wake.py starts no watch for one. keep_quoted keeps "$n" a word, and a quoted number a number."""
+    substitution: hooks/ci_wake.py starts no watch for one. keep_quoted keeps "$n" a word, and a quoted number a number. A
+    variable as a redirect's target counts: ci_wake reads the redirect word as the PR's name, so it starts no watch either."""
     for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
         start = resolve_command(shell_words)
         if start is None:
@@ -1491,7 +1499,7 @@ def variable_ready(command, powershell=False):
             how, args = "merge", words[1:]
         else:
             continue
-        if not PR_NUMBER.match(pr_ref(args)) and any("$" in w or "`" in w for w in flag_free(args)):
+        if not PR_NUMBER.match(pr_ref(args)) and any("$" in w or "`" in w for w in flag_free(args, redirects=True)):
             yield how
 
 
@@ -1558,6 +1566,21 @@ def ready_place(command, cwd, index, words, args, powershell=False):
     if named is None and any(w.startswith(("-R", "--repo")) for w in words):
         moved = ""
     return None if named or not url else url.group(1), moved
+
+
+def branch_ready(command, cwd, index, words, args, powershell=False):
+    """(the branch it names or '', the repo its -R names or None, the folder it runs in) for a `gh pr ready` that names no
+    PR number, else None, also when that cannot be told: a PR word the text hides (`"$n"`, a quoted name), a repo flag that
+    does not read, a folder move in doubt, or a `gh pr checkout` in the same command."""
+    ref, named = pr_ref(args), repo_flag(words)
+    if ref.isdigit() or list(flag_free(args)) != ([ref] if ref else []):
+        return None
+    if named is None and any(w.startswith(("-R", "--repo")) for w in words):
+        return None
+    if any(gh_sub(call, "pr", ("checkout",)) for call in shell_calls(command, powershell=powershell)):
+        return None
+    moved = moved_to(command, cwd, index, powershell)
+    return None if moved == "" else (ref, named, cwd if moved is None else moved)
 
 
 def track_events(command, call_id, cwd, powershell=False):
@@ -1891,7 +1914,7 @@ def ci_events(rec):
     text, tool), ('failed', call id, refused), ('merge', pr, call id, how, merged), ('mergeany', None, call id, how,
     merged), ('undo', pr, call id, 'now'), ('placed', check-in call id, returned id, fire time in epoch ms), ('delete',
     call id, the id it cancels), ('app', call id, tool, input text, desktop), ('appresult', call id, text),
-    ('at', call id, ready_place's answer) for each `gh pr ready` that is not an --undo,
+    ('at', call id, ready_place's answer, branch_ready's answer) for each `gh pr ready` that is not an --undo,
     ('verdict', word, what it names: a sha7, a PR or `?`), ('track', call id, kind, data, folder) for a call that opens a PR or reads one's status or head (see
     track_events; an MCP create_pull_request is kind 'create_mcp', and a `merge N --ready` is kind 'markready' with data
     N), ('blind', call id, 'ready' or 'draft') for a call that hooks/ci_wake.py is not started for on that route
@@ -1987,8 +2010,8 @@ def ci_events(rec):
                     events.append(("undo", pr_ref(gh[1]), b.get("id"), "now") if "--undo" in gh[1]
                                   else ("ready", pr_ref(gh[1]), b.get("id"), repo_flag(words), rec.get("cwd")))
                     if "--undo" not in gh[1]:  # every ready call: the last one's answer is the open wait's
-                        events.append(("at", b.get("id"), ready_place(inp["command"], rec.get("cwd"), index, words,
-                                                                      gh[1], powershell)))
+                        call_args = (inp["command"], rec.get("cwd"), index, words, gh[1], powershell)
+                        events.append(("at", b.get("id"), ready_place(*call_args), branch_ready(*call_args)))
                 elif gh:
                     # --auto only queues the merge and --disable-auto drops it: neither has merged anything
                     if not {"--auto", "--disable-auto"} & set(gh[1]):
@@ -2155,7 +2178,9 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
     """(open_ci_wait's answer, cancels, live, desktop, autofix, asks, ask_now). asks lists (PR, target) for each desktop wait
     (ready, draft, read or coveredread) that holds a check-in and has no Auto-fix on, unless the app refused Auto-fix for it
     (app_refusal); PR is what the wait names, '' for a bare ready call. target is the PR to read for it, as (repo or None,
-    number, folder or None for the Stop's folder), or None when the transcript shows no number or no place to read it. A ready
+    number, folder or None for the Stop's folder), or None when the transcript shows no number or no place to read it. For a
+    `gh pr ready` that names no number, the number is that of the newest PR this session opened, in the folder's repo or the
+    -R one, on the branch named or checked out there at the call (branch_ready); only the Auto-fix ask reads it. A ready
     wait that a draft wait replaced is listed first, then the open
     draft or read wait with its own check-in. The caller asks for the first whose PR is not merged or closed by hand.
     ask_now is the same ask
@@ -2227,6 +2252,7 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
     watching = []
     asked = set()  # what each ready call named: a number, a branch or ''. Its watch can print a verdict, opened PR or not
     at = {}  # ready call id -> ready_place's answer
+    on_branch = {}  # ready call id -> target's answer for a call that names no number, as the transcript stood at the call
 
     def hits(w, ev):  # does this merge, close or return to draft close the wait w?
         return ev[0] == "mergeany" or (ev[0] in ("merge", "undo") and (not w[0].isdigit() or w[0] == ev[1]))
@@ -2274,6 +2300,15 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
                     continue
                 if ev[0] == "at":
                     at[ev[1]] = ev[2]
+                    # A switch or create with no result yet, this call's own included, may change the branch or add its PR.
+                    moving = any(kind in ("switch", "create", "create_mcp")
+                                 for entry in tracked.values() for kind, _, _ in entry[0])
+                    if ev[3] and not moving:
+                        ref, named, folder = ev[3]
+                        branch, repo = ref or prs.checked.get(folder), repo_key(named or prs.folders.get(folder))
+                        number = prs.newest(lambda n, b, r: b == branch and repo_key(r) == repo) if branch and repo else None
+                        if number is not None and number not in {pr for _, pr in merged}:
+                            on_branch[ev[1]] = (prs.opened[number][1], number, None)
                     continue
                 if ev[0] == "delete":
                     deleted[ev[1]] = ev[2]
@@ -2491,7 +2526,7 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
     def target(w):  # the PR to read for the wait w, else None
         number, place = w[0], at.get(w[6])
         if not number.isdigit():
-            return None
+            return on_branch.get(w[6])
         if place is None:  # not a numbered or URL `gh pr ready`
             return w[2], number, None
         repo, folder = w[2] or place[0], w[4] if place[1] is None else place[1]
@@ -2507,7 +2542,7 @@ def scan_ci_wait(transcript, cloud=True, agents=()):
         needed = {c for pr, ids in others if pr != parked[0] for c in ids}
     live = []
     for w in (wait, parked):
-        found = w and target(w)
+        found = w and w[0].isdigit() and target(w)  # a wait with no number lists no cancel line
         if found:
             live.append((found, {c: (w[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
                                  if c in held(w) and placed[c][0] not in gone and (w is wait or c not in needed)
