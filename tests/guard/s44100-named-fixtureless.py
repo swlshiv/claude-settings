@@ -102,7 +102,7 @@ NAMED_FIXTURELESS = (
     'handoff-unread: install-hooks-whole: a guard copy without swlshiv_precompaction.py refuses as guard-crash, never allows',
     # s40805-role-model.py
     'role-model: the no-model refusal stays under an owner override, and spends none',
-    # s41900-simulator.py
+    # s42840-simulator.py, which makes each one a skip row on Windows
     "simulator: the lease read writes nothing: a dead lease is refused and sim-lease's files keep their bytes",
     "lease names: a duo take resolves slot 1 and slot 2 each to its own device's udid",
     'lease names: a name with two devices refuses the take, it does not take the first',
@@ -153,12 +153,27 @@ def _lazy_named_unbuilt(check):
     return [] if calls else sorted(named)
 
 
+def _windows_skip_labels():
+    """The labels section 42840 records as skip rows on Windows: the section runs here with os.name read as "nt"."""
+    import types
+    taken = []
+    path = os.path.join(SECTION_DIR, "s42840-simulator.py")
+    scope = dict(globals(), os=types.SimpleNamespace(name="nt"), skip_case=lambda label, reason: taken.append(label))
+    with open(path, encoding="utf-8") as handle:
+        exec(compile(handle.read(), path, "exec"), scope)
+    return set(taken)
+
+
 def named_fixtureless_case():
     logs = dict(LOG_CHECKS)
     skipped = {label for label, _check in SKIP_ROWS}
     unknown = [label for label in NAMED_FIXTURELESS if label not in logs and label not in skipped]
     if unknown:
         return False, "%d listed label(s) name no log check and no skip row, such as %r" % (len(unknown), unknown[0])
+    windows = _windows_skip_labels()
+    unskipped = [label for label in NAMED_FIXTURELESS if LOG_FAMILY.get(label) == "simulator" and label not in windows]
+    if unskipped:
+        return False, "%d listed simulator label(s) get no skip row on Windows, such as %r" % (len(unskipped), unskipped[0])
     lazy = [label for label in NAMED_FIXTURELESS if label in logs and logs[label] not in FIXTURELESS_CHECKS]
     if lazy:
         return False, "%d listed check(s) still build every fixture, such as %r" % (len(lazy), lazy[0])
