@@ -162,7 +162,7 @@ child=
 # for a background job.
 noise_step=
 stop_child() {
-  local kids= i
+  local kids='' i
   [ -n "$noise_step" ] && kids=$(pgrep -P "$child" 2>/dev/null)
   kill "$child" 2>/dev/null
   [ -n "$kids" ] && kill $kids 2>/dev/null
