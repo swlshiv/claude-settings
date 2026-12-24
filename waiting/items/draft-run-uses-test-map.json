@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-24T17:08:00-06:00",
+  "context": "Goal: a pull request turns green sooner without missing a broken test.\nProblem (rule): you ruled that a draft runs only edited tests, and a test map would add more, so only you can change that.\nBased on (notes): on Dec 13 you ruled that draft runs take edited tests only (step test-map-design).\nBased on (notes): the plan in draft pull request 5250 finds a map by file would save about a fifth of test time.\nDeparts from: main runs only edited tests on a draft \u2014 option b adds the tests whose product code changed.\nWaiting on: degen's strict test run; a session builds after you pick.",
+  "home": "test-map-design",
+  "kind": "decision",
+  "n": 1371,
+  "options": [
+    {
+      "gain": "Drafts stay as quick as today.",
+      "how": "Draft runs stay as they are.",
+      "id": "edited-only",
+      "key": "a",
+      "label": "Keep edited tests only",
+      "lose": "A test your change breaks shows only on the ready run."
+    },
+    {
+      "gain": "A broken test shows earlier.",
+      "how": "A draft also runs the tests the map ties to your changed code.",
+      "id": "add-mapped",
+      "key": "b",
+      "label": "Add the mapped tests",
+      "lose": "Draft runs take longer."
+    }
+  ],
+  "rank": 60,
+  "rankAt": "2026-12-24T17:08:00-06:00",
+  "rankWhy": "Another repo's test run waits on the plan.",
+  "recommended": "a",
+  "repo": "swlshiv/claude-settings",
+  "short": "Draft test map",
+  "shown": [
+    {
+      "id": "edited-only",
+      "key": "a",
+      "label": "Keep edited tests only"
+    },
+    {
+      "id": "add-mapped",
+      "key": "b",
+      "label": "Add the mapped tests"
+    }
+  ],
+  "status": "open",
+  "title": "May a draft run also run the tests your code change touches?",
+  "why": "It keeps your Dec 13 pick until the map has proved itself on ready runs."
+}
