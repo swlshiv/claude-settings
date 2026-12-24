@@ -2015,18 +2015,24 @@ end_case "136 the tool's stdout and stderr files hold no earlier run's text once
 
 # Case 137: a child the tool has forked holds the tool's traps until it resets them. A TERM in that gap (the --for stop,
 # stop_child) runs `exit 130` and then cleanup in the child, while the tool still holds the simulator, the lease and the
-# lock. The gap cannot be timed from outside, so the harness takes the tool's own functions and trap lines, sets up what a
-# run holds, and ends a forked child by TERM with those traps set. The control: the harness is the tool's own process
-# there, so its own exit still cleans up.
+# lock. The gap cannot be timed from outside, so the harness (lint/_test_forked.sh) takes the tool's own functions and trap
+# lines, sets up what a run holds, and ends a forked child by TERM with those traps set. The control: the harness is the
+# tool's own process there, so its own exit still cleans up.
+. "$root/lint/_test_forked.sh"
 forked=$work/forked
-fresh
-/bin/mkdir -p "$forked/bin" "$forked/lock" "$work/booted.d"
-printf '%s\n' '#!/bin/sh' 'echo "sim-lease $*" >> "$RUN/calls"' > "$forked/bin/sim-lease"
-chmod +x "$forked/bin/sim-lease"
-awk '/^[a-z_]+\(\) \{/ { print; if ($0 !~ /\}[[:space:]]*$/) body = 1; next }
-     body { print; if ($0 ~ /^\}/) body = 0 }' "$script" > "$forked/functions"
-grep '^trap ' "$script" > "$forked/traps"
-cat > "$forked/harness" <<'SH'
+# forked_world: a fresh stub state and what a run holds, with the tool's functions and trap lines read.
+forked_world() {
+  fresh
+  rm -rf "$forked"; /bin/mkdir -p "$forked/bin" "$forked/lock" "$work/booted.d"
+  printf '%s\n' '#!/bin/sh' 'echo "sim-lease $*" >> "$RUN/calls"' > "$forked/bin/sim-lease"
+  chmod +x "$forked/bin/sim-lease"
+  forked_read "$script" "$forked" '^trap '
+}
+# forked_tool CHILD: run the tool's own process. With CHILD not empty, a forked child ends by TERM first.
+forked_tool() { F=$forked H=$root/lint/_test_forked.sh UDID=$DUO1 CHILD=$1 /bin/bash "$forked/harness" > "$forked/out" 2>&1; }
+forked_harness() {
+  cat > "$forked/harness" <<'SH'
+. "$H"
 . "$F/functions"
 self_dir=$F/bin
 booted_by_me=$UDID recorded=1 have_lease=1 child= noise_step=
@@ -2034,19 +2040,18 @@ have_lock=1 LOCK=$F/lock have_boot_lock= BOOT_LOCK=
 TAKE_OUT=$F/take
 echo $$ > "$LOCK/pid"
 : > "$TAKE_OUT"
-(
-  eval "$(cat "$F/traps")"
-  sh -c 'kill -TERM $PPID'
-  exit 0
-)
-echo $? > "$F/child_rc"
-cp "$RUN/calls" "$F/calls_after_child"
-[ -f "$LOCK/pid" ] && : > "$F/lock_after_child"
-[ -f "$TAKE_OUT" ] && : > "$F/take_after_child"
+if [ -n "$CHILD" ]; then
+  forked_child "$F"
+  cp "$RUN/calls" "$F/calls_after_child"
+  [ -f "$LOCK/pid" ] && : > "$F/lock_after_child"
+  [ -f "$TAKE_OUT" ] && : > "$F/take_after_child"
+fi
 eval "$(cat "$F/traps")"
 exit 0
 SH
-F=$forked UDID=$DUO1 /bin/bash "$forked/harness" > "$forked/out" 2>&1
+}
+forked_world; forked_harness
+forked_tool child
 need "scope: the tool's cleanup function was read" grep -q '^cleanup() {' "$forked/functions"
 need "scope: the tool's EXIT trap was read" grep -q '^trap .* EXIT' "$forked/traps"
 need "scope: TERM ran the inherited trap in the child, which exited 130" grep -Fxq 130 "$forked/child_rc"
@@ -2058,6 +2063,52 @@ need "control: the tool's own exit shuts the simulator down" has_call "simctl sh
 need "control: the tool's own exit gives the lease back" grep -q '^sim-lease give --pid ' "$calls"
 need "control: the tool's own exit frees the lock" test ! -e "$forked/lock"
 end_case "137 a forked child of the tool that ends by TERM with the tool's traps shuts nothing down, gives no lease back and frees no lock"
+
+# Case 138: the pid read that tells the tool's own process from a child gives nothing (the sh does not start). The tool's
+# own process still cleans up.
+forked_world; forked_harness; forked_no_pid_read "$forked"
+forked_tool ''
+need "scope: the cleanup's pid read ran and printed nothing" test -e "$forked/no_pid_ran"
+need "with no pid read, the tool's own exit shuts the simulator down" has_call "simctl shutdown $DUO1"
+need "with no pid read, the tool's own exit gives the lease back" grep -q '^sim-lease give --pid ' "$calls"
+need "with no pid read, the tool's own exit frees the lock" test ! -e "$forked/lock"
+need "with no pid read, the tool's own exit removes the take's output file" test ! -e "$forked/take"
+end_case "138 the pid read gives nothing: the tool's own exit still shuts down, gives the lease back and frees the lock"
+
+# Case 139: stop_child's child drops its first TERM, as a forked child does before it resets the traps. The child here
+# exits on the second. stop_child's one-second ticks are counted, not timed: the harness's sleep is one tick, and it waits
+# for the child to act on the TERMs sent so far (its cap is a hang guard).
+forked_world
+printf '%s\n' 'n=0' "trap 'n=\$((n + 1)); echo TERM >> \"\$F/terms\"; [ \$n -lt 2 ] || exit 0' TERM" ': > "$F/ready"' \
+  'i=0; while [ $i -lt 1200 ]; do "$REAL_SLEEP" 0.05; i=$((i + 1)); done' > "$forked/stubborn"
+cat > "$forked/harness" <<'SH'
+. "$F/functions"
+: > "$F/terms"
+ticks=0
+sleep() {
+  local i=0 n
+  ticks=$((ticks + 1))
+  while [ $i -lt 40 ]; do
+    n=$(grep -c . "$F/terms")
+    [ "$n" -ge 1 ] && [ "$ticks" = 1 ] && break
+    [ "$n" -ge 2 ] && ! kill -0 "$child" 2>/dev/null && break
+    "$REAL_SLEEP" 0.05; i=$((i + 1))
+  done
+}
+noise_step=
+F=$F REAL_SLEEP=$REAL_SLEEP /bin/bash "$F/stubborn" &
+child=$!
+i=0; while [ ! -e "$F/ready" ] && [ $i -lt 200 ]; do "$REAL_SLEEP" 0.05; i=$((i + 1)); done
+stop_child
+echo $? > "$F/stop_rc"
+echo "$ticks" > "$F/ticks"
+SH
+F=$forked REAL_SLEEP=$REAL_SLEEP /bin/bash "$forked/harness" > "$forked/out" 2>&1
+need "scope: the tool's stop_child was read" grep -q '^stop_child() {' "$forked/functions"
+need "scope: the child got the first TERM" grep -q TERM "$forked/terms"
+need "the child ended by its own exit after a second TERM, not by KILL (exit $(cat "$forked/stop_rc"))" grep -Fxq 0 "$forked/stop_rc"
+need "stop_child ended within 3 of its 10 one-second ticks (took $(cat "$forked/ticks"))" test "$(cat "$forked/ticks")" -le 3
+end_case "139 stop_child's child drops the first TERM: a second TERM ends it, well before the 10 s"
 
 echo "sim-test suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 exit $fail
