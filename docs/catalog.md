@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit d3176d042ee2743b17c79fdc6ea0cbff53a04290
+Built from commit 4007ac49549848ae82e3301a63c8026741198c38
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -58,7 +58,7 @@ Model and effort come from the model table (decision `agent-model-cap`, the mode
 | `hooks/local_time.py` | hook | PostToolUse | ArtifactData | - | no model | n/a | After an ArtifactData read of one waiting-page answer, saves the owner's note and each message added to it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line. |
 | `hooks/title_status.py` | hook | PostToolUse | Bash | Bash(*create*) | no model | n/a | after a shell call that opens a pull request, prints the `rev` line. |
 | `hooks/title_status.py` | hook | PostToolUse | PowerShell | PowerShell(*create*) | no model | n/a | after a shell call that opens a pull request, prints the `rev` line. |
-| `hooks/title_status.py` | hook | PostToolUse | mcp__ccd_turn__wrap_up | - | no model | n/a | after the next-step box, prints the rename line when the title's code must change. |
+| `hooks/title_status.py` | hook | PostToolUse | mcp__ccd_turn__wrap_up | - | no model | n/a | after the next-step box, prints the rename line, or a line that asks to check the whole title. |
 | `hooks/config_watch.py` | hook | PostToolUse | Bash\|PowerShell\|MultiEdit | - | no model | n/a | After a write or shell call, checks the agent model cap in each watched settings file. Reverts a cap change that the guard did not ask about, or a raise past its expiry time. |
 | `hooks/config_watch.py` | hook | PostToolUse | ^Edit$ | Edit(*.json) | no model | n/a | The same check, run by one of the two handlers that settings.json registers for an Edit or a Write of a .json or .JSON file. `--ext json` skips a call whose path is spelled with a literal .JSON ending, and `--ext JSON` runs only for such a call, so one handler of the pair acts. |
 | `hooks/config_watch.py` | hook | PostToolUse | ^Edit$ | Edit(*.JSON) | no model | n/a | The same check, run by one of the two handlers that settings.json registers for an Edit or a Write of a .json or .JSON file. `--ext json` skips a call whose path is spelled with a literal .JSON ending, and `--ext JSON` runs only for such a call, so one handler of the pair acts. |

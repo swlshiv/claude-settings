@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit d3176d042ee2743b17c79fdc6ea0cbff53a04290
+Built from commit 4007ac49549848ae82e3301a63c8026741198c38
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -148,9 +148,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 7cf7f9be2a5f467df664cb5ae4b9e96c42385c2a
+Built from store commit dd5993d52005015087c88be6964647453a22356f
 
-Built from records commit d3176d042ee2743b17c79fdc6ea0cbff53a04290
+Built from records commit 4007ac49549848ae82e3301a63c8026741198c38
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
