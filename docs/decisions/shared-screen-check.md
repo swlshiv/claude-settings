@@ -13,4 +13,7 @@ home, mailaudit and degen each keep a copy of one screen-check script, and ios-a
 
 ## Cost
 
-Per run, and only when a session runs it: one build, one `sim-test --hold` per device (at most two), one `duo-fold` per posture, and a terminate, launch and screenshot per picture. It writes the pictures and one `plan.json` in a new folder under `TMPDIR`. It writes no log and starts no long-lived process.
+Per run, and only when a session runs it (counts not pinned by a test): one build, one `sim-test --hold` per device (at most two), one `duo-fold` per posture, and a terminate, launch and screenshot per picture. It writes the pictures and its plan file in a new folder under `TMPDIR`. It writes no log and starts no long-lived process.
+
+Kind: process
+Home: bin/screen-check
