@@ -4,7 +4,7 @@ and deletes it only when SWEEP_DELETE is exactly `true`.
 
     python3 actions/branch-sweep/sweep.py --repo DIR [--default NAME]
 
-DIR is a full checkout (actions/checkout with fetch-depth 0). It reads GITHUB_REPOSITORY, and SWEEP_NOW (the clock, unset for the real
+DIR is a full checkout (actions/checkout with fetch-depth 0); a shallow one reads `unknown`. It reads GITHUB_REPOSITORY, and SWEEP_NOW (the clock, unset for the real
 one). It prints `delete <name>` for each branch to delete and `count <kind> <N>` for `delete` and for each kept kind. Every read finishes
 before the first of those lines: a read that fails prints `unknown`, lists nothing and deletes nothing.
 
@@ -25,6 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "lint"))
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import _nowindow  # noqa: E402  the one home of a child start and its hang stop
+import git_reads  # noqa: E402  the one home of the shallow probe
 import layout  # noqa: E402  the one home of the record branch
 import lease  # noqa: E402  the one home of a step lease
 from shared_names import lane_head_refs, step_lease_name  # noqa: E402  the one home of a step's lease and head names
@@ -107,6 +108,9 @@ def survey(repo, default):
     slug = os.environ.get("GITHUB_REPOSITORY")
     if not slug:
         raise Unread("GITHUB_REPOSITORY is not set")
+    # A shallow clone holds only part of history, so a merged tip would read unmerged and the empty list would look clean.
+    if git_reads.is_shallow(repo) is not False:
+        raise Unread("no full history here, or git could not tell: check out with fetch-depth: 0")
     stated = os.environ.get("SWEEP_NOW")
     now = datetime.datetime.fromisoformat(stated.replace("Z", "+00:00")) if stated else datetime.datetime.now(datetime.timezone.utc)
     keep, record = kept_by_config(repo)
