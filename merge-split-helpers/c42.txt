@@ -1,0 +1,10 @@
+Merge main into the last split, with the cloud enqueue change
+
+Main edited the confirm code in merge/merge.py, which this branch had moved to
+merge/merge_confirm.py. This merge resolves the two conflicts alone; the next
+commit makes main's edits in the new file. Main retired the debt
+cloud-enqueue-no-clash-read, so its file goes.
+
+Verified: none: sent to CI, the Mac is busy
+Drops-lines: merge/merge.py -- the changed confirm lines live in merge/merge_confirm.py; the next commit makes the same edits there
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

@@ -1,0 +1,8 @@
+Read the merge queue in a cloud confirm too, in the moved confirm code
+
+The same edit that main made to confirm in merge/merge.py: a cloud session
+fetches the branch heads and runs the queue clash read before it joins the
+queue, and the enqueue step's answer is returned as it is.
+
+Verified: none: sent to CI, the Mac is busy
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
