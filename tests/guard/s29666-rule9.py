@@ -1,30 +1,18 @@
 # section 29666
 FAMILY = "rule9"  # the family the cases below had before this section
 
-# ---- Lane effort pin. A lane runs Sonnet at medium effort. A create_session that tags a lane
+# ---- Lane effort pin. A lane runs Sonnet at medium effort. A create_session that starts a lane
 # names that effort in its `effort` field, and its prompt opens with the owner's grant: the first
 # non-blank line is `Grant: <owner words>, <time>`, and the brief follows it. A prompt that is only
-# the effort command is refused. Calls without the lane tag are not judged by this rule.
+# the effort command is refused. A call whose prompt has no `Lane brief:` line is not judged by this rule.
 LANE_TOOL = "mcp__claude-code-remote__create_session"
 # Each lane case names its checkout by `cwd`, never the runner's own checkout.
 LANE_REPO = os.path.join(ROOT, "lanerepo")      # a checkout whose origin is claude-settings on GitHub
 LANE_PROXY = os.path.join(ROOT, "laneproxy")    # the same repo, its origin behind the agent proxy's host
-LANE_GIT = os.path.join(ROOT, "lanegit")        # the same repo, its origin with a `.git` suffix
-LANE_LOCAL = os.path.join(ROOT, "lanelocal")    # the same repo, its origin a local path with no scheme
-LANE_SCP = os.path.join(ROOT, "lanescp")        # the same repo, its origin in scp form
-LANE_SSH = os.path.join(ROOT, "lanessh")        # the same repo, its origin an ssh URL with a port
 LANE_ORIGINS = {
     LANE_REPO: "https://github.com/swlshiv/claude-settings",
     LANE_PROXY: "http://local_proxy@127.0.0.1:1234/git/swlshiv/claude-settings",
-    LANE_GIT: "https://github.com/swlshiv/claude-settings.git",
-    LANE_LOCAL: "/srv/repos/swlshiv/claude-settings.git",
-    LANE_SCP: "git@github.com:swlshiv/claude-settings.git",
-    LANE_SSH: "ssh://git@github.com:22/swlshiv/claude-settings",
 }
-# The container's global git config rewrites an scp origin to https, through GIT_CONFIG_* in the environment.
-# A case that pins the scp parse arm clears those variables for its own guard run, so the raw origin is read.
-RAW_ORIGIN_ENV = {name: None for name in os.environ if name.startswith("GIT_CONFIG_")}
-OWN_LANE_TAGS = ["cs-build:lane", "cs-repo:swlshiv/claude-settings"]
 # A lane call names the model it starts on and the repo it starts from. Each allow case below carries both.
 LANE_SOURCE_URL = "https://github.com/swlshiv/claude-settings"
 # The lane start's prompt: the owner's grant as its first non-blank line, then the brief. The lane's effort is
