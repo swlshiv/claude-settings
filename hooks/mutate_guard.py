@@ -4384,7 +4384,8 @@ def report_main(argv) -> int:
 # clean checkout. The install reads requirements-all.txt (runtime and dev pins, one flat file), so a module that
 # imports dev-only pins (PyYAML, openapi_core, jsonschema) installs. A commit before that file landed reads "no lockfile".
 # tile_windows: a suite is a test/*.ps1 file that Windows PowerShell runs alone. Left out as helpers: direct-run-job,
-# place-step, preview-proxy, run-folders, shard and shard-count. run.ps1 is left out too: it runs the other suites.
+# place-step, preview-proxy, run-folders, shard and shard-count. run.ps1 is left out too: it runs
+# the other suites, so a draft that edits only its inline checks runs no test.
 BANCHI_MODULE_RUNNER = """\
 import importlib, os, sys
 sys.path.insert(0, os.getcwd())

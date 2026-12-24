@@ -308,7 +308,7 @@ jobs:
 - No `secrets:` and no secret in `env:`.
 - A hosted runner. Never `pull_request_target`: it runs the pull request's code with the base repo's secrets.
 
-A repo whose tests need Windows, such as PowerShell scripts, changes the job above as follows. The action step and the job's `if:` stay.
+A repo whose tests need Windows, such as PowerShell scripts, uses this form of the job. The triggers, the permissions and the notes above stay.
 
 ```yaml
 concurrency:
@@ -316,12 +316,16 @@ concurrency:
   cancel-in-progress: true
 jobs:
   touched:
+    if: ${{ github.event.pull_request.draft }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@<full-sha>  # v4.x.x
         with: {fetch-depth: 2, persist-credentials: false}  # 0 only where tests read history
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c  # v6.0.0
         with: {python-version: "3.15"}
+      - uses: swlshiv/claude-settings/actions/touched-tests@stable
+        with:
+          profile: <REPLAY_PROFILES name>
 ```
 
 - The action starts `python` on Windows, so `setup-python` puts it on PATH.
