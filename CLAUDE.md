@@ -43,7 +43,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 - Ids, not paths. A path breaks when its file moves.<!-- rule:git-cite-by-id -->
 - Give each record its own file, one folder per kind.<!-- rule:git-record-own-file-per-kind -->
 - One record per question. When its ruling changes, rewrite the record in place. When two records answer one question, keep the newer by owner date. Move into it what only the older holds that is still true, re-point cites of the older's slug, then delete the older. Open a record only for a new question.<!-- rule:git-one-record-per-question -->
-- A PR merges alone, or combines several reviewed lanes. The situation decides which (decision `session-tiers`). Each merge runs through the merge tool, on its own green run, or on a lane-lint PASS where main has no merge queue, whichever comes first, and the review its risk needs. The live head's own run must not be red or unknown. Where main has no merge queue, the proof may sit under the commits that decision `records-index-at-merge` allows, or clean merges of main. Skill `ci-hygiene` holds the merge steps.<!-- rule:git-integration-branch-merge -->
+- A PR merges alone, or combines several reviewed lanes. The situation decides which (decision `session-tiers`). Each merge runs through the merge tool, on its own green run, or on a lane-lint PASS where main has no merge queue, whichever comes first, and the review its risk needs. The live head's own run must not be red or unknown. Where main has no merge queue, the proof may sit under clean merges of main. Skill `ci-hygiene` holds the merge steps.<!-- rule:git-integration-branch-merge -->
 
 **Verification.**
 
