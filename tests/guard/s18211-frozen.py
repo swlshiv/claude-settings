@@ -1200,5 +1200,10 @@ for _label, _command in (
         ("a case block into xargs rm", "case x in x) :; " + _GREP + ";; esac | xargs rm"),
         ("a brace group into sh", "{ :; " + _GREP + "; } | sh"),
         ("a brace group into a while read that removes", "{ :; " + _GREP + '; } | while read f; do rm "$f"; done'),
-        ("a brace group into a list that xargs rm reads", "{ :; " + _GREP + "; } > list; xargs rm < list")):
+        ("a brace group into a list that xargs rm reads", "{ :; " + _GREP + "; } > list; xargs rm < list"),
+        ("a heredoc script fed to bash into xargs rm", "bash <<'X' | xargs rm\n" + _GREP + "\nX"),
+        ("a heredoc script fed to bash into a list that xargs rm reads",
+         "bash <<X > list\n" + _GREP + "\nX\nxargs rm < list"),
+        ("a shell that exec redirects into a list that xargs rm reads",
+         "exec > list; " + _GREP + "; xargs rm < list")):
     sh("frozen grep word: a grep in " + _label + " denies", _command, "deny", "frozen-path", cwd=NOGIT)
