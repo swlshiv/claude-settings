@@ -11,8 +11,8 @@ replaces top-level keys, and {"__delete__": true} removes one. A `set` that leav
 deletes an ask, and an update or str_replace of one names only ASK_SESSION_FIELDS.
 
 `bin/mail take --store-branch` calls capture() for a page mail of kind answer, ask, read or undo (the rules: decision
-page-moves-off-claude-artifacts, "Capture"). It is the one path that writes `answers/` or an ask, or deletes an ask; no
-flag here reaches it.
+page-moves-off-claude-artifacts, "Capture"). It and uncapture() are the only paths that write `answers/` or an ask, or
+delete an ask; no flag here reaches either.
 It adds the codes store-branch, sender, address and body, and its commit message holds a `Mail: <id>` line.
 When the mail is in neither mail/ nor done/ (the page took it back), the take calls uncapture(), which takes that record
 back out of the store by the undo rules.
