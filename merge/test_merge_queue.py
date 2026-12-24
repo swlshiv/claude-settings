@@ -424,6 +424,7 @@ class CloudQueueHost(unittest.TestCase):
         self.deleted, self.lag_reads, self.lag_drop, self.held, self.lock = False, 0, 1, [], StubLock()
         self.merge_on_delete, self.fail_after_delete, self.branch_on_delete = False, (), False
         self.add_on_delete, self.delete_lost = False, False  # delete_lost: the DELETE takes effect and its reply is lost
+        self.merge_before_events = False  # True: after the DELETE, the queue merges #7 between a read of the pull request and the read of its events
 
     def gh(self, args, cwd=None, **kw):
         self.sent.append(list(args))
@@ -486,6 +487,8 @@ class CloudQueueHost(unittest.TestCase):
             return 0, json.dumps([{"id": i, "event": e, "issue": {"number": n}} for i, n, e in reversed(self.events)])
         if route.endswith("/events"):  # one pull request's list, oldest first
             events = self.events
+            if self.deleted and self.merge_before_events and "/issues/7/" in route:
+                self.merged = True
             if self.deleted and self.lag_reads and "/issues/7/" in route:
                 self.lag_reads -= 1
                 events = events[:-self.lag_drop]
@@ -925,11 +928,19 @@ class CloudQueueHost(unittest.TestCase):
                 self.assertEqual(self.writes(), [("DELETE", self.ROUTE)], "the DELETE was not sent exactly once: " + text)
 
     def test_a_cloud_take_out_of_a_pull_request_that_merged_never_says_taken_out(self):
-        end, text = self.take_out(merge_on_delete=True)
-        self.assertEqual(self.writes(), [("DELETE", self.ROUTE)], "the DELETE was not sent once: " + text)
-        self.assertIn("MERGED", text, "the text does not say the pull request reads MERGED: " + text)
-        self.assertNotIn(self.OUT, text, "a merged pull request gets the closing line of a removal: " + text)
-        self.assertNotRegex(text, "(?<!Nothing was )(?<!not )taken out", "a merged pull request is reported as taken out: " + text)
+        # A merge writes a removal event too, so a pull request read taken before the events read can still say open.
+        for state, script in (("it merged before the read-back", {"merge_on_delete": True}),
+                              ("a waiting entry merges between the pull request read and the events read", {"merge_before_events": True}),
+                              ("an armed pull request merges between the pull request read and the events read",
+                               {"merge_before_events": True, "armed": True, "events": [], "event_on_undo": False})):
+            with self.subTest(state):
+                end, text = self.take_out(**script)
+                self.assertEqual(self.writes(), [("DELETE", self.ROUTE)], "the DELETE was not sent once: " + text)
+                self.assertTrue(self.merged, "scope: the fake did not merge the pull request: " + text)
+                self.assertIn("MERGED", text, "the text does not say the pull request reads MERGED: " + text)
+                self.assertNotIn(self.OUT, text, "a merged pull request gets the closing line of a removal: " + text)
+                self.assertNotIn("No pull request was merged", text, "a merged pull request is reported as not merged: " + text)
+                self.assertNotRegex(text, "(?<!Nothing was )(?<!not )taken out", "a merged pull request is reported as taken out: " + text)
 
     def test_a_cloud_take_out_sends_its_delete_under_the_merge_lock(self):
         for state, want, script in (("it leaves", "out", {}),
@@ -1379,7 +1390,7 @@ class TakeOut(tm.Env):
     @contextlib.contextmanager
     def as_session(self, **env):
         """Run the block with the cloud variables unset, and `env` set over them (a None unsets its name). Restored on exit."""
-        values = {"CLAUDE_CODE_REMOTE": None, "CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_SESSION_ID": None, **env}
+        values = {"CLAUDE_CODE_REMOTE": None, "CLAUDE_CODE_REMOTE_SESSION_ID": None, "CLAUDE_CODE_SESSION_ID": None, "CLAUDE_CODE_HOST_SESSION_ID": None, **env}
         with unittest.mock.patch.dict(os.environ):
             for name, value in values.items():
                 if value is None:
@@ -1428,11 +1439,11 @@ class TakeOut(tm.Env):
         batch = merge.integration_branch("x")
         self.push_branch(batch)
         self.host.branch = batch
-        self.host.body = "\n".join(merge.freeze_lines("x", {8: f"{8:040x}", 9: f"{9:040x}"}))
+        self.host.body = "\n".join([*merge.freeze_lines("x", {8: f"{8:040x}", 9: f"{9:040x}"}), OWN_SESSION_LINK])  # this session's own, so ownership refuses nothing
         self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])  # past the window, so only its freeze block can refuse it
         self.assertTrue(merge.is_integration_pr(self.host.pr(7)), "scope: #7 is not read as a batch integration PR")
         for remote in (None, "true"):
-            with self.subTest(CLAUDE_CODE_REMOTE=remote), self.as_session(CLAUDE_CODE_REMOTE=remote):
+            with self.subTest(CLAUDE_CODE_REMOTE=remote), self.as_session(CLAUDE_CODE_REMOTE=remote, CLAUDE_CODE_REMOTE_SESSION_ID=ROLE_SESSION):
                 rc, text = self.take_out()
                 self.assertIn(merge.FREEZE_CITE, text, "the batch integration pull request was not refused with its freeze block cited: " + text)
                 self.assertEqual(rc, 1, text)
@@ -1450,14 +1461,25 @@ class TakeOut(tm.Env):
                 self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
                 self.assertEqual(rc, 1, text)
                 self.assertEqual(self.host.dequeued, [], "a pull request this session did not open was taken out of the queue: " + text)
+        # A cloud session whose id cannot be read cannot be shown to own any pull request.
+        for state, sid in (("no session id", None), ("a session id of another shape", "session_role_check_test")):
+            with self.subTest(state), self.as_session(CLAUDE_CODE_REMOTE="true", CLAUDE_CODE_REMOTE_SESSION_ID=sid):
+                self.host.dequeued = []
+                rc, text = self.take_out()
+                self.assertEqual(self.host.dequeued, [], "a cloud session with no readable id sent the removal of another session's pull request: " + text)
+                self.assertIn("id cannot be read", text, "the refusal does not say that this session's id cannot be read: " + text)
+                self.assertIn(merge.ROLE_CITE, text, "the refusal does not cite the session-tiers decision: " + text)
+                self.assertEqual(rc, 1, text)
 
     def test_a_session_whose_own_link_is_in_the_body_takes_it_out_past_the_window(self):  # control: the same setup with this session's link
         self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])
         self.host.body = OWN_SESSION_LINK + "\n"
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE_SESSION_ID": ROLE_SESSION}):
-            rc, text = self.take_out()
-        self.assertEqual(self.host.dequeued, [7], "the session's own pull request was not taken out past the window: " + text)
-        self.assertEqual(rc, 0, text)
+        for remote in (None, "true"):
+            with self.subTest(CLAUDE_CODE_REMOTE=remote), self.as_session(CLAUDE_CODE_REMOTE=remote, CLAUDE_CODE_REMOTE_SESSION_ID=ROLE_SESSION):
+                self.host.dequeued = []
+                rc, text = self.take_out()
+                self.assertEqual(self.host.dequeued, [7], "the session's own pull request was not taken out past the window: " + text)
+                self.assertEqual(rc, 0, text)
 
     def test_the_removal_runs_under_the_merge_lock_and_the_queue_is_read_under_it(self):
         self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])
@@ -1506,8 +1528,9 @@ class TakeOut(tm.Env):
     def test_a_base_with_no_merge_queue_rule_is_refused_and_no_dequeue_is_sent(self):
         self.queued_at(position=QUEUE_RULE["parameters"]["max_entries_to_build"])
         self.host.queue = None
+        self.host.body = OWN_SESSION_LINK + "\n"  # this session's own, so ownership refuses nothing
         for remote in (None, "true"):
-            with self.subTest(CLAUDE_CODE_REMOTE=remote), self.as_session(CLAUDE_CODE_REMOTE=remote):
+            with self.subTest(CLAUDE_CODE_REMOTE=remote), self.as_session(CLAUDE_CODE_REMOTE=remote, CLAUDE_CODE_REMOTE_SESSION_ID=ROLE_SESSION):
                 rc, text = self.take_out()
                 self.assertIn("main has no merge queue", text, "the refusal does not say the base has no queue: " + text)
                 self.assertEqual(rc, 1, text)
