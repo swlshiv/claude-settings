@@ -3472,6 +3472,8 @@ def exception_rows(repo):
     row has a `state`: None, "used", "open: <grade>" for an item that misses with another grade, or "unread"."""
     path = os.path.join(HERE, EXCEPTIONS_FILE)
     listing = os.path.join(os.path.dirname(HERE), "docs", "children.txt")
+    if not os.path.lexists(path):
+        return [], []  # no list excuses nothing
     try:
         with open(path, encoding="utf-8") as handle:
             listed = json.load(handle)
