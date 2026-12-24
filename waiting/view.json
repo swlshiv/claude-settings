@@ -25,31 +25,31 @@
       "note": "mac side is done"
     },
     "docs-only-recheck-at-merge": {
-      "at": "2026-12-12T02:51:56.607Z",
+      "at": "2026-12-24T21:11:18.265Z",
       "choice": "none",
       "commentOnly": true,
       "item": "docs-only-recheck-at-merge",
       "label": "comment",
       "n": 1136,
-      "note": "u need to verify "
+      "note": "this doesnt sound relevant still is it"
     },
     "github-app-scope": {
-      "at": "2026-12-11T23:22:27.518Z",
+      "at": "2026-12-24T21:11:18.265Z",
       "choice": "none",
       "commentOnly": true,
       "item": "github-app-scope",
       "label": "comment",
       "n": 1101,
-      "note": "status?"
+      "note": "p sure this is long since built theres github apps for most/all my priv repos no?"
     },
     "keep-going-refuse-unstarted": {
-      "at": "2026-12-11T23:22:27.518Z",
+      "at": "2026-12-24T21:11:18.265Z",
       "choice": "none",
       "commentOnly": true,
       "item": "keep-going-refuse-unstarted",
       "label": "comment",
       "n": 1045,
-      "note": "So the log.. doesn't exist? how?"
+      "note": "theres like a nudge already isn't there? "
     },
     "ledger-unknown-rows-rerun": {
       "at": "2026-12-12T03:02:13.510Z",
@@ -60,14 +60,41 @@
       "n": 1005,
       "note": "ok go try trial run "
     },
+    "lose-lines-name-a-source": {
+      "at": "2026-12-24T21:11:18.265Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "lose-lines-name-a-source",
+      "label": "comment",
+      "n": 1342,
+      "note": "I'm scared with option A that unmeasuered becomes a cop out"
+    },
+    "note-step-line-meaning": {
+      "at": "2026-12-24T21:11:18.265Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "note-step-line-meaning",
+      "label": "comment",
+      "n": 1185,
+      "note": "its just supposed to be reference material its tbd on if its closed or just relevant no? is two tags a good idea"
+    },
+    "notes-expiry-who-acts": {
+      "at": "2026-12-24T21:11:18.265Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "notes-expiry-who-acts",
+      "label": "comment",
+      "n": 1181,
+      "note": "i assume i'll have to make some sort of routine session on a cadence to sweep notes "
+    },
     "old-drafts-3286-3578": {
-      "at": "2026-12-11T23:05:39.343Z",
+      "at": "2026-12-24T21:11:18.265Z",
       "choice": "none",
       "commentOnly": true,
       "item": "old-drafts-3286-3578",
       "label": "comment",
       "n": 1118,
-      "note": "i need mroe details?"
+      "note": "have we not yet landed what model each agent runs? i thought we long since built the final table ?"
     },
     "packaged-app-rule-wide": {
       "at": "2026-12-11T20:17:03.058Z",
@@ -79,22 +106,22 @@
       "note": "I need a plan on this from windows"
     },
     "read-b-one-id-reader": {
-      "at": "2026-12-24T19:42:15.753Z",
+      "at": "2026-12-24T21:11:18.265Z",
       "choice": "none",
       "commentOnly": true,
       "item": "read-b-one-id-reader",
       "label": "comment",
       "n": 1129,
-      "note": "im convinced we already merged and /or there's prior work on shared reader do bin prior work to check"
+      "note": "\"past_rulings (in question_form)\" what does this mean? is it a hook too?"
     },
     "relay-guard-lane-start": {
-      "at": "2026-12-11T23:05:39.343Z",
+      "at": "2026-12-24T21:11:18.265Z",
       "choice": "none",
       "commentOnly": true,
       "item": "relay-guard-lane-start",
       "label": "comment",
       "n": 1134,
-      "note": "zoom out and think about this and get back to me "
+      "note": "so close the question then?"
     },
     "report-claim-check-ship": {
       "act": "park",
@@ -113,22 +140,40 @@
       "note": "why do we still have pins like that when we have main and stable why do pin system"
     },
     "store-for-mail-and-page": {
-      "at": "2026-12-24T07:27:34.577Z",
+      "at": "2026-12-24T21:11:18.265Z",
       "choice": "none",
       "commentOnly": true,
       "item": "store-for-mail-and-page",
       "label": "comment",
       "n": 1114,
-      "note": "is this resolved?"
+      "note": "i think this is already decided isn't it? i told the git messaging and artifacts off cloud waiting page about this i remember neon and rendre were dropped and it was free cloudflare or maybe git"
+    },
+    "test-record-slowest-job-wording": {
+      "at": "2026-12-24T21:11:18.265Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "test-record-slowest-job-wording",
+      "label": "comment",
+      "n": 1294,
+      "note": "neither time limit nor slowest are appropriate words, both are wrong"
+    },
+    "time-limits-rows-no-basis": {
+      "at": "2026-12-24T21:11:18.265Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "time-limits-rows-no-basis",
+      "label": "comment",
+      "n": 1179,
+      "note": "no named exceptions except the ones i explicitly on record said are named exceptions ?"
     },
     "unsent-notice-alarm": {
-      "at": "2026-12-11T23:22:27.518Z",
+      "at": "2026-12-24T21:11:18.265Z",
       "choice": "none",
       "commentOnly": true,
       "item": "unsent-notice-alarm",
       "label": "comment",
       "n": 1085,
-      "note": "i need a plan on this"
+      "note": "can i get more context on this question "
     },
     "worker-hand-acts": {
       "at": "2026-12-11T23:22:36.554Z",
@@ -1089,80 +1134,6 @@
       "title": "Is a GitHub issue enough when a daily or manual test run on main fails?",
       "why": "The lane's pick: it is your own ruling that the coordinator hears of a red run no merge caused."
     },
-    "click-four-windows-lane-cards": {
-      "added": "2026-12-11T20:29:25-06:00",
-      "context": "Goal: Two changes you already picked get built by their Windows lanes.\nProblem (goal): Only your click in the Windows app starts these lanes, as far as the last Windows report shows.\nBased on (notes): main has neither the early check on a possibly hung helper nor the new closed pull request tags (add \"lost\", drop \"unknown\").\nBased on (notes): of the other two cards, one is obsolete because extra review rounds no longer exist, and the other looks done because main already allows and marks your own fixed numbers.\nBased on (notes): Windows reported all four cards waiting on Dec 11; I have not seen the app since, so they may have changed.\nDeparts from: main has neither change \u2014 each card you click starts the lane that builds one.\nWaiting on: these two changes; you act next, then each lane.",
-      "dismissed": "2026-12-24T19:35:55.180Z",
-      "earlier": [
-        {
-          "replied": "2026-12-24T02:27:51-06:00",
-          "reply": "One of the four Windows cards is obsolete and one looks covered already. Two still hold work that is not on main. Still yours: click those two or not."
-        },
-        {
-          "replied": "2026-12-24T13:47:16-06:00",
-          "reply": "Checked Dec 24. Still yours, but it is about two Windows cards, not four: an earlier check found one obsolete and one apparently covered. I could not see the Windows app to confirm that or name the two."
-        }
-      ],
-      "home": "step triage-windows-direct-line",
-      "kind": "decision",
-      "n": 1175,
-      "options": [
-        {
-          "gain": "Both changes can start.",
-          "how": "You open each of the two unfinished cards in the Windows app and click it once.",
-          "id": "i-click-each",
-          "key": "a",
-          "label": "I click each card",
-          "lose": "Two clicks on the Windows machine."
-        },
-        {
-          "gain": "Only the change you want now starts.",
-          "how": "You tell the diplomat which card to run.",
-          "id": "click-only-some",
-          "key": "b",
-          "label": "Click only some",
-          "lose": "The other change stays unbuilt."
-        },
-        {
-          "gain": "No work on the Windows machine for now.",
-          "how": "Nothing is clicked.",
-          "id": "not-now",
-          "key": "c",
-          "label": "Not now",
-          "lose": "Both changes stay unbuilt."
-        }
-      ],
-      "owner": "local_9723b333-434c-40c2-b9c2-3a8dcbf30db4",
-      "port": false,
-      "rank": 72,
-      "rankWhy": "Blocks four lanes but nothing urgent.",
-      "recommended": "a",
-      "ref": "step triage-windows-direct-line (Windows status mail 040556dd0392, 20:25 CST Dec 11, relayed by the diplomat)",
-      "replied": "2026-12-24T13:58:46-06:00",
-      "reply": "Rewritten Dec 24: The card now asks about two cards instead of four and says which two they are, because one of the others is obsolete and one looks already done.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Click four Windows cards",
-      "shown": [
-        {
-          "id": "i-click-each",
-          "key": "a",
-          "label": "I click each card"
-        },
-        {
-          "id": "click-only-some",
-          "key": "b",
-          "label": "Click only some"
-        },
-        {
-          "id": "not-now",
-          "key": "c",
-          "label": "Not now"
-        }
-      ],
-      "status": "open",
-      "title": "Will you click the two Windows lane cards that still hold unfinished work?",
-      "why": "Four clicks start four lanes; the cost to you is small and each lane is already briefed."
-    },
     "cloud-setup-installs-plugins": {
       "added": "2026-12-22T23:33:36-06:00",
       "context": "Goal: cloud sessions get the same plugins as your computer.\nProblem (goal): should the cloud setup script install plugins, which needs your word because it changes how every cloud session starts?\nBased on (read): cloud-setup.sh:1 opens a script that has no plugin or marketplace line.\nDeparts from: main \u2014 option a adds plugin installs to the cloud setup script.\nWaiting on: the cloud part of the mods cleanup; the mods lane acts next.",
@@ -1266,57 +1237,6 @@
       "status": "open",
       "title": "Should a comment-only edit to a lint check pass with no \"Red-run\" line?",
       "why": "The lane's lean: the line is cheap."
-    },
-    "compaction-cost-and-catch": {
-      "added": "2026-12-24T13:58:46-06:00",
-      "context": "Goal: know what each compaction costs and whether the check after it earns that cost.\nProblem (money): the check after a compaction was measured at about 137,000 tokens, and neither extra measurement gets built unless you pick it.\nBased on (notes): the lane measured 60 compactions from Dec 4 to 6; the check had a median cost of 137,000 tokens and 3.7 minutes; nobody re-checked these figures, and the settings and check have changed since.\nBased on (notes): main now uses a 675,000 window and compacts at 85 percent, and has no script that lists compactions or counts what the check finds.\nBased on (ruling): you approved on Dec 13 that a background helper rewrites the handoff notes when the reminder fires; it was not found on main.\nDeparts from: main has neither measurement \u2014 adds only what you pick; settings and reminder stay as already decided.\nWaiting on: these two builds only; you pick one, both or neither, then the lane acts.",
-      "home": "step compaction-audit-before-reply",
-      "kind": "decision",
-      "multi": true,
-      "n": 1343,
-      "options": [
-        {
-          "gain": "Figures you can re-run instead of one-off tables.",
-          "how": "A script reads past session records and lists each compaction on request: time, size before and after, age of the handoff notes and cost of the check.",
-          "id": "list-compactions",
-          "key": "a",
-          "label": "A list of compactions on request",
-          "lose": "One script to build and test."
-        },
-        {
-          "gain": "Shows whether to keep, shrink or drop the check.",
-          "how": "One read through past checks counts how many found something the handoff notes lacked.",
-          "id": "count-check-catches",
-          "key": "b",
-          "label": "A count of what the check catches",
-          "lose": "One round of reading work."
-        }
-      ],
-      "owner": "local_8db367c0-e4c0-4315-9ae0-42ce4f33f85b",
-      "rank": 75,
-      "rankWhy": "It keeps the place of the card it replaces.",
-      "recommended": [
-        "a",
-        "b"
-      ],
-      "ref": "step compaction-audit-before-reply (compaction-settings lane, 19:4x CST Dec 11)",
-      "repo": "swlshiv/claude-settings",
-      "short": "Measure compactions",
-      "shown": [
-        {
-          "id": "list-compactions",
-          "key": "a",
-          "label": "A list of compactions on request"
-        },
-        {
-          "id": "count-check-catches",
-          "key": "b",
-          "label": "A count of what the check catches"
-        }
-      ],
-      "status": "open",
-      "title": "Should we build a list of compactions, a count of what the check after them catches, both or neither?",
-      "why": "Both are cheap to run and show what the check costs and what it catches."
     },
     "create-hook-api-key": {
       "added": "2026-12-11T15:40:32-06:00",
@@ -1830,62 +1750,6 @@
       "status": "open",
       "title": "Should these two limits on git and processes stay as they are?",
       "why": "They match how you have worked so far."
-    },
-    "grants-limits-batch-5": {
-      "added": "2026-12-23T04:54:52-06:00",
-      "context": "Goal: every grant and limit has your say.\nProblem (rule): should these two limits stay, since I found no word from you on either?\nBased on (notes): sessions are refused the usual ways of skipping git's automatic checks on a commit, merge or push, unless you type override; a test agent skipped them once, with no harm.\nBased on (notes): sessions are also refused an empty or \"placeholder\" pull request description, unless you type override; one was sent once and restored within a minute.\nBased on (notes): the old third item needs no new answer; on Nov 6 you chose Opus for the agent that challenges a plan, and your later \"Sonnet for all\" was about other checks.\nDeparts from: nothing if you keep both \u2014 a change would loosen or alter a limit that main enforces today.\nWaiting on: the grants interview; the grants-list session acts next.",
-      "earlier": [
-        {
-          "replied": "2026-12-24T13:47:16-06:00",
-          "reply": "Checked Dec 24. Your Opus choice for the plan challenger already stands; \"Sonnet for all\" was about three other checks. Only the git-hook skip and blank pull request description limits still need your say."
-        }
-      ],
-      "home": "step grants-list-rulings-dec21",
-      "id": "grants-limits-batch-5",
-      "kind": "decision",
-      "n": 1296,
-      "options": [
-        {
-          "gain": "Commits stay checked, and pull request descriptions are not wiped by the usual routes.",
-          "how": "Keep both limits as they are.",
-          "id": "keep-three",
-          "key": "a",
-          "label": "Keep both",
-          "lose": "When a session has a good reason to do either, you must type override."
-        },
-        {
-          "gain": "You can loosen or tighten the one you doubt.",
-          "how": "You name which to change, and each gets its own small change.",
-          "id": "change-some",
-          "key": "b",
-          "label": "Change one or both",
-          "lose": "Each change takes its own work and review."
-        }
-      ],
-      "owner": "local_4a1b912b-7ecc-4dca-9a67-15ad5a28097c",
-      "port": false,
-      "rank": 112,
-      "rankWhy": "It ends the grants interview.",
-      "recommended": "a",
-      "replied": "2026-12-24T13:58:46-06:00",
-      "reply": "Rewritten Dec 24: I dropped the Opus item because you already chose it on Nov 6, so the question now covers two limits and the answer labels should read \"Keep both\" and \"Change one or both\".",
-      "repo": "swlshiv/claude-settings",
-      "short": "Last three limits",
-      "shown": [
-        {
-          "id": "keep-three",
-          "key": "a",
-          "label": "Keep all three"
-        },
-        {
-          "id": "change-some",
-          "key": "b",
-          "label": "Change some"
-        }
-      ],
-      "status": "open",
-      "title": "Should these two limits stay: no skipping git's checks, and no blank pull request descriptions?",
-      "why": "Each has guarded against a real slip or follows your later practice."
     },
     "grants-merge-limits-open": {
       "added": "2026-12-24T13:04:11-06:00",
@@ -3983,7 +3847,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-24T19:42:15.753Z",
+    "lastSend": "2026-12-24T21:11:18.265Z",
     "page": {
       "checked": "Republished 2026-12-20 from main, with the waiting copy of aa62ce2f10 merged in",
       "identity": {

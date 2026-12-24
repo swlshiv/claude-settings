@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-24T19:42:15.753Z",
+  "at": "2026-12-24T21:11:18.265Z",
   "choice": "none",
   "commentOnly": true,
   "item": "read-b-one-id-reader",
   "label": "comment",
   "n": 1129,
-  "note": "im convinced we already merged and /or there's prior work on shared reader do bin prior work to check"
+  "note": "\"past_rulings (in question_form)\" what does this mean? is it a hook too?"
 }

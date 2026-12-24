@@ -1,8 +1,17 @@
 {
   "added": "2026-12-24T13:58:46-06:00",
+  "closed": "2026-12-24T21:15:31Z",
   "context": "Goal: know what each compaction costs and whether the check after it earns that cost.\nProblem (money): the check after a compaction was measured at about 137,000 tokens, and neither extra measurement gets built unless you pick it.\nBased on (notes): the lane measured 60 compactions from Dec 4 to 6; the check had a median cost of 137,000 tokens and 3.7 minutes; nobody re-checked these figures, and the settings and check have changed since.\nBased on (notes): main now uses a 675,000 window and compacts at 85 percent, and has no script that lists compactions or counts what the check finds.\nBased on (ruling): you approved on Dec 13 that a background helper rewrites the handoff notes when the reminder fires; it was not found on main.\nDeparts from: main has neither measurement \u2014 adds only what you pick; settings and reminder stay as already decided.\nWaiting on: these two builds only; you pick one, both or neither, then the lane acts.",
   "home": "step compaction-audit-before-reply",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-24T21:11:18.265Z",
+    "choice": [
+      "a",
+      "b"
+    ],
+    "note": ""
+  },
   "multi": true,
   "n": 1343,
   "options": [
@@ -31,6 +40,8 @@
     "b"
   ],
   "ref": "step compaction-audit-before-reply (compaction-settings lane, 19:4x CST Dec 11)",
+  "replied": "2026-12-24T21:15:31Z",
+  "reply": "Filed: both get built, the list of compactions and the count of what the check catches.",
   "repo": "swlshiv/claude-settings",
   "short": "Measure compactions",
   "shown": [
@@ -45,7 +56,7 @@
       "label": "A count of what the check catches"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should we build a list of compactions, a count of what the check after them catches, both or neither?",
   "why": "Both are cheap to run and show what the check costs and what it catches."
 }
