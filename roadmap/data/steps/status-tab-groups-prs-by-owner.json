@@ -1,0 +1,12 @@
+{
+ "id": "status-tab-groups-prs-by-owner",
+ "title": "The Status tab's pull request list is grouped by owner and fed again",
+ "status": "todo",
+ "phase": "next",
+ "repo": "swlshiv/claude-settings",
+ "blockedBy": [],
+ "updatedAt": "2026-12-24T17:33:20-06:00",
+ "why": "Old owner answer, item 964. The list is flat, and roadmap/live, its feed, has not changed since Nov 18 (3d585f91d9).",
+ "note": "Fix the feed first, then group by owner.",
+ "source": "audit of saved page answers, Dec 24"
+}
