@@ -1,0 +1,12 @@
+{
+  "id": "git-write-after-failed-switch",
+  "title": "Refuse a git write sent beside a branch switch",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T03:30:11-06:00",
+  "why": "A failed switch lets the write run on the old branch.",
+  "note": "Seen by the lane: 'git switch -c X' failed (branch existed) and the 'git merge' sent beside it in the same response ran on the old branch; nothing was pushed. Wanted: refuse a git merge, commit or push sent in the same response as a branch switch, unless the same command names or tests the branch.",
+  "source": "Mail 54a95cde401e from the off-artifacts lane, 03:29 CST Dec 24."
+}

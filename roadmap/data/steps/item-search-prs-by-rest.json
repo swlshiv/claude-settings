@@ -1,0 +1,12 @@
+{
+  "id": "item-search-prs-by-rest",
+  "title": "Let the item search read pull requests by REST in the cloud",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "updatedAt": "2026-12-24T03:30:11-06:00",
+  "why": "A cloud session can never get a prior-work \"none found\" line.",
+  "note": "bin/item-search reads pull requests by GraphQL, which cloud sessions cannot use, so it reads 10 of 11 sources. Wanted: read them by REST when GraphQL answers 403. Note: GraphQL has its own hourly budget, see step hooks-spend-owner-github-limit.",
+  "source": "Mail 54a95cde401e from the off-artifacts lane, 03:29 CST Dec 24."
+}
