@@ -5330,8 +5330,12 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def test_qm_green_page_form_after_an_items_write_needs_no_refuter(self):
         # Catches: the consult rule blocking the page form once the items write put the question on the page. The turn
         # holds no refuter run and no consultant send. The send's twin is test_qm_green_chat_form_after_the_send_passes.
-        out = self.stop([human("decide"), *self.items_write("set"), assistant_text(self.reply(self.form_reply()))])
-        self.assertIsNone(out, "the page form after an items write was refused: %r" % out)
+        # A store_write.py run that printed an item's line is such a write too.
+        stored = self.call("Bash", {"command": SP.COMMAND}, result=SP.output(SP.line("items/q1", 1)))
+        for label, write in (("ArtifactData", self.items_write("set")), ("store write", stored)):
+            with self.subTest(write=label):
+                out = self.stop([human("decide"), *write, assistant_text(self.reply(self.form_reply()))])
+                self.assertIsNone(out, "the page form after an items write was refused: %r" % out)
 
     def test_qm_red_items_read_or_other_collection_does_not_count(self):
         # Catches: a read, or a write to another collection, passing as the send.
