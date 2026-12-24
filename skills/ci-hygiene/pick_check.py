@@ -36,9 +36,13 @@ OWN_PROFILE = "claude_settings"  # the one profile whose repository has a WHOLE_
 MOST_SELECTS = 8  # the most selects at once: each is a process of its own, on a computer other sessions share
 
 
+# Every `kind: ...` line a report prints. lint/compliance_probes.py reads a line of any other kind as unknown.
+LINE_KINDS = ("changes", "skip-any", "no-rule", "shared", "checked-by", "gone", "every-test", "whole-tree",
+              "select-failed", "missing-test")
+WORKFLOW_PATH = r"\.github/workflows/[^/]+\.ya?ml"
 # The config paths that a shared check reads: (path pattern, the check).
 CHECKED_BY = (
-    (r"\.github/workflows/[^/]+\.ya?ml", "zizmor"),
+    (WORKFLOW_PATH, "zizmor"),
     (r"\.github/dependabot\.yml", "zizmor"),
     (r"\.code-check\.json", "code-check"),
     (r"\.claude/layout-extras\.json", "layout probe"),
@@ -130,7 +134,7 @@ def step_checks(root, tracked):
     """The checks of STEP_CHECKS that a step of a tracked workflow runs. A workflow that cannot be read runs none."""
     found = set()
     for path in tracked:
-        if not re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path):
+        if not re.fullmatch(WORKFLOW_PATH, path):
             continue
         try:
             with open(os.path.join(root, path), encoding="utf-8") as handle:

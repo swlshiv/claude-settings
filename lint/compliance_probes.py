@@ -2590,9 +2590,15 @@ def probe_ci(root):
     return finish("ci", lines, "in shape", 0)
 
 
-# The report line kinds of pick_check.py: the ones that are not graded and not shown, then all it prints.
-PICK_NOTES = ("checked-by", "gone", "every-test")
-PICK_KINDS = PICK_NOTES + ("changes", "skip-any", "missing-test", "select-failed", "no-rule", "shared", "whole-tree")
+def pick_line_kinds():
+    """pick_check.LINE_KINDS, read beside this file: a case may point PICK_CHECK at a stub."""
+    folder = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene")
+    sys.path.insert(0, folder)
+    try:
+        from pick_check import LINE_KINDS  # lazy: it loads the replay profiles
+    finally:
+        sys.path.remove(folder)
+    return LINE_KINDS
 
 
 def probe_test_pick(root):
@@ -2613,7 +2619,7 @@ def probe_test_pick(root):
     if not found.keys() & {"missing-test", "no-rule"} and (code != 0 or "changes" not in found):
         errors = [line for line in output.splitlines() if line.startswith(("ERROR ", "select-failed: "))]
         raise CannotRun("pick_check.py exited %d: %s" % (code, cut_list.joined(errors, 3) if errors else "no report"))
-    unknown = sorted(found.keys() - set(PICK_KINDS))
+    unknown = sorted(found.keys() - set(pick_line_kinds()))
     if unknown:
         raise CannotRun("pick_check.py printed an unknown line kind: %s" % cut_list.joined(unknown, 3))
     skips = found.get("skip-any", [""])[0]
