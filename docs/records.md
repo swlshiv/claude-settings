@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 1ccf9580513f1321da56222d1e9e55b96b87ffc2
+Built from commit d77a6584af82cb6de34fff57f01324a5b5581a9b
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -775,6 +775,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `ps-assign-in-braces` | A PowerShell assignment inside braces is not read, so a write to a frozen path `T` through that variable is allowed. | [`docs/debts/ps-assign-in-braces.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-assign-in-braces.md) |
 | `ps-read-with-bash-quotes` | In PowerShell text the resolver pairs double quotes by bash rules: a `\` before `"` or a newline escapes it. | [`docs/debts/ps-read-with-bash-quotes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-read-with-bash-quotes.md) |
 | `ps-typed-var-assign` | `[string]$D = 'T'; Set-Content $D x`, `[string]$D='T'` and `[System.IO.FileInfo]$D = 'T'` set `$D` in PowerShell, but the resolver reads only a bare `$D` word, so the write to the frozen path `T` is allowed. | [`docs/debts/ps-typed-var-assign.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-typed-var-assign.md) |
+| `push-chain-misses-file-message` | `git commit -F <file>` and `git push` in one Bash call pass the push guard whatever the message holds. | [`docs/debts/push-chain-misses-file-message.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/push-chain-misses-file-message.md) |
 | `push-from-archived-clone` | A session worked and pushed from a clone whose origin repo was archived (`swlshiv/q_max`, 2026-12-23). | [`docs/debts/push-from-archived-clone.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/push-from-archived-clone.md) |
 | `push-guard-skips-case-trailer` | A commit that adds test lines with `Red-run: none` and no `Case:` line passes the guard at commit and push, then fails the `Red-run trailer` step of CI. | [`docs/debts/push-guard-skips-case-trailer.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/push-guard-skips-case-trailer.md) |
 | `push-report-before-checks` | A session can report a push as done before its checks finish. | [`docs/debts/push-report-before-checks.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/push-report-before-checks.md) |
@@ -903,6 +904,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `take-out-refuses-building-pr` | `merge N --take-out` refuses any queued pull request in the first `max_entries_to_build` positions. | [`docs/debts/take-out-refuses-building-pr.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/take-out-refuses-building-pr.md) |
 | `task-notice-wakes-idle` | A task notification wakes a session that has nothing to do, and the session's turn is the one word "Waiting." The reply judge's waiting rule (`parallelism-keep-going`) flags such a turn, since it names no event. | [`docs/debts/task-notice-wakes-idle.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/task-notice-wakes-idle.md) |
 | `taskstop-leaves-tree` | On Windows, TaskStop of a background Bash ends only its shell. | [`docs/debts/taskstop-leaves-tree.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/taskstop-leaves-tree.md) |
+| `test-guard-ignores-flags` | `hooks/test_guard.py` reads no command-line argument, so `python3 hooks/test_guard.py --help` starts the whole suite. | [`docs/debts/test-guard-ignores-flags.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/test-guard-ignores-flags.md) |
 | `time-pinned-first-line-only` | A finding is keyed to the first line of its statement. | [`docs/debts/time-pinned-first-line-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-pinned-first-line-only.md) |
 | `time-pinned-new-test-old-sleep` | `--check --base` fails only on a finding whose own line the branch adds. | [`docs/debts/time-pinned-new-test-old-sleep.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-pinned-new-test-old-sleep.md) |
 | `time-pinned-offset-clock-input` | `self.assertIsNone(f(1, time.monotonic() - 1))` reads a clock difference inside an assert call's arguments, so the finder lists it as an elapsed-assert. | [`docs/debts/time-pinned-offset-clock-input.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-pinned-offset-clock-input.md) |
