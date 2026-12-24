@@ -1804,7 +1804,8 @@ jobs:
           jq -r '"head=\(.pull_request.head.sha)"' "$event" >> "$GITHUB_OUTPUT"
           echo "event=$event" >> "$GITHUB_OUTPUT"
 
-      # A shard's success proves the PR head only when the shards checked out the tree this job holds: the merge commit's tree must equal the PR head's.
+      # Says whether the shards' tree proves the PR head. On a pull request run, the merge commit's tree must equal the PR head's.
+      # On a queue run (no HEAD_SHA, only QUEUED_HEAD), the group commit must hold the PR head: the group's tree is the one that lands, and main may have moved since the head.
       # Any read that fails reads as not equal, so the Debt retire check then runs the guard suite itself.
       - name: Compare the merge commit's tree with the PR head's
         id: debt_proof_tree
@@ -1813,15 +1814,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           QUEUED_HEAD: ${{ steps.queued_pr.outputs.head }}
         run: |
-          HEAD_SHA="${HEAD_SHA:-${QUEUED_HEAD-}}"
           merge_tree="$(git rev-parse 'HEAD^{tree}' 2>/dev/null)" || merge_tree=""
-          head_tree="$(git rev-parse "$HEAD_SHA^{tree}" 2>/dev/null)" || head_tree=""
           echo "tree=$merge_tree" >> "$GITHUB_OUTPUT"
-          if [ -n "$merge_tree" ] && [ "$merge_tree" = "$head_tree" ]; then
-            echo "equal=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "equal=false" >> "$GITHUB_OUTPUT"
+          equal=false
+          if [ -n "${HEAD_SHA-}" ]; then
+            head_tree="$(git rev-parse "$HEAD_SHA^{tree}" 2>/dev/null)" || head_tree=""
+            if [ -n "$merge_tree" ] && [ "$merge_tree" = "$head_tree" ]; then equal=true; fi
+          elif [ -n "${QUEUED_HEAD-}" ] && [ -n "$merge_tree" ] && git merge-base --is-ancestor "$QUEUED_HEAD" HEAD 2>/dev/null; then
+            equal=true
           fi
+          echo "equal=$equal" >> "$GITHUB_OUTPUT"
 
       # Not on a draft: the guard shards skip there (pr_full false), so the proof is empty and the check would run the whole guard suite itself. The merge queue run judges the close; with no queue, the ready run does.
       - name: Debt retire check
@@ -1842,6 +1844,7 @@ jobs:
           HEAD_SHA="${HEAD_SHA:-${QUEUED_HEAD-}}"
           [ -z "${QUEUED_EVENT-}" ] || export GITHUB_EVENT_PATH="$QUEUED_EVENT"  # the check reads the PR body from this file
           [ -z "$GITHUB_REPOSITORY" ] || export GH_REPO="$GITHUB_REPOSITORY"  # gh finds the repository from the checkout, and the CLI runs from a scratch folder
+          export GUARD_JOBS="$(nproc)"  # with no shard proof the guard suite runs here, one process per CPU; unset means one process
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
           git archive "origin/$BASE_REF" $(git ls-tree --name-only "origin/$BASE_REF" lint hooks bin) | tar -x -C "$scratch"

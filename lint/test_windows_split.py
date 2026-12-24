@@ -5219,7 +5219,7 @@ EVENT_NAMES = ("pull_request", "push", "schedule")
 DEBT_PROOF_VAR = "DEBT_RETIRE_SHARD_PROVEN"
 GUARD_PATH = "hooks/test_guard.py"  # the suite the guard shards run (LINUX_GUARD)
 RETIRE_RUN = re.compile(r"(?:^|\s)lint/check_debt_retire\.py(?:\s|$)", re.M)
-TREE_STEP = "debt_proof_tree"  # the step id whose `equal` output says the merge commit and the PR head hold one tree
+TREE_STEP = "debt_proof_tree"  # the step id whose `equal` output says the shards' tree proves the PR head: one tree, or a queue group that holds the head
 SHARD_TREE_OUT = "tree"  # the job output of each Linux guard shard, read from a step of that job; the same name is the step's output
 
 
@@ -5344,15 +5344,15 @@ def tree_repo(folder, merge_of):
     return head
 
 
-def run_step_script(script, folder, head_sha):
-    """The step's script run as its runner runs it (bash -e, in `folder`) with the env the step gives it. Returns (the outputs
-    the script wrote, the process)."""
+def run_step_script(script, folder, head_sha, queued_head=""):
+    """The step's script run as its runner runs it (bash -e, in `folder`) with the env the step gives it. A merge queue run has an
+    empty `head_sha` and names the pull request's head in `queued_head`. Returns (the outputs the script wrote, the process)."""
     from git_bash import find_git_bash  # hooks/git_bash.py, the one home of the Git Bash lookup (on sys.path from line 41)
     bash = find_git_bash()  # a bare "bash" on Windows is the WSL launcher, which cannot see $GITHUB_OUTPUT
     if bash is None:
         raise AssertionError("Git Bash not found: find_git_bash() returned None (hooks/git_bash.py)")
     out = os.path.join(folder, "github-output.txt")
-    env = {**os.environ, "HEAD_SHA": head_sha, "GITHUB_OUTPUT": out, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+    env = {**os.environ, "HEAD_SHA": head_sha, "QUEUED_HEAD": queued_head, "GITHUB_OUTPUT": out, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
     got = subprocess.run([bash, "-e", "-c", script], cwd=folder, capture_output=True, text=True, env=env)
     if not os.path.exists(out):
         return {}, got
@@ -5539,6 +5539,39 @@ class ChecksShardCases(unittest.TestCase):
                     self.assertEqual(equal, "true", "the tree step did not report the equal trees: %s" % got.stderr[-300:])
                 else:
                     self.assertNotEqual(equal, "true", "the tree step reported equal trees for: %s" % label)
+
+    def test_g6b_on_a_queue_run_the_shards_prove_the_group_tree_that_holds_the_pr_head(self):
+        """The queue lands the group's tree, and the shards tested it. Main moves while a pull request waits, so that tree differs from the
+        head's: the compare alone then ran the whole guard suite again, in the job that holds the queue."""
+        steps = debt_job_steps(self.text)
+        ids = [step_key(st, "id") for st in steps]
+        self.assertTrue(TREE_STEP in ids, "checks.yml: no step in checks has id %s (ids present: %s)" % (TREE_STEP, [i for i in ids if i]))
+        tree = steps[ids.index(TREE_STEP)]
+        self.assertIn("QUEUED_HEAD", step_env(tree), "the tree step has no QUEUED_HEAD, so it cannot tell a queue run")
+        folder = tempfile.mkdtemp(prefix="queue-tree-", dir=_test_temp.run_folder())
+        self.addCleanup(shutil.rmtree, folder, True)
+        head = tree_repo(folder, "base")  # the group's tree differs from the head's, and the group commit holds the head
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        outside = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit-tree", "HEAD^{tree}", "-m", "other"],
+                                 cwd=folder, capture_output=True, text=True, env=env, check=True).stdout.strip()
+        for label, queued, want_equal in (
+            ("the group commit holds the queued head", head, True),
+            ("the group commit does not hold the queued head", outside, False),
+            ("the queued head cannot be read", "0" * 40, False),
+            ("no queued head was read", "", False),
+        ):
+            with self.subTest(case=label):
+                out = os.path.join(folder, "github-output.txt")
+                if os.path.exists(out):
+                    os.remove(out)
+                outs, got = run_step_script(run_body(tree), folder, "", queued)
+                self.assertEqual(outs.get("equal"), "true" if want_equal else "false", "%s: %s" % (label, got.stderr[-300:]))
+                self.assertEqual(outs.get(SHARD_TREE_OUT), tree_of(folder), "the tree output is not the group's tree")
+
+    def test_g6c_the_debt_step_runs_the_guard_suite_on_every_cpu(self):
+        """With no shard proof the step runs the whole guard suite. Unset, GUARD_JOBS means one process, which took 102 minutes."""
+        self.assertRegex(run_body(self.debt_step()), r'(?m)^\s*export GUARD_JOBS="\$\(nproc\)"',
+                         "the Debt retire step sets no process count, so the guard suite runs in one process")
 
     def test_g7_the_proof_names_every_linux_guard_shard_and_one_it_omits_is_refused(self):
         raw = self.proof_raw()
