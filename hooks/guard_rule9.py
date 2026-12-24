@@ -30,8 +30,8 @@ SPAWN_TOOLS = ("Agent", "Task")
 SESSION_TOOL = "mcp__ccd_session__start_session"
 AGENT_NO_REMOTE_REASON = (
     "An agent never starts, messages, tags, interrupts or archives sessions, and never sets scheduled tasks, "
-    "watches, pull request subscriptions, repos, computer folders or the owner's trust card. The session that spawned this agent does "
-    "that. Finish your own work and put the request in your report so that session can act on it. "
+    "watches, pull request subscriptions or repos. The session that spawned this agent does "
+    "that. No session opens the owner's trust card or folder card. Finish your own work and put the request in your report so that session can act on it. "
     "(decision lanes-start-as-agents, an agent is not a lane)"
 )
 AGENT_NO_MCP_REASON = (

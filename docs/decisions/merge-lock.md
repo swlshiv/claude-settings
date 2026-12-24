@@ -86,7 +86,7 @@ Known gap under a queue: two queued runs can claim one record number, because th
 
 Risk: likely risk (`building-guard-needs-mistake-or-grant`: a guard or check needs a mistake Claude has made or is
 likely to make in normal work). Two runs on one base would race, and batches often run while another batch merges
-(`merge-needs-current-base`). On a local session, the entry-clash read guards queued pull requests against merge conflicts with each other. It does not guard record-number claims (known gap above). The clash read and its refusal run on a local session only: there, an enqueue refuses when the queue cannot be read (rule in the queue bullet). A cloud enqueue is not clash-read: it prints the auto-merge call and returns before `queue_clash` (debt `cloud-enqueue-no-clash-read`). Landed 2026-09-30, the first merge lock in `merge/merge.py`.
+(`merge-needs-current-base`). The entry-clash read guards queued pull requests against merge conflicts with each other. It does not guard record-number claims (known gap above). An enqueue refuses when the queue cannot be read (rule in the queue bullet). A cloud session has no GraphQL (route graphql-gh-api-cloud), so it reads the entries by REST, from their queue branches and from the newest 100 issue events of the repo (`Host.cloud_queue_entries`). GitHub makes a branch only for an entry in the build window, and a new branch can lag. An entry that only its event shows is read too, and one line names it. A cloud session cannot see an entry with no branch that an older event added. Only a full build window holds one, and one line says when the window is full. Landed 2026-09-30, the first merge lock in `merge/merge.py`.
 
 Kind: process
 Home: merge/merge.py

@@ -56,7 +56,7 @@ role_offences.
 
 Env shapes: every check runs twice, under two shapes that the host never sets: both remote variables
 unset, and CLAUDE_CODE_REMOTE=true with a session id. The branches that read them (is_cloud,
-remote_session_id, and the trust-card check under a session id) run only under the shape that reaches them.
+remote_session_id) run only under the shape that reaches them.
 Each shape also runs the session-root checks once more with the root pin unset.
 
 Fixtures: CHECKOUT is a plain folder. PAGE_CHECKOUT is a repository root (a .git folder) whose extras file

@@ -660,13 +660,10 @@ sh("merge-checks: a flag value is no pull request", "gh pr merge -b note 12 -R y
 add("merge-checks: the host merge tool reads the pull request and repo it names", "allow",
     silent=True, tool="mcp__github__merge_pull_request", cwd=NOGIT, pullNumber=12, repo="x",
     owner="y", env_path=NEED_ON, config=MERGECFG)
-# A case whose guard is still judging at HOOK_BUDGET_S (this case's wall-time cap, in s00442-misc.py) fails there,
-# not after every slow call (4 calls x 20 s, its mutant took 98 s). The app's limit is the command-hook-timeout row, not this cap.
-# The correct guard ends near MERGE_READ_TIMEOUT (25 s). Off Windows only: a `.cmd` fake cannot be killed on time there.
-add("merge-checks: a gh slower than the guard waits is unknown, and denies", "deny", "merge-checks",
-    carries="could not run", cwd=NOGIT, env_path=GHSLOW + os.pathsep + PY_PATH, config=MERGECFG,
-    max_seconds=HOOK_BUDGET_S if os.name != "nt" else None, command="gh pr merge 12 --squash")
-# Incident 2026-10-03: MERGE_READ_TIMEOUT (3s) sits under real `gh` latency (3.0-3.9s measured),
+# No total: each of these reads is silent for under the window, so the guard waits them all out, however long they take together.
+add("merge-checks: reads that take over 25 s together, none silent for long, are not cut", "allow", cwd=NOGIT,
+    env_path=GHSLOW + os.pathsep + PY_PATH, config=MERGECFG, command="gh pr merge 12 --squash")
+# A read bound of 3 s sits under real `gh` latency (3.0-3.9s measured),
 # so a settled, all-green head still reads as unknown and the guard cries wolf on passing CI.
 # c53: a branch name, a pull request URL and the current branch are read through REST: the open pull request list matched on head.ref, or the number.
 sh("merge-checks: a branch name is read through the open pull request list", "gh pr merge feat --squash", "allow", silent=True,
@@ -1185,15 +1182,10 @@ ROLE_LINES = {
     "newest-wins": role_call("g1", RUNNER_TAGS) + role_call("g2", LANE_TAGS),
     "pending-newest": role_call("g1", RUNNER_TAGS) + [role_use("g2", GET_SESSION)],
     "foreign-newest": role_call("g1", RUNNER_TAGS) + role_call("g2", LANE_TAGS, session=ROLE_OTHER),
-    # trust-card-in-build shapes: an own record with no cs-build tag, and foreign records beside or in place of it.
+    # An own record with no cs-build tag.
     "untagged": role_call("g1", ["cs-repo:o/r"]),
-    "other-untagged": role_call("g1", ["cs-repo:o/r"], session=ROLE_OTHER),
-    "foreign-lane-newest": role_call("g1", ["cs-repo:o/r"]) + role_call("g2", LANE_TAGS, session=ROLE_OTHER),
     # A session reads its record untagged at start, then tags itself: the untagged read is stale from then on.
     "untagged-then-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1"),
-    "tags-then-untagged": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1") + role_call("g2", ["cs-repo:o/r"]),
-    "tags-then-coordinator": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1") + role_call("g2", COORD_TAGS),
-    "untagged-then-lane": role_call("g1", ["cs-repo:o/r"]) + role_call("g2", LANE_TAGS),
     # roadmap-one-writer reads these too: a triage record, its tag set after, a title, another session, and
     # the newest own record in either order.
     "triage": role_call("g1", TRIAGE_TAGS),
@@ -1203,10 +1195,8 @@ ROLE_LINES = {
     "triage-then-tags-no-ids": role_call("g1", TRIAGE_TAGS) + role_tag_call("t1", ids=False),
     # A set_session_tags call with no get_session record before it: the tags have no record to sit on, so they prove nothing.
     "tags-no-record": role_tag_call("t1"),
-    "untagged-then-other-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER),
     "untagged-then-both-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER)
     + role_tag_call("t2"),
-    "untagged-then-tags-no-ids": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", ids=False),
     "triage-title": role_call("g1", LANE_TAGS, title="handed to cs-build:triage"),
     "other-triage": role_call("g1", TRIAGE_TAGS, session=ROLE_OTHER),
     "triage-then-lane": role_call("g1", TRIAGE_TAGS) + role_call("g2", LANE_TAGS),
@@ -2098,79 +2088,38 @@ def lane_repo_other_owner_case():
 # The three own-tags cases are registered at the end of section 29942: LOG_CHECKS_EXTRA exists only from section 21304 on.
 
 
-# =========================================================================== 5f. the trust card in a cs-build session
+# =========================================================================== 5f. the trust card
 #
-# Rule trust-card-in-build, decision session-tiers. A session whose own newest get_session record carries a
-# cs-build: tag may not call the two tools that open the owner's trust card, because the card blocks every
-# message into that session. These cases prove the refusal, and that it holds when the tags are missing.
-# The tags are read as merge-role-proof reads them (same transcript fixtures, same env id), and the read
-# fails closed: no own record is a refusal.
+# Rule trust-card-in-build, decision session-tiers. No session may call the two tools that open the owner's trust
+# card, because the card blocks every message into that session (owner, 13:24 CST Dec 23, 2026, page item 1260 a).
+# The verdict reads no tag, no transcript and no env id, so every shape below is refused alike.
 TRUST_RULE = "trust-card-in-build"
 TRUST_TOOLS = {
     "mcp__claude-code-remote__confirm_repository_trust": {"content_digest": "0" * 64},
     "mcp__claude-code-remote__request_computer_folder": {
         "environment_id": "env_X", "computer_name": "box", "folder": "repo"},
 }
-# The remedy steers to get_session. It never tells the session to call either tool.
+# The remedy steers to the owner. It never names either tool.
 TRUST_NAMED = ("confirm_repository_trust", "request_computer_folder")
 
 
-def trust_refuse(name, tool, transcript, carries=(), env=ROLE_ENV):
-    """A trust-card call the guard refuses. The reason names its rule, and never either tool."""
+def trust_refuse(name, tool, transcript, env=ROLE_ENV):
+    """A trust-card call the guard refuses. The reason names its rule and the owner, and never either tool."""
     add("trust-card-in-build: " + name, "deny", rule=TRUST_RULE, tool=tool, cwd=NOGIT, lacks=TRUST_NAMED,
-        carries=carries, transcript=transcript, env=env, **TRUST_TOOLS[tool])
-
-
-def trust_allow(name, tool, transcript):
-    """A call the guard lets through silently."""
-    add("trust-card-in-build: " + name, "allow", tool=tool, cwd=NOGIT, silent=True, transcript=transcript,
-        env=ROLE_ENV, **TRUST_TOOLS.get(tool, {}))
+        carries=("owner",), transcript=transcript, env=env, **TRUST_TOOLS[tool])
 
 
 for _trust_tool in TRUST_TOOLS:
     _trust_word = _trust_tool.rsplit("__", 1)[1]
     trust_refuse(_trust_word + " in a coordinator session is refused", _trust_tool, role_path("coordinator"))
-    trust_refuse(_trust_word + " in a lane session is refused", _trust_tool, role_path("lane"))
-    trust_allow(_trust_word + " in a session whose record has no cs-build tag allows", _trust_tool,
-                role_path("untagged"))
-    # No own record to read is a refusal, and the reason steers to get_session alone, then a retry.
-    for _trust_why, _trust_file in (
-        ("no get_session record", "no-record"),
-        ("a get_session result that is not JSON", "not-json"),
-        ("only a record of another session, with no tags", "other-untagged"),
-    ):
-        trust_refuse(_trust_word + " with " + _trust_why + " is refused", _trust_tool, role_path(_trust_file),
-                   carries=("get_session", "alone", ("retry", "Retry")))
-    # A transcript or env id the guard cannot use is a refusal too, never a crash that lets the call through.
-    # No remedy text is pinned: get_session cannot help when there is no transcript to read.
-    for _trust_why, _trust_file in (
-        ("a transcript_path that names no file", role_path("missing")),
-        ("a transcript_path that cannot be read", role_path("unreadable")),
-        ("a payload with no transcript_path", None),
-    ):
-        trust_refuse(_trust_word + " with " + _trust_why + " is refused", _trust_tool, _trust_file)
-    trust_refuse(_trust_word + " with no session id in the env is refused, whatever the record holds",
-               _trust_tool, role_path("untagged"), env=None)
-    # The own-id filter: a newer foreign cs-build:lane record is not this session's tag.
-    trust_allow(_trust_word + " beside a newer record of another session that is tagged allows", _trust_tool,
-                role_path("foreign-lane-newest"))
-    # A set_session_tags call after the newest own read makes that read stale: the tags may have changed.
-    trust_refuse(_trust_word + " after an untagged read and then a set_session_tags call is refused",
-               _trust_tool, role_path("untagged-then-tags"), carries=("get_session",))
-    trust_allow(_trust_word + " after a set_session_tags call and then a newer untagged read allows",
-                _trust_tool, role_path("tags-then-untagged"))
-    trust_allow(_trust_word + " after an untagged read and then a set_session_tags call on another session allows",
-                _trust_tool, role_path("untagged-then-other-tags"))
-    trust_refuse(_trust_word + " after an untagged read and set_session_tags calls on another session and on this one is refused",
-               _trust_tool, role_path("untagged-then-both-tags"), carries=("get_session",))
-    trust_refuse(_trust_word + " after an untagged read and a set_session_tags call that names no sessions is refused",
-               _trust_tool, role_path("untagged-then-tags-no-ids"), carries=("get_session",))
-    trust_refuse(_trust_word + " after a set_session_tags call and then a newer coordinator read is refused",
-               _trust_tool, role_path("tags-then-coordinator"))
-    trust_refuse(_trust_word + " after an untagged read and then a newer lane read is refused",
-               _trust_tool, role_path("untagged-then-lane"))
-trust_allow("an unrelated remote tool (list_sessions) in a lane session allows", LIST_SESSIONS,
-            role_path("lane"))
+    trust_refuse(_trust_word + " in a lane is refused", _trust_tool, role_path("lane"))
+    trust_refuse(_trust_word + " in a session whose record has no cs-build tag is refused", _trust_tool,
+                 role_path("untagged"))
+    trust_refuse(_trust_word + " with no get_session record is refused", _trust_tool, role_path("no-record"))
+    trust_refuse(_trust_word + " with a payload with no transcript_path is refused", _trust_tool, None)
+    trust_refuse(_trust_word + " with no session id in the env is refused", _trust_tool, role_path("untagged"), env=None)
+add("trust-card-in-build: an unrelated remote tool (list_sessions) in a lane allows", "allow", tool=LIST_SESSIONS,
+    cwd=NOGIT, silent=True, transcript=role_path("lane"), env=ROLE_ENV)
 
 
 # =========================================================================== 5g. archive of a lane

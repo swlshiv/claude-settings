@@ -22,8 +22,17 @@ those folders (owner ruling, 2026-09-27).
 ### The reaper
 
 `janitor/agent_end_reap.py` runs on SubagentStop only. The payload `agent_id` gives the target,
-`<primary>/.claude/worktrees/agent-<agent_id>`. The target must exist, have the shape
+`<primary>/.claude/worktrees/agent-<agent_id>`, or a workflow agent's folder (below). The target must exist, have the shape
 `.claude/worktrees/<name>`, and not be a primary checkout.
+
+### A workflow agent's folder
+
+Claude Code names a workflow agent's worktree `wf_<run>-<n>`, not `agent-<id>`. Owner, 2026-12-23 14:42 CST, relayed by the Banchi design pass session: "I see maybe workflows were never properly accounted for in the shared sweeper build".
+
+- An agent's worktree is `agent-*` or `wf_<run>-<n>` (`sweep._is_agent_worktree`). Each rule for another finished agent's tree and its lock covers both.
+- At a workflow agent's end the target is the `wf_` folder that the agent's own `.meta.json` names as `worktreePath`, only when its transcript (`agent_transcript_path`) lies in `subagents/workflows/<run>/` of that folder's run (`workflow_tree`). The `.meta.json` lies beside the transcript. When it names no worktree or cannot be read, there is no target. The payload `cwd` is no proof: an agent can stand in a sibling's folder.
+- Cost: at most one read of that small file per agent end, and none when `agent-<agent_id>` exists or the transcript is in no workflow run folder. No new process, no file written.
+- Known limits of a `wf_` tree: debt `wf-tree-limits`.
 
 The reaper stops one process only when each read below answers a confirmed yes:
 
@@ -62,6 +71,12 @@ The reap reads every process's cwd in one batch call (`sweep._read_all_cwds_maco
 read returns None, which means keep. The batch read has no bound of ours. On a hang, the app's own limit for SubagentStop ends the hook (decision `hang-stop`, no time limits, only hangs). Owner ruling, 2026-12-15 11:05 CST: like time limits in `janitor/sweep.py` do not stay. The batch timeout of 2026-10-10 no longer exists. Reason: when the 60 s hook cap was in force, a reap that hit it sent no signal and left a server running.
 
 Scratchpad orphans are reaped at session end by `janitor/session_end_sweep.py`, not at agent end (owner ruling, 2026-10-26). Reason: the session and its agents share one scratchpad, and no agent marker existed then. An agent-end reap would stop live servers of the session or of a sibling lane. The session-end reap stops a process only when its parent is init, its exec environment holds exactly `CLAUDE_CODE_SESSION_ID=<payload session_id>`, and its cwd is inside the realpath of the payload `scratchpad_dir`. No `scratchpad_dir` stops nothing. A failed read keeps. The agent-end reap keeps the reads above and covers the ending agent's tree only.
+
+## The worktree stage
+
+After the process stop, the stage judges the repo's other agent trees (`when-a-worktree-may-be-removed`, "Agent-end reap"). One stage runs per repo: a second agent end skips it and still stops its own processes. It writes its cursor after each kept tree, so the app's hook limit loses no place, and it runs no patch read. A squash-merged tree on no live remote head waits for the daily run.
+
+Cost per agent end: that record states it (at most one lock file per repo, at most one push-state read per stage, at most one cursor write per kept tree).
 
 ## The payload log
 
