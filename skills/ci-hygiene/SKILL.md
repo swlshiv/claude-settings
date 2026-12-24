@@ -565,8 +565,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
 19. For each run kind (draft, ready, merge queue, daily), is the job that the run waits on to end measured over
     several runs (step 1, `snippets.md`, section 1), and is it split where that ends the run sooner (step 15), or explained? Read the times
     from the repo's past runs first, also when its CI is off now. A job that plainly does little needs
-    no clock. If a job's commands changed since those runs, say what the change adds. Such a job
-    with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->
+    no clock. If a job's commands changed since those runs, say what the change adds. A job that the
+    run waits on, with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->
 20. Does each of these keep item 7: a remote reusable workflow that a job calls, and a tracked action that no
     job uses? Read its jobs or steps. n/a with neither. A third-party action has no hang stop, and that is no
     finding (decision `hang-stop`). <!-- hand:ci-hang-unread n/a -->
