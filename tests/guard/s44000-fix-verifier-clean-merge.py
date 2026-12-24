@@ -1,8 +1,8 @@
 # section 44000
 FAMILY = "role-model"
 #
-# A fix verifier after a clean merge of main (decision pr-review-record: "A clean merge of main takes none."; debt
-# fix-verifier-after-clean-main). A reviewer spawn whose first non-blank line starts with the fix verifier marker, whose brief
+# A fix verifier after a clean merge of main (decision pr-review-record: "A clean merge of main takes none.").
+# A reviewer spawn whose first non-blank line starts with the fix verifier marker, whose brief
 # names two commits this checkout holds, one an ancestor of the other, is refused when every commit on the first-parent
 # line from the older to the newer is a clean merge of origin's default branch. Every other shape, and every git read
 # that fails, is allowed.
@@ -26,6 +26,7 @@ FCM_LOW = "fa589ccaeeedb27cf57a681df3420bb4a884a02c"      # clean merge of M1 in
 FCM_EDITED = "cca1e5af492ae64a60a2e8c50ee607ee4d8ee6bb"   # a merge of M1 into R with no clash and one file more than git's merge
 FCM_CLASH = "c65015c65268b21136738cf7153dd7fc4df33a7e"    # a hand-resolved merge of M3 into R2
 FCM_OTHER = "733cd158283ddd2f4045638e4d9bce694fcd0435"    # a clean merge, into R, of a branch that is not on origin/main
+FCM_FROM_ROOT = "872996aa1f1623e195f163c4feaf5b433c977275"  # a clean merge of M1 into the root, so M1 is its second parent
 FCM_UNHELD = "f" * 40
 
 
@@ -83,12 +84,14 @@ def _fcm_build():
     _fcm_branch("side", root)
     side = _fcm_commit("side.txt", "side\n", "side")
     other = _fcm_merge("other", r, side)
-    got = (r, r2, m1, clean1, clean2, top, low, edited, clash, other)
-    want = (FCM_R, FCM_R2, FCM_M1, FCM_CLEAN1, FCM_CLEAN2, FCM_TOP, FCM_LOW, FCM_EDITED, FCM_CLASH, FCM_OTHER)
+    from_root = _fcm_merge("from-root", root, m1)
+    got = (r, r2, m1, clean1, clean2, top, low, edited, clash, other, from_root)
+    want = (FCM_R, FCM_R2, FCM_M1, FCM_CLEAN1, FCM_CLEAN2, FCM_TOP, FCM_LOW, FCM_EDITED, FCM_CLASH, FCM_OTHER,
+            FCM_FROM_ROOT)
     _rvw_need(got == want, "the commits are %r, not the shas the cases name" % (got,))
     # Scope before subject: git itself says which merges are its own, and which branch main holds.
     for merged, first, second, same in ((clean1, r, m1, True), (clean2, clean1, m2, True), (low, plain, m1, True),
-                                        (other, r, side, True), (edited, r, m1, False)):
+                                        (other, r, side, True), (from_root, root, m1, True), (edited, r, m1, False)):
         tree = _rvw_git(FCM_REPO, "merge-tree", "--write-tree", first, second)
         _rvw_need((tree == _rvw_git(FCM_REPO, "rev-parse", merged + "^{tree}")) == same,
                   "the tree of %s is not what its case needs" % merged)
@@ -123,6 +126,7 @@ fcm_case("a hand-resolved clash is allowed", "allow", _fcm_brief(FCM_R2, FCM_CLA
 fcm_case("a merge edited with no clash is allowed", "allow", _fcm_brief(FCM_R, FCM_EDITED))
 fcm_case("a clean merge of a branch main lacks is allowed", "allow", _fcm_brief(FCM_R, FCM_OTHER))
 fcm_case("an ancestor off the first-parent line is allowed", "allow", _fcm_brief(FCM_M1, FCM_CLEAN1))
+fcm_case("a clean merge whose second parent is the older commit is allowed", "allow", _fcm_brief(FCM_M1, FCM_FROM_ROOT))
 fcm_case("a brief naming one commit is allowed", "allow", _fcm_brief(FCM_CLEAN1))
 fcm_case("a brief naming three commits is allowed", "allow", _fcm_brief(FCM_R, FCM_CLEAN1, FCM_CLEAN2))
 fcm_case("a commit the checkout lacks is allowed", "allow", _fcm_brief(FCM_R, FCM_UNHELD))
